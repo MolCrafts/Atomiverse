@@ -5,7 +5,9 @@
 #include "atomiverse/cpu/scf/internal/kpoint_hf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/scf/internal/kpoint_hf_gradient.h"
+#include "atomiverse/cpu/scf/internal/kpoint_hf_stress.h"
 #include "atomiverse/cpu/scf/internal/krhf_fermi.h"
+#include "atomiverse/cpu/units/frame.h"
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/electronic/k_points.h"
@@ -112,14 +114,17 @@ struct CMat
     }
 };
 
-std::vector<std::array<double, 3>> image_vectors(const double L[3], double rcut, const std::array<double, 3>& reach)
+std::vector<std::array<double, 3>> image_vectors(const Box& box, double rcut, const std::array<double, 3>& reach)
 {
     int m[3];
     for (int d = 0; d < 3; ++d)
     {
-        if (!(L[d] > 0.0))
-            throw std::runtime_error("k-point HF: orthorhombic edge must be positive");
-        m[d] = static_cast<int>(std::ceil((rcut + reach[d]) / L[d]));
+        double bound = rcut / box.face_height(d);
+        for (int j = 0; j < 3; ++j)
+            bound += std::abs(box.inv_cell()(d, j)) * reach[j];
+        if (!(bound < std::numeric_limits<int>::max() / 2))
+            throw std::invalid_argument("k-point HF image range exceeds the index limit");
+        m[d] = static_cast<int>(std::ceil(bound));
     }
     std::vector<std::array<double, 3>> ts;
     ts.reserve((std::size_t{2} * m[0] + 1) * (2 * m[1] + 1) * (2 * m[2] + 1));
@@ -129,7 +134,7 @@ std::vector<std::array<double, 3>> image_vectors(const double L[3], double rcut,
         {
             for (int iz = -m[2]; iz <= m[2]; ++iz)
             {
-                const double t[3] = {ix * L[0], iy * L[1], iz * L[2]};
+                const auto t = box.to_cartesian({double(ix), double(iy), double(iz)});
                 // The lattice sum accounts for the extent of the cell. Bound
                 // the distance to any relevant pair by the distance to its
                 // displacement box.
@@ -149,73 +154,36 @@ std::vector<std::array<double, 3>> image_vectors(const double L[3], double rcut,
     return ts;
 }
 
-void grid_geometry(const double L[3], const int mesh[3], std::vector<double>& coords, std::vector<double>& gv)
+void grid_geometry(const Box& box, const int mesh[3], std::vector<double>& coords, std::vector<double>& gv)
 {
-    const int nx = mesh[0];
-    const int ny = mesh[1];
-    const int nz = mesh[2];
-    const int ng = nx * ny * nz;
-    coords.resize(static_cast<std::size_t>(ng) * 3);
-    gv.resize(static_cast<std::size_t>(ng) * 3);
-    const double b[3] = {2.0 * kPi / L[0], 2.0 * kPi / L[1], 2.0 * kPi / L[2]};
-    for (int ix = 0; ix < nx; ++ix)
+    const int ng = mesh[0] * mesh[1] * mesh[2];
+    coords.resize(static_cast<size_t>(ng) * 3);
+    gv.resize(coords.size());
+    const auto b = box.recip_cell();
+    for (int g = 0; g < ng; ++g)
     {
-        const double fx = static_cast<double>(fft_bin(ix, nx)) / nx;
-        const double gx = static_cast<double>(fft_bin(ix, nx)) * b[0];
-        for (int iy = 0; iy < ny; ++iy)
+        Vec3 bin{double(fft_bin(g / mesh[2] / mesh[1], mesh[0])), double(fft_bin(g / mesh[2] % mesh[1], mesh[1])),
+                 double(fft_bin(g % mesh[2], mesh[2]))};
+        const auto r = box.to_cartesian({bin[0] / mesh[0], bin[1] / mesh[1], bin[2] / mesh[2]});
+        const auto q = b * bin;
+        for (int d = 0; d < 3; ++d)
         {
-            const double fy = static_cast<double>(fft_bin(iy, ny)) / ny;
-            const double gy = static_cast<double>(fft_bin(iy, ny)) * b[1];
-            for (int iz = 0; iz < nz; ++iz)
-            {
-                const int g = iz + nz * (iy + ny * ix);
-                const double fz = static_cast<double>(fft_bin(iz, nz)) / nz;
-                const double gz = static_cast<double>(fft_bin(iz, nz)) * b[2];
-                coords[static_cast<std::size_t>(g) * 3 + 0] = fx * L[0];
-                coords[static_cast<std::size_t>(g) * 3 + 1] = fy * L[1];
-                coords[static_cast<std::size_t>(g) * 3 + 2] = fz * L[2];
-                gv[static_cast<std::size_t>(g) * 3 + 0] = gx;
-                gv[static_cast<std::size_t>(g) * 3 + 1] = gy;
-                gv[static_cast<std::size_t>(g) * 3 + 2] = gz;
-            }
+            coords[3 * g + d] = r[d];
+            gv[3 * g + d] = q[d];
         }
     }
 }
 
-std::vector<double> coulomb_kernel(const double L[3], const int mesh[3], const double* gv, const double kshift[3],
-                                   bool ewald_g0, int nk, double madelung, double vol)
+std::vector<double> coulomb_kernel(const Box& box, const int mesh[3], const double* gv, const Vec3& shift, double zero)
 {
-    // Coulomb kernel in three dimensions, with or without the Ewald exchange
-    // correction.
     const int ng = mesh[0] * mesh[1] * mesh[2];
-    const double b[3] = {2.0 * kPi / L[0], 2.0 * kPi / L[1], 2.0 * kPi / L[2]};
-    const bool shift = std::abs(kshift[0]) + std::abs(kshift[1]) + std::abs(kshift[2]) > 1e-9;
-    std::vector<double> coul(static_cast<std::size_t>(ng), 0.0);
+    const auto b = box.recip_cell();
+    std::vector<double> coul(ng);
     for (int g = 0; g < ng; ++g)
     {
-        double kg[3] = {gv[static_cast<std::ptrdiff_t>(g) * 3] + (shift ? kshift[0] : 0.0),
-                        gv[g * 3 + 1] + (shift ? kshift[1] : 0.0), gv[g * 3 + 2] + (shift ? kshift[2] : 0.0)};
-        if (shift)
-        {
-            for (int d = 0; d < 3; ++d)
-            {
-                const double edge = mesh[d] * b[d];
-                const double red = kg[d] / edge;
-                if (red > 0.5)
-                    kg[d] -= edge;
-                if (red < -0.5)
-                    kg[d] += edge;
-            }
-        }
-        const double g2 = kg[0] * kg[0] + kg[1] * kg[1] + kg[2] * kg[2];
-        if (g2 == 0.0)
-        {
-            coul[static_cast<std::size_t>(g)] = (ewald_g0 ? static_cast<double>(nk) * vol * madelung : 0.0);
-        }
-        else
-        {
-            coul[static_cast<std::size_t>(g)] = 4.0 * kPi / g2;
-        }
+        const auto q = wrapped_wavevector(box.cell(), b, mesh, gv + 3 * g, shift);
+        const double g2 = q.norm_squared();
+        coul[g] = g2 == 0 ? zero : 4 * kPi / g2;
     }
     return coul;
 }
@@ -480,14 +448,14 @@ double lattice_rcut(const PgtoSpec* prims, int nprim, double precision)
     return r;
 }
 
-double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const double L_bohr[3], double precision,
-                     std::span<double> gradient)
+double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const Box& box, double precision,
+                     std::span<double> gradient, Strain* strain)
 {
     if (!gradient.empty() && gradient.size() != 3 * static_cast<size_t>(natm))
         throw std::invalid_argument("Ewald gradient needs three components per atom");
     if (natm <= 0)
         return 0.0;
-    double vol = L_bohr[0] * L_bohr[1] * L_bohr[2];
+    const double vol = box.volume();
     if (!(vol > 0.0))
         throw std::runtime_error("ewald_nuclear: cell volume must be positive");
     double zsum = 0.0;
@@ -507,8 +475,10 @@ double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const doub
             std::minmax_element(R, R + natm, [d](const auto& a, const auto& b) { return a[d] < b[d]; });
         span[d] = (*hi)[d] - (*lo)[d];
     }
-    const auto images = image_vectors(L_bohr, ew_cut, span);
+    const auto images = image_vectors(box, ew_cut, span);
 
+    // Hold the Ewald split fixed when differentiating. Its derivative cancels
+    // between the two converged sums, self term and neutralizing background.
     double ewovrl = 0.0;
     for (const auto& T : images)
     {
@@ -524,12 +494,15 @@ double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const doub
                     continue;
                 const double term = Z[i] * Z[j] * std::erfc(eta * r) / r;
                 ewovrl += term;
-                if (!gradient.empty())
+                if (strain || !gradient.empty())
                 {
                     const double scale =
                         -(term + 2 * eta / std::sqrt(kPi) * Z[i] * Z[j] * std::exp(-eta * eta * r * r)) / (r * r);
-                    for (int d = 0; d < 3; ++d)
-                        gradient[3 * i + d] += scale * (R[i][d] - R[j][d] + T[d]);
+                    if (strain)
+                        add_dyad(*strain, {dx, dy, dz}, 0.5 * scale);
+                    if (!gradient.empty())
+                        for (int d = 0; d < 3; ++d)
+                            gradient[3 * i + d] += scale * (R[i][d] - R[j][d] + T[d]);
                 }
             }
         }
@@ -537,21 +510,20 @@ double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const doub
     ewovrl *= 0.5;
 
     double ewself = -0.5 * z2 * 2.0 * eta / std::sqrt(kPi);
-    ewself += -0.5 * zsum * zsum * kPi / (eta * eta * vol);
+    const double background = -0.5 * zsum * zsum * kPi / (eta * eta * vol);
+    ewself += background;
+    if (strain)
+        add_trace(*strain, -background);
 
     const double log_precision = std::log(precision / (zsum * 16.0 * kPi * kPi));
     const double ke = -2.0 * eta * eta * log_precision;
-    // Mesh from the same ortho cutoff rule, no basis primitives: Gmax.
-    std::array<int, 3> mesh{1, 1, 1};
-    const double gcut = std::sqrt(2.0 * ke);
+    const auto lengths = box.lengths();
+    std::array<int, 3> mesh{};
     for (int d = 0; d < 3; ++d)
-    {
-        const double bd = 2.0 * kPi / L_bohr[d];
-        mesh[static_cast<std::size_t>(d)] = static_cast<int>(std::ceil(gcut / std::abs(bd) - 1e-12)) * 2 + 1;
-    }
+        mesh[d] = 2 * static_cast<int>(std::ceil(std::sqrt(2 * ke) * lengths[d] / (2 * kPi) - 1e-12)) + 1;
     std::vector<double> coords;
     std::vector<double> gv;
-    grid_geometry(L_bohr, mesh.data(), coords, gv);
+    grid_geometry(box, mesh.data(), coords, gv);
     const int ng = mesh[0] * mesh[1] * mesh[2];
     double ewg = 0.0;
     for (int g = 0; g < ng; ++g)
@@ -570,7 +542,13 @@ double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const doub
         }
         const double coul = 4.0 * kPi / g2 / vol;
         const double factor = std::exp(-g2 / (4. * eta * eta)) * coul;
-        ewg += std::norm(zsi) * factor;
+        const double term = std::norm(zsi) * factor;
+        ewg += term;
+        if (strain)
+        {
+            add_trace(*strain, -0.5 * term);
+            add_dyad(*strain, {gx, gy, gz}, term * (1 / g2 + 0.25 / (eta * eta)));
+        }
         if (!gradient.empty())
         {
             for (int a = 0; a < natm; ++a)
@@ -915,7 +893,7 @@ void build_k(const std::vector<std::vector<std::complex<double>>>& ao, std::span
         for (int k1 = 0; k1 < nk; ++k1)
         {
             const auto& ao1 = ao[static_cast<std::size_t>(k1)];
-            const double kd[3] = {kpts[k2][0] - kpts[k1][0], kpts[k2][1] - kpts[k1][1], kpts[k2][2] - kpts[k1][2]};
+            const Vec3 kd = {kpts[k2][0] - kpts[k1][0], kpts[k2][1] - kpts[k1][1], kpts[k2][2] - kpts[k1][2]};
             for (int g = 0; g < ng; ++g)
             {
                 const double dot =
@@ -1005,6 +983,9 @@ double energy_elec(const std::vector<CMat>& dm, const std::vector<CMat>& H, cons
 
 struct Setup
 {
+    Box box;
+    Strain ion{}, probe{};
+    std::vector<OccupiedPanel> occupied;
     ShellList shells;
     std::vector<Axis> images, positions;
     std::vector<double> charges, gv;
@@ -1055,17 +1036,22 @@ std::vector<PgtoSpec> grid_primitives(std::span<const native::Shell> shells, int
 
 Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points, int charge,
                  const char* tag = "KRHF", bool restricted = true, KrhfGrid* grid = nullptr, bool cpu_cycle = false,
-                 std::optional<std::array<int, 3>> requested = {}, bool forces = false)
+                 std::optional<std::array<int, 3>> requested = {}, KpointDerivative derivative = KpointDerivative::None)
 {
-    if (!frame.box.is_orthorhombic())
+    if (!cpu_cycle && !frame.box.is_orthorhombic())
     {
         throw std::runtime_error(std::string(tag) + ": Frame.box must be orthorhombic (triclinic cells are not "
                                                     "supported)");
     }
 
-    const double L[3] = {frame.box.length(0) * units::kAngstromInBohr, frame.box.length(1) * units::kAngstromInBohr,
-                         frame.box.length(2) * units::kAngstromInBohr};
-    const double vol = L[0] * L[1] * L[2];
+    const bool forces = derivative == KpointDerivative::Forces;
+    const bool stress = derivative == KpointDerivative::Stress;
+    const Box box(frame.box.cell() * units::kAngstromInBohr);
+    const double vol = box.volume();
+    if (!(vol > 0.))
+        throw std::invalid_argument("k-point HF requires a periodic cell of positive volume");
+    const auto lengths = box.lengths();
+    const double L[3] = {lengths[0], lengths[1], lengths[2]};
 
     AtomList atoms(frame, charge);
     ShellList shells(atoms, basis);
@@ -1087,16 +1073,19 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::Monk
     {
         const auto [lo, hi] = std::ranges::minmax_element(
             shells.shells, [d](const auto& a, const auto& b) { return a.center[d] < b.center[d]; });
+        double extent = 0;
+        for (int j = 0; j < 3; ++j)
+            extent += 0.5 * std::abs(box.cell()(d, j));
         reach[d] = std::max(hi->center[d] - lo->center[d],
-                            0.5 * L[d] + std::max(std::abs(lo->center[d]), std::abs(hi->center[d])));
+                            extent + std::max(std::abs(lo->center[d]), std::abs(hi->center[d])));
     }
-    auto images = image_vectors(L, rcut, reach);
+    auto images = image_vectors(box, rcut, reach);
 
     std::vector<std::array<double, 3>> kpts; // 1/Bohr
     for (const auto& point : electronic::sample_kpoints(k_points))
     {
-        kpts.push_back(
-            {2.0 * kPi * point.frac[0] / L[0], 2.0 * kPi * point.frac[1] / L[1], 2.0 * kPi * point.frac[2] / L[2]});
+        const auto k = box.recip_cell() * Vec3{point.frac[0], point.frac[1], point.frac[2]};
+        kpts.push_back({k[0], k[1], k[2]});
     }
     const int nk = static_cast<int>(kpts.size());
 
@@ -1115,10 +1104,16 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::Monk
     const int nocc = restricted ? ne_total / 2 : 0;
 
     // Probe-charge Madelung on the Monkhorst–Pack supercell (tools.madelung).
-    const double Ls[3] = {L[0] * k_points.mesh[0], L[1] * k_points.mesh[1], L[2] * k_points.mesh[2]};
+    Setup out;
+    out.box = box;
+    auto super = box.cell();
+    for (int d = 0; d < 3; ++d)
+        for (int j = 0; j < 3; ++j)
+            super(j, d) *= k_points.mesh[d];
     const double zprobe = 1.0;
     const double rprobe[1][3] = {{0.0, 0.0, 0.0}};
-    const double madelung = -2.0 * ewald_nuclear(&zprobe, rprobe, 1, Ls, kPrecision);
+    const double madelung =
+        -2.0 * ewald_nuclear(&zprobe, rprobe, 1, Box(super), kPrecision, {}, stress ? &out.probe : nullptr);
 
     std::vector<double> Z(static_cast<std::size_t>(atoms.atoms.size()));
     std::vector<std::array<double, 3>> Rarr(atoms.atoms.size());
@@ -1127,7 +1122,6 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::Monk
         Z[static_cast<std::size_t>(a)] = static_cast<double>(atoms.atoms[a].Z);
         Rarr[static_cast<std::size_t>(a)] = {atoms.atoms[a].pos[0], atoms.atoms[a].pos[1], atoms.atoms[a].pos[2]};
     }
-    Setup out;
     std::span<double> gradient;
     if (forces)
     {
@@ -1135,8 +1129,9 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::Monk
         gradient = {out.nuclear_gradient.data(), out.nuclear_gradient.size()};
         out.derivative.resize(nk);
     }
-    const double enuc = ewald_nuclear(Z.data(), reinterpret_cast<const double (*)[3]>(Rarr.data()),
-                                      static_cast<int>(atoms.atoms.size()), L, kPrecision, gradient);
+    const double enuc =
+        ewald_nuclear(Z.data(), reinterpret_cast<const double (*)[3]>(Rarr.data()),
+                      static_cast<int>(atoms.atoms.size()), box, kPrecision, gradient, stress ? &out.ion : nullptr);
     out.mesh[0] = mesh[0];
     out.mesh[1] = mesh[1];
     out.mesh[2] = mesh[2];
@@ -1167,17 +1162,17 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::Monk
     }
     std::vector<double> coords;
     std::vector<double> gv;
-    grid_geometry(L, mesh.data(), coords, gv);
-    const double k0[3] = {0.0, 0.0, 0.0};
-    const std::vector<double> coul_j = coulomb_kernel(L, mesh.data(), gv.data(), k0, false, nk, madelung, vol);
+    grid_geometry(box, mesh.data(), coords, gv);
+
+    const std::vector<double> coul_j = coulomb_kernel(box, mesh.data(), gv.data(), Vec3::zeros(), 0.);
 
     std::vector<double> coul_k(static_cast<std::size_t>(nk * nk * ng));
     for (int k2 = 0; k2 < nk; ++k2)
     {
         for (int k1 = 0; k1 < nk; ++k1)
         {
-            const double kd[3] = {kpts[k2][0] - kpts[k1][0], kpts[k2][1] - kpts[k1][1], kpts[k2][2] - kpts[k1][2]};
-            auto ck = coulomb_kernel(L, mesh.data(), gv.data(), kd, true, nk, madelung, vol);
+            const Vec3 kd = {kpts[k2][0] - kpts[k1][0], kpts[k2][1] - kpts[k1][1], kpts[k2][2] - kpts[k1][2]};
+            auto ck = coulomb_kernel(box, mesh.data(), gv.data(), kd, nk * vol * madelung);
             std::ranges::copy(ck, coul_k.begin() + (static_cast<std::ptrdiff_t>(k2) * nk + k1) * ng);
         }
     }
@@ -1206,7 +1201,11 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::Monk
     std::vector<Orth> orth(static_cast<std::size_t>(nk));
     for (int k = 0; k < nk; ++k)
     {
-        eval_ao(shells.shells, images, L, mesh, kpts[k], ao[k], forces ? &out.derivative[k] : nullptr);
+        if (box.is_orthorhombic())
+            eval_ao(shells.shells, images, L, mesh, kpts[k], ao[k], forces ? &out.derivative[k] : nullptr);
+        else
+            collocate(shells.shells, images, box, mesh, coords, kpts[k], ao[k], forces ? &out.derivative[k] : nullptr,
+                      {});
         const CMat Tm = bloch_1e(shells.shells, images, kpts[k].data(), true);
         S[static_cast<std::size_t>(k)] = bloch_1e(shells.shells, images, kpts[k].data(), false);
         CMat V = CMat::zeros(nao);
@@ -1233,7 +1232,13 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::Monk
     }
 
     out.kpts = std::move(kpts);
-    if (forces)
+    if (stress)
+    {
+        out.occupied.resize((restricted ? 1 : 2) * nk);
+        for (auto& panel : out.occupied)
+            panel.coefficients.resize(static_cast<size_t>(nao) * nao);
+    }
+    if (forces || stress)
     {
         out.shells = std::move(shells);
         out.images = std::move(images);
@@ -1253,9 +1258,9 @@ Setup setup_krhf(const Frame& frame, BasisSet basis, const ATV::electronic::Monk
 
 Setup setup_kuhf(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points, int n_alpha,
                  int n_beta, int charge, bool cpu_cycle = false, std::optional<std::array<int, 3>> mesh = {},
-                 bool forces = false)
+                 KpointDerivative derivative = KpointDerivative::None)
 {
-    Setup s = setup_krhf(frame, basis, k_points, charge, "KUHF", false, nullptr, cpu_cycle, mesh, forces);
+    Setup s = setup_krhf(frame, basis, k_points, charge, "KUHF", false, nullptr, cpu_cycle, mesh, derivative);
     if (n_alpha < 0 || n_beta < 0 || n_alpha != s.ne_total - n_beta)
     {
         throw std::runtime_error("KUHF: n_alpha + n_beta must equal the mesh electron count (sum "
@@ -1408,6 +1413,49 @@ double orbital_residual2(const std::vector<CMat>& fock, const std::vector<linalg
     return sum;
 }
 
+// Copy only the occupied columns before diagonalization replaces them.
+// Counts may move between k points. Each panel can hold the full rank.
+void capture_evaluated(Setup& s, FockWorkspace& work, int spin, const std::vector<CMat>& dm,
+                       const std::vector<linalg::CplxMatrix>& c, const std::vector<std::vector<double>>& occ)
+{
+    if (s.derivative.empty() && s.occupied.empty())
+        return;
+    work.evaluated[spin] = dm;
+    if (s.occupied.empty())
+        return;
+    for (int k = 0; k < s.nk; ++k)
+    {
+        auto& panel = s.occupied[spin * s.nk + k];
+        panel.count = 0;
+        for (size_t a = 0; a < occ[k].size(); ++a)
+        {
+            if (occ[k][a] == 0.)
+                continue;
+            for (int mu = 0; mu < s.nao; ++mu)
+                panel.coefficients[static_cast<size_t>(panel.count) * s.nao + mu] = c[k](mu, a);
+            ++panel.count;
+        }
+    }
+}
+
+void cell_virial(Frame& frame, Setup& s, const FockWorkspace& work, std::span<const std::vector<CMat>> fock)
+{
+    if (s.occupied.empty())
+        throw std::logic_error("k-point stress requires strain setup");
+    auto total = grid_strain(s.box, {s.mesh[0], s.mesh[1], s.mesh[2]}, s.shells.shells, s.images, s.kpts, s.coords,
+                             s.gv, s.ao, s.coul_j, s.coul_k, s.vnuc, work.rho, s.probe, s.occupied, mesh_fft(s));
+    for (int k = 0; k < s.nk; ++k)
+    {
+        const auto deriv = bloch_derivatives(s.shells.shells, s.images, s.kpts[k], true);
+        for (size_t sp = 0; sp < fock.size(); ++sp)
+            contract_bloch(deriv, s.shells.atom_of, work.evaluated[sp][k].a, fock[sp][k].a, fock.size() == 1 ? 2. : 1.,
+                           s.nk, total, true);
+    }
+    auto& virial = frame.meta.get(kStress);
+    for (size_t d = 0; d < total.size(); ++d)
+        virial[d] = -(total[d] + s.ion[d]) * units::kHartreeInEv;
+}
+
 GradientResult nuclear_forces(Setup& s, FockWorkspace& work, std::span<const std::vector<CMat>> fock, double energy)
 {
     if (s.derivative.empty())
@@ -1499,11 +1547,12 @@ struct KrhfCycle
 void krhf_cycle_delete(KrhfCycle* cycle) { std::default_delete<KrhfCycle>{}(cycle); }
 
 KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
-                               int charge, double sigma, std::optional<std::array<int, 3>> mesh, bool forces)
+                               int charge, double sigma, std::optional<std::array<int, 3>> mesh,
+                               KpointDerivative derivative)
 {
     KrhfCycleOwner own(new KrhfCycle, &krhf_cycle_delete);
     own->sigma = sigma;
-    own->setup = setup_krhf(frame, basis, k_points, charge, "KRHF", true, nullptr, true, mesh, forces);
+    own->setup = setup_krhf(frame, basis, k_points, charge, "KRHF", true, nullptr, true, mesh, derivative);
     // init_guess_by_1e: occupy the core Hamiltonian (hf.kernel dm0).
     const auto& s = own->setup;
     own->work.prepare(s.nk, s.nao, s.ng, 1);
@@ -1527,8 +1576,7 @@ void krhf_cycle_fock(KrhfCycle& c)
     assemble_vhf_fock(s.H, c.work.vj, c.work.vk.front(), -0.5, c.fock, c.work.vhf);
     if (c.sigma == 0)
         c.work.residual = std::sqrt(orbital_residual2(c.fock, c.cmo, c.current.occupations));
-    if (!s.derivative.empty())
-        c.work.evaluated[0] = c.dm;
+    capture_evaluated(c.setup, c.work, 0, c.dm, c.cmo, c.current.occupations);
     std::swap(c.current, c.evaluated);
     c.energy = energy_elec(c.dm, s.H, c.work.vhf) + s.enuc;
 }
@@ -1620,10 +1668,11 @@ void kuhf_cycle_density(KuhfCycle& c)
 }
 
 KuhfCycleOwner kuhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
-                               int n_alpha, int n_beta, int charge, std::optional<std::array<int, 3>> mesh, bool forces)
+                               int n_alpha, int n_beta, int charge, std::optional<std::array<int, 3>> mesh,
+                               KpointDerivative derivative)
 {
     KuhfCycleOwner own(new KuhfCycle, &kuhf_cycle_delete);
-    own->setup = setup_kuhf(frame, basis, k_points, n_alpha, n_beta, charge, true, mesh, forces);
+    own->setup = setup_kuhf(frame, basis, k_points, n_alpha, n_beta, charge, true, mesh, derivative);
     own->n_alpha = n_alpha;
     own->n_beta = n_beta;
     // init_guess_by_1e: occupy the core Hamiltonian (hf.kernel dm0).
@@ -1665,8 +1714,7 @@ void kuhf_cycle_fock(KuhfCycle& c)
     {
         auto& vhf = c.work.vhf;
         assemble_vhf_fock(s.H, c.work.vj, c.work.vk[sp], -1.0, c.fock[sp], vhf);
-        if (!s.derivative.empty())
-            c.work.evaluated[sp] = c.dm[sp];
+        capture_evaluated(c.setup, c.work, sp, c.dm[sp], c.cmo[sp], c.occupations[sp]);
         residual2 += orbital_residual2(c.fock[sp], c.cmo[sp], c.occupations[sp]);
         e_elec += energy_elec(c.dm[sp], s.H, vhf);
     }
@@ -1677,6 +1725,24 @@ void kuhf_cycle_fock(KuhfCycle& c)
 double kuhf_cycle_residual(const KuhfCycle& c) { return c.work.residual; }
 GradientResult krhf_cycle_forces(KrhfCycle& c) { return nuclear_forces(c.setup, c.work, {&c.fock, 1}, c.energy); }
 GradientResult kuhf_cycle_forces(KuhfCycle& c) { return nuclear_forces(c.setup, c.work, c.fock, c.energy); }
+
+void publish_kpoint_stress(Frame& frame, KrhfCycle& c) { cell_virial(frame, c.setup, c.work, {&c.fock, 1}); }
+
+void publish_kpoint_stress(Frame& frame, KuhfCycle& c) { cell_virial(frame, c.setup, c.work, c.fock); }
+
+Strain kpoint_pressure(const Frame& frame)
+{
+    const auto style = units::has_frame_units(frame) ? units::PhysicalUnits::from_style(units::frame_profile(frame),
+                                                                                        units::reduced_reference(frame))
+                                                     : units::PhysicalUnits::from_style("electronic");
+    const auto length = style.length();
+    const units::Conversion scale(style.energy() / (length * length * length), style.pressure());
+    Strain result{};
+    const auto& virial = frame.meta.get(kStress);
+    for (size_t d = 0; d < result.size(); ++d)
+        result[d] = scale(virial[d] / frame.box.volume());
+    return result;
+}
 
 void publish_kpoint_forces(Frame& frame, const GradientResult& result, bool accumulate)
 {

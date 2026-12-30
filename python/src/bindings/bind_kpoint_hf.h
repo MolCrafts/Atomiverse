@@ -6,6 +6,7 @@
 #include "force_array.h"
 #include "k_points.h"
 #include "molpy_frame_bridge.h"
+#include "result_array.h"
 #include "scf_headers.h"
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/vector.h>
@@ -43,6 +44,22 @@ void bind_kpoint_operations(nb::class_<Method>& cls)
             },
             nb::arg("frame"), "Return the cell energy [Ha] and convergence record. Leave forces unchanged.")
         .def(
+            "calc_stress",
+            [](Method& self, const nb::object& frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*ref);
+                const auto result = [&] {
+                    nb::gil_scoped_release release;
+                    return self.calc_stress(work);
+                }();
+                ATV::cpu::to_molpy(work, *ref);
+                return to_vector_array(result);
+            },
+            nb::arg("frame"),
+            "Return mechanical stress (xx, yy, zz, xy, xz, yz) in Frame pressure units. "
+            "Hold fractional positions, reduced k points and FFT dimensions fixed. "
+            "Requires converged integer filling. Overwrite energy and extensive stress, preserving forces.")
+        .def(
             "calc_forces",
             [](Method& self, const nb::object& frame) {
                 auto ref = borrow_molpy_frame(frame);
@@ -62,7 +79,7 @@ inline void bind_kpoint_hf(nb::module_& m)
 {
     using namespace ATV::cpu::scf;
     bind_monkhorst_pack(m);
-    nb::class_<KRHF> r(m, "KRHF", "Restricted periodic HF on a full mesh. Forces require sigma_ha=0.");
+    nb::class_<KRHF> r(m, "KRHF", "Restricted periodic HF on a full mesh. Forces and stress require sigma_ha=0.");
     r.def(
          "__init__",
          [](KRHF* self, const std::string& basis, int charge, double tol, int max_iter, double sigma) {

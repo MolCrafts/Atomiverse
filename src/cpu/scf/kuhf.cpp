@@ -231,6 +231,8 @@ void KUHF::commit(Frame& frame, int executed, int cap, Write write, GradientResu
         throw std::runtime_error("KUHF: SCF did not converge in " + std::to_string(cap) +
                                  " iterations (last |energy| = " + std::to_string(last) + " Ha)");
     }
+    if (write == Write::Stress)
+        internal::publish_kpoint_stress(frame, *loop_->cycle);
     if (forces)
     {
         *forces = internal::kuhf_cycle_forces(*loop_->cycle);
@@ -264,7 +266,9 @@ void KUHF::solve(Frame& frame, Write write, GradientResult* forces)
     try
     {
         loop_->cycle = internal::kuhf_cycle_open(frame, basis_, k_points_, n_alpha_, n_beta_, charge_, fft_mesh_,
-                                                 forces != nullptr);
+                                                 write == Write::Stress ? internal::KpointDerivative::Stress
+                                                 : forces               ? internal::KpointDerivative::Forces
+                                                                        : internal::KpointDerivative::None);
         const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
         int executed = 0;
         for (int it = 0; it < max_iter_; ++it)
@@ -310,13 +314,20 @@ BigInt KUHF::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt budg
     if (!ctx.exec.runtime)
         throw std::runtime_error("cpu::scf::KUHF: nested run has no Runtime");
     loop_->cycle = internal::kuhf_cycle_open(frame, basis_, k_points_, n_alpha_, n_beta_, charge_, fft_mesh_,
-                                             ctx.exec.forces_requested);
+                                             ctx.exec.forces_requested ? internal::KpointDerivative::Forces
+                                                                       : internal::KpointDerivative::None);
     const ATV::detail::ScopeExit release([this] { loop_->cycle.reset(); });
     const int cap = budget > 0 ? ATV::detail::iteration_cap(budget) : max_iter_;
     const auto executed = static_cast<int>(cpu::Driver<ATV::scf::Phase>::run_nested(ctx, frame, cap));
     GradientResult result;
     commit(frame, executed, cap, Write::Accumulate, ctx.exec.forces_requested ? &result : nullptr);
     return executed;
+}
+
+std::array<double, 6> KUHF::calc_stress(Frame& frame)
+{
+    solve(frame, Write::Stress);
+    return internal::kpoint_pressure(frame);
 }
 
 GradientResult KUHF::calc_forces(Frame& frame)

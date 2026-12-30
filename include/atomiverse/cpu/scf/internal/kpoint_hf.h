@@ -5,7 +5,7 @@
 ///   correction of the exchange divergence. RHF uses vhf = J − ½K; UHF uses J =
 ///   Ja+Jb and vhf = J−K per spin. The full mesh may be shifted or Γ-centered.
 ///
-/// All-electron s and p functions on an orthorhombic cell; l > 1 throws. KUHF uses the same FFT J/K; only the
+/// All-electron s and p functions on a periodic cell; l > 1 throws. KUHF uses the same FFT J/K; only the
 /// spin assembly differs. The iteration lives on `cpu::scf::KUHF` (`Driver<scf::Phase>`), not here.
 #pragma once
 
@@ -45,16 +45,17 @@ std::array<int, 3> fft_mesh_orthorhombic(const double L_bohr[3], const PgtoSpec*
 ///        (overlap + kinetic penalty).
 double lattice_rcut(const PgtoSpec* prims, int nprim, double precision);
 
-/// @brief Ewald nuclear repulsion [Hartree]for a 3D orthorhombic cell (Martin
+/// @brief Ewald nuclear repulsion [Hartree] for a 3D cell (Martin
 ///        App. F2, as corrected there).
 /// @param Z       Nuclear charges [e], length `natm`.
 /// @param R       Positions [Bohr], `R[a][3]`.
 /// @param natm    Atom count.
-/// @param L_bohr  Orthorhombic edges [Bohr].
+/// @param box  Lattice columns [Bohr].
 /// @param precision Relative cutoff.
 /// @param gradient Optional additive energy gradient [Ha/Bohr], xyz per atom.
-double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const double L_bohr[3], double precision,
-                     std::span<double> gradient = {});
+/// @param strain Optional additive strain derivative [Ha].
+double ewald_nuclear(const double* Z, const double (*R)[3], int natm, const Box& box, double precision,
+                     std::span<double> gradient = {}, std::array<double, 6>* strain = nullptr);
 
 /// @brief Check positive odd dimensions and return the representable grid size.
 int fft_grid_size(std::array<int, 3> mesh);
@@ -148,6 +149,13 @@ KrhfStatic krhf_assemble(const Frame& frame, BasisSet basis, const ATV::electron
 KrhfStatic kuhf_assemble(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
                          int n_alpha, int n_beta, int charge);
 
+enum class KpointDerivative
+{
+    None,
+    Forces,
+    Stress
+};
+
 /// @brief One restricted k-point SCF state. The driver walks it; this type
 ///        does not decide convergence.
 ///
@@ -163,16 +171,16 @@ void krhf_cycle_delete(KrhfCycle* cycle);
 using KrhfCycleOwner = std::unique_ptr<KrhfCycle, void (*)(KrhfCycle*)>;
 
 /// @brief Assemble the cell and the core-Hamiltonian density guess.
-/// @param frame Orthorhombic geometry [Å].
+/// @param frame Periodic geometry [Å].
 /// @param basis Gaussian basis (s and p functions for CPU cycles).
 /// @param k_points Full mesh (`require_full_mesh`).
 /// @param charge Cell charge [e].
 /// @param sigma Fermi width [Ha], zero for integer filling.
 /// @param mesh Optional fixed quadrature dimensions.
-/// @param forces Retain the fixed-cell derivatives and the evaluated density.
+/// @param derivative Retain the evaluated state for the requested derivative.
 KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
                                int charge, double sigma = 0, std::optional<std::array<int, 3>> mesh = {},
-                               bool forces = false);
+                               KpointDerivative derivative = KpointDerivative::None);
 
 /// Occupations used for the most recent energy trace.
 const KrhfFilling& krhf_cycle_filling(const KrhfCycle& cycle);
@@ -214,7 +222,7 @@ void kuhf_cycle_delete(KuhfCycle* cycle);
 using KuhfCycleOwner = std::unique_ptr<KuhfCycle, void (*)(KuhfCycle*)>;
 
 /// @brief Assemble the cell and the core-Hamiltonian density guess.
-/// @param frame Orthorhombic geometry [Å].
+/// @param frame Periodic geometry [Å].
 /// @param basis Gaussian basis (s and p functions for CPU cycles).
 /// @param k_points Full mesh (`require_full_mesh`).
 /// @param n_alpha α electrons across the mesh (`KUHF.nelec`).
@@ -222,10 +230,10 @@ using KuhfCycleOwner = std::unique_ptr<KuhfCycle, void (*)(KuhfCycle*)>;
 /// @param charge Cell charge [e]. `n_alpha + n_beta` must equal
 ///        `(ΣZ)*nk − charge`.
 /// @param mesh Optional fixed quadrature dimensions.
-/// @param forces Retain the fixed-cell derivatives and the evaluated density.
+/// @param derivative Retain the evaluated state for the requested derivative.
 KuhfCycleOwner kuhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
                                int n_alpha, int n_beta, int charge, std::optional<std::array<int, 3>> mesh = {},
-                               bool forces = false);
+                               KpointDerivative derivative = KpointDerivative::None);
 
 /// @brief `KUHF.get_veff` + `energy_elec` for the current spin densities.
 ///        J = Ja+Jb, vhf = J−K per spin. Stores the total energy
@@ -253,6 +261,11 @@ double kuhf_cycle_residual(const KuhfCycle& cycle);
 GradientResult krhf_cycle_forces(KrhfCycle& cycle);
 /// @brief Analytic nuclear forces of the evaluated unrestricted densities.
 GradientResult kuhf_cycle_forces(KuhfCycle& cycle);
+/// @brief Publish the extensive negative strain derivative [eV].
+void publish_kpoint_stress(Frame& frame, KrhfCycle& cycle);
+void publish_kpoint_stress(Frame& frame, KuhfCycle& cycle);
+/// @brief Convert the extensive virial to pressure in the Frame style.
+std::array<double, 6> kpoint_pressure(const Frame& frame);
 /// @brief Publish the force contribution in electronic units.
 void publish_kpoint_forces(Frame& frame, const GradientResult& result, bool accumulate);
 

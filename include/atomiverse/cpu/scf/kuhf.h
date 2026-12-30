@@ -1,5 +1,5 @@
 /// @file cpu/scf/kuhf.h
-/// @brief k-point unrestricted Hartree–Fock on an orthorhombic cell.
+/// @brief k-point unrestricted Hartree–Fock on a periodic cell.
 ///
 /// The SCF loop is `cpu::Driver<scf::Phase>` (`fock → mix → diagonalize →
 /// density →
@@ -29,8 +29,8 @@ namespace ATV::cpu::scf
 
 /// @brief Unrestricted Hartree–Fock with Monkhorst–Pack k-point sampling.
 ///
-/// All-electron FFT Coulomb and exchange for s and p Gaussians on an
-/// orthorhombic `Frame.box`. Higher angular momenta are unsupported.
+/// All-electron FFT Coulomb and exchange for s and p Gaussians on a
+/// periodic `Frame.box`. Higher angular momenta are unsupported.
 /// `n_alpha` and `n_beta` are the electron counts across the whole mesh, not a
 /// per-k copy: the spin `n_alpha - n_beta` does not scale with the number of
 /// k-points.
@@ -126,6 +126,11 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF
     /// @param frame Geometry and cell. Energy and force columns are overwritten in Frame units.
     /// @return Forces [eV/Å] and total cell energy [eV].
     GradientResult calc_forces(Frame& frame);
+    /// @brief Mechanical stress at fixed fractional coordinates, k mesh and FFT dimensions.
+    /// @param frame Periodic geometry. Overwrites energy and extensive stress in Frame units.
+    /// @return xx, yy, zz, xy, xz, yz in Frame pressure units (default eV/Å³).
+    /// @throws std::runtime_error if the integer-occupation solve fails to converge.
+    std::array<double, 6> calc_stress(Frame& frame);
 
     /// @brief Last converged total energy [Hartree].
     /// @return Total energy [Hartree], nuclear repulsion included.
@@ -146,13 +151,14 @@ class KUHF : public cpu::Driver<ATV::scf::Phase>, public HF
     {
         None,
         Overwrite,
+        Stress,
         Accumulate
     };
 
     /// @brief Standalone SCF on this driver's Runtime.
     /// @param frame Geometry in. Energy [eV] is written when `write` says so.
     /// @param forces Optional force result destination.
-    /// @param write `Overwrite` or `None`.
+    /// @param write `Overwrite`, `Stress` or `None`.
     void solve(Frame& frame, Write write, GradientResult* forces = nullptr);
 
     /// @brief Store the converged energy [Hartree] and write [eV] when asked.

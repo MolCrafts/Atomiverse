@@ -34,7 +34,7 @@ TEST(KpointHf, EwaldNuclearMatchesPyscfForH2Cell)
 {
     const double Z[2] = {1.0, 1.0};
     const double R[2][3] = {{0.0, 0.0, 0.0}, {0.0, 0.0, 1.4}};
-    const double L[3] = {4.0, 4.0, 4.0};
+    const auto L = cpu::Box::cubic(4.);
     // pyscf.pbc.gto.cell.ewald on this cell (precision 1e-8).
     const double got = ewald_nuclear(Z, R, 2, L, 1e-8);
     EXPECT_NEAR(got, -0.6281049380287604, 1e-10);
@@ -333,7 +333,7 @@ TEST(KpointHf, EwaldNuclearAddsTheCellGradientOnce)
     // PySCF 2.15.1 grad.krhf.grad_nuc, H2 in a 4 Bohr cube, precision 1e-8.
     const double z[] = {1, 1};
     const double r[][3] = {{.13, .28, .31}, {.42, .51, 1.66}};
-    const double lengths[] = {4, 4, 4};
+    const auto lengths = cpu::Box::cubic(4.);
     const double expected[] = {.09722363430366084, .07726320286924986, .3764830820263404};
     double gradient[6] = {1, 1, 1, 1, 1, 1};
     ewald_nuclear(z, r, 2, lengths, 1e-8, gradient);
