@@ -80,7 +80,16 @@ void MixStage::launch(const cpu::LaunchContext& ctx)
             }
             else
             {
-                auto [Fa_diis, Fb_diis] = diis_.step(F_alpha_, err_alpha_, F_beta_, err_beta_);
+                // A common scale leaves the constrained minimizer unchanged.
+                // The convergence test continues to read the physical commutators.
+                const bool scale = error_scale_ > 1.;
+                if (scale)
+                {
+                    scaled_alpha_.assign(err_alpha_ * error_scale_);
+                    scaled_beta_.assign(err_beta_ * error_scale_);
+                }
+                auto [Fa_diis, Fb_diis] =
+                    diis_.step(F_alpha_, scale ? scaled_alpha_ : err_alpha_, F_beta_, scale ? scaled_beta_ : err_beta_);
                 F_alpha_ = Fa_diis;
                 F_beta_ = Fb_diis;
             }

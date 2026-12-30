@@ -190,10 +190,12 @@ class MixStage : public cpu::Component
     linalg::internal::DIISMixer diis_; ///< Private CDIIS subspace history.
     internal::EDIISMixer ediis_;       ///< Far-field EDIIS history (F, D, E).
     internal::ADIISMixer adiis_;       ///< Far-field ADIIS history (F, D).
-    RealMatrix shift_output_;          ///< Exchanged with each shifted Fock.
-    RealMatrix shift_product_;         ///< Reusable S D_occ level-shift product.
-    RealMatrix shift_density_;         ///< Restricted occupancy-one density scratch.
-    bool switched_ = false;            ///< Permanent EDIIS/ADIIS→CDIIS latch.
+    double error_scale_ = 1.;
+    RealMatrix scaled_alpha_, scaled_beta_;
+    RealMatrix shift_output_;  ///< Exchanged with each shifted Fock.
+    RealMatrix shift_product_; ///< Reusable S D_occ level-shift product.
+    RealMatrix shift_density_; ///< Restricted occupancy-one density scratch.
+    bool switched_ = false;    ///< Permanent EDIIS/ADIIS→CDIIS latch.
 };
 
 } // namespace ATV::cpu::scf

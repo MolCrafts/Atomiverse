@@ -621,6 +621,18 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
             std::any_of(ints.shells.begin(), ints.shells.end(), [](const auto& shell) { return shell.l == 4; }))
             eff_grad = std::min(eff_grad, 1e-11);
     }
+    if constexpr (std::is_same_v<D, UHF>)
+    {
+        // The bordered CDIIS solve projects eigenvalues below 1e-14.
+        // For tight UHF references keep the squared target error two
+        // orders above that floor, using one scale throughout the history.
+        mix_stage_->error_scale_ = std::clamp(1e-6 / eff_grad, 1., 1e6);
+        if (mix_stage_->error_scale_ > 1.)
+        {
+            mix_stage_->scaled_alpha_.resize({X_.shape(1), X_.shape(1)});
+            mix_stage_->scaled_beta_.resize(mix_stage_->scaled_alpha_.shape());
+        }
+    }
     converged_stage_->set_tolerances(eff_tol, eff_grad);
 
     // ── Loop: fock → mix → diagonalize → density → check ──────────────────────
