@@ -17,8 +17,8 @@ using namespace atv_perf;
 
 // atv_perf run --case semiempirical.dftb2-fermi-periodic-cpu --size 5 --threads 1
 // 200 C, 3000 K, folded 2x2x2. Best of five alternating energy calls after warm-up
-// on AMD EPYC 9655, one thread each. Native 26.224 s, Python calc_energy 26.651 s,
-// DFTB+ 26.1 with force printing off 18.899 s.
+// on AMD EPYC 9655, one thread each. Native 12.871 s, Python calc_energy 12.026 s,
+// DFTB+ 26.1 with force printing off 17.780 s.
 ATV_PERF_CASE(s, {"semiempirical.dftb2-fermi-periodic-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
