@@ -389,7 +389,12 @@ double casci_force_norm(Frame& frame)
     return magnitude(CASCI{hf}.calc_forces(frame, Active, Active).forces);
 }
 
-// atv_perf run --case scf.casci-gradient-cpu --size 86 --variant cas6 --threads 1 --warmup 1 --repeats 5
+// atv_perf run --case scf.casci-gradient-cpu --size 86 --variant cas6 --threads 1 --warmup 0 --repeats 1
+// AMD EPYC 9655, one busy thread each. Discard one warm-up round, then alternate five rounds.
+// Fresh MINAO RHF (1e-12 Ha, residual 1e-10), fixed orbitals, one root, analytic forces including RHF.
+// H86, 172 Cartesian 6-31G AOs. Best seconds for native, Python calc_forces and PySCF 2.15.1 (range).
+// cas4: 4.26994, 4.17144, 76.7962 (76.796–95.667), one-minute load 123–228.
+// cas6: 5.88348, 5.06143, 73.298 (73.298–109.932), one-minute load 109–290.
 // CAS(4,4) and (6,6) have 36 and 400 determinants. CAS(8,8) needs 4900, above the dense CI limit of 2000.
 ATV_PERF_CASE(s, {"scf.casci-gradient-cpu",
                   Backend::cpu,
