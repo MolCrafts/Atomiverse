@@ -126,7 +126,9 @@ void AngleDipole::launch(const LaunchContext& ctx)
         for (int a = begin; a < end; ++a)
         {
             const int* tuple = cache_.flat.data() + 3 * std::ptrdiff_t{a};
-            const int i = tuple[0], j = tuple[1], type = tuple[2];
+            const int i = tuple[0];
+            const int j = tuple[1];
+            const int type = tuple[2];
             const Vec3 mu{mx[i], my[i], mz[i]};
             const double m2 = mu.norm_squared();
             if (!(m2 > 0) || !std::isfinite(m2))
@@ -134,7 +136,8 @@ void AngleDipole::launch(const LaunchContext& ctx)
                 invalid.store(true, std::memory_order_relaxed);
                 continue;
             }
-            Vec3 d{double(x[j]) - x[i], double(y[j]) - y[i], double(z[j]) - z[i]};
+            Vec3 d{static_cast<double>(x[j]) - x[i], static_cast<double>(y[j]) - y[i],
+                   static_cast<double>(z[j]) - z[i]};
             f.box.min_image(d.x(), d.y(), d.z());
             const double r2 = d.norm_squared();
             if (r2 < 1e-200)

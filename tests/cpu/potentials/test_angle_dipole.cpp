@@ -118,4 +118,45 @@ TEST_F(AngleDipole, LaunchSkipsVanishingArmsAndCouples)
         EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyAngle), 0.);
     }
 }
+
+TEST_F(AngleDipole, BuildRequiresStorageRealMoments)
+{
+    auto& atoms = frame.block("atoms");
+    atoms.erase("mux");
+    atoms.insert("mux", {ColDType::Int, 1, ColGroup::Core, 0, kColState, kDynamicFieldId});
+    EXPECT_THROW(angle.build({context, frame}), cpu::column_error);
+}
+
+#ifdef _OPENMP
+TEST_F(AngleDipole, LaunchReducesSharedMomentsAcrossChunks)
+{
+    // For d = x and mu = y, K=1, gamma0=0, each term gives U=1, F_R=2y, tau=-2z.
+    constexpr int terms = 2 * cpu::md::ForcePass::kMinTermsPerThread;
+    frame.grow_angle_per_atom(terms);
+    for (int i = 1; i < terms; ++i)
+        frame.add_angle(1, 8, 15, 0);
+    frame.span(kAtom_x)[0] = 0;
+    frame.span(kAtom_x)[1] = 1;
+    frame.span(kAtom_y)[1] = frame.span(kAtom_y)[0];
+    frame.span(kAtom_z)[1] = frame.span(kAtom_z)[0];
+    frame.span(cpu::kPointMoments[0])[0] = 0;
+    frame.span(cpu::kPointMoments[1])[0] = 1;
+    frame.span(cpu::kPointMoments[2])[0] = 0;
+    cpu::md::ChunkForces arena;
+    context.md.chunk_forces = &arena;
+    const int previous = omp_get_max_threads();
+    omp_set_num_threads(2);
+    cpu::AngleDipole right({1}, {0});
+    right.build({context, frame});
+    right.launch({context, frame, 0, 0, true, true});
+    EXPECT_TRUE(arena.pending());
+    arena.flush();
+    omp_set_num_threads(previous);
+    context.md.chunk_forces = nullptr;
+    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergyAngle), terms);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[0], -2 * terms);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fy)[1], 2 * terms);
+    EXPECT_DOUBLE_EQ(frame.span(cpu::kPointTorques[2])[0], -2 * terms);
+}
+#endif
 } // namespace
