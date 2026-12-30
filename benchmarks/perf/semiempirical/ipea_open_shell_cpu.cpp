@@ -13,7 +13,9 @@ using namespace atv_perf;
 
 // atv_perf run --case semiempirical.ipea-open-shell-cpu --size 160 --threads 1
 // xtb 6.8.0 --gfn 1 --vparam param_ipea-xtb.txt --etemp 300 --acc 0.01
-// --iterations 250 --norestart --parallel 1. Doublet gradient and singlet ion energies.
+// --iterations 250 --norestart --parallel 1. Doublet --grad and singlet --sp for Q = +1, -1.
+// C321H323 (644 atoms), AMD EPYC 9655, one thread each, best of five alternating
+// calls after warm-up. Python IPEA.calc_forces 42.8957 s, atv_perf 46.5707 s, xtb 63.6297 s.
 ATV_PERF_CASE(s, {"semiempirical.ipea-open-shell-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
