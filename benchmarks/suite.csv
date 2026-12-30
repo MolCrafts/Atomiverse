@@ -142,7 +142,7 @@ scf.rohf,hartree-fock/rohf-molecular-energy,PySCF,
 scf.roks,dft/roks,PySCF,
 scf.rpa,excited-states/direct-rpa,PySCF,--variant warm --size 8
 scf.rt-tdhf,excited-states/real-time-tdhf-rhf,PySCF,--variant warm --size 30 --steps 10
-scf.rt-tdhf-uhf,excited-states/real-time-tdhf-uhf,PySCF,--size 144 --steps 20 --threads 1
+scf.rt-tdhf-uhf,excited-states/real-time-tdhf-uhf,PySCF,--size 120 --steps 100 --threads 1
 scf.sa-casscf,post-hf/state-averaged-cas-ras-gas-dmrg,PySCF,
 scf.scs-mp2,post-hf/scs-mp2-sos-mp2,PySCF,
 scf.selected-ci,post-hf/variational-selected-ci,PySCF,
