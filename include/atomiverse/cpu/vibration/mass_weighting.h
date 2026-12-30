@@ -51,10 +51,10 @@ class MassWeighting : public cpu::Component
 
     /// @brief Convert the Hessian to atomic units and mass-weight it.
     ///
-    /// Active only on the finalize pass (`ctx.step >= 6N`), once every
+    /// Active only on the finalize pass (`ctx.step >= 2D`), once every
     /// Hessian row has been written and symmetrized. Reads each atom's
     /// atomic number from `frame.span(kAtom_atomic_number)`, fetches the IUPAC-2013
-    /// mass, then writes `ws_->hessian_mw` with
+    /// mass, then fills `ws_->hessian_mw` in mobile coordinate order with
     /// `H^mw_{ia,jb} = H_{ia,jb} * unit_conv / sqrt(m_i m_j)`.
     ///
     /// @param ctx Launch context; `ctx.step` is the displacement index.

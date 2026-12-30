@@ -1842,7 +1842,7 @@ energy shift applies only to the polar pair term.
 
 ## OBC-I and OBC-II implicit solvent
 
-Use `GbObc1` (Amber `igb=2`, zero salt) or `GbObc2` with `Evaluate`
+Use `GbObc1` (Amber `igb=2`) or `GbObc2` with `Evaluate`
 for the solvent contribution to energy and
 forces. Each atom needs a charge (zero is valid) and a zero-based
 `type_id` indexing both the intrinsic radii and dimensionless screening
@@ -1872,6 +1872,7 @@ gb = atv.potentials.GbObc1(
     10.0,
     solute=1.0,
     solvent=78.3,
+    kappa=0.125,  # inverse Å, equivalent to 1.25 inverse nm
 )
 driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(10.0, 0.5))
 driver.set_evaluator(gb).run(frame)
@@ -1879,7 +1880,7 @@ print(frame.meta["energy"], gb.polar_energy, gb.ace_energy)
 print(dict(zip(gb.radius_tags, gb.born_radii)))
 ```
 
-For a single CUDA device, reuse the frame above with a solvent from
+For a zero-salt calculation on a single CUDA device, reuse the frame above with a solvent from
 `atomiverse.potentials.cuda`. Mount it on an `Evaluate` driver with the
 same device. Both models share the CPU mode enum and constructor units.
 
@@ -1892,8 +1893,19 @@ driver.set_neighbor(atv.neighbor.NeighborList(10.0, 0.5)).set_evaluator(gb).run(
 print(frame.meta["energy"], dict(zip(gb.radius_tags, gb.born_radii)))
 ```
 
-The default `Mode.NoCutoff` uses all pairs without images and needs no
-neighbor list. Both `Mode.CutoffNonPeriodic` and `Mode.CutoffPeriodic`
+The default `Mode.NoCutoff` uses unwrapped separations. On CPU, register a
+half list with `Evaluate.set_neighbor` in every mode. For `NoCutoff`, leave
+the solvent cutoff at zero and choose a list cutoff larger than the greatest
+unwrapped separation, including neutral atoms. An incomplete list raises an
+error. For the two atoms above the following list covers the entire solute.
+
+```python
+gb = atv.potentials.GbObc2([1.5, 1.7], [0.8, 0.9], kappa=0.125)
+driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(4.0, 0.5))
+driver.set_evaluator(gb).run(frame)
+```
+
+`single_point` cannot register a neighbor list. Both `Mode.CutoffNonPeriodic` and `Mode.CutoffPeriodic`
 need a positive cutoff and a neighbor list whose interaction cutoff is at least
 the solvent cutoff. The Verlet skin does not count toward this minimum.
 OBC-I excludes pairs exactly at the cutoff, so equal cutoffs work with
@@ -1911,6 +1923,24 @@ Radii and cutoff use run lengths (Å here). Intrinsic radii must exceed
 kJ/mol/nm². It defaults to 28.3919551 divided by 4π for OBC-I and
 2.25936 for OBC-II. Set it to zero for polar energy alone. Both models
 require a single rank.
+
+The read-only `kappa` is a finite, nonnegative inverse run length.
+Zero (the default) disables salt screening. Salt changes the polar energy
+and its forces while leaving the Born radii and ACE energy unchanged.
+With Coulomb constant $K$ and relative permittivities $\epsilon_{in}$
+and $\epsilon_{out}$, each polar term is
+
+$$
+E(x) = K Q \left(\frac{e^{-\kappa x}}{\epsilon_{out}}
+                 - \frac{1}{\epsilon_{in}}\right) (1/x - c).
+$$
+
+For a self term, $x=B_i$, $Q=q_i^2/2$ and $c=0$. For a pair,
+$x^2=r^2+B_i B_j \exp[-r^2/(4B_i B_j)]$, $Q=q_i q_j$, and $c$ is
+the inverse solvent cutoff or zero without a cutoff. The force differentiates
+the entire product, including the salt dependence of the shifted term and
+the dependence of both Born radii on all screening neighbors. The solvent
+energy excludes direct vacuum Coulomb interactions.
 
 Read the energies in run units (kcal/mol here) after a successful run.
 The next evaluation replaces the results. Each read of `born_radii` and
@@ -2309,7 +2339,13 @@ analytic forces. Use an all-electron basis. ECP centers and Hessians
 are incompatible with this option.
 
 Examples of `basis` names include `STO-3G`, `6-31G`, `6-31G*`, `6-31+G*`,
-`def2-SVP`, `def2-TZVP` and `aug-cc-pVDZ`.
+`def2-SVP`, `def2-mTZVP`, `def2-TZVP` and `aug-cc-pVDZ`.
+
+For example, `atv.scf.RKS("def2-mTZVP", "PBE")` uses spherical orbitals
+with PBE. The [water example](../tutorial/ch04-basis-sets.md#def2-mtzvp-orbitals)
+shows the Frame and convergence settings. H–Kr retain all electrons.
+Rb–La and Hf–Rn use def2-ECP, Ce–Yb and Th–Lr use Stuttgart RSC 1997
+with 28 and 60 core electrons respectively. Lu and Fr–Ac are unavailable.
 
 The `ROKS`, `RKS` and `UKS` constructors accept these `xc` names.
 `LSDA`, `PZ81`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `BLYP`, `OptB88VdW`,
@@ -2893,6 +2929,25 @@ assert mf.converged()
 result = scf.UKSTDDFT(mf).solve(5)
 print(result.energy_ev)  # approximately 7.621, 7.642, 7.642, 8.386, 8.386 eV
 ```
+
+For a converged, integer-occupied LSDA reference, both
+`atv.scf.TDDFT(mf)` and `atv.scf.UKSTDDFT(mf)` can
+[select a smaller response space](../tutorial/methods/scf-tddft.md#select-core-excitations-or-an-orbital-energy-window).
+
+- `td.cvs(n_states, n_core)` retains all virtual partners of the
+  lowest `n_core` occupied orbitals **in each spin**. Ties follow orbital
+  index. Use `1 <= n_core <= min(n_alpha, n_beta)`.
+- `td.rew(n_states, min_ev, max_ev)` retains pairs with orbital gaps
+  inside the inclusive finite bounds in eV. One spin may contribute zero
+  pairs. The excitation energies can lie outside the window.
+
+The combined retained count must be between `n_states` and 512, with
+at least one requested root. Invalid counts, empty windows and reversed
+bounds raise `ValueError`. A failed or unconverged latest solve raises
+`RuntimeError`, as do nonpositive gaps and unstable or zero modes.
+The channel argument is ignored. Each call uses the original reference
+and leaves `solve` and `calc_forces` in the full space. These selections
+apply only to full response, and provide no projected forces.
 
 ### Total forces on an excited radical
 
@@ -3611,7 +3666,7 @@ stationary point; on a non-stationary geometry the driver does not fail, it
 silently returns the curvature of a slope, usually with spurious imaginary
 modes.
 
-The mode count is the **projected** one: `frequencies` has exactly 3N−6
+For a free molecule, `frequencies` has exactly 3N−6
 entries (3N−5 for a linear molecule, and none at all for a lone atom), never
 3N with five near-zero values to filter out. Imaginary modes — directions in
 which the energy curves *down*, so the geometry is a saddle point — come back
@@ -3654,8 +3709,6 @@ print(result.zpe, result.g_thermal)  # [Hartree]
 print(result.s_tot)  # [Hartree/K]
 ```
 
-`run()` evaluates forces on a private copy and leaves the input frame unchanged.
-
 Both molecular Hessian calls return fresh float64 arrays for
 `reduced_masses` (amu) and `force_constants` (eV/Å²). Each entry follows
 the corresponding column of `normal_modes` and the same index in
@@ -3670,6 +3723,13 @@ In the bond-length coordinate, the well curvature is
 stretch is `ν̃ = √(k/μ) / (2πc) = 26.456348 cm⁻¹`. The only error budget
 between that closed form and the printed number is the central-difference
 truncation at h = 1e-3 Å, which is 2.1 × 10⁻⁶ relative.
+
+For a [fixed environment](../tutorial/ch14-vibrations.md#vibrations-against-a-fixed-environment),
+use `run_partial(frame)` with `atoms.fixed` or tagged `fixed_axes`. Leave at
+least one coordinate fixed and one mobile. The result keeps every mobile
+mode, including zero and imaginary frequencies. It omits gas-phase
+thermochemistry and leaves `last_result()` unchanged. Both `run(frame)` and
+`run_partial(frame)` displace a private copy and leave the input frame unchanged.
 
 **Masses come from atomic numbers.** The driver uses isotope-averaged
 [IUPAC 2013](https://doi.org/10.1515/pac-2015-0305) weights for
@@ -3712,14 +3772,13 @@ If you already have a Cartesian Hessian, pass it directly to
 or omit `device` for the default driver. Supply a finite,
 symmetric float64 NumPy array of shape (3N, 3N) in eV/Å², ordered by atom
 with x, y, z together. This call needs no evaluator and leaves the force
-plan unchanged. You can configure forces until the first `run(frame)`.
-The stored energy and entropy fields are zero placeholders. Heat capacities
-`cv_tot` and `cp_tot` remain available at positive temperature. See the [spring example](../tutorial/ch14-vibrations.md#using-a-supplied-cartesian-hessian).
+plan unchanged. Energy and entropy fields are zero placeholders.
+You can still read `cv_tot` and `cp_tot` at a positive temperature.
+See the [spring example](../tutorial/ch14-vibrations.md#using-a-supplied-cartesian-hessian).
 
-For `run(frame)`, the force slot takes any bound source and has **no default** — a run with
-nothing registered raises `RuntimeError`, because the Hessian of no potential
-is not a physical zero. Every pair style in `atv.potentials.pair` needs a `NeighborList`; the
-electronic-structure evaluators do not:
+Both finite-difference calls require a force source. Without one, the
+driver raises `RuntimeError`. Every pair style in `atv.potentials.pair`
+needs a `NeighborList`. An electronic evaluator can run without one.
 
 ```python
 h2 = molpy.Frame()
@@ -3732,13 +3791,14 @@ atoms.insert("atomic_number", np.ones(2, dtype=np.uint32))
 h2["atoms"] = atoms
 
 driver = atv.vibration.Hessian()
-driver.set_evaluator(atv.semiempirical.AM1())  # 6N SCF solves, no neighbor list
+driver.set_evaluator(atv.semiempirical.AM1())  # no neighbor list
 result = driver.run(h2)
 ```
 
-Configure the driver fully before the first `run()`: the execution plan is
-compiled exactly once, so every setter raises `RuntimeError` afterwards, and
-a different configuration means a new `Hessian` object.
+Configure the driver before calling `run(frame)` or `run_partial(frame)`.
+Once either call builds the force plan, every setter raises `RuntimeError`,
+even if a later mask check fails. You can fix the mask and retry with the
+same driver. To change the configuration, create a new `Hessian`.
 
 **File output is opt-in.** `frequency_tsv` and `mode_xyz_prefix` default to
 the empty string, which writes nothing at all — pass a path to opt in:
@@ -3754,19 +3814,24 @@ driver = atv.vibration.Hessian(
 )
 ```
 
-The TSV is one row per mode (`index`, `frequency_cm-1`, `type`) with a `#`
-trailer carrying the mode counts, the ZPE and the Gibbs terms; one XYZ
-animation is written per **real** mode (imaginary modes are not animated),
-named `<prefix>_mode<k>.xyz` after that mode's index in `frequencies`. Each
-animation is one sinusoidal period in 20 frames with a 0.5 Å peak
-displacement — C++ defaults, not exposed on the Python constructor.
+The TSV has one row per mode (`index`, `frequency_cm-1`, `type`). For
+`run_partial(frame)`, the `#` trailer contains only `n_modes` and
+`n_imaginary`. For `run(frame)`, it also includes the zero-point energy,
+Gibbs terms and total entropy.
+
+The TSV labels zero frequencies as `real`. Only **strictly positive**
+frequencies produce XYZ animations. The file name `<prefix>_mode<k>.xyz`
+uses the mode's index in `frequencies`. Each animation covers one sinusoidal
+period in 20 frames with a 0.5 Å peak displacement.
+
 Nothing derives `symmetry_number` for you — leaving it at 1 for a symmetric
 molecule overestimates the rotational entropy by R ln σ, and so
 under-estimates `g_tot`.
 
-Units on the result: frequencies [cm⁻¹]; Hessian [eV/Å²]; `zpe`, `u_tot`,
-`h_tot`, `g_tot`, `g_thermal` [Hartree]; `s_tot`, `s_trans`, `s_rot`,
-`s_vib`, `s_elec` [Hartree/K]; 1 Hartree = 27.211386 eV.
+Both results give frequencies in cm⁻¹ and the Hessian in eV/Å².
+The molecular result also reports `zpe`, `u_tot`, `h_tot`, `g_tot` and
+`g_thermal` in Hartree and `s_tot`, `s_trans`, `s_rot`, `s_vib` and `s_elec`
+in Hartree/K. One Hartree equals 27.211386 eV.
 
 The electronic energy `E0` is taken as **zero**, so
 `u_tot`, `h_tot` and `g_tot` are the *thermal* parts of U, H and G — add
@@ -4573,6 +4638,7 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `pair.WCA(epsilon, sigma)` | Purely repulsive LJ, cut and shifted at `2^(1/6)·σ` — the cutoff is **derived**, not an argument. `epsilon` [eV], `sigma` [Å] |
 | `set_evaluator` | `pair.Dpd(a, gamma, temperature, cutoff, dt, seed=1)` | Groot-Warren DPD supplies a pairwise thermostat for `gamma > 0`. Set `gamma=0` to disable drag and noise. Stress carries the conservative virial only and the random force is redrawn every step. `a` [eV/Å] (a force), `gamma` [eV·ps/Å²], `temperature` [K], `cutoff` [Å], `dt` [ps] and must equal the integrator's |
 | `set_evaluator` | `bond.Harmonic(K, r0)` | Bond stretching `K(r − r₀)²`. `K` [eV/Å²], `r0` [Å], per bond type |
+| `set_evaluator` | `bond.Gaussian(rows)` | Bond free energy from a fitted mixture of Gaussian peaks. Each row holds a temperature and a list of peak triples. |
 | `set_evaluator` | `bond.SquaredDistance(K, r0)` | Harmonic in squared distance, `K(r² − r₀²)²`. Supply one coefficient [energy/length⁴] and one equilibrium length per bond type. |
 | `set_evaluator` | [`bond.MM3(K, r0)`](#mm3-bond-stretching) | Anharmonic stretch with per-type stiffness [energy/length²] and equilibrium distance [length]. Requires a physical length scale. |
 | `set_evaluator` | `bond.Morse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
@@ -4583,7 +4649,9 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
 | `set_evaluator` | `angle.Fourier(K, C0, C1, C2)` | Three-term Fourier bending energy |
+| `set_evaluator` | `angle.Gaussian(temperature, peaks)` | Gaussian mixture bending at a fixed reference temperature |
 | `set_evaluator` | `angle.MM3(K, theta0)` | Sixth-order bending energy and independent angular force. Supply K in energy/rad² and theta0 in radians. |
+| `set_evaluator` | `angle.NanotubeBend(rows)` | Carbon or custom nanotube bending, optionally with buckling |
 | `set_evaluator` | `angle.WormLikeChain(K1, K2, mu, temperature)` | Meltable wormlike chain bending at a fixed reference temperature |
 | `set_evaluator` | `angle.Table(angles_deg, energies, forces_per_degree, points, interpolation="linear", fp=[])` | Tabulated bending with independent signed forces. |
 | `set_evaluator` | `angle.Cosine(K)` | LAMMPS `angle_style cosine` `K(1 + cos θ)`, minimum at θ = π (Kremer–Grest bending). `K` [eV], per angle type. Also on `MD(device="cuda")`, where the angle slot holds one style |
@@ -5125,6 +5193,66 @@ driver.run(frame)
 print(frame.meta["energy_angle"])
 ```
 
+#### Gaussian mixture angles
+
+Use `atv.potentials.angle.Gaussian(temperature, peaks)` with `Evaluate` or
+`MD` when a bend has several preferred angles. Each zero-based
+`angles.type_id` selects a fixed positive reference temperature in the run's
+temperature units and a nonempty list of $(A,w,\theta_0)$ triples in radians.
+The temperature stays fixed as the system heats or cools. The read-only
+properties `temperature` and `peaks` return copies of the input tables.
+
+For each peak, $A>0$ is its area on the real line and $w>0$ is twice its
+standard deviation. The energy follows Milano, Goudeau and Müller-Plathe,
+*J. Polym. Sci. B* **43**, 871 (2005).
+
+$$
+U(\theta)=-k_B T\log\sum_p
+\frac{A_p}{w_p\sqrt{\pi/2}}
+\exp\left[-2\left(\frac{\theta-\theta_{0p}}{w_p}\right)^2\right].
+$$
+
+Use finite inputs. Both minimum-image legs from the middle atom must be
+nonzero. The displacement from each center is unwrapped. The sum retains
+the absolute areas, with no angular Jacobian or energy shift. Doubling all
+areas lowers the energy by $k_B T\log 2$ and leaves forces unchanged.
+The implementation sums in log space to handle very small densities.
+Peak exponents and slopes must fit in double precision over $[0,\pi]$.
+Forces and the virial use $\max(\sin\theta,0.001)$ in the denominator.
+Within this floor the force is regularized and differs from the exact
+energy gradient. Exactly collinear legs give zero force.
+
+This example uses two peaks for a single bend across a periodic boundary.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12.0)
+frame.meta["units_style"] = "lj"
+atoms = molpy.Block()
+atoms.insert("x", np.array([11.0, 0.0, 0.25]))
+atoms.insert("y", np.array([4.0, 4.0, 5.0]))
+atoms.insert("z", np.full(3, 3.0))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.ones(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.array([0], dtype=np.uint64))
+frame["angles"] = angles
+
+bend = atv.potentials.angle.Gaussian(
+    temperature=[1.2],
+    peaks=[[(0.43, 0.51, np.deg2rad(88)), (0.78, 0.74, np.deg2rad(119))]],
+)
+atv.Evaluate(device="cpu", units="lj").set_evaluator(bend).run(frame)
+print(frame.meta["energy_angle"], frame["atoms"]["fy"], frame.meta["stress"])
+```
+
 #### MM3 anharmonic angles
 
 Use `atv.potentials.angle.MM3(K, theta0)` with local `Evaluate` or `MD`.
@@ -5181,6 +5309,69 @@ term = atv.potentials.angle.MM3(K=[4.125], theta0=[107.5 / 180 * np.pi])
 print(term.K[0], term.theta0[0])
 driver = atv.Evaluate(units="metal")
 driver.set_evaluator(term).run(frame)
+print(frame.meta["energy_angle"], frame["atoms"]["fy"], frame.meta["stress"])
+```
+
+#### Nanotube bending and buckling
+
+Use `atv.potentials.angle.NanotubeBend` with local `Evaluate` or `MD`.
+Each zero-based `angles.type_id` selects a row. Both minimum-image legs
+about `atomj` must be nonzero. The bend $b=\pi-\theta$ is zero for a
+straight chain. The energy in run units is
+
+$$
+E(b)=\begin{cases}
+H b^2 & \text{harmonic mode or } b<\beta,\\
+B b+\beta(H\beta-B) & b\geq\beta \text{ in buckling mode}.
+\end{cases}
+$$
+
+Energy is continuous at the switch. The moment changes from $2H\beta$
+to $B$, with $B$ used at equality. There is no hysteresis or stored
+buckling flag. Forces use $\max(0.001,\sin\theta)$ in the denominator,
+so very close to collinearity they are regularized.
+
+- A positive scalar $H$ gives harmonic bending. A tuple `(H, B, beta)`
+  enables buckling. Supply positive finite $H$ in energy/rad² and $B$
+  in energy/rad, with $0<\beta\leq\pi$ in radians. Custom rows also
+  work in reduced units.
+- For carbon, use `(n, m, L, mode)` with nonnegative integer chiral
+  indices (at least one positive), a positive segment rest length $L$
+  in physical run units, and `NanotubeBend.Mode.harmonic` or
+  `NanotubeBend.Mode.buckling`. The numerical radius in Å is
+  $R=1.421\sqrt{3(n^2+nm+m^2)}/(2\pi)$. The rigidity
+  $D=63.80 R^{2.93}$ eV Å gives $H=D/(2L)$, $B=0.7D/(275\,\text{Å})$
+  and $\beta=\arctan(L/(275\,\text{Å}))$ after unit conversion.
+  See [Zhigilei, Wei and Srivastava (2005)](https://doi.org/10.1103/PhysRevB.71.165417)
+  and Volkov and Zhigilei, *ACS Nano* **4**, 6187 (2010).
+
+This example bends a (10,10) tube with 14 Å segments. Add
+`bond.NanotubeStretch` separately for axial elasticity.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(64.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([8.0, 22.0, 36.0]))
+atoms.insert("y", np.array([8.0, 8.0, 10.0]))
+atoms.insert("z", np.full(3, 8.0))
+atoms.insert("mass", np.full(3, 3000.0))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+frame["atoms"] = atoms
+angles = molpy.Block()
+for i, key in enumerate(("atomi", "atomj", "atomk")):
+    angles.insert(key, np.array([i], dtype=np.uint64))
+angles.insert("type_id", np.zeros(1, dtype=np.uint64))
+frame["angles"] = angles
+
+Bend = atv.potentials.angle.NanotubeBend
+term = Bend([(10, 10, 14.0, Bend.Mode.buckling)])
+atv.Evaluate(device="cpu", units="metal").set_evaluator(term).run(frame)
 print(frame.meta["energy_angle"], frame["atoms"]["fy"], frame.meta["stress"])
 ```
 
@@ -6386,6 +6577,64 @@ frame["atoms"].insert("x", np.array([3.0, 4.375]))
 driver.run(frame)
 assert frame.meta["energy_bond"] == 0.03125
 ```
+
+#### Gaussian-mixture bonds
+
+Use `atv.potentials.bond.Gaussian(rows)` in `Evaluate` or `MD` when a
+coarse-grained bond samples several preferred lengths. Each zero-based
+`bonds.type_id` selects a row `(T, [(A, w, r0), ...])`. Supply at least one
+row and at least one peak in each row. All four numbers must be finite
+and positive. The fit assumes a positive temperature `T` in the run's
+temperature units, held fixed even as the atoms heat or cool. The area
+`A`, width `w` and center `r0` all have length units. Read the input
+parameters back with `bond.rows`.
+
+For the minimum-image distance $r$, the free energy is
+
+$$
+U(r)=-k_B T\log\left[\sum_p \frac{A_p}{w_p\sqrt{\pi/2}}
+\exp\left(-2\left(\frac{r-r_{0p}}{w_p}\right)^2\right)\right].
+$$
+
+The weights are absolute. Doubling every area lowers each bond's energy
+by $k_BT\log 2$ and leaves forces and virials unchanged. The mixture
+minimum can lie between centers. A coincident pair retains its energy
+with zero force and virial.
+
+In this example the bond crosses the boundary. Its length is exactly
+the first center, yet the second peak pulls the atoms apart.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(12.0)
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.25, 11.25]))
+atoms.insert("y", np.full(2, 1.125))
+atoms.insert("z", np.full(2, 2.25))
+atoms.insert("mass", np.ones(2))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in (("atomi", 0), ("atomj", 1), ("type_id", 0)):
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+bond = atv.potentials.bond.Gaussian(rows=[(0.75, [(0.75, 0.375, 1.0), (0.3125, 0.5, 1.625)])])
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_evaluator(bond)
+driver.run(frame)
+print(frame.meta["energy_bond"])  # -0.3607445349
+print(np.asarray(frame["atoms"]["fx"]))  # [ 0.10158243 -0.10158243]
+```
+
+Each bond contributes once to `energy_bond` and `energy`. The six entries
+in `stress` accumulate the extensive configurational virial in
+`xx, yy, zz, xy, xz, yz` order. Add a neighbor list when combining this
+topology term with a pair evaluator.
 
 #### Bonds harmonic in squared distance
 

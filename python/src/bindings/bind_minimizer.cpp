@@ -488,8 +488,7 @@ struct MinimizeHandle
 #if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
                     views.qm_intermediate = oniom != nullptr && oniom->has_middle_evaluators();
 #endif
-                    auto work =
-                        cpu::minimizer::internal::import_search_frame(*frame, {}, driver.units().name(), true, views);
+                    auto work = cpu::internal::import_search_frame(*frame, {}, driver.units().name(), true, views);
                     iterations = driver.run(work, max_iter);
                     cpu::to_molpy(work, *frame);
                 }

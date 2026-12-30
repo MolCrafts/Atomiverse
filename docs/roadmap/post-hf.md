@@ -25,7 +25,7 @@ non-converged reference. Legend: [Roadmap index](index.md).
 | Canonical MP2 reduced densities | ✓ | ○ | Unrelaxed molecular RHF and UHF one- and two-particle AO energy densities. See the [pair trace convention](../tutorial/methods/scf-mp2.md#unrelaxed-mp2-densities). [evidence](../../python/tests/test_mp2_density.py) |
 | MP2 Hessian | ✓ | ○ | Cartesian all-electron RHF-MP2. Hessian<MP2<RHF>> and Python scf.MP2Hessian differentiate analytic forces at ±0.0001 Bohr. Water and distorted water in STO-3G and 6-31G match PySCF 2.15.1 within 1e-5 Ha/Bohr² per element. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/mp2) Hessian<MP2<UHF>> and the same Python entry point use both central spin densities for the displaced solves. All Cartesian STO-3G entries for the OH and H₂O⁺ doublets agree with PySCF 2.15.1 within 1e-5 Ha/Bohr². [evidence](../../python/tests/test_hf_bindings.py) |
 | RMP3 | ✓ | ○ | Closed-shell. The [scientific benchmark](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/scf/bench_rmp3.py) compares the public CPU entry `scf.MP3(rhf).calc_energy(frame)` against PySCF RHF and NumPy spatial MP3 diagrams on single and eight-water STO-3G systems. |
-| RMP4(SDTQ) | ✓ | ○ | Closed-shell |
+| RMP4(SDTQ) | ✓ | ○ | Closed-shell Canonical atv.scf.MP4(rhf) with optional frozen orbitals. All four channels on water in STO-3G agree with the PySCF 2.15.1 determinant Hamiltonian recurrence within 1e-8 Ha. [evidence](../../python/tests/test_hf_bindings.py) |
 | Local / DLPNO / F12 MP2 | ○ | ○ | |
 
 ## 2. Configuration interaction

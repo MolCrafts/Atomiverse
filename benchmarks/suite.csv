@@ -57,8 +57,6 @@ gpw.stress,dft/periodic-cell-stress,CP2K,
 gpw.uks,dft/γ-k-point-uks,CP2K,
 md.agni,force-fields/elemental-agni-force-prediction,LAMMPS,--threads 1 --param input=liquid.data --param model=Al_Batra_2019.agni
 md.gb-n,multiscale/gbn-generalized-born-with-ace,OpenMM,--size 37 --threads 1
-md.gb-obc1,multiscale/obc-i-generalized-born-with-ace,OpenMM,
-md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--size 37
 md.lj-pme,force-fields/lj-pme,LAMMPS,
 md.nanotube-stretch,force-fields/carbon-nanotube-axial-stretch-from-chirality,LAMMPS,--size 36 --steps 100 --threads 1
 md.pair-colloid,force-fields/integrated-colloid-interactions,LAMMPS,--threads 1
@@ -131,7 +129,6 @@ scf.rhf-symmetry,hartree-fock/rhf-symmetry-occupations,PySCF,--size 5 --param b1
 scf.ri-mp2,post-hf/ri-mp2,PySCF,
 scf.rks-b2plyp,dft/b2plyp,PySCF,
 scf.rks-optb88,dft/optb88,PySCF,
-scf.rks-pbe0,dft/pbe0,PySCF,
 scf.rks-pbesol,dft/pbesol-revpbe-rpbe,PySCF,
 scf.rks-pw86pbe,dft/molecular-pw86pbe,PySCF,
 scf.rks-pw92,dft/pw92-correlation-base,PySCF,
@@ -252,7 +249,6 @@ scf.dmet,multiscale/fde-dmet-pbe-embedding,PySCF,--size 92 --threads 1
 scf.wb97m-point,dft/ωb97m-v-ωb97m-no-vv10,PySCF,--size 4096 --threads 1
 path.periodic-dihedral-hills,sampling/well-tempered-metad-1d,OpenMM,--threads 1
 path.periodic-dihedral-umbrella,sampling/umbrella-dihedral,OpenMM,--threads 1
-pw.dfpt,dft/dfpt,Quantum ESPRESSO,--threads 1
 md.fix-move,molecular-dynamics/constant-velocity-pull-prescribed-motion,LAMMPS,--size 36 --steps 100 --threads 1
 component.pair.coul-soft-cross,force-fields/solute-solvent-soft-core-decoupling,OpenMM,--size 36 --steps 10 --threads 1
 component.pair.lj-soft-cross,force-fields/solute-solvent-soft-core-decoupling,OpenMM,--size 36 --steps 10 --threads 1
@@ -342,3 +338,19 @@ md.sllod-psllod,molecular-dynamics/nvt-p-sllod-laboratory-velocity-coupling,LAMM
 component.dihedral.helix,force-fields/helical-torsion-harmonics,LAMMPS,--size 36 --threads 1
 scf.gks,dft/molecular-dft-u-δscf-dft-gks,PySCF,--threads 1
 component.pair.tersoff-mod,force-fields/modified-tersoff-bond-order,LAMMPS,--threads 1
+md.bond-gaussian,force-fields/gaussian-mixture-bond-free-energies,LAMMPS,--size 37 --steps 100 --threads 1
+scf.mp4,post-hf/rmp4-sdtq,PySCF,--size 14 --threads 1
+scf.eom-ee-ccsd,excited-states/eom-ee-ccsd,PySCF,
+pw.dfpt,dft/dfpt,Quantum ESPRESSO,--variant mp3 --threads 6
+md.gb-obc1,multiscale/obc-i-generalized-born-with-ace,OpenMM,--variant salt --size 37 --threads 1 --warmup 1 --repeats 5
+md.gb-obc2,multiscale/obc-ii-generalized-born-with-ace,OpenMM,--variant salt --size 37 --threads 1 --warmup 1 --repeats 5
+scf.uks-cvs,excited-states/cvs-tddft,PySCF,--threads 1
+scf.uks-rew,excited-states/rew-tddft,PySCF,--threads 1
+component.angle.nanotube-bend,force-fields/carbon-nanotube-bending-and-buckling,LAMMPS,--size 36 --threads 1 --steps 200
+component.angle.gaussian,force-fields/gaussian-mixture-angle,LAMMPS,--size 36 --threads 1 --steps 200
+scf.rks-pbe0,dft/rks-uks-exact-exchange-override,PySCF,--variant exchange --size 15 --threads 1
+scf.uks-pbe0,dft/rks-uks-exact-exchange-override,PySCF,--size 8 --threads 1
+semiempirical.gfn2-field,semiempirical/gfn2-static-electric-field,tblite,--size 448 --threads 1
+vibration.partial-hessian,molecular-dynamics/fixed-environment-partial-hessian-and-normal-modes,Closed-form Dirichlet chain,--size 4096 --threads 1
+scf.d3-atm,dft/molecular-d3-bj-and-d3-0-three-body-atm,simple-dftd3,--variant bj --size 10 --threads 1
+gpw.g0w0,dft/periodic-g0w0-ugw,PySCF,--variant silicon --threads 1

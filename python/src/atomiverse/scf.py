@@ -65,9 +65,13 @@ leaves the Frame and previous result unchanged. Projection preserves
 neutral atomic occupations even for ions, without rescaling the trace.
 
 For RHF, UHF, ROHF, GHF, RKS and UKS, call ``method.set_ecp("def2-ECP")``
-before ``calc_energy(frame)`` to replace the tabulated cores. Atoms without an
-entry keep all electrons. The default empty string uses the orbital
-basis default (automatic def2-ECP for MINIX, def2-mSVP and both def2-TZVPPD variants).
+before ``calc_energy(frame)`` to replace the tabulated cores. The empty string
+restores the basis default. MINIX, def2-mSVP and both def2-TZVPPD variants select def2-ECP.
+Spherical ``def2-mTZVP`` selects ``def2-ECP+Stuttgart-RSC``. H–Kr retain all
+electrons, Rb–La and Hf–Rn use def2-ECP, Ce–Yb and Th–Lr use Stuttgart
+RSC 1997 cores of 28 and 60 electrons. Lu and Fr–Ac are unavailable.
+A real heavy center requires its core even with an explicit override.
+``RKS("def2-mTZVP", "PBE")`` uses the orbitals alone from B97-3c.
 ``method.electron_count`` is zero before the first solve and reports
 the last determinant's electron count, including the effect of charge.
 
@@ -401,6 +405,13 @@ Constructors
     or beta) and ``residual_norm_ha``. Repeat the UHF calculation after
     changing settings. The ionization calculation leaves the Frame unchanged.
 
+``CCSD(rhf).eom_ee_ccsd(frame, n_states=1)``
+    Run all-electron molecular RHF with exact integrals and solve CCSD.
+    The lowest real singlet excitations are in ``EOMEECCSDResult.energy_ev``.
+    Normalized right residuals and ground-state energies are in Hartree.
+    Success writes the neutral CCSD total in Frame units. An invalid count,
+    unsupported reference or failure to converge raises an exception.
+
 ``CC2(rhf)``
     Each ``calc_energy(frame)`` repeats closed-shell RHF and returns a ``CC2Result``
     with ``e_corr`` and ``e_tot`` in Hartree, ``iterations`` and ``converged``.
@@ -415,6 +426,14 @@ Constructors
     total correlation energy and its second- and third-order contributions
     in Hartree. The correlated total is written to ``frame.meta["energy"]``
     in eV. ``set_frozen(n)`` excludes the lowest occupied orbitals as in ``MP2``.
+
+``MP4(rhf)``
+    Run fresh closed-shell RHF and canonical MP4(SDTQ) with ``calc_energy(frame)``.
+    Use full integrals. ``set_frozen(n)`` excludes the lowest n occupied spatial
+    orbitals after RHF (default 0). The read-only ``MP4Result`` reports total,
+    correlation, order increments and S, D, T, Q channels in Hartree. Q includes
+    normalization. The Frame receives the correlated total in its own units.
+    ``rhf.energy()`` retains the reference energy. No gradients are computed.
 
 ``CASSCF(rhf, ncas, nelecas[, weights])``
     Optimize common spatial orbitals and active-space CI coefficients.
@@ -526,7 +545,7 @@ Cartesian ``STO-3G`` covers H through Ar (Z = 1–18). See the
 `HCl example <https://molcrafts.github.io/Atomiverse/tutorial/ch04-basis-sets/#hcl-in-sto-3g>`_.
 
 ``basis`` is one of ``MINIX``, ``STO-3G``, ``6-31G``, ``6-31G*``, ``6-31+G*``,
-``def2-SVP``, ``def2-mSVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
+``def2-SVP``, ``def2-mSVP``, ``def2-mTZVP``, ``def2-TZVP``, ``def2-TZVPPD`` (spherical), ``def2-TZVPPD-Cartesian``,
 ``aug-cc-pVDZ``, ``cc-pVDZ``. Spherical ``def2-mSVP`` covers H–Kr with all electrons
 and Rb–La and Hf–Rn with def2-ECP. It selects only the orbital basis and
 its core treatment. The functional and dispersion are separate choices.
@@ -537,6 +556,17 @@ its core treatment. The functional and dispersion are separate choices.
 also accept ``PW86PBE``, ``WB97X`` and ``WB97M`` (without dispersion corrections; ``set_vv10(True)`` adds the VV10 term of the complete functional). An unsupported name raises
 ``ValueError`` listing the supported ones — there is no fallback basis or
 functional.
+
+On molecular ``RKS`` and ``UKS``, ``set_exact_exchange(fraction)`` changes
+the full-range HF exchange coefficient in energies and analytic forces.
+For example, ``ks = atv.scf.RKS("STO-3G", "PBE0")`` followed by
+``ks.set_exact_exchange(0.40)`` gives 0.40 HF exchange + 0.75 PBE exchange
++ full PBE correlation. Zero removes full-range HF exchange. Semilocal
+weights and any additional long-range term stay fixed. The dimensionless
+fraction must be finite and nonnegative. ``ks.set_exact_exchange(None)``
+restores the functional default and clears the read-only override
+``ks.exact_exchange``. VV10 rejects any override at solve time and custom
+XC providers reject positive overrides.
 
 For the original 2008 range-separated hybrid use
 ``atv.scf.RKS("def2-SVP", xc="WB97X")`` or pass ``xc="WB97X"`` to UKS.

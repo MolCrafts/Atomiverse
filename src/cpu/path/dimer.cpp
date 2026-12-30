@@ -10,7 +10,7 @@
 #include <utility>
 #include <vector>
 
-#include "atomiverse/cpu/minimize/internal/search_axes.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/path/internal/dimer.h"
 
 namespace ATV::cpu::path
@@ -137,7 +137,7 @@ BigInt Dimer::run(Frame& frame, BigInt max_iter)
     const int n = frame.nlocal();
     if (max_iter < 1 || n < 1)
         throw std::invalid_argument("Dimer: need atoms and a positive iteration budget");
-    const auto axes = cpu::minimizer::internal::free_axes(frame);
+    const auto axes = cpu::internal::free_axes(frame);
     if (axes.empty())
         throw std::invalid_argument("Dimer: release at least one coordinate in atoms.fixed or fixed_axes");
 

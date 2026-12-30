@@ -3,6 +3,8 @@
 ::: ATV::cpu::gpw::BandsResult
 ::: ATV::cpu::gpw::Dos
 ::: ATV::cpu::gpw::DosResult
+::: ATV::cpu::gpw::G0W0Exchange
+::: ATV::cpu::gpw::G0W0Result
 ::: ATV::cpu::gpw::GaussianBasis
 ::: ATV::cpu::gpw::GaussianBasisSet
 ::: ATV::cpu::gpw::GapwAugmentation
@@ -13,6 +15,7 @@
 ::: ATV::cpu::gpw::GpwDft
 ::: ATV::cpu::gpw::GpwDft::DensityTreatment
 ::: ATV::cpu::gpw::GpwDft::density_treatment
+::: ATV::cpu::gpw::GpwDft::g0w0
 ::: ATV::cpu::gpw::GpwDft::set_gapw_augmentation
 ::: ATV::cpu::gpw::GpwParameters
 ::: ATV::gpw::D3
@@ -106,6 +109,7 @@
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::EAADC2Result
 ::: ATV::cpu::scf::EOMEACCSDResult
+::: ATV::cpu::scf::EOMEECCSDResult
 ::: ATV::cpu::scf::EOMIPCCSDResult
 ::: ATV::cpu::scf::F12PairResult
 ::: ATV::cpu::scf::F12PairTerms
@@ -148,6 +152,8 @@
 ::: ATV::cpu::scf::MP2DensityResult
 ::: ATV::cpu::scf::MP2Result
 ::: ATV::cpu::scf::MP2Result::e_corr_singles
+::: ATV::cpu::scf::MP4
+::: ATV::cpu::scf::MP4Result
 ::: ATV::cpu::scf::Polarizability
 ::: ATV::cpu::scf::NEVPT2
 ::: ATV::cpu::scf::NEVPT2Result
@@ -174,6 +180,8 @@
 ::: ATV::cpu::scf::SpinType
 ::: ATV::cpu::scf::TDDFT
 ::: ATV::cpu::scf::TDDFT::calc_forces
+::: ATV::cpu::scf::TDDFT::cvs
+::: ATV::cpu::scf::TDDFT::rew
 ::: ATV::cpu::scf::TDHF
 ::: ATV::cpu::scf::TkatchenkoScheffler
 ::: ATV::cpu::scf::UBSEResult
@@ -204,6 +212,8 @@
 ::: ATV::cpu::semiempirical::GFN1::last_orbital_energies
 ::: ATV::cpu::semiempirical::GFN1::last_scc_residual
 ::: ATV::cpu::semiempirical::GFN2
+::: ATV::cpu::semiempirical::GFN2::electric_field
+::: ATV::cpu::semiempirical::GFN2::set_electric_field
 ::: ATV::cpu::semiempirical::GFN2::boundary
 ::: ATV::cpu::semiempirical::GFN2::calc_stress
 ::: ATV::cpu::semiempirical::IPEA

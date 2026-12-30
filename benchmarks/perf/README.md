@@ -305,6 +305,17 @@ The reference is the closed form in Frenkel & Smit (2002), §5.6.1.
 
 ### scf
 
+For 14 waters 4 Å apart (42 atoms, 98 STO-3G AOs), run
+`atv_perf run --case scf.mp4-cpu --size 14 --threads 1 --warmup 0 --repeats 1 --json -`.
+Alternate fresh RHF plus MP4(SDTQ) calls with PySCF 2.15.1, discarding the first
+round. Use hcore, DIIS(8, 1), no damping, at most 200 cycles, energy 1e-12 Ha
+and residual 1e-8. The reference contracts RCCSD updates at ±MP2 doubles with
+zero singles and the leading triples moment. On one AMD EPYC 9655 thread,
+the best of five native calls took 42.2549 s versus 49.3129 s for PySCF.
+A separate run selected the least busy physical core over the preceding
+second before each call. The best of five calls to
+`atv.scf.MP4(rhf).calc_energy(frame)` took 39.3686 s versus 43.2937 s for PySCF.
+
 [`scf/calls_cpu.cpp`](scf/calls_cpu.cpp) holds one complete CPU call per row: SCF options,
 functionals, correlated ground states, excited states, charges and solvent. Each
 sample starts from a fresh Frame and method. `--size` normally counts waters.
@@ -312,6 +323,13 @@ For `scf.td-amplitudes-cpu`, it counts fused rings (Cartesian 6-31G*, three
 singlet TDHF roots, including the spin-block metric check). The metric
 `value` is the number to compare with another program. Check: the same number after
 x, y and z are exchanged.
+
+For 11 waters 4 Å apart (33 atoms, 330 spherical AOs), alternate
+`atv_perf run --case scf.rks-cpu --variant def2-mtzvp --size 11 --threads 1 --warmup 0 --repeats 1`
+with fresh Python RKS calls and PySCF 2.15.1. Use PBE, Hcore, Fine
+(level 3 Treutler), 4000 MB, 1e-11 Ha and 1e-8 residual tolerance.
+On AMD EPYC 9655 with one thread, the best of five after one warm-up was
+23.9446 s native, 23.2309 s via Python and 66.2656 s for PySCF.
 
 For the def2-SVP Hessian norm in eV/Å², run
 `atv_perf run --case scf.rhf-hessian-svp-cpu --size 2 --threads 4 --warmup 1 --repeats 1 --json -`
@@ -394,6 +412,7 @@ native TDHF took 2.5839 s. Python `mf.calc_energy(frame)`, `solve(3)` and readin
 | `scf.xdm-cpu`, `scf.xdm-cuda` | `scf/xdm_cpu.cpp` | HF, FP64 | `bj` | One XDM call on a STO-3G chain of `--size` waters with five occupied Löwdin orbitals per water. Supply `--param atoms=PATH`, the free-atom densities (format: `read_atoms` in the source). Reports orbital preparation separately and checks net force. |
 | `scf.mp2-cpu` | `scf/mp2_cpu.cpp` | HF | `cold warm` | one complete CPU RHF + canonical MP2 call, STO-3G water chain, `--size` waters (4). Checks: E_tot, E_corr, E_os, E_ss against the PySCF pins (1, 2, 4, 8 waters). |
 | `scf.mp2-cuda` | `scf/mp2.cu` | CUDA, HF | `cold warm` | the same call on CUDA; `--param workspace_mb` (4096). Checks: the CPU call and the PySCF pins. Metrics: device free memory before and after (not peaks). |
+| `scf.mp4-cpu` | `scf/calls_cpu.cpp` | HF | `default` | Fresh RHF and all-electron MP4(SDTQ) on a STO-3G water chain. `--size` counts waters (8). Checks the energy sum and axis permutation at every size and the 14-water total against PySCF tensor contractions. |
 | `scf.tdhf-cuda` | `scf/tdhf.cu` | CUDA, HF | `warm` | Alternate CPU and GPU RHF plus lowest singlet TDHF for a STO-3G chain of `--size` waters (7 by default). Reports response and total seconds separately. |
 | `scf.ccsd-cuda` | `scf/ccsd.cu` | CUDA, HF | `diis` | Public RHF + CCSD energy on a STO-3G chain of `--size` waters (4). Checks correlation and total energies against CPU. For a device capacity run use `--size 22 --param twin=0 --warmup 0 --repeats 1` (unverified timing). |
 

@@ -20,6 +20,8 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
     changed. Where available, ``calc_forces(frame)`` gives forces. The evaluator is
     borrowed; read its ``last_*()`` methods afterwards for further results.
 
+    For terms that require a neighbor list, including CPU OBC solvents,
+    use ``Evaluate.set_neighbor`` and ``Evaluate.run`` directly.
     A force-field component goes through one ``Evaluate`` pass,
     which writes energy and forces, and it rejects the MPI launcher when no
     task payload can represent it. Under the launcher AM1 runs as an MPI task.
@@ -56,9 +58,12 @@ def single_point(frame: object, evaluator: object, device: str = "cpu") -> None:
     if callable(run):
         run(frame)
         return
-    if device == "cuda" or (
-        has_domain("potentials") and isinstance(evaluator, (_cpp.GbObc1, _cpp.GbObc2, _cpp.PbSphere))
-    ):
+    if has_domain("potentials") and isinstance(evaluator, (_cpp.GbObc1, _cpp.GbObc2)):
+        for key in ("charge", "type_id"):
+            if key not in frame["atoms"]:
+                raise RuntimeError(f"{type(evaluator).__name__} requires a {key} column in frame['atoms']")
+        raise RuntimeError("OBC requires a neighbor list. Use Evaluate.set_neighbor before Evaluate.run.")
+    if device == "cuda" or (has_domain("potentials") and isinstance(evaluator, _cpp.PbSphere)):
         evaluation = Evaluate(device=device, units=_cpp._frame_run_style(frame))
         evaluation.set_evaluator(evaluator)
         evaluation.run(frame)
