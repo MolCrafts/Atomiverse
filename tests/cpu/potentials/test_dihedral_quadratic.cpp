@@ -1,8 +1,14 @@
 #include "atomiverse/cpu/potentials/dihedral_quadratic.h"
 
+#include "support/reference.h"
+
+#include <array>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
 #include <numbers>
+#include <string>
+#include <vector>
 
 namespace
 {
@@ -56,6 +62,90 @@ TEST_F(DihedralQuadratic, ConstructorRejectsInvalidCoefficients)
     {
         EXPECT_THROW(cpu::DihedralQuadratic({bad}, {0}), std::invalid_argument);
         EXPECT_THROW(cpu::DihedralQuadratic({0}, {bad}), std::invalid_argument);
+    }
+}
+
+TEST_F(DihedralQuadratic, LaunchAccumulatesSignedTorsionsAcrossOverlappingBatches)
+{
+    // LAMMPS 22 Jul 2025 Update 4, periodic lj box 10 x 11 x 12, unit mass,
+    // pair_style zero 2.5, neighbor 0.3 bin, dihedral_style quadratic.
+    // Each record gives xyz and (K, degrees) for consecutive quadruplets,
+    // then run 0, thermo_modify norm no: pe = edihed, f by ID, and volume
+    // times pressure NULL dihedral (xx yy zz xy xz yz).
+    struct Deck
+    {
+        std::string name;
+        std::vector<std::array<double, 3>> xyz;
+        std::vector<std::array<double, 2>> coefficients;
+        double energy{};
+        std::vector<std::array<double, 3>> forces;
+        std::array<double, 6> stress{};
+        void read(atv_test::Reference& in) { in(name, xyz, coefficients, energy, forces, stress); }
+    };
+    const auto decks = atv_test::Reference::load<std::vector<Deck>>("dihedral_quadratic");
+    ASSERT_EQ(decks.size(), 8U);
+    for (const auto& deck : decks)
+    {
+        SCOPED_TRACE(deck.name);
+        const int n = static_cast<int>(deck.xyz.size());
+        ASSERT_EQ(deck.xyz.size(), deck.forces.size());
+        ASSERT_EQ(deck.coefficients.size() + 3, deck.xyz.size());
+        std::vector<double> stiffness, targets;
+        for (const auto& [k, degrees] : deck.coefficients)
+        {
+            stiffness.push_back(k);
+            targets.push_back(degrees * pi / 180);
+        }
+        // Repetition shares endpoint rows across lanes and leaves a scalar tail.
+        for (int copies : {1, 9})
+        {
+            SCOPED_TRACE(copies);
+            cpu::Frame atoms(n);
+            atoms.box = cpu::Box::orthorhombic(10, 11, 12);
+            atoms.rebuild_tag_index(0, n);
+            for (int i = 0; i < n; ++i)
+            {
+                atoms.span(kAtom_x)[i] = deck.xyz[i][0];
+                atoms.span(kAtom_y)[i] = deck.xyz[i][1];
+                atoms.span(kAtom_z)[i] = deck.xyz[i][2];
+                atoms.span(kAtom_fx)[i] = atoms.span(kAtom_fy)[i] = atoms.span(kAtom_fz)[i] = 0;
+            }
+            for (int copy = 0; copy < copies; ++copy)
+            {
+                for (int i = 0; i < n - 3; ++i)
+                    atoms.add_dihedral(i, i + 1, i + 2, i + 3, i);
+            }
+            cpu::DihedralQuadratic torsion(stiffness, targets);
+            torsion.build({ctx, atoms});
+            torsion.launch({ctx, atoms, 0, 0, true, true});
+            torsion.destroy({ctx, atoms});
+
+            const auto check = [copies](double value, double pin) {
+                EXPECT_NEAR(value, copies * pin, 1e-8 * std::abs(copies * pin));
+            };
+            check(atoms.meta.get(kEnergy), deck.energy);
+            check(atoms.meta.get(kEnergyDihedral), deck.energy);
+            for (int i = 0; i < n; ++i)
+            {
+                SCOPED_TRACE(i);
+                check(atoms.span(kAtom_fx)[i], deck.forces[i][0]);
+                check(atoms.span(kAtom_fy)[i], deck.forces[i][1]);
+                check(atoms.span(kAtom_fz)[i], deck.forces[i][2]);
+            }
+            for (int j = 0; j < 6; ++j)
+            {
+                // In the cut decks b is parallel to x. Fx and Wxx are exactly
+                // zero. Only Wxy and Wxz involve cancellation of moments.
+                if (deck.name.starts_with("cut") && (j == 3 || j == 4))
+                {
+                    EXPECT_NEAR(atoms.meta.get(kStress)[j], 0, 2e-15);
+                }
+                else
+                {
+                    check(atoms.meta.get(kStress)[j], deck.stress[j]);
+                }
+            }
+        }
     }
 }
 
@@ -149,6 +239,14 @@ TEST_F(DihedralQuadratic, LaunchUsesPositiveFloorForNegativeSine)
     guarded.launch({ctx, frame, 0, 0});
     EXPECT_NEAR(frame.meta.get(kEnergyDihedral), 0.625539620839714, 6e-9);
     EXPECT_NEAR(frame.span(kAtom_fz)[0], 0.7749309879150875, 7e-9);
+    constexpr double fx = 3.09973256662488e-6;
+    EXPECT_NEAR(frame.span(kAtom_fx)[2], -fx, 1e-8 * fx);
+    EXPECT_NEAR(frame.span(kAtom_fx)[3], fx, 1e-8 * fx);
+    EXPECT_NEAR(frame.meta.get(kStress)[0], -fx, 1e-8 * fx);
+    // F4 is analytically orthogonal to b3. Subtraction of two terms of
+    // magnitude 1.94e5 in the cosine projection costs about 9e-12 here.
+    const double dz = frame.span(kAtom_z)[3] - frame.span(kAtom_z)[2];
+    EXPECT_NEAR(-frame.span(kAtom_fx)[3] + dz * frame.span(kAtom_fz)[3], 0, 1e-11);
     guarded.destroy({ctx, frame});
 }
 } // namespace

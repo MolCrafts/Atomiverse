@@ -3932,8 +3932,10 @@ print(frame.meta["energy_dihedral"])  # 1.5 * (pi / 6)**2
 Use nonzero minimum-image bonds. Near a straight adjacent angle, its sine
 in the cosine normalization is bounded below by 0.001. The force uses a
 positive denominator of $10^{-5}$ when $|\sin\phi|<10^{-5}$, including
-on the negative side. These guards regularize the force near singular
-geometries, so avoid them when checking energy gradients.
+on the negative side. Inside this guard the force uses the gradient of
+$\cos\phi$. Near cis or trans, subtraction of nearly equal terms can
+reduce the relative precision of small force components. Avoid both
+guards when checking energy gradients.
 
 #### Tabulated dihedrals
 
