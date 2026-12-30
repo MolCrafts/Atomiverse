@@ -2327,7 +2327,8 @@ print(frame.meta["energy"], forces)  # eV and eV/Å
 
 The returned array has one row per atom. Its columns also appear as
 `fx`, `fy` and `fz` in the Frame, in the Frame's units. A subsequent
-`calc_energy(frame)` preserves them. A nonempty `nuclear_exponents` map
+`calc_energy(frame)` preserves them. Both calls run locally on the calling
+rank and require the full molecule. A nonempty `nuclear_exponents` map
 selects the Gaussian-nucleus energy model, which rejects force requests.
 See the [Dirac–Coulomb derivative](../tutorial/ch03-open-shell.md#point-nucleus-forces)
 for the Hamiltonian and convergence conditions.
