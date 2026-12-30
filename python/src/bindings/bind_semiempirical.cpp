@@ -2,7 +2,7 @@
 /// @brief Semiempirical bindings: the NDDO methods, GFN-xTB, IPEA-xTB, DFTB
 ///        and the AM1-BCC / ABCG2 charge model.
 ///
-/// Every method has the same entries: `calc_energy(frame)` writes energy and charges
+/// StdaXtb solves a singlet eigenproblem on an owned snapshot. For evaluators, `calc_energy(frame)` writes energy and charges
 /// to the borrowed molpy.Frame, `calc_forces(frame)` also writes and returns the
 /// forces, and the `last_*()` methods read the results of the last evaluation
 /// (`method_entry.h`).
@@ -46,6 +46,7 @@
 #include "atomiverse/cpu/semiempirical/mndo.h"
 #include "atomiverse/cpu/semiempirical/pm3.h"
 #include "atomiverse/cpu/semiempirical/rm1.h"
+#include "atomiverse/cpu/semiempirical/stda_xtb.h"
 #include "atomiverse/cpu/task/task_spec.h"
 
 #if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
@@ -443,6 +444,35 @@ void bind_semiempirical(nb::module_& m)
 
     m.attr("kDftbSpinConstantsPbeHa") = nb::cast(cpu::semiempirical::basis_data::kDftbSpinConstantsPbeHa);
     m.attr("kDftbSpinConstantsLdaHa") = nb::cast(cpu::semiempirical::basis_data::kDftbSpinConstantsLdaHa);
+
+    using cpu::semiempirical::StdaXtb;
+    using cpu::semiempirical::StdaXtbResult;
+    nb::class_<StdaXtbResult>(m, "StdaXtbResult", "Vertical singlet sticks and selected configurations.")
+        .def_prop_ro("pair_occ", &StdaXtbResult::pair_occ, "Zero-based occupied MO indices, primary pairs first.")
+        .def_prop_ro("pair_virt", &StdaXtbResult::pair_virt, "Zero-based virtual MO indices in the full basis.")
+        .def_prop_ro("n_primary", &StdaXtbResult::n_primary, "Pair count before perturbative promotion.")
+        .def_prop_ro("gap_ev", &StdaXtbResult::gap_ev, "Shifted gaps [eV] in selected pair order.")
+        .def_prop_ro("energy_ev", &StdaXtbResult::energy_ev, "Ascending excitation energies [eV].")
+        .def_prop_ro("oscillator_strength", &StdaXtbResult::oscillator_strength,
+                     "Dimensionless strengths including dark roots.")
+        .def_prop_ro("residual_ha", &StdaXtbResult::residual_ha, "Residual norm per root [Ha].");
+    nb::class_<StdaXtb>(m, "StdaXtb",
+                        "Prepare isolated neutral H/C/N/O closed-shell singlets at 0 K from a Frame snapshot.")
+        .def(
+            "__init__",
+            [](StdaXtb* self, nb::object frame_obj, double cutoff, double threshold) {
+                require_no_launcher();
+                auto fref = borrow_molpy_frame(std::move(frame_obj));
+                auto work = cpu::from_molpy(*fref);
+                nb::gil_scoped_release release;
+                new (self) StdaXtb(work, cutoff, threshold);
+            },
+            nb::arg("frame"), nb::arg("energy_cutoff_ev"), nb::arg("pt_threshold_ha") = 1e-4,
+            "Use a positive cutoff [eV] and nonnegative PT2 promotion threshold [Ha]. Leaves the Frame unchanged.")
+        .def_prop_ro("energy_cutoff_ev", &StdaXtb::energy_cutoff_ev, "Inclusive upper energy bound [eV].")
+        .def_prop_ro("pt_threshold_ha", &StdaXtb::pt_threshold_ha, "PT2 promotion threshold [Ha].")
+        .def("solve", &StdaXtb::solve, nb::arg("n_states"), nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest positive singlets through the cutoff. Raises ValueError for unavailable counts.");
 
     nb::enum_<TdDftbChannel>(m, "TdDftbChannel", "Closed-shell TD-DFTB spin symmetry.")
         .value("singlet", TdDftbChannel::singlet)

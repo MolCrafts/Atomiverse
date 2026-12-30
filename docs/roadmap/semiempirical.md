@@ -79,7 +79,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | GFN2 | ✓ | ○ | Closed-shell H/C/N/O/F, integer occupations. Python single_point passes four xtb 6.8.0 energy and full-vector checks. Water FD Hessian checked against xtb 6.7.1. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn2-xtb) Two additional xtb 6.8.0 checks cover energies, charges and signed forces for Gly24 and Gly53 aldehydes. tblite 0.8.0 energy, charge and signed force checks for F run from hydrogen fluoride through fluorinated Gly53. |
 | GFN2 AES (quadrupole) + self-consistent D4 | ✓ | ○ | Joint AES and D4 SCC gradient. All 45 force components within 0.001 eV/Å of xtb 6.8.0 on water, rotated stretched water and nonplanar formamide. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn2-xtb) |
 | IPEA-xTB | ✓ | ○ | Energy, forces, FD Hessian and ΔSCC VIP/VEA, CHNO only. Polar energies, signed forces, isolated NVE trajectories and the methane Hessian and frequencies through Python vs xtb 6.8.0. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/ipea-xtb) |
-| Periodic / spin / ALPB / GBSA / CPCM-X / Fermi / sTDA-xTB | ○ | ○ | `--gbsa` is not ALPB. Extra-Z tables too |
+| Periodic / spin / ALPB / GBSA / CPCM-X / Fermi / sTDA-xTB | ◐ | ○ | `--gbsa` is not ALPB. Extra-Z tables too — only isolated neutral closed-shell H/C/N/O singlets are covered for sTDA-xTB. Other variants remain open. [evidence](../../python/tests/test_stda_xtb.py) |
 | GFN-FF | ○ | ○ | Classical FF scope-out |
 
 ### Evidence and remaining work
