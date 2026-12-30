@@ -115,7 +115,7 @@ class Metadynamics1D : public cpu::Bias
     /// @param history Checkpoint with identical CV and bias parameters.
     void set_history(const MetadynamicsHistory1D& history);
     /// @return Number of hills including imported hills.
-    [[nodiscard]] std::size_t n_hills() const { return hills_.size(); }
+    [[nodiscard]] std::size_t n_hills() const { return centers_.size(); }
     /// @return Most recent coordinate in CV units.
     [[nodiscard]] double last_cv() const { return last_cv_; }
     /// @return Bias including any new hill in run energy units.
@@ -140,11 +140,8 @@ class Metadynamics1D : public cpu::Bias
     std::string units_style_;
     std::optional<units::ReducedReference> reference_;
     BigInt step_ = 0;
-    struct Hill
-    {
-        double center, height;
-    };
-    std::vector<Hill> hills_;
+    // Match the checkpoint layout so both directions copy contiguous columns.
+    std::vector<double> centers_, heights_;
     std::vector<double> grad_;
     double last_cv_ = 0;
     double last_u_ = 0;

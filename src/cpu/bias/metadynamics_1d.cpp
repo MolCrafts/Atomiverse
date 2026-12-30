@@ -101,17 +101,8 @@ MetadynamicsHistory1D Metadynamics1D::history() const
         throw std::logic_error("Metadynamics1D: run MD before exporting history");
     auto tags = history_tags(*cv_);
     const auto* cv_kind = kind(tags.size());
-    std::vector<double> centers;
-    std::vector<double> heights;
-    centers.reserve(hills_.size());
-    heights.reserve(hills_.size());
-    for (const auto& hill : hills_)
-    {
-        centers.push_back(hill.center);
-        heights.push_back(hill.height);
-    }
-    return {std::move(centers), std::move(heights), sigma_,    h0_, temperature_, gamma_, pace_, step_, cv_kind,
-            std::move(tags),    units_style_,       reference_};
+    return {centers_, heights_, sigma_,          h0_,          temperature_, gamma_, pace_,
+            step_,    cv_kind,  std::move(tags), units_style_, reference_};
 }
 
 void Metadynamics1D::set_history(const MetadynamicsHistory1D& history)
@@ -121,11 +112,12 @@ void Metadynamics1D::set_history(const MetadynamicsHistory1D& history)
     if (history.tags() != history_tags(*cv_) || history.height() != h0_ || history.sigma() != sigma_ ||
         history.temperature() != temperature_ || history.bias_factor() != gamma_ || history.pace() != pace_)
         throw std::invalid_argument("Metadynamics1D: history CV or bias parameters differ");
-    hills_.reserve(history.centers().size());
+    centers_.reserve(history.centers().size());
+    heights_.reserve(history.heights().size());
     units_style_ = history.units_style();
     reference_ = history.reference();
-    for (std::size_t i = 0; i < history.centers().size(); ++i)
-        hills_.push_back({history.centers()[i], history.heights()[i]});
+    centers_ = history.centers();
+    heights_ = history.heights();
     step_ = history.production_calls();
     restart_pending_ = true;
 }
@@ -151,7 +143,8 @@ void Metadynamics1D::build(const BuildContext& ctx)
     {
         units_style_ = run_units.name();
         reference_ = run_units.reference();
-        hills_.clear();
+        centers_.clear();
+        heights_.clear();
         step_ = 0;
     }
     built_ = true;
@@ -164,11 +157,15 @@ void Metadynamics1D::reserve_history(BigInt launches)
         throw std::overflow_error("Metadynamics1D: production clock overflow");
     // At most ceil(launches / pace) deposits regardless of the starting phase.
     const BigInt extra = launches / pace_ + static_cast<BigInt>(launches % pace_ != 0);
-    if (std::cmp_greater(extra, hills_.max_size() - hills_.size()))
+    if (std::cmp_greater(extra, centers_.max_size() - n_hills()))
         throw std::length_error("Metadynamics1D: history too large");
-    const auto needed = hills_.size() + static_cast<std::size_t>(extra);
-    if (needed > hills_.capacity())
-        hills_.reserve(std::max(needed, std::min(hills_.max_size(), 2 * hills_.size())));
+    const auto needed = n_hills() + static_cast<std::size_t>(extra);
+    if (needed > std::min(centers_.capacity(), heights_.capacity()))
+    {
+        const auto capacity = std::max(needed, std::min(centers_.max_size(), 2 * n_hills()));
+        centers_.reserve(capacity);
+        heights_.reserve(capacity);
+    }
 }
 
 void Metadynamics1D::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx)
@@ -203,11 +200,11 @@ void Metadynamics1D::launch(const LaunchContext& ctx)
 
     last_u_ = 0;
     double scale = 0;
-    for (const auto& hill : hills_)
+    for (std::size_t i = 0; i < n_hills(); ++i)
     {
         // Normalize first so even a width whose square underflows is valid.
-        const double z = (last_cv_ - hill.center) / sigma_;
-        const double g = hill.height * std::exp(-0.5 * z * z);
+        const double z = (last_cv_ - centers_[i]) / sigma_;
+        const double g = heights_[i] * std::exp(-0.5 * z * z);
         last_u_ += g;
         // In the far tail z can be infinite while the Gaussian is zero.
         if (need_gradient && g != 0)
@@ -223,7 +220,8 @@ void Metadynamics1D::launch(const LaunchContext& ctx)
             const double kT = ctx.runtime.units.boltzmann_constant() * temperature_;
             h *= std::exp(-last_u_ / ((gamma_ - 1.0) * kT));
         }
-        hills_.push_back({last_cv_, h});
+        centers_.push_back(last_cv_);
+        heights_.push_back(h);
         last_u_ += h; // A hill at its own center has zero slope.
     }
     if (production)
