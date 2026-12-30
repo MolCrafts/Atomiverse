@@ -2,7 +2,7 @@
 /// @brief Unit tests of `assemble_frozen_functional_virial`
 ///        (cpu/planewave/internal/frozen_functional_virial.h): prepared-operator
 ///        functional assembly from one unstrained band sweep, no SCF, checked
-///        against finite differences of the frozen primal energy.
+///        against frozen primal energy differences and reference stresses.
 ///        Each test needs the whole unit timeout: registered SERIAL.
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/planewave/internal/ewald.h"
@@ -303,6 +303,36 @@ void run(bool spin, bool mp = false, bool empty = false, cpu::xc::XCType functio
     require(reference.energy == 17 && reference.energy_ha == 8.5 && !reference.converged && reference.iterations == 7,
             "reference result untouched");
 }
+
+// Expand each real Gamma field from its stored half-sphere, f(-G) = conj(f(G)).
+// Match Miller indices because the two bases can order equal-length modes differently.
+xt::xarray<C> expand_gamma(const GVectorList& gv, const xt::xarray<double>& data, std::size_t fields)
+{
+    require(data.shape(1) == 3 + 2 * fields, "Gamma field count");
+    require(2 * data.shape(0) - 1 == gv.g.size(), "Gamma mode count");
+    std::map<std::array<int, 3>, int> rows;
+    for (int i = 0; i < gv.count(); ++i)
+        rows[{gv.h[i], gv.k[i], gv.l[i]}] = i;
+    auto result = xt::xarray<C>::from_shape({fields, gv.g.size()});
+    for (std::size_t i = 0; i < data.shape(0); ++i)
+    {
+        const int h = static_cast<int>(data(i, 0));
+        const int k = static_cast<int>(data(i, 1));
+        const int l = static_cast<int>(data(i, 2));
+        const auto plus = rows.at({h, k, l});
+        const auto minus = rows.at({-h, -k, -l});
+        for (std::size_t j = 0; j < fields; ++j)
+        {
+            const C value{data(i, 3 + 2 * j), data(i, 4 + 2 * j)};
+            result(j, plus) = value;
+            result(j, minus) = std::conj(value);
+        }
+        rows.erase({h, k, l});
+        rows.erase({-h, -k, -l});
+    }
+    require(rows.empty(), "incomplete Gamma data");
+    return result;
+}
 } // namespace
 TEST(FrozenFunctionalVirial, AssembleFrozenFunctionalVirialMatchesEmptyBetaAffineTangent)
 {
@@ -392,12 +422,12 @@ TEST(FrozenFunctionalVirial, AssembleFrozenFunctionalVirialMatchesBlypStress)
     };
     // charge-density.hdf5 in pin order, one Gamma half-sphere per case.
     // MillerIndices, then real/imaginary parts of rhotot_g and rhodiff_g (zero for Si).
-    using Density = std::vector<std::array<double, 7>>;
-    const auto densities = atv_test::Reference::load<std::vector<Density>>("pw_blyp_density");
+    using Tables = std::vector<xt::xarray<double>>;
+    const auto densities = atv_test::Reference::load<Tables>("pw_blyp_density");
     ASSERT_EQ(densities.size(), std::size(pins));
     // Si2 needs the SCF trial orbitals for the final solve. Each wfc1.hdf5 row
     // holds MillerIndices followed by the real and imaginary parts of evc for each band.
-    const auto trials = atv_test::Reference::load<std::vector<xt::xarray<double>>>("pw_blyp_trials");
+    const auto trials = atv_test::Reference::load<Tables>("pw_blyp_trials");
     for (std::size_t index = 0; index < densities.size(); ++index)
     {
         SCOPED_TRACE(index);
@@ -429,52 +459,22 @@ TEST(FrozenFunctionalVirial, AssembleFrozenFunctionalVirialMatchesBlypStress)
         PWSetup p;
         PWWorkspace ws;
         setup_pw_problem(frame, method.potentials(), method.ecut_ry(), method.k_points(), p, ws, {grid, grid, grid});
-        std::map<std::array<int, 3>, std::array<C, 2>> modes;
-        for (const auto& [h, k, l, re, im, mr, mi] : densities[index])
-        {
-            const int a = static_cast<int>(h), b = static_cast<int>(k), c = static_cast<int>(l);
-            modes[{a, b, c}] = {C{re, im}, C{mr, mi}};
-            modes[{-a, -b, -c}] = {C{re, -im}, C{mr, -mi}};
-        }
-        ASSERT_EQ(modes.size(), p.gv0.g.size());
+        const auto fields = expand_gamma(p.gv0, densities[index], 2);
+        std::copy_n(fields.data(), p.gv0.g.size(), ws.rho_G.begin());
         if (spin)
         {
             ws.nspin = 2;
             ws.rho_spin_G = {ws.rho_G, ws.rho_G};
-        }
-        for (int i = 0; i < p.gv0.count(); ++i)
-        {
-            const auto& [rho, mag] = modes.at({p.gv0.h[i], p.gv0.k[i], p.gv0.l[i]});
-            ws.rho_G[i] = rho;
-            if (spin)
+            for (int i = 0; i < p.gv0.count(); ++i)
             {
-                ws.rho_spin_G[0][i] = (rho + mag) * 0.5;
-                ws.rho_spin_G[1][i] = (rho - mag) * 0.5;
+                ws.rho_spin_G[0][i] = (fields(0, i) + fields(1, i)) * 0.5;
+                ws.rho_spin_G[1][i] = (fields(0, i) - fields(1, i)) * 0.5;
             }
         }
-        if (!spin)
+        else
         {
-            const auto& trial = trials.at(index);
-            const auto& gv = p.mesh.gv_k.front();
             const std::size_t count = pin.filling == Smearing::none ? 4 : 6;
-            ASSERT_EQ(trial.shape(1), 3 + 2 * count);
-            ASSERT_EQ(2 * trial.shape(0) - 1, gv.g.size());
-            std::map<std::array<int, 3>, int> rows;
-            for (int i = 0; i < gv.count(); ++i)
-                rows[{gv.h[i], gv.k[i], gv.l[i]}] = i;
-            ws.wfc.resize({count, gv.g.size()});
-            for (std::size_t i = 0; i < trial.shape(0); ++i)
-            {
-                const int h = static_cast<int>(trial(i, 0));
-                const int k = static_cast<int>(trial(i, 1));
-                const int l = static_cast<int>(trial(i, 2));
-                for (std::size_t b = 0; b < count; ++b)
-                {
-                    const C value{trial(i, 3 + 2 * b), trial(i, 4 + 2 * b)};
-                    ws.wfc(b, rows.at({h, k, l})) = value;
-                    ws.wfc(b, rows.at({-h, -k, -l})) = std::conj(value);
-                }
-            }
+            ws.wfc = expand_gamma(p.mesh.gv_k.front(), trials.at(index), count);
         }
         const auto bands = extract_final_bands(p.grid(), p.ions, p.mesh, ws.density(), ws.wfc, method, {});
         const EwaldSummation ionic(positions, p.ions.ionic_charges, frame.box);
