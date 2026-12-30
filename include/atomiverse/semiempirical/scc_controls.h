@@ -54,6 +54,8 @@ class SccControls
     /// @brief Refuse a change while prepared state holds the old values.
     /// @throws std::logic_error from a method whose loop is already compiled.
     virtual void require_changeable_() const {}
+    /// @brief Invalidate results only after a validated change.
+    virtual void on_controls_changed_() {}
 
   private:
     const char* method_;

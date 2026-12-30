@@ -34,20 +34,22 @@ void BondHarmonicShift::compute(const LaunchContext& ctx)
 {
     const bool gradient = ctx.forces_requested || ctx.stress_requested;
     const auto evaluate = [&]<bool Cut> {
-        internal::radial_bonds(ctx, cache_, coeffs_.size(), "BondHarmonicShift",
-                               [&](int type, double rsq) -> std::optional<std::pair<double, double>> {
-                                   const double r = std::sqrt(rsq);
-                                   if constexpr (Cut)
-                                   {
-                                       if (r > rc_[type])
-                                           return std::nullopt;
-                                   }
-                                   const auto [k, squared] = coeffs_[type];
-                                   const double q = r - r0_[type];
-                                   // Preserve the exact zero even when the compiler contracts q*q - squared.
-                                   const double energy = r == rc_[type] ? 0. : k * (q * q - squared);
-                                   return std::pair{energy, gradient && r > 0 ? -2 * k * q / r : 0.};
-                               });
+        internal::radial_bonds(
+            ctx, cache_, coeffs_.size(), "BondHarmonicShift",
+            [&](int type, double rsq) -> std::optional<std::pair<double, double>> {
+                const double r = std::sqrt(rsq);
+                if constexpr (Cut)
+                {
+                    if (r > rc_[type])
+                        return std::nullopt;
+                }
+                const auto [k, squared] = coeffs_[type];
+                const double q = r - r0_[type];
+                // Preserve the exact zero even when the compiler contracts q*q - squared.
+                const double energy = r == rc_[type] ? 0. : k * (q * q - squared);
+                return std::pair{energy, gradient && r > 0 ? -2 * k * q / r : 0.};
+            },
+            "supply coefficients for every zero-based bond type");
     };
     if (truncate_)
     {

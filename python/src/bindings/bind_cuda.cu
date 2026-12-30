@@ -338,13 +338,7 @@ void bind_cuda_lj_cut(nb::class_<Handle>& cls)
             self.require_configurable();
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.require_pair_compatible();
-            auto lj = p.typed() ? cuda::PairLJCut{p.coeffs, p.cutoff} : cuda::PairLJCut{p.epsilon, p.sigma, p.cutoff};
-            if (!p.r4.empty())
-                lj.set_r4_attraction(p.r4);
-            lj.set_special_bonds(p.s12, p.s13, p.s14);
-            lj.set_energy_shift(p.energy_shift);
-            lj.set_tail_correction(p.tail);
-            self.driver.set_evaluator(std::move(lj));
+            self.driver.set_evaluator(cpu::task::internal::make_pair_lj_cut<cuda::PairLJCut>(p));
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.has_pair = true;
         },
@@ -391,15 +385,7 @@ void bind_cuda_classical(nb::class_<Handle>& cls)
         "set_evaluator",
         [](Handle& self, const cpu::task::PairLJCutCoulLongParams& p) {
             self.require_configurable();
-            // Fused typed LJ + Ewald real space; pairs with KSpacePME.
-            auto pair = cuda::PairLJCutCoulLong{p.coeffs, p.alpha, p.cutoff};
-            pair.set_special_bonds(p.lj12, p.lj13, p.lj14, p.c12, p.c13, p.c14);
-            pair.set_energy_shift(p.energy_shift);
-            pair.set_force_switch(p.switch_inner);
-            pair.set_tail_correction(p.tail);
-            if (!p.r4.empty())
-                pair.set_r4_attraction(p.r4);
-            self.driver.set_evaluator(std::move(pair));
+            self.driver.set_evaluator(cpu::task::internal::make_pair_lj_cut_coul_long<cuda::PairLJCutCoulLong>(p));
         },
         nb::arg("evaluator"));
     cls.def(
@@ -1218,6 +1204,8 @@ void bind_cuda(nb::module_& m)
             "set_integrator",
             [](CudaMdHandle& self, const ATV::md::NvtSllodSpec& p) {
                 self.require_configurable();
+                if (p.psllod)
+                    throw std::invalid_argument("NvtSllod: use CPU MD for psllod=True");
                 self.driver.set_integrator(
                     cuda::md::NvtSllod{p.temperature_K, p.tau, p.dt, p.rate, p.direction, p.tchain});
             },

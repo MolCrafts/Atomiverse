@@ -440,7 +440,9 @@ with respect to either spin density matrix is zero. The SCF total
 band edges and gap stay unchanged. This also holds with the D3 or D4
 three-body term and with a periodic MBD mesh.
 
-For band paths use one grid, a periodic orthorhombic cell and no DFT+U.
+For band paths use one grid and a periodic orthorhombic cell.
+With [DFT+U](methods/gpw-dft-plus-u.md#frozen-bands-with-dftu), the
+Hubbard occupations stay fixed along the path.
 Leave `hirshfeld=False` for TS and MBD. Hirshfeld volumes require the
 converged density, and nonlocal correlation contributes a potential.
 The frozen path rejects both. To remove a correction call

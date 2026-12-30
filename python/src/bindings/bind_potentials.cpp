@@ -20,7 +20,9 @@
 #include <nanobind/stl/vector.h>
 
 #include <algorithm>
+#include <array>
 #include <stdexcept>
+#include <string_view>
 #include <tuple>
 #include <utility>
 #include <variant>
@@ -28,6 +30,7 @@
 
 #include "atomiverse/core/internal/lj_force_switch.h"
 #include "atomiverse/cpu/longrange/ewald.h"
+#include "atomiverse/cpu/potentials/tersoff_modified.h"
 #include "atomiverse/cpu/task/task_spec.h"
 #include "bind_modules.h"
 #include "damped_coulomb_setters.h"
@@ -63,6 +66,18 @@ namespace
 using Weights = std::array<double, 3>;
 using Samples = std::vector<std::vector<double>>;
 using Slopes = std::vector<std::optional<std::array<double, 2>>>;
+
+constexpr std::array<std::string_view, 3> kLJMixNames{"arithmetic", "geometric", "sixthpower"};
+
+LJCutMix lj_mix(const std::vector<LJTypeCoeff>& rows, std::string_view name)
+{
+    if (rows.empty())
+        throw nb::value_error("LJ mixing needs at least one coefficient row");
+    const auto* const rule = std::ranges::find(kLJMixNames, name);
+    if (rule == kLJMixNames.end())
+        throw nb::value_error("mix must be arithmetic, geometric or sixthpower");
+    return static_cast<LJCutMix>(rule - kLJMixNames.begin());
+}
 
 void init_colloid(cpu::PairColloid* self, const std::map<std::pair<int, int>, std::vector<double>>& coeffs,
                   double cutoff, bool shift, std::array<double, 3> special)
@@ -105,6 +120,20 @@ void bind_angle_cosine_shift(nb::module_& m)
         .def_prop_ro("theta0", &Shift::theta0)
         .def_prop_ro("convention",
                      [](const Shift& p) { return p.convention() == Shift::Convention::shift ? "shift" : "delta"; });
+}
+
+void bind_eam(nb::module_& m)
+{
+    nb::class_<cpu::EAM>(m, "EAM",
+                         "One-site concentration-dependent EAM for Evaluate and MD in metal units. "
+                         "Pass complete cdeam text, an atomic_number to label mapping including the first "
+                         "two labels A and B, and format='cdeam'. The B density fraction weights A-B pairs "
+                         "only when both densities are nonzero. Embedding continues linearly above the density grid. "
+                         "Donor densities and r*phi stay constant beyond the last radial knot up to the cutoff.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&, std::string_view>(), nb::arg("text"),
+             nb::arg("mapping"), nb::arg("format"))
+        .def_prop_ro("neighbor_cutoff", &cpu::EAM::neighbor_cutoff, "Interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::EAM&) { return "cpu"; });
 }
 
 void bind_rebo(nb::module_& m)
@@ -409,6 +438,7 @@ void bind_manybody_and_solvent(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &cpu::ADP::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const cpu::ADP&) { return "cpu"; });
+    bind_eam(m);
     nb::class_<cpu::ReaxFFBonds>(m, "ReaxFFBonds",
                                  "Corrected reactive bond orders and bond energy only. Supply real parameter text "
                                  "and an atomic number to label mapping. Use real or metal units on one rank.")
@@ -436,6 +466,18 @@ void bind_manybody_and_solvent(nb::module_& m)
         .def_prop_ro("neighbor_cutoff", &cpu::Tersoff::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const cpu::Tersoff&) { return "cpu"; });
+
+    nb::class_<cpu::TersoffModified, cpu::Component>(
+        m, "TersoffModified",
+        "Kumagai modified Tersoff in metal units. Supply table text with 17 coefficients per ordered "
+        "triple, an atomic_number to label mapping and an optional radial shift in angstrom. "
+        "For MODC append a signed offset c0 (eV) to every triple. It adds c0 times the cutoff per pair. "
+        "The reader rejects tables that fit both widths. Use nonnumeric labels to avoid ambiguity.")
+        .def(nb::init<const std::string&, const std::map<int, std::string>&, double>(), nb::arg("text"),
+             nb::arg("mapping"), nb::arg("shift") = 0.0)
+        .def_prop_ro("neighbor_cutoff", &cpu::TersoffModified::neighbor_cutoff,
+                     "Required interaction cutoff in angstrom, excluding skin.")
+        .def_prop_ro("device", [](const cpu::TersoffModified&) { return "cpu"; });
 
     bind_three_body_table(m);
     using Gauss = cpu::PairGauss;
@@ -485,13 +527,15 @@ void bind_manybody_and_solvent(nb::module_& m)
         .def_prop_ro("include_self", &Gaussian::include_self);
 
     using Gb = cpu::GbObc2;
-    auto gb = nb::class_<Gb>(m, "GbObc2",
-                             "OBC-II solvent with ACE for Evaluate. Index radii (run lengths) and "
-                             "screening scales by type_id. Cutoff uses run lengths, solute and "
-                             "solvent are relative permittivities, gamma is always kJ/mol/nm². "
-                             "Cutoff modes include the boundary. Use a half list with cutoff plus "
-                             "skin strictly greater than the OBC-II cutoff. "
-                             "Read results after a successful run and before the next evaluation.");
+    auto gb =
+        nb::class_<Gb>(m, "GbObc2",
+                       "OBC-II with ACE for Evaluate. NoCutoff needs a half list spanning all pairs. "
+                       "Kappa is nonnegative in inverse run lengths (default zero). Index radii (run lengths) and "
+                       "screening scales by type_id. Cutoff uses run lengths, solute and "
+                       "solvent are relative permittivities, gamma is always kJ/mol/nm². "
+                       "Cutoff modes include the boundary. Use a half list with cutoff plus "
+                       "skin strictly greater than the OBC-II cutoff. "
+                       "Read results after a successful run and before the next evaluation.");
     nb::enum_<Gb::Mode>(gb, "Mode")
         .value("NoCutoff", Gb::Mode::NoCutoff)
         .value("CutoffNonPeriodic", Gb::Mode::CutoffNonPeriodic)
@@ -528,7 +572,8 @@ void bind_manybody_and_solvent(nb::module_& m)
     neck2.def_prop_ro("mode", &cpu::GbN2::mode, "Pair displacement convention.");
     python::bind_born_results(neck2);
     auto first = nb::class_<cpu::GbObc1>(m, "GbObc1",
-                                         "Zero-salt OBC-I (Amber igb=2) with ACE for Evaluate. Index intrinsic "
+                                         "OBC-I with ACE for Evaluate. NoCutoff needs a half list spanning all pairs. "
+                                         "Kappa is nonnegative in inverse run lengths (default zero). Index intrinsic "
                                          "radii (run lengths) and screening scales by type_id. Cutoff uses run "
                                          "lengths and excludes the boundary. The half-list interaction cutoff "
                                          "must cover the OBC-I cutoff even with a skin. Zero skin is allowed. "
@@ -583,7 +628,7 @@ void bind_type_coefficients(nb::module_& m)
             "and an "
             "optional per-pair LJ cutoff [length]. Leave the cutoff unset for lj/cubic, which derives "
             "it from sigma. For lj/cut, listed rows default to the global cutoff and missing pairs "
-            "mix cutoffs arithmetically from the diagonals.")
+            "mix diagonal cutoffs with the selected distance rule.")
         .def_ro("type_i", &LJTypeCoeff::type_i)
         .def_ro("type_j", &LJTypeCoeff::type_j)
         .def_ro("epsilon", &LJTypeCoeff::epsilon)
@@ -630,10 +675,14 @@ void bind_type_coefficients(nb::module_& m)
     nb::class_<cpu::BondClass2, cpu::Component>(m, "BondClass2")
         .def(nb::init<std::vector<BondClass2Coeff>>(), nb::arg("rows"))
         .def_prop_ro("rows", &cpu::BondClass2::rows);
-    nb::class_<AngleClass2Coeff>(m, "AngleClass2Coeff")
-        .def(nb::init<int, double, double, double, double, double, double, double, double, double, double, double>(),
+    nb::class_<AngleClass2Coeff>(m, "AngleClass2Coeff",
+                                 "Ordered class-II bend. Supply theta0 in radians, lengths in run units and k2 through "
+                                 "k6 in run energy per radian to each power.")
+        .def(nb::init<int, double, double, double, double, double, double, double, double, double, double, double,
+                      double, double>(),
              nb::arg("type_id"), nb::arg("theta0"), nb::arg("k2"), nb::arg("k3"), nb::arg("k4"), nb::arg("bb_m"),
-             nb::arg("bb_r1"), nb::arg("bb_r2"), nb::arg("ba_n1"), nb::arg("ba_n2"), nb::arg("ba_r1"), nb::arg("ba_r2"))
+             nb::arg("bb_r1"), nb::arg("bb_r2"), nb::arg("ba_n1"), nb::arg("ba_n2"), nb::arg("ba_r1"), nb::arg("ba_r2"),
+             nb::kw_only(), nb::arg("k5") = 0.0, nb::arg("k6") = 0.0)
         .def_ro("type_id", &AngleClass2Coeff::type_id)
         .def_ro("theta0", &AngleClass2Coeff::theta0)
         .def_ro("k2", &AngleClass2Coeff::k2)
@@ -645,8 +694,11 @@ void bind_type_coefficients(nb::module_& m)
         .def_ro("ba_n1", &AngleClass2Coeff::ba_n1)
         .def_ro("ba_n2", &AngleClass2Coeff::ba_n2)
         .def_ro("ba_r1", &AngleClass2Coeff::ba_r1)
-        .def_ro("ba_r2", &AngleClass2Coeff::ba_r2);
-    nb::class_<cpu::AngleClass2, cpu::Component>(m, "AngleClass2")
+        .def_ro("ba_r2", &AngleClass2Coeff::ba_r2)
+        .def_ro("k5", &AngleClass2Coeff::k5)
+        .def_ro("k6", &AngleClass2Coeff::k6);
+    nb::class_<cpu::AngleClass2, cpu::Component>(
+        m, "AngleClass2", "Bend through sixth order with bond-bond and bond-angle couplings, keyed by angle type ID.")
         .def(nb::init<std::vector<AngleClass2Coeff>>(), nb::arg("rows"))
         .def_prop_ro("rows", &cpu::AngleClass2::rows);
     using Harmonics = std::array<double, 3>;
@@ -747,18 +799,23 @@ void bind_pairs(nb::module_& m)
         .def(
             "__init__",
             [](cpu::task::PairLJCutParams* p, std::vector<LJTypeCoeff> coeffs, double cutoff, double s12, double s13,
-               double s14, bool energy_shift) {
-                new (p) cpu::task::PairLJCutParams{0.0, 0.0,   cutoff,      s12, s13, s14, std::move(coeffs),
-                                                   {},  false, energy_shift};
+               double s14, bool energy_shift, std::string_view mix) {
+                const auto rule = lj_mix(coeffs, mix);
+                new (p) cpu::task::PairLJCutParams{0.0, 0.0,   cutoff,       s12, s13, s14, std::move(coeffs),
+                                                   {},  false, energy_shift, rule};
             },
             nb::arg("coeffs"), nb::arg("cutoff"), nb::arg("s12") = 1.0, nb::arg("s13") = 1.0, nb::arg("s14") = 1.0,
-            nb::arg("energy_shift") = true,
+            nb::arg("energy_shift") = true, nb::arg("mix") = "arithmetic",
             "Per-type form: a list of LJTypeCoeff rows (types are the frame's "
             "force-field type, molpy atoms.type_id) and the global cutoff "
-            "[length]. Unlisted pairs mix Lorentz-Berthelot (geometric "
-            "epsilon, arithmetic sigma and cutoff); a type with no diagonal "
+            "[length]. Unlisted pairs use mix='arithmetic' (Lorentz-Berthelot), "
+            "'geometric' or 'sixthpower' (Waldman-Hagler) for LJ parameters "
+            "including the LJ cutoff. A type with no diagonal "
             "row has no LJ site. With energy_shift (default on) every pair is "
             "shifted at its own cutoff.")
+        .def_prop_ro(
+            "mix", [](const cpu::task::PairLJCutParams& p) { return kLJMixNames.at(static_cast<std::size_t>(p.mix)); },
+            "Mixing rule for unlisted LJ pairs.")
         .def(
             "set_r4_attraction",
             [](cpu::task::PairLJCutParams& self, std::vector<R4TypeCoeff> rows) { self.r4 = std::move(rows); },
@@ -785,6 +842,13 @@ void bind_pairs(nb::module_& m)
             "set_tail_correction", [](cpu::task::PairLJCutParams& self, bool on) { self.tail = on; }, nb::arg("on"),
             "Add the analytic LJ tail energy etail/V and pressure beyond "
             "each pair's cutoff (default off).");
+
+    using Solvation = cpu::PairSolvationWindows;
+    nb::class_<Solvation, cpu::Component>(m, "_PairSolvationWindows")
+        .def(nb::init<double, double, double, double, const std::vector<std::array<double, 2>>&, std::array<double, 2>,
+                      std::array<double, 2>>())
+        .def("set_source", &Solvation::set_source)
+        .def_prop_ro("results", &Solvation::results);
 
     using Cubic = cpu::PairLJCubic;
     nb::class_<Cubic, cpu::Component>(
@@ -998,23 +1062,49 @@ void bind_pairs(nb::module_& m)
              nb::arg("mesh"), nb::arg("order") = 5, nb::arg("slab_factor") = nb::none())
         .def_prop_ro("slab_factor", &cpu::KSpacePPPM::slab_factor, "Reciprocal z multiplier or None for 3D.");
 #endif
+    const auto bind_point_pair = []<class PairType>(nb::class_<PairType>& cls) {
+        cls.def_prop_ro("cut_lj", [](const PairType& pair) { return pair.cut_lj(); })
+            .def_prop_ro("cut_coul", [](const PairType& pair) { return pair.cut_coul(); })
+            .def_prop_ro("neighbor_cutoff", [](const PairType& pair) { return pair.neighbor_cutoff(); })
+            .def_prop_ro(
+                "special_bonds", [](const PairType& pair) { return pair.special_bonds(); },
+                "LJ then electrostatic weights for shells 1-2 to 1-4.")
+            .def(
+                "set_special_bonds",
+                [](PairType& pair, double lj12, double lj13, double lj14, double c12, double c13, double c14) {
+                    pair.set_special_bonds(lj12, lj13, lj14, c12, c13, c14);
+                },
+                nb::arg("lj12"), nb::arg("lj13"), nb::arg("lj14"), nb::arg("c12"), nb::arg("c13"), nb::arg("c14"),
+                "Before build, set LJ and electrostatic shell weights (default zero).");
+    };
     using Dipole = cpu::PairLJDipoleCut;
-    nb::class_<Dipole>(
+    nb::class_<Dipole> dipole(
         m, "PairLJDipoleCut",
         "LJ and permanent point dipoles. Supply charge and mux, muy, muz (charge times length). "
         "Returns tqx, tqy, tqz in energy units. Local Evaluate and MD keep moments fixed during each run. "
-        "Edit moment values between MD calls to refresh forces and torques before the next kick.")
+        "Edit moment values between MD calls to refresh forces and torques before the next kick.");
+    bind_point_pair(dipole);
+    dipole
         .def(nb::init<std::vector<LJTypeCoeff>, double, std::optional<double>>(), nb::arg("coeffs"), nb::arg("cut_lj"),
              nb::arg("cut_coul") = nb::none())
-        .def_prop_ro("cut_lj", &Dipole::cut_lj)
-        .def_prop_ro("cut_coul", &Dipole::cut_coul)
-        .def_prop_ro("neighbor_cutoff", [](const Dipole& pair) { return pair.neighbor_cutoff(); })
         .def_prop_ro("energy_shift", &Dipole::energy_shift)
-        .def_prop_ro("special_bonds", &Dipole::special_bonds, "LJ then electrostatic weights for shells 1-2 to 1-4.")
-        .def("set_energy_shift", &Dipole::set_energy_shift, nb::arg("on"), "Before build, shift only the LJ energy.")
-        .def("set_special_bonds", &Dipole::set_special_bonds, nb::arg("lj12"), nb::arg("lj13"), nb::arg("lj14"),
-             nb::arg("c12"), nb::arg("c13"), nb::arg("c14"),
-             "Before build, set LJ and electrostatic shell weights (default zero).");
+        .def("set_energy_shift", &Dipole::set_energy_shift, nb::arg("on"), "Before build, shift only the LJ energy.");
+
+    using ShiftedDipole = cpu::PairLJSFDipoleSF;
+    nb::class_<ShiftedDipole> shifted_dipole(
+        m, "PairLJSFDipoleSF",
+        "Force-shifted LJ and fixed point dipoles. Supply charge and mux, muy, muz (charge times length). "
+        "Evaluate and local MD return tqx, tqy, tqz in energy units. A row cutoff sets both radii.");
+    bind_point_pair(shifted_dipole);
+    shifted_dipole
+        .def(nb::init<std::vector<LJTypeCoeff>, double, std::optional<double>, double>(), nb::arg("coeffs"),
+             nb::arg("cut_lj"), nb::arg("cut_coul") = nb::none(), nb::arg("scale") = 1.)
+        .def_prop_ro("scale", &ShiftedDipole::scale)
+        .def("electrostatics", &ShiftedDipole::electrostatics, nb::arg("i"), nb::arg("j"),
+             "Return the effective (scale, cut_coul) tuple for either order of the type pair.")
+        .def("set_electrostatics", &ShiftedDipole::set_electrostatics, nb::arg("i"), nb::arg("j"), nb::arg("scale"),
+             nb::arg("cut_coul") = nb::none(),
+             "Override the scale and optionally the radius for a symmetric type pair.");
 
     using Tip4p = cpu::PairLJCutTip4pCut;
     nb::class_<Tip4p>(m, "PairLJCutTip4pCut",
@@ -1038,18 +1128,25 @@ void bind_charged_and_soft_pairs(nb::module_& m)
         "Fused typed Lennard-Jones + Ewald real-space Coulomb, on CPU and CUDA "
         "MD.\n\n"
         "The real-space half of an Ewald split: the run must also install "
-        "KSpacePME at the SAME alpha. Defaults match the C++ class: Amber "
+        "a reciprocal solver at the same alpha. Defaults match the C++ class: Amber "
         "special bonds (LJ 0/0/0.5, Coulomb 0/0/5/6) and LJ shifted at each "
         "pair's own cutoff.")
         .def(
             "__init__",
-            [](cpu::task::PairLJCutCoulLongParams* p, std::vector<LJTypeCoeff> coeffs, double alpha, double cutoff) {
-                new (p) cpu::task::PairLJCutCoulLongParams{std::move(coeffs), alpha, cutoff};
+            [](cpu::task::PairLJCutCoulLongParams* p, std::vector<LJTypeCoeff> coeffs, double alpha, double cutoff,
+               std::string_view mix) {
+                const auto rule = lj_mix(coeffs, mix);
+                new (p) cpu::task::PairLJCutCoulLongParams{
+                    .coeffs = std::move(coeffs), .alpha = alpha, .cutoff = cutoff, .mix = rule};
             },
-            nb::arg("coeffs"), nb::arg("alpha"), nb::arg("cutoff"),
+            nb::arg("coeffs"), nb::arg("alpha"), nb::arg("cutoff"), nb::arg("mix") = "arithmetic",
             "Construct from LJTypeCoeff rows, the Ewald alpha [1/length] and "
             "the Coulomb (and global LJ) cutoff [length]. Unlisted pairs mix "
-            "Lorentz-Berthelot with arithmetic cutoffs.")
+            "by 'arithmetic' (default), 'geometric' or 'sixthpower', including their LJ cutoffs.")
+        .def_prop_ro(
+            "mix",
+            [](const cpu::task::PairLJCutCoulLongParams& p) { return kLJMixNames.at(static_cast<std::size_t>(p.mix)); },
+            "Mixing rule for unlisted LJ pairs.")
         .def(
             "set_special_bonds",
             [](cpu::task::PairLJCutCoulLongParams& self, double lj12, double lj13, double lj14, double c12, double c13,
@@ -1295,6 +1392,17 @@ void bind_bonds_and_torsions(nb::module_& m)
                       std::vector<double>>(),
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"));
 
+    nb::class_<cpu::DihedralHelix, cpu::Component>(
+        m, "DihedralHelix",
+        "Guo–Thirumalai torsion A(1-cos φ) + B(1+cos 3φ) + C(1+cos(φ+π/4)). "
+        "Supply finite energies per zero-based type. Local Evaluate and MD use a positive "
+        "1e-5 denominator when abs(sin φ) < 1e-5. No endpoint pair energy.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("A"), nb::arg("B"),
+             nb::arg("C"))
+        .def_prop_ro("A", &cpu::DihedralHelix::A)
+        .def_prop_ro("B", &cpu::DihedralHelix::B)
+        .def_prop_ro("C", &cpu::DihedralHelix::C);
+
     nb::class_<cpu::DihedralCosineSquaredRestricted, cpu::Component>(
         m, "DihedralCosineSquaredRestricted",
         "Restricted torsion K(cos(phi)-cos(phi0))²/sin²(phi). Supply K in run energy units and phi0 in radians "
@@ -1311,12 +1419,27 @@ void bind_bonds_and_torsions(nb::module_& m)
                                                    "(centered for linear).")
         .def(nb::init<Samples, Samples, Samples, int, bool>(), nb::arg("angles"), nb::arg("energies"),
              nb::arg("torques"), nb::arg("points"), nb::arg("spline") = false);
-    nb::class_<cpu::BondTable, cpu::Component>(m, "BondTable",
-                                               "Linear lookup of spline-resampled energies and outward forces. "
-                                               "Supply rows per zero-based type in run units and optional endpoint "
-                                               "force derivatives (None per row uses secants).")
-        .def(nb::init<Samples, Samples, Samples, int, Slopes>(), nb::arg("radii"), nb::arg("energies"),
-             nb::arg("forces"), nb::arg("points"), nb::arg("fp") = Slopes{});
+    nb::class_<cpu::DihedralTableCut, cpu::DihedralTable>(
+        m, "DihedralTableCut",
+        "Periodic Table times two quadratic bend weights. Supply dimensionless K per bend, "
+        "onset theta_lo and zero theta_hi in radians per type. The quadratic continues above theta_hi. "
+        "The torsional force scales by min(1, abs(sin(phi)) / 1e-7) near planar tuples.")
+        .def(nb::init<Samples, Samples, Samples, int, std::vector<double>, std::vector<double>, std::vector<double>,
+                      bool>(),
+             nb::arg("angles"), nb::arg("energies"), nb::arg("torques"), nb::arg("points"), nb::arg("K"),
+             nb::arg("theta_lo"), nb::arg("theta_hi"), nb::arg("spline") = false)
+        .def_prop_ro("K", &cpu::DihedralTableCut::K)
+        .def_prop_ro("theta_lo", &cpu::DihedralTableCut::theta_lo)
+        .def_prop_ro("theta_hi", &cpu::DihedralTableCut::theta_hi);
+    nb::class_<cpu::BondTable, cpu::Component>(
+        m, "BondTable",
+        "Independent linear or clamped spline lookup of energy and outward force in distance. "
+        "Supply rows per zero-based type in run units and optional endpoint "
+        "force derivatives (None per row uses secants).")
+        .def(nb::init<Samples, Samples, Samples, int, Slopes, const std::string&>(), nb::arg("radii"),
+             nb::arg("energies"), nb::arg("forces"), nb::arg("points"), nb::arg("fp") = Slopes{},
+             nb::arg("interpolation") = "linear")
+        .def_prop_ro("interpolation", &cpu::BondTable::interpolation, "Distance lookup mode, linear or spline.");
 
     nb::class_<cpu::BondHarmonicRestrain, cpu::Component>(
         m, "BondHarmonicRestrain",
@@ -1336,6 +1459,15 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def_prop_ro("r0", &cpu::BondHarmonicShift::r0, "Stationary distances in run length units.")
         .def_prop_ro("rc", &cpu::BondHarmonicShift::rc, "Zero crossings in run length units.")
         .def_prop_ro("truncate", &cpu::BondHarmonicShift::truncate, "Whether r > rc disables the bond.");
+
+    nb::class_<cpu::BondGaussian, cpu::Component>(
+        m, "BondGaussian",
+        "Gaussian-mixture bond free energy -kBT log(sum A exp(-2((r-r0)/w)**2)/(w sqrt(pi/2))). "
+        "Supply rows=[(T, [(A, w, r0), ...]), ...] by zero-based bond type. All parameters must be "
+        "finite and positive. T is fixed in run temperature units. A, w and r0 are lengths. "
+        "Weights are absolute. Coincident atoms have zero force.")
+        .def(nb::init<std::vector<cpu::BondGaussian::Row>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &cpu::BondGaussian::rows, "Original temperatures and peak triples by bond type.");
 
     nb::class_<cpu::BondSquaredDistance, cpu::Component>(
         m, "BondSquaredDistance",
@@ -1768,14 +1900,17 @@ void bind_long_range(nb::module_& m)
         cpu::KSpaceEwald{p.alpha, p.accuracy}.set_slab_factor(factor);
         p.slab_factor = factor;
     };
-    nb::class_<cpu::task::KSpaceEwaldParams>(m, "KSpaceEwald",
-                                             "Reciprocal-space half of an Ewald split evaluated as the direct "
-                                             "k-space sum, conducting (tinfoil) boundary: E = coulomb (2 pi / V) "
-                                             "sum_{k != 0} exp(-k^2 / 4 alpha^2) / k^2 |S(k)|^2 plus the self and "
-                                             "net-charge terms. O(N k) and FFT-free, so it exists in every build; "
-                                             "in 3D it supplies the curvature the configurational temperature needs "
-                                             "(KSpacePME and KSpacePPPM do not). Install it with CoulLong at the "
-                                             "SAME alpha. It is not carried by the MPI task wire.")
+    nb::class_<cpu::task::KSpaceEwaldParams>(
+        m, "KSpaceEwald",
+        "Reciprocal-space half of an Ewald split evaluated as the direct "
+        "k-space sum, conducting (tinfoil) boundary: E = coulomb (2 pi / V) "
+        "sum_{k != 0} exp(-k^2 / 4 alpha^2) / k^2 |S(k)|^2 plus the self and "
+        "net-charge terms. O(N k) and FFT-free, so it exists in every build; "
+        "in 3D it supplies the curvature the configurational temperature needs "
+        "(KSpacePME and KSpacePPPM do not). Install it with CoulLong or PairLJCutCoulLong at the "
+        "SAME alpha. It is not carried by the MPI task wire. "
+        "Evaluate.set_evaluator(method, per_atom=True) writes ewald_energy "
+        "and six ewald_virial_* columns in energy units for a local 3D cell.")
         .def(
             "__init__",
             [set_slab_factor](cpu::task::KSpaceEwaldParams* p, double alpha, double accuracy,
@@ -1789,7 +1924,7 @@ void bind_long_range(nb::module_& m)
                 new (p) cpu::task::KSpaceEwaldParams(params);
             },
             nb::arg("alpha"), nb::arg("accuracy") = 1e-5, nb::kw_only(), nb::arg("slab_factor") = nb::none(),
-            "Construct with alpha [1/length], which must equal the CoulLong "
+            "Construct with alpha [1/length], which must equal the real-space "
             "alpha, and the relative accuracy that sets the spherical "
             "reciprocal cutoff |k| <= 2 alpha sqrt(-ln accuracy) (default "
             "1e-5). Set slab_factor > 1 for an orthorhombic cell with periodic x,y and open z. "
@@ -1851,7 +1986,28 @@ void bind_list_and_angles(nb::module_& m)
             "finite tables. K includes the half factor. Forces use the "
             "minimum image of each leg and a sine floor of 0.001.");
 
+    nb::class_<cpu::AngleCosinePeriodic, cpu::Component>(
+        m, "AngleCosinePeriodic",
+        "2 C [1 - B (-1)^n cos(n theta)] / n^2 on nonzero minimum-image legs. "
+        "Supply finite C in run energy units, signs B (+1 or -1) and positive integer n per raw angle type_id.")
+        .def(nb::init<std::vector<double>, std::vector<int>, std::vector<int>>(), nb::arg("C"), nb::arg("B"),
+             nb::arg("n"))
+        .def_prop_ro("C", &cpu::AngleCosinePeriodic::C)
+        .def_prop_ro("B", &cpu::AngleCosinePeriodic::B)
+        .def_prop_ro("n", &cpu::AngleCosinePeriodic::n);
+
     bind_angle_cosine_shift(m);
+
+    nb::class_<cpu::AngleCosineShiftExp, cpu::Component>(
+        m, "AngleCosineShiftExp",
+        "Exponentially shaped cosine bend for Evaluate or MD. Supply per-type Umin (energy), "
+        "theta0 (radians) and signed dimensionless a. Uses the linear expansion for abs(a) < 0.001 "
+        "and a sine floor of 0.001 in both energy and force.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("Umin"),
+             nb::arg("theta0"), nb::arg("a"))
+        .def_prop_ro("Umin", &cpu::AngleCosineShiftExp::Umin)
+        .def_prop_ro("theta0", &cpu::AngleCosineShiftExp::theta0)
+        .def_prop_ro("a", &cpu::AngleCosineShiftExp::a);
 
     nb::class_<cpu::AngleCosineSquared, cpu::Component>(
         m, "AngleCosineSquared",
@@ -1895,6 +2051,17 @@ void bind_list_and_angles(nb::module_& m)
         .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, std::vector<double>>(),
              nb::arg("K"), nb::arg("C0"), nb::arg("C1"), nb::arg("C2"));
 
+    nb::class_<cpu::AngleGaussian, cpu::Component>(
+        m, "AngleGaussian",
+        "Gaussian mixture bending energy -kBT log(sum of densities). For each zero-based angle type "
+        "supply a fixed positive temperature in run units and one or more (area, width, center) triples "
+        "in radians. Area and width must be positive. The standard deviation is width/2. "
+        "Forces use a sine floor of 0.001.")
+        .def(nb::init<std::vector<double>, std::vector<std::vector<std::array<double, 3>>>>(), nb::arg("temperature"),
+             nb::arg("peaks"))
+        .def_prop_ro("temperature", &cpu::AngleGaussian::temperature)
+        .def_prop_ro("peaks", &cpu::AngleGaussian::peaks);
+
     nb::class_<cpu::AngleMM3, cpu::Component>(
         m, "AngleMM3",
         "MM3 bend with independent energy and force polynomials. Supply K (energy/rad², half factor included) "
@@ -1903,6 +2070,16 @@ void bind_list_and_angles(nb::module_& m)
         .def_prop_ro("K", &cpu::AngleMM3::K,
                      "Copy of the coefficients by raw type (energy/rad², half factor included).")
         .def_prop_ro("theta0", &cpu::AngleMM3::theta0, "Copy of the equilibrium angles by raw type (rad).");
+
+    using Bend = cpu::AngleNanotubeBend;
+    auto bend = nb::class_<Bend, cpu::Component>(
+        m, "AngleNanotubeBend",
+        "Nanotube bending about a straight chain. Per zero-based type supply (n,m,L,Mode) "
+        "in physical run lengths, harmonic H, or (H,B,beta) in run energy and radians. "
+        "At and beyond beta the moment is B. Forces use a sine floor of 0.001.");
+    nb::enum_<Bend::Mode>(bend, "Mode").value("harmonic", Bend::Mode::harmonic).value("buckling", Bend::Mode::buckling);
+    bend.def(nb::init<std::vector<Bend::Row>>(), nb::arg("rows"))
+        .def_prop_ro("rows", &Bend::rows, "Copy of the input coefficient rows.");
 
     nb::class_<cpu::AngleTable, cpu::Component>(m, "AngleTable",
                                                 "Tabulated bending for local Evaluate and MD. Supply one row per "

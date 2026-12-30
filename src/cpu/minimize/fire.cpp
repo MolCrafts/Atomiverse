@@ -143,7 +143,7 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
     for (int i = 0; i < n; ++i)
     {
         const int bits = axes ? axes[i] : 0;
-        const auto [fx, fy, fz] = internal::SearchAxes::project(bits, sp_fx[i], sp_fy[i], sp_fz[i]);
+        const auto [fx, fy, fz] = cpu::internal::SearchAxes::project(bits, sp_fx[i], sp_fy[i], sp_fz[i]);
 
         p_local += fx * v[i * 3 + 0] + fy * v[i * 3 + 1] + fz * v[i * 3 + 2];
         v2 += v[i * 3 + 0] * v[i * 3 + 0] + v[i * 3 + 1] * v[i * 3 + 1] + v[i * 3 + 2] * v[i * 3 + 2];
@@ -170,7 +170,7 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
             for (int i = 0; i < n; ++i)
             {
                 const int bits = axes ? axes[i] : 0;
-                const auto [fx, fy, fz] = internal::SearchAxes::project(bits, sp_fx[i], sp_fy[i], sp_fz[i]);
+                const auto [fx, fy, fz] = cpu::internal::SearchAxes::project(bits, sp_fx[i], sp_fy[i], sp_fz[i]);
                 v_[i * 3 + 0] = (1.0 - alpha_) * v_[i * 3 + 0] + scale * fx;
                 v_[i * 3 + 1] = (1.0 - alpha_) * v_[i * 3 + 1] + scale * fy;
                 v_[i * 3 + 2] = (1.0 - alpha_) * v_[i * 3 + 2] + scale * fz;
@@ -205,7 +205,7 @@ void FIRE::launch(const cpu::LaunchContext& ctx)
     for (int i = 0; i < n; ++i)
     {
         const int bits = axes ? axes[i] : 0;
-        const auto [fx, fy, fz] = internal::SearchAxes::project(bits, sp_fx[i], sp_fy[i], sp_fz[i]);
+        const auto [fx, fy, fz] = cpu::internal::SearchAxes::project(bits, sp_fx[i], sp_fy[i], sp_fz[i]);
         v_[i * 3 + 0] += dt_ * fx;
         v_[i * 3 + 1] += dt_ * fy;
         v_[i * 3 + 2] += dt_ * fz;
