@@ -44,6 +44,15 @@ TEST_F(AngleCosineSquaredRestricted, ConstructorRejectsInvalidTables)
     EXPECT_THROW(Bend({2}, {INFINITY}), std::invalid_argument);
 }
 
+TEST_F(AngleCosineSquaredRestricted, DeclareGhostsCoversResolvedEndpoints)
+{
+    const Bend angle({5}, {1.8});
+    GhostContract expected, actual;
+    expected.declare(base_fields::kEngine);
+    actual.declare(angle.declare_ghosts());
+    EXPECT_EQ(actual, expected);
+}
+
 TEST_F(AngleCosineSquaredRestricted, LaunchRejectsMissingType)
 {
     frame.span(kAtom_angle_type)(1, 0) = 2;
