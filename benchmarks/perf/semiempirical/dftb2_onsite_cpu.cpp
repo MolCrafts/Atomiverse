@@ -31,7 +31,8 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-onsite-cpu",
         frame.span(kAtom_z)[a] = 0.;
         ++a;
     };
-    double x = 0., y = 0.;
+    double x = 0.;
+    double y = 0.;
     const double cosine = std::sqrt(0.75);
     for (int i = 0; i < 2 * n + 2; ++i)
     {

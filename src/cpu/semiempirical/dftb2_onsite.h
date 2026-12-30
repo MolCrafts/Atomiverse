@@ -19,7 +19,7 @@ class OnsiteBlocks
     void seed(std::span<const double> dq, ChargeMixer& mixer, double beta);
     double populations(const linalg::RealMatrix& density, const linalg::RealMatrix& overlap, std::span<const int> ao0);
     void update(std::span<double> dq, ChargeMixer* mixer);
-    double energy() const;
+    [[nodiscard]] double energy() const;
     // Add scale * (TX + XT), for X = S in the Hamiltonian or P in the Pulay term.
     void add_shift(const linalg::RealMatrix& x, std::span<const int> ao0, double scale,
                    linalg::RealMatrix& target) const;

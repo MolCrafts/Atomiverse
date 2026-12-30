@@ -111,9 +111,13 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     double scc_residual = 0;
     int iterations = 0;
     if (onsite)
+    {
         onsite->seed(dq, mixer, mix_beta);
+    }
     else
+    {
         mixer.reset(n, mix_beta);
+    }
 
     auto& scc = *this;
     const SccOutcome outcome = scc.solve(
@@ -130,9 +134,13 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
         },
         [&] {
             if (onsite)
+            {
                 eigen->diagonalize(H, eps, [n_occ](const auto&) { return n_occ; });
+            }
             else
+            {
                 eigen->diagonalize(H, eps);
+            }
             restricted_density(n_ao, n_occ, 1. / units::kHartreeInEv);
         },
         [&] {
@@ -158,15 +166,23 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
         },
         [&] {
             if (onsite)
+            {
                 onsite->update(dq, nullptr);
+            }
             else
+            {
                 dq = dq_out;
+            }
         },
         [&] {
             if (onsite)
+            {
                 onsite->update(dq, &mixer);
+            }
             else
+            {
                 dq = mixer.next(dq, dq_out);
+            }
         });
     iterations = outcome.iterations;
     scc_residual = outcome.residual;

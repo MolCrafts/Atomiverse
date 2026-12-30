@@ -18,8 +18,10 @@ void DFTB2::set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>>
     {
         if (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster || multiplicity_ != 1 ||
             electronic_temperature_ > 0 || has_hubbard_u() || (dispersion_ && dispersion_->periodic))
+        {
             throw std::invalid_argument(
                 "DFTB2: on-site correction needs a restricted mio cluster at 0 K without u_eff or periodic D3");
+        }
         if (rows->empty())
             throw std::invalid_argument("DFTB2: provide on-site integrals for each species");
         for (const auto& row : *rows)
@@ -33,8 +35,10 @@ void DFTB2::set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>>
             {
                 if (m->size() != size || m->front() != 0 || (size == 4 && (*m)[1] != (*m)[2]) ||
                     !std::ranges::all_of(*m, [](double v) { return std::isfinite(v); }))
+                {
                     throw std::invalid_argument(
                         "DFTB2: each on-site matrix must be complete, finite, symmetric and have zero ss");
+                }
             }
         }
     }
@@ -76,7 +80,9 @@ void OnsiteBlocks::seed(std::span<const double> dq, ChargeMixer& mixer, double b
         b.t.fill(0.);
         double* v = input_.data() + b.start;
         if (b.valence == 1)
+        {
             v[0] = 1 + dq[a];
+        }
         else
         {
             v[0] = 2 + dq[a] / 4;
@@ -161,7 +167,10 @@ void OnsiteBlocks::add_shift(const linalg::RealMatrix& x, std::span<const int> a
         const auto& t = blocks_[a].t;
         for (int r = 0; r < ao0.back(); ++r)
         {
-            const double s = x(r, first), px = x(r, first + 1), py = x(r, first + 2), pz = x(r, first + 3);
+            const double s = x(r, first);
+            const double px = x(r, first + 1);
+            const double py = x(r, first + 2);
+            const double pz = x(r, first + 3);
             if (s == 0 && px == 0 && py == 0 && pz == 0)
                 continue;
             for (int i = 0; i < 4; ++i)
