@@ -233,21 +233,34 @@ StdaXtbResult StdaXtb::solve(int n_states) const
         throw std::invalid_argument("StdaXtb: invalid number of states");
     auto matrix = matrix_;
     std::vector<double> w(size);
-    std::vector<double> vectors(size * size);
+    std::vector<double> vectors(size * n_states);
     const int lw = 32 * n;
     const int liw = 10 * n;
     std::vector<double> work(lw);
     std::vector<int> iwork(liw);
     std::vector<int> support(2 * size);
-    int found = 0;
-    int info = 0;
-    constexpr double zero = 0;
-    constexpr int unused = 0;
-    dsyevr_("V", "V", "L", &n, matrix.data(), &n, &zero, &limit_, &unused, &unused, &zero, &found, w.data(),
-            vectors.data(), &n, support.data(), work.data(), &lw, iwork.data(), &liw, &info);
-    if (info)
-        throw std::runtime_error("StdaXtb: response diagonalization failed");
-    if (found < n_states)
+    auto diagonalize = [&](char range) {
+        constexpr double zero = 0;
+        constexpr int first = 1;
+        int found = 0;
+        int info = 0;
+        dsyevr_("V", &range, "L", &n, matrix.data(), &n, &zero, &limit_, &first, &n_states, &zero, &found, w.data(),
+                vectors.data(), &n, support.data(), work.data(), &lw, iwork.data(), &liw, &info);
+        if (info || (range == 'I' && found != n_states))
+            throw std::runtime_error("StdaXtb: response diagonalization failed");
+        return found;
+    };
+    // Only backtransform the requested columns for a positive spectrum.
+    // Nonpositive modes shift the indices, so restore the overwritten matrix
+    // and let the energy window select (0, limit_] in that case.
+    int found = diagonalize('I');
+    if (w.front() <= 0)
+    {
+        matrix = matrix_;
+        vectors.resize(size * size);
+        found = diagonalize('V');
+    }
+    if (found < n_states || w[n_states - 1] > limit_)
         throw std::invalid_argument("StdaXtb: insufficient positive roots within cutoff");
     auto out = pairs_;
     std::vector<double> mu(3 * static_cast<std::size_t>(n_states));

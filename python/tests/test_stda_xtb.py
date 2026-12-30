@@ -27,9 +27,9 @@ _XYZ = {
 }
 
 
-def _frame(atoms="OHH", shift=0.0):
+def _frame(atoms="OHH", shift=0.0, *, bohr=None):
     numbers = {"H": 1, "C": 6, "N": 7, "O": 8}
-    xyz = np.asarray(_XYZ[atoms]) * (1 / 1.8897261245650618) + shift
+    xyz = np.asarray(_XYZ[atoms] if bohr is None else bohr) * (1 / 1.8897261245650618) + shift
     frame = molpy.Frame(
         {
             "atoms": {
@@ -69,6 +69,15 @@ def test_solve_projected_singlets(atoms, cut):
     np.testing.assert_allclose(f, strengths, atol=1e-6, rtol=0)
     with pytest.raises(ValueError, match=r"insufficient positive roots|invalid number of states"):
         method.solve(len(roots) + 1)
+
+
+def test_solve_skips_negative_modes():
+    # Same PySCF 2.15.1 setup as above, SciPy 1.18.1 eigh(evx), 12 eV.
+    # Stretched formaldehyde has a -3.82210045 eV mode before its first positive root.
+    frame = _frame("COHH", bohr=[[0, 0, 0], [0.05, 0.33, 4], [1.77, 0, -1.11], [-1.77, 0.05, -1.11]])
+    sticks = atv.semiempirical.StdaXtb(frame, 12.0).solve(1)
+    np.testing.assert_allclose(sticks.energy_ev, [0.48151607468855], atol=1e-6, rtol=0)
+    np.testing.assert_allclose(sticks.oscillator_strength, [0.069198540113126], atol=1e-6, rtol=0)
 
 
 def test_constructor_excludes_high_energy_diffuse_orbitals():
