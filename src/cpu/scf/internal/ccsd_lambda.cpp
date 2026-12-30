@@ -476,8 +476,8 @@ double CcsdLambda::update(const Matrix& singles, const Tensor& doubles)
     {
         // The fixed derivative of (T) uses the same inverse spin metric
         // and preconditioner as the derivative of the CCSD Lagrangian.
-        grad_ += response_->singles;
-        dt_ += response_->doubles;
+        grad_.plus_assign(response_->singles);
+        dt_.plus_assign(response_->doubles);
     }
 
     // Inverse spin metric: 1/2 on singles, (2 + Pab)/3 on doubles.

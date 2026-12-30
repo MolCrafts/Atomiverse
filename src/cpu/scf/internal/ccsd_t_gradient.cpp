@@ -43,7 +43,7 @@ GradientResult ccsd_t_gradient(const Frame& frame, const IntegralView& pack, con
     }
     // Gamma = 2 dL/d(pq|rs). Average within pairs and across them
     // before the AO transform so a single shell quartet suffices.
-    gamma += 2. * response.integral;
+    gamma.plus_assign(2. * response.integral);
     for (int p = 0; p < n; ++p)
     {
         for (int q = 0; q <= p; ++q)
