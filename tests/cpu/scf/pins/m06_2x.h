@@ -62,11 +62,15 @@ void for_each_m062x_state(Check check)
             frame.span(kAtom_z)[i] = pin.atoms(i, 3) * units::kBohrInAngstrom;
         }
         if (pin.alpha == pin.beta)
+        {
             check(frame, pin, SlaterDeterminant{pin.ca, xt::adapt(pin.ea), xt::adapt(pin.fa), pin.alpha});
+        }
         else
+        {
             check(frame, pin,
                   SlaterDeterminant{pin.ca, xt::adapt(pin.ea), xt::adapt(pin.fa), pin.alpha, pin.cb, xt::adapt(pin.eb),
                                     xt::adapt(pin.fb), pin.beta});
+        }
     }
 }
 } // namespace atv_test::scf

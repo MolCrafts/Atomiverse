@@ -240,7 +240,9 @@ TEST(MeanFieldMethod, CalcEnergyAtM062XReferenceDensity)
         guess.has_alpha = true;
         guess.has_beta = !det.restricted();
         if (det.restricted())
+        {
             guess.P_alpha = det.density_total();
+        }
         else
         {
             guess.P_alpha = det.density(SlaterDeterminant::Spin::alpha);
@@ -254,9 +256,13 @@ TEST(MeanFieldMethod, CalcEnergyAtM062XReferenceDensity)
         };
         constexpr auto xc = cpu::xc::XCType::M062X;
         if (det.restricted())
+        {
             check(RKS{BasisSet::Def2SVP, xc});
+        }
         else
+        {
             check(UKS{BasisSet::Def2SVP, pin.alpha, pin.beta, xc, pin.charge});
+        }
     });
 }
 

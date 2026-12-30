@@ -234,8 +234,12 @@ TEST(ScfGradient, ComputeAtM062XReferenceOrbitals)
         const auto result = engine.compute(frame, ints.view(), det, pin.energy);
         ASSERT_EQ(result.forces.shape(), pin.forces.shape());
         for (LocalInt i = 0; i < frame.nlocal(); ++i)
+        {
             for (int d = 0; d < 3; ++d)
+            {
                 EXPECT_NEAR(result.forces(i, d) * units::kEvPerAngstromInHartreePerBohr, pin.forces(i, d), 1e-6)
                     << i << ',' << d;
+            }
+        }
     });
 }
