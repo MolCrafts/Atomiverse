@@ -48,6 +48,7 @@ component.wall.lj,force-fields/fixed-lj-9-3-and-12-6-walls,LAMMPS,
 component.wall.morse,force-fields/fixed-morse-wall-wall-morse,LAMMPS,
 component.wall.reflect,molecular-dynamics/fixed-specular-walls-wall-reflect,LAMMPS,
 gpw.bands,dft/gpw-bands-dos,CP2K,
+gpw.berry,dft/berry-polarization,CP2K,--threads 8
 gpw.geometry,dft/periodic-analytic-forces,CP2K,
 gpw.rks,dft/γ-point-rks,CP2K,
 gpw.si-kpoints,dft/k-point-rks,CP2K,

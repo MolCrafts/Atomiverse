@@ -41,7 +41,7 @@ struct GpwGeometry
     ProductSet products;
     double product_rel_cutoff = 0; ///< Exponent-to-level calibration [Ry].
     std::vector<electronic::KPoint> kpoints;
-    KpointBasisGrid kbg; ///< Dense Bloch AO table on the multi-k single grid.
+    KpointBasisGrid kbg; ///< Bloch AO table on the multi-k single grid.
     /// exp(-2πi k·t), indexed by kpoints and products.cells.
     std::vector<std::vector<std::complex<double>>> bloch_cell_phases;
 
@@ -50,7 +50,8 @@ struct GpwGeometry
                 double progression_factor = 3.0, std::span<const double> subgrid_cutoffs_ry = {},
                 bool commensurate = false, bool mt_wrap_products = false);
 
-    void assemble_bloch_grid(std::vector<electronic::KPoint> sampled, double eps);
+    void assemble_bloch_grid(std::vector<electronic::KPoint> sampled, double eps,
+                             BlochLayout layout = BlochLayout::dense);
 };
 
 } // namespace ATV::cpu::gpw::internal

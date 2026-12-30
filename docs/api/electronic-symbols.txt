@@ -1,6 +1,8 @@
 ::: ATV::cpu::ChelpgCharges
 ::: ATV::cpu::gpw::Bands
 ::: ATV::cpu::gpw::BandsResult
+::: ATV::cpu::gpw::BerryPolarization
+::: ATV::cpu::gpw::BerryPolarizationResult
 ::: ATV::cpu::gpw::Dos
 ::: ATV::cpu::gpw::DosResult
 ::: ATV::cpu::gpw::G0W0Exchange

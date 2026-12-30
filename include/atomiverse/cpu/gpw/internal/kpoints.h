@@ -200,23 +200,38 @@ void add_nonlocal_kb_k_forces(const GpwGeometry& geometry,
                               std::span<const int> owner, std::span<const Matrix> density, double screen,
                               std::vector<std::array<double, 3>>& force, double eps_default = 0);
 
-/// @brief Per-k pre-summed complex basis-on-grid values.
-///
-/// For each k and each active grid point g, stores the dense complex vector
-/// χ_μ^k(g) (μ = 0..nb−1) with the image sum and Bloch phases folded at build
-/// time. Unlike the Γ `CompactBasisGrid` (which keeps one triple per image and
-/// pays the duplication quadratically in the collocation loop), this presums
-/// the images — the per-iteration cost is O(n_active · nb²) per k independent
-/// of how many lattice images a diffuse function spans (the regime of MOLOPT
-/// bases in few-Bohr cells).
+enum class BlochLayout
+{
+    dense,
+    panels
+};
+
+/// Exact real and imaginary supports of a spatial block of Bloch values.
+struct BlochPanel
+{
+    std::vector<int> active; ///< Real AO indices, then imaginary AO indices.
+    std::vector<double> x;   ///< One column per point, active rows only.
+    int nr = 0;              ///< Number of real rows.
+    long first = 0;          ///< Offset into the point permutation.
+    int count = 0;
+};
+
+/// @brief Pre-summed Bloch orbitals, either dense or packed for repeated SCF contractions.
 struct KpointBasisGrid
 {
-    std::vector<long> gidx; ///< active grid-point linear indices.
+    std::vector<std::vector<BlochPanel>> panels; ///< [k][spatial block].
+    std::vector<long> gidx;                      ///< Packed-to-grid permutation, empty for dense values.
     /// Dense per-point values: chi[k][a * nb + u] = χ_u^{k_k}(g_a).
     std::vector<std::vector<std::complex<double>>> chi;
     int nb = 0;          ///< basis size.
     long npts = 0;       ///< total grid points.
     double weight = 0.0; ///< grid integration weight per point.
+
+    /// Original grid index of a point in storage order.
+    [[nodiscard]] long grid_index(long point) const { return gidx.empty() ? point : gidx[point]; }
+
+    /// Dense point-major values of a packed k point for the force contraction.
+    [[nodiscard]] std::vector<std::complex<double>> unpack(std::size_t ik) const;
 };
 
 /// @brief Build the per-k pre-summed basis-on-grid values (one window sweep
@@ -224,10 +239,11 @@ struct KpointBasisGrid
 /// @param grid Uniform density grid. @param basis Global basis.
 /// @param kpts Sampled k-points. @param eps Gaussian tail drop threshold.
 KpointBasisGrid build_kpoint_basis_grid(const UniformGrid& grid, const std::vector<GridBasisFunction>& basis,
-                                        const std::vector<electronic::KPoint>& kpts, double eps);
+                                        const std::vector<electronic::KPoint>& kpts, double eps,
+                                        BlochLayout layout = BlochLayout::dense);
 
 /// @brief Accumulate w_k · ρ_k(r) into `rho` (length npts) from Hermitian P_k.
-/// @param kbg Pre-summed basis grid. @param ik k index into kbg.chi.
+/// @param kbg Pre-summed basis grid. @param ik k index into the grid.
 /// @param P_k Hermitian density matrix at k. @param wk k weight.
 void collocate_density_k(const KpointBasisGrid& kbg, int ik, const CplxMatrix& P_k, double wk,
                          std::vector<double>& rho);

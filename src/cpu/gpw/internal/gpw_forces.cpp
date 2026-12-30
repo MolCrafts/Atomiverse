@@ -677,7 +677,8 @@ Forces bloch_forces(const GpwGeometry& geometry, const GpwDft& cfg, const GpwRes
     if (std::cmp_not_equal(scf.n_kpts, geometry.kpoints.size()) || cfg.nonperiodic())
         throw std::logic_error("GPW forces: the result does not belong to this k-point sampling");
     const bool product_grid = !geometry.product_grid.levels.empty();
-    if (!product_grid && geometry.kbg.chi.size() != geometry.kpoints.size())
+    const auto& kbg = geometry.kbg;
+    if (!product_grid && (kbg.panels.empty() ? kbg.chi.size() : kbg.panels.size()) != geometry.kpoints.size())
         throw std::logic_error("GPW forces need the Bloch functions on the grid");
     const double eps = cfg.eps_default();
     const int nb = geometry.ao.nb();
@@ -721,8 +722,9 @@ Forces bloch_forces(const GpwGeometry& geometry, const GpwDft& cfg, const GpwRes
         const auto table = build_kpoint_basis_grid(geometry.grid, derivatives, geometry.kpoints, eps);
         for (std::size_t k = 0; k < geometry.kpoints.size(); ++k)
         {
-            add_bloch_grid_forces(geometry, densities, potentials, gradient.owner, k, geometry.kbg.chi[k], table.chi[k],
-                                  forces);
+            const auto values = kbg.panels.empty() ? std::vector<Cplx>{} : kbg.unpack(k);
+            const auto& chi = kbg.panels.empty() ? kbg.chi[k] : values;
+            add_bloch_grid_forces(geometry, densities, potentials, gradient.owner, k, chi, table.chi[k], forces);
         }
     }
     add_ion_forces(geometry, cfg, potentials.v_es, rho, forces);

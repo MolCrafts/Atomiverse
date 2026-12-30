@@ -192,7 +192,8 @@ GpwResult& GpwDft::run_atoms_(const Frame* source_frame, std::vector<GpwAtom> at
         mt_wrap_products());
     if (kpath)
     {
-        geometry->assemble_bloch_grid(electronic::sample_kpoints(k_points()), eps_default());
+        geometry->assemble_bloch_grid(electronic::sample_kpoints(k_points()), eps_default(),
+                                      internal::BlochLayout::panels);
     }
     internal::GpwWorkspace workspace;
     auto result = run_impl_(*geometry, workspace, {guess_C, guess_P, guess_P_beta}, {guess_P_k, guess_P_k_beta});
