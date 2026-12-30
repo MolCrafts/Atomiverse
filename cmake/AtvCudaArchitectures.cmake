@@ -6,10 +6,11 @@
 #
 # Include it before enable_language(CUDA).
 
-if(NOT CMAKE_CUDA_ARCHITECTURES)
+# OFF explicitly disables architecture flags. Only an empty value requests detection.
+if("${CMAKE_CUDA_ARCHITECTURES}" STREQUAL "")
     set(_architectures "$ENV{ATV_CUDA_ARCHITECTURES}")
     set(_origin "ATV_CUDA_ARCHITECTURES")
-    if(NOT _architectures)
+    if("${_architectures}" STREQUAL "")
         find_program(ATV_NVIDIA_SMI nvidia-smi)
         mark_as_advanced(ATV_NVIDIA_SMI)
         if(ATV_NVIDIA_SMI)
@@ -29,7 +30,7 @@ if(NOT CMAKE_CUDA_ARCHITECTURES)
         endif()
         set(_origin "the GPUs of this machine")
     endif()
-    if(NOT _architectures)
+    if("${_architectures}" STREQUAL "")
         set(_architectures 80 90 120)
         set(_origin "no GPU found")
     endif()

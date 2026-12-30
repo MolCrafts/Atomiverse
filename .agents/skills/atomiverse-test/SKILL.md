@@ -27,6 +27,12 @@ Never register source scans, full solves, timing or other engines with CTest.
 
 ## Run the smallest relevant selection
 
+Select the [development toolchain](../../../AGENTS.md#development-toolchains)
+before configuring. When comparing compilers, use a separate `-B` directory
+for each and pass it to both `cmake --build` and `ctest --test-dir`.
+The [build examples](../../../docs/developer/project-contract.md#compiler-selection)
+show how to verify the compiler in each tree.
+
 1. Check `cmake --list-presets=all` against [the preset definitions](../../../CMakePresets.json).
    Use the domain's dependency closure. Presets use `../molpy`. For a different checkout,
    pass `-DATV_MOLPY_PATH="$ATV_MOLPY_PATH"` at configure time and build the molpy
@@ -96,6 +102,6 @@ Never register source scans, full solves, timing or other engines with CTest.
 - If nothing ran, inspect the build flags, CTest filters, available devices and
   pytest skip reasons. Never count an empty selection as a pass. Reduce
   parallelism on a busy host before investigating a 10-second unit timeout.
-- Report the backend, configuration, command, selected and passed counts, skips
+- Report the backend, compiler and version, configuration, command, selected and passed counts, skips
   and first failure. State which suites remain unverified. Keep assertions and
   physically justified tolerances intact.

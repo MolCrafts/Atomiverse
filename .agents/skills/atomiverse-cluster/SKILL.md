@@ -22,7 +22,10 @@ see [atomiverse-test](../atomiverse-test/SKILL.md).
    uncertain, inspect the scheduler before trying again. Use one job per GPU.
 2. Keep site settings in a trusted shell file outside the repository. Set
    `ATV_ENV_FILE` to its absolute path. Both templates source it in a login shell.
-   Load the compiler, CMake, BLAS, FFTW and any MPI and CUDA modules there.
+   Load the [development toolchain](../../../AGENTS.md#development-toolchains),
+   CMake, BLAS, FFTW and any MPI and CUDA modules there. Use matching
+   `CC` and `CXX` or a CMake toolchain file. Verify the compiler version on
+   the compute node. Give each toolchain a distinct `ATV_BUILD_DIR` if retaining builds.
    Never pipe `module load`. Check `rustc -vV` against the build node and put
    the intended `nvcc` on `PATH` for CUDA. For missing `libopenblas.so.0` or
    `GLIBCXX` symbols check the compiler runtime and `LD_LIBRARY_PATH`.
@@ -90,7 +93,7 @@ in separate builds.
 
 ## Verify the outcome
 
-Report the job reference, revision, hardware, configuration, selected tests,
+Report the job reference, revision, hardware, compiler and version, configuration, selected tests,
 counts and exit status. For a test job require a nonempty selection and
 `status=0`. A staged copy may carry a [source stamp](../../../cmake/AtvSourceStamp.cmake).
 If the revision is unknown, avoid attributing results to a commit.
