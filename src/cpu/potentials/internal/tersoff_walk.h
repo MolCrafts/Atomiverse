@@ -88,8 +88,10 @@ void read_tersoff(const std::string& text, const std::map<int, std::string>& map
     {
         const bool shorter = fits_tersoff_table(records, MinWidth);
         if (shorter == fits_tersoff_table(records, Width))
+        {
             throw std::invalid_argument(
                 std::format("Tersoff: use a uniform table of {} or {} finite values per triple", MinWidth, Width));
+        }
         width = shorter ? MinWidth : Width;
         records.clear();
         records.seekg(0);

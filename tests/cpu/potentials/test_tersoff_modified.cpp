@@ -120,12 +120,16 @@ TEST(TersoffModified, LaunchUsesOnlyOwnerBondOffset)
 {
     std::string text;
     for (char i : {'A', 'B'})
+    {
         for (char j : {'A', 'B'})
+        {
             for (char k : {'A', 'B'})
             {
                 text += std::string(1, i) + " " + j + " " + k + " 1 0 0 1 1 0 0 3 .25 0 0 1 1 0 1 0 0 ";
                 text += i == 'B' && j == 'A' && k == 'A' ? "-1\n" : "4\n";
             }
+        }
+    }
     TersoffModified term(text, {{14, "A"}, {6, "B"}});
     cpu::Frame frame(2);
     frame.box = cpu::Box::cubic(12);
