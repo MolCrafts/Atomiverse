@@ -933,6 +933,8 @@ void bind_pairs(nb::module_& m)
         .def(nb::init<std::vector<LJTypeCoeff>, double, std::optional<double>, double>(), nb::arg("coeffs"),
              nb::arg("cut_lj"), nb::arg("cut_coul") = nb::none(), nb::arg("scale") = 1.)
         .def_prop_ro("scale", &ShiftedDipole::scale)
+        .def("electrostatics", &ShiftedDipole::electrostatics, nb::arg("i"), nb::arg("j"),
+             "Return the effective (scale, cut_coul) tuple for either order of the type pair.")
         .def("set_electrostatics", &ShiftedDipole::set_electrostatics, nb::arg("i"), nb::arg("j"), nb::arg("scale"),
              nb::arg("cut_coul") = nb::none(),
              "Override the scale and optionally the radius for a symmetric type pair.");

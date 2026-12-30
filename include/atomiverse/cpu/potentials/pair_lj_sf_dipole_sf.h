@@ -4,6 +4,7 @@
 
 #include "atomiverse/cpu/potentials/internal/point_dipole_pair.h"
 #include <map>
+#include <utility>
 
 namespace ATV::cpu
 {
@@ -24,6 +25,11 @@ class PairLJSFDipoleSF final : public internal::PointDipolePair
     [[nodiscard]] std::string name() const override { return "lj/sf/dipole/sf"; }
     /// @return Default electrostatic scale.
     [[nodiscard]] double scale() const { return scale_; }
+    /// @brief Read the effective electrostatics for either order of a type pair.
+    /// @param i First atom type.
+    /// @param j Second atom type.
+    /// @return Dimensionless scale and multipole cutoff [length], including arithmetic mixing.
+    [[nodiscard]] std::pair<double, double> electrostatics(int i, int j) const;
     /// @brief Override electrostatics for an unordered pair before building.
     /// @param i First atom type.
     /// @param j Second atom type.

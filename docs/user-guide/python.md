@@ -1060,6 +1060,9 @@ continuously at each cutoff. With the same two-site frame as above, run
 
 ```python
 term = pair.LJSFDipoleSF([pair.LJTypeCoeff(1, 1, 0.36, 1.05)], 2.5, 3.0, scale=0.81)
+term.set_electrostatics(1, 1, 0.5, 2.8)
+term.set_electrostatics(1, 1, 0.75)
+assert term.electrostatics(1, 1) == (0.75, 2.8)
 driver = atv.Evaluate(units="lj")
 driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
 driver.set_evaluator(term)
@@ -1075,6 +1078,10 @@ diameters arithmetically and well depths geometrically. The dimensionless
 `scale` (default 1) multiplies all electrostatic terms. Before registration,
 `term.set_electrostatics(i, j, scale, cut_coul=None)` overrides the scale
 for both type orders and optionally replaces the electrostatic radius.
+Omit the radius to keep an explicit cutoff or continue mixing the diagonal
+cutoffs. Read the effective `(scale, cut_coul)` tuple in either order with
+`term.electrostatics(i, j)`. The properties `term.scale` and `term.cut_coul`
+always give the constructor defaults.
 
 For the LJ cutoff $L$, subtract the tangent in squared distance,
 $U(L)+U'(L)(r^2-L^2)/(2L)$. For each multipole interaction proportional

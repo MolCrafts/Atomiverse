@@ -97,6 +97,16 @@ def test_run_splits_multipole_energies():
     np.testing.assert_allclose(terms, [qq, electric - qq - mm, mm], rtol=1e-8, atol=0)
 
 
+def test_electrostatics_reads_both_orders_and_preserves_explicit_radius():
+    pair = atv.potentials.pair
+    term = pair.LJSFDipoleSF([pair.LJTypeCoeff(i, i, 1.0, 1.0) for i in (1, 2)], 2.5, 3.0)
+    term.set_electrostatics(1, 2, 0.5, 2.0)
+    assert term.electrostatics(1, 2) == term.electrostatics(2, 1) == (0.5, 2.0)
+    term.set_electrostatics(2, 1, 0.25)
+    assert term.electrostatics(1, 2) == term.electrostatics(2, 1) == (0.25, 2.0)
+    assert (term.scale, term.cut_coul) == (1.0, 3.0)
+
+
 def test_run_uses_symmetric_electrostatic_override():
     pin = PINS[0]
     frame = sites(pin)
