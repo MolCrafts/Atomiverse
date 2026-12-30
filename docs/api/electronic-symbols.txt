@@ -175,6 +175,8 @@
 ::: ATV::cpu::semiempirical::IPEA
 ::: ATV::cpu::semiempirical::RM1
 ::: ATV::cpu::xc::evaluate_xc
+::: ATV::cpu::semiempirical::StdaXtb
+::: ATV::cpu::semiempirical::StdaXtbResult
 ::: ATV::cpu::semiempirical::TdDftbChannel
 ::: ATV::cpu::semiempirical::TdDftbResult
 ::: ATV::cpu::xc::has_pbe_correlation

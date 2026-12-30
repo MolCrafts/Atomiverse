@@ -11,7 +11,11 @@ more than a classical force field, and it is only as good as its fit.
 For closed-shell H/C/N/O molecules, pass ``IPEA()`` to
 ``Hessian.set_evaluator``. The driver returns the Cartesian Hessian in eV/Å² and projected modes in cm⁻¹.
 
-Every method has the same entries. ``calc_energy(frame)`` writes the energy and the
+For vertical singlet sticks of an isolated neutral closed-shell H/C/N/O molecule,
+use ``StdaXtb(frame, energy_cutoff_ev=18.0).solve(3)``. This reads the geometry
+once and returns energies in eV and dimensionless oscillator strengths.
+
+For energy evaluators, ``calc_energy(frame)`` writes the energy and the
 atom charges and leaves force columns alone; ``single_point(frame, method)`` is
 the same call. It returns the total energy [Hartree], ``converged`` and ``iterations``:
 an ``EnergyResult``, which for the NDDO methods also has the terms of ``AM1Result``.
@@ -204,6 +208,8 @@ GFN0 = _cpp.GFN0
 #:     )
 #:     d.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa)
 DFTB2 = _cpp.DFTB2
+StdaXtb = _cpp.StdaXtb
+StdaXtbResult = _cpp.StdaXtbResult
 TdDftbChannel = _cpp.TdDftbChannel
 TdDftbResult = _cpp.TdDftbResult
 
@@ -265,6 +271,8 @@ __all__ = [
     "MonkhorstPack",
     "PM3Result",
     "RM1Result",
+    "StdaXtb",
+    "StdaXtbResult",
     "TdDftbChannel",
     "TdDftbResult",
     "k3obHubbardDerivsHa",

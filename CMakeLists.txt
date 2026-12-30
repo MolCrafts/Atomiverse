@@ -403,6 +403,8 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2_hubbard.cpp
         src/cpu/semiempirical/dftb2_scc.cpp
         src/cpu/semiempirical/dftb2_scc_kmesh.cpp
+        src/cpu/semiempirical/stda_xtb.cpp
+        src/cpu/semiempirical/stda_xtb_orbitals.cpp
         src/cpu/semiempirical/td_dftb2.cpp
         src/cpu/semiempirical/td_dftb2_kmesh.cpp
         src/cpu/semiempirical/dftb0.cpp

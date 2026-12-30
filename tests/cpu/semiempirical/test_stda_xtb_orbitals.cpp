@@ -1,0 +1,37 @@
+#include "../../../src/cpu/semiempirical/stda_xtb_internal.h"
+#include <gtest/gtest.h>
+
+namespace ATV::cpu::semiempirical::internal::stda
+{
+TEST(StdaXtbOrbitals, IntegralsConcentricGaussianMoments)
+{
+    // exp(-r²) and x exp(-r²). Variance of exp(-2r²) is 1/4 along x.
+    basis::Shell shell;
+    shell.prim.push_back({1., 1.});
+    const double volume = std::pow(std::numbers::pi / 2, 1.5);
+    const auto sp = integrals(shell, -1, {}, shell, 0, {});
+    EXPECT_EQ(sp.overlap, 0.);
+    EXPECT_NEAR(sp.position[0], volume / 4, 1e-14);
+    const auto pp = integrals(shell, 0, {}, shell, 0, {});
+    EXPECT_NEAR(pp.overlap, volume / 4, 1e-14);
+    EXPECT_NEAR(pp.kinetic, 2.5 * volume / 4, 1e-14);
+}
+
+TEST(StdaXtbOrbitals, OnsiteUsesFittedEnergyScale)
+{
+    // H valence at CN=1, Grimme & Bannwarth, doi:10.1063/1.4959605.
+    EXPECT_NEAR(onsite(-13.751157, 1, false), -13.751157 * 1.003 / 27.21139570, 1e-14);
+    EXPECT_NEAR(onsite(-14.339618, 1, true), -14.339618 * 1.027 / 27.21139570, 1e-14);
+}
+
+TEST(StdaXtbOrbitals, SubtractPopulationCountsBothSpins)
+{
+    // One doubly occupied MO (3/5,4/5), identity overlap and +/- .1 CM5 correction.
+    const linalg::RealMatrix c = {{.6}, {.8}};
+    double q[] = {1.1, .9};
+    const int owners[] = {0, 1};
+    subtract_population(q, owners, c, c, 1);
+    EXPECT_NEAR(q[0], .38, 1e-14);
+    EXPECT_NEAR(q[1], -.38, 1e-14);
+}
+} // namespace ATV::cpu::semiempirical::internal::stda

@@ -412,6 +412,42 @@ int main() {
 }
 ```
 
+## sTDA-xTB singlets
+
+The [Grimme–Bannwarth model](https://doi.org/10.1063/1.4959605) uses two
+minimal-basis charge updates followed by a single extended-basis
+diagonalization. Coordination shifts the valence exponents and onsite
+levels. Each update subtracts the Mulliken population from the valence
+count and adds the antisymmetric CM5 bond correction. The extended basis
+projects diffuse s and p shells off matching valence functions on the same
+atom. Raising virtual energies by 3.1 eV gives the gaps used below.
+
+For an energy cutoff $E$, keep occupied orbitals above
+$\epsilon_{\rm LUMO}-2.8E$ and virtuals below $\epsilon_{\rm HOMO}+2.8E$
+up to 3 Ha. The Löwdin coefficients $L=S^{1/2}C$ give
+$q_{A,pq}=\sum_{\mu\in A}L_{\mu p}L_{\mu q}$. With the mean $\bar\eta$
+of the two doubled [Ghosh–Islam hardnesses](https://doi.org/10.1002/qua.22202),
+use $K=(R^2+\bar\eta^{-2})^{-1/2}$ and
+$J=(R^4+(0.5\bar\eta)^{-4})^{-1/4}$, including self terms.
+The singlet matrix in atomic units is
+
+$$
+A_{ia,jb}=2q_{ia}^T K q_{jb}-q_{ij}^T J q_{ab}
++\delta_{ij}\delta_{ab}\left(\epsilon_a-\epsilon_i+
+\frac{0.5\,\mathrm{eV}}{1+(q_{ia}^T K q_{ia}/(0.1\,\mathrm{eV}))^4}\right).
+$$
+
+Primary pairs have $d_p=A_{pp}\le E$. For each secondary $s$, sum
+$t_{ps}=A_{ps}^2/(d_s-d_p+10^{-10}\,\mathrm{Ha})$ over the original
+primaries. Promote it if the sum exceeds the threshold. Otherwise subtract
+$t_{ps}$ from each primary diagonal. Retain all mutual couplings in the
+selected matrix. Packing the symmetric orbital pairs and contracting the
+atom kernels before selection avoids a full four-index orbital tensor.
+For $AF_n=\omega_nF_n$, the length-gauge strength is
+$f_n=\frac23\omega_n|\sqrt2\sum_{ia}F_{ia,n} C_i^T\mathbf r_{\rm AO}C_a|^2$.
+The AO position integrals include on-site s–p terms. See the
+[water calculation](../user-guide/methods.md#vertical-singlet-absorption-with-stda-xtb).
+
 ## Further reading
 
 - Dreuw & Head-Gordon, *Chem. Rev.* **105**, 4009 (2005).
