@@ -54,7 +54,7 @@ void AngleNanotubeBend::build(const BuildContext& ctx)
     for (const auto& row : rows_)
     {
         // The elastic domain extends to infinity for a purely harmonic row.
-        double h;
+        double h = 0;
         double moment = 0;
         double beta = std::numeric_limits<double>::infinity();
         if (const auto* carbon = std::get_if<Carbon>(&row))
@@ -75,9 +75,13 @@ void AngleNanotubeBend::build(const BuildContext& ctx)
             }
         }
         else if (const auto* harmonic = std::get_if<double>(&row))
+        {
             h = *harmonic;
+        }
         else
+        {
             std::tie(h, moment, beta) = std::get<std::tuple<double, double, double>>(row);
+        }
         const double offset = std::isfinite(beta) ? beta * (h * beta - moment) : 0.;
         if (!(h > 0 && beta > 0) || !std::isfinite(h) || !std::isfinite(offset))
             throw std::invalid_argument("AngleNanotubeBend: coefficients outside the range of run units");
@@ -95,7 +99,9 @@ void AngleNanotubeBend::compute(const LaunchContext& ctx)
                              constexpr bool scalar = std::is_same_v<T, double>;
                              auto coefficient = [&](double Coefficients::* field) {
                                  if constexpr (scalar)
+                                 {
                                      return coefficients_[type].*field;
+                                 }
                                  else
                                  {
                                      alignas(T) double values[T::size];
@@ -124,9 +130,13 @@ void AngleNanotubeBend::compute(const LaunchContext& ctx)
                              }
                              auto choose = [&](T elastic, T buckled) {
                                  if constexpr (scalar)
+                                 {
                                      return b < beta ? elastic : buckled;
+                                 }
                                  else
+                                 {
                                      return xsimd::select(b < beta, elastic, buckled);
+                                 }
                              };
                              const T energy = choose(h * b * b, moment * b + offset);
                              T slope(0.);

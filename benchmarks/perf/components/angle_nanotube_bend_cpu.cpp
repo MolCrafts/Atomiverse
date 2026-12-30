@@ -32,7 +32,8 @@ ATV_PERF_CASE(s, {"component.angle.nanotube-bend-cpu",
         frame.span(kAtom_mass)[i] = 3000;
         frame.span(kAtom_x)[i] = 8 + 16 * (i % side) + .03 * (i % 7);
         frame.span(kAtom_y)[i] = 8 + 16 * (i / side % side) + .17 * ((i % 7) * (i % 7) % 7);
-        frame.span(kAtom_z)[i] = 8 + 16 * (i / side / side) + .13 * (3 * (i % 11) % 11);
+        const int layer = i / side / side;
+        frame.span(kAtom_z)[i] = 8 + 16 * layer + .13 * (3 * (i % 11) % 11);
     }
     frame.rebuild_tag_index(0, n);
     for (int i = 0; i < n; ++i)
@@ -63,8 +64,10 @@ ATV_PERF_CASE(s, {"component.angle.nanotube-bend-cpu",
     s.check_invariant("bending", energy > 0 && std::isfinite(energy) ? 0 : 1, 0, "count",
                       "Positive finite bending energy");
     if (side == 36)
+    {
         s.check_oracle(
             "angle_energy", energy, 43708.21620931954, 0., 1.e-8, "eV",
             "LAMMPS 22 Jul 2025 Update 4, metal, angle_style mesocnt, run 0 eangle, 14238 of 23328 bends buckled");
+    }
 }
 } // namespace
