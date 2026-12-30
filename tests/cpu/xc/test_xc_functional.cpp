@@ -536,6 +536,7 @@ TEST(BuiltinXc, EvaluateBatchM062XMatchesSpinAndRestrictedPartials)
         functional.evaluate(batch, XcOrder::First, output);
         for (std::size_t j = 0; j < actual.size(); ++j)
             EXPECT_NEAR(actual[j], expected[j], 1e-12 * std::max(1.0, std::abs(expected[j]))) << "component " << j;
+        return actual;
     };
     check(XcSpin::Restricted, {0.37, 0.37, 0.0281, 0.0281, 0.0281, 0.28, 0.28},
           {-0.2128796229818306, -0.3013653969008425, -0.3013653969008425, 0.0068375730676098374, 0.013675146135219675,
@@ -575,18 +576,27 @@ TEST(BuiltinXc, EvaluateBatchM062XMatchesSpinAndRestrictedPartials)
     check(XcSpin::Restricted, {5e-6, 5e-6, 0, 0, 0, 0, 0},
           {-2.015526293444483e-7, -0.026825306812053303, -0.026825306812053303, -8.396568001070966e16,
            -1.6793136002141933e17, -8.396568001070966e16, -12945063682.419321, -12945063682.419321});
-    // Only vtau below comes from 95-digit central differences of the Zhao–Truhlar M06-2X
-    // energy (doi:10.1007/s00214-007-0310-x). At these points cancellation in
-    // Libxc 7.2.2 affects vtau beyond the scaled tolerance.
-    check(XcSpin::Restricted, {0.0005, 0.0005, 0, 0, 0, 5e-21, 5e-21},
-          {-8.960328713529588e-5, -0.11802741471246109, -0.11802741471246109, -2.2668771693282848e17,
-           -4.5337543386565696e17, -2.2668771693282848e17, -755651.082108719, -755651.082108719});
-    check(XcSpin::Restricted, {0.05, 0.05, 0, 0, 0, 5e-21, 5e-21},
-          {-0.03852174294147353, -0.5081416950954445, -0.5081416950954445, -4.818006583007947e17, -9.636013166015894e17,
-           -4.818006583007947e17, -13.953801487797293, -13.953801487797293});
-    check(XcSpin::Restricted, {0.05, 0.05, 0, 0, 0, 5e-12, 5e-12},
-          {-0.03931854832042305, -0.5172168522772885, -0.5172168522772885, -382199959.7391254, -764399919.4782507,
-           -382199959.7391254, 20.647190255353813, 20.647190255353813});
+    // Restricted, stationary densities. The last two entries of each row are
+    // the 95-digit central differences of the Zhao–Truhlar energy
+    // (doi:10.1007/s00214-007-0310-x). Check both spins independently against
+    // Libxc 7.2.2 binary128 xc_mgga_exc_vxc(450) + (236), see oracle/README.md.
+    const auto check_stationary = [&](double n, double tau, std::array<double, 8> expected, double libxc_vtau) {
+        const auto actual = check(XcSpin::Restricted, {n, n, 0, 0, 0, tau, tau}, expected);
+        for (double vtau : {actual[6], actual[7]})
+            EXPECT_NEAR(vtau, libxc_vtau, 1e-12 * std::max(1.0, std::abs(libxc_vtau)));
+    };
+    check_stationary(0.0005, 5e-21,
+                     {-8.960328713529588e-5, -0.11802741471246109, -0.11802741471246109, -2.2668771693282848e17,
+                      -4.5337543386565696e17, -2.2668771693282848e17, -755651.082108719, -755651.082108719},
+                     -755651.08210871881);
+    check_stationary(0.05, 5e-21,
+                     {-0.03852174294147353, -0.5081416950954445, -0.5081416950954445, -4.818006583007947e17,
+                      -9.636013166015894e17, -4.818006583007947e17, -13.953801487797293, -13.953801487797293},
+                     -13.953801487797252);
+    check_stationary(0.05, 5e-12,
+                     {-0.03931854832042305, -0.5172168522772885, -0.5172168522772885, -382199959.7391254,
+                      -764399919.4782507, -382199959.7391254, 20.647190255353813, 20.647190255353813},
+                     20.647190255353845);
     // At and below the von Weizsäcker bound in the alpha channel.
     check(XcSpin::Collinear, {0.25, 0.19, 0.25, -0.015, 0.0134, 0.125, 0.13},
           {-0.11563913213630986, -0.3365680530766445, -0.23297524497398922, -0.01611733441888795, 0,

@@ -781,7 +781,7 @@ double hybrid_exchange_fraction(XCType type)
     case XCType::B2PLYP:
         return 0.53; // Grimme B2PLYP a_x (JCP 124, 034108 (2006))
     case XCType::M062X:
-        return 0.54;
+        return 1 - internal::m062x::exchange[0];
     case XCType::WB97X:
         return 1 - internal::wb97x::exchange[0];
     case XCType::WB97M:
