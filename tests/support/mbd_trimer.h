@@ -14,15 +14,15 @@ namespace atv_test
 struct MbdTrimer
 {
     using Coordinates = std::array<std::array<double, 3>, 9>;
-    Coordinates xyz;
-    std::array<double, 9> volume;
+    Coordinates xyz{};
+    std::array<double, 9> volume{};
     double rhf{}, energy{};
-    Coordinates fixed;
-    std::array<double, 9> adjoint;
-    std::array<Coordinates, 2> fixed_fd, relaxed, total;
-    std::array<std::array<double, 21>, 21> coefficients;
-    std::array<double, 21> orbital_energies;
-    Coordinates rhf_gradient;
+    Coordinates fixed{};
+    std::array<double, 9> adjoint{};
+    std::array<Coordinates, 2> fixed_fd{}, relaxed{}, total{};
+    std::array<std::array<double, 21>, 21> coefficients{};
+    std::array<double, 21> orbital_energies{};
+    Coordinates rhf_gradient{};
 
     void read(atv_test::Reference& in)
     {
