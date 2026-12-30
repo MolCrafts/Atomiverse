@@ -204,13 +204,14 @@ class PW : public cpu::Driver<ATV::pw::Phase>, public PWParameters
 
     /// @brief Cell stress after one reference SCF at the Frame's geometry.
     ///
-    /// BLYP uses the analytic tensor for Fermi-Dirac RKS and UKS only.
-    /// Admitted LSDA/PBE-family RKS/UKS fixed, FD, Gaussian or MP1 ensembles use
+    /// Admitted LSDA, BLYP and PBE-family RKS/UKS ensembles with fixed,
+    /// Fermi-Dirac, Gaussian or first-order Methfessel-Paxton (MP1) filling use
     /// a closed-form six-component orbital-functional virial and one unstrained
     /// final-band sweep, shared with forces in a combined request. MP1 retains
     /// signed occupations without adding a separate entropy pressure.
     /// A nominally empty minority is admitted for fixed, FD, Gaussian and
-    /// LSDA MP1. Smeared spins share one chemical potential. Only exactly
+    /// MP1 with LSDA or BLYP. Fixed spins obey the requested multiplicity.
+    /// For smearing it seeds a common chemical potential solve. Only exactly
     /// zero minority occupations suppress the minority orbital density.
     /// Reference SCF metadata is preserved. General k meshes use one
     /// distributed sweep. Fixed band-index filling imposes explicit occupations

@@ -431,3 +431,4 @@ gpw.berry,dft/berry-polarization
 gpw.mlwf,dft/mlwf
 pw.bare-coulomb-ions,dft/pw-bare-coulomb-ions
 gpw.gapw-rks,dft/self-consistent-gapw-γ-rks-pbe-energy
+pw.pw-blyp,dft/pw-blyp-rks-and-uks-fixed-gaussian-and-mp1-stress

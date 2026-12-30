@@ -457,6 +457,7 @@ highest excitation and total oscillator strength.
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
+| `pw.blyp-occupation-stress-cpu` | `pw/blyp_stress_cpu.cpp` | PW | `gaussian` | Fresh BLYP Γ stress on the sheared diamond-Si cube replicated `--size` per axis (1), GTH-PBE-q4, 12/48 Ry, Gaussian width 0.02 Ry, `--param tol` (1e-8). Checks convergence, finite stress and electron count. |
 | `pw.berry-cpu` | `pw/berry_cpu.cpp` | PW | `pbe` | `atv_perf run --case pw.berry-cpu --size 2 --threads 1` runs a Γ-point SCF and four eight-link strings along z. Stack one or two eight-atom 3C-SiC cells along z with `--size` (default 2). The first carbon moves by 0.0436 Å along z. Check the total polarization against Quantum ESPRESSO 7.6 modulo 2 e. |
 | `pw.dfpt-cpu` | `pw/dfpt.cpp` | PW | `lsda` | Ground state and direct phonons at fractional (0.13, 0.21, 0). Check convergence and Hermiticity before projection. `atv_perf run --case pw.dfpt-cpu --threads 1` uses eight Si atoms, Γ sampling, 16 occupied bands, 10/40 Ry, a 24³ grid and Si_lda_nc.upf. |
 | `pw.si-supercell-cpu` | `pw/pw_cpu.cpp` | PW | `lsda` | one plane-wave LSDA SCF `run(frame)` on the 8-atom diamond-Si cube replicated `--size` per axis (1). `--param upf` (`tests/data/pw/Si_lda_nc.upf`), `ecut_ry` (15), `k_mesh` (1), `tol` (1e-6), `max_iter` (100). Check: energy per atom inside the PseudoDojo E_min band. |

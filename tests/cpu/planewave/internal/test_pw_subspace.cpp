@@ -96,6 +96,23 @@ TEST(PwSubspace, InitSubspacePadsKineticSphereBySurfaceArea)
         EXPECT_EQ(seeds[b * 32 + 31 - b], std::complex<ATV::AccReal>(1));
 }
 
+TEST(PwSubspace, OrthonormalizeRecoversSmallDirectionAlongsideIndependentColumn)
+{
+    // The first new column is e3. Removing q=(3,4,0)/5 from the last
+    // leaves only 1e-9 times its orthogonal companion (-4,3,0)/5.
+    using Complex = std::complex<ATV::AccReal>;
+    std::vector<double> overlaps;
+    for (bool reflected : {false, true})
+    {
+        const Complex phase = reflected ? Complex{1, 0} : Complex{0, 1};
+        std::vector<Complex> basis{.6, .8, 0, 0, 0, 1, phase * (.6 - 8e-10), phase * (.8 + 6e-10), 0};
+        ASSERT_EQ(orthonormalize(basis, 3, 1, 3, overlaps, reflected, 1e-24), 3);
+        EXPECT_NEAR(std::abs(basis[6] + .8 * phase), 0, 1e-14);
+        EXPECT_NEAR(std::abs(basis[7] - .6 * phase), 0, 1e-14);
+        EXPECT_EQ(basis[8], Complex{});
+    }
+}
+
 TEST(PwSubspace, OrthonormalizePreservesOrderedDirectionsAfterPrefixProjection)
 {
     using Complex = std::complex<ATV::AccReal>;

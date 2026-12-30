@@ -358,6 +358,15 @@ TEST(DavidsonSolver, StepPairsRealBlochBandsAndKeepsComplexProjectors)
                     expect_bloch_real(std::span<const Complex>(seeds).subspan(static_cast<std::size_t>(b) * ng, ng));
                 expect_eigenvector_of_sine(ws, b, shift, amplitude);
             }
+            // An orthonormal restart and a trial with duplicate columns
+            // must both recover the same Fourier eigenproblem.
+            solver.step(ws, &seeds, true, &panel);
+            for (int b = 0; b < 3; ++b)
+                expect_eigenvector_of_sine(ws, b, shift, amplitude);
+            std::copy_n(ws.wfc.data(), ng, ws.wfc.data() + ng);
+            solver.step(ws, &seeds, true, &panel);
+            for (int b = 0; b < 3; ++b)
+                expect_eigenvector_of_sine(ws, b, shift, amplitude);
             if (k == .5 && variant == 0)
             {
                 EXPECT_NEAR(ws.eigenvalues[0], .125, 1e-12);
@@ -443,6 +452,36 @@ TEST(DavidsonSolver, StepEnrichesDeficientAndHighResidualPredictors)
     }
 }
 
+TEST(DavidsonSolver, StepPredictsFirstDensityFromIndependentSeeds)
+{
+    GVectorList modes;
+    PWWorkspace ws;
+    const auto exact = cosine_problem(ws, modes);
+    DavidsonSolver solver(1, 1e-11, 40);
+    solver.prepare(ws);
+    // For the h=0 seed the two Fourier couplings have magnitude 1/4.
+    // The first trial should reduce that residual without solving the
+    // initial Hamiltonian to the acceptance tolerance.
+    std::vector<Complex> seeds(ws.n_g);
+    seeds[8] = 1;
+    const auto residual = [&] {
+        double norm2 = 0;
+        for (int i = 0; i < ws.n_g; ++i)
+        {
+            Complex value{};
+            for (int j = 0; j < ws.n_g; ++j)
+                value += exact(i, j) * ws.wfc(0, j);
+            norm2 += std::norm(value - ws.eigenvalues[0] * ws.wfc(0, i));
+        }
+        return std::sqrt(norm2);
+    };
+    solver.step(ws, &seeds, true);
+    EXPECT_LT(residual(), std::sqrt(2.) / 4);
+    EXPECT_GT(residual(), 1e-11);
+    solver.step(ws, &seeds);
+    EXPECT_LE(residual(), 1e-11);
+}
+
 TEST(DavidsonSolver, StepBoundsSeededTrialBeforeIndependentAcceptance)
 {
     GVectorList modes;
@@ -510,6 +549,36 @@ TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance)
     EXPECT_GT(residual(), 1e-11);
 }
 
+TEST(DavidsonSolver, StepPredictsSmearedDensityBeforeIndependentAcceptance)
+{
+    // Free electron on the Fourier line at k = 0.17. Mix h = 0 with
+    // h = 1 and give an empty band a small h = -2 admixture.
+    // The trial energy is the initial Rayleigh quotient. Only the
+    // independent solve must return both exact kinetic energies.
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    ws.V_eff_r.fill(0.);
+    DavidsonSolver solver(2, 1e-11, 40);
+    solver.prepare(ws);
+    std::vector<Complex> seeds;
+    solver.prepare_seeds(ws, seeds);
+    ws.wfc = xt::zeros<Complex>({2, 16});
+    ws.wfc(0, 8) = 1;
+    ws.wfc(0, 9) = Complex(0, 1e-3);
+    ws.wfc(1, 7) = 1;
+    ws.wfc(1, 6) = .003;
+    const AccReal occupations[] = {2, 0};
+    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::TrialRefinement::warm_only, occupations);
+    constexpr double ground = .5 * .17 * .17;
+    EXPECT_NEAR(ws.eigenvalues[0], (ground + 1e-6 * .5 * 1.17 * 1.17) / (1 + 1e-6), 1e-13);
+    EXPECT_LT(std::abs(ws.wfc(0, 9)), 1e-3);
+    EXPECT_NEAR(std::norm(ws.wfc(0, 8)) + std::norm(ws.wfc(0, 9)), 1., 1e-13);
+    solver.step(ws, &seeds);
+    EXPECT_NEAR(ws.eigenvalues[0], ground, 1e-13);
+    EXPECT_NEAR(ws.eigenvalues[1], .5 * .83 * .83, 1e-13);
+}
+
 TEST(DavidsonSolver, StepRetainsSmallIndependentPreconditionedResidual)
 {
     GVectorList modes;
@@ -555,6 +624,59 @@ TEST(DavidsonSolver, StepReturnsRitzApproximationWhenIterationBudgetIsSpent)
         largest_residual2 = std::max(largest_residual2, residual2);
     }
     EXPECT_GT(std::sqrt(largest_residual2), 1e-8);
+}
+
+TEST(DavidsonSolver, StepRetainsAdjacentRootWhenCorrectionBlockShrinks)
+{
+    // V = 0.4 sin(9x) leaves h=0 isolated on [-8,8]. Only the second
+    // requested root needs a correction after the kinetic seed solve.
+    // Its two plane waves h=-1,8 form a Hermitian block with |V_9|=0.2.
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    modes.h.push_back(8);
+    modes.k.push_back(0);
+    modes.l.push_back(0);
+    modes.g.emplace_back(8, 0, 0);
+    modes.ekin.push_back(.5 * 8.17 * 8.17);
+    ++ws.n_g;
+    for (int x = 0; x < ws.nr; ++x)
+        ws.V_eff_r[x] = .4 * std::sin(9 * 2 * std::acos(-1.) * x / ws.nr);
+    DavidsonSolver solver(2, 1e-11, 2);
+    solver.prepare(ws);
+    solver.step(ws);
+    const double a = modes.ekin[7];
+    const double b = modes.ekin[16];
+    EXPECT_NEAR(ws.eigenvalues[0], modes.ekin[8], 1e-12);
+    EXPECT_NEAR(ws.eigenvalues[1], .5 * (a + b - std::hypot(a - b, .4)), 1e-12);
+    EXPECT_NEAR(std::abs((a - ws.eigenvalues[1]) * ws.wfc(1, 7) + Complex(0, .2) * ws.wfc(1, 16)), 0., 1e-11);
+}
+
+TEST(DavidsonSolver, StepRefreshesConvergedPrefixAfterRootCrossing)
+{
+    GVectorList modes;
+    PWWorkspace ws;
+    cosine_problem(ws, modes);
+    ws.V_eff_r.fill(0.);
+    // The kinetic pool contains h=0 and -1 but not -8. Its lowest
+    // root h=0 is exact. Adding -8 in the first correction moves the
+    // lower root of diag(T_-1,T_-8) - 0.2 (1,10)^T (1,10) below it.
+    KBProjectors projectors(1);
+    projectors[0].push_back({0, -.2, {}, xt::zeros<Complex>({1, ws.n_g})});
+    auto& beta = projectors[0][0].beta_G;
+    beta(0, 7) = 1.;
+    beta(0, 0) = 10.;
+    ws.bind({modes, projectors, {}});
+    DavidsonSolver solver(2, 1e-11, 4);
+    solver.prepare(ws);
+    solver.step(ws);
+    const double a = modes.ekin[7] - .2;
+    const double b = modes.ekin[0] - 20.;
+    const double lower = .5 * (a + b - std::hypot(a - b, 4.));
+    EXPECT_NEAR(ws.eigenvalues[0], lower, 1e-12);
+    EXPECT_NEAR(ws.eigenvalues[1], modes.ekin[8], 1e-12);
+    EXPECT_NEAR(std::abs(ws.wfc(1, 8)), 1., 1e-12);
+    EXPECT_NEAR(std::abs((a - lower) * ws.wfc(0, 7) - 2. * ws.wfc(0, 0)), 0., 1e-11);
 }
 
 TEST(DavidsonSolver, StepRetainsComplexRitzPairAcrossCapacityRestart)
@@ -882,10 +1004,14 @@ TEST(Davidson, PwApplyHIsInvariantUnderProjectorNormalizationScale)
                 const auto first = static_cast<std::ptrdiff_t>(b) * g.count();
                 pw_apply_h(p_ws, c.data() + first, actual.data() + first);
             }
+            FftBuffer<fftw_complex> work(p_ws.nr);
+            std::vector<C> batch(c.size());
+            pw_apply_h(p_ws, c.data(), batch.data(), work.data(), 3);
             for (std::size_t i = 0; i < c.size(); ++i)
             {
                 const AccReal gate = 1e-8 + 1e-7 * std::abs(expected[i]);
                 EXPECT_LE(std::abs(actual[i] - expected[i]), gate) << "component " << i;
+                EXPECT_LE(std::abs(batch[i] - expected[i]), gate) << "batch component " << i;
             }
         }
     }

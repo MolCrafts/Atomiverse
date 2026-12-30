@@ -359,8 +359,10 @@ void bind_method(nb::module_& m, const char* name)
                              "spin-polarized calculations.\n\n";
     if constexpr (cpu)
     {
-        stress_doc += "BLYP uses analytic stress only with Fermi-Dirac smearing "
-                      "for restricted and spin-polarized calculations.\n\n";
+        stress_doc += "Restricted and collinear BLYP use analytic stress with fixed, "
+                      "Fermi-Dirac, Gaussian or first-order Methfessel-Paxton occupations. "
+                      "Multiplicity fixes the spin imbalance for fixed occupations and "
+                      "seeds it for smearing, which uses one chemical potential.\n\n";
     }
     stress_doc += "Collinear LSDA with first-order Methfessel-Paxton smearing "
                   "uses the analytic tensor with signed occupations. Other "

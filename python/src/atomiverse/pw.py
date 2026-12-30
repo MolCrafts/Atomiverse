@@ -51,9 +51,11 @@ population, including signed MP1 tails. For collinear smearing,
 ``scf_occupations`` holds the unweighted last iterate in spin, k point,
 band order. Stress is compression-positive in xx, yy, zz,
 xy, xz, yz order. Multiply by the volume in Å³ to obtain the extensive
-virial in ``frame.meta["stress"]`` (eV). For spin-polarized Fermi–Dirac
-calculations call ``set_spin(True)``; its ``multiplicity`` seeds
-the spin split. The two channels share one chemical potential.
+virial in ``frame.meta["stress"]`` (eV). BLYP uses analytic stress for
+fixed, Fermi–Dirac, Gaussian and MP1 occupations. With
+``set_spin(True, multiplicity=m)``, fixed occupations enforce a spin
+imbalance of ``m - 1``. For smearing, this imbalance seeds the calculation
+and both spin channels share one chemical potential.
 
 To include periodic Grimme D2 with PBE on the same frame::
 
