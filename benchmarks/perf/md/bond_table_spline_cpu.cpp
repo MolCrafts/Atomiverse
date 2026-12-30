@@ -4,6 +4,11 @@
 #include "polymer_melt.h"
 #include "snapshot.h"
 
+#include <array>
+#include <cmath>
+#include <optional>
+#include <vector>
+
 namespace
 {
 using namespace ATV;
@@ -41,7 +46,9 @@ ATV_PERF_CASE(s, {"md.bond-table-spline-cpu",
             throw UsageError("equilibrated bond outside the input table");
     }
 
-    std::vector<std::vector<double>> radii(2), energies(2), forces(2);
+    std::vector<std::vector<double>> radii(2);
+    std::vector<std::vector<double>> energies(2);
+    std::vector<std::vector<double>> forces(2);
     std::vector<std::optional<std::array<double, 2>>> slopes;
     for (int t = 0; t < 2; ++t)
     {

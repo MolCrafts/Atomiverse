@@ -95,3 +95,14 @@ def test_run_spline_periodic_chain(driver_type):
         rtol=1e-8,
         atol=0,
     )
+
+
+def test_interpolation_is_read_only():
+    args = ([[1.0, 2.0]], [[1.0, 4.0]], [[-2.0, -4.0]], 5, [None])
+    assert Table(*args).interpolation == "linear"
+    table = Table(*args, interpolation="spline")
+    assert table.interpolation == "spline"
+    with pytest.raises(AttributeError):
+        table.interpolation = "linear"
+    with pytest.raises(ValueError, match="interpolation"):
+        Table(*args, interpolation="cubic")

@@ -59,7 +59,9 @@ BondTable::BondTable(const std::vector<std::vector<double>>& radii, const std::v
         auto de = checked_curvature(x, e, -f.front(), -f.back());
         auto df = checked_curvature(x, f, slopes[0], slopes[1]);
         Grid grid{x.front(), step, 1 / step, std::max(0., x.front() - step), x.back() + step, {}, {}};
-        std::vector<double> knots(points), energy(points), force(points);
+        std::vector<double> knots(points);
+        std::vector<double> energy(points);
+        std::vector<double> force(points);
         std::size_t i = 0;
         for (int k = 0; k < points; ++k)
         {
@@ -177,7 +179,7 @@ void BondTable::launch(const LaunchContext& ctx)
                     double dy = y_ptr[i] - y_ptr[j];
                     double dz = z_ptr[i] - z_ptr[j];
                     double rsq = dx * dx + dy * dy + dz * dz;
-                    if (!(rsq < interior * interior))
+                    if (rsq >= interior * interior && std::isfinite(rsq))
                     {
                         f.box.min_image(dx, dy, dz);
                         rsq = dx * dx + dy * dy + dz * dz;
