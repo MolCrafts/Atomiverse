@@ -29,7 +29,7 @@ NanotubeStretch = _cpp.BondNanotubeStretch
 #: Harmonic in squared distance, K(r² − r₀²)², with any quarter factor included in K.
 SquaredDistance = _cpp.BondSquaredDistance
 
-#: Spline-resampled energies and signed radial forces per raw type.
+#: Independent linear or clamped spline lookup of energy and signed radial force per raw type.
 Table = _cpp.BondTable
 
 __all__ = ["Fene", "FeneExpand", "Harmonic", "HarmonicRestrain", "Morse", "NanotubeStretch", "SquaredDistance", "Table"]

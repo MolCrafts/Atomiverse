@@ -1840,6 +1840,12 @@ METHODS = [
         chain(), cell=np.diag([12., 13., 14.]), xyz=chain().xyz * [1.1, 0.9, 1.2] + 2,
     ), _bond_harmonic_restrain, frozenset({FORCE, STRESS}), (_FF,)),
     Method("bond-squared-distance", chain, classical(None, lambda: atv.potentials.bond.SquaredDistance([0.0, 2.0], [0.0, 1.53])), _ISOLATED, (_FF,)),
+    Method("bond-table-spline", lambda: replace(
+        chain(), cell=np.diag([12., 13., 14.]), xyz=chain().xyz + 2,
+    ), classical(None, lambda: atv.potentials.bond.Table(
+        [[1., 2., 3.]] * 2, [[0., 1., 8.]] * 2, [[0., -3., -12.]] * 2, 7,
+        fp=[(0., -12.)] * 2, interpolation="spline",
+    )), frozenset({FORCE, STRESS}), (_FF,)),
     Method("rrho-springs", chain, classical(None, lambda: atv.potentials.bond.Harmonic([0.0, 2.0], [0.0, 0.0])), _ISOLATED, (_FF,)),
     Method("bonded", chain, classical(
         4.0,
