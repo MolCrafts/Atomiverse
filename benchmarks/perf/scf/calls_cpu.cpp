@@ -674,8 +674,9 @@ ATV_CALL("gks", hydrogen_triangle, 8, {
 //   --size 1 --warmup 1 --repeats 1
 // H3 (azimuth offset 15 degrees) + H2O, 6 atoms, 10 STO-3G AOs, multi-collinear PBE, Fine/level 3,
 // 770 spin directions, no density pruning, energy 1e-11 Ha, gradient 1e-8 Ha, at most 200 steps.
-// AMD EPYC 9655, 24 workers each, one-minute load 98–204. Best of five alternating warm rounds:
-// calc_energy 2.00901 s, PySCF 2.15.1 GKS.kernel 49.0576 s (mcfun 0.3.0, LibXC 7.2.2).
+// AMD EPYC 9655, 24 workers each, one-minute load 96–179. OMP_WAIT_POLICY=PASSIVE, GOMP_SPINCOUNT=0.
+// Best of five alternating warm rounds, calc_energy 0.465258 s and PySCF 2.15.1 GKS.kernel 47.8447 s
+// (lib.num_threads(24), OMP_NUM_THREADS=1 for mcfun 0.3.0 workers, LibXC 7.2.2).
 ATV_CALL("gks-multicollinear-pbe", hydrogen_triangle, 1, {
     GKS method(BasisSet::STO3G, 0, 1e-11, 200, XCType::PBE, 770);
     set_triangle_density(method, frame, std::numbers::pi / 12);
