@@ -17,7 +17,9 @@
 namespace ATV::cpu
 {
 class GbN2;
-}
+class GbObc1;
+class GbObc2;
+} // namespace ATV::cpu
 
 namespace ATV::cpu::internal
 {
@@ -52,7 +54,9 @@ struct ObcWalk
     {
         using namespace potentials::internal;
         using Mode = ObcModel::Mode;
-        constexpr bool gbn2 = std::is_same_v<std::remove_cvref_t<decltype(self)>, GbN2>;
+        using Model = std::remove_cvref_t<decltype(self)>;
+        constexpr bool gbn2 = std::is_same_v<Model, GbN2>;
+        constexpr bool obc = std::is_same_v<Model, GbObc1> || std::is_same_v<Model, GbObc2>;
         constexpr auto name = gbn2 ? "GbN2" : neck ? "GbN" : obc1 ? "GbObc1" : "GbObc2";
         auto& f = ctx.frame;
         const int n = f.nlocal();
@@ -166,7 +170,7 @@ struct ObcWalk
         const double inv_cutoff = cut ? 1 / cutoff : 0;
         double kappa = 0;
         double solvent = 0;
-        if constexpr (!neck && !gbn2)
+        if constexpr (obc)
         {
             kappa = self.kappa();
             solvent = ctx.runtime.units.coulomb_constant() * self.model_.inv_solvent;
@@ -354,7 +358,7 @@ struct ObcWalk
                     self.chain_[i] *= reduce(i) - born * single.force - 6 * surface / born;
                 }
             };
-            if constexpr (neck || gbn2)
+            if constexpr (!obc)
             {
                 energy.template operator()<false>();
             }
