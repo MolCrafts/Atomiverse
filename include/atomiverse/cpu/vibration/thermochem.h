@@ -16,6 +16,7 @@
 #pragma once
 
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/role.h"
@@ -25,6 +26,8 @@
 
 namespace ATV::cpu::vib
 {
+
+struct HessianResult;
 
 /// @brief Observer component computing harmonic thermochemistry.
 ///
@@ -43,6 +46,14 @@ class Thermochem : public cpu::Observer
     /// @throws std::invalid_argument when a value is out of range.
     explicit Thermochem(HessianWorkspace* ws = nullptr, double temperature = 298.15, double pressure = 1.01325,
                         int multiplicity = 1, int symmetry_number = 1);
+
+    /// @brief Evaluate ideal-gas RRHO heat capacities without changing the result.
+    /// @param result Molecular spectrum with rigid motions projected out [cm^-1].
+    ///        Only strictly positive modes contribute to the vibrational term.
+    /// @param temperature Finite, positive temperature [K].
+    /// @return Constant-volume and constant-pressure capacities (Cv, Cp) [Hartree/K per molecule].
+    /// @throws std::invalid_argument for invalid temperature, mode count or nonfinite frequencies.
+    [[nodiscard]] static std::pair<double, double> heat_capacities(const HessianResult& result, double temperature);
 
     /// @return Temperature [K].
     [[nodiscard]] double temperature() const { return temperature_; }

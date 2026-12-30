@@ -43,20 +43,7 @@ AngleSDK::AngleSDK(std::vector<double> K, std::vector<double> theta0, const Coef
         const auto& [label, epsilon, sigma] = values;
         if (!(epsilon >= 0 && sigma > 0 && std::isfinite(epsilon) && std::isfinite(sigma)))
             throw std::invalid_argument("AngleSDK: require finite epsilon >= 0 and sigma > 0");
-        struct Form
-        {
-            Power power;
-            int n, m;
-            double scale;
-        };
-        static const std::map<std::string, Form> forms{{"lj9_6", {Power::lj96, 9, 6, 6.75}},
-                                                       {"lj12_4", {Power::lj124, 12, 4, 2.59807621135332}},
-                                                       {"lj12_5", {Power::lj125, 12, 5, 3.20377984125109}},
-                                                       {"lj12_6", {Power::lj126, 12, 6, 4}}};
-        const auto it = forms.find(label);
-        if (it == forms.end())
-            throw std::invalid_argument("AngleSDK: expected lj9_6, lj12_4, lj12_5 or lj12_6");
-        auto [power, n, m, scale] = it->second;
+        const auto [power, n, m, scale] = internal::SDKForm::lookup(label);
         const double r = sigma * std::pow(static_cast<double>(n) / m, 1. / (n - m));
         const double a = scale * epsilon * std::pow(sigma, n);
         const double b = scale * epsilon * std::pow(sigma, m);

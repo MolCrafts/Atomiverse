@@ -231,6 +231,11 @@ PW::PW(std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotent
     : cpu::pw::PWParameters("cuda::pw::PW", std::move(potentials), ecut_ry, xc, std::move(dispersion)),
       loop_(std::make_unique<PwLoopState>())
 {
+    for (const auto& potential : this->potentials())
+    {
+        if (potential->is_bare_coulomb())
+            throw std::invalid_argument("cuda::pw::PW: bare Coulomb ions are unsupported");
+    }
     // One admission rule for restricted and collinear paths; each PBE-family
     // functional selects the shared physical parameters used by its kernel.
     if (!cpu::xc::internal::is_slater_lsda(xc) && !cpu::xc::has_pbe_correlation(xc))

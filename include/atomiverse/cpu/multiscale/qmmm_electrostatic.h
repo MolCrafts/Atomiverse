@@ -29,11 +29,16 @@ namespace ATV::cpu
 /// comes from the `kAtomQm` mask column (see `qm_mask.h`), not a ctor list.
 ///
 /// The embedding sites and the LJ pairs come from the driver's neighbor list,
-/// which must cover both cutoffs. A site stands at the image next to its
-/// closest QM atom.
+/// which must cover both cutoffs. The compact QM molecule is reconstructed
+/// around its first real atom. Link hydrogens follow minimum-image bonds.
+/// Each eligible MM site within the inclusive cutoff is placed once beside
+/// its closest reconstructed real QM atom. There is no periodic lattice sum.
 class QmmmElectrostatic : public Potential, public NeighborConsumer
 {
   public:
+    /// @brief An accepted force probe can stand only if the engine also allows it.
+    /// @return False if an ordinary launch would reset the electronic history.
+    [[nodiscard]] bool trial_invariant() const override;
     bool requires_full_frame() const override { return true; }
     const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     AccReal neighbor_cutoff() const override { return std::max(vdw_.cutoff(), sub_.embed_cutoff()); }

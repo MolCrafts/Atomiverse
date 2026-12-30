@@ -6,9 +6,22 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/device/team.h"
+#include "atomiverse/cpu/frame/point_dipole.h"
+#include <algorithm>
 
 namespace ATV::cpu
 {
+
+namespace
+{
+// Only the pair level contributes point energies and torques. Keep its
+// last evaluation in the Frame while the other levels update their forces.
+bool evaluates_pairs(const LaunchContext& ctx)
+{
+    const auto& md = ctx.runtime.md;
+    return md.respa_level < 0 || md.respa_level == md.respa->level(ATV::md::RespaTerm::pair);
+}
+} // namespace
 
 // ── ZeroForces ───────────────────────────────────────────────────
 
@@ -27,6 +40,14 @@ void ZeroForces::launch(const cpu::LaunchContext& ctx)
     // Single-rank: `owned_count` == atoms.size() and n_ghost == 0, so this is
     // the full (and only) array. See owned_range.h for the row-range contract.
     const int n = owned_count(ctx);
+    if (evaluates_pairs(ctx))
+    {
+        for (auto key : kPointTorques)
+        {
+            if (f.has("atoms", key.key))
+                std::fill_n(f.span(key).data(), n, 0.);
+        }
+    }
     // Hoisted once before the OMP region -- never span() inside a parallel
     // region (data race + the runtime resolution-budget assertion).
     AccReal* __restrict sp_fx = f.span(kAtom_fx);
@@ -58,6 +79,13 @@ void ZeroEnergy::launch(const cpu::LaunchContext& ctx)
     // of the terms.
     for (const auto* key : kEnergyAccumulators)
         ctx.frame.meta.get(*key) = 0;
+    if (!evaluates_pairs(ctx))
+        return;
+    for (auto key : kPointEnergies)
+    {
+        if (ctx.frame.meta.contains(key.key))
+            ctx.frame.meta.get(key) = 0;
+    }
 }
 
 // ── ZeroStress ───────────────────────────────────────────────────

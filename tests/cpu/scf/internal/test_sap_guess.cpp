@@ -6,6 +6,7 @@
 ///        implies, and the unsupported-element throw. Single-call math only,
 ///        no SCF.
 
+#include <array>
 #include <cmath>
 #include <stdexcept>
 
@@ -20,6 +21,7 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/sap_data.h"
 #include "atomiverse/cpu/scf/internal/sap_guess.h"
+#include "support/reference.h"
 
 using namespace ATV;
 using namespace ATV::cpu::scf;
@@ -172,4 +174,31 @@ TEST(SapGuess, ConstructorRejectsUnsupportedElement)
     const MolecularGrid grid(ints.atoms.data(), 1, GridLevel::SG0, 50, 110);
     ints.atoms[0].Z = 200;
     EXPECT_THROW(SapGuess(ints.shells, ints.T, ints.atoms, grid, ints.c2s), std::invalid_argument);
+}
+
+// PySCF 2.15.1, make_h2o in Bohr (Å × 1.8897261245650618), Cartesian 6-31G,
+// NORMALIZE_GTO=False. After S and the three Hückel matrices, the SAP records
+// are get_hcore + hf.make_sap(sapgrasplarge), Q = init_guess_by_sap()/2 and QS.
+// The analytic three-center integrals include the nuclear attraction once.
+TEST(SapGuess, ConstructorApproachesAnalyticFockAndOccupiedProjector)
+{
+    cpu::Frame frame = make_h2o();
+    internal::IntegralWorkspace ints{frame, BasisSet::Pople631G};
+    const auto [metric, eh_f, eh_q, eh_qs, fock, density, projector] =
+        atv_test::Reference::load<std::array<RealMatrix, 7>>("hf_guess_631g");
+    ASSERT_EQ(ints.n_basis, 13);
+    ASSERT_LE(xt::amax(xt::abs(ints.S - metric))(), 1e-12);
+    const auto error = [&](GridLevel level, int radial, int angular) {
+        const MolecularGrid grid(ints.atoms.data(), 3, level, radial, angular);
+        const SapGuess guess(ints.shells, ints.T, ints.atoms, grid, ints.c2s);
+        internal::EigenSolver eigen;
+        const auto orbitals = eigen.step(guess.F, ints.S);
+        const auto q = internal::DensityBuilder{}.step(orbitals.second, ints.n_occ(), ints.n_basis, 1.0);
+        return std::max({xt::amax(xt::abs(guess.F - fock))(), xt::amax(xt::abs(q - density))(),
+                         xt::amax(xt::abs(xt::linalg::dot(q, ints.S) - projector))()});
+    };
+    EXPECT_LE(error(GridLevel::Fine, 50, 110), 1e-6);
+    const double coarse = error(GridLevel::SG0, 100, 590);
+    EXPECT_LE(coarse, 1e-6);
+    EXPECT_LT(error(GridLevel::SG0, 150, 770), coarse);
 }

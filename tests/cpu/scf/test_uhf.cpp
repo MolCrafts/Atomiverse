@@ -6,6 +6,9 @@
 #ifdef ATV_HAS_HF
 
 #include <gtest/gtest.h>
+#include <xtensor-blas/xlinalg.hpp>
+
+#include "cpu/scf/mean_field_helpers.h"
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/scf/uhf.h"
@@ -79,6 +82,19 @@ TEST(UHF, InitialDensityRejectsInvalidOccupationOrEmptyMetricSpace)
     hydrogen.set_init_guess(ATV::cpu::scf::InitGuess::MINAO);
     hydrogen.set_linear_dependency_threshold(2.0);
     EXPECT_THROW(hydrogen.initial_density(frame), std::runtime_error);
+}
+
+TEST(UHF, InitialDensityPreservesTheEqualSpinFrontierRotation)
+{
+    // With one occupied orbital per spin, the squared occupied overlap
+    // after the alpha rotation is cos²(20 degrees).
+    auto frame = atv_test::scf::make_h2_frame();
+    UHF method{BasisSet::STO3G, 1, 1};
+    ATV::cpu::scf::RealMatrix overlap;
+    const auto seed = method.initial_density(frame, &overlap);
+    const auto a = xt::linalg::dot(seed.P_alpha, overlap);
+    const auto b = xt::linalg::dot(seed.P_beta, overlap);
+    EXPECT_NEAR(xt::sum(a * xt::transpose(b))(), 0.883022221559489, 1e-12);
 }
 
 TEST(UHF, NameIsUhf)

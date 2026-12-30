@@ -367,7 +367,7 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
     const int ns = spin ? 2 : 1;
     const auto counts = count_final_bands(grid, ions, mesh, density_ref, method, final_band_count);
     const int bands = counts.solved;
-    if (!trial_k.empty() && ((spin && !smear) || trial_k.size() != ns * mesh.kg.kpoints.size()))
+    if (!trial_k.empty() && trial_k.size() != ns * mesh.kg.kpoints.size())
         throw std::invalid_argument("PW final bands: invalid spin/k seed count");
     const auto mpi = layout();
     FinalBandState result;
@@ -387,8 +387,10 @@ FinalBandState extract_final_bands(PWGridView grid, const PWIons& ions, const PW
     xc.configure_spin(method);
     VeffBuilder veff;
     // The independent recheck below rejects any band above `target`; solve
-    // with the shared final-solve margin (convergence.h).
-    DavidsonSolver davidson(bands, final_band_solve_target(target, !spin && !smear), kFinalSolveSweeps, spin && smear);
+    // with the shared final-solve margin (convergence.h). Fixed spin
+    // also solves virtual minority bands up to the majority count.
+    // Retain clustered roots across restarts for spin and smeared fillings.
+    DavidsonSolver davidson(bands, final_band_solve_target(target, !spin && !smear), kFinalSolveSweeps, spin || smear);
     DensityBuilder density;
     std::vector<AccReal> spectrum(smear ? ns * nk * bands : 0, static_cast<AccReal>(0));
     std::exception_ptr failure;

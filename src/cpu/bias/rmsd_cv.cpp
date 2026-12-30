@@ -7,6 +7,8 @@
 #include <xsimd/xsimd.hpp>
 
 #include "../../core/bias/internal/rmsd_fit.h"
+#include "atomiverse/cpu/potentials/force_scratch.h"
+#include "compact.h"
 
 namespace ATV::cpu::bias
 {
@@ -60,7 +62,7 @@ void RmsdCV::build(const Frame& frame)
 void RmsdCV::resolve(const Frame& frame) const
 {
     revision_ = 0;
-    resolve_tags({std::as_const(frame).span(kAtom_tag).data(), static_cast<std::size_t>(frame.nlocal())});
+    resolve_tags({internal::columns.tags(frame), static_cast<std::size_t>(frame.nlocal())});
     revision_ = frame.row_revision();
 }
 
@@ -122,9 +124,7 @@ double RmsdCV::residuals(const Frame& frame, double* grad, bool packed) const
         throw std::logic_error("RmsdCV: call build before evaluate");
     if (revision_ != frame.row_revision())
         resolve(frame);
-    const auto x = frame.span(kAtom_x);
-    const auto y = frame.span(kAtom_y);
-    const auto z = frame.span(kAtom_z);
+    const auto [x, y, z] = internal::columns.positions(frame);
     const auto n = rows_.size();
     const int first = rows_.front();
     const double origin[] = {x[first], y[first], z[first]};
@@ -153,9 +153,9 @@ double RmsdCV::residuals(const Frame& frame, double* grad, bool packed) const
     };
     const auto centered = [&]<class T>(std::size_t a) {
         const auto i = rows_[a];
-        return std::array<T, 3>{load.template operator()<T>(x.data(), i) - origin[0] - center[0],
-                                load.template operator()<T>(y.data(), i) - origin[1] - center[1],
-                                load.template operator()<T>(z.data(), i) - origin[2] - center[2]};
+        return std::array<T, 3>{load.template operator()<T>(x, i) - origin[0] - center[0],
+                                load.template operator()<T>(y, i) - origin[1] - center[1],
+                                load.template operator()<T>(z, i) - origin[2] - center[2]};
     };
     double c[3][3]{};
     if (reference_norm2_ > 0)
@@ -193,7 +193,7 @@ double RmsdCV::residuals(const Frame& frame, double* grad, bool packed) const
         throw std::runtime_error("RmsdCV: nonfinite covariance or unconverged rotation");
     if (grad && !packed && n < static_cast<std::size_t>(frame.nlocal()))
         std::fill_n(grad, 3 * frame.nlocal(), 0.0);
-    // Direct residual avoids cancellation near rigid fits. Harmonic windows
+    // Direct residual avoids cancellation near rigid fits. Bias evaluators
     // consume selected rows by axis. Public gradients retain Frame row order.
     const auto residual = [&]<class T>(T& sum, std::size_t a) {
         const auto p = centered.template operator()<T>(a);
@@ -231,6 +231,94 @@ double RmsdCV::residuals(const Frame& frame, double* grad, bool packed) const
     if (!std::isfinite(sum))
         throw std::runtime_error("RmsdCV: nonfinite residual");
     return ATV::bias::internal::rmsd_from_mean_square(sum / n);
+}
+
+// At the fitted translation and rotation, stationarity leaves ds/dx_i = residual_i / (N s).
+// Fold -dV/ds into that normalization. The net force vanishes, so the first site is a
+// valid virial origin. SIMD and scalar sums agree to 1e-10 eV on the dilation pin.
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): specialize one scatter for each requested output
+void RmsdCV::add_bias(const Frame& f, const double* residual, double rmsd, double scale, md::ForceRows out,
+                      MetaF64x6* stress) const
+{
+    if (rmsd == 0 || scale == 0)
+        return;
+    const double factor = scale / (rows_.size() * rmsd);
+    const auto [x, y, z] = internal::columns.positions(f);
+    const int first = rows_.front();
+    auto contract = [&]<bool Force, bool Stress> {
+        md::Voigt6 virial;
+        std::size_t a = 0;
+        using B = xsimd::batch<double>;
+        const auto n = rows_.size();
+        if (contiguous_ && n >= B::size)
+        {
+            B sums[6];
+            if constexpr (Stress)
+            {
+                for (auto& v : sums)
+                    v = B(0.);
+            }
+            for (; a + B::size <= n; a += B::size)
+            {
+                const auto i = first + a;
+                const auto fx = factor * B::load_unaligned(residual + a);
+                const auto fy = factor * B::load_unaligned(residual + n + a);
+                const auto fz = factor * B::load_unaligned(residual + 2 * n + a);
+                if constexpr (Stress)
+                {
+                    const auto dx = B::load_unaligned(x + i) - x[first];
+                    const auto dy = B::load_unaligned(y + i) - y[first];
+                    const auto dz = B::load_unaligned(z + i) - z[first];
+                    sums[0] += dx * fx;
+                    sums[1] += dy * fy;
+                    sums[2] += dz * fz;
+                    sums[3] += dx * fy;
+                    sums[4] += dx * fz;
+                    sums[5] += dy * fz;
+                }
+                if constexpr (Force)
+                {
+                    (B::load_unaligned(out.fx + i) + fx).store_unaligned(out.fx + i);
+                    (B::load_unaligned(out.fy + i) + fy).store_unaligned(out.fy + i);
+                    (B::load_unaligned(out.fz + i) + fz).store_unaligned(out.fz + i);
+                }
+            }
+            if constexpr (Stress)
+            {
+                for (int j = 0; j < 6; ++j)
+                    virial.v[j] = xsimd::reduce_add(sums[j]);
+            }
+        }
+        for (; a < n; ++a)
+        {
+            const int i = rows_[a];
+            const double fx = factor * residual[a];
+            const double fy = factor * residual[n + a];
+            const double fz = factor * residual[2 * n + a];
+            if constexpr (Stress)
+                virial.add_pair(x[i] - x[first], y[i] - y[first], z[i] - z[first], fx, fy, fz);
+            if constexpr (Force)
+            {
+                out.fx[i] += fx;
+                out.fy[i] += fy;
+                out.fz[i] += fz;
+            }
+        }
+        if constexpr (Stress)
+            virial.flush_to(*stress);
+    };
+    if (!stress)
+    {
+        contract.template operator()<true, false>();
+    }
+    else if (out.fx)
+    {
+        contract.template operator()<true, true>();
+    }
+    else
+    {
+        contract.template operator()<false, true>();
+    }
 }
 
 } // namespace ATV::cpu::bias

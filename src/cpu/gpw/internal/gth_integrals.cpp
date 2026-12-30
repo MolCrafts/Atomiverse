@@ -180,13 +180,12 @@ double gth_norm(int l, int iproj, double r_l)
 
 /// Cached L2(S^2)-normalized real spherical harmonics (r^l Y_lm) for any l.
 /// Indexed [l][m]; m in [0, 2l]. Built once (thread-safe static init).
-constexpr int kProjLMax = 6;
 const std::vector<std::vector<RealHarmonic>>& normalized_harmonics()
 {
     static const std::vector<std::vector<RealHarmonic>> H = [] {
         std::vector<std::vector<RealHarmonic>> t;
-        t.reserve(kProjLMax + 1);
-        for (int l = 0; l <= kProjLMax; ++l)
+        t.reserve(GthNonlocalChannel::kMaxL + 1);
+        for (int l = 0; l <= GthNonlocalChannel::kMaxL; ++l)
             t.push_back(real_spherical_harmonics_normalized(l));
         return t;
     }();

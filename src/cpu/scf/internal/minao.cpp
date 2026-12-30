@@ -21,7 +21,8 @@
 #include <utility>
 #include <vector>
 
-#include <xtensor-blas/xlinalg.hpp>
+#include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
@@ -150,7 +151,7 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals)
                                  "(expected one Shell per AO)");
     }
 
-    // ── 3. Cross-overlap S_cross[i, j] = <target_i | minao_j> ──────────
+    // ── 2. Cross-overlap S_cross[i, j] = <target_i | minao_j> ──────────
     // Share primitive recurrences across all Cartesian components of a
     // contraction. Each auxiliary block owns complete columns of S_cross.
     const auto target = blocks_from_shells(target_shells);
@@ -159,46 +160,65 @@ RealMatrix build_minao_density(const internal::IntegralView& integrals)
     for (const auto& ao : minao_aos)
         auxiliary.push_back(ao.shell);
     const auto blocks = blocks_from_shells(auxiliary);
-    RealMatrix S_cross = xt::empty<double>({n_cart, n_minao});
+    RealMatrix mo = xt::empty<double>({n_target, n_minao});
 #ifdef _OPENMP
 #pragma omp parallel for schedule(dynamic)
 #endif
     for (const auto& b : blocks)
     {
         double buf[kMaxNCart * kMaxNCart];
+        int row = 0;
         for (const auto& a : target)
         {
             std::fill_n(buf, a.n_cart * b.n_cart, 0.0);
             native::overlap_block(a, b, buf);
+            // Only the target index transforms. Apply the nonzero shell
+            // block directly, O(n_target * n_minao) for bounded shell size.
+            const int count = integrals.spherical() ? 2 * a.l + 1 : a.n_cart;
             for (int ib = 0; ib < b.n_cart; ++ib)
             {
-                for (int ia = 0; ia < a.n_cart; ++ia)
-                    S_cross(a.ao_start + ia, b.ao_start + ib) = buf[ia * b.n_cart + ib];
+                for (int i = 0; i < count; ++i)
+                {
+                    double value = buf[i * b.n_cart + ib];
+                    if (integrals.spherical())
+                    {
+                        value = 0;
+                        for (int j = 0; j < a.n_cart; ++j)
+                            value += integrals.c2s(a.ao_start + j, row + i) * buf[j * b.n_cart + ib];
+                    }
+                    mo(row + i, b.ao_start + ib) = value;
+                }
             }
+            row += count;
         }
     }
 
-    // Only the target index transforms. The metric below is already
-    // spherical, so project the overlap before solving in that metric.
-    if (integrals.spherical())
-        S_cross = xt::linalg::dot(xt::transpose(integrals.c2s), S_cross);
+    // Solve S C = B in place for all occupied atomic columns. A full-rank
+    // overlap is positive definite, so one Cholesky factor suffices.
+    RealMatrix factor = integrals.S;
+    int info = 0;
+    dpotrf_("L", &n_target, factor.data(), &n_target, &info);
+    if (info != 0)
+        throw std::runtime_error("MINAO requires a positive definite overlap");
+    dpotrs_("L", &n_target, &n_minao, factor.data(), &n_target, mo.data(), &n_target, &info);
+    if (info != 0)
+        throw std::runtime_error("MINAO overlap solve failed");
 
-    // ── 4. Solve S_target * mo = S_cross ───────────────────────────────
-    //       xt::linalg::solve dispatches to LAPACK dgesv.
-    RealMatrix mo = xt::linalg::solve(integrals.S, S_cross);
-
-    // ── 5. Assemble P = mo * diag(occ) * mo^T ──────────────────────────
-    //        Rewrite as (mo * occ) · mo^T for a single DGEMM.
-    RealMatrix mo_scaled = xt::zeros<double>({n_target, n_minao});
-    for (int i = 0; i < n_target; ++i)
+    // Q = C diag(sqrt(f)), P = Q Qᵀ. Scale contiguous columns and
+    // compute just one triangle, O(n_target² * n_minao).
+    for (int j = 0; j < n_minao; ++j)
     {
-        for (int j = 0; j < n_minao; ++j)
-            mo_scaled(i, j) = mo(i, j) * minao_aos[j].occupation;
+        const double weight = std::sqrt(minao_aos[j].occupation);
+        for (int i = 0; i < n_target; ++i)
+            mo(i, j) *= weight;
     }
-    RealMatrix P = xt::linalg::dot(mo_scaled, xt::transpose(mo));
-
-    // Symmetrize (guard against round-off asymmetry).
-    P = 0.5 * (P + xt::transpose(P));
+    RealMatrix P = xt::empty<double>({n_target, n_target});
+    linalg::internal::syrk_lower('N', n_target, n_minao, 1.0, mo.data(), n_target, 0.0, P.data(), n_target);
+    for (int j = 0; j < n_target; ++j)
+    {
+        for (int i = j + 1; i < n_target; ++i)
+            P(j, i) = P(i, j);
+    }
     return P;
 }
 

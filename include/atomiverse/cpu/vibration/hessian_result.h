@@ -8,14 +8,35 @@
 /// with mass-weighted frequencies / normal modes / thermo quantities.
 #pragma once
 
+#include <optional>
 #include <string>
+#include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
 
 namespace ATV::cpu::vib
 {
 
-/// @brief Raw numerical (central-difference) molecular Hessian.
+/// @brief Fixed-environment spectrum of D mobile coordinates. No rigid projection or gas thermochemistry.
+struct PartialHessianResult
+{
+    /// @brief Zero-based xyz offsets (3 * Frame row + axis), in ascending order.
+    std::vector<std::size_t> mobile_coordinates;
+    /// @brief Total atom count N including anchors.
+    int n_atoms;
+    /// @brief Symmetric mobile curvature [D,D] in eV/Angstrom^2.
+    xt::xtensor<double, 2> hessian;
+    /// @brief Signed wavenumbers [D] in cm^-1, negative for unstable modes.
+    xt::xtensor<double, 1> frequencies;
+    /// @brief Orthonormal mass-weighted columns [3N,D] with zero anchored rows.
+    xt::xtensor<double, 2> normal_modes;
+    /// @brief Number of negative eigenvalues.
+    int n_imaginary;
+    /// @brief Unit of the returned curvature.
+    static constexpr auto units = "eV/Angstrom^2";
+};
+
+/// @brief Molecular Hessian from force differences or supplied Cartesian curvature.
 ///
 /// The Hessian is the matrix of second derivatives of the
 /// Born-Oppenheimer energy with respect to nuclear Cartesian
@@ -50,7 +71,10 @@ struct HessianResult
     ///        `imaginary_freq=False` chemistry convention.
     xt::xtensor<double, 1> frequencies;
 
-    /// @brief Normal-mode eigenvectors, shape `[3N, n_modes]`. Column `k`
+    /// @brief IUPAC atomic masses [amu] used for projection, one per atom in Hessian row-block order.
+    std::vector<double> mass_amu;
+
+    /// @brief Orthonormal mass-weighted eigenvectors, shape `[3N, n_modes]`. Column `k`
     ///        is mode `k` lifted back to the full `3N` Cartesian basis;
     ///        `n_modes == frequencies.size()`.
     xt::xtensor<double, 2> normal_modes;
@@ -79,6 +103,9 @@ struct HessianResult
     ///        each column-block is ~0 (translational invariance of the dipole
     ///        derivative). Empty unless produced by the analytic Hessian.
     xt::xtensor<double, 2> dipole_derivatives;
+
+    /// @brief Configured temperature [K] for the projected spectrum, absent for a raw Cartesian matrix.
+    std::optional<double> temperature;
 
     // ── Thermochemistry ────────────────────
     //

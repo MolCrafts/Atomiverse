@@ -9,6 +9,16 @@
 namespace ATV::cpu::scf::internal
 {
 
+/// Maximum number of determinants in a dense CI calculation.
+inline constexpr int max_ci_determinants = 2000;
+
+/// @brief Check a root request against the dense cap or a known sector dimension.
+inline void check_ci_states(int n_states, long long dimension = max_ci_determinants)
+{
+    if (n_states < 1 || n_states > dimension)
+        throw std::invalid_argument("CI: n_states must be between 1 and " + std::to_string(dimension));
+}
+
 /// @brief Refuse a negative count of frozen orbitals.
 /// @param method Class name for the message.
 /// @param frozen Lowest occupied spatial orbitals left out of the correlation.

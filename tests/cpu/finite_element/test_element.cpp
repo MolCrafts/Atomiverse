@@ -7,6 +7,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -426,4 +427,70 @@ TEST(Element, LocateRejectsPointsOutside)
     const std::array<Vec3, 2> line{Vec3(0, 0, 0), Vec3(2, 0, 0)};
     EXPECT_TRUE(locate(LinearSegment{}, line, {2, 0, 0}));
     EXPECT_FALSE(locate(LinearSegment{}, line, {1, 0.1, 0}));
+}
+
+TEST(LinearTriangle, ValuesReproduceAffineField)
+{
+    const LinearTriangle element;
+    EXPECT_EQ(element.dimension(), 2);
+    EXPECT_EQ(element.order(), 1);
+    expect_values_exact(element, {0.2, 0.3, 0});
+    ASSERT_EQ(element.points().size(), 1u);
+    EXPECT_EQ(element.points()[0].weight, 0.5);
+    EXPECT_LT((element.points()[0].at - Vec3(1.0 / 3, 1.0 / 3, 0)).norm(), 1e-15);
+}
+
+TEST(LinearTriangle, FacesDivideEachEdgeEqually)
+{
+    const LinearTriangle element;
+    ASSERT_EQ(element.faces().size(), 3u);
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto& face = element.faces()[i];
+        ASSERT_EQ(face.size(), 2u);
+        for (int j = 0; j < 2; ++j)
+        {
+            EXPECT_EQ(face[j].node, (i + j) % 3);
+            EXPECT_EQ(face[j].share, 0.5);
+        }
+    }
+}
+
+TEST(LinearTriangle, IntegrateMapsGradientsOnInclinedSurface)
+{
+    // Edges (2,0,0) and (1,3,4) span area 5. The duals are tangent to the surface.
+    const std::array<Vec3, 3> position{{{1, 2, 3}, {3, 2, 3}, {2, 5, 7}}};
+    double total = 0;
+    ASSERT_TRUE(integrate(LinearTriangle{}, position, [&](std::span<const Vec3> g, double area) {
+        total += area;
+        EXPECT_LT((g[1] - Vec3(0.5, -0.06, -0.08)).norm(), 1e-15);
+        EXPECT_LT((g[2] - Vec3(0, 0.12, 0.16)).norm(), 1e-15);
+        EXPECT_LT((g[0] + g[1] + g[2]).norm(), 1e-15);
+    }));
+    EXPECT_NEAR(total, 5, 1e-14);
+}
+
+TEST(LinearTriangle, IntegrateRejectsUnusableSurface)
+{
+    std::array<Vec3, 3> position{{{0, 0, 0}, {1, 1, 1}, {2, 2, 2}}};
+    for (double z : {2.0, std::numeric_limits<double>::infinity()})
+    {
+        position[2].z() = z;
+        EXPECT_FALSE(integrate(LinearTriangle{}, position, [](std::span<const Vec3>, double) { FAIL(); }));
+    }
+}
+
+TEST(LinearTriangle, LocateRejectsOffSurfaceAndExteriorPoints)
+{
+    const LinearTriangle element;
+    for (double size : {1e-6, 1.0, 1e6})
+    {
+        const std::array<Vec3, 3> position{{{0, 0, 0}, {size, 0, 0}, {0, size, size}}};
+        const Vec3 point(size / 4, size / 2, size / 2);
+        const auto at = locate(element, position, point);
+        ASSERT_TRUE(at);
+        EXPECT_LT((*at - Vec3(0.25, 0.5, 0)).norm(), 1e-14);
+        EXPECT_FALSE(locate(element, position, point + Vec3(0, 1, -1) * (size * 1e-6)));
+        EXPECT_FALSE(locate(element, position, point * 2));
+    }
 }

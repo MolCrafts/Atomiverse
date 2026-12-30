@@ -118,3 +118,98 @@ TEST(RESPCharges, FitPotentialReportsIterationLimit)
     EXPECT_THROW((void)RESPCharges{}.fit_potential({.0005 * 210 * units::kHartreeInEv}, {{-14, 0, 0}}, frame, 0.),
                  std::runtime_error);
 }
+
+namespace
+{
+void insert_maps(cpu::Frame& frame)
+{
+    auto& block = frame.blocks.try_emplace("resp", frame.nlocal()).first->second;
+    for (auto key : {RESPCharges::group_1, RESPCharges::frozen_1, RESPCharges::group_2, RESPCharges::frozen_2})
+        block.insert(key.key, {.dtype = key.dtype});
+}
+} // namespace
+
+TEST(RESPCharges, FitTwoStageWeightsTiedSitesByMultiplicity)
+{
+    // Two coincident H sites share q. The third has -2q. At x=-1 bohr
+    // the predicted potential is q. Choose V by setting dE/dq=0 at .2 e.
+    cpu::Frame frame(3);
+    units::annotate(frame, "electron");
+    insert_maps(frame);
+    for (int i = 0; i < 3; ++i)
+        frame.span(kAtom_atomic_number)[i] = 1;
+    frame.span(kAtom_x)[2] = 1.;
+    for (auto key : {RESPCharges::group_1, RESPCharges::group_2})
+        frame.span(key)[0] = frame.span(key)[1] = 71;
+    for (bool exempt : {true, false})
+    {
+        const double v = .2 + (exempt ? 0. : .0005 * (.4 / std::sqrt(.05) + .8 / std::sqrt(.17)));
+        const auto [one, two] =
+            RESPCharges{.0005, exempt}.fit_two_stage({v * units::kHartreeInEv}, {{-1., 0., 0.}}, frame, 0., .0005);
+        for (const auto* stage : {&one, &two})
+        {
+            EXPECT_NEAR((*stage)[0], .2, 1e-7);
+            EXPECT_EQ((*stage)[0], (*stage)[1]);
+            EXPECT_NEAR((*stage)[2], -.4, 2e-7);
+            EXPECT_NEAR(2 * (*stage)[0] + (*stage)[2], 0., 1e-10);
+        }
+    }
+    // The same probe cannot distinguish the two sites once the tie is removed.
+    frame.span(RESPCharges::group_2)[0] = 0;
+    EXPECT_THROW((void)RESPCharges{}.fit_two_stage({0.}, {{-1., 0., 0.}}, frame, 0.), std::runtime_error);
+}
+
+TEST(RESPCharges, FitTwoStageFreezesOnlySuppliedChargesAndRoundsInElementaryUnits)
+{
+    auto f = h2o_frame();
+    units::annotate(f, "electronic");
+    insert_maps(f);
+    const auto grid = cpu::MKCharges{}.grid(f);
+    const auto v = point_charge_potential(f, kTrueQ, grid);
+    const auto native = units::PhysicalUnits::from_style("electronic");
+    const auto electron = units::PhysicalUnits::from_style("electron");
+    const auto potential = electron.energy() / electron.charge();
+    const RESPCharges fit;
+    for (int i = 0; i < 3; ++i)
+        f.span(RESPCharges::frozen_1)[i] = 1;
+    f.block("atoms").mark_unset("charge");
+    EXPECT_THROW((void)fit.fit_two_stage(v, grid, f, 0., .001, potential), std::invalid_argument);
+    // Exact binary fractions round to a nonzero residual in the second
+    // stage. Only the free hydrogen may absorb it.
+    f.span(kAtom_charge)[0] = -.390625;
+    f.span(kAtom_charge)[1] = f.span(kAtom_charge)[2] = .1953125;
+    f.span(RESPCharges::frozen_2)[0] = f.span(RESPCharges::frozen_2)[1] = 1;
+    const auto [one, two] = fit.fit_two_stage(v, grid, f, 0., .001, potential);
+    EXPECT_DOUBLE_EQ(one[1], .1953125);
+    EXPECT_DOUBLE_EQ(two[1], .195312);
+    EXPECT_NEAR(two[2], .195313, 1e-10);
+    const auto si = units::PhysicalUnits::from_style("si");
+    const units::Conversion charge(native.charge(), si.charge());
+    // Use exactly representable decimal seeds away from a rounding midpoint
+    // for the conversion through SI.
+    f.span(kAtom_charge)[0] = -.5;
+    f.span(kAtom_charge)[1] = f.span(kAtom_charge)[2] = .25;
+    f.span(RESPCharges::frozen_2)[2] = 1;
+    const auto result = fit.fit_two_stage(v, grid, units::convert(f, "si"), 0., .001, potential, native.length());
+    EXPECT_NEAR(charge.inverse(result.second[1]), .25, 1e-10);
+    EXPECT_THROW((void)fit.fit_two_stage(v, grid, f, 1., .001, potential), std::invalid_argument);
+}
+
+TEST(RESPCharges, FitTwoStageRejectsConflictingGroups)
+{
+    auto frame = h2o_frame();
+    insert_maps(frame);
+    const auto grid = cpu::MKCharges{}.grid(frame);
+    const auto values = point_charge_potential(frame, kTrueQ, grid);
+    auto fit = [&] { return RESPCharges{}.fit_two_stage(values, grid, frame, 0.); };
+    frame.span(kAtom_charge)[0] = -.5;
+    frame.span(kAtom_charge)[1] = .25;
+    frame.span(RESPCharges::group_1)[0] = frame.span(RESPCharges::group_1)[1] = 5;
+    frame.span(RESPCharges::frozen_1)[0] = 1;
+    EXPECT_THROW(fit(), std::invalid_argument);
+    frame.span(RESPCharges::frozen_1)[1] = 1;
+    EXPECT_THROW(fit(), std::invalid_argument);
+    frame.span(RESPCharges::group_1)[1] = 0;
+    frame.block("resp").restride("group_2", 2);
+    EXPECT_THROW(fit(), std::invalid_argument);
+}

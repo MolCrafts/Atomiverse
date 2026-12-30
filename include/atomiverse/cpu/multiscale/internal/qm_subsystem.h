@@ -64,7 +64,7 @@ class QmSubsystem
     /// @brief Collect embedding sites within `cutoff` [run length] (> 0) of a QM atom.
     /// The published full list must cover it.
     void set_embed_cutoff(double cutoff);
-    /// @brief Reconstruct a compact mechanical QM region across cell faces.
+    /// @brief Reconstruct a compact QM region across cell faces.
     void set_image_molecule(bool image) { image_molecule_ = image; }
     /// @brief Drop the electronic history before each ordinary launch.
     void set_reset_history_each_launch(bool reset) { reset_history_each_launch_ = reset; }

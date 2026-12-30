@@ -287,6 +287,7 @@ void QmSubsystem::build(const BuildContext& ctx, int mpi_size, bool require_embe
     if (embedding_)
     {
         const auto capacity = frame.nlocal() - n_qm_real_;
+        site_hosts_.reserve(frame.nlocal());
         site_user_rows_.reserve(capacity);
         embedding_->embedding_sites(capacity).clear();
     }
@@ -464,9 +465,9 @@ void QmSubsystem::place_sites_(const Frame& frame)
         return;
     }
     const auto charge = std::as_const(frame).span(kAtom_charge);
-    const StorageReal* x = frame.span(kAtom_x);
-    const StorageReal* y = frame.span(kAtom_y);
-    const StorageReal* z = frame.span(kAtom_z);
+    const StorageReal* x = std::as_const(*qm_frame_).span(kAtom_x);
+    const StorageReal* y = std::as_const(*qm_frame_).span(kAtom_y);
+    const StorageReal* z = std::as_const(*qm_frame_).span(kAtom_z);
     auto& sites = embedding_->embedding_sites(0);
     sites.clear();
     for (std::size_t j = 0; j < site_hosts_.size(); ++j)
@@ -474,11 +475,11 @@ void QmSubsystem::place_sites_(const Frame& frame)
         const auto& host = site_hosts_[j];
         if (host.qm < 0)
             continue;
-        // The image next to the closest QM atom.
-        const int i = qm_rows_[host.qm];
-        sites.push_back({.x = length_to_qm_(x[i] + host.d[0]),
-                         .y = length_to_qm_(y[i] + host.d[1]),
-                         .z = length_to_qm_(z[i] + host.d[2]),
+        // The host is already in engine units. Only the minimum-image displacement needs conversion.
+        const int i = host.qm;
+        sites.push_back({.x = x[i] + length_to_qm_(host.d[0]),
+                         .y = y[i] + length_to_qm_(host.d[1]),
+                         .z = z[i] + length_to_qm_(host.d[2]),
                          .q = charge_to_qm_(static_cast<double>(charge[j]))});
         site_user_rows_.push_back(static_cast<int>(j));
     }
@@ -552,8 +553,7 @@ void QmSubsystem::launch(const LaunchContext& ctx, double& e_qm, bool accumulate
     resolve_rows_(frame);
     select_sites_(ctx);
     {
-        // The list wraps the atoms into the cell and can tear the molecule;
-        // the QM engine sees it as the caller placed it.
+        // Restore the input images before applying the coupling-specific imaging policy.
         const cpu::internal::OpenPositions open(frame);
         place_atoms_(frame);
         place_sites_(frame);
@@ -564,6 +564,9 @@ void QmSubsystem::launch(const LaunchContext& ctx, double& e_qm, bool accumulate
 
     cpu::LaunchContext lctx{ctx.runtime, *qm_frame_,       ctx.stage,
                             ctx.step,    forces_requested, ctx.stress_requested && ctx.runtime.exec.stress_requested};
+    // A neutral region can have exactly zero charges. Distinguish this from missing or stale output.
+    if (embedding_)
+        qm_frame_->block("atoms").mark_unset(kAtom_charge.key);
     engine_->evaluate(lctx);
     e_qm = energy_from_qm_(qm_frame_->meta.get(kEnergy));
     if (accumulate)

@@ -1,6 +1,8 @@
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 #include "gfn1_formamide.h"
+#include "gfn1_phosphorothioate.h"
+#include "gfn1_polyene.h"
 namespace
 {
 using namespace ATV;
@@ -9,11 +11,43 @@ using namespace atv_perf;
 ATV_PERF_CASE(s, {"semiempirical.gfn1-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
-                  "GFN1 SCC and analytic forces on formamide clusters",
-                  {"formamide"},
+                  "GFN1 SCC and analytic forces on formamide clusters, phosphorothioate or polyene chains",
+                  {"formamide", "phosphorothioate", "polyene"},
                   0.03,
                   1e-5})
 {
+    // atv_perf run --case semiempirical.gfn1-cpu --variant phosphorothioate --size 16 --threads 1 --repeats 1 --json -
+    // One AMD EPYC 9655 thread, 300 K, 500 iterations maximum. Best of five alternating warm gradients.
+    // GFN1.calc_forces (2e-9 e) vs xtb 6.8.0 singlepoint (accuracy 1e-4) on the same chain:
+    // 16 units (137 atoms): native 0.669388 s, Python 0.619939 s, xtb 0.811301 s.
+    // 85 units (689 atoms): Python 59.565947 s, xtb 84.718739 s.
+    if (s.variant() == "phosphorothioate")
+    {
+        auto frame = phosphorothioate(s.size(16));
+        cpu::semiempirical::GFN1 model{0, 1, 300};
+        model.set_convergence(2e-9);
+        model.set_max_iter(500);
+        auto run = [&] { model.calc_forces(frame); };
+        s.warmup(run);
+        s.measure(1, "call", run);
+        s.metric("scc_iterations", model.last_scc_iterations(), "count");
+        s.check_invariant("shell_residual", model.last_scc_residual(), model.tol(), "e", "Maximum shell SCC residual");
+        return;
+    }
+    if (s.variant() == "polyene")
+    {
+        gfn1_polyene(s);
+        return;
+    }
     gfn1_formamide<ATV::cpu::Evaluate, ATV::cpu::semiempirical::GFN1>(s);
+}
+
+ATV_PERF_CASE(s, {"semiempirical.gfn1-orbitals-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "GFN1 spatial orbital spectrum and frontier gap with analytic forces",
+                  {"polyene"}})
+{
+    gfn1_polyene(s);
 }
 } // namespace

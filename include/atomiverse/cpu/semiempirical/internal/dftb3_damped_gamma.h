@@ -1,8 +1,37 @@
 #pragma once
+#include <optional>
+
+#include "atomiverse/cpu/semiempirical/internal/dftb3_scc.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 
 namespace ATV::cpu::semiempirical::internal
 {
+
+// Gaus et al. (2011): k = mean(U)^zeta and c = dk/dU_A = dk/dU_B.
+// Both directions and all periodic images share these coefficients.
+struct HydrogenDamping
+{
+    double k, c;
+
+    HydrogenDamping(double mean, double exponent)
+        : k(exponent == 4.0 ? mean * mean * mean * mean : std::pow(mean, exponent)), c(exponent * k / (2 * mean))
+    {
+    }
+};
+
+struct GammaScreening
+{
+    double cutoff = 0;
+    std::optional<HydrogenDamping> damping;
+
+    GammaScreening() = default;
+    GammaScreening(int za, int zb, double ua, double ub, std::optional<double> exponent)
+        : cutoff(Dftb3Scc::screening_cutoff(ua, ub))
+    {
+        if (exponent && (za == 1 || zb == 1))
+            damping.emplace((ua + ub) * 0.5, *exponent);
+    }
+};
 
 // Off-site molecular kernel in Hartree and Bohr. u and ur differentiate
 // with respect to the first site's Hubbard U, before multiplication by dU/dq.
@@ -10,7 +39,7 @@ struct DampedGamma
 {
     double value, radial, u, ur;
 
-    DampedGamma(double r, double a, double b, bool hydrogen)
+    DampedGamma(double r, double a, double b, const std::optional<HydrogenDamping>& damping)
     {
         const double inv = 1 / r;
         value = inv;
@@ -55,11 +84,19 @@ struct DampedGamma
             term(3.2 * a, 3.2 * b, 3.2, 0);
             term(3.2 * b, 3.2 * a, 0, 3.2);
         }
-        const double m3 = hydrogen ? mean * mean * mean : 0;
-        const double h = std::exp(-m3 * mean * r * r);
-        const double hr = -2 * m3 * mean * r * h;
-        const double hu = -2 * m3 * r * r * h;
-        const double hur = -2 * m3 * r * (2 * h + r * hr);
+        if (!damping)
+        {
+            value -= g;
+            radial -= gr;
+            u = -gu;
+            ur = -gur;
+            return;
+        }
+        const auto [k, c] = *damping;
+        const double h = std::exp(-k * r * r);
+        const double hr = -2 * k * r * h;
+        const double hu = -c * r * r * h;
+        const double hur = -c * r * (2 * h + r * hr);
         value -= g * h;
         radial -= gr * h + g * hr;
         u = -(gu * h + g * hu);

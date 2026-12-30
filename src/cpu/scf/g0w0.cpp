@@ -7,7 +7,7 @@
 /// amplitude). Diagonal self-energy Σ_c(ω) is the spectral sum over RPA poles;
 /// the QP equation
 ///   ω = ε_p + Re Σ_c(ω) + v_x,p − v_mf,p
-/// is solved for its strongest root (for pure HF, v_x − v_mf cancels to ~0).
+/// is solved for its strongest root or linearized at ε_p. RHF exchange cancels.
 
 #include "atomiverse/cpu/scf/g0w0.h"
 
@@ -24,6 +24,7 @@
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/ao2mo.h"
 #include "atomiverse/cpu/scf/internal/integral_view.h"
+#include "atomiverse/cpu/scf/internal/linearized_level.h"
 #include "atomiverse/cpu/scf/internal/quasiparticle_root.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
@@ -32,12 +33,19 @@ namespace ATV::cpu::scf
 {
 
 template <typename Method>
-G0W0<Method>::G0W0(const Method& mf) : mf_(&mf)
+G0W0<Method>::G0W0(const Method& mf, bool linearized) : mf_(&mf), linearized_(linearized)
 {
 }
 
 template <typename Method>
 G0W0Result G0W0<Method>::run() const
+{
+    xt::xtensor<double, 4> eri;
+    return spectral_(eri);
+}
+
+template <typename Method>
+G0W0Result G0W0<Method>::spectral_(xt::xtensor<double, 4>& eri) const
 {
     const Method& mf = *mf_;
     if (!mf.has_result())
@@ -79,7 +87,7 @@ G0W0Result G0W0<Method>::run() const
     // full MO integrals needed below for sqrt(D) [D + 4(ia|jb)] sqrt(D),
     // without forming exchange or X-Y.
     const auto pack = mf.integral_view_();
-    auto eri = pack.ERI.size() ? ao2mo_full(pack.ERI, C, n_mo) : ao2mo_full(pack.eri_working(), C, n_mo);
+    eri = pack.ERI.size() ? ao2mo_full(pack.ERI, C, n_mo) : ao2mo_full(pack.eri_working(), C, n_mo);
     const int nov = n_occ * n_vir;
     RealVector scale = RealVector::from_shape({static_cast<std::size_t>(nov)});
     for (int u = 0; u < nov; ++u)
@@ -117,6 +125,8 @@ G0W0Result G0W0<Method>::run() const
     out.mf_energy_ha.assign(eps_raw.begin(), eps_raw.end());
     out.qp_energy_ha = out.mf_energy_ha;
     out.converged = true;
+    if (linearized_)
+        out.z_factors.emplace(out.mf_energy_ha.size());
     // (ia|pm) = (ia|mp). Contract only m >= p and save each off-diagonal
     // result in the redundant lower triangle of the MO tensor. Once Casida
     // is built, its OV index can serve as the pole index in those slots.
@@ -139,6 +149,13 @@ G0W0Result G0W0<Method>::run() const
         {
             for (int m = p + 1; m < n_mo; ++m)
                 eri(s / n_vir, n_occ + s % n_vir, m, p) = tdm(m, s);
+        }
+        if (linearized_)
+        {
+            const auto [energy, z] = internal::linearized_level(p, n_occ, eps_raw, Om, tdm);
+            (*out.z_factors)[static_cast<std::size_t>(p)] = z;
+            out.qp_energy_ha[static_cast<std::size_t>(p)] = energy;
+            continue;
         }
         std::vector<internal::SelfEnergyPole> poles;
         poles.reserve(static_cast<std::size_t>(n_mo) * nov);

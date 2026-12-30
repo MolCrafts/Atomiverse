@@ -606,6 +606,42 @@ TEST(QmSubsystem, LaunchPlacesSitesNextToTheWholeMolecule)
     EXPECT_NEAR(f.span(kAtom_x)[1], 19.5, 1e-12);
 }
 
+TEST(QmSubsystem, LaunchPlacesEachSiteOnceBesideItsImagedHost)
+{
+    auto f = make_embedded_frame();
+    // Already wrapped, without any record of earlier crossings.
+    const double wrapped[] = {0.5, 19.5, 4.5, 17.0, 10.25, 14.5};
+    for (int i = 0; i < 6; ++i)
+        f.span(kAtom_x)[i] = wrapped[i];
+
+    cpu::Context plain;
+    SiteProbe probe;
+    QmSubsystem sub;
+    sub.set_image_molecule(true);
+    sub.set_embed_cutoff(9.9);
+    sub.set_evaluator_ref(probe);
+    sub.build({plain, f}, 1);
+    ATV::test::ListedFrame fixture(f, 9.9);
+    double energy = 0;
+    sub.launch({fixture.context, f, 0, 0}, energy);
+
+    ASSERT_EQ(probe.x.size(), 2u);
+    EXPECT_NEAR(probe.x[0], 0.5, 1e-12);
+    EXPECT_NEAR(probe.x[1], -0.5, 1e-12);
+    // Both atoms see all sites. At 10.25 the first would choose +10.25,
+    // but the second is closer (9.25 instead of 9.75) and selects -9.75.
+    const double expected[] = {4.5, -3.0, -9.75, -5.5};
+    ASSERT_EQ(probe.sites.size(), 4u);
+    for (int s = 0; s < 4; ++s)
+    {
+        EXPECT_NEAR(probe.sites[s].x, expected[s], 1e-12);
+        EXPECT_NEAR(probe.sites[s].q, 0.1 * (s + 2), 1e-12);
+        EXPECT_NEAR(f.span(kAtom_fx)[s + 2], 1.0 + s, 1e-12);
+    }
+    for (int i = 0; i < 6; ++i)
+        EXPECT_NEAR(f.span(kAtom_x)[i], wrapped[i], 1e-12);
+}
+
 TEST(QmSubsystem, LaunchRejectsEmbeddingWithoutList)
 {
     auto f = make_embedded_frame();

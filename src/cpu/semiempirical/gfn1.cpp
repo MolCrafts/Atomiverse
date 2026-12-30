@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/gfn1.cpp
-/// GFN1-xTB energy and analytic nuclear forces (organic H/C/N/O).
+/// GFN1-xTB energy and analytic nuclear forces (H/C/N/O/P/S).
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <limits>
 #include <spdlog/fmt/fmt.h>
 #include <stdexcept>
 #include <vector>
@@ -22,6 +23,7 @@
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_tables.h"
+#include "atomiverse/cpu/semiempirical/basis_data/xtb_units.h"
 #include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 #include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 #include "atomiverse/cpu/semiempirical/internal/scc_mixer.h"
@@ -232,20 +234,28 @@ struct ThermalScc
             out.q = q_out;
             return;
         }
-        // Only the atomic monopole couples through the long-range 1/r
-        // term. Relax the neutral shell contrast more aggressively,
-        // keeping the raw residual for convergence and the accepted q.
+        // Approximate each atom's on-site Coulomb block by η 11ᵀ (atomic
+        // units). Apply (1+b)(I+bη 11ᵀ)^-1 to the residual in O(shells),
+        // b = 1-β. Neutral shell contrasts retain the factor 1+b, while
+        // harder atoms take a smaller monopole step. Project the correction
+        // onto zero total charge. Only the raw residual judges convergence.
+        double drift = 0;
         for (int a = 0; a < sys.n_at; ++a)
         {
             const int first = sys.atom_sh0[a];
             const int end = sys.atom_sh0[a + 1];
-            double mean = 0;
+            double sum = 0;
             for (int i = first; i < end; ++i)
-                mean += q_out[i] - out.q[i];
-            mean /= end - first;
+                sum += q_out[i] - out.q[i];
+            const double eta = sys.el[a]->gam;
+            const double shift = (1 + shell_boost) * eta * sum / (1 + shell_boost * eta * (end - first));
+            drift += sum - (end - first) * shift;
             for (int i = first; i < end; ++i)
-                q_out[i] += shell_boost * (q_out[i] - out.q[i] - mean);
+                q_out[i] += shell_boost * (q_out[i] - out.q[i] - shift);
         }
+        const double correction = shell_boost * drift / sys.n_sh;
+        for (double& q : q_out)
+            q -= correction;
         out.q = mixer->next(out.q, q_out);
         if (predictor.active())
         {
@@ -401,8 +411,28 @@ GFN1::GFN1(int charge, int multiplicity, double electronic_temperature)
     electronic::internal::Gfn1Fermi::width(electronic_temperature);
 }
 
+double GFN1::last_homo_lumo_gap() const
+{
+    if (n_alpha_ == 0 || n_alpha_ >= orbital_energies_.size())
+        return std::numeric_limits<double>::quiet_NaN();
+    return orbital_energies_[n_alpha_] - orbital_energies_[n_alpha_ - 1];
+}
+
+void GFN1::clear_results_()
+{
+    Semiempirical::clear_results_();
+    mutable_scc_iterations_() = 0;
+    orbital_energies_.clear();
+    occupations_.clear();
+    n_alpha_ = 0;
+    electron_count_ = 0;
+    entropy_ = 0;
+    scc_residual_ = 0;
+}
+
 void GFN1::build(const BuildContext& ctx)
 {
+    clear_results_();
     (void)gpw::d3_molecular_reference();
     auto& f = ctx.frame;
     const int n = f.nlocal();
@@ -443,6 +473,7 @@ void GFN1::build(const BuildContext& ctx)
     w.grad_ha_bohr.resize(n);
     w.forces.resize(n);
     occupations_.reserve(w.thermal.sys.n_ao);
+    orbital_energies_.reserve(w.thermal.sys.n_ao);
     mutable_charges_().reserve(n);
     auto* host = ctx.runtime.exec.runtime;
     if (!host)
@@ -481,7 +512,14 @@ void GFN1::launch(const LaunchContext& ctx)
     internal_energy_ = work_->evaluate(ctx, *this, do_f);
     auto& thermal = work_->thermal;
     const auto& out = thermal.out;
+    // Only a full diagonalization can pass SccResidual. The eigenvalues
+    // include the virtual levels even when only occupied vectors were transformed.
     occupations_ = thermal.filling->occupations();
+    n_alpha_ = thermal.sys.n_occ + thermal.sys.unpaired;
+    orbital_energies_.resize(thermal.energies.size());
+    constexpr double ev_per_hartree = 1. / basis_data::kXtbEvInHartree;
+    for (std::size_t i = 0; i < orbital_energies_.size(); ++i)
+        orbital_energies_[i] = thermal.energies[i] * ev_per_hartree;
     auto& charges = mutable_charges_();
     charges.resize(n_at);
     for (int i = 0; i < n_at; ++i)

@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <limits>
 #include <numbers>
+#include <numeric>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -34,6 +35,16 @@ void check_lj_row(const LJTypeCoeff& c)
         throw std::invalid_argument("LJ type table: a per-pair cutoff must be finite and > 0 for " +
                                     row_text(c.type_i, c.type_j));
     }
+}
+
+// Preserve equal lengths exactly at the cutoff. Split the roots only if
+// forming the product loses range.
+double geometric_mean(double x, double y)
+{
+    if (x == y)
+        return x;
+    const double product = x * y;
+    return std::isnormal(product) ? std::sqrt(product) : std::sqrt(x) * std::sqrt(y);
 }
 
 bool same(double a, double b) { return std::fabs(a - b) <= 1e-12 * std::max(std::fabs(a), std::fabs(b)); }
@@ -104,28 +115,59 @@ int LJTypeTable::named_types() const
     return top + 1;
 }
 
-void LJTypeTable::build(int n_types, bool shift)
+// Waldman–Hagler: scale both lengths by the larger before taking powers.
+// Only the size ratio enters the depth correction, never the cutoff ratio.
+void LJTypeTable::sixthpower(const LJPairCoeff& a, const LJPairCoeff& b, LJPairCoeff& p)
 {
-    resolve(
-        n_types, shift,
-        [](const LJPairCoeff& a, const LJPairCoeff& b, LJPairCoeff& p) {
-            p.epsilon = std::sqrt(a.epsilon * b.epsilon);
-            p.sigma = 0.5 * (a.sigma + b.sigma);
-            p.cut_lj = 0.5 * (a.cut_lj + b.cut_lj);
-        },
-        [](LJPairCoeff& p, bool shifted) {
-            const double s6 = std::pow(p.sigma, 6);
-            const double e = p.epsilon;
-            p.lj1 = 48 * e * (s6 * s6);
-            p.lj2 = 24 * e * s6;
-            p.lj3 = 4 * e * (s6 * s6);
-            p.lj4 = 4 * e * s6;
-            if (shifted)
-            {
-                const double r = p.sigma / p.cut_lj;
-                p.offset = 4 * e * (std::pow(r, 12) - std::pow(r, 6));
-            }
-        });
+    const auto cube_ratio = [](double x, double y) {
+        const double t = std::min(x, y) / std::max(x, y);
+        return t * t * t;
+    };
+    const double s = cube_ratio(a.sigma, b.sigma);
+    const double c = cube_ratio(a.cut_lj, b.cut_lj);
+    p.sigma = std::max(a.sigma, b.sigma) * std::pow(0.5 * (1 + s * s), 1.0 / 6);
+    p.cut_lj = std::max(a.cut_lj, b.cut_lj) * std::pow(0.5 * (1 + c * c), 1.0 / 6);
+    p.epsilon = geometric_mean(a.epsilon, b.epsilon) * (2 * s / (1 + s * s));
+}
+
+void LJTypeTable::build(int n_types, bool shift, LJCutMix rule)
+{
+    Mix mix = nullptr;
+    switch (rule)
+    {
+    case LJCutMix::arithmetic:
+        mix = [](const LJPairCoeff& a, const LJPairCoeff& b, LJPairCoeff& p) {
+            p.epsilon = geometric_mean(a.epsilon, b.epsilon);
+            p.sigma = std::midpoint(a.sigma, b.sigma);
+            p.cut_lj = std::midpoint(a.cut_lj, b.cut_lj);
+        };
+        break;
+    case LJCutMix::geometric:
+        mix = [](const LJPairCoeff& a, const LJPairCoeff& b, LJPairCoeff& p) {
+            p.epsilon = geometric_mean(a.epsilon, b.epsilon);
+            p.sigma = geometric_mean(a.sigma, b.sigma);
+            p.cut_lj = geometric_mean(a.cut_lj, b.cut_lj);
+        };
+        break;
+    case LJCutMix::sixthpower:
+        mix = sixthpower;
+        break;
+    default:
+        throw std::invalid_argument("Unknown cutoff LJ mixing rule");
+    }
+    resolve(n_types, shift, mix, [](LJPairCoeff& p, bool shifted) {
+        const double s6 = std::pow(p.sigma, 6);
+        const double e = p.epsilon;
+        p.lj1 = 48 * e * (s6 * s6);
+        p.lj2 = 24 * e * s6;
+        p.lj3 = 4 * e * (s6 * s6);
+        p.lj4 = 4 * e * s6;
+        if (shifted)
+        {
+            const double r = p.sigma / p.cut_lj;
+            p.offset = 4 * e * (std::pow(r, 12) - std::pow(r, 6));
+        }
+    });
 }
 
 void LJTypeTable::resolve(int n_types, bool shift, Mix mix, Finish finish)
@@ -186,12 +228,13 @@ bool LJTypeTable::lorentz_berthelot_uniform() const
         for (int b = 0; b < n_types_; ++b)
         {
             const LJPairCoeff& p = (*this)(a, b);
-            if (p.epsilon == 0.0)
-                continue;
             const LJPairCoeff& pa = (*this)(a, a);
             const LJPairCoeff& pb = (*this)(b, b);
-            if (!same(p.epsilon, std::sqrt(pa.epsilon * pb.epsilon)) || !same(p.sigma, 0.5 * (pa.sigma + pb.sigma)) ||
-                !same(p.cut_lj, cutoff_))
+            if (!same(p.epsilon, geometric_mean(pa.epsilon, pb.epsilon)))
+                return false;
+            if (p.epsilon == 0.0)
+                continue;
+            if (!same(p.sigma, std::midpoint(pa.sigma, pb.sigma)) || !same(p.cut_lj, cutoff_))
                 return false;
         }
     }

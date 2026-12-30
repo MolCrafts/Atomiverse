@@ -6,13 +6,11 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdlib>
-#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 #include <type_traits>
-#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -32,6 +30,7 @@
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/dynamics/adaptive_timestep.h"
 #include "atomiverse/cpu/dynamics/fix_csvr.h"
 #include "atomiverse/cpu/dynamics/init.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
@@ -101,6 +100,9 @@ class MD : public Driver<ATV::md::Phase>
         if (n_steps < 0)
             throw std::invalid_argument("MD step budget must be nonnegative");
         setup_only_ = n_steps == 0;
+        // A borrowed integrator can change after an explicit build but before setup.
+        if (!this->plan_.slots.empty() && refresh_pressure_order_())
+            this->build();
         this->begin_run_(frame);
         // The state a later run continues from is always part of the result,
         // also where the caller's Frame had no such column (`Column::unset`).
@@ -110,23 +112,13 @@ class MD : public Driver<ATV::md::Phase>
             (void)frame.span(key);
         (void)frame.span(kAtom_image);
         (void)frame.span(kAtom_tag);
-        // History advances per operation, even for repeated bindings of one bias.
-        std::unordered_map<cpu::Bias*, BigInt> bindings;
-        for (const auto& slot : this->plan().slots)
-        {
-            for (const auto& op : slot.ops)
-            {
-                if (auto* bias = dynamic_cast<cpu::Bias*>(op.component))
-                    ++bindings[bias];
-            }
-        }
-        for (auto [bias, count] : bindings)
-        {
-            if (n_steps > std::numeric_limits<BigInt>::max() / count)
-                throw std::overflow_error("MD bias launch budget overflow");
-            bias->reserve_history(n_steps * count);
-        }
+        this->backend_->reserve_bias_history(n_steps);
         this->backend_->prepare_run(this->step_counter_);
+        if (adaptive_timestep())
+        {
+            Runtime::DispatchScope dispatch(this->backend_.get());
+            prepare_adaptive_step_(frame);
+        }
         // Every run writes the current state first (recorders on cadence, never
         // a step twice), so a recorder's frame `s` is the state after `s`
         // steps.
@@ -169,6 +161,41 @@ class MD : public Driver<ATV::md::Phase>
     //
     // set_evaluator, set_neighbor, set_observer, set_record, set_thermo
     // are inherited from Driver.
+
+    /// @brief Choose the next Verlet interval at setup and after every N completed steps.
+    /// @param xmax Positive displacement limit [run length].
+    /// @param every Positive number of steps between production estimates.
+    /// @param tmin Optional lower bound [run time], nonnegative.
+    /// @param tmax Optional positive upper bound [run time], above tmin.
+    /// @param emax Optional positive work estimate limit [run energy].
+    /// @param group_mask Positive bits selecting atoms.group_mask, or all integrated rows.
+    void set_adaptive_timestep(double xmax, int every = 1, std::optional<double> tmin = {},
+                               std::optional<double> tmax = {}, std::optional<double> emax = {},
+                               std::optional<int> group_mask = {});
+
+    /// @brief Inspect the active interval limits.
+    /// @return Borrowed selector until unfix("adaptive_timestep"), or nullptr for fixed steps.
+    [[nodiscard]] const AdaptiveTimestep* adaptive_timestep() const;
+
+    /// @brief Read the integrator clock.
+    /// @return Upcoming interval [run time].
+    [[nodiscard]] double timestep() const;
+
+    /// @brief Read the completed trajectory time.
+    /// @return Elapsed time [run time].
+    [[nodiscard]] double time() const
+    {
+        if (!this->live_ || !this->backend_ || this->backend_->failed())
+            return 0;
+        return this->backend_->context().md.clock.time_at(this->step_counter_, timestep());
+    }
+
+    void build_on(cpu::Runtime& rt) override
+    {
+        if (adaptive_timestep())
+            throw std::logic_error("Adaptive timesteps require a top-level MD run");
+        Driver<ATV::md::Phase>::build_on(rt);
+    }
 
     /// @brief Configure the time integrator.
     template <typename I>
@@ -332,14 +359,19 @@ class MD : public Driver<ATV::md::Phase>
 
     void publish_schedule_(cpu::Context& context) override
     {
+        if (respa_ && !driven_types_.empty())
+            throw std::invalid_argument("FixMove: use ordinary VelocityVerlet without rRESPA");
         if (respa_ && context.mpi_size > 1)
             throw std::runtime_error("run_style respa runs on a single rank only");
+        context.md.driven_types = driven_types_;
+        context.md.clock = {};
         context.md.setup_only = setup_only_;
         context.md.respa = respa_ ? &*respa_ : nullptr;
     }
 
     void install_defaults() override
     {
+        refresh_pressure_order_();
         const auto s = this->scan_pending_infra_();
 
         // Global scalar reduction (single-rank no-op). Same on().add path
@@ -362,6 +394,10 @@ class MD : public Driver<ATV::md::Phase>
     }
 
   private:
+    bool refresh_pressure_order_();
+    void compile_schedule_(const Plan<cpu::Component>& schedule) override;
+    std::vector<int> driven_types_;
+    void prepare_adaptive_step_(cpu::Frame& frame);
     std::optional<std::string> integrator_set_;
     int scalar_reduce_every_ = 1;
     bool setup_only_ = false;

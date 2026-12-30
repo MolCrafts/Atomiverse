@@ -13,4 +13,5 @@ const char* const kDomainsJson = R"(@ATV_PERF_DOMAINS_JSON@)";
 const char* const kCxx = "@CMAKE_CXX_COMPILER_ID@ @CMAKE_CXX_COMPILER_VERSION@";
 const char* const kNvcc = "@ATV_PERF_NVCC@";
 const char* const kSourceDir = "@PROJECT_SOURCE_DIR@";
+const char* const kPythonExecutable = "@Python_EXECUTABLE@";
 } // namespace atv_perf::build_info

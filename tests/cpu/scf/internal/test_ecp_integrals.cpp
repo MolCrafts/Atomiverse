@@ -39,10 +39,10 @@
 
 #include <xtensor/containers/xtensor.hpp>
 
-#include "atomiverse/core/gto.h"
 #include "atomiverse/cpu/scf/basis_data/basis_table.h"
 #include "atomiverse/cpu/scf/basis_data/ecp_def2.h"
 #include "atomiverse/cpu/scf/cart.h"
+#include "atomiverse/cpu/scf/internal/cartesian_shell_pack.h"
 #include "atomiverse/cpu/scf/internal/ecp_integrals.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 
@@ -61,22 +61,7 @@ namespace
 void add_shell(std::vector<cpu::scf::native::Shell>& shells, std::vector<std::vector<double>>& store, int l,
                double alpha, const double center[3])
 {
-    double norm = 0.0;
-    switch (l)
-    {
-    case 0:
-        norm = phys_norm_s(alpha);
-        break;
-    case 1:
-        norm = phys_norm_p(alpha);
-        break;
-    case 2:
-        norm = phys_norm_d(alpha);
-        break;
-    default:
-        norm = phys_norm_f(alpha);
-        break;
-    }
+    const double norm = cpu::scf::internal::contraction_norm(l, alpha);
     for (int cart = 0; cart < cpu::scf::n_cart_of(l); ++cart)
     {
         store.push_back({alpha, norm});
@@ -345,6 +330,28 @@ TEST(EcpIntegrals, NuclearDerivativeMatchesPySCFMethylIodidePins)
     check_ecp_pins(ecp_reference::cases()[0], {1, 2});
 }
 TEST(EcpIntegrals, NuclearDerivativeMatchesPySCFOpenShellIodinePins) { check_ecp_pins(ecp_reference::cases()[1]); }
+
+TEST(EcpIntegrals, NuclearDerivativeMatchesOffCenterGShell)
+{
+    // PySCF 2.15.1, Cartesian Th 0 0 0 (Stuttgart RSC ECP60), H 0 0 2 Bohr,
+    // spin 1, unit coefficients. For g_zzzz the z derivative needs h_zzzzz,
+    // the last raised component. D = sqrt(105 / int1e_ovlp[15,15]).
+    std::vector<cpu::scf::native::Shell> shells;
+    std::vector<std::vector<double>> store;
+    const double th[3] = {0.0, 0.0, 0.0};
+    const double h[3] = {0.0, 0.0, 2.0};
+    add_shell(shells, store, 0, 1.0, th);
+    add_shell(shells, store, 4, 0.8, h);
+    const auto family = cpu::scf::internal::default_orbital_ecp(BasisSet::Def2mTZVP);
+    const auto& core = cpu::scf::EcpPotential::family_table(family).at(90);
+    EcpIntegrals engine(shells, {EcpCenter{{0.0, 0.0, 0.0}, &core, 0}});
+    std::vector<int> owners(shells.size(), 1);
+    owners[0] = 0;
+    const auto du = engine.nuclear_derivative(2, owners);
+    // dU/dz_H in Ha/Bohr from -D ip[2,15,0] and -2 D^2 ip[2,15,15], ip = ECPscalar_ipnuc.
+    EXPECT_NEAR(du(1, 2, 15, 0), -118.46585763013596, 1e-10);
+    EXPECT_NEAR(du(1, 2, 15, 15), -1299.8622435727725, 1e-10);
+}
 
 TEST(EcpIntegrals, NuclearDerivativeKeepsCoincidentAtomOwners)
 {

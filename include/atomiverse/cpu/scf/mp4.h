@@ -1,7 +1,7 @@
 /// @file cpu/scf/mp4.h
 /// @brief Canonical closed-shell MP4(SDTQ) correlation energy (public API).
 ///
-/// User path: `RHF::mp4(frame)` (RMP4 on a converged RHF reference).
+/// User path: `MP4<RHF>{rhf}.calc_energy(frame)` (RMP4 on a converged RHF reference).
 /// Free helpers / pack-based entries stay private under `scf/internal/`.
 ///
 /// The reported correlation energy is the sum of second-, third-, and
@@ -12,7 +12,7 @@
 /// with \(E^{(4)}=E_S^{(4)}+E_D^{(4)}+E_T^{(4)}+E_Q^{(4)}\) (singles, doubles,
 /// triples, and disconnected-quadruples/renormalization channels).
 ///
-/// Spin-orbital residual form of fourth-order perturbation theory (Bartlett;
+/// Spatial-orbital form of fourth-order perturbation theory (Bartlett;
 /// Szabo and Ostlund).
 #pragma once
 
@@ -43,7 +43,5 @@ struct MP4Result
     /// @brief Number of lowest occupied spatial MOs frozen (0 = full).
     int frozen = 0;
 };
-
-// Public: RHF::mp4(frame). Pack entry is private (internal/mp4_pack.h).
 
 } // namespace ATV::cpu::scf

@@ -92,12 +92,28 @@ TEST(AtomList, ConstructorRejectsOutOfRangeGhostIndex)
 
 TEST(ShellList, ConstructorNormalizesSto3gContractions)
 {
-    for (int z = 1; z <= 8; ++z)
+    for (int z = 1; z <= 18; ++z)
     {
         const ShellList basis{AtomList{one_atom(z), 0}, BasisSet::STO3G, true};
         for (const auto& shell : basis.shells)
             EXPECT_NEAR(cpu::scf::native::overlap(shell, shell), 1., 1e-14);
     }
+}
+
+TEST(ShellList, ConstructorCountsSto3gCartesianAos)
+{
+    // Minimal basis: 1s, 2s, 2p for F and Ne, plus 3s and 3p for Na through Ar.
+    for (int z = 9; z <= 18; ++z)
+    {
+        const ShellList basis{AtomList{one_atom(z), 0}, BasisSet::STO3G};
+        EXPECT_EQ(basis.n_basis, z <= 10 ? 5 : 9);
+    }
+}
+
+TEST(ShellList, ConstructorRejectsPotassiumInSto3g)
+{
+    const AtomList atoms{one_atom(19), 0};
+    EXPECT_THROW((ShellList{atoms, BasisSet::STO3G}), std::runtime_error);
 }
 
 TEST(ShellList, ConstructorCountsCartesianAosOfOrbitalBasis)

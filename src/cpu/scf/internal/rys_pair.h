@@ -1,6 +1,6 @@
 #pragma once
 
-#include "atomiverse/cpu/scf/internal/shell_pair.h"
+#include "atomiverse/cpu/scf/internal/rys_eri_derivatives.h"
 #include <vector>
 
 namespace ATV::cpu::scf::internal
@@ -10,12 +10,8 @@ namespace ATV::cpu::scf::internal
 // the caller's AO order for the output permutation.
 struct RysPair
 {
-    struct Primitive
-    {
-        double exponent, center[3], coefficient, alpha[2];
-    };
     const native::ShellBlock &a, &b;
-    std::vector<Primitive> products;
+    std::vector<native::internal::PrimitivePair> products;
 
     RysPair(const native::ShellBlock& first, const native::ShellBlock& second, double schwarz);
     void accumulate(const RysPair& ket, double* out, double omega) const;
@@ -26,6 +22,7 @@ struct RysPair
 struct RysProducts
 {
     std::vector<RysPair> pairs;
+    static void reserve_scratch(const ShellBlockPairList& shells);
 
     RysProducts(const ShellBlockPairList& shells, double omega)
     {

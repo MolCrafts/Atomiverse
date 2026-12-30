@@ -48,7 +48,6 @@ namespace
 
 using Cplx = std::complex<double>;
 using BlochMatrices = std::vector<CplxMatrix>;                   ///< One matrix per k point.
-using SpinMatrices = std::vector<BlochMatrices>;                 ///< One set per spin channel.
 using SpinBands = std::vector<std::vector<std::vector<double>>>; ///< [channel][k point][band].
 
 /// The k points of this process, and the sums over all processes.
@@ -294,6 +293,7 @@ class KpointScf
     const GpwDft& cfg_;
     const IonicTerms& ions_;
     GpwWorkspace& ws_;
+    NonlocalGrid nonlocal_{geometry_.grid, nonlocal_correlation(cfg_.dispersion())};
     KRanks ranks_ = KRanks::world();
     int nb_;
     int nk_;
@@ -317,8 +317,6 @@ class KpointScf
     double entropy_ = 0.0;
 
     PlusUShells shells_;
-    linalg::RealMatrix V_plus_u_[2];
-    bool has_plus_u_potential_ = false;
 
     SpinMatrices P_;
     SpinMatrices H_;
@@ -326,7 +324,6 @@ class KpointScf
     SpinBands occupations_;
 
     // Mixing.
-    std::vector<KDiis> diis_;
     SpinMatrices errors_;
     SpinBands energies_;
 
@@ -397,8 +394,8 @@ GpwResult KpointScf::run(const BlochGuess& guess, const ScfDrive& scf, const OtD
     {
         minimize_(ot);
     }
-    if (!shells_.empty() && !(has_physical_fillings(shells_, V_plus_u_[0]) &&
-                              (spins_ == 1 || has_physical_fillings(shells_, V_plus_u_[1]))))
+    if (!shells_.empty() && !(has_physical_fillings(shells_, ws_.plus_u[0]) &&
+                              (spins_ == 1 || has_physical_fillings(shells_, ws_.plus_u[1]))))
         warn_unphysical_fillings();
     finish_();
     return std::move(res_);
@@ -539,7 +536,6 @@ CplxMatrix KpointScf::grid_matrix_(int s, int ik, const std::vector<std::vector<
 double KpointScf::build_hamiltonian_(const SpinMatrices& P)
 {
     StageTimer timer("[gpw prof k]", ranks_.rank == 0);
-    const auto nonlocal = nonlocal_correlation(cfg_.dispersion());
     const std::vector<double> rho = density_on_grid_(P[0]);
     const std::vector<double> rho_beta = spins_ == 2 ? density_on_grid_(P[1]) : std::vector<double>{};
     timer.mark("collocate");
@@ -548,19 +544,20 @@ double KpointScf::build_hamiltonian_(const SpinMatrices& P)
         e_local = ks.e_locgrid;
         res_.e_es = ks.e_hartree - ions_.self_energy + ions_.overlap_energy;
         res_.e_xc = ks.e_xc;
+        res_.e_disp = ks.e_nl_vdw;
         ws_.v_es = std::move(ks.v_es);
     };
     if (spins_ == 1)
     {
         auto ks = ks_grid_build_rks(geometry_.grid, rho, ions_.density, ions_.local_potential, cfg_.xc(),
-                                    /*nonperiodic=*/false, nonlocal);
+                                    /*nonperiodic=*/false, &nonlocal_);
         take(ks);
         ws_.veff = std::move(ks.veff);
     }
     else
     {
         auto ks = ks_grid_build_uks(geometry_.grid, rho, rho_beta, ions_.density, ions_.local_potential, cfg_.xc(),
-                                    /*nonperiodic=*/false, nonlocal);
+                                    /*nonperiodic=*/false, &nonlocal_);
         take(ks);
         ws_.veff_a = std::move(ks.veff_a);
         ws_.veff_b = std::move(ks.veff_b);
@@ -589,7 +586,7 @@ double KpointScf::build_hamiltonian_(const SpinMatrices& P)
     res_.e_loc_sr = one_electron[1] + e_local;
     res_.e_entropy = smear_ ? -width_ha_ * entropy_ : 0.0;
     const double e_ks = res_.e_kinetic + res_.e_loc_sr + res_.e_es + res_.e_xc + res_.e_dftu;
-    return e_ks + res_.e_entropy;
+    return e_ks + res_.e_entropy + res_.e_disp;
 }
 
 /// Add the +U potential to the Hamiltonians and return its energy.
@@ -597,9 +594,9 @@ double KpointScf::plus_u_energy_(const SpinMatrices& P)
 {
     const auto apply = [&](int s, const BlochMatrices& P_spin) {
         return apply_dft_plus_u_k(H_[s], P_spin, S_, weights_, ranks_.rank, ranks_.nprocs, ranks_.active, shells_.tags,
-                                  shells_.z_of_atom, shells_.slots, shells_.z_keys, &V_plus_u_[s]);
+                                  shells_.z_of_atom, shells_.slots, shells_.z_keys, &ws_.plus_u[s]);
     };
-    has_plus_u_potential_ = true;
+    ws_.plus_u.resize(spins_);
     if (spins_ == 2)
     {
         const double alpha = apply(0, P[0]);
@@ -622,8 +619,8 @@ SpinMatrices KpointScf::all_hamiltonians_() const
         for (int ik = 0; ik < nk_; ++ik)
         {
             H[s][ik] = core_hamiltonian_(ik) + grid_matrix_(s, ik, cells);
-            if (has_plus_u_potential_)
-                add_dftu_potential_cplx(H[s][ik], V_plus_u_[s], S_[ik]);
+            if (!ws_.plus_u.empty())
+                add_dftu_potential_cplx(H[s][ik], ws_.plus_u[s], S_[ik]);
         }
     }
     return H;
@@ -740,9 +737,21 @@ void KpointScf::mix_densities_(const ScfDrive& scf)
     const auto nk = static_cast<std::size_t>(nk_);
     errors_.assign(H_.size(), BlochMatrices(nk));
     energies_.assign(H_.size(), std::vector<std::vector<double>>(nk));
-    for (int s = 0; use_diis && s < spins_; ++s)
+    // Both spin potentials depend on the same total density. Keep their
+    // histories paired through the pivot test and any fallback to physical H.
+    std::optional<KDiis> diis;
+    if (use_diis)
     {
-        diis_.emplace_back(cfg_.diis_history(), weights_, [ranks = ranks_](double* values, int count) {
+        for (int ik = ranks_.rank; ik < nk_; ik += ranks_.nprocs)
+        {
+            const auto rank = orth_[ik].X.shape(1);
+            for (int s = 0; s < spins_; ++s)
+            {
+                H_[s][ik].resize(S_[ik].shape());
+                errors_[s][ik].resize({rank, rank});
+            }
+        }
+        diis.emplace(cfg_.diis_history(), weights_, H_, errors_, [ranks = ranks_](double* values, int count) {
             ranks.sum({values, static_cast<std::size_t>(count)});
         });
     }
@@ -760,8 +769,8 @@ void KpointScf::mix_densities_(const ScfDrive& scf)
                 }
             };
             MixStage::Op mix = [&] {
-                for (std::size_t s = 0; s < diis_.size(); ++s)
-                    H_[s] = diis_[s].step(H_[s], errors_[s]);
+                if (diis)
+                    diis->step(H_, errors_);
             };
             DiagonalizeStage::Op diagonalize = [&] { diagonalize_(); };
             DensityStage::Op density = [&] { update_density_(); };
@@ -1077,27 +1086,30 @@ void KpointScf::finish_()
     res_.e_entropy = smear_ ? -width_ha_ * entropy_ : 0.0;
     res_.n_elec_occ = smear_ ? n_filled_ : n_electrons_;
 
-    const auto total_density = [&] {
-        std::vector<double> rho = density_on_grid_(P_[0]);
+    const auto total_density = [&](const auto& alpha_density, const auto& beta_density) {
+        std::vector<double> rho = density_on_grid_(alpha_density);
         if (spins_ == 2)
         {
-            const std::vector<double> beta = density_on_grid_(P_[1]);
+            const std::vector<double> beta = density_on_grid_(beta_density);
             for (std::size_t g = 0; g < rho.size(); ++g)
                 rho[g] += beta[g];
         }
         return rho;
     };
-    res_.e_disp = ions_.dispersion;
-    if (const auto nonlocal = nonlocal_correlation(cfg_.dispersion()))
+    if (nonlocal_)
     {
-        res_.e_disp = nonlocal_vdw_on_grid(geometry_.grid, total_density(), *nonlocal, /*potential=*/false).energy;
+        nonlocal_.finish(res_, total_density(res_.P_k, res_.P_k_beta));
     }
-    else if (needs_volumes(cfg_.dispersion()))
+    else
     {
-        res_.e_disp = hirshfeld_dispersion_energy(geometry_.grid, total_density(), geometry_.atoms, /*periodic=*/true,
-                                                  cfg_.dispersion(), res_.volume_ratios);
+        res_.e_disp = ions_.dispersion;
+        if (needs_volumes(cfg_.dispersion()))
+        {
+            res_.e_disp = hirshfeld_dispersion_energy(geometry_.grid, total_density(P_[0], P_.back()), geometry_.atoms,
+                                                      /*periodic=*/true, cfg_.dispersion(), res_.volume_ratios);
+        }
+        res_.energy_ha += res_.e_disp;
     }
-    res_.energy_ha += res_.e_disp;
 
     // The forces read the density that built the last Hamiltonian. An
     // unconverged solve gives them the density of its final orbitals. A closed

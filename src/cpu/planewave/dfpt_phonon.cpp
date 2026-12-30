@@ -13,6 +13,7 @@
 #include <complex>
 #include <optional>
 #include <stdexcept>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -23,17 +24,13 @@
 #include "atomiverse/cpu/vibration/nist_constants.h"
 #include "atomiverse/cpu/vibration/phonon_dispersion.h"
 #include "atomiverse/cpu/vibration/supercell.h"
+#include "atomiverse/cpu/xc/xc_functional.h"
 
 namespace ATV::cpu::pw
 {
 
 namespace
 {
-
-bool is_gamma(const std::array<double, 3>& q)
-{
-    return std::abs(q[0]) < 1e-14 && std::abs(q[1]) < 1e-14 && std::abs(q[2]) < 1e-14;
-}
 
 /// @brief Smallest positive integer N ≤ nmax with N·x ≈ integer, or nullopt.
 std::optional<int> commensurate_factor(double x, int nmax = 6)
@@ -157,11 +154,16 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
         return compute(method, native);
     }
     internal::require_secondary_scf(method);
+    if (std::holds_alternative<ATV::pw::D2>(method.dispersion()))
+    {
+        throw std::invalid_argument("DfptPhonon::compute: Grimme D2 force constants are not implemented. "
+                                    "Construct PW without dispersion for uncorrected phonons.");
+    }
     if (method.smearing() == ATV::electronic::Smearing::methfessel_paxton &&
-        (method.spin_polarized() || method.mp_order() != 1 || !is_gamma(q_frac_)))
+        (method.spin_polarized() || method.mp_order() > 3 || !internal::is_gamma(q_frac_)))
     {
         throw std::invalid_argument("DfptPhonon::compute: signed Methfessel-Paxton response is not "
-                                    "implemented outside restricted Gamma with mp_order=1");
+                                    "implemented outside restricted Gamma with mp_order in [1, 3]");
     }
     // The response kernel and dynamical matrix carry no core-charge terms.
     for (const auto& potential : method.potentials())
@@ -182,7 +184,7 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
     result.force_constants_imag = xt::zeros<double>({static_cast<std::size_t>(dim), static_cast<std::size_t>(dim)});
 
     // ── Γ: native DFPT assembly ──────────────────────────────────────
-    if (is_gamma(q_frac_))
+    if (internal::is_gamma(q_frac_))
     {
         const auto out = internal::dfpt_gamma_force_constants(frame, method, static_cast<AccReal>(tol_), max_iter_,
                                                               static_cast<AccReal>(cg_tol()), cg_max_iter_,
@@ -190,10 +192,6 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
         result.scf_converged = out.scf_converged;
         result.response_converged = out.response_converged;
         result.max_asymmetry = static_cast<double>(out.max_asymmetry) * to_ev_ang2;
-
-        std::vector<std::complex<AccReal>> C_c(static_cast<std::size_t>(dim) * dim, {0, 0});
-        for (int i = 0; i < dim * dim; ++i)
-            C_c[static_cast<std::size_t>(i)] = out.force_constants[static_cast<std::size_t>(i)];
 
         for (int i = 0; i < dim; ++i)
         {
@@ -247,11 +245,6 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
             }
 
             vib::PhononDispersion path;
-            const std::vector<double> freqs = path.frequencies_at_q(hess_sc, frame, na, nb, nc, q_frac_);
-            result.frequencies = xt::zeros<double>({static_cast<std::size_t>(dim)});
-            for (int k = 0; k < dim; ++k)
-                result.frequencies(k) = freqs[static_cast<std::size_t>(k)];
-
             double fourier_asymmetry = 0;
             const auto Cq = path.force_constants_at_q(hess_sc, frame, na, nb, nc, q_frac_, &fourier_asymmetry);
             result.max_asymmetry = std::max(result.max_asymmetry, fourier_asymmetry);
@@ -259,16 +252,26 @@ DfptPhononResult DfptPhonon::compute(const PW& method, const cpu::Frame& frame) 
             {
                 for (int j = 0; j < dim; ++j)
                 {
-                    result.force_constants(i, j) = Cq(i, j).real();
-                    result.force_constants_imag(i, j) = Cq(i, j).imag();
+                    const auto value = 0.5 * (Cq(i, j) + std::conj(Cq(j, i)));
+                    result.force_constants(i, j) = value.real();
+                    result.force_constants_imag(i, j) = value.imag();
                 }
             }
 
+            result.frequencies = frequencies(n, frame.span(kAtom_atomic_number), [&](int i, int j) {
+                return std::complex<double>(result.force_constants(i, j), result.force_constants_imag(i, j)) /
+                       to_ev_ang2;
+            });
             return result;
         }
     }
 
     // ── Incommensurate / oversize: direct finite-q Sternheimer ────────
+    if (cpu::xc::is_gga(method.xc()))
+    {
+        throw std::invalid_argument("Direct finite-q DFPT requires LDA. For GGA use Gamma or a small "
+                                    "commensurate supercell.");
+    }
     const Vec3 qv{static_cast<AccReal>(q_frac_[0]), static_cast<AccReal>(q_frac_[1]), static_cast<AccReal>(q_frac_[2])};
     const auto out =
         internal::dfpt_q_force_constants(frame, method, qv, static_cast<AccReal>(tol_), max_iter_,

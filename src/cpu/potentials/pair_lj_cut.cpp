@@ -47,8 +47,8 @@ PairLJCut::PairLJCut(double epsilon, double sigma, double cutoff)
     v_shift_ = static_cast<double>(4) * epsilon_ * (r6inv * r6inv - r6inv);
 }
 
-PairLJCut::PairLJCut(std::vector<LJTypeCoeff> coeffs, double cutoff)
-    : Pair(static_cast<AccReal>(cutoff)), epsilon_(0.0), sigma_(0.0)
+PairLJCut::PairLJCut(std::vector<LJTypeCoeff> coeffs, double cutoff, LJCutMix mix)
+    : Pair(static_cast<AccReal>(cutoff)), epsilon_(0.0), sigma_(0.0), mix_(mix)
 {
     if (cutoff <= 0.0)
         throw std::invalid_argument("PairLJCut: cutoff must be positive");
@@ -140,13 +140,19 @@ void PairLJCut::build(const BuildContext& ctx)
                 throw std::runtime_error("PairLJCut: atom types must be >= 0 for a per-type table");
             max_type = std::max(max_type, type[i]);
         }
-        table_->build(max_type + 1, energy_shift_);
+        table_->build(max_type + 1, energy_shift_, mix_);
         n_types_ = table_->n_types();
         // An explicit cross coefficient can activate a type with no diagonal.
         // Only the LJ-only SIMD walk uses this mask. The r^-4 walk has its
         // own cutoffs.
         active_lj_types_.resize(n_types_);
         auto first = table_->pairs().begin();
+        // Compare the actual SIMD inputs, including unset and explicit cross
+        // pairs. Equal mixing rules alone do not imply equal coefficients.
+        constant_lj_ = std::ranges::all_of(table_->pairs(), [&ref = *first](const LJPairCoeff& c) {
+            return c.lj1 == ref.lj1 && c.lj2 == ref.lj2 && c.lj3 == ref.lj3 && c.lj4 == ref.lj4 &&
+                   c.cut_ljsq == ref.cut_ljsq && c.offset == ref.offset;
+        });
         for (auto& active : active_lj_types_)
         {
             active = static_cast<unsigned char>(
@@ -260,9 +266,8 @@ struct LJCutKernel
 };
 
 /// Cut LJ with its SIMD ket loop as the `md::PairLoop` row walk: the hoisted
-/// single-type loop, or — under a per-type table without r⁻⁴ rows, or with
-/// partial special weights — the gathered loop, then the scalar tail
-/// (`LJCutKernel::term`).
+/// single-type loop (with optional special weights), or the gathered loop
+/// for a per-type table without r⁻⁴ rows, then the scalar tail.
 ///
 /// SIMD inner loop: pack W=batch_t::size neighbors into vector registers and run distance,
 /// cutoff, polynomial and force in SIMD. Excluded and out-of-cutoff lanes are masked to zero by a
@@ -276,16 +281,16 @@ struct LJCutSimdKernel : LJCutKernel
     const StorageReal* py = nullptr;
     const StorageReal* pz = nullptr;
     const std::uint8_t* active_lj_types = nullptr;
-    bool gather = false; ///< per-pair coefficients / weights: gathered loop
+    bool constant_lj = false;
 
     const std::array<int, 2>* short_pairs = nullptr;
     const std::pair<std::size_t, int>* offsets = nullptr;
     const int* full_rows = nullptr;
     const PairList* inner = nullptr;
 
-    [[nodiscard]] md::PairTerm masked_term(double r2) const
+    [[nodiscard]] md::PairTerm masked_term(double r2, double weight = 1.0) const
     {
-        auto t = uniform_term(r2, 1.0);
+        auto t = uniform_term(r2, weight);
         const auto mask = -static_cast<std::uint64_t>(r2 < rc_sq);
         t.fpair = std::bit_cast<double>(std::bit_cast<std::uint64_t>(t.fpair) & mask);
         t.energy = std::bit_cast<double>(std::bit_cast<std::uint64_t>(t.energy) & mask);
@@ -293,15 +298,15 @@ struct LJCutSimdKernel : LJCutKernel
     }
 
     using Batch = xsimd::batch<double>;
-    [[nodiscard]] std::pair<Batch, Batch> masked_term(Batch r2) const
+    [[nodiscard]] std::pair<Batch, Batch> masked_term(Batch r2, Batch weight = Batch(1.)) const
     {
         const auto mask = r2 < Batch(rc_sq);
         // The reciprocal can run alongside the cutoff comparison. Masking
         // it zeros both radial powers, leaving only the energy shift to mask.
         const Batch inv = xsimd::select(mask, Batch(1.) / r2, Batch(0.));
         const Batch r6 = inv * inv * inv * Batch(sig6);
-        const Batch force = Batch(eps24) * inv * (Batch(2.) * r6 * r6 - r6);
-        const Batch energy = Batch(eps4) * (r6 * r6 - r6) - Batch(vshift);
+        const Batch force = weight * Batch(eps24) * inv * (Batch(2.) * r6 * r6 - r6);
+        const Batch energy = weight * (Batch(eps4) * (r6 * r6 - r6) - Batch(vshift));
         return {force, xsimd::select(mask, energy, Batch(0.))};
     }
 
@@ -329,17 +334,39 @@ struct LJCutSimdKernel : LJCutKernel
         }
     }
 
+    enum class Coefficients
+    {
+        Uniform,
+        Weighted,
+        Gather,
+        Broadcast
+    };
+
     template <bool Virial, bool Forces>
     void walk_chunk(const md::PairRows& L, int ii_begin, int ii_end, md::ForceRows rows, md::PairAcc& acc) const
     {
-        if (gather)
+        if (tab)
         {
-            walk_rows<Virial, Forces, true>(L, ii_begin, ii_end, rows, acc);
+            if (constant_lj)
+            {
+                walk_rows<Virial, Forces, Coefficients::Broadcast>(L, ii_begin, ii_end, rows, acc);
+            }
+            else
+            {
+                walk_rows<Virial, Forces, Coefficients::Gather>(L, ii_begin, ii_end, rows, acc);
+            }
+            return;
+        }
+        // Fractional weights are contiguous in the filtered rows. With uniform
+        // coefficients they need one vector load, no type-table gather.
+        if (scales)
+        {
+            walk_rows<Virial, Forces, Coefficients::Weighted>(L, ii_begin, ii_end, rows, acc);
             return;
         }
         if (!offsets)
         {
-            walk_rows<Virial, Forces, false>(L, ii_begin, ii_end, rows, acc);
+            walk_rows<Virial, Forces, Coefficients::Uniform>(L, ii_begin, ii_end, rows, acc);
             return;
         }
         // Keep PairLoop's chunk ownership. Within each chunk, run full
@@ -350,7 +377,7 @@ struct LJCutSimdKernel : LJCutKernel
         {
             auto full = inner ? md::PairRows::of(*inner) : L;
             full.ilist = full_rows;
-            walk_rows<Virial, Forces, false>(full, first, last, rows, acc);
+            walk_rows<Virial, Forces, Coefficients::Uniform>(full, first, last, rows, acc);
         }
         double* __restrict fx_rows = rows.fx;
         double* __restrict fy_rows = rows.fy;
@@ -429,10 +456,13 @@ struct LJCutSimdKernel : LJCutKernel
 
     // Dispatch once per chunk. A runtime guard inside the SIMD reduction
     // lost virial terms with GCC 14.3 at -O3 -march=native.
-    template <bool Virial, bool Forces, bool Gather>
+    template <bool Virial, bool Forces, Coefficients Mode>
     // NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the pair rows
     void walk_rows(const md::PairRows& L, int ii_begin, int ii_end, md::ForceRows rows, md::PairAcc& acc) const
     {
+        constexpr bool Constant = Mode == Coefficients::Broadcast;
+        constexpr bool Gather = Mode == Coefficients::Gather || Constant;
+        constexpr bool Weighted = Mode == Coefficients::Weighted;
         // Restrict-qualified locals: the scatter must not alias the
         // coordinates for the loads to stay hoisted.
         const StorageReal* __restrict x = px;
@@ -441,17 +471,10 @@ struct LJCutSimdKernel : LJCutKernel
         double* __restrict fx = rows.fx;
         double* __restrict fy = rows.fy;
         double* __restrict fz = rows.fz;
-        const bool multi = tab != nullptr;
         using batch_t = xsimd::batch<double>;
         constexpr std::size_t W = batch_t::size;
 
-        const batch_t v_rc_sq(rc_sq);
-        const batch_t v_sig6(sig6);
-        const batch_t v_eps4(eps4);
-        const batch_t v_eps24(eps24);
-        const batch_t v_vshift(vshift);
         const batch_t v_one(1.0);
-        const batch_t v_two(2.0);
         const batch_t v_zero(0.0);
 
         // Stack-resident packing buffers reused per ket iteration.
@@ -486,7 +509,7 @@ struct LJCutSimdKernel : LJCutKernel
             const int i = L.ilist[ii];
             if constexpr (Gather)
             {
-                if (multi && !active_lj_types[type[i]])
+                if (!active_lj_types[type[i]])
                     continue;
             }
             const Row ri = Gather ? row(i) : Row{};
@@ -506,7 +529,7 @@ struct LJCutSimdKernel : LJCutKernel
 
             int jj = 0;
             // ── SIMD ket loop: W neighbors per iteration ────────────
-            // Per-type coefficients and partial weights use the gathered loop below.
+            // Per-type coefficients use the gathered loop below.
             for (; !Gather && jj + static_cast<int>(W) <= jnum; jj += static_cast<int>(W))
             {
                 // Manual gather: pack the next W neighbor coords into the
@@ -529,7 +552,8 @@ struct LJCutSimdKernel : LJCutKernel
                 batch_t v_dx = v_xi - v_xj;
                 batch_t v_dy = v_yi - v_yj;
                 batch_t v_dz = v_zi - v_zj;
-                const auto [v_fpair, v_epair] = masked_term(v_dx * v_dx + v_dy * v_dy + v_dz * v_dz);
+                const batch_t weight = Weighted ? batch_t::load_unaligned(scales + entry0 + jj) : v_one;
+                const auto [v_fpair, v_epair] = masked_term(v_dx * v_dx + v_dy * v_dy + v_dz * v_dz, weight);
                 batch_t v_fxp = v_fpair * v_dx;
                 batch_t v_fyp = v_fpair * v_dy;
                 batch_t v_fzp = v_fpair * v_dz;
@@ -571,8 +595,8 @@ struct LJCutSimdKernel : LJCutKernel
                 (void)r6inv_buf;
             }
 
-            // ── Gathered SIMD ket loop: per-type table and/or per-pair special
-            // weights. Same arithmetic as the scalar tail below, W lanes at a
+            // ── Gathered SIMD ket loop: per-type table and optional
+            // special weights. Same arithmetic as the scalar tail below, W lanes at a
             // time: each lane's init_one record (lj1..lj4, offset, own LJ
             // cutoff) is gathered from the table row of type_i by type_j, and
             // its weight read from the filtered list (contiguous). Lanes
@@ -586,44 +610,31 @@ struct LJCutSimdKernel : LJCutKernel
                     xj_buf[lane] = x[j];
                     yj_buf[lane] = y[j];
                     zj_buf[lane] = z[j];
-                    if (multi)
-                    {
-                        const LJPairCoeff& c = tab[g_row + static_cast<std::size_t>(type[j])];
-                        lj1_buf[lane] = c.lj1;
-                        lj2_buf[lane] = c.lj2;
-                        lj3_buf[lane] = c.lj3;
-                        lj4_buf[lane] = c.lj4;
-                        offset_buf[lane] = c.offset;
-                        cutsq_buf[lane] = c.cut_ljsq;
-                    }
+                    const LJPairCoeff& c = tab[Constant ? 0 : g_row + static_cast<std::size_t>(type[j])];
+                    lj1_buf[lane] = c.lj1;
+                    lj2_buf[lane] = c.lj2;
+                    lj3_buf[lane] = c.lj3;
+                    lj4_buf[lane] = c.lj4;
+                    offset_buf[lane] = c.offset;
+                    cutsq_buf[lane] = c.cut_ljsq;
                 }
                 const batch_t v_dx = v_xi - batch_t::load_aligned(xj_buf);
                 const batch_t v_dy = v_yi - batch_t::load_aligned(yj_buf);
                 const batch_t v_dz = v_zi - batch_t::load_aligned(zj_buf);
                 const batch_t v_r2 = (v_dx * v_dx + v_dy * v_dy) + v_dz * v_dz;
                 // A pair with no LJ site has cut_ljsq = 0: always masked.
-                const auto mask = v_r2 < (multi ? batch_t::load_aligned(cutsq_buf) : v_rc_sq);
+                const auto mask = v_r2 < batch_t::load_aligned(cutsq_buf);
                 const batch_t v_r2inv = v_one / xsimd::select(mask, v_r2, v_one);
                 const batch_t v_sc = (scales != nullptr) ? batch_t::load_unaligned(scales + entry0 + jj) : v_one;
 
-                batch_t v_fpair;
-                batch_t v_epair;
-                if (multi)
-                {
-                    const batch_t v_r6inv = (v_r2inv * v_r2inv) * v_r2inv;
-                    v_fpair = (v_r2inv * v_r6inv) *
-                              (batch_t::load_aligned(lj1_buf) * v_r6inv - batch_t::load_aligned(lj2_buf));
-                    v_epair = v_r6inv * (batch_t::load_aligned(lj3_buf) * v_r6inv - batch_t::load_aligned(lj4_buf)) -
-                              batch_t::load_aligned(offset_buf);
-                    v_fpair = v_sc * v_fpair;
-                    v_epair = v_sc * v_epair;
-                }
-                else
-                {
-                    const batch_t v_r6inv = ((v_r2inv * v_r2inv) * v_r2inv) * v_sig6;
-                    v_fpair = ((v_sc * v_eps24) * v_r2inv) * (v_two * v_r6inv * v_r6inv - v_r6inv);
-                    v_epair = v_sc * (v_eps4 * (v_r6inv * v_r6inv - v_r6inv) - v_vshift);
-                }
+                const batch_t v_r6inv = (v_r2inv * v_r2inv) * v_r2inv;
+                batch_t v_fpair =
+                    (v_r2inv * v_r6inv) * (batch_t::load_aligned(lj1_buf) * v_r6inv - batch_t::load_aligned(lj2_buf));
+                batch_t v_epair =
+                    v_r6inv * (batch_t::load_aligned(lj3_buf) * v_r6inv - batch_t::load_aligned(lj4_buf)) -
+                    batch_t::load_aligned(offset_buf);
+                v_fpair = v_sc * v_fpair;
+                v_epair = v_sc * v_epair;
                 v_fpair = xsimd::select(mask, v_fpair, v_zero);
                 const batch_t v_fxp = v_fpair * v_dx;
                 const batch_t v_fyp = v_fpair * v_dy;
@@ -687,7 +698,7 @@ struct LJCutSimdKernel : LJCutKernel
                     // Short rows can spend the entire walk in the tail.
                     // Mask the uniform term as in the vector loop to avoid
                     // a hard-to-predict cutoff branch for every neighbor.
-                    t = masked_term(r2);
+                    t = masked_term(r2, Weighted ? scales[entry0 + jj] : 1.0);
                 }
                 const double fxp = t.fpair * dx;
                 const double fyp = t.fpair * dy;
@@ -793,17 +804,15 @@ void PairLJCut::compute(const LaunchContext& ctx)
     {
         LJCutSimdKernel simd{base};
         simd.active_lj_types = active_lj_types_.data();
+        simd.constant_lj = constant_lj_;
         simd.px = f.span(kAtom_x);
         simd.py = f.span(kAtom_y);
         simd.pz = f.span(kAtom_z);
-        // Per-type coefficients, or partial special weights, vary per pair:
-        // the gathered loop packs each lane's record next to its coordinates.
-        simd.gather = table_.has_value() || base.scales != nullptr;
         // If the frame grew since build, keep walking the original CSR
         // until the next build rather than allocating during a force pass.
         constexpr auto width = xsimd::batch<double>::size;
         const auto nrows = static_cast<std::size_t>(rows.inum);
-        if (!simd.gather && !special_.has_fractional_weights() && nrows <= full_rows_.capacity() &&
+        if (!table_ && !special_.has_fractional_weights() && nrows <= full_rows_.capacity() &&
             nrows < offsets_.capacity() && nrows * (width - 1) <= short_pairs_.capacity())
         {
             const bool reuse = split_source_ == &pairs && split_version_ == pairs.version;
@@ -865,10 +874,13 @@ void PairLJCut::compute(const LaunchContext& ctx)
                     reference_[0].assign(simd.px, simd.px + count);
                     reference_[1].assign(simd.py, simd.py + count);
                     reference_[2].assign(simd.pz, simd.pz + count);
-                    inner_.neighbors.clear();
+                    // The outer list bounds every write, even when the last candidate is rejected.
+                    // Advance only for survivors to preserve pair order without a cutoff branch.
+                    inner_.neighbors.resize(pairs.neighbors.size());
+                    int cursor = 0;
                     for (int i : full_rows_)
                     {
-                        const int start = static_cast<int>(inner_.neighbors.size());
+                        const int start = cursor;
                         inner_.firstneigh[i] = start;
                         for (int k = 0; k < rows.numneigh[i]; ++k)
                         {
@@ -876,10 +888,10 @@ void PairLJCut::compute(const LaunchContext& ctx)
                             const double dx = static_cast<double>(simd.px[i]) - simd.px[j];
                             const double dy = static_cast<double>(simd.py[i]) - simd.py[j];
                             const double dz = static_cast<double>(simd.pz[i]) - simd.pz[j];
-                            if (!(dx * dx + dy * dy + dz * dz > radius * radius))
-                                inner_.neighbors.push_back(j);
+                            inner_.neighbors[cursor] = j;
+                            cursor += static_cast<int>(!(dx * dx + dy * dy + dz * dz > radius * radius));
                         }
-                        inner_.numneigh[i] = static_cast<int>(inner_.neighbors.size()) - start;
+                        inner_.numneigh[i] = cursor - start;
                     }
                 }
                 simd.inner = &inner_;

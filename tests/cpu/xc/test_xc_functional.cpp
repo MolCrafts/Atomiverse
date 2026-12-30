@@ -15,6 +15,7 @@
 #include <cmath>
 #include <cstddef>
 #include <iterator>
+#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <utility>
@@ -515,6 +516,189 @@ TEST(XcFunctional, EvaluateXcCamB3lypMatchesLibxcPins)
 // BuiltinXc
 // ═════════════════════════════════════════════════════════════════════════
 
+TEST(BuiltinXc, EvaluateBatchM062XMatchesSpinAndRestrictedPartials)
+{
+    using namespace ATV::electronic;
+    const BuiltinXc functional(XCType::M062X);
+    // PySCF 2.15.1, Libxc 7.2.2, eval_xc("450,236", deriv=1). Input rows
+    // (rho_a, rho_b, sigma_aa, sigma_ab, sigma_bb, tau_a, tau_b) in au.
+    // Output rho*eps, vrho, vsigma, vtau. Restricted partials are pulled
+    // back through the total density, gradient product and kinetic density.
+    const auto check = [&](XcSpin spin, std::array<double, 7> input, std::array<double, 8> expected) {
+        auto col = [&](int i) { return std::span(input.data() + i, 1); };
+        XcBatch batch{spin, col(0), col(1), col(2), col(3), col(4), col(5), col(6)};
+        std::array<double, 8> actual{};
+        auto lane = [&](int i) { return std::span(actual.data() + i, 1); };
+        XcOutput output{lane(0), lane(1), lane(2), lane(3), lane(4), lane(5), lane(6), lane(7)};
+        functional.evaluate(batch, XcOrder::Energy, output);
+        EXPECT_NEAR(actual[0], expected[0], 1e-12);
+        for (std::size_t j = 1; j < actual.size(); ++j)
+            EXPECT_EQ(actual[j], 0);
+        functional.evaluate(batch, XcOrder::First, output);
+        for (std::size_t j = 0; j < actual.size(); ++j)
+            EXPECT_NEAR(actual[j], expected[j], 1e-12 * std::max(1.0, std::abs(expected[j]))) << "component " << j;
+        return actual;
+    };
+    check(XcSpin::Restricted, {0.37, 0.37, 0.0281, 0.0281, 0.0281, 0.28, 0.28},
+          {-0.2128796229818306, -0.3013653969008425, -0.3013653969008425, 0.0068375730676098374, 0.013675146135219675,
+           0.0068375730676098374, -0.058541857379626076, -0.058541857379626076});
+    check(XcSpin::Collinear, {0.37, 0.19, 0.0281, -0.0107, 0.0134, 0.28, 0.13},
+          {-0.15151821737540463, -0.26117459754369965, -0.27769980078580514, 0.011602064470476986, 0,
+           0.03139208361926617, -0.06584446177414305, -0.08619505133643326});
+    check(XcSpin::Collinear, {0.19, 0.37, 0.0134, -0.0107, 0.0281, 0.13, 0.28},
+          {-0.15151821737540463, -0.27769980078580514, -0.26117459754369965, 0.03139208361926617, 0,
+           0.011602064470476986, -0.08619505133643326, -0.06584446177414305});
+    check(XcSpin::Collinear, {0.2, 0.1, 0, 0, 0, 0.1, 0.05},
+          {-0.06846422736206315, -0.21013809288030832, -0.2522635649991581, 0.054464138586375166, 0, 0.2517129786888156,
+           -0.08495902319657475, -0.08680840527708367});
+    // Nonzero minority spin (rho, grad, tau) = (n, (n/2, 0, 0), n/2).
+    // The opposite-spin PW92 difference enters the large sigma partial.
+    check(XcSpin::Collinear, {0.37, 1e-5, 0.0281, 7e-7, 2.5e-11, 0.28, 5e-6},
+          {-0.08166386167068634, -0.19898146839121142, -2.455982108911602, 0.009058969186755094, 0, 259137.94506934224,
+           -0.07968576749509271, -0.05999490120726182});
+    check(XcSpin::Collinear, {1e-6, 0.37, 2.5e-13, 7e-8, 0.0281, 5e-7, 0.28},
+          {-0.08165580178861552, -1.27567567512976, -0.19897844923260616, 2497553.915443008, 0, 0.009058802472436338,
+           0.0015061035308858858, -0.07968576673313027});
+    check(XcSpin::Collinear, {0.37, 1e-8, 0.0281, 7e-10, 2.5e-17, 0.28, 5e-9},
+          {-0.08165619462053582, -0.19897861685368098, 1.082045645632221, 0.0090587989358272, 0, 19045449.538842455,
+           -0.07968576673683014, 8.390408104133746e-05});
+    // Same minority input at the spin floor and its binary64 neighbours.
+    // PySCF 2.15.1 / Libxc 7.2.2 eval_xc("450,236", spin=1, deriv=1).
+    // Both spin orders retain the opposite-spin derivatives at the floor.
+    const auto check_orders = [&](std::array<double, 7> input, std::array<double, 8> expected) {
+        SCOPED_TRACE(input[1]);
+        check(XcSpin::Collinear, input, expected);
+        std::swap(input[0], input[1]);
+        std::swap(input[2], input[4]);
+        std::swap(input[5], input[6]);
+        std::swap(expected[1], expected[2]);
+        std::swap(expected[3], expected[5]);
+        std::swap(expected[6], expected[7]);
+        check(XcSpin::Collinear, input, expected);
+    };
+    const auto check_floor = [&](double n, double vrho, double vsigma, double vtau) {
+        const double grad = n / 2;
+        constexpr double energy = -0.08165620675996678;
+        constexpr double majority_rho = -0.19897862151937212;
+        constexpr double majority_sigma = 0.009058798935702547;
+        constexpr double majority_tau = -0.07968576673683031;
+        check_orders({0.37, n, 0.0281, 0.14 * grad, grad * grad, 0.28, grad},
+                     {energy, majority_rho, vrho, majority_sigma, 0, vsigma, majority_tau, vtau});
+    };
+    check_floor(std::nextafter(1e-15, 0.0), 1.278014107541826, 4206924387.3906612, 1.3880939351696815e-08);
+    check_floor(1e-15, 1.278014107541826, 4206924387.3906546, 1.3880939351696815e-08);
+    check_floor(std::nextafter(1e-15, 1.0), 1.2779129287388815, 10152991292.432945, -2.9591995290007863e-06);
+    // Libxc 7.2.2 binary128 xc_mgga_exc_vxc(450) + (236), XC_POLARIZED.
+    // Keep binary64 constants and thresholds (oracle/README.md). The absolute
+    // density screen and 2 n / (12 + n) <= epsilon are distinct here.
+    const auto check_dense = [&](double n, double vrho, double vsigma, double vtau) {
+        const double grad = n / 2;
+        constexpr double energy = -12.35343666440019;
+        constexpr double majority_rho = -0.81100860788001483;
+        constexpr double majority_sigma = 0.00014218850309689912;
+        constexpr double majority_tau = -0.013780754181803035;
+        check_orders({12, n, 36, 6 * grad, grad * grad, 288, grad},
+                     {energy, majority_rho, vrho, majority_sigma, 0, vsigma, majority_tau, vtau});
+    };
+    check_dense(0, -0.20259961514534056, -6.0055971137640326e23, -2103.5106882629625);
+    check_dense(std::nextafter(1e-15, 0.0), 1.9645482727585128, 9142988935.7971268, 3.0167709764241597e-08);
+    check_dense(1e-15, 1.9645482727585128, 9142988935.7971191, 3.0167709764241637e-08);
+    check_dense(std::nextafter(1e-15, 1.0), 1.9644796328768042, 15089136388.129337, -2.9429124928187897e-06);
+    constexpr double boundary = 6 * std::numeric_limits<double>::epsilon();
+    check_dense(boundary, 1.9644716928373849, 12608533772.620712, -3.2341553188214299e-06);
+    check_dense(std::nextafter(boundary, 1.0), 1.9644310545746411, 10782915340.222105, -3.2421805145748189e-06);
+    // Low kinetic density, with tau_W = tau/2 in the affected spin.
+    check(XcSpin::Collinear, {0.37, 0.1, 0.0281, 8.854377448471462e-8, 4e-13, 0.28, 1e-12},
+          {-0.15017842646472157, -0.24438816236795433, -0.7220995258642414, 0.012231407023799427, 0, -4660784396.581889,
+           -0.06964705272179206, 1545676789.9319885});
+    check(XcSpin::Restricted, {0.05, 0.05, 1e-13, 1e-13, 1e-13, 5e-13, 5e-13},
+          {-0.04080192939558856, -0.5150818906529483, -0.5150818906529483, -3935546978.7522273, -7871093957.504455,
+           -3935546978.7522273, 1376961210.8750958, 1376961210.8750958});
+    // Zero gradient in the minority spin.
+    check(XcSpin::Collinear, {0.37, 0.001, 0.0281, 0, 0, 0.28, 1e-16},
+          {-0.08223566352754481, -0.1994895000628753, -0.5860464469455204, 0.009121942914057952, 0, -25576456365544.203,
+           -0.07948596760536511, -3277768047.6859345});
+    // Stationary restricted density with both gradient and tau at their floors.
+    check(XcSpin::Restricted, {5e-6, 5e-6, 0, 0, 0, 0, 0},
+          {-2.015526293444483e-7, -0.026825306812053303, -0.026825306812053303, -8.396568001070966e16,
+           -1.6793136002141933e17, -8.396568001070966e16, -12945063682.419321, -12945063682.419321});
+    // Restricted, stationary densities. The last two entries of each row are
+    // the 95-digit central differences of the Zhao–Truhlar energy
+    // (doi:10.1007/s00214-007-0310-x). Check both spins independently against
+    // Libxc 7.2.2 binary128 xc_mgga_exc_vxc(450) + (236), see oracle/README.md.
+    const auto check_stationary = [&](double n, double tau, std::array<double, 8> expected, double libxc_vtau) {
+        const auto actual = check(XcSpin::Restricted, {n, n, 0, 0, 0, tau, tau}, expected);
+        for (double vtau : {actual[6], actual[7]})
+            EXPECT_NEAR(vtau, libxc_vtau, 1e-12 * std::max(1.0, std::abs(libxc_vtau)));
+    };
+    check_stationary(0.0005, 5e-21,
+                     {-8.960328713529588e-5, -0.11802741471246109, -0.11802741471246109, -2.2668771693282848e17,
+                      -4.5337543386565696e17, -2.2668771693282848e17, -755651.082108719, -755651.082108719},
+                     -755651.08210871881);
+    check_stationary(0.05, 5e-21,
+                     {-0.03852174294147353, -0.5081416950954445, -0.5081416950954445, -4.818006583007947e17,
+                      -9.636013166015894e17, -4.818006583007947e17, -13.953801487797293, -13.953801487797293},
+                     -13.953801487797252);
+    check_stationary(0.05, 5e-12,
+                     {-0.03931854832042305, -0.5172168522772885, -0.5172168522772885, -382199959.7391254,
+                      -764399919.4782507, -382199959.7391254, 20.647190255353813, 20.647190255353813},
+                     20.647190255353845);
+    // At and below the von Weizsäcker bound in the alpha channel.
+    check(XcSpin::Collinear, {0.25, 0.19, 0.25, -0.015, 0.0134, 0.125, 0.13},
+          {-0.11563913213630986, -0.3365680530766445, -0.23297524497398922, -0.01611733441888795, 0,
+           0.03286034367285697, 0.052371691900697404, -0.10252451381298558});
+    check(XcSpin::Collinear, {0.25, 0.19, 0.49, -0.021, 0.0134, 0.125, 0.13},
+          {-0.12259036894288398, -0.26024630108473423, -0.21327866547288632, -0.02364239267883853, 0,
+           0.030625038419569407, 0, -0.11026672362325968});
+    check(XcSpin::Collinear, {}, {});
+    check(XcSpin::Restricted, {5e-25, 5e-25, 0, 0, 0, 0, 0}, {});
+}
+
+TEST(BuiltinXc, EvaluateBatchM062XAtFullPolarization)
+{
+    using namespace ATV::electronic;
+    // PySCF 2.15.1 / Libxc 7.2.2 eval_xc("450,236", spin=1, deriv=1).
+    // Alpha (rho, grad, tau) = (0.37, (0.14,-0.07,0.06), 0.28), beta empty.
+    // The empty spin still has opposite-spin correlation partials.
+    const std::array<double, 1> rho{0.37};
+    const std::array<double, 1> sigma{0.0281};
+    const std::array<double, 1> tau{0.28};
+    const std::array<double, 1> zero{};
+    const XcBatch in{XcSpin::Collinear, rho, zero, sigma, zero, zero, tau, zero};
+    std::array<double, 1> f{};
+    std::array<double, 1> va{};
+    std::array<double, 1> vb{};
+    std::array<double, 1> aa{};
+    std::array<double, 1> ab{};
+    std::array<double, 1> bb{};
+    std::array<double, 1> ta{};
+    std::array<double, 1> tb{};
+    XcOutput out{f, va, vb, aa, ab, bb, ta, tb};
+    BuiltinXc(XCType::M062X).evaluate(in, XcOrder::First, out);
+    EXPECT_NEAR(f[0], -0.08165620675996811, 1e-12);
+    EXPECT_NEAR(va[0], -0.19897862151937262, 1e-12);
+    EXPECT_NEAR(aa[0], 0.009058798935702158, 1e-12);
+    EXPECT_NEAR(ta[0], -0.07968576673683031, 1e-12);
+    EXPECT_NEAR(vb[0], -0.17911628927866136, 1e-12);
+    EXPECT_NEAR(bb[0], -2.7448065845816804e+23, 1e-12 * 2.7448065845816804e+23);
+    EXPECT_NEAR(tb[0], -967.9231886552434, 1e-12 * 967.9231886552434);
+    EXPECT_EQ(ab[0], 0);
+}
+
+TEST(BuiltinXc, IngredientsM062XRequiresKineticDensity)
+{
+    using I = ATV::electronic::XcIngredients;
+    EXPECT_EQ(BuiltinXc(XCType::M062X).ingredients(), I::Rho | I::Sigma | I::Tau);
+    EXPECT_THROW(evaluate_xc(XCType::M062X, 1.0, 1.0), std::invalid_argument);
+    EXPECT_TRUE(is_gga(XCType::M062X));
+    // Zhao and Truhlar, Theor. Chem. Acc. 120, 215 (2008).
+    const auto params = rsh_exchange_params(XCType::M062X);
+    EXPECT_DOUBLE_EQ(params.alpha, 0.54);
+    EXPECT_EQ(params.beta, 0);
+    EXPECT_EQ(params.mu, 0);
+    EXPECT_EQ(hybrid_pt2_fraction(XCType::M062X), 0);
+}
+
 TEST(BuiltinXc, EvaluateBatchRestrictedLsdaMatchesLibxcAtVacuumBoundary)
 {
     // PySCF 2.15.1 / libxc 7.2.2.
@@ -778,4 +962,106 @@ TEST(XcFunctional, EvaluateXcRejectsUnsupportedEndpoint)
     using ATV::electronic::PbeEndpoint;
     EXPECT_THROW(evaluate_xc(XCType::PBEsol, .2, 0, 0, 0, 0, false, PbeEndpoint::LowDensity), std::invalid_argument);
     EXPECT_THROW(evaluate_xc(XCType::PBE, .2, 0, 0, 0, 0, false, static_cast<PbeEndpoint>(99)), std::invalid_argument);
+}
+
+TEST(XcFunctional, RshExchangeParamsWb97x)
+{
+    // Chai & Head-Gordon, JCP 128, 084106 (2008), original ωB97X.
+    constexpr auto type = XCType::WB97X;
+    const auto params = rsh_exchange_params(type);
+    EXPECT_NEAR(params.alpha, 0.157706, 1e-15);
+    EXPECT_NEAR(params.beta, 0.842294, 1e-15);
+    EXPECT_DOUBLE_EQ(params.mu, 0.3);
+    EXPECT_DOUBLE_EQ(hybrid_pt2_fraction(type), 0.);
+    EXPECT_TRUE(is_gga(type));
+    using I = ATV::electronic::XcIngredients;
+    EXPECT_EQ(BuiltinXc(type).ingredients(), I::Rho | I::Sigma);
+}
+
+TEST(BuiltinXc, EvaluateBatchWb97x)
+{
+    using namespace ATV::electronic;
+    // PySCF 2.15.1 / LibXC 7.2.2, eval_xc(464, spin=1, deriv=1).
+    // Each input is (n_up,n_down,aa,ab,bb), followed by n*exc, vrho and vsigma.
+    struct Pin
+    {
+        double a, b, aa, ab, bb;
+        std::array<double, 6> expected;
+    };
+    const Pin pins[] = {
+        {0.4,
+         0.4,
+         0.0509,
+         0.0509,
+         0.0509,
+         {-0.4066574274282925, -0.7133920187345605, -0.7133920187345605, 0.027428495417303363, 0,
+          0.027428495417303363}},
+        {0.7,
+         0.12,
+         0.14,
+         -0.02,
+         0.059,
+         {-0.4677818634627085, -0.8483198740006631, -0.47478061037784913, 0.02221830113432309, 0,
+          -0.036284331429034984}},
+        {0.3,
+         0.2,
+         0,
+         0,
+         0,
+         {-0.2174400606549708, -0.6317839995408139, -0.5623425640526795, 0.19668887786143285, 0, 0.36676328062362773}},
+        {0, 0, 0, 0, 0, {}}};
+    const BuiltinXc functional(XCType::WB97X);
+    for (const auto& p : pins)
+    {
+        XcBatch in;
+        in.spin = p.a == p.b ? XcSpin::Restricted : XcSpin::Collinear;
+        in.rho_alpha = {&p.a, 1};
+        in.rho_beta = {&p.b, 1};
+        in.sigma_aa = {&p.aa, 1};
+        in.sigma_ab = {&p.ab, 1};
+        in.sigma_bb = {&p.bb, 1};
+        std::array<double, 6> values{};
+        XcOutput out{{values.data(), 1}, {&values[1], 1}, {&values[2], 1},
+                     {&values[3], 1},    {&values[4], 1}, {&values[5], 1}};
+        functional.evaluate(in, XcOrder::First, out);
+        double energy = 0;
+        XcOutput only{{&energy, 1}};
+        functional.evaluate(in, XcOrder::Energy, only);
+        EXPECT_DOUBLE_EQ(energy, values[0]);
+        const auto swap = evaluate_xc(XCType::WB97X, p.b, p.a, p.bb, p.ab, p.aa);
+        const std::array swapped{swap.energy_density, swap.vrho_beta, swap.vrho_alpha,
+                                 swap.vsigma_bb,      swap.vsigma_ab, swap.vsigma_aa};
+        for (std::size_t i = 0; i < values.size(); ++i)
+        {
+            EXPECT_NEAR(values[i], p.expected[i], 1e-12);
+            EXPECT_NEAR(swapped[i], p.expected[i], 1e-12);
+        }
+        if (p.a == 0.4)
+        {
+            // Unpolarized eval_xc(464) at (0.8,0.2,-0.4,0.06).
+            EXPECT_NEAR((values[1] + values[2]) / 2, -0.7133920187345605, 1e-12);
+            EXPECT_NEAR((values[3] + values[4] + values[5]) / 4, 0.013714247708651681, 1e-12);
+        }
+    }
+}
+
+TEST(XcFunctional, EvaluateXcWb97xPolarizedAndDiluteLimits)
+{
+    // PySCF 2.15.1 / LibXC 7.2.2, eval_xc(464, spin=1, deriv=1).
+    // Gradients (0.15,0.04,0) and zero, then (1e-6,0,0) and (0,2e-6,0).
+    // The absent-spin derivative exceeds 1e22. Use the common XC parity
+    // check on all six raw channels, including that derivative.
+    constexpr auto type = XCType::WB97X;
+    atv_test::xc::compare_pin(evaluate_xc(type, 0.4, 0, 0.0241, 0, 0),
+                              {-0.19017231005721252, -0.6780661094967013, -0.2712864729499108, 0.06729686755623739, 0,
+                               -1.8615469551477714e22},
+                              "empty beta", 0.4);
+    atv_test::xc::compare_pin(evaluate_xc(type, 0.4, 1e-14, 0.0241, 0, 0),
+                              {-0.19017231005721547, -0.6780661094967022, -0.27434579611849197, 0.06729686755623719, 0,
+                               -4.133358241340001e20},
+                              "minority beta", 0.4 + 1e-14);
+    atv_test::xc::compare_pin(
+        evaluate_xc(type, 1e-5, 2e-5, 1e-12, 0, 4e-12),
+        {-1.9833666657661825e-7, -0.012908136141144267, -0.011161827989701634, 928.3363487023526, 0, 8957.674395605698},
+        "dilute", 3e-5);
 }

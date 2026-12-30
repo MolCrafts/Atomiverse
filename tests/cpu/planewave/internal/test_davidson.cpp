@@ -70,6 +70,25 @@ cpu::linalg::CplxMatrix cosine_problem(PWWorkspace& ws, GVectorList& modes)
 }
 } // namespace
 
+TEST(DavidsonSolver, SolveFrozenRejectsAnIncompleteRitzBlock)
+{
+    GVectorList modes;
+    PWWorkspace ws;
+    const auto exact = cosine_problem(ws, modes);
+    std::vector<double> reference;
+    cpu::linalg::CplxMatrix eigenvectors;
+    cpu::linalg::eigh_hermitian(exact, reference, eigenvectors);
+    // A single expansion cannot converge the two requested states.
+    DavidsonSolver solver(2, 1e-11, 1);
+    solver.prepare(ws);
+    EXPECT_THROW(solver.solve_frozen(ws), std::runtime_error);
+    DavidsonSolver full(2, 1e-11, 1, true);
+    full.prepare(ws);
+    full.solve_frozen(ws);
+    EXPECT_NEAR(ws.eigenvalues[0], reference[0], 1e-11);
+    EXPECT_NEAR(ws.eigenvalues[1], reference[1], 1e-11);
+}
+
 TEST(DavidsonSolver, PrepareSeedsCachesBothMembersOfSplitKineticPair)
 {
     PWWorkspace ws;
@@ -463,6 +482,34 @@ TEST(DavidsonSolver, StepPredictsFirstDensityFromIndependentSeeds)
     EXPECT_LE(residual(), 1e-11);
 }
 
+TEST(DavidsonSolver, StepBoundsSeededTrialBeforeIndependentAcceptance)
+{
+    GVectorList modes;
+    PWWorkspace ws;
+    const auto exact = cosine_problem(ws, modes);
+    DavidsonSolver solver(1, 1e-11, 40);
+    solver.prepare(ws);
+    std::vector<Complex> seeds;
+    solver.prepare_seeds(ws, seeds);
+    // Evaluate the residual with the analytic tridiagonal Fourier operator.
+    const auto residual = [&] {
+        double norm2 = 0;
+        for (int i = 0; i < ws.n_g; ++i)
+        {
+            Complex image{};
+            for (int j = 0; j < ws.n_g; ++j)
+                image += exact(i, j) * ws.wfc(0, j);
+            norm2 += std::norm(image - ws.eigenvalues[0] * ws.wfc(0, i));
+        }
+        return std::sqrt(norm2);
+    };
+    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::TrialRefinement::include_seeds);
+    EXPECT_LE(residual(), 0.01);
+    EXPECT_GT(residual(), 1e-11);
+    solver.step(ws, &seeds);
+    EXPECT_LE(residual(), 1e-11);
+}
+
 TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance)
 {
     GVectorList modes;
@@ -490,8 +537,16 @@ TEST(DavidsonSolver, StepRefinesTrialBeforeIndependentAcceptance)
     solver.step(ws, &seeds);
     EXPECT_LE(residual(), 1e-11);
     ws.wfc(0, 10) += 1e-3;
-    solver.step(ws, &seeds, true, nullptr, /*converge_trial=*/true);
+    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::TrialRefinement::full);
     EXPECT_LE(residual(), 1e-11);
+
+    // Fixed occupations can keep a useful subspace even when the
+    // initial residual exceeds the restart guard of 0.01 Ha.
+    ws.wfc(0, 10) += 1e-2;
+    EXPECT_GT(residual(), 1e-2);
+    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::TrialRefinement::fixed_warm);
+    EXPECT_LT(residual(), 1e-2);
+    EXPECT_GT(residual(), 1e-11);
 }
 
 TEST(DavidsonSolver, StepPredictsSmearedDensityBeforeIndependentAcceptance)
@@ -514,7 +569,7 @@ TEST(DavidsonSolver, StepPredictsSmearedDensityBeforeIndependentAcceptance)
     ws.wfc(1, 7) = 1;
     ws.wfc(1, 6) = .003;
     const AccReal occupations[] = {2, 0};
-    solver.step(ws, &seeds, true, nullptr, false, occupations);
+    solver.step(ws, &seeds, true, nullptr, DavidsonSolver::TrialRefinement::warm_only, occupations);
     constexpr double ground = .5 * .17 * .17;
     EXPECT_NEAR(ws.eigenvalues[0], (ground + 1e-6 * .5 * 1.17 * 1.17) / (1 + 1e-6), 1e-13);
     EXPECT_LT(std::abs(ws.wfc(0, 9)), 1e-3);
@@ -960,4 +1015,39 @@ TEST(Davidson, PwApplyHIsInvariantUnderProjectorNormalizationScale)
             }
         }
     }
+}
+
+TEST(DavidsonSolver, StepSolvesGeneralizedSingleBandWithZeroBareCoupling)
+{
+    // B=e0, T=diag(0,1), D=-3, q=2. The exact lowest pair is
+    // epsilon=-1, psi=e0/sqrt(3), psi^H S psi=1.
+    GVectorList modes;
+    modes.h = {0, 1};
+    modes.k = modes.l = {0, 0};
+    modes.g = {{0, 0, 0}, {1, 0, 0}};
+    modes.ekin = {0, 1};
+    PWWorkspace ws;
+    ws.nr = ws.fft_nx = 8;
+    ws.fft_ny = ws.fft_nz = 1;
+    ws.fft = std::make_unique<FFTPlan3D>(8, 1, 1);
+    ws.V_eff_r = xt::zeros<AccReal>({8});
+    KBProjectors projectors(1);
+    projectors[0].push_back({0, 0, {}, xt::zeros<Complex>({1, 2})});
+    projectors[0][0].beta_G(0, 0) = 1;
+    AtomicOrbitals orbitals;
+    ws.bind({modes, projectors, orbitals});
+    const std::array<PawBlock, 1> blocks{{{1, {-3.}, {2.}}}};
+    ProjectorPanel panel;
+    panel.prepare(ws.point(), 1, blocks);
+    DavidsonSolver solver(1, 1e-12);
+    solver.prepare(ws, nullptr, true);
+    // Two columns can coexist in this sphere even with just one band.
+    EXPECT_GE(panel.weighted.capacity(), 2u);
+    EXPECT_GE(panel.coefficients.capacity(), 2u);
+    EXPECT_GE(panel.overlaps.capacity(), 2u);
+    std::vector<Complex> seeds{std::sqrt(.5), std::sqrt(.5)};
+    solver.step(ws, &seeds, false, &panel);
+    EXPECT_NEAR(ws.eigenvalues[0], -1, 1e-12);
+    EXPECT_NEAR(3 * std::norm(ws.wfc(0, 0)), 1, 1e-12);
+    EXPECT_LT(std::abs(ws.wfc(0, 1)), 1e-12);
 }

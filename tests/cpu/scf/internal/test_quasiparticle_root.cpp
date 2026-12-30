@@ -4,10 +4,14 @@
 
 #include <cmath>
 #include <limits>
+#include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/quasiparticle_root.h"
+#include "support/reference.h"
 
 using ATV::cpu::scf::internal::solve_quasiparticle;
 
@@ -29,6 +33,30 @@ TEST(SolveQuasiparticle, ReturnsTheCenterWithoutCorrelation)
     double root = 0;
     EXPECT_TRUE(solve_quasiparticle(-0.375, {}, root));
     EXPECT_EQ(root, -0.375);
+}
+
+TEST(SolveQuasiparticle, ReproducesWaterScreeningLevels)
+{
+    // PySCF 2.15.1, Cartesian STO-3G water of make_h2o(), RKS(HF)
+    // 1e-11/1e-9, all ten dRPA modes. GWExact.kernel, eta=1e-8:
+    // HF energies, eps_m +/- Omega_s, squared tdm[s,m,p], mo_energy [Ha].
+    atv_test::Reference pins("water_self_energy");
+    using ATV::cpu::scf::RealMatrix;
+    RealMatrix hf;
+    RealMatrix energies;
+    RealMatrix weights;
+    RealMatrix qp;
+    pins(hf, energies, weights, qp);
+    for (std::size_t p = 0; p < hf.shape(0); ++p)
+    {
+        std::vector<ATV::cpu::scf::internal::SelfEnergyPole> poles;
+        poles.reserve(energies.shape(0));
+        for (std::size_t i = 0; i < energies.shape(0); ++i)
+            poles.push_back({energies(i, 0), weights(i, p)});
+        double root = 0;
+        ASSERT_TRUE(solve_quasiparticle(hf(p, 0), std::move(poles), root));
+        EXPECT_NEAR(root, qp(p, 0), 1e-6);
+    }
 }
 
 TEST(SolveQuasiparticle, SelectsMainPeakBesidePole)

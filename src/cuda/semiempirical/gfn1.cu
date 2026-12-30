@@ -688,8 +688,13 @@ struct GFN1::Workspace
             cudaMemcpyAsync(z.data(), ctx.frame.atoms.atomic_number, a * sizeof(int), cudaMemcpyDeviceToHost, stream));
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         long long electrons = -static_cast<long long>(method.charge());
+        // The device geometry and pair tables require two shells per element.
+        constexpr int species[] = {1, 6, 7, 8};
         for (int number : z)
         {
+            if (std::find(std::begin(species), std::end(species), number) == std::end(species))
+                throw std::invalid_argument("GFN1: unsupported element Z=" + std::to_string(number) +
+                                            " (H/C/N/O only)");
             const auto& row = basis::element_row(number);
             electrons += row.n_val;
             s.n += row.n_ao;
@@ -707,9 +712,9 @@ struct GFN1::Workspace
         Element table[9]{};
         std::vector<G::Primitive> primitives;
         const auto& ref = cpu::gpw::d3_molecular_reference();
-        for (const auto& row : kGfn1Elements)
+        for (int number : species)
         {
-            int number = row.z;
+            const auto& row = basis::element_row(number);
             auto& e = table[number];
             e.atom = {row.rad * units::kAngstromInBohr, basis::d3_rcov_bohr(number), row.alpha, row.zeff};
             e.cubic = -row.gam3;
@@ -717,8 +722,8 @@ struct GFN1::Workspace
             e.radius = ref.rcov[number];
             e.r2r4 = ref.r2r4[number];
             std::copy_n(ref.reference_cn[number].data(), 7, e.cn);
-            for (const auto& other : kGfn1Elements)
-                std::copy_n(ref.c6[number][other.z].data(), 49, e.c6[other.z]);
+            for (int partner : species)
+                std::copy_n(ref.c6[number][partner].data(), 49, e.c6[partner]);
             basis::Shell shell[2];
             for (int j = 0; j < 2; ++j)
             {
@@ -735,8 +740,9 @@ struct GFN1::Workspace
                 for (auto prim : shell[j].prim)
                     primitives.push_back({prim.a, prim.c});
                 e.neutral[j] = row.refocc[j];
-                for (const auto& other : kGfn1Elements)
+                for (int partner : species)
                 {
+                    const auto& other = basis::element_row(partner);
                     for (int k = 0; k < 2; ++k)
                         e.scale[j][other.z][k] = basis::hscale_pair(row, j, other, k);
                 }

@@ -364,8 +364,8 @@ Add one `FixWallReflect(axis, side, wall_pos)` per face with
 particles above the plane and a high face (+1) keeps them below it.
 Give the plane coordinate in the run's length units. Omit the box for free
 flight, or use a zero-origin orthorhombic box for a slab. In local MD,
-register at least one face on each nonperiodic axis and none on periodic
-axes. For example, `frame.box = molpy.Box.cube(8, pbc=[False, True, True])`
+use walls only on nonperiodic axes. Each open axis needs a wall unless
+a registered evaluator permits it, as direct slab Ewald does for z. For example, `frame.box = molpy.Box.cube(8, pbc=[False, True, True])`
 before the first run below keeps y and z periodic. The x wall stays at 1.
 The Frame retains these boundary flags across runs.
 
@@ -373,7 +373,8 @@ Ordinary 3D `KSpaceEwald`, `KSpacePME`, `KSpacePPPM` and the reciprocal
 part of `PairLJPME` require periodic images on all three axes. Combining
 them with a reflecting wall would omit real-space images that the
 reciprocal calculation assumes are present. For a slab, use `Ewald2D`
-or the C++ `KSpaceEwald` slab correction (`set_slab_factor(3.0)`).
+or [direct slab Ewald](longrange-ewald-pme.md#slab-2d-ewald-foothold)
+with `atv.longrange.KSpaceEwald(alpha, slab_factor=3.0)` and `CoulLong`.
 
 With either slab method, keep x and y periodic so the neighbor list includes the
 lateral images required by the reciprocal sum. Use

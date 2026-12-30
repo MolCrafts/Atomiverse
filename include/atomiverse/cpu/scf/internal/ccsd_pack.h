@@ -1,5 +1,5 @@
 /// @file cpu/scf/internal/ccsd_pack.h
-/// @brief Private spin-orbital amplitude pack of the EOM-EE and EOM-SF solves.
+/// @brief Private spin-orbital amplitude pack of the EOM-CC2 and EOM-SF solves.
 #pragma once
 
 #include <vector>
@@ -13,7 +13,7 @@ namespace ATV::cpu::scf
 {
 
 /// @brief Converged spin-orbital CCSD amplitudes and antisymmetrized MO blocks
-///        shared by EOM-EE, EOM-CC2 and EOM-SF (private).
+///        shared by EOM-CC2 and EOM-SF (private).
 struct CCSDSolution
 {
     CCSDResult result;
@@ -47,7 +47,7 @@ struct CCSDSolution
     int n_vir_b = 0;
 };
 
-/// @brief Spin-orbital form of converged closed-shell amplitudes for EOM-EE.
+/// @brief Spin-orbital form of converged closed-shell amplitudes for EOM-CC2.
 /// @param cycle All-electron spatial CCSD or CC2 amplitudes and MO integrals.
 /// @param eps Orbital energies of the reference [Hartree].
 /// @param ground Energies of the converged amplitudes [Hartree].

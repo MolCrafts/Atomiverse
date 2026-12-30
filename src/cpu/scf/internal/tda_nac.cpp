@@ -62,20 +62,53 @@ RealMatrix cis_overlap(const RealMatrix& m, int o, const RealMatrix& left, const
     return std::exp(2 * logdet) * dot(left, xt::transpose(transformed));
 }
 
+namespace
+{
+RootMatch match_root(const RealMatrix& overlap, size_t row)
+{
+    const size_t columns = overlap.shape()[1];
+    size_t found = columns;
+    for (size_t k = 0; k < columns; ++k)
+    {
+        if (!std::isfinite(overlap(row, k)))
+            throw std::runtime_error("TDA NAC: nonfinite overlap");
+        if (std::abs(overlap(row, k)) > 0.8)
+        {
+            if (found != columns)
+                throw std::runtime_error("TDA NAC: ambiguous root assignment");
+            found = k;
+        }
+    }
+    if (found == columns)
+        throw std::runtime_error("TDA NAC: ambiguous root assignment");
+    return {found, std::copysign(1., overlap(row, found))};
+}
+} // namespace
+
+std::vector<RootMatch> match_roots(const RealMatrix& overlap, size_t count)
+{
+    if (count > overlap.shape()[0])
+        throw std::invalid_argument("TDA NAC: missing overlap rows");
+    std::vector<RootMatch> matches;
+    matches.reserve(count);
+    std::vector<bool> used(overlap.shape()[1]);
+    for (size_t i = 0; i < count; ++i)
+    {
+        auto root = match_root(overlap, i);
+        if (used[root.column])
+            throw std::runtime_error("TDA NAC: duplicate root assignment");
+        used[root.column] = true;
+        matches.push_back(root);
+    }
+    return matches;
+}
+
 double aligned_difference(const RealMatrix& overlap, int i, int j)
 {
-    // Above 1/sqrt(2) no other entry in either the row or the column
-    // can compete, so the two assignments are unique and disjoint.
-    auto match = [&](int row) {
-        for (size_t k = 0; k < overlap.shape()[1]; ++k)
-        {
-            if (std::abs(overlap(row, k)) > 0.8)
-                return k;
-        }
-        throw std::runtime_error("TDA NAC: ambiguous root assignment");
-    };
-    const auto a = match(i);
-    const auto b = match(j);
-    return std::copysign(1., overlap(j, b)) * overlap(i, b) - std::copysign(1., overlap(i, a)) * overlap(j, a);
+    const auto a = match_root(overlap, i);
+    const auto b = match_root(overlap, j);
+    if (a.column == b.column)
+        throw std::runtime_error("TDA NAC: duplicate root assignment");
+    return aligned_difference(overlap, i, j, a, b);
 }
 } // namespace ATV::cpu::scf::internal

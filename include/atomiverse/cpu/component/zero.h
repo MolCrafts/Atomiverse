@@ -17,9 +17,9 @@
 namespace ATV::cpu
 {
 
-/// @brief Every potential-energy accumulator a force evaluation adds to:
-///        the total and its per-term shares. `ZeroEnergy` clears them and a
-///        rRESPA step stores and sums them per level.
+/// @brief Potential energy and its per-term shares summed across rRESPA levels.
+///        ZeroEnergy clears these on every level. Optional point energies
+///        belong exclusively to the pair level and are cleared there.
 inline constexpr const MetaKey<double>* kEnergyAccumulators[] = {
     &kEnergy,         &kEnergyPair,     &kEnergyBond,         &kEnergyAngle,
     &kEnergyDihedral, &kEnergyImproper, &kEnergyChargingWork, &kEnergyElectronic};

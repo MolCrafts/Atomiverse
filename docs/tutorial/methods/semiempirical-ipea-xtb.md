@@ -17,15 +17,15 @@ The concrete method is `cpu::semiempirical::IPEA{charge, multiplicity}`
 `IPEA` is mounted on `cpu::Evaluate` at `evaluate::Phase::evaluate` (energy on
 `kEnergy` [eV], forces on `kAtom_f*` [eV/Å], ΔSCC IP/EA on the result
 accessors) and on `cpu::vib::Hessian` at
-`vib::Phase::force`. The sections cover the CPU closed-shell energy, analytic
+`vib::Phase::force`. The sections cover restricted open- and closed-shell free energies, analytic
 forces, vertical IP/EA, and the FD Hessian on methane. See also
 [Ch. 17 Semiempirical AM1](../ch17-semiempirical-am1.md) and
 [Ch. 14 Vibrations](../ch14-vibrations.md).
 
 ## Python single point
 
-Use an isolated, even-electron singlet. Supply coordinates in Å and atomic
-numbers for H, C, N or O. `calc_energy(frame)` gives energy and charges; `calc_forces(frame)`
+This example uses an isolated NH₂ radical with seven valence electrons.
+Supply coordinates in Å and atomic numbers for H, C, N or O. `calc_energy(frame)` gives energy and charges; `calc_forces(frame)`
 also gives the signed analytic forces.
 
 ```python
@@ -37,25 +37,35 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 frame.box = molpy.Box.cube(20.0)
 atoms = molpy.Block()
-atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("atomic_number", np.array([7, 1, 1], dtype=np.uint32))
 atoms.insert("x", np.array([0.0, 0.96, -0.24]))
 atoms.insert("y", np.array([0.0, 0.0, 0.93]))
 atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 
-method = atv.semiempirical.IPEA(charge=0, multiplicity=1)
+method = atv.semiempirical.IPEA(charge=0, multiplicity=2)
+method.set_compute_vip(True, daughter_multiplicity=1)
+method.set_compute_vea(True)  # defaults to a singlet for this parent
 forces = method.calc_forces(frame)
-print(frame.meta["energy"])  # eV
+print(method.last_energy(), method.last_vip(), method.last_vea())  # eV
+print(method.last_charges())  # parent charges in e
 print(forces)  # eV/Å
 print(method.last_scc_iterations(), method.last_scc_residual())  # steps, e
 ```
 
-For vertical ionization energy or electron affinity, call `set_compute_vip(True)` or
-`set_compute_vea(True)` before the call. Read `last_vip()` or `last_vea()`;
-each is NaN when its option was off.
-Each option adds a separate charged solve at the same geometry.
-`last_energy()` always reports the initial charge state's energy. All three use
-the Frame's energy unit, eV here.
+Each enabled gap adds one SCC calculation at the parent coordinates.
+Removal increases charge by one, addition decreases it by one. For parent
+multiplicity \(M=2S+1\), select a positive \(M-1\) or \(M+1\) independently
+for each ion. The default is \(M-1\) except for singlets, which give doublets.
+For example, `method.set_compute_vea(True, daughter_multiplicity=3)`
+selects a triplet anion without changing the cation. Repeat `calc_forces`
+or `calc_energy` after changing a setting.
+
+Read the resolved spins from `vip_multiplicity` and `vea_multiplicity`.
+Disable a calculation with `set_compute_vip(False)` or `set_compute_vea(False)`,
+omitting the spin. Its multiplicity then reads `None` and its gap reads NaN.
+The Frame, SCC diagnostics, energy, charges and forces describe the parent.
+Both gaps use the same energy unit as the Frame.
 
 ## Isolated Born–Oppenheimer dynamics
 
@@ -103,7 +113,24 @@ step in memory.
 
 ## Method
 
-Closed-shell total energy:
+For charge \(Q\) and multiplicity \(M\), let \(N=\sum_A n_A^\mathrm{val}-Q\).
+The two spin populations \(N_{\alpha,\beta}=(N\pm(M-1))/2\) must be integers
+between zero and the number of spatial orbitals. A parent needs at least one
+electron. Removing the only electron gives a zero-electron singlet.
+
+At each SCC step the two spins share one spatial eigensystem \(HC=SC\varepsilon\).
+Separate chemical potentials fix the two Fermi–Dirac populations at 300 K.
+Write \(f_i=f_{i\alpha}+f_{i\beta}\). The density \(P=C\,\mathrm{diag}(f)\,C^T\)
+and the Pulay matrix \(W=C\,\mathrm{diag}(f\varepsilon)\,C^T\) use this sum.
+At fixed spin populations the occupation derivative cancels the entropy
+derivative. The analytic force is the negative gradient of the free energy
+
+\[
+F = E + k_BT\sum_{i,\sigma}\left[f_{i\sigma}\ln f_{i\sigma}
+              +(1-f_{i\sigma})\ln(1-f_{i\sigma})\right],
+\]
+
+where the internal energy is
 
 \[
 E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
@@ -147,11 +174,9 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
    shell hardness. On-site third-order \(E_{\Gamma}=-\frac13\sum_A\Gamma_A q_A^3\)
    uses \(q_A=\sum_{i\in A}q_i\). Hence \(V_i=(\gamma q)_i-\Gamma_A q_A^2\)
    and \(H_{\mu\nu}=H^0_{\mu\nu}+S_{\mu\nu}(V_i+V_j)/2\).
-   Anderson mixing (`mix_beta`, history 6)
+   Anderson mixing (`mix_beta`, 6 to 16 residuals depending on the shell count)
    until \(\max|\Delta q_{\mathrm{shell}}| < \texttt{tol}\)
-   and the energy change is below \(10^{-8}\) Hartree. Integer
-   occupation (CH₄ HOMO–LUMO 7.751 eV; xtb’s 300 K Fermi fill is integer
-   here).
+   and the free energy change is below \(10^{-8}\) Hartree.
 4. **Repulsion.**
    \[
    E_{\mathrm{rep}}
@@ -184,7 +209,7 @@ Anderson SCC → repulsion/D3 → \(E/F\), with tables in
 | ---- | ---- |
 | `ipea.h` | Public `IPEA` |
 | `basis_data/ipea_tables.h` | Static IPEA H/C/N/O rows + global scales + `kIpeaShiftEv` / `kIpeaEtempK` |
-| `src/cpu/semiempirical/ipea.cpp` | Stewart overlap / extra 3s / EHT+SCC / rep / D3 / analytic \(\nabla E\); ionized ΔSCC + degenerate-shell occ (private) |
+| `src/cpu/semiempirical/ipea.cpp` | Stewart overlap / extra 3s / EHT+SCC / rep / D3 / analytic \(\nabla E\); ΔSCC and thermal spin occupations |
 | `tests/cpu/semiempirical/test_ipea.cpp` | Unit: rejected elements and spins, SCC on water, VIP/VEA only on request, geometry refresh |
 
 ## Common setup
@@ -269,11 +294,10 @@ polynomial uses the xtb atomic radius of 0.64 Å. Coordination uses 0.63 Å.
 ## Limitations
 
 - **H/C/N/O tables only.** Unsupported \(Z\) throws.
-- **Closed-shell even-electron N-electron state.** `multiplicity != 1` throws;
-  VIP/VEA start from that closed-shell ground state and the ionized SCCs stay
-  restricted (no UHF).
+- **Restricted spin treatment.** Both spins use one Hamiltonian with no
+  spin-polarization term. The parent and each requested ion must fit the basis.
 - **Halogen-bond correction** is not implemented (identically 0 on CH₄).
-- No ALPB/GBSA, CPCM-X/ddCOSMO, PBC, spin, sTDA or electronic temperature
+- No ALPB/GBSA, CPCM-X/ddCOSMO, PBC, sTDA or electronic temperature
   setting. GFN-FF is classical and outside this method.
 
 Sibling methods: GFN0 [`gfn0-xtb-forces`](semiempirical-gfn0-xtb.md#gfn0-xtb-forces) /
@@ -429,19 +453,19 @@ thread.
 
 ### Summary
 
-Vertical ionization potential and electron affinity on the Td CH₄, as in xtb
-`--vip` / `--vea` / `--vipea`: a closed-shell
-N-electron SCC, then two ionized ΔSCC solves at charge \(\pm 1\) with
-degenerate-shell occupations (xtb 300 K Fermi on a Td-degenerate t2) minus the
-empirical `ipeashift` **4.8455 eV**. Not a Koopmans orbital energy
-(\(-\varepsilon_{\mathrm{HOMO}}\)), not UHF, not GFN1.
+Use three fixed-geometry free energies for the requested parent and two
+daughter spins. The overlap factorization and geometry terms are shared.
+Both ions start from the converged parent shell populations. Each has
+fresh mixing history and fills the parent Hamiltonian with its own spin counts
+on the first iteration. Repulsion and dispersion cancel
+in both differences.
 
 ### Method
 
 \[
-\mathrm{IP}_v = \bigl(E(N-1)-E(N)\bigr)[\mathrm{eV}] - \Delta_{\mathrm{IPEA}},
+\mathrm{IP}_v = \bigl(F(N-1)-F(N)\bigr)[\mathrm{eV}] - \Delta_{\mathrm{IPEA}},
 \qquad
-\mathrm{EA}_v = \bigl(E(N)-E(N+1)\bigr)[\mathrm{eV}] - \Delta_{\mathrm{IPEA}}.
+\mathrm{EA}_v = \bigl(F(N)-F(N+1)\bigr)[\mathrm{eV}] - \Delta_{\mathrm{IPEA}}.
 \]
 
 \(\Delta_{\mathrm{IPEA}} = 4.8455\,\mathrm{eV}\) is `ipeashift` from
@@ -454,15 +478,10 @@ empirical `ipeashift` **4.8455 eV**. Not a Koopmans orbital energy
 \]
 
 (`kXtbEvInHartree = 1/27.21138505`; tblite GAM3-style scale; the public energy
-conversion stays 27.211386245988). Neutral CH₄ stays integer double
-occupation. Ionized SCCs are **restricted** (not UHF), \(T_{\mathrm{el}}=300\)
-K (`kIpeaEtempK`), and share remaining electrons equally across MOs within a
-0.05 Eh degeneracy window. This gives xtb’s 300 K Fermi occupations on
-the Td-degenerate t2.
-
-Cation (7 e): occupations \(2.0000 + 1.6667\times 3\) (t2 hole). Anion (9 e):
-\(2.0000\times 4 + 1.0000\). xtb totals: \(E(N)=\) **−4.670476737294 Eh**,
-\(E(N-1)=\) **−4.014341473228 Eh**, \(E(N+1)=\) **−4.795043035470 Eh**.
+conversion stays 27.211386245988). The tetrahedral methane cation
+has five electrons in the triply degenerate \(t_2\) shell. The spin-up
+levels are full and each spin-down level carries \(2/3\) electron. This
+thermal distribution follows from the spectrum, without a degeneracy cutoff.
 
 ```cpp
 cpu::semiempirical::IPEA ipea;
@@ -475,27 +494,31 @@ const double vip = ipea.last_vip();          // IP_v [eV]
 const double vea = ipea.last_vea();          // EA_v [eV]
 ```
 
-### Validation (vs xtb)
+### Validation
 
-Command: `XTBPATH=… xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --vipea` (default
-`--acc 1.0`). The N-electron decomposition is in the `--vipea` column under
-[Oracle](#oracle).
+For the methane test with \(s=0.629118\) Å along each body-diagonal axis,
+tblite 0.8.0 IPEA1-xTB gives **13.009544 eV** for removal and **−1.455951 eV**
+for attachment to a singlet parent. Both daughters are doublets.
 
-| Quantity | xtb 6.7.1 | Difference of Atomiverse |
-| -------- | --------: | -----------------------: |
-| \(\mathrm{IP}_v\) | **13.0088 eV** | 0.049 eV |
-| \(\mathrm{EA}_v\) | **−1.4559 eV** | \(1.8\times10^{-5}\) eV |
+For distorted allyl in `IPEA.CalcForcesMatchesAllylSpinStatesAndVerticalGaps`, the neutral doublet has nine alpha and
+eight beta electrons. Separate tblite 0.8.0 single points at 300 K,
+accuracy 0.01 and a 250-iteration limit give the following calibrated gaps.
 
-### Performance
+| Daughter multiplicity | VIP (eV) | VEA (eV) |
+| --- | ---: | ---: |
+| Singlet | 7.509005 | 0.547018 |
+| Triplet | 11.221397 | −1.462487 |
 
-Both programs solve three SCCs (N, N−1, N+1). xtb takes 0.02–0.03 s as a
-process (0.005 s printed) and Atomiverse 0.01 s with one thread.
+The C++ checks use absolute tolerances of \(10^{-4}\) eV per free energy
+and gap, \(10^{-4}\) e per charge and \(10^{-3}\) eV/Å per signed force
+component. With `--uhf 1 --vipea` and the IPEA parameters, xtb 6.8.0 prints
+7.5090 and 0.5470 eV for the singlet daughters.
 
 ## ipea-xtb-analytic-hessian — FD Hessian, Td CH₄ vs xtb `--hess` {#ipea-xtb-analytic-hessian}
 
 ### Summary
 
-Use an isolated closed-shell singlet containing only H, C, N and O.
+Choose a consistent charge and multiplicity for an isolated H/C/N/O molecule.
 For a physical spectrum, optimize the geometry first. The example uses
 the fixed methane geometry from the xtb comparison.
 

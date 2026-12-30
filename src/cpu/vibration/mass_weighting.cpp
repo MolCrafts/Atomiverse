@@ -5,6 +5,8 @@
 #include "atomiverse/cpu/vibration/mass_weighting.h"
 
 #include <cmath>
+#include <cstddef>
+#include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -17,8 +19,8 @@ namespace ATV::cpu::vib
 void MassWeighting::launch(const cpu::LaunchContext& ctx)
 {
     const int n = ws_->n_atoms;
-    const int dim = 3 * n;
-    if (ctx.step < BigInt{2} * dim)
+    const int dim = ws_->dimension();
+    if (ctx.step < ws_->final_step())
         return; // not the finalize pass yet.
 
     const auto& source = ctx.runtime.units.physical();
@@ -30,30 +32,37 @@ void MassWeighting::launch(const cpu::LaunchContext& ctx)
     for (auto& value : ws_->hessian)
         value = hessian(value);
 
-    // Fetch IUPAC-2013 atomic masses from each atom's atomic number.
-    // mass_amu() throws on an unsupported element (no fallback).
-    // Hoisted once before the loop -- the 13.7x rule.
-    const int* __restrict sp_type = ctx.frame.span(kAtom_atomic_number);
+    // The last force pair has been consumed. Reuse its 3N scratch until
+    // the diagonalizer takes it for QR, with one factor per coordinate.
+    const auto* numbers = ctx.frame.span(kAtom_atomic_number).data();
+    auto& weights = ws_->f_plus;
     for (int i = 0; i < n; ++i)
-        ws_->mass_amu[i] = vib::mass_amu(sp_type[i]);
+    {
+        const double mass = mass_amu(numbers[i]);
+        ws_->mass_amu[i] = mass;
+        const double weight = 1.0 / std::sqrt(mass);
+        const auto offset = std::size_t{3} * i;
+        weights[offset] = weight;
+        weights[offset + 1] = weight;
+        weights[offset + 2] = weight;
+    }
 
-    // Per-atom inverse-sqrt mass (`mass**-.5`).
-    std::vector<double> inv_sqrt_m(n);
-    for (int i = 0; i < n; ++i)
-        inv_sqrt_m[i] = 1.0 / std::sqrt(ws_->mass_amu[i]);
+    // Sorted mobile offsets satisfy mobile[i] >= i, so gathering in place
+    // never overwrites a factor that a later coordinate still needs.
+    for (std::size_t i = 0; i < ws_->mobile.size(); ++i)
+        weights[i] = weights[ws_->mobile[i]];
 
-    // eV/Angstrom^2 -> Hartree/Bohr^2, then divide by sqrt(m_i m_j).
-    // Index c maps to atom c/3, axis c%3, so the per-coordinate mass is
-    // inv_sqrt_m[c/3]. The result lands in `hessian_mw`; `hessian` (eV/Angstrom^2) is left untouched,
-    // because HessianResult reports it.
+    // Keep the Cartesian Hessian in eV/Angstrom^2 for HessianResult.
     constexpr double unit_conv = nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2;
     for (int ic = 0; ic < dim; ++ic)
     {
-        const double wi = inv_sqrt_m[ic / 3];
+        const double wi = weights[ic];
         for (int jc = 0; jc < dim; ++jc)
         {
-            const double wj = inv_sqrt_m[jc / 3];
-            ws_->hessian_mw(ic, jc) = ws_->hessian(ic, jc) * unit_conv * wi * wj;
+            const double weighted = ws_->hessian(ic, jc) * unit_conv * wi * weights[jc];
+            if (!std::isfinite(weighted))
+                throw std::runtime_error("Hessian: nonfinite mass-weighted curvature");
+            ws_->hessian_mw(ic, jc) = weighted;
         }
     }
 

@@ -3,10 +3,12 @@
 
 #include "atomiverse/cpu/planewave/internal/pw_subspace.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/planewave/internal/projector_harmonics.h"
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <limits>
 #include <span>
 
 namespace ATV::cpu::pw::internal
@@ -41,14 +43,102 @@ void compute_ylm(AccReal x, AccReal y, AccReal z, AccReal r, int l, AccReal* out
         out[m] = real_spherical_harmonic(l, m, x, y, z, r);
 }
 
+namespace
+{
+// CholeskyQR2 (Yamamoto et al., 2015). Two X <- X R^-1 passes with
+// R†R = X†X replace the recursive within-panel projections by O(rows n²)
+// work in four level-3 operations. Test G - shift I before touching X:
+// every squared orthogonal pivot must clear the drop threshold, and
+// λ_min(G) must dominate roundoff in G. Otherwise use the rank-revealing
+// recursion, which retains the original indices of dependent directions.
+bool cholesky_qr(double* x, int rows, int n, bool real, double min_norm2, std::vector<double>& scratch)
+{
+    const auto gram = real ? dsyrk_ : zherk_;
+    const auto factor = real ? dpotrf_ : zpotrf_;
+    const auto solve = real ? dtrsm_ : ztrsm_;
+    constexpr double one[] = {1, 0};
+    constexpr double zero[] = {0, 0};
+    const std::size_t width = real ? 1 : 2;
+    const auto size = width * n * n;
+    // Stay within the projection workspace reserved by the caller.
+    // Splitting the panel also reduces the space needed for both Grams.
+    if (2 * size > scratch.capacity())
+        return false;
+    if (scratch.size() < 2 * size)
+        scratch.resize(2 * size);
+    auto* r = scratch.data();
+    int info = 0;
+    for (int pass = 0; pass < 2; ++pass)
+    {
+        gram("U", real ? "T" : "C", &n, &rows, one, x, &rows, zero, r, &n);
+        if (pass == 0)
+        {
+            auto* probe = r + size;
+            std::copy_n(r, size, probe);
+            double trace = 0;
+            const auto stride = width * (n + 1);
+            for (int j = 0; j < n; ++j)
+                trace += r[j * stride];
+            const auto shift = std::max(2 * min_norm2, std::sqrt(std::numeric_limits<double>::epsilon()) * trace);
+            for (int j = 0; j < n; ++j)
+                probe[j * stride] -= shift;
+            factor("U", &n, probe, &n, &info);
+            if (info != 0)
+                return false;
+        }
+        factor("U", &n, r, &n, &info);
+        if (info != 0)
+            throw std::runtime_error("PW: loss of rank during Cholesky QR");
+        solve("R", "U", "N", "N", &rows, &n, one, r, &n, x, &rows);
+    }
+    return true;
+}
+
+AccReal column_norm2(const std::complex<AccReal>* v, int ng, std::span<const std::complex<AccReal>> metric, int first)
+{
+
+    AccReal norm2 = 0;
+    if (metric.empty())
+    {
+        for (int i = 0; i < ng; ++i)
+            norm2 += std::norm(v[i]);
+    }
+    else
+    {
+        const auto* sv = metric.data() + static_cast<std::ptrdiff_t>(first) * ng;
+        for (int i = 0; i < ng; ++i)
+            norm2 += std::real(std::conj(v[i]) * sv[i]);
+        if (!std::isfinite(norm2) || norm2 < -1e-20)
+            throw std::runtime_error("PW overlap is not positive definite");
+    }
+
+    return norm2;
+}
+void retain_column(std::span<std::complex<AccReal>> image, int width, int first, int kept, AccReal scale)
+{
+    if (image.empty())
+        return;
+    for (int i = 0; i < width; ++i)
+    {
+        image[static_cast<std::size_t>(kept) * width + i] = image[static_cast<std::size_t>(first) * width + i] * scale;
+    }
+}
+} // namespace
+
 // The prefix is already orthonormal. Compact only
 // independent new directions into the same column storage.
 int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int kept, int n_sub,
-                   std::vector<double>& overlaps, bool real_bloch, AccReal min_norm2, std::vector<int>* dropped)
+                   std::vector<double>& overlaps, bool real_bloch, AccReal min_norm2, std::vector<int>* dropped,
+                   std::span<std::complex<AccReal>> metric, std::span<std::complex<AccReal>> projected)
 {
     // Split each panel in two. Once the left half is orthonormal, project
     // all remaining columns with X -= Q (Q† X). For reflected Bloch
     // columns the imaginary part of Q† X cancels pairwise.
+    // The metric projection is (S Q)† X. Apply the same right factor
+    // to X, S X and B† X to preserve both cached images by linearity.
+    if (n_sub <= kept || n_sub <= 0)
+        return kept;
+    const int np = projected.empty() ? 0 : static_cast<int>(projected.size() / n_sub);
     const int rows = real_bloch ? 2 * ng : ng;
     const auto gemm = real_bloch ? dgemm_ : zgemm_;
     constexpr double one[] = {1, 0};
@@ -61,22 +151,39 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
         if (rank > 0)
         {
             const auto* q = reinterpret_cast<const double*>(column(prefix));
+            const auto* sq =
+                metric.empty()
+                    ? q
+                    : reinterpret_cast<const double*>(metric.data() + static_cast<std::ptrdiff_t>(prefix) * ng);
             auto* x = reinterpret_cast<double*>(column(first));
             const auto size = static_cast<std::size_t>(rank) * count * (real_bloch ? 1 : 2);
             if (overlaps.size() < size)
                 overlaps.resize(size);
+            const auto update = [&](std::span<std::complex<AccReal>> image, int width) {
+                const int stride = real_bloch ? 2 * width : width;
+                auto* data = reinterpret_cast<double*>(image.data());
+                gemm("N", "N", &stride, &count, &rank, minus_one,
+                     data + static_cast<std::ptrdiff_t>(prefix) * 2 * width, &stride, overlaps.data(), &rank, one,
+                     data + static_cast<std::ptrdiff_t>(first) * 2 * width, &stride);
+            };
             const auto project = [&] {
-                gemm(real_bloch ? "T" : "C", "N", &rank, &count, &rows, one, q, &rows, x, &rows, zero, overlaps.data(),
+                gemm(real_bloch ? "T" : "C", "N", &rank, &count, &rows, one, sq, &rows, x, &rows, zero, overlaps.data(),
                      &rank);
                 gemm("N", "N", &rows, &count, &rank, minus_one, q, &rows, overlaps.data(), &rank, one, x, &rows);
+                if (!metric.empty())
+                    update(metric, ng);
+                if (np)
+                    update(projected, np);
             };
             project();
             // Daniel–Gragg–Kaufman–Stewart reorthogonalization. By Pythagoras,
             // a column retains at most half its squared norm iff ||x_new||²
             // <= ||Q†x_old||². A partial norm can rule this out early. If
             // any column needs the second pass, keep the whole BLAS panel.
+            // Cached overlap images require both metric projections.
             const int stride = real_bloch ? rank : 2 * rank;
-            for (int j = 0; j < count; ++j)
+            bool repeat = !metric.empty() || np != 0;
+            for (int j = 0; j < count && !repeat; ++j)
             {
                 const auto* coefficients = overlaps.data() + static_cast<std::size_t>(j) * stride;
                 AccReal removed = 0;
@@ -86,37 +193,41 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
                 AccReal retained = 0;
                 for (int i = 0; i < ng && retained <= removed; ++i)
                     retained += std::norm(v[i]);
-                if (retained <= removed)
-                {
-                    project();
-                    break;
-                }
+                repeat = retained <= removed;
             }
+            if (repeat)
+                project();
         }
         if (count > 1)
         {
+            // Only the Euclidean panel has no metric or projector images
+            // to rotate. Keep the recursive compaction after any drop.
+            if (metric.empty() && projected.empty() && first == kept && count <= ng - kept &&
+                cholesky_qr(reinterpret_cast<double*>(column(first)), rows, count, real_bloch, min_norm2, overlaps))
+            {
+                kept += count;
+                return;
+            }
             const int start = kept;
             self(self, start, first, count / 2);
             self(self, start, first + count / 2, count - count / 2);
             return;
         }
         const auto* v = column(first);
-        AccReal norm2 = 0;
-        for (int i = 0; i < ng; ++i)
-            norm2 += std::norm(v[i]);
+        const auto norm2 = column_norm2(v, ng, metric, first);
         if (norm2 < min_norm2)
         {
             if (dropped)
                 dropped->push_back(first);
             return;
         }
-        auto* out = column(kept++);
         const AccReal scale = 1 / std::sqrt(norm2);
-        for (int i = 0; i < ng; ++i)
-            out[i] = v[i] * scale;
+        retain_column(sub_vectors, ng, first, kept, scale);
+        retain_column(metric, ng, first, kept, scale);
+        retain_column(projected, np, first, kept, scale);
+        ++kept;
     };
-    if (n_sub > kept)
-        append(append, 0, kept, n_sub - kept);
+    append(append, 0, kept, n_sub - kept);
     return kept;
 }
 
@@ -150,7 +261,8 @@ void add_noise(std::span<const int> partner, int state, std::span<std::complex<A
     }
 }
 
-/// ψ_nlm(q) = i^l Y_lm(q̂) χ(q) exp(-iq·R) on q = k+G, plus noise.
+} // namespace
+
 void fill_atomic_orbital(const GVectorList& modes, std::span<const AccReal> chi_G, int l, int m, const Vec3& position,
                          std::span<std::complex<AccReal>> column)
 {
@@ -173,6 +285,8 @@ void fill_atomic_orbital(const GVectorList& modes, std::span<const AccReal> chi_
     }
 }
 
+namespace
+{
 /// All atomic orbitals, one column after the other.
 void fill_atomic_orbitals(const GVectorList& modes, AtomicOrbitalView orbitals, std::span<const Vec3> positions,
                           std::span<const int> partner, std::complex<AccReal>* columns)

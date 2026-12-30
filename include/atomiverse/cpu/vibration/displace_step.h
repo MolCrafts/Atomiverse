@@ -2,19 +2,18 @@
 /// @brief cpu::vib::DisplaceStep — applies the +/-h Cartesian displacement.
 ///
 /// Bound at `vib::Phase::displace`. For displacement index `s = ctx.step`
-/// (`0 <= s < 6N`) it decodes the Cartesian coordinate and sign and sets
+/// (`0 <= s < 2D`) it decodes the Cartesian coordinate and sign and sets
 /// the frame coordinates to `R0 +/- h*e_{i.alpha}`:
 ///
 /// @code
-///   coordinate c = s / 2        (0 <= c < 3N)   atom i = c/3, axis = c%3
+///   coordinate c = coordinate(s / 2)        (0 <= c < 3N)   atom i = c/3, axis = c%3
 ///   sign       = (s % 2 == 0) ? +1 : -1
 /// @endcode
 ///
-/// On the final finalize pass (`s == 6N`) it restores the frame to the
+/// On the final finalize pass (`s == 2D`) it restores the frame to the
 /// cached equilibrium geometry `R0`.
 ///
-/// Displacement is applied directly in the frame's Angstrom coordinates
-/// with `h = kHessianStepAngstrom` (1.0e-3 Angstrom).
+/// Convert the fixed 0.001 Angstrom displacement to the run's length unit.
 #pragma once
 
 #include <string>
@@ -54,7 +53,6 @@ class DisplaceStep : public cpu::Component
     void launch(const cpu::LaunchContext& ctx) override
     {
         const int n = ws_->n_atoms;
-        const int dim = 3 * n;
 
         // Hoisted once at the top of launch() -- dominates both the restore
         // loop below and the single-coordinate shift.
@@ -63,7 +61,7 @@ class DisplaceStep : public cpu::Component
         StorageReal* __restrict sp_z = ctx.frame.span(kAtom_z);
 
         // Restore every coordinate to R0 first — this both clears the
-        // previous displacement and handles the final (s == 6N) restore pass.
+        // previous displacement and handles the final (s == 2D) restore pass.
         for (int i = 0; i < n; ++i)
         {
             sp_x[i] = ws_->r0[3 * i + 0];
@@ -71,14 +69,14 @@ class DisplaceStep : public cpu::Component
             sp_z[i] = ws_->r0[3 * i + 2];
         }
 
-        if (ctx.step >= BigInt{2} * dim)
+        if (ctx.step >= ws_->final_step())
             return; // finalize pass: leave the frame at R0.
 
-        const auto coord = static_cast<int>(ctx.step / 2);
+        const auto coord = ws_->coordinate(static_cast<int>(ctx.step / 2));
         const double sign = (ctx.step % 2 == 0) ? +1.0 : -1.0;
         const int atom = coord / 3;
         const int axis = coord % 3;
-        const double shift = sign * kHessianStepAngstrom;
+        const double shift = sign * ctx.runtime.units.length_from_angstrom(kHessianStepAngstrom);
 
         if (axis == 0)
         {

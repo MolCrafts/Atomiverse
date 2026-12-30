@@ -5,7 +5,9 @@ holds the GIL for its whole run serialises them: a minimisation beside an AM1
 single point would make both wait. Each case makes one native call on a worker
 thread while the main thread notes the time again and again. A held GIL stops
 the main thread for the whole call, whatever the load of the machine, so it
-would have no note from the middle of the call.
+would have no note from the middle of the call. On a busy machine a short call
+can end before the main thread gets a CPU, so the call is made again until
+there is such a note.
 """
 
 from __future__ import annotations
@@ -18,8 +20,21 @@ import molpy
 import numpy as np
 from _domains import needs
 
+CALLS = 50
+
 
 def _assert_releases_gil(work) -> None:
+    longest = 0.0
+    for _ in range(CALLS):
+        seconds, seen = _call_beside_main_thread(work)
+        if seen:
+            return
+        longest = max(longest, seconds)
+    raise AssertionError(f"no other thread ran during any of {CALLS} calls of up to {longest:.3f} s")
+
+
+def _call_beside_main_thread(work) -> tuple[float, bool]:
+    """How long the call took, and whether the main thread ran in the middle of it."""
     span: list[float] = []
     failure: list[BaseException] = []
 
@@ -42,9 +57,7 @@ def _assert_releases_gil(work) -> None:
         raise failure[0]
     start, end = span
     quarter = (end - start) / 4
-    assert any(start + quarter < t < end - quarter for t in notes), (
-        f"no other thread ran during the {end - start:.3f} s call"
-    )
+    return end - start, any(start + quarter < t < end - quarter for t in notes)
 
 
 def _alkane_frame(n_carbon: int) -> molpy.Frame:

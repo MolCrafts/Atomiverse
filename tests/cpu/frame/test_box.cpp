@@ -439,6 +439,25 @@ TEST(Box, ToFractionalInvertsToCartesianForGeneralCell)
         EXPECT_NEAR(restored[d], fractional[d], 1e-14);
 }
 
+TEST(Box, WrapIntoPreservesInteriorTriclinicCoordinatesExactly)
+{
+    Mat3 h = Mat3::cubic(40);
+    h(0, 1) = 1;
+    const Box box(h);
+    // Fractional coordinates (0.199875, 0.105, 0.15) require no translation.
+    double x = 8.1;
+    double y = 4.2;
+    double z = 6;
+    ATV::ImageInt image[3] = {3, -4, 0};
+    box.wrap_into(x, y, z, image);
+    EXPECT_EQ(x, 8.1);
+    EXPECT_EQ(y, 4.2);
+    EXPECT_EQ(z, 6);
+    EXPECT_EQ(image[0], 3);
+    EXPECT_EQ(image[1], -4);
+    EXPECT_EQ(image[2], 0);
+}
+
 TEST(Box, WrapIntoCountsGeneralCellImages)
 {
     const Box box(general_cell());
@@ -691,7 +710,7 @@ TEST(Box, MinImageBatchMatchesScalarMinImage)
             double sy = yb[lane];
             double sz = zb[lane];
             bx.min_image(sx, sy, sz);
-            // Both paths use the same division and nearest-integer reduction.
+            // Both paths use the same reciprocal and nearest-integer reduction.
             EXPECT_EQ(bxr[lane], sx) << "trial=" << trial << " lane=" << lane;
             EXPECT_EQ(byr[lane], sy);
             EXPECT_EQ(bzr[lane], sz);

@@ -36,7 +36,7 @@ TEST(FCIDevice, EvaluateDeviceMatchesDenseCiAcrossSolverRoutes)
             }
         }
         double nuclear = 0.42;
-        auto expected = cpu::scf::dense_ci_solve(h, g, nuclear, 2, 2).energy;
+        auto expected = cpu::scf::internal::dense_ci_solve(h, g, nuclear, 2, 2).energy;
         cuda::scf::SCFWorkspace ws;
         ws.n = n;
         ws.n_occ = 2;

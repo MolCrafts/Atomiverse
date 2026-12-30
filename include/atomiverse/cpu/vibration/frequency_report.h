@@ -2,13 +2,10 @@
 /// @brief cpu::vib::FrequencyReport — tab-separated vibrational-frequency
 ///        summary writer.
 ///
-/// Bound at `vib::Phase::end_of_step`, this Recorder fires once on the
-/// finalize pass (`ctx.step == 6N`), after `Thermochem` has populated
-/// the thermochemistry fields of the shared workspace. It writes a
-/// machine-parseable TSV: one data row per normal-mode frequency
-/// (index, wavenumber, real/imaginary flag) followed by a trailer
-/// summarizing the imaginary-mode count, the zero-point energy, and the
-/// Gibbs free energy correction.
+/// At `vib::Phase::end_of_step` on the finalize pass, this Recorder writes
+/// one TSV row per mode (index, wavenumber, real/imaginary flag). The trailer
+/// gives the total and imaginary mode counts. A full molecular calculation
+/// also reports the zero-point energy, Gibbs terms and total entropy.
 ///
 /// This component performs I/O only —
 /// it computes nothing. All numbers come straight from the workspace.
@@ -66,9 +63,8 @@ class FrequencyReport : public cpu::Recorder
 
     /// @brief Write the frequency TSV on the finalize pass.
     ///
-    /// Gates on `ctx.step == 6N` so it fires exactly once, after
-    /// `Thermochem` has run. No-op on every displacement pass, and a no-op
-    /// altogether when the configured path is empty (report disabled).
+    /// Writes once after both displacements of all D mobile coordinates.
+    /// An empty path disables the report.
     ///
     /// @param ctx Launch context; `ctx.step` is the displacement index.
     void launch(const cpu::LaunchContext& ctx) override;

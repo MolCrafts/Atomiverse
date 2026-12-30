@@ -1,618 +1,37 @@
 /// @file cpu/scf/internal/dhf.cpp
 /// @brief Dirac–Hartree–Fock for l ≤ 1.
 ///
-/// The j-coefficients are tabulated for l = 0 and l = 1. (SS|SS) is omitted: on
-/// H2 it changes the total by ~1e-11 Ha. No Gaunt or Breit term. This
-/// translation unit does not decide convergence.
+/// The driver selects the Coulomb blocks and optional magnetic terms.
 
 #include "atomiverse/cpu/scf/internal/dhf.h"
 
+#include <algorithm>
 #include <cmath>
 #include <complex>
 #include <limits>
 #include <stdexcept>
-#include <string>
-#include <vector>
 
-#include "atomiverse/cpu/scf/cart.h"
-#include "atomiverse/cpu/scf/internal/basis_workspace.h"
-#include "atomiverse/cpu/scf/internal/complex_ghf.h"
-#include "atomiverse/cpu/scf/internal/integrals.h"
-#include "atomiverse/cpu/scf/internal/shell_pair.h"
+#include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/orbital_tangent.h"
+#include "atomiverse/cpu/scf/internal/dhf_attraction.h"
+#include "atomiverse/cpu/scf/internal/dhf_gradient.h"
 #include "atomiverse/cpu/scf/internal/x2c.h"
-#include "atomiverse/cpu/scf/native_integrals.h"
+#include "energy_sum.h"
 
 namespace ATV::cpu::scf::internal
 {
-namespace
+using linalg::c_dagger_mul;
+using linalg::c_mul;
+
+DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents, bool forces,
+                   bool with_ssss, bool gaunt)
+    : pack(frame, basis, charge, false, {}, {}, false, true), n2(2 * pack.n_basis)
 {
-
-using Cplx = std::complex<double>;
-using CMat = ComplexMatrix;
-
-int at4(int n, int a, int b, int c, int d) { return ((a * n + b) * n + c) * n + d; }
-
-void shell_ang(const native::Shell& sh, int out[3])
-{
-    int table[kMaxNCart][3];
-    fill_cart_comps(sh.l, table);
-    out[0] = table[sh.cart][0];
-    out[1] = table[sh.cart][1];
-    out[2] = table[sh.cart][2];
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell quartet
-void quartet_grad(const native::Shell& A, const int aa[3], const native::Shell& B, const int bb[3],
-                  const native::Shell& C, const int cc[3], const native::Shell& D, const int dd[3], double out[9])
-{
-    for (int c = 0; c < 9; ++c)
-        out[c] = 0.0;
-    for (int p = 0; p < A.n_prim; ++p)
-    {
-        for (int q = 0; q < B.n_prim; ++q)
-        {
-            for (int r = 0; r < C.n_prim; ++r)
-            {
-                for (int s = 0; s < D.n_prim; ++s)
-                {
-                    const double coeff = A.coeff[p] * B.coeff[q] * C.coeff[r] * D.coeff[s];
-                    const double ea = A.alpha[p];
-                    const double eb = B.alpha[q];
-                    for (int dx = 0; dx < 3; ++dx)
-                    {
-                        for (int dy = 0; dy < 3; ++dy)
-                        {
-                            int ap[3];
-                            int am[3];
-                            int bp[3];
-                            int bm[3];
-                            for (int t = 0; t < 3; ++t)
-                            {
-                                ap[t] = aa[t];
-                                am[t] = aa[t];
-                                bp[t] = bb[t];
-                                bm[t] = bb[t];
-                            }
-                            ap[dx] += 1;
-                            am[dx] -= 1;
-                            bp[dy] += 1;
-                            bm[dy] -= 1;
-                            auto raw = [&](const int* xa, const int* xb) {
-                                return native::eri_prim(xa, xb, cc, dd, ea, A.center, eb, B.center, C.alpha[r],
-                                                        C.center, D.alpha[s], D.center);
-                            };
-                            double acc = 4.0 * ea * eb * raw(ap, bp);
-                            if (bb[dy] > 0)
-                                acc -= 2.0 * ea * static_cast<double>(bb[dy]) * raw(ap, bm);
-                            if (aa[dx] > 0)
-                            {
-                                acc -= static_cast<double>(aa[dx]) * 2.0 * eb * raw(am, bp);
-                                if (bb[dy] > 0)
-                                    acc += static_cast<double>(aa[dx] * bb[dy]) * raw(am, bm);
-                            }
-                            out[dx * 3 + dy] += coeff * acc;
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): four index transformations in sequence
-void sandwich4(std::vector<double>& T, int n, const RealMatrix& c2s)
-{
-    auto idx = [n](int a, int b, int c, int d) { return at4(n, a, b, c, d); };
-    std::vector<double> A(T.size());
-    std::vector<double> B(T.size());
-    std::vector<double> Cbuf(T.size());
-    for (int a = 0; a < n; ++a)
-    {
-        for (int j = 0; j < n; ++j)
-        {
-            for (int k = 0; k < n; ++k)
-            {
-                for (int l = 0; l < n; ++l)
-                {
-                    double s = 0.0;
-                    for (int i = 0; i < n; ++i)
-                        s += c2s(i, a) * T[static_cast<std::size_t>(idx(i, j, k, l))];
-                    A[static_cast<std::size_t>(idx(a, j, k, l))] = s;
-                }
-            }
-        }
-    }
-    for (int a = 0; a < n; ++a)
-    {
-        for (int b = 0; b < n; ++b)
-        {
-            for (int k = 0; k < n; ++k)
-            {
-                for (int l = 0; l < n; ++l)
-                {
-                    double s = 0.0;
-                    for (int j = 0; j < n; ++j)
-                        s += c2s(j, b) * A[static_cast<std::size_t>(idx(a, j, k, l))];
-                    B[static_cast<std::size_t>(idx(a, b, k, l))] = s;
-                }
-            }
-        }
-    }
-    for (int a = 0; a < n; ++a)
-    {
-        for (int b = 0; b < n; ++b)
-        {
-            for (int c = 0; c < n; ++c)
-            {
-                for (int l = 0; l < n; ++l)
-                {
-                    double s = 0.0;
-                    for (int k = 0; k < n; ++k)
-                        s += c2s(k, c) * B[static_cast<std::size_t>(idx(a, b, k, l))];
-                    Cbuf[static_cast<std::size_t>(idx(a, b, c, l))] = s;
-                }
-            }
-        }
-    }
-    for (int a = 0; a < n; ++a)
-    {
-        for (int b = 0; b < n; ++b)
-        {
-            for (int c = 0; c < n; ++c)
-            {
-                for (int d = 0; d < n; ++d)
-                {
-                    double s = 0.0;
-                    for (int l = 0; l < n; ++l)
-                        s += c2s(l, d) * Cbuf[static_cast<std::size_t>(idx(a, b, c, l))];
-                    T[static_cast<std::size_t>(idx(a, b, c, d))] = s;
-                }
-            }
-        }
-    }
-}
-
-CMat spinor_real(const RealMatrix& M, const CMat& ca, const CMat& cb)
-{
-    const int nao = static_cast<int>(ca.shape(0));
-    const int n2 = static_cast<int>(ca.shape(1));
-    auto half = [&](const CMat& U) {
-        CMat MU = zeros(nao, n2);
-        for (int a = 0; a < nao; ++a)
-        {
-            for (int q = 0; q < n2; ++q)
-            {
-                Cplx s{0.0, 0.0};
-                for (int b = 0; b < nao; ++b)
-                    s += M(a, b) * U(b, q);
-                MU(a, q) = s;
-            }
-        }
-        CMat R = zeros(n2, n2);
-        for (int p = 0; p < n2; ++p)
-        {
-            for (int q = 0; q < n2; ++q)
-            {
-                Cplx s{0.0, 0.0};
-                for (int a = 0; a < nao; ++a)
-                    s += std::conj(U(a, p)) * MU(a, q);
-                R(p, q) = s;
-            }
-        }
-        return R;
-    };
-    CMat R = half(ca);
-    CMat Rb = half(cb);
-    for (int p = 0; p < n2; ++p)
-    {
-        for (int q = 0; q < n2; ++q)
-            R(p, q) += Rb(p, q);
-    }
-    hermitize(R);
-    return R;
-}
-
-CMat spinor_so(const CMat& W, const CMat& ca, const CMat& cb)
-{
-    const int nao = static_cast<int>(ca.shape(0));
-    const int n2 = static_cast<int>(ca.shape(1));
-    CMat out = zeros(n2, n2);
-    for (int p = 0; p < n2; ++p)
-    {
-        for (int q = 0; q < n2; ++q)
-        {
-            Cplx acc{0.0, 0.0};
-            for (int mu = 0; mu < nao; ++mu)
-            {
-                for (int nu = 0; nu < nao; ++nu)
-                {
-                    const Cplx waa = W(mu, nu);
-                    const Cplx wab = W(mu, nao + nu);
-                    const Cplx wba = W(nao + mu, nu);
-                    const Cplx wbb = W(nao + mu, nao + nu);
-                    acc += std::conj(ca(mu, p)) * (waa * ca(nu, q) + wab * cb(nu, q));
-                    acc += std::conj(cb(mu, p)) * (wba * ca(nu, q) + wbb * cb(nu, q));
-                }
-            }
-            out(p, q) = acc;
-        }
-    }
-    hermitize(out);
-    return out;
-}
-
-void fill_l1(Cplx ua[3][6], Cplx ub[3][6])
-{
-    const double s3 = std::numbers::inv_sqrt3;
-    const double s6 = 1.0 / std::sqrt(6.0);
-    const double s2 = 1.0 / std::numbers::sqrt2;
-    const double s23 = std::sqrt(2.0 / 3.0);
-    const Cplx I{0.0, 1.0};
-    const Cplx z{0.0, 0.0};
-    for (int i = 0; i < 3; ++i)
-    {
-        for (int j = 0; j < 6; ++j)
-        {
-            ua[i][j] = z;
-            ub[i][j] = z;
-        }
-    }
-    ua[0][0] = -s3;
-    ua[0][3] = s6;
-    ua[0][5] = -s2;
-    ua[1][0] = I * s3;
-    ua[1][3] = -I * s6;
-    ua[1][5] = -I * s2;
-    ua[2][1] = -s3;
-    ua[2][4] = s23;
-    ub[0][1] = -s3;
-    ub[0][2] = s2;
-    ub[0][4] = -s6;
-    ub[1][1] = -I * s3;
-    ub[1][2] = -I * s2;
-    ub[1][4] = -I * s6;
-    ub[2][0] = s3;
-    ub[2][3] = s23;
-}
-
-void place_spinor(CMat& ca, CMat& cb, int row, int col, int l)
-{
-    if (l == 0)
-    {
-        ca(row, col) = Cplx{0.0, 0.0};
-        ca(row, col + 1) = Cplx{1.0, 0.0};
-        cb(row, col) = Cplx{1.0, 0.0};
-        cb(row, col + 1) = Cplx{0.0, 0.0};
-        return;
-    }
-    Cplx ua[3][6];
-    Cplx ub[3][6];
-    fill_l1(ua, ub);
-    for (int i = 0; i < 3; ++i)
-    {
-        for (int k = 0; k < 6; ++k)
-        {
-            ca(row + i, col + k) = ua[i][k];
-            cb(row + i, col + k) = ub[i][k];
-        }
-    }
-}
-
-std::vector<double> occupy(const std::vector<double>& eps, int n_elec, double c)
-{
-    const int n4 = static_cast<int>(eps.size());
-    const int n2 = n4 / 2;
-    std::vector<double> occ(static_cast<std::size_t>(n4), 0.0);
-    const double cut = -1.999 * c * c;
-    if (eps[static_cast<std::size_t>(n2)] > cut)
-    {
-        if (n2 + n_elec > n4)
-        {
-            throw std::runtime_error("DHF::calc_energy: electron count does "
-                                     "not fit in the positive-energy "
-                                     "spinors");
-        }
-        for (int i = 0; i < n_elec; ++i)
-            occ[static_cast<std::size_t>(n2) + i] = 1.0;
-        return occ;
-    }
-    std::vector<int> pos;
-    for (int i = 0; i < n4; ++i)
-    {
-        if (eps[static_cast<std::size_t>(i)] > cut)
-            pos.push_back(i);
-    }
-    if (static_cast<int>(pos.size()) <= n_elec)
-    {
-        throw std::runtime_error("DHF::calc_energy: variational collapse left too few "
-                                 "positive-energy states");
-    }
-    const double lumo = eps[static_cast<std::size_t>(pos[static_cast<std::size_t>(n_elec)])];
-    for (int i = 0; i < n4; ++i)
-    {
-        const double e = eps[static_cast<std::size_t>(i)];
-        if (e > cut && e < lumo)
-            occ[static_cast<std::size_t>(i)] = 1.0;
-    }
-    return occ;
-}
-
-CMat make_rdm1(const GenEigen& sol, int n_elec, double c)
-{
-    const auto occ = occupy(sol.w, n_elec, c);
-    const int n = static_cast<int>(sol.V.shape(0));
-    CMat P = zeros(n, n);
-    for (int k = 0; k < n; ++k)
-    {
-        if (occ[static_cast<std::size_t>(k)] == 0.0)
-            continue;
-        for (int p = 0; p < n; ++p)
-        {
-            const Cplx cp = sol.V(p, k);
-            for (int q = 0; q < n; ++q)
-                P(p, q) += cp * std::conj(sol.V(q, k));
-        }
-    }
-    hermitize(P);
-    return P;
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell quartet
-std::vector<Cplx> eri_llll(const xt::xtensor<double, 4>& eri, const CMat& ca, const CMat& cb)
-{
-    const int nao = static_cast<int>(ca.shape(0));
-    const int n2 = static_cast<int>(ca.shape(1));
-    std::vector<Cplx> G(static_cast<std::size_t>(nao * nao * n2 * n2));
-    auto gat = [&](int a, int b, int p, int q) { return ((a * nao + b) * n2 + p) * n2 + q; };
-    for (int a = 0; a < nao; ++a)
-    {
-        for (int b = 0; b < nao; ++b)
-        {
-            for (int p = 0; p < n2; ++p)
-            {
-                for (int q = 0; q < n2; ++q)
-                {
-                    G[static_cast<std::size_t>(gat(a, b, p, q))] =
-                        std::conj(ca(a, p)) * ca(b, q) + std::conj(cb(a, p)) * cb(b, q);
-                }
-            }
-        }
-    }
-    std::vector<Cplx> tmp(static_cast<std::size_t>(n2 * n2 * nao * nao));
-    auto tat = [&](int p, int q, int c, int d) { return ((p * n2 + q) * nao + c) * nao + d; };
-    for (int p = 0; p < n2; ++p)
-    {
-        for (int q = 0; q < n2; ++q)
-        {
-            for (int c = 0; c < nao; ++c)
-            {
-                for (int d = 0; d < nao; ++d)
-                {
-                    Cplx s{0.0, 0.0};
-                    for (int a = 0; a < nao; ++a)
-                    {
-                        for (int b = 0; b < nao; ++b)
-                            s += G[static_cast<std::size_t>(gat(a, b, p, q))] * eri(a, b, c, d);
-                    }
-                    tmp[static_cast<std::size_t>(tat(p, q, c, d))] = s;
-                }
-            }
-        }
-    }
-    std::vector<Cplx> out(static_cast<std::size_t>(n2 * n2 * n2 * n2));
-    for (int p = 0; p < n2; ++p)
-    {
-        for (int q = 0; q < n2; ++q)
-        {
-            for (int r = 0; r < n2; ++r)
-            {
-                for (int s = 0; s < n2; ++s)
-                {
-                    Cplx acc{0.0, 0.0};
-                    for (int c = 0; c < nao; ++c)
-                    {
-                        for (int d = 0; d < nao; ++d)
-                        {
-                            acc += tmp[static_cast<std::size_t>(tat(p, q, c, d))] *
-                                   G[static_cast<std::size_t>(gat(c, d, r, s))];
-                        }
-                    }
-                    out[static_cast<std::size_t>(at4(n2, p, q, r, s))] = acc;
-                }
-            }
-        }
-    }
-    return out;
-}
-
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): nested loops over a shell quartet
-std::vector<Cplx> eri_ssll(const std::vector<double> comp[9], int nao, const CMat& ca, const CMat& cb)
-{
-    const int n2 = static_cast<int>(ca.shape(1));
-    auto g = [&](int c, int a, int b, int d, int e) { return comp[c][static_cast<std::size_t>(at4(nao, a, b, d, e))]; };
-    std::vector<Cplx> Gc(static_cast<std::size_t>(nao * nao * n2 * n2));
-    auto gat = [&](int a, int b, int p, int q) { return ((a * nao + b) * n2 + p) * n2 + q; };
-    for (int a = 0; a < nao; ++a)
-    {
-        for (int b = 0; b < nao; ++b)
-        {
-            for (int p = 0; p < n2; ++p)
-            {
-                for (int q = 0; q < n2; ++q)
-                {
-                    Gc[static_cast<std::size_t>(gat(a, b, p, q))] =
-                        std::conj(ca(a, p)) * ca(b, q) + std::conj(cb(a, p)) * cb(b, q);
-                }
-            }
-        }
-    }
-    std::vector<Cplx> B(static_cast<std::size_t>(n2 * n2 * nao * nao));
-    auto bat = [&](int p, int q, int c, int d) { return ((p * n2 + q) * nao + c) * nao + d; };
-    for (int p = 0; p < n2; ++p)
-    {
-        for (int q = 0; q < n2; ++q)
-        {
-            for (int c = 0; c < nao; ++c)
-            {
-                for (int d = 0; d < nao; ++d)
-                {
-                    Cplx acc{0.0, 0.0};
-                    for (int mu = 0; mu < nao; ++mu)
-                    {
-                        for (int nu = 0; nu < nao; ++nu)
-                        {
-                            const double sd = g(0, mu, nu, c, d) + g(4, mu, nu, c, d) + g(8, mu, nu, c, d);
-                            const double axy = g(1, mu, nu, c, d) - g(3, mu, nu, c, d);
-                            const double azx = g(6, mu, nu, c, d) - g(2, mu, nu, c, d);
-                            const double ayz = g(5, mu, nu, c, d) - g(7, mu, nu, c, d);
-                            const Cplx Daa{sd, axy};
-                            const Cplx Dbb{sd, -axy};
-                            const Cplx Dab{azx, ayz};
-                            const Cplx Dba{-azx, ayz};
-                            acc += std::conj(ca(mu, p)) * ca(nu, q) * Daa;
-                            acc += std::conj(ca(mu, p)) * cb(nu, q) * Dab;
-                            acc += std::conj(cb(mu, p)) * ca(nu, q) * Dba;
-                            acc += std::conj(cb(mu, p)) * cb(nu, q) * Dbb;
-                        }
-                    }
-                    B[static_cast<std::size_t>(bat(p, q, c, d))] = acc;
-                }
-            }
-        }
-    }
-    std::vector<Cplx> out(static_cast<std::size_t>(n2 * n2 * n2 * n2));
-    for (int p = 0; p < n2; ++p)
-    {
-        for (int q = 0; q < n2; ++q)
-        {
-            for (int r = 0; r < n2; ++r)
-            {
-                for (int s = 0; s < n2; ++s)
-                {
-                    Cplx acc{0.0, 0.0};
-                    for (int c = 0; c < nao; ++c)
-                    {
-                        for (int d = 0; d < nao; ++d)
-                        {
-                            acc += B[static_cast<std::size_t>(bat(p, q, c, d))] *
-                                   Gc[static_cast<std::size_t>(gat(c, d, r, s))];
-                        }
-                    }
-                    out[static_cast<std::size_t>(at4(n2, p, q, r, s))] = acc;
-                }
-            }
-        }
-    }
-    return out;
-}
-
-CMat veff(const std::vector<Cplx>& ll, const std::vector<Cplx>& ss, const CMat& P, int n2, double scale)
-{
-    const int n4 = n2 * 2;
-    CMat J = zeros(n4, n4);
-    CMat K = zeros(n4, n4);
-    for (int i = 0; i < n2; ++i)
-    {
-        for (int j = 0; j < n2; ++j)
-        {
-            for (int k = 0; k < n2; ++k)
-            {
-                for (int l = 0; l < n2; ++l)
-                {
-                    const Cplx g = ll[static_cast<std::size_t>(at4(n2, i, j, k, l))];
-                    J(i, j) += g * P(l, k);
-                    K(i, l) += g * P(j, k);
-                }
-            }
-        }
-    }
-    for (int i = 0; i < n2; ++i)
-    {
-        for (int j = 0; j < n2; ++j)
-        {
-            for (int k = 0; k < n2; ++k)
-            {
-                for (int l = 0; l < n2; ++l)
-                {
-                    const Cplx g = ss[static_cast<std::size_t>(at4(n2, i, j, k, l))] * scale;
-                    J(n2 + i, n2 + j) += g * P(l, k);
-                    J(k, l) += g * P(n2 + j, n2 + i);
-                    K(n2 + i, l) += g * P(n2 + j, k);
-                }
-            }
-        }
-    }
-    for (int i = 0; i < n2; ++i)
-    {
-        for (int l = 0; l < n2; ++l)
-            K(l, n2 + i) = std::conj(K(n2 + i, l));
-    }
-    hermitize(J);
-    hermitize(K);
-    CMat V = zeros(n4, n4);
-    for (int i = 0; i < n4; ++i)
-    {
-        for (int j = 0; j < n4; ++j)
-            V(i, j) = J(i, j) - K(i, j);
-    }
-    hermitize(V);
-    return V;
-}
-
-} // namespace
-
-DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge)
-{
-    IntegralWorkspace pack{frame, basis, charge, true};
-    for (const native::Shell& sh : pack.shells)
-    {
-        if (sh.l > 1)
-        {
-            throw std::runtime_error("DHF::calc_energy: angular momentum l=" + std::to_string(sh.l) +
-                                     " is not implemented (missing kernel dhf_ao_lgt1)");
-        }
-    }
-    const int nao = pack.n_basis;
-    const int ncart = static_cast<int>(pack.shells.size());
-    if (pack.spherical() && nao != ncart)
-    {
-        throw std::runtime_error("DHF::calc_energy: spherical AO count differs from Cartesian "
-                                 "(missing kernel dhf_ao_lgt1)");
-    }
-    if (nao != ncart)
-        throw std::runtime_error("DHF::calc_energy: shell count does not match the AO basis");
-
-    const auto blocks = blocks_from_shells(pack.shells);
-    n2 = 0;
-    for (const auto& b : blocks)
-        n2 += 4 * b.l + 2;
-    CMat ca = zeros(nao, n2);
-    CMat cb = zeros(nao, n2);
-    int col = 0;
-    for (const auto& b : blocks)
-    {
-        place_spinor(ca, cb, b.ao_start, col, b.l);
-        col += 4 * b.l + 2;
-    }
-
-    const CMat Ts = spinor_real(pack.T, ca, cb);
-    const CMat Vs = spinor_real(pack.V, ca, cb);
-    const CMat Ss = spinor_real(pack.S, ca, cb);
-
-    AtomList atoms{frame, charge};
-    ShellList shells{atoms, basis};
-    Spnucsp q = int1e_spnucsp(shells, atoms);
-    if (pack.spherical())
-    {
-        q.x = sandwich(q.x, pack.c2s);
-        q.y = sandwich(q.y, pack.c2s);
-        q.z = sandwich(q.z, pack.c2s);
-        q.s = sandwich(q.s, pack.c2s);
-    }
-    const CMat Wso = sigma_dot(q.x, q.y, q.z, q.s);
-    const CMat Ws = spinor_so(Wso, ca, cb);
-
-    c = kLightSpeedAU;
+    auto u = dhf_spinors(pack.view());
+    const auto [Vs, Ws] = dhf_attraction(pack.view(), u, exponents);
+    const auto Ts = c_dagger_mul(u, c_mul(block_diag_real(pack.T), u));
+    const auto Ss = c_dagger_mul(u, c_mul(block_diag_real(pack.S), u));
+    constexpr double c = kLightSpeedAU;
     const double inv_4c2 = 0.25 / (c * c);
     const double inv_2c2 = 0.5 / (c * c);
     const int n4 = n2 * 2;
@@ -633,96 +52,135 @@ DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge)
     hermitize(H);
     hermitize(S4);
 
-    std::vector<int> aang(static_cast<std::size_t>(nao) * 3);
-    for (int i = 0; i < nao; ++i)
-        shell_ang(pack.shells[static_cast<std::size_t>(i)], &aang[static_cast<std::size_t>(i) * 3]);
-    const int n4ao = nao * nao * nao * nao;
-    std::vector<double> comp[9];
-    for (auto& c9 : comp)
-        c9.assign(static_cast<std::size_t>(n4ao), 0.0);
-    for (int i = 0; i < nao; ++i)
-    {
-        for (int j = 0; j < nao; ++j)
-        {
-            for (int k = 0; k < nao; ++k)
-            {
-                for (int l = 0; l < nao; ++l)
-                {
-                    double g9[9];
-                    quartet_grad(pack.shells[static_cast<std::size_t>(i)], &aang[static_cast<std::size_t>(i) * 3],
-                                 pack.shells[static_cast<std::size_t>(j)], &aang[static_cast<std::size_t>(j) * 3],
-                                 pack.shells[static_cast<std::size_t>(k)], &aang[static_cast<std::size_t>(k) * 3],
-                                 pack.shells[static_cast<std::size_t>(l)], &aang[static_cast<std::size_t>(l) * 3], g9);
-                    const int slot = at4(nao, i, j, k, l);
-                    for (int c9 = 0; c9 < 9; ++c9)
-                        comp[c9][static_cast<std::size_t>(slot)] = g9[c9];
-                }
-            }
-        }
-    }
-    if (pack.spherical())
-    {
-        if (static_cast<int>(pack.c2s.shape(0)) != nao || static_cast<int>(pack.c2s.shape(1)) != nao)
-        {
-            throw std::runtime_error("DHF::calc_energy: CartToSph is not square "
-                                     "(missing kernel dhf_ao_lgt1)");
-        }
-        for (auto& c9 : comp)
-            sandwich4(c9, nao, pack.c2s);
-    }
-
-    ell = eri_llll(pack.ERI, ca, cb);
-    ess = eri_ssll(comp, nao, ca, cb);
-    scale = (0.5 / c) * (0.5 / c);
     n_elec = pack.n_electrons;
-    if (n_elec <= 0)
-        throw std::invalid_argument("DHF::calc_energy: electron count must be positive");
-    // Members outlive the Cartesian workspace. The density is the
-    // core Hamiltonian (dhf.init_guess_by_1e).
+    if (n_elec <= 0 || n_elec > n2)
+        throw std::invalid_argument("DHF: electron count must be positive and fit the positive-energy spinors");
     v_nuc = pack.V_nuc;
-    F = H;
-    diagonalize();
+    // The full core spinors form a fixed S4-orthonormal basis. Avoid a
+    // second diagonalization of the same metric on every iteration.
+    orbitals = eigh_generalized(H, S4, 1e-9);
+    orth = orbitals.V;
+    P.resize(H.shape());
+    F.resize(H.shape());
+    if (forces)
+    {
+        tested_p.resize(H.shape());
+        tested_f.resize(H.shape());
+    }
+    diis.reset(n4);
+    fps.resize(H.shape());
+    transformed.resize(H.shape());
+    occupied.resize({static_cast<std::size_t>(n4), static_cast<std::size_t>(n_elec)});
+    f_occ.resize(occupied.shape());
+    left.resize(occupied.shape());
+    right.resize(occupied.shape());
     density();
+    jk = std::make_unique<DhfJK>(pack.view(), std::move(u), with_ssss, gaunt);
+}
+
+void DhfCycle::build_fock(const ComplexMatrix& density)
+{
+    if (density.shape() != H.shape())
+        throw std::invalid_argument("DHF: density shape must match the four-component Hamiltonian");
+    const auto& [j, k] = jk->compute(density);
+    // A long naive trace can lose more than the energy gate between
+    // successive iterates. Hermiticity makes P_ji = conj(P_ij).
+    EnergySum total;
+    total.add(v_nuc);
+    for (std::size_t i = 0; i < density.size(); ++i)
+    {
+        const auto v = j.data()[i] - k.data()[i];
+        total.add(std::real((H.data()[i] + .5 * v) * std::conj(density.data()[i])));
+        F.data()[i] = H.data()[i] + v;
+    }
+    energy_ = total.value();
+    hermitize(F);
+    if (tested_p.size())
+    {
+        std::ranges::copy(density, tested_p.begin());
+        std::ranges::copy(F, tested_f.begin());
+    }
 }
 
 void DhfCycle::fock()
 {
-    // get_jk_coulomb at (LL|LL)+(SS|LL), then dhf.energy_elec + hf.energy_tot.
-    // The trace is this density, not the one the following eig builds.
-    const CMat V = veff(ell, ess, P, n2, scale);
-    energy = real_trace_ji(H, P) + 0.5 * real_trace_ji(V, P) + v_nuc;
-    F = zeros(static_cast<int>(H.shape(0)), static_cast<int>(H.shape(0)));
-    const int n4 = static_cast<int>(H.shape(0));
-    for (int i = 0; i < n4; ++i)
+    build_fock(P);
+    // Both the residual and the following CDIIS step need F Cocc.
+    spinor_product(f_occ, F, occupied);
+    spinor_product(left, orbitals.V, f_occ, 'C');
+    double sum = 0;
+    for (int i = 0; i < 2 * n2; ++i)
     {
-        for (int j = 0; j < n4; ++j)
-            F(i, j) = H(i, j) + V(i, j);
+        if (i >= first_occupied && i < first_occupied + n_elec)
+            continue;
+        for (int a = 0; a < n_elec; ++a)
+            sum += std::norm(left(i, a));
     }
-    hermitize(F);
+    gradient_ = std::sqrt(sum);
+}
+
+RealMatrix DhfCycle::nuclear_gradient() const
+{
+    // At stationarity PFP = Cocc εocc Cocc†, even after occupied rotations.
+    const auto q = c_mul(c_mul(tested_p, tested_f), tested_p);
+    const DhfGradient g(pack.view(), tested_p, q);
+    return g.core + g.coulomb_exchange + g.nuclear - g.metric;
 }
 
 void DhfCycle::mix()
 {
-    // hf.get_fock with DIIS: extrapolate F on the [F, P] commutator.
-    F = diis.next(F, commutator(F, P, S4));
+    // CDIIS commutator in the orthonormal core basis. P = Cocc Cocc†.
+    spinor_product(left, orth, f_occ, 'C');
+    spinor_product(f_occ, S4, occupied);
+    spinor_product(right, orth, f_occ, 'C');
+    spinor_product(fps, left, right, 'N', 'C');
+    for (int i = 0; i < 2 * n2; ++i)
+    {
+        for (int j = 0; j < 2 * n2; ++j)
+            transformed(i, j) = fps(i, j) - std::conj(fps(j, i));
+    }
+    diis.next(F, transformed);
 }
 
 void DhfCycle::diagonalize()
 {
-    // hf.kernel eig (generalized Hermitian, positive-energy split in get_occ).
-    orbitals = eigh_generalized(F, S4, 1e-9);
+    spinor_product(fps, F, orth);
+    spinor_product(transformed, orth, fps, 'C');
+    hermitize(transformed);
+    linalg::eigh_hermitian(transformed, orbitals.w, fps);
+    spinor_product(orbitals.V, orth, fps);
 }
 
 void DhfCycle::density()
 {
-    // DHF.get_occ then hf.make_rdm1.
-    P = make_rdm1(orbitals, n_elec, c);
+    // Eigenvalues are sorted. Normally the upper half holds the positive
+    // branch. If it crosses the cut, retain only states strictly below
+    // the first unoccupied energy, rejecting an incomplete occupation.
+    const auto& eps = orbitals.w;
+    constexpr double cut = -1.999 * kLightSpeedAU * kLightSpeedAU;
+    first_occupied = n2;
+    if (eps[n2] <= cut)
+    {
+        first_occupied = static_cast<int>(std::ranges::upper_bound(eps, cut) - eps.begin());
+        const int end = first_occupied + n_elec;
+        if (end >= 2 * n2)
+            throw std::runtime_error("DHF::calc_energy: variational collapse left too few positive-energy states");
+        if (eps[end - 1] == eps[end])
+            throw std::runtime_error("DHF: incomplete positive-energy occupation");
+    }
+    for (int i = 0; i < 2 * n2; ++i)
+    {
+        for (int a = 0; a < n_elec; ++a)
+            occupied(i, a) = orbitals.V(i, first_occupied + a);
+    }
+    spinor_product(P, occupied, occupied, 'N', 'C');
+    hermitize(P);
 }
 
 double DhfCycle::delta()
 {
-    const double d = have_previous ? std::abs(energy - previous) : std::numeric_limits<double>::infinity();
-    previous = energy;
+    const double d = have_previous ? std::abs(energy_ - previous) : std::numeric_limits<double>::infinity();
+    previous = energy_;
     have_previous = true;
     return d;
 }

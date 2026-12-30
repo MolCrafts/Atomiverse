@@ -8,6 +8,7 @@
 #ifdef ATV_HAS_HF
 
 #include <cmath>
+#include <numbers>
 #include <type_traits>
 #include <utility>
 
@@ -37,6 +38,7 @@
 
 #include "cpu/driver/driver_test_helpers.h"
 #include "cpu/scf/stages/scf_stage_test_helpers.h"
+#include "support/reference.h"
 
 using namespace ATV;
 using atv_test::scf::at_stage;
@@ -233,6 +235,173 @@ TEST(FockStage, LaunchSkipsWorkOutsideFockPhase)
     auto right = at_stage(rt, h2, scf::Phase::fock);
     fock.launch(right);
     EXPECT_GT(std::abs(F_a(0, 0)), 0.0);
+}
+
+// PySCF 2.15.1, GHF.get_jk(hermi=0), Cartesian 6-31G, direct_scf_tol=1e-13.
+// gto.mole.NORMALIZE_GTO=False retains the tabulated contractions.
+// Two equilateral H3 triangles (1.4 Å) 40 Å apart. D = XX^T/8 with rows
+// (cos(.37i),sin(.49i),cos(.83i)), i=1..24. The off-diagonal spin blocks
+// are transposes, individually nonsymmetric, and couple both fragments.
+TEST(FockStage, LaunchCorrectsOnlySpinSummedCoulombInGeneralizedFock)
+{
+    using namespace cpu::scf;
+    cpu::Frame frame(6);
+    frame.box = cpu::Box::cubic(200);
+    for (int i = 0; i < 6; ++i)
+    {
+        const int fragment = i / 3;
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = i % 3 == 2 ? 0.7 : 1.4 * (i % 3);
+        frame.span(kAtom_y)[i] = i % 3 == 2 ? 0.7 * std::numbers::sqrt3 : 0;
+        frame.span(kAtom_z)[i] = 40.0 * fragment;
+    }
+    cpu::scf::internal::IntegralWorkspace ints(frame, BasisSet::Pople631G, 0, false);
+    RealMatrix input;
+    RealMatrix ref_j;
+    RealMatrix ref_k;
+    atv_test::Reference pin("ghf_cfmm");
+    pin(input, ref_j, ref_k);
+    const RealMatrix h = DensityBuilder::spinor_embed(ints.Hcore);
+    ASSERT_EQ(input.shape(), h.shape());
+    cpu::Context rt;
+    cpu::BuildContext bc{rt, frame};
+    auto lc = at_stage(rt, frame, ATV::scf::Phase::fock);
+    for (double memory : {0.0, 4000.0})
+    {
+        RealMatrix density = input;
+        RealMatrix fa;
+        RealMatrix fb;
+        RealMatrix j;
+        double grid = 0;
+        double ex = 0;
+        double na = 0;
+        double nb = 0;
+        double solvent = 0;
+        double pcm = 0;
+        FockStage stage(true, true, cpu::xc::XCType::LSDA, GridLevel::SG0, 0, 0, -1, nullptr, ints, density, density,
+                        fa, fb, j, grid, ex, na, nb, RI::None, AuxBasis::Def2JKFIT, true, nullptr, solvent, pcm,
+                        Coulomb::CFMM, 10, 1e-9, nullptr, memory);
+        stage.build(bc);
+        for (double scale : {1.0, 0.625})
+        {
+            density = scale * input;
+            stage.launch(lc);
+            const RealMatrix k = h + j - fa;
+            EXPECT_LE(xt::amax(xt::abs(j - scale * ref_j))(), 1e-8);
+            EXPECT_LE(xt::amax(xt::abs(k - scale * ref_k))(), 1e-10);
+        }
+        const RealMatrix high_order = j;
+        FockStage monopole(true, true, cpu::xc::XCType::LSDA, GridLevel::SG0, 0, 0, -1, nullptr, ints, density, density,
+                           fa, fb, j, grid, ex, na, nb, RI::None, AuxBasis::Def2JKFIT, true, nullptr, solvent, pcm,
+                           Coulomb::CFMM, 0, 1e-9, nullptr, memory);
+        monopole.build(bc);
+        monopole.launch(lc);
+        EXPECT_GT(xt::amax(xt::abs(j - high_order))(), 1e-9);
+        EXPECT_LE(xt::amax(xt::abs(h + j - fa - 0.625 * ref_k))(), 1e-10);
+        const RealMatrix scaled = j;
+        density = input;
+        monopole.launch(lc);
+        EXPECT_LE(xt::amax(xt::abs(0.625 * j - scaled))(), 1e-10);
+    }
+}
+
+// PySCF 2.15.1 GHF.get_jk(hermi=0), spherical def2-SVP, direct_scf_tol=1e-13.
+// O, H, H at x = 0, 1, 40 Å. D = vv^T couples two alpha s orbitals
+// across the O d shell and one remote beta s orbital.
+TEST(FockStage, LaunchMapsSphericalFarPairsAndPreservesSpinorExchange)
+{
+    using namespace cpu::scf;
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(200);
+    for (int i = 0; i < 3; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = i == 0 ? 8 : 1;
+        frame.span(kAtom_x)[i] = i == 2 ? 40.0 : i;
+        frame.span(kAtom_y)[i] = 0;
+        frame.span(kAtom_z)[i] = 0;
+    }
+    cpu::scf::internal::IntegralWorkspace ints(frame, BasisSet::Def2SVP);
+    ASSERT_EQ(ints.n_basis, 24);
+    ASSERT_EQ(ints.n_basis_cart, 25);
+    RealMatrix density = xt::zeros<double>({48, 48});
+    const int indices[] = {2, 14, 43};
+    const double v[] = {0.5, 0.25, 0.625};
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+            density(indices[i], indices[j]) = v[i] * v[j];
+    }
+    const RealMatrix h = DensityBuilder::spinor_embed(ints.Hcore);
+    cpu::Context rt;
+    cpu::BuildContext bc{rt, frame};
+    auto lc = at_stage(rt, frame, ATV::scf::Phase::fock);
+    RealMatrix direct_j;
+    RealMatrix direct_k;
+    for (const auto& [route, order] :
+         {std::pair{Coulomb::Direct, 10}, std::pair{Coulomb::CFMM, 10}, std::pair{Coulomb::CFMM, 0}})
+    {
+        RealMatrix fa;
+        RealMatrix fb;
+        RealMatrix j;
+        double grid = 0;
+        double ex = 0;
+        double na = 0;
+        double nb = 0;
+        double solvent = 0;
+        double pcm = 0;
+        FockStage stage(true, true, cpu::xc::XCType::LSDA, GridLevel::SG0, 0, 0, -1, nullptr, ints, density, density,
+                        fa, fb, j, grid, ex, na, nb, RI::None, AuxBasis::Def2JKFIT, true, nullptr, solvent, pcm, route,
+                        order, 1e-9, nullptr, 0.0);
+        stage.build(bc);
+        stage.launch(lc);
+        const RealMatrix k = h + j - fa;
+        if (route == Coulomb::Direct)
+        {
+            direct_j = j;
+            direct_k = k;
+            EXPECT_NEAR(j(19, 19), 0.3562363987620802, 1e-8);
+            EXPECT_NEAR(j(2, 14), 0.1312903383079012, 1e-8);
+            EXPECT_NEAR(k(2, 14), 0.16681114273551167, 1e-10);
+            EXPECT_NEAR(k(43, 43), 0.35044584267535583, 1e-10);
+            EXPECT_NEAR(k(43, 2), 0.00515617078303685, 1e-10);
+            EXPECT_NEAR(k(2, 43), 0.00515617078303685, 1e-10);
+            continue;
+        }
+        EXPECT_LE(xt::amax(xt::abs(k - direct_k))(), 1e-10);
+        if (order == 0)
+        {
+            EXPECT_GT(std::abs(j(19, 19) - direct_j(19, 19)), 1e-9);
+        }
+        else
+        {
+            EXPECT_LE(xt::amax(xt::abs(j - direct_j))(), 1e-8);
+        }
+    }
+}
+
+TEST(FockStage, ConstructorRejectsBothGeneralizedDensityFittingRoutes)
+{
+    using namespace cpu::scf;
+    auto frame = make_h2_frame();
+    cpu::scf::internal::IntegralWorkspace ints(frame, BasisSet::STO3G);
+    RealMatrix density;
+    RealMatrix fa;
+    RealMatrix fb;
+    RealMatrix j;
+    double grid = 0;
+    double ex = 0;
+    double na = 0;
+    double nb = 0;
+    double solvent = 0;
+    double pcm = 0;
+    for (auto ri : {RI::None, RI::J, RI::JK})
+    {
+        const auto route = ri == RI::None ? Coulomb::RI : Coulomb::Direct;
+        EXPECT_THROW(
+            (FockStage(true, true, cpu::xc::XCType::LSDA, GridLevel::SG0, 0, 0, -1, nullptr, ints, density, density, fa,
+                       fb, j, grid, ex, na, nb, ri, AuxBasis::Def2JKFIT, true, nullptr, solvent, pcm, route)),
+            std::runtime_error);
+    }
 }
 
 #endif // ATV_HAS_HF

@@ -40,6 +40,9 @@ constexpr double kWidthSigmas = 9.0;   ///< Half-width of the radial window.
 constexpr double kScreenLnEps = -60.0; ///< ln cutoff for a primitive term.
 constexpr double kFourPi = 4.0 * units::pi;
 
+// A first derivative raises the bra by one shell before pair integration.
+constexpr int kMaxDerivativeCart = n_cart_of(kMaxLOrbital + 1);
+
 /// Gauss–Legendre nodes/weights on [-1, 1], computed once by Newton
 /// iteration on P_n (standard textbook scheme, ~1e-15 node accuracy).
 struct GaussLegendre
@@ -348,7 +351,7 @@ double EcpIntegrals::pair_center(const native::Shell& a, const native::Shell& b,
     {
         radial.poly_a.resize(n_cart_of(a.l));
         radial.poly_b.resize(n_cart_of(b.l));
-        int component[kMaxNCart][3];
+        int component[kMaxDerivativeCart][3];
         fill_cart_comps(a.l, component);
         for (int c = 0; c < n_cart_of(a.l); ++c)
             radial.poly_a[c] = expand_shifted(component[c], Ap);
@@ -648,7 +651,7 @@ xt::xtensor<double, 3> EcpIntegrals::bra_derivative(std::size_t center_id)
     {
         const auto& original = shells_[A.ao_start];
         if (A.l > kMaxLOrbital)
-            throw std::invalid_argument("EcpIntegrals derivative: orbital l > f");
+            throw std::invalid_argument("EcpIntegrals derivative: unsupported orbital angular momentum");
         std::vector<double> weighted(original.n_prim);
         for (int p = 0; p < original.n_prim; ++p)
             weighted[p] = -2.0 * original.alpha[p] * original.coeff[p];
@@ -662,7 +665,7 @@ xt::xtensor<double, 3> EcpIntegrals::bra_derivative(std::size_t center_id)
             raised.l += shift;
             if (shift == 1)
                 raised.coeff = weighted.data();
-            int shifted[kMaxNCart][3];
+            int shifted[kMaxDerivativeCart][3];
             fill_cart_comps(raised.l, shifted);
             // _l_up/_l_down component mapping is independent of ket AO.
             struct Lane

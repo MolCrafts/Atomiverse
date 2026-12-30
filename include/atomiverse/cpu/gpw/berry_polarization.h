@@ -58,9 +58,17 @@ namespace ATV::cpu::gpw
 /// spin factor 2, `p_frac` wrapped into \((-1,1]\) (quantum 2) when every
 /// ionic valence is even, else as for spin (quantum 1). Collinear
 /// spin: factor 1 per channel, `p_frac` wrapped into \((-0.5,0.5]\)
-/// (quantum 1).
+/// (quantum 1). Only the ionic term is populated for unselected axes.
+/// On a computed axis the integer branch is
+/// \( (p^\mathrm{ion}+p^\mathrm{el}-p)/Q \).
 struct BerryPolarizationResult
 {
+    /// String-averaged alpha phase [rad], zero for an empty channel.
+    std::array<double, 3> phase_alpha{};
+    /// Beta phase [rad], equal to alpha for closed shells and zero for an empty channel.
+    std::array<double, 3> phase_beta{};
+    /// Polarization quantum Q [e].
+    double quantum = 0.0;
     /// String-averaged electronic Berry phase per direction [rad].
     /// Closed-shell: single-manifold \(\varphi\). Collinear: mean of the
     /// two spin phases \((\varphi_\uparrow+\varphi_\downarrow)/2\).
@@ -107,7 +115,8 @@ class BerryPolarization
 
     /// @brief Lattice directions to compute (default: all three).
     /// @param directions One flag per lattice vector.
-    void set_directions(std::array<bool, 3> directions) { directions_ = directions; }
+    /// @throws std::invalid_argument if no direction is selected.
+    void set_directions(std::array<bool, 3> directions);
     /// @brief Lattice directions to compute.
     [[nodiscard]] const std::array<bool, 3>& directions() const { return directions_; }
 
@@ -125,8 +134,8 @@ class BerryPolarization
     ///
     /// For each requested direction: gives the method the string mesh
     /// (equal weights), runs `method.calc_energy(frame)`, then forms
-    /// link determinants from `last_result()` occupied Bloch MOs. Each
-    /// direction converges independently on its own mesh. The spin-independent
+    /// link determinants from `last_result()` occupied Bloch MOs. Identical
+    /// meshes share one solve in the last selected direction’s order. The spin-independent
     /// AO link is shared by the occupied spin manifolds.
     ///
     /// @param method GPW DFT method (`build()` already done). It keeps the
@@ -135,7 +144,8 @@ class BerryPolarization
     ///               SCF energy [eV] is written to `frame.meta[kEnergy]`.
     /// @return Owned `BerryPolarizationResult` (fractional [e], dipole [e Å]).
     /// @throws std::invalid_argument on metallic smearing or a non-periodic
-    ///         cell.
+    ///         cell, a charged filling or an unresolved insulating gap.
+    /// @throws std::runtime_error if a mesh fails to converge or lacks orbitals.
     /// @throws std::logic_error when `method` was not `build()`'d.
     [[nodiscard]] BerryPolarizationResult compute(GpwDft& method, Frame& frame) const;
 

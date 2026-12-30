@@ -13,16 +13,17 @@
 #include "atomiverse/cpu/scf/internal/ci_engine.h"
 
 #include "atomiverse/cpu/linalg/internal/lapack.h"
+#include "atomiverse/cpu/scf/internal/correlation_controls.h"
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
 
 namespace ATV::cpu::scf
@@ -190,7 +191,7 @@ double ci_element(std::uint64_t a_i, std::uint64_t b_i, std::uint64_t a_j, std::
     return 0.0; // Case D (differ by >= 3 spin-orbitals)
 }
 
-long long ci_dimension(int n_mo, int n_alpha, int n_beta)
+long long ci_dimension(int n_mo, int n_alpha, int n_beta, int n_states)
 {
     if (n_mo <= 0 || n_alpha < 0 || n_alpha > n_mo || n_beta < 0 || n_beta > n_mo)
         throw std::invalid_argument("CI: invalid orbital or spin population count");
@@ -200,11 +201,13 @@ long long ci_dimension(int n_mo, int n_alpha, int n_beta)
                                     " exceeds the TINY cap (ncas <= 14)");
     }
     const long long n_det = choose(n_mo, n_alpha) * choose(n_mo, n_beta);
-    if (n_det > 2000)
+    if (n_det > internal::max_ci_determinants)
     {
         throw std::invalid_argument("dense_ci_solve: N_det=" + std::to_string(n_det) +
-                                    " exceeds the TINY cap (N_det <= 2000)");
+                                    " exceeds the TINY cap (N_det <= " + std::to_string(internal::max_ci_determinants) +
+                                    ")");
     }
+    internal::check_ci_states(n_states, n_det);
     return n_det;
 }
 
@@ -252,9 +255,10 @@ void internal::DenseCiWorkspace::prepare(int n_mo, int n_alpha, int n_beta)
     sol.c.resize({nd});
     matrix.resize({nd, nd});
     eigenvalues.resize(nd);
-    // DSYEVD with eigenvectors, documented minimum workspace (nd <= 2000).
-    work.resize(1 + 6 * nd + 2 * nd * nd);
-    iwork.resize(3 + 5 * nd);
+    // DSYEVR needs a copy of H, the selected vectors, 26N doubles,
+    // 10N integers and 2N support indices. This also covers DSYEVD.
+    work.resize(2 * nd * nd + 26 * nd);
+    iwork.resize(12 * nd);
 }
 
 void internal::DenseCiWorkspace::assemble(const xt::xtensor<double, 2>& h, const xt::xtensor<double, 4>& g,
@@ -263,67 +267,59 @@ void internal::DenseCiWorkspace::assemble(const xt::xtensor<double, 2>& h, const
     fill_ci_matrix(matrix, ground.alphas, ground.betas, h, g, shift);
 }
 
-void internal::DenseCiWorkspace::diagonalize()
+bool internal::DenseCiWorkspace::tied(std::size_t first, std::size_t other) const
+{
+    const double gap = 64 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::abs(eigenvalues[first]));
+    return eigenvalues[other] - eigenvalues[first] <= gap;
+}
+
+void internal::DenseCiWorkspace::diagonalize(std::size_t roots)
 {
     const int n = static_cast<int>(ground.c.size());
+    if (roots == 0 || roots > ground.c.size())
+        throw std::invalid_argument("CI: requested root count outside the determinant space");
     if (n == 1)
     {
         ground.energy = matrix(0, 0);
         ground.c(0) = 1;
         return;
     }
-    // Symmetric input. LAPACK returns the lowest eigenvector in column
-    // zero, contiguous in the overwritten matrix.
-    const int lw = static_cast<int>(work.size());
-    const int liw = static_cast<int>(iwork.size());
     int info = 0;
-    dsyevd_("V", "L", &n, matrix.data(), &n, eigenvalues.data(), work.data(), &lw, iwork.data(), &liw, &info);
-    if (info != 0)
-        throw std::runtime_error("CI: dsyevd failed, info=" + std::to_string(info));
+    bool full = roots + 1 >= ground.c.size();
+    if (!full)
+    {
+        // The dense reduction remains cubic. Back-transform only R+1 vectors
+        // in O(N²(R+1)), including a guard root for state following.
+        const int first = 1;
+        const int last = static_cast<int>(roots) + 1;
+        const double zero = 0;
+        int found = 0;
+        auto* vectors = std::copy_n(matrix.data(), matrix.size(), work.data());
+        const auto vector_size = ground.c.size() * (roots + 1);
+        auto* scratch = vectors + vector_size;
+        const int lw = static_cast<int>(work.size() - matrix.size() - vector_size);
+        const int liw = 10 * n;
+        dsyevr_("V", "I", "L", &n, work.data(), &n, &zero, &zero, &first, &last, &zero, &found, eigenvalues.data(),
+                vectors, &n, iwork.data() + liw, scratch, &lw, iwork.data(), &liw, &info);
+        if (info != 0 || found != last)
+            throw std::runtime_error("CI: incomplete dsyevr eigensolve, info=" + std::to_string(info));
+        // Preserve the initial basis for unequal weights on tied states and
+        // the complete subspace for alignment at a degenerate boundary.
+        for (std::size_t i = 0; i < roots && !full; ++i)
+            full = tied(i, i + 1);
+        if (!full)
+            std::copy_n(vectors, vector_size, matrix.data());
+    }
+    if (full)
+    {
+        const int lw = static_cast<int>(work.size());
+        const int liw = static_cast<int>(iwork.size());
+        dsyevd_("V", "L", &n, matrix.data(), &n, eigenvalues.data(), work.data(), &lw, iwork.data(), &liw, &info);
+        if (info != 0)
+            throw std::runtime_error("CI: dsyevd failed, info=" + std::to_string(info));
+    }
     ground.energy = eigenvalues.front();
     std::copy_n(matrix.data(), n, ground.c.data());
-}
-
-CiSolution dense_ci_solve(const xt::xtensor<double, 2>& h, const xt::xtensor<double, 4>& g, double v_shift, int n_alpha,
-                          int n_beta, CiDiagnostics* diagnostics)
-{
-    const int n_mo = static_cast<int>(h.shape(0));
-    internal::DenseCiWorkspace workspace;
-    workspace.prepare(n_mo, n_alpha, n_beta);
-    workspace.assemble(h, g, v_shift);
-    // DSYEVD destroys H. Retain it only for the single-shot FCI residual.
-    xt::xtensor<double, 2> hci;
-    if (diagnostics)
-        hci = workspace.matrix;
-    workspace.diagonalize();
-    auto& sol = workspace.ground;
-    if (diagnostics)
-    {
-        const auto nd = sol.c.size();
-        const auto n_b = sol.betas.size();
-        const auto hc = xt::linalg::dot(hci, sol.c);
-        double norm2 = 0;
-        double residual2 = 0;
-        double alpha = 0;
-        double beta = 0;
-        for (std::size_t i = 0; i < nd; ++i)
-        {
-            const int a = __builtin_popcountll(sol.alphas[i / n_b]);
-            const int b = __builtin_popcountll(sol.betas[i % n_b]);
-            if (a != n_alpha || b != n_beta)
-                throw std::logic_error("CI: invalid determinant population");
-            const double weight = sol.c(i) * sol.c(i);
-            const double r = hc(i) - sol.energy * sol.c(i);
-            norm2 += weight;
-            residual2 += r * r;
-            alpha += weight * a;
-            beta += weight * b;
-        }
-        if (!(std::abs(norm2 - 1) <= 1e-10))
-            throw std::runtime_error("CI: ground state is not normalized");
-        *diagnostics = {std::sqrt(residual2 / norm2), alpha / norm2, beta / norm2};
-    }
-    return std::move(workspace.ground);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the nesting is the occupied and empty orbitals of each determinant pair

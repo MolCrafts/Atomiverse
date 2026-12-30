@@ -13,11 +13,11 @@ differ.
 
 ## Single point with forces
 
-Use an isolated, closed-shell molecule containing H, C, N, O and F in any
+Use an isolated molecule containing H, C, N, O, F, P and S in any
 combination. Supply atomic numbers and positions in Å. Use a box large
-enough that no pair wraps across a face. The charge defaults to zero and
-must give an even valence electron count that fits the basis. Occupations
-are integers. This example stretches neutral hydrogen fluoride to 1.12 Å.
+enough that no pair wraps across a face. The defaults are a neutral molecule
+and a singlet, which requires an even valence electron count that fits the
+basis. This example evaluates a distorted phosphine sulfide (H₃PS).
 
 ```python
 import atomiverse as atv
@@ -28,11 +28,11 @@ frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 frame.box = molpy.Box.cube(20.0)
 atoms = molpy.Block()
-atoms.insert("atomic_number", np.array([1, 9], dtype=np.uint32))
-atoms.insert("mass", np.array([1.008, 18.998403163]))
-atoms.insert("x", np.array([0.0, 1.12]))
-atoms.insert("y", np.zeros(2))
-atoms.insert("z", np.zeros(2))
+atoms.insert("atomic_number", np.array([15, 16, 1, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([30.974, 32.06, 1.008, 1.008, 1.008]))
+atoms.insert("x", np.array([0.0, 0.08, 1.360, -0.695, -0.635]))
+atoms.insert("y", np.array([0.0, -0.06, 0.035, 1.153, -1.201]))
+atoms.insert("z", np.array([0.0, 1.94, -0.47, -0.51, -0.44]))
 frame["atoms"] = atoms
 
 method = atv.semiempirical.GFN2(charge=0)
@@ -56,7 +56,7 @@ the Fock matrix at the same input. The reported residual, energy and
 forces use this final solve.
 
 In C++, set `eval.set_units("metal")` on `cpu::Evaluate` for Å and eV.
-Register `cpu::semiempirical::GFN2{charge}` on `evaluate::Phase::evaluate`.
+Register `cpu::semiempirical::GFN2{charge, multiplicity}` on `evaluate::Phase::evaluate`.
 For a finite-difference Hessian, enable forces and register the method
 on `vib::Phase::force` of `cpu::vib::Hessian`.
 
@@ -73,10 +73,141 @@ components were compared with xtb 6.8.0, including the two water components affe
 by the 6.7.1 orientation error. The [reference record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
 explains how the reference was checked.
 
+## Static electric field
+
+Use the same isolated molecule and Frame as above. Supply a
+finite Cartesian field in atomic units \(E_h/(e\,a_0)\), independent of the
+Frame units. Each call replaces the previous field. Changing it clears
+the method's last results and SCC diagnostics. A nonzero field requires
+the cluster boundary because its linear potential is not periodic.
+
+```python
+method.set_max_iter(250)
+method.set_electric_field((0.001, 0.0, 0.0))
+forces_in_field = method.calc_forces(frame)
+energy_in_field = method.last_energy()
+print(method.electric_field, forces_in_field)
+method.set_electric_field((0.0, 0.0, 0.0))
+method.calc_energy(frame)
+print("Relaxed energy shift (eV)", energy_in_field - method.last_energy())
+```
+
+The field couples to the Mulliken charges \(q_A\) and local electronic
+dipoles \(\boldsymbol\mu_A\) at each SCC iteration. In atomic units the
+extra energy is
+
+\[
+E_{\rm field}=-\mathbf F\cdot\sum_A(q_A\mathbf R_A+\boldsymbol\mu_A).
+\]
+
+Positions \(\mathbf R_A\) are measured in Bohr from the input coordinate
+origin. Translating a molecule of net charge \(Q\) by \(\mathbf t\)
+changes its energy by \(-Q\mathbf F\cdot\mathbf t\). The total force is
+\(Q\mathbf F\). Individual forces include both the explicit \(q_A\mathbf F\)
+and the effects of the relaxed density. The field stays fixed when the
+molecule rotates.
+
+## Open-shell molecules
+
+Set `multiplicity` explicitly for a radical. Neutral methyl has seven valence
+electrons. The doublet has three doubly occupied orbitals and one singly
+occupied orbital. The following example uses a distorted geometry in Å.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+xyz = np.array([[0, 0, 0], [1.09, 0.03, 0.02], [-0.56, 0.94, -0.04], [-0.51, -0.96, 0.05]])
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([6, 1, 1, 1], dtype=np.uint32))
+for axis, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(axis, column.copy())
+frame["atoms"] = atoms
+
+method = atv.semiempirical.GFN2(charge=0, multiplicity=2)
+method.set_convergence(2e-9)
+method.set_max_iter(500)
+forces = method.calc_forces(frame)
+print(method.multiplicity, method.last_energy(), method.last_charges())
+print(forces)
+```
+
+The total energy is about −96.92237 eV. For triplet O₂ use
+`multiplicity=3` with the oxygen geometry. The 12 valence electrons
+fill five pairs and two singly occupied orbitals.
+
+## Periodic stress
+
+Choose `DftbBoundary.lattice` explicitly for a neutral singlet cell
+containing H, C, N, O or F with three periodic axes and positive volume.
+The calculation samples the Γ point with integer occupations. Replication
+changes the sampling, so a supercell can have a different stress.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+cell = [[5.31, 0.83, -0.47], [0.0, 5.68, 0.64], [0.0, 0.0, 6.11]]
+frame.box = molpy.Box(molpy.core.Cell.matrix(cell))
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1, 8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([1.31, 2.234, 0.958, 3.72, 4.518, 3.859]))
+atoms.insert("y", np.array([1.57, 1.729, 2.412, 3.91, 3.492, 4.841]))
+atoms.insert("z", np.array([1.84, 2.068, 1.531, 4.24, 4.589, 4.041]))
+frame["atoms"] = atoms
+method = atv.semiempirical.GFN2(boundary=atv.semiempirical.DftbBoundary.lattice)
+method.set_convergence(1e-9)
+method.set_max_iter(250)
+print(method.calc_stress(frame))
+print(frame.meta["stress"])
+```
+
+The first line gives intensive stress in eV/Å³ and the second gives the
+extensive virial in eV. Other unit styles use their pressure and energy
+units respectively. Both use xx, yy, zz, xy, xz, yz, with compression
+positive and tensor shears. The call updates energy and charges, preserves
+existing forces and leaves the Frame unchanged on an SCC failure.
+Use `calc_forces(frame)` for nuclear forces. The default cluster boundary
+rejects stress. Standalone lattice calls install the full neighbor list.
+When mounting the method on an evaluator driver, supply a neighbor list
+covering 50 Bohr on a single process. Give the cutoff in the driver's
+length unit, for example 27 Å in metal units or 2.7 nm in nano units.
+The skin does not count toward this cutoff.
+
+```python
+driver = atv.Evaluate(units="nano")
+driver.set_neighbor(atv.neighbor.NeighborList(2.7, 0.1))
+driver.set_evaluator(method)
+driver.run(frame)
+print(frame.meta["stress"])  # extensive virial in the input Frame's energy unit
+```
+
+Cell changes between run segments refresh the lattice storage. Within a
+segment the grids have room for an extra shell in each direction. If a
+larger deformation exceeds the reserved space, restart with the new cell.
+
+At fixed fractional coordinates the virial is \(-\partial E/\partial
+\epsilon\). Each image contributes its own displacement dyadic before
+forces on equivalent atoms are combined. This keeps the self-image
+virial even when the corresponding forces cancel. The overlap term uses
+the occupied energy-weighted density. The shell interaction splits off
+the periodic sums of \(1/r\) and \(1/r^3\), leaving a residual of order
+\(r^{-5}\). The reciprocal phases are invariant under strain, while the
+weights and multipole projections change. Normalized nearest-image
+weights contribute their own derivatives. D4 includes the charge response
+in the SCC potential and the three edge derivatives of each neutral triple.
+
 ## Method
 
 **GFN2-xTB energy** (Bannwarth et al., *J. Chem. Theory Comput.* **15**, 1652
-(2019), DOI 10.1021/acs.jctc.8b01176) — closed-shell molecular SCC:
+(2019), DOI 10.1021/acs.jctc.8b01176) — restricted molecular SCC:
 
 \[
 E = \operatorname{Tr}(P H^{0})
@@ -84,7 +215,7 @@ E = \operatorname{Tr}(P H^{0})
   + E^{(3)}
   + E_{\mathrm{rep}}
   + E_{\mathrm{D4}}
-  + E_{\mathrm{AES}}.
+  + E_{\mathrm{AES}} + E_{\mathrm{field}}.
 \]
 
 | Term | Role |
@@ -93,6 +224,7 @@ E = \operatorname{Tr}(P H^{0})
 | \(E_{\mathrm{IES}}\) | Shell-resolved (DFTB2-style) isotropic electrostatics, \(\gamma_{AB}\) with \(g_{\exp}=2\) |
 | \(E^{(3)}\) | On-site cubic \(\frac13\sum_l \Gamma_l q_l^3\) in the shell charge \(q_l\) |
 | \(E_{\mathrm{rep}}\) | Screened \(Z_{\mathrm{eff}}\) pair repulsion |
+| \(E_{\mathrm{field}}\) | [Uniform field](#static-electric-field) coupled to charges and dipoles, zero by default |
 | \(E_{\mathrm{D4}}\) | Self-consistent Grimme D4 (\(C_6\) scaled by the SCC Mulliken charges) — **Fock potential** \(\partial E/\partial q\); GFN2 damping \(s_6=1\), \(s_8=2.7\), \(a_1=0.52\), \(a_2=5\), \(s_9=5\) |
 | \(E_{\mathrm{AES}}\) | Anisotropic electrostatics (charge–dipole \(f_3\), charge–quadrupole and dipole–dipole \(f_5\)) + dipole/quadrupole AXC on the cumulative multipoles of every atom (H included) — **Fock potential** |
 
@@ -107,8 +239,29 @@ D4 + AES. The tables are in `basis_data/gfn2_xtb_tables.h`. Unsupported
 
 \(H^{0}\) is the CN-shifted STO-\(n\)G valence Hamiltonian (tblite
 `get_hamiltonian` scales \(k_{s}=1.85\), \(k_{p}=2.23\),
-\(w_{\mathrm{exp}}=0.5\)). Occupation is restricted integer filling (8 valence
-electrons on H₂O).
+\(w_{\mathrm{exp}}=0.5\)). At 0 K the molecular charge is subtracted
+from the reference valence population to obtain \(N\). For multiplicity
+\(M=2S+1\), set \(u=M-1\) and \(b=(N-u)/2\). In order of increasing
+energy, the first \(b\) spatial orbitals have weight 2, the next \(u\)
+have weight 1 and the rest have weight 0. Both spins share one Hamiltonian.
+These weights \(f_i\) enter both \(P=\sum_i f_i c_i c_i^\top\) and the Pulay
+term through \(W=\sum_i f_i \varepsilon_i c_i c_i^\top\).
+
+Phosphorus and sulfur each add nine orbitals. The 3s and 3p shells use
+four Gaussian primitives each and the 3d shell uses three. The reference
+shell populations are (1.5, 3.5, 0) for P and (2, 4, 0) for S. The empty
+reference d shell participates in the eigenproblem and charge response.
+The off-site couplings are \(K_{sd}=K_{pd}=2\) and \(K_{dd}=2.23\).
+The cubic coefficient scales by 1, 1/2 and 1/4 for s, p and d.
+
+For pairs involving d, each primitive pair shares one table per axis for
+overlap and moments through second order. The derivative on the first
+center uses \(2\alpha I_{i+1}-iI_{i-1}\) for Cartesian power \(i\).
+After contraction, the six Cartesian products transform to five real
+traceless harmonics. The work is linear in the number of primitive pairs
+for fixed angular momenta. Both energies and derivatives omit pairs with
+\(\alpha\beta R^2/(\alpha+\beta)>25\). One-center s–d quadrupoles and
+p–d dipoles contribute even when the overlap vanishes.
 
 ### Anisotropic electrostatics {#anisotropic-electrostatics}
 
@@ -208,7 +361,7 @@ are not assembled.
 
 | Piece | Atomiverse | Reference |
 | ----- | ---------- | --------- |
-| H/C/N/O/F element rows (ζ, ε, Hubbard, \(d/q_{\mathrm{kernel}}\), AES radii) | `basis_data/gfn2_xtb_tables.h` | xtb `param_gfn2-xtb.txt` / tblite `gfn2.f90` |
+| H/C/N/O/F/P/S element rows (ζ, ε, Hubbard, \(d/q_{\mathrm{kernel}}\), AES radii) | `basis_data/gfn2_xtb_tables.h` | xtb `param_gfn2-xtb.txt` / tblite `gfn2.f90` |
 | AES damping exponents (\(a_3=3\), \(a_5=4\)) | same header | tblite 0d molecular kernel |
 | D4 damping | self-consistent D4 with GFN2 atom and hydrogen reference charges at the SCC charges + GFN2 \(s_{6,8,9},a_{1,2}\) | xtb GFN2 D4 |
 | Other elements | **unsupported** (throw) | xtb is all-element |
@@ -324,11 +477,14 @@ Atomiverse matches FD of xtb’s own energies, rotated-frame xtb and tblite
 
 ## Limitations
 
-- **H/C/N/O/F tables only.** Unsupported \(Z\) throws.
-- **Closed-shell even-electron only.** Odd / non-integer valence count throws.
+- **H/C/N/O/F/P/S tables only.** Unsupported \(Z\) throws.
+- **Restricted integer occupations only.** Both \(b\) and \(u\) must be
+  nonnegative integers and \(b+u\) must fit the basis. An odd electron
+  count with the default singlet raises an error. There is no automatic
+  spin assignment, thermal smearing or spin-dependent potential.
 - **No dipole–quadrupole / quadrupole–quadrupole pair ranks** (not GFN2
   terms).
-- No ALPB/GBSA, CPCM-X, spin, PBC, sTDA. GFN-FF is a classical force field and
+- No ALPB/GBSA, CPCM-X, sTDA. GFN-FF is a classical force field and
   outside this method.
 
 Sibling methods: GFN0 is [`gfn0-xtb-forces`](semiempirical-gfn0-xtb.md#gfn0-xtb-forces) /

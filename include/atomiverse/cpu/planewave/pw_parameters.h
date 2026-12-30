@@ -50,7 +50,8 @@ class PWParameters
     ///
     /// The Davidson residual target follows from it:
     /// `internal::band_residual_target(tol)` = 0.1·tol [Ha]. Restricted fixed
-    /// occupations use up to three more guard digits.
+    /// occupations use up to three more guard digits. PAW requires both
+    /// the Fourier density and on-site density residual norms to pass.
     /// @param tol L2 norm of the density change (dimensionless), > 0. Default 1e-6.
     /// @throws std::invalid_argument when @p tol is not finite and > 0.
     void set_convergence(double tol);
@@ -81,7 +82,7 @@ class PWParameters
     ///        Fixed occupations keep N↑−N↓ = multiplicity−1. Smearing only
     ///        seeds the first spin split with it.
     /// @throws std::invalid_argument when @p multiplicity < 1, or > 1 without
-    ///         spin polarization.
+    ///         spin polarization, or when PAW is asked to polarize.
     void set_spin(bool polarized, std::optional<int> multiplicity = {});
     /// @brief Whether the two spin densities are solved separately.
     [[nodiscard]] bool spin_polarized() const { return spin_polarized_; }
@@ -89,7 +90,8 @@ class PWParameters
     [[nodiscard]] std::optional<int> multiplicity() const { return multiplicity_; }
 
     /// @brief Occupation of the bands around the Fermi level.
-    /// @param kind `Smearing::none` (default) keeps fixed occupations. With
+    /// @param kind PAW and TS accept only fixed or Fermi–Dirac occupations.
+    ///        `Smearing::none` (default) keeps fixed occupations. With
     ///        spin, both channels share one chemical potential.
     /// @param width_ry Smearing width [Ry], > 0.
     /// @param order Methfessel–Paxton order, >= 1; the other kinds ignore it.
@@ -112,8 +114,10 @@ class PWParameters
 
     /// @brief FFT grid of the density and of the XC quadrature. Without this
     ///        call the cutoff gives the grid, padded for XC.
-    /// @param points Even point counts along x, y, z, at least the automatic
-    ///        grid of the cell (checked at the solve).
+    /// @param points Even point counts along x, y, z. Each must reach the automatic
+    ///        grid for norm-conserving potentials. For PAW the minimum per axis
+    ///        is 2(1 + max |h|) over retained density indices h on that axis.
+    ///        The solve checks these cell-dependent bounds.
     /// @throws std::invalid_argument when a count is not even and > 0.
     void set_grid(std::array<int, 3> points);
     /// @brief Explicit FFT grid; empty when the cutoff decides.
@@ -131,6 +135,7 @@ class PWParameters
     PWParameters(const char* owner,
                  std::vector<std::shared_ptr<const ::ATV::electronic::NormConservingPotential>> potentials,
                  double ecut_ry, cpu::xc::XCType xc, ATV::pw::Dispersion dispersion);
+    PWParameters(const char* owner, double ecut_ry, cpu::xc::XCType xc, ATV::pw::Dispersion dispersion);
     PWParameters(const PWParameters&) = default;
     PWParameters(PWParameters&&) = default;
     ~PWParameters() = default;

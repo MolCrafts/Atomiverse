@@ -14,9 +14,9 @@ namespace ATV::cpu
 
 /// @brief Harmonic bond stretching: V = K(r − r₀)².
 ///
-/// Thread-parallel with per-thread force reduction buffers
-/// (Newton's 3rd law). Multi-rank ownership filter is owned by the
-/// `cpu::Bond` base — derived class only computes per-bond math.
+/// On each topology rebuild, evaluation throws `std::runtime_error` if an
+/// owned atom's `num_bond` is outside the inclusive range [0, `bond_per_atom`].
+/// Each raw bond type indexes a coefficient row in the K and r0 tables.
 class BondHarmonic : public Bond
 {
   public:
@@ -36,6 +36,8 @@ class BondHarmonic : public Bond
     void compute(const LaunchContext& ctx) override;
 
   private:
+    friend class ATV::cpu::internal::BondedTypes;
+    friend class BondNanotubeStretch;
     std::vector<double> K_, r0_;
 
     /// @brief Resolved-tuple cache; rebuilt on migration / halo full rebuild.

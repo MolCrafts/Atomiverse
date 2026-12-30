@@ -3,7 +3,9 @@
 #include "atomiverse/cpu/path/internal/rpmd_contraction.h"
 #include "atomiverse/cpu/path/internal/rpmd_modes.h"
 #include "atomiverse/cpu/units/frame.h"
+#include <algorithm>
 #include <exception>
+#include <limits>
 #include <numeric>
 #include <utility>
 
@@ -20,7 +22,8 @@ using Passes = std::vector<std::unique_ptr<internal::StaticForces>>;
 class RingIntegrator final : public Integrator, public TimestepProvider
 {
   public:
-    RingIntegrator(ReplicaSet& band, double omega, double dt, double scale) : modes_(band, omega, dt, 0, scale), dt_(dt)
+    RingIntegrator(ReplicaSet& band, double omega, double dt, double scale, std::optional<internal::LocalPile> pile)
+        : modes_(band, omega, dt, 0, scale, std::move(pile)), dt_(dt)
     {
     }
     [[nodiscard]] std::string name() const override { return "ring_polymer"; }
@@ -35,11 +38,13 @@ class RingIntegrator final : public Integrator, public TimestepProvider
     {
         if (ctx.at(ATV::md::Phase::initial_integrate))
         {
+            modes_.pile_half_step();
             modes_.advance(dt_ / 2);
         }
         else
         {
             modes_.kick(dt_ / 2);
+            modes_.pile_half_step();
         }
     }
 
@@ -186,10 +191,101 @@ void require_ring_state(const Frame& f, int n, bool trapped, units::Style style)
     }
 }
 
-// Move every bead by its image flags. infer instead places each bead next to
-// its predecessor, which is unique only for links shorter than half the box.
+constexpr auto kNeedImages = "Rpmd: ambiguous or winding ring requires explicit images";
+
+void lift_triclinic(ReplicaSet& band, bool infer)
+{
+    const auto& box = band.frame(0).box;
+    const int n = band.frame(0).nlocal();
+    const double height = std::min({box.face_height(0), box.face_height(1), box.face_height(2)});
+    std::array<Vec3, 7> shifts;
+    if (infer)
+    {
+        for (int t = 1; t < 8; ++t)
+        {
+            shifts[t - 1] = box.to_cartesian(
+                {static_cast<double>(t & 1), static_cast<double>((t >> 1) & 1), static_cast<double>(t >> 2)});
+        }
+    }
+    auto unique_link = [&](const Vec3& delta) {
+        Vec3 e = delta;
+        box.min_image(e[0], e[1], e[2]);
+        // Every nonzero translation spans at least one face height.
+        constexpr double eps = 64 * std::numeric_limits<double>::epsilon();
+        if (4 * e.norm_squared() < (1 - eps) * height * height)
+            return e;
+
+        // A tied image cannot differ by an all-even translation: its
+        // midpoint would be a closer image. For each other parity t,
+        // 2 MIC((e - Ht)/2) minimizes |e - H(t + 2k)| over integer k.
+        // Factor the squared distance difference before summing axes.
+        for (const auto& shift : shifts)
+        {
+            Vec3 c = (e - shift) * .5;
+            box.min_image(c[0], c[1], c[2]);
+            c = c * 2;
+            const double scale = std::max({delta.norm(), shift.norm(), e.norm()});
+            if ((c - e).dot(c + e) <= eps * scale * (c.norm() + e.norm()))
+                throw std::invalid_argument(kNeedImages);
+        }
+        return e;
+    };
+
+    const auto& first = band.frame(0);
+    const auto x0 = first.span(kAtom_x);
+    const auto y0 = first.span(kAtom_y);
+    const auto z0 = first.span(kAtom_z);
+    for (int b = 0; b < band.size(); ++b)
+    {
+        auto& f = band.frame(b);
+        auto images = f.span(kAtom_image);
+        auto x = f.span(kAtom_x);
+        auto y = f.span(kAtom_y);
+        auto z = f.span(kAtom_z);
+        const auto& prev = band.frame(b ? b - 1 : 0);
+        const auto xp = prev.span(kAtom_x);
+        const auto yp = prev.span(kAtom_y);
+        const auto zp = prev.span(kAtom_z);
+        for (int i = 0; i < n; ++i)
+        {
+            Vec3 q{x[i], y[i], z[i]};
+            if (!infer)
+            {
+                const auto* image = images.data() + 3 * static_cast<size_t>(i);
+                q = q + box.to_cartesian({static_cast<double>(image[0]), static_cast<double>(image[1]),
+                                          static_cast<double>(image[2])});
+            }
+            else if (b > 0)
+            {
+                const Vec3 previous{xp[i], yp[i], zp[i]};
+                q = previous + unique_link(q - previous);
+                if (b == band.size() - 1)
+                {
+                    const Vec3 closing = Vec3{x0[i], y0[i], z0[i]} - q;
+                    const auto winding = box.to_fractional(closing - unique_link(closing));
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        if (std::round(winding[d]) != 0)
+                            throw std::invalid_argument(kNeedImages);
+                    }
+                }
+            }
+            x[i] = q[0];
+            y[i] = q[1];
+            z[i] = q[2];
+        }
+        std::fill_n(images.data(), 3 * n, 0);
+    }
+}
+
+// Use explicit images unless the initial beads omitted them.
 void lift_ring(ReplicaSet& band, bool infer)
 {
+    if (!band.frame(0).box.is_orthorhombic())
+    {
+        lift_triclinic(band, infer);
+        return;
+    }
     const int p = band.size();
     const int n = band.frame(0).nlocal();
     const auto axes = band.frame(0).box.periodic();
@@ -214,8 +310,7 @@ void lift_ring(ReplicaSet& band, bool infer)
                     if (std::abs(delta) == length / 2 ||
                         (b == p - 1 && std::abs(prev[i] + delta - first[i]) >= length / 2))
                     {
-                        throw std::invalid_argument("Rpmd: ambiguous or winding ring requires "
-                                                    "explicit images");
+                        throw std::invalid_argument(kNeedImages);
                     }
                     q[i] = prev[i] + delta;
                 }
@@ -256,6 +351,16 @@ Rpmd::Rpmd(int beads, double temperature, double dt, double trap, units::UnitSys
     if (p_ > std::numeric_limits<int>::max() / 3)
         throw std::invalid_argument("Rpmd: too many beads");
 }
+void Rpmd::set_local_pile(double tau_centroid, std::uint64_t seed)
+{
+    if (owner_ || md_)
+        throw std::logic_error("Rpmd: set local PILE before the first run");
+    if (trap_ != 0)
+        throw std::invalid_argument("Rpmd: use Pimd for local PILE in a trap");
+    if (!(tau_centroid > 0) || !std::isfinite(tau_centroid))
+        throw std::invalid_argument("Rpmd: tau_centroid must be finite and positive");
+    pile_ = PileSettings{tau_centroid, seed};
+}
 Evaluate& Rpmd::slot(Passes& passes, int count, int index)
 {
     if (owner_)
@@ -293,7 +398,13 @@ void Rpmd::assemble(const units::UnitSystem& system, double omega, double scale)
     md_ = std::make_unique<md::MD>();
     md_->set_units(system.name());
     md_->enable_profiling(ProfileLevel::off);
-    md_->set_integrator(RingIntegrator{*band_, omega, dt_, scale});
+    std::optional<internal::LocalPile> thermostat;
+    if (pile_)
+    {
+        thermostat.emplace(p_, 3ULL * band_->frame(0).nlocal(), 1., p_ * system.thermal_energy(temperature_),
+                           omega * omega, dt_, pile_->tau, pile_->seed);
+    }
+    md_->set_integrator(RingIntegrator{*band_, omega, dt_, scale, std::move(thermostat)});
     md_->set_evaluator(RingForces{*band_, fast_, slow_});
     md_->build();
 }
@@ -393,9 +504,10 @@ void Rpmd::run(Frame& frame, BigInt steps)
     if (n <= 0)
         throw std::invalid_argument("Rpmd: supply atoms");
     const bool periodic = frame.box.periodic() != std::array<bool, 3>{};
-    if (periodic && !frame.box.is_orthorhombic())
-        throw std::invalid_argument("Rpmd: use an orthorhombic periodic box");
     require_ring_state(frame, n, trap_ != 0, units_.style);
+    const bool interacting = !fast_.empty() || !slow_.empty();
+    if (pile_ && !interacting)
+        throw std::invalid_argument("Rpmd: local PILE requires set_evaluator or set_slow_evaluator");
     if (!owner_)
         start_ring(frame);
     // Only the force evaluator sees wrapped positions during propagation.
@@ -405,7 +517,6 @@ void Rpmd::run(Frame& frame, BigInt steps)
     const auto system = units::for_frame(units_, frame);
     const double scale = system.kinetic_energy.scale();
     const double omega2 = p_ * ATV::path::internal::pimd_spring(temperature_, p_, 1., system) / scale;
-    const bool interacting = !fast_.empty() || !slow_.empty();
     if (interacting)
     {
         if (!md_)

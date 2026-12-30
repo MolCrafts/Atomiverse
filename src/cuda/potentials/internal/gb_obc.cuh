@@ -272,7 +272,7 @@ struct ObcState
             }
         }
         types = self.model_.types(ctx.runtime.units, name);
-        k = ctx.runtime.units.coulomb_constant() * self.model_.dielectric_difference;
+        k = ctx.runtime.units.coulomb_constant() * self.model_.dielectric_difference();
         const int n = f.n_local();
         const int padded = ((n + width - 1) / width) * width;
         slots.resize(padded);

@@ -97,6 +97,24 @@ TEST(NearestPairs, ForEachVisitsMinimumImageOnce)
     }
 }
 
+TEST(NearestPairs, ForEachSelectsByOwnerAcrossPeriodicFaces)
+{
+    // Row 2 is at x = 6. Its nearest image to row 0 is at x = -3.
+    const auto f = sites(3, 0, cpu::Box::cubic(9.));
+    cpu::FramePairs list(f, 5.4, cpu::NeighborListMode::Full);
+    const auto ctx = list.context();
+    const cpu::NearestPairs pairs(ctx, cpu::NeighborListMode::Full, 5.3, "test");
+    int visits = 0;
+    const auto visit = [&](int j, double dx, double, double, double r2) {
+        ++visits;
+        EXPECT_EQ(j, 2);
+        EXPECT_NEAR(dx, 3., 1e-12);
+        EXPECT_NEAR(r2, 9., 1e-12);
+    };
+    pairs.for_each(0, visit, [](int j) { return j == 2; });
+    EXPECT_EQ(visits, 1);
+}
+
 TEST(NearestPairs, ForEachCountsATieOfTwoImagesOnce)
 {
     Mat3 cell = Mat3::diagonal(8., 8., 8.);

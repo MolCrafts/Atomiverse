@@ -3,6 +3,7 @@
 ///        solver of cpu/multiscale/qmmm_polarizable.h.
 #include <cmath>
 #include <gtest/gtest.h>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -35,9 +36,11 @@ TEST(QmmmPolarizable, SolveInducedDipolesThrowsWhenUnconverged)
     const double alpha[2] = {50.0, 50.0};
     const double e_perm[6] = {1, 0, 0, -1, 0, 0};
     std::vector<double> mu;
+    int used = 0;
     EXPECT_THROW(cpu::solve_induced_dipoles(2, pos, alpha, e_perm, 0.39, 1e-16,
-                                            /*max_iter=*/1, mu),
+                                            /*max_iter=*/1, mu, &used),
                  std::runtime_error);
+    EXPECT_EQ(used, 1);
 }
 
 TEST(QmmmPolarizable, AsNeighborConsumerCoversBothCutoffs)
@@ -46,4 +49,37 @@ TEST(QmmmPolarizable, AsNeighborConsumerCoversBothCutoffs)
     ASSERT_NE(qmmm.as_neighbor_consumer(), nullptr);
     EXPECT_EQ(qmmm.neighbor_cutoff(), 20.0);
     EXPECT_EQ(qmmm.neighbor_list_mode(), cpu::NeighborListMode::Full);
+}
+
+TEST(QmmmPolarizable, SolveInducedDipolesMatchesAxialSusceptibility)
+{
+    // Applequist axial eigenvalue 2/r³ = 1/4 at r = 2. The equations
+    // u = 1 + v/4, v = 2(1 + u/4) give u = 12/7 and v = 20/7.
+    const double pos[9] = {0, 0, 0, 2, 0, 0, 0, 0, 0};
+    const double alpha[3] = {1, 2, 0};
+    const double field[9] = {1, 0, 0, 1, 0, 0, 5, 0, 0};
+    std::vector<double> mu;
+    const double energy = cpu::solve_induced_dipoles(3, pos, alpha, field, 0, 1e-14, 100, mu);
+    EXPECT_NEAR(mu[0], 12. / 7, 1e-13);
+    EXPECT_NEAR(mu[3], 20. / 7, 1e-13);
+    EXPECT_EQ(mu[6], 0);
+    EXPECT_NEAR(energy, -16. / 7, 1e-13);
+}
+
+TEST(QmmmPolarizable, SolveInducedDipolesRejectsCoincidentActiveSites)
+{
+    const double pos[6] = {};
+    const double alpha[2] = {1, 2};
+    const double field[6] = {};
+    std::vector<double> mu;
+    EXPECT_THROW(cpu::solve_induced_dipoles(2, pos, alpha, field, 0.39, 1e-12, 10, mu), std::invalid_argument);
+}
+
+TEST(QmmmPolarizable, SolveInducedDipolesRejectsNonfiniteUpdate)
+{
+    const double pos[3] = {};
+    const double alpha = 1;
+    const double field[3] = {0, std::numeric_limits<double>::quiet_NaN(), 0};
+    std::vector<double> mu;
+    EXPECT_THROW(cpu::solve_induced_dipoles(1, pos, &alpha, field, 0, 1e-12, 10, mu), std::runtime_error);
 }

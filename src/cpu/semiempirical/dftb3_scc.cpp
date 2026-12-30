@@ -39,10 +39,10 @@ Dftb3Scc::Dftb3Scc(std::vector<double> hubbard_u, std::vector<double> hubbard_de
 }
 
 Dftb3Scc::Dftb3Scc(const std::vector<double>& u, const std::vector<double>& du, const std::vector<double>& distance,
-                   const std::vector<int>& species)
+                   const std::vector<int>& species, std::optional<double> exponent)
     : Dftb3Scc(static_cast<int>(u.size()))
 {
-    refresh(u, du, distance, species);
+    refresh(u, du, distance, species, exponent);
 }
 
 Dftb3Scc::Dftb3Scc(int atoms) : n_(atoms)
@@ -76,20 +76,20 @@ double Dftb3Scc::screening_cutoff(double ua, double ub)
 }
 
 void Dftb3Scc::refresh(const std::vector<double>& u, const std::vector<double>& du, const std::vector<double>& distance,
-                       const std::vector<int>& species)
+                       const std::vector<int>& species, std::optional<double> exponent)
 {
     if (species.size() != static_cast<std::size_t>(n_) || u.size() != species.size() || du.size() != species.size() ||
         distance.size() != pairs_.size() || pairs_.empty())
         throw std::invalid_argument("DFTB3: molecular workspace size mismatch");
     for (double value : du)
     {
-        if (value == 0 || !std::isfinite(value))
-            throw std::invalid_argument("Dftb3Scc: Hubbard derivative must be filled and all nonzero");
+        if (!std::isfinite(value))
+            throw std::invalid_argument("Dftb3Scc: Hubbard derivative must be finite");
     }
     // Bracket the 1e-10 Ha crossing and stop when the variation across the
     // bracket is below 1e-10. Cache this once per species pair. The unscreened
     // tail never ends.
-    double cut[9][9]{};
+    GammaScreening screening[9][9]{};
     for (int z : species)
     {
         if (z != 1 && z != 6 && z != 7 && z != 8)
@@ -107,18 +107,19 @@ void Dftb3Scc::refresh(const std::vector<double>& u, const std::vector<double>& 
             }
             if (!(distance[i] > dftb_gamma::kTolSameDist) || !std::isfinite(distance[i]))
                 throw std::invalid_argument("DFTB3: invalid interatomic distance");
-            auto& limit = cut[species[a]][species[b]];
-            if (limit == 0)
+            auto& entry = screening[species[a]][species[b]];
+            if (entry.cutoff == 0)
             {
-                limit = cut[species[b]][species[a]] = screening_cutoff(u[a], u[b]);
+                entry = screening[species[b]][species[a]] =
+                    GammaScreening(species[a], species[b], u[a], u[b], exponent);
             }
-            if (distance[i] > limit)
+            if (distance[i] > entry.cutoff)
             {
                 const double inv = 1 / distance[i];
                 pairs_[i] = {inv, -inv * inv, 0, 0};
                 continue;
             }
-            const DampedGamma g(distance[i], u[a], u[b], species[a] == 1 || species[b] == 1);
+            const DampedGamma g(distance[i], u[a], u[b], entry.damping);
             pairs_[i] = {g.value, g.radial, g.u * du[a], g.ur * du[a]};
         }
     }
@@ -144,6 +145,34 @@ void Dftb3Scc::molecular_potential(const std::vector<double>& q, std::vector<dou
         }
         v[a] += shift;
     }
+}
+
+std::vector<double> Dftb3Scc::molecular_hessian(const std::vector<double>& q) const
+{
+    require_size(q);
+    if (pairs_.empty())
+        throw std::logic_error("DFTB3: molecular kernel required");
+    // Differentiate molecular_potential at fixed geometry. Each unordered pair
+    // contributes to both diagonal entries through Gq and once to the mixed
+    // derivative. G_aa = U'_a/2 gives an isolated-site correction q_a U'_a.
+    const auto n = q.size();
+    std::vector<double> f(pairs_.size());
+    for (std::size_t a = 0; a < n; ++a)
+    {
+        const auto aa = a * n + a;
+        f[aa] += pairs_[aa].gamma + 2 * q[a] * pairs_[aa].directed;
+        for (std::size_t b = a + 1; b < n; ++b)
+        {
+            const auto ab = a * n + b;
+            const auto ba = b * n + a;
+            const double gab = (2. / 3) * pairs_[ab].directed;
+            const double gba = (2. / 3) * pairs_[ba].directed;
+            f[aa] += gab * q[b];
+            f[b * n + b] += gba * q[a];
+            f[ab] = f[ba] = pairs_[ab].gamma + gab * q[a] + gba * q[b];
+        }
+    }
+    return f;
 }
 
 void Dftb3Scc::require_size(const std::vector<double>& dq) const

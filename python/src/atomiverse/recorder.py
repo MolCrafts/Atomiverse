@@ -11,7 +11,8 @@ escape hatch. ``XYZ(filename, freq)`` always goes through ``set_record``.
 
 In all recorders a
 record's ``step`` is the number of completed MD steps and holds the state
-after exactly that many steps (``time = step · dt``). A run of ``n`` steps
+after exactly that many steps. Recorded ``time`` sums the completed intervals
+in run time units. For a fixed interval, ``time = step · dt``. A run of ``n`` steps
 at cadence ``k`` records the initial state (step 0) and the states after
 steps ``k, 2k, …`` up to and including ``n``; ``Thermo`` also prints the
 last step of every run. A step is never recorded twice, so continued CUDA

@@ -6,6 +6,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <random>
 #include <string_view>
 #include <vector>
@@ -17,6 +18,11 @@
 
 namespace ATV::cpu::path
 {
+
+namespace internal
+{
+class HRemdSoft;
+}
 
 /// @brief Hamiltonian REMD: outer exchange loop + per-replica MD programs.
 ///
@@ -45,6 +51,51 @@ class HRemd
     /// @param seed Master RNG seed.
     explicit HRemd(std::vector<double> lambdas, double temperature = 300.0, double dt = 1.0,
                    BigInt steps_per_exchange = 10, std::uint64_t seed = 1);
+
+    ~HRemd();
+
+    /// @brief Outcome for adjacent slots at fixed temperature.
+    struct Decision
+    {
+        int left, right;                     ///< Zero-based slots.
+        double ui_x, uj_y, ui_y, uj_x;       ///< Local then cross potentials [run energy].
+        double log_ratio, probability, draw; ///< Log weight ratio, capped probability and uniform draw.
+        bool accepted;                       ///< True exactly when draw < probability.
+    };
+
+#if defined(ATV_HAS_MD) && defined(ATV_HAS_EVALUATE)
+    /// @brief Install a one-leg soft-core LJ template in place of callbacks.
+    /// @param epsilon Well depth [energy].
+    /// @param sigma Diameter [length].
+    /// @param cutoff Raw cutoff [length].
+    /// @param alpha Dimensionless soft-core strength.
+    /// @param power Dimensionless exponent of (1−λ).
+    void set_evaluator(double epsilon, double sigma, double cutoff, double alpha, double power);
+    /// @brief Add common harmonic stretches, indexed by raw bond type.
+    /// @param stiffness Coefficients of squared displacement [energy/length²].
+    /// @param length Equilibrium distances [length].
+    void set_evaluator(std::vector<double> stiffness, std::vector<double> length);
+    /// @brief Install the neighbor list shared in specification by all slots.
+    /// @param cutoff List cutoff [length], at least the LJ cutoff.
+    /// @param skin Verlet skin [length], default from the unit style.
+    void set_neighbor(double cutoff, std::optional<double> skin = std::nullopt);
+
+    /// @brief Replay one soft-core proposal without advancing the ladder or its RNG.
+    /// @param x Left configuration in run units, receives its final slot result.
+    /// @param y Right configuration with the same masses, tags, typed bonds and box.
+    /// @param left Zero-based lower slot index.
+    /// @param draw Uniform draw in [0,1).
+    /// @return Trial energies and outcome.
+    Decision attempt(Frame& x, Frame& y, int left, double draw) const;
+#endif
+    /// @brief Copy one live replica in the last caller's tag order.
+    /// @param index Zero-based slot.
+    /// @return Detached state including velocities and bath diagnostics in run units.
+    [[nodiscard]] Frame replica(int index) const;
+    /// @return Decisions in proposal order for the latest run.
+    [[nodiscard]] const std::vector<Decision>& trace() const { return trace_; }
+    /// @return Initial walker label at each slot.
+    [[nodiscard]] const std::vector<int>& assignment() const { return assignment_; }
 
     /// @brief Choose the unit style of every replica program (default lj). The
     ///        temperatures, `dt` and the exchange test are in this style.
@@ -90,9 +141,9 @@ class HRemd
     /// @param frame Initial state with finite positive masses for every atom.
     /// Continuation requires the same atom count and tags in any order.
     /// Incompatible output is rejected before any replica advances.
-    /// Receives slot-zero coordinates in caller tag
+    /// Receives slot-zero coordinates, images and forces in caller tag
     /// order and their potential under lambdas()[0] in kEnergy (run units).
-    /// @param n_exchanges Number of rounds, starting on even edges.
+    /// @param n_exchanges Number of rounds, alternating across calls for three or more slots.
     void run(cpu::Frame& frame, BigInt n_exchanges);
 
     /// @return Cumulative number of attempted pair exchanges.
@@ -101,6 +152,14 @@ class HRemd
     [[nodiscard]] BigInt exchange_accepts() const { return accepts_; }
 
   private:
+#if defined(ATV_HAS_MD) && defined(ATV_HAS_EVALUATE)
+    internal::HRemdSoft& configure_soft_();
+    std::unique_ptr<internal::HRemdSoft> soft_;
+#endif
+    std::vector<TagInt> caller_tags_;
+    std::vector<Decision> trace_;
+    std::vector<int> assignment_;
+    bool even_ = true;
     void ensure_built_(cpu::Frame& frame);
     void propagate_();
 

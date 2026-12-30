@@ -17,13 +17,97 @@ setup-time domain type `cpu::VoronoiVolume::volumes(frame)`
 (`cpu/observe/voronoi_volume.h`). `l_tf > 0` with a zero density or without
 volumes throws.
 
-Both sections use the CPU backend and the same empty gold capacitor:
+## Screening an open-z slab
+
+In Python, configure `atv.md.ConstPotBO` before `MD.set_observer` as in the
+[open-z example](md-constant-potential.md#open-z-ewald-cell). Both constructors
+accept `bo.set_thomas_fermi(l_tf=0.5, site_density=1/16)` or
+`bo.set_thomas_fermi(l_tf=0.5, site_volume=volumes)`. Each call replaces
+the previous choice. Read it back with `bo.l_tf`, `bo.site_density` and
+`bo.site_volume`. A zero length restores perfect-metal behavior.
+
+In C++, if MD borrows the solver with `sim.set_observer_ref(bo)`, you can
+change screening between runs. Call `sim.run(frame, 0)` to refresh charges
+and forces on the same Frame without advancing time. A run with steps
+refreshes them before its first half kick.
+
+For nonzero screening, give a finite positive density or one volume per
+owned input row. Electrode volumes must be finite and positive.
+They follow atom tags across sorts and stay fixed when sites move. Ion
+entries are ignored. The slab adds \(h_i=4\pi k_e l_{\mathrm{TF}}^2/v_i\)
+to each diagonal before the neutral solve. Its stored energy includes
+\(\tfrac12\sum_i h_i Q_i^2\). Fixed volumes contribute no explicit force
+or virial. Add `atv.md.ChargingWork` once with the same types and potentials
+to obtain the fixed-voltage potential \(U-\Psi^T Q\). Integral capacitance
+is reported as zero at zero bias.
+
+## Finite-image examples
+
+Both examples use the same empty gold capacitor:
 [`thomas-fermi-electrode`](#thomas-fermi-electrode) pins the induced charge and
 capacitance with a global site density, and
 [`voronoi-volume-tf`](#voronoi-volume-tf) pins the Voronoi tessellation and the
 per-site-volume form.
 
 Record of the comparison with the reference program: [`regressions/md/thomas-fermi/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/thomas-fermi).
+
+## Two-site capacitor in Python {#python-screening}
+
+Use `atv.md.ConstPotBO(eta)` for finite-cell screening. Here the two
+electrodes are 4 Å apart in vacuum, with Gaussian width 1.2 Å⁻¹ and
+potentials −0.5 and 1.5 V. A zero-step run solves for the initial charges.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+atoms = molpy.Block()
+for axis in "xy":
+    atoms.insert(axis, np.full(2, 20.0))
+atoms.insert("z", np.array([18.0, 22.0]))
+atoms.insert("tag", np.array([42, 17], dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint32))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.zeros(2))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+atv.units.annotate(frame, "metal")
+
+bo = atv.md.ConstPotBO(eta=1.2)
+bo.add_electrode(1, -0.5)
+bo.add_electrode(2, 1.5)
+bo.set_thomas_fermi(l_tf=0.75, site_volume=[10.0, 25.0])
+sim = atv.md.MD(dt=0.001, units="metal")
+sim.set_observer(bo)
+sim.set_evaluator(atv.md.FixEfield(0, 0, 0))
+sim.run(frame, 0)
+
+print(bo.total_charge(1))  # +0.05776288 e on the second registered electrode
+print(bo.capacitance)  # 0.02888144 e/V
+```
+
+The volumes are static. Supply one entry in Å³ per owned atom in the
+input frame, including a placeholder such as zero for every non-electrode
+row. Here tag 42 gets 10 Å³ and tag 17 gets 25 Å³. Internal sorting keeps
+each volume with its tag. Supply each new list in the row order of the
+next `sim.run`, even when reusing the same Frame. For example, if you
+reverse the rows to tags 17 and 42, use
+`bo.set_thomas_fermi(0.75, site_volume=[25.0, 10.0])` to keep the same
+assignment. For a common volume of 16 Å³, replace the setter call with
+`bo.set_thomas_fermi(l_tf=0.75, site_density=0.0625)` (density in Å⁻³).
+Each call replaces the previous setting. If the solver is already attached,
+call `sim.run(frame, 0)` again to refresh charges and forces without
+advancing time. Read the setting back through `bo.l_tf`,
+`bo.site_density` and `bo.site_volume`. The volume list is a copy.
+
+The screening length must be finite and nonnegative in Å. Zero restores a
+perfect metal. Positive screening requires a finite positive density or a
+nonempty volume list. The setter checks these conditions immediately.
+At run time the solver checks the list length and requires finite positive
+volumes on electrode rows. The same input rules apply to the four-argument
+open-z slab constructor.
 
 ## Physics
 
@@ -128,7 +212,7 @@ void solve_once(cpu::Frame& frame, cpu::md::ConstPotBO& conp) {
 
 ### The image range is a convergence knob, not a system property
 
-`ConstPotBO` builds \(A\) as a direct square-image lattice sum truncated at
+The one-argument `ConstPotBO(eta)` builds \(A\) as a direct square-image lattice sum truncated at
 half-range \(R\). The exact 2D-periodic elastance (MetalWalls `num_pbc 2`,
 Ewald) is the \(R\to\infty\) limit, and each pair misses a lattice tail
 \(\simeq \pi z_{ij}^{2}/(R L A_{\mathrm{cell}})\) — an \(O(1/R)\) error that
@@ -149,15 +233,14 @@ At \(R = 40\) the truncated sum is **+6.13 % high** at every
 \(l_{\mathrm{TF}}\): the sum is not converged. Both sections run at
 \(R = 1280\).
 
-## Common limitations
+## Limitations of the gold capacitor examples
 
 - **Discrete 1-site/plane lattice.** Under-samples lateral Au density vs
   continuum capacitor formulas; continuum numbers only show the trend.
-- **Real-space elastance only.** Real-space Gaussian + 2D \(xy\) images. The
-  [open-z Ewald cell](md-constant-potential.md#open-z-ewald-cell) of
-  `ConstPotBO` does not accept `set_thomas_fermi`. The \(O(1/R)\)
-  truncation means the image range (`set_xy_image_range`) must be raised until the answer stops
-  moving (1280 here for 0.18 %).
+- **Finite image range.** These examples use `set_xy_image_range`. Raise
+  the range until the \(O(1/R)\) error is small enough (1280 here for 0.18 %).
+  The [open-z Ewald cell](md-constant-potential.md#open-z-ewald-cell)
+  avoids this truncation and also accepts screening.
 - **Empty vacuum only** — no electrolyte \(b\).
 - **Dense \(O(N_{\mathrm{elec}}^3)\) path** for the BO solve (CG is optional on
   the same component for larger electrodes).

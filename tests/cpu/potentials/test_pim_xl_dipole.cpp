@@ -11,6 +11,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/induced_dipole.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/pim_induced_dipole.h"
 #include "atomiverse/cpu/potentials/pim_xl_dipole.h"
@@ -190,7 +191,8 @@ TEST(PimXlDipole, LaunchColdRestartsOnAtomCountChange)
     xl.launch({ctx, f2, 0, 1});
     EXPECT_TRUE(xl.last_warm());
 
-    cpu::Frame g(3); // 3-atom frame: the 2-site pair plus one more cation
+    // Change the population without rebuilding the solver or losing its output columns.
+    auto g = f2.clone_structure(3); // the 2-site pair plus one more cation
     const double gx[3] = {0.0, 3.0, 6.0};
     const double gq[3] = {1.0, -1.0, 1.0};
     const int gt[3] = {1, 2, 1};
@@ -212,7 +214,10 @@ TEST(PimXlDipole, LaunchColdRestartsOnAtomCountChange)
     ctx.md.full_pair_list = &more;
     xl.launch({ctx, g, 0, 2}); // must not throw; cold restart
     EXPECT_FALSE(xl.last_warm());
-    EXPECT_EQ(xl.last_mu().size(), 9u);
+    ASSERT_EQ(xl.last_mu().size(), 9u);
+    // The central anion sees equal and opposite cation fields.
+    for (const auto& key : cpu::kAtomInducedDipole)
+        EXPECT_NEAR(g.span(key)[1], 0., 1e-12);
 }
 
 /// The neighbor list sorts the rows of a run in space; the dipoles stay with their atoms.

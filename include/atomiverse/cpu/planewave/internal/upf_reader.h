@@ -17,5 +17,7 @@ namespace ATV::cpu::pw::internal
 /// @param path UPF file name.
 /// @return Validated radial data with local potential and coupling in Ha.
 NcPotentialData read_upf_v1(const std::string& path);
+/// @brief Parse a scalar PBE UPF v2 with resolved PAW data.
+NcPotentialData read_paw_upf(const std::string& path);
 
 } // namespace ATV::cpu::pw::internal

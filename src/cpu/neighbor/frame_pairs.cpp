@@ -11,7 +11,7 @@
 #include "atomiverse/cpu/communication/domain_runtime.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/pbc.h"
-#include "atomiverse/cpu/neighbor/cell_list.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 
 namespace ATV::cpu
 {
@@ -24,44 +24,67 @@ struct FramePairs::State
     communication::DomainRuntime domain;
     PairList list;
 
-    explicit State(int n) : positions(n) {}
+    NeighborList<>* provider = nullptr;
+
+    State(const State&) = delete;
+    State& operator=(const State&) = delete;
+    State(const Frame& frame, double reach) : positions(frame.nlocal())
+    {
+        if (!(reach > 0))
+            throw std::invalid_argument("FramePairs: the reach must be positive");
+        const int n = frame.nlocal();
+        positions.box = frame.box;
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+            std::copy_n(frame.span(key).data(), n, positions.span(key).data());
+        auto tags = positions.span(kAtom_tag);
+        std::iota(tags.data(), tags.data() + n, TagInt{1});
+
+        domain.allocate(context);
+        domain.bind_frame(positions, context);
+        contract.declare(base_fields::kEngine);
+        context.md.ghost = &contract;
+        md::wrap_owned(positions, n);
+        const LaunchContext launch{context, positions};
+        context.md.comm->set_ghost_cutoff(reach);
+        context.md.comm->setup(launch);
+        context.md.comm->borders(launch);
+    }
+
+    ~State()
+    {
+        if (provider)
+            provider->destroy({context, positions});
+    }
 };
 
-FramePairs::FramePairs(const Frame& frame, double reach, NeighborListMode mode)
-    : state_(std::make_unique<State>(frame.nlocal()))
+FramePairs::FramePairs(const Frame& frame, NeighborList<>& neighbor)
 {
-    if (!(reach > 0))
-        throw std::invalid_argument("FramePairs: the reach must be positive");
-    auto& [positions, context, contract, domain, list] = *state_;
-    const int n = frame.nlocal();
-    positions.box = frame.box;
-    for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
-        std::copy_n(frame.span(key).data(), n, positions.span(key).data());
-    auto tags = positions.span(kAtom_tag);
-    std::iota(tags.data(), tags.data() + n, TagInt{1});
+    (void)neighbor.validated_skin();
+    state_ = std::make_unique<State>(frame, neighbor.neighbor_reach());
+    neighbor.configure_lists(false, true);
+    state_->provider = &neighbor;
+    neighbor.build({state_->context, state_->positions});
+    neighbor.launch(context());
+}
 
-    domain.allocate(context);
-    domain.bind_frame(positions, context);
-    contract.declare(base_fields::kEngine);
-    context.md.ghost = &contract;
-    md::wrap_owned(positions, n);
-    const LaunchContext launch = this->context();
-    context.md.comm->set_ghost_cutoff(reach);
-    context.md.comm->setup(launch);
-    context.md.comm->borders(launch);
-
+FramePairs::FramePairs(const Frame& frame, double reach, NeighborListMode mode)
+    : state_(std::make_unique<State>(frame, reach))
+{
+    auto& positions = state_->positions;
+    auto& list = state_->list;
+    auto& runtime = state_->context;
     CellList cells(reach, 0);
     cells.init(positions, reach);
     cells.build(positions);
     if (mode == NeighborListMode::Half)
     {
         cells.refresh_half(positions, positions.n_total(), list);
-        context.md.pair_list = &list;
+        runtime.md.pair_list = &list;
     }
     else
     {
         cells.refresh_full(positions, positions.n_total(), list);
-        context.md.full_pair_list = &list;
+        runtime.md.full_pair_list = &list;
     }
     list.cutoff = reach;
 }

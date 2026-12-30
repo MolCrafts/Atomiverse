@@ -1,15 +1,31 @@
 #include "atomiverse/cpu/path/internal/rpmd_modes.h"
 #include "atomiverse/cpu/path/internal/pimd_modes.h"
 #include <cmath>
+#include <utility>
 
 namespace ATV::cpu::path::internal
 {
-RpmdModes::RpmdModes(ReplicaSet& band, double omega, double time, double trap, double scale)
-    : n_(band.frame(0).nlocal()), p_(band.size()), trapped_(trap > 0)
+RpmdModes::RpmdModes(ReplicaSet& band, double omega, double time, double trap, double scale,
+                     std::optional<LocalPile> pile)
+    : pile_(std::move(pile)), n_(band.frame(0).nlocal()), p_(band.size()), trapped_(trap > 0)
 {
     const auto mass = band.frame(0).span(kAtom_mass);
     for (int i = 0; i < n_; ++i)
         inverse_mass_.push_back(1 / (mass[i] * scale));
+    if (pile_)
+    {
+        basis_.resize(static_cast<size_t>(p_) * p_);
+        for (int b = 0; b < p_; ++b)
+        {
+            for (int j = 0; j < p_; ++j)
+                basis_[static_cast<size_t>(b) * p_ + j] = PimdModes::basis(b, j, p_);
+        }
+        for (double inverse : inverse_mass_)
+        {
+            inverse_root_mass_.push_back(std::sqrt(inverse));
+            root_mass_.push_back(1 / inverse_root_mass_.back());
+        }
+    }
     for (int s = 0; s < p_; ++s)
     {
         auto& f = band.frame(s);
@@ -38,6 +54,60 @@ RpmdModes::RpmdModes(ReplicaSet& band, double omega, double time, double trap, d
                 row.d += weight * ((w != 0.0) ? s / w : time);
                 row.k -= weight * w * s;
             }
+        }
+    }
+}
+// Ceriotti et al., JCP 133, 124104 (2010), Eqs. 26-36. Transform
+// W = sqrt(M) C^T v so all modes use a unit mass at energy P k_B T.
+// Both dense transforms cost O(N P^2). Tile over contiguous atoms and
+// reuse the rotation scratch to keep both sums in double precision.
+void RpmdModes::pile_half_step()
+{
+    if (!pile_)
+        return;
+    constexpr int tile = 512;
+#ifdef _OPENMP
+#pragma omp parallel for collapse(2) schedule(static) if (v_.size() >= 16384)
+#endif
+    for (int a = 0; a < 3 * p_; ++a)
+    {
+        for (int start = 0; start < n_; start += tile)
+        {
+            const int end = std::min(start + tile, n_);
+            double* out = v_.data() + static_cast<size_t>(a) * n_;
+            std::fill(out + start, out + end, 0.);
+            for (int b = 0; b < p_; ++b)
+            {
+                const double c = basis_[static_cast<size_t>(b) * p_ + a / 3];
+                const auto* in = axes_[3 * b + a % 3].v;
+                for (int i = start; i < end; ++i)
+                    out[i] += c * in[i];
+            }
+            for (int i = start; i < end; ++i)
+                out[i] *= root_mass_[i];
+        }
+    }
+    pile_->half_step(v_);
+#ifdef _OPENMP
+#pragma omp parallel for collapse(2) schedule(static) if (v_.size() >= 16384)
+#endif
+    for (int a = 0; a < 3 * p_; ++a)
+    {
+        for (int start = 0; start < n_; start += tile)
+        {
+            const int end = std::min(start + tile, n_);
+            double* out = q_.data() + static_cast<size_t>(a) * n_;
+            std::fill(out + start, out + end, 0.);
+            for (int j = 0; j < p_; ++j)
+            {
+                const double c = basis_[static_cast<size_t>(a / 3) * p_ + j];
+                const double* in = v_.data() + static_cast<size_t>(3 * j + a % 3) * n_;
+                for (int i = start; i < end; ++i)
+                    out[i] += c * in[i];
+            }
+            auto* velocity = axes_[a].v;
+            for (int i = start; i < end; ++i)
+                velocity[i] = out[i] * inverse_root_mass_[i];
         }
     }
 }

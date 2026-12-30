@@ -2,9 +2,35 @@
 #include <algorithm>
 #include <stdexcept>
 #include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/misc/xsort.hpp>
 #include <xtensor/views/xview.hpp>
 namespace ATV::cpu::scf::internal
 {
+void orient_degenerate(const RealVector& values, RealMatrix& vectors, const xt::xtensor<double, 2>* frame)
+{
+    const int size = static_cast<int>(values.size());
+    for (int first = 0; first < size;)
+    {
+        int last = first + 1;
+        while (last < size && values(last) - values(first) <= 1e-10)
+            ++last;
+        for (int k = first; k + 1 < last; ++k)
+        {
+            RealMatrix block = xt::view(vectors, xt::all(), xt::range(k, last));
+            const RealMatrix projected = frame ? RealMatrix(xt::linalg::dot(*frame, block)) : block;
+            const auto norms = xt::eval(xt::sum(xt::square(projected), {1}));
+            const auto pivot = xt::argmax(norms >= 0.25 * xt::amax(norms)())();
+            // Householder reflection maps the pivot row to +/- e_1.
+            xt::xtensor<double, 1> v = xt::view(projected, pivot, xt::all());
+            v(0) += std::copysign(std::sqrt(norms(pivot)), v(0));
+            v /= xt::linalg::norm(v);
+            block -= 2.0 * xt::linalg::outer(xt::linalg::dot(block, v), v);
+            xt::view(vectors, xt::all(), xt::range(k, last)) = block;
+        }
+        first = last;
+    }
+}
+
 RealMatrix semicanonicalize(const RealMatrix& F, RealMatrix& C, RealVector& eig, int n_occ)
 {
     const int n = static_cast<int>(C.shape()[0]);

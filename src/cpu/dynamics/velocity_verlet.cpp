@@ -10,6 +10,7 @@
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/dynamics/internal/masses.h"
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 
@@ -18,7 +19,7 @@ namespace ATV::cpu::md
 
 // ── VelocityVerlet ───────────────────────────────────────────────
 
-VelocityVerlet::VelocityVerlet(double dt) : dt_(dt) {}
+VelocityVerlet::VelocityVerlet(double dt) : initial_dt_(dt), dt_(dt) {}
 
 void VelocityVerlet::build(const BuildContext& ctx)
 {
@@ -55,14 +56,29 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx)
         {
 #pragma omp simd
             for (int i = 0; i < n; ++i)
-                update(i);
+                update(i); // NOLINT(openmp-exception-escape): an update only reads and writes columns
         }
         else
         {
 #pragma omp parallel for simd schedule(static) num_threads(team)
             for (int i = 0; i < n; ++i)
-                update(i);
+                update(i); // NOLINT(openmp-exception-escape): an update only reads and writes columns
         }
+    };
+
+    // Keep the ordinary SIMD loop independent of the optional type column.
+    const auto driven = ctx.runtime.md.driven_types;
+    const auto for_mobile = [&](auto update) {
+        if (driven.empty())
+        {
+            for_rows(update);
+            return;
+        }
+        const auto types = f.span(kAtom_type);
+        for_rows([&](int i) {
+            if (std::ranges::find(driven, types[i]) == driven.end())
+                update(i);
+        });
     };
 
     const auto kick = [&](int i) {
@@ -78,7 +94,7 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx)
         StorageReal* __restrict sp_y = f.span(kAtom_y);
         StorageReal* __restrict sp_z = f.span(kAtom_z);
 
-        for_rows([&](int i) {
+        for_mobile([&](int i) {
             if (sp_mass[i] == 0)
                 return;
             kick(i);
@@ -89,7 +105,7 @@ void VelocityVerlet::launch(const cpu::LaunchContext& ctx)
     }
     else if (ctx.at(ATV::md::Phase::initial_integrate) || ctx.at(ATV::md::Phase::final_integrate))
     {
-        for_rows([&](int i) {
+        for_mobile([&](int i) {
             if (sp_mass[i] != 0)
                 kick(i);
         });

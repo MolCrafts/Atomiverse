@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/gfn1.h
-/// @brief GFN1-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O).
+/// @brief GFN1-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O/P/S).
 #pragma once
 
 #include <memory>
@@ -15,7 +15,7 @@
 namespace ATV::cpu::semiempirical
 {
 
-/// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O.
+/// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O/P/S.
 ///
 /// First-generation Grimme extended tight-binding (Grimme, Bannwarth,
 /// Shushkov, *J. Chem. Theory Comput.* **13**, 1989 (2017), DOI
@@ -23,7 +23,8 @@ namespace ATV::cpu::semiempirical
 /// shell-resolved Klopman–Ohno SCC, on-site third-order \(\Gamma q^3\),
 /// exponential pair repulsion, and D3(BJ) dispersion with the GFN1 damping
 /// set. Hydrogen is double-ζ (1s+2s, 2s orthogonalized). Static tables in
-/// `basis_data/gfn1_tables.h` cover Z = 1, 6, 7, 8 only.
+/// `basis_data/gfn1_tables.h` cover Z = 1, 6, 7, 8, 15, 16.
+/// P and S each contribute nine orbitals (3s, 3p and five real 3d).
 ///
 /// Closed-form \(F=-\nabla A\) (Hellmann–Feynman + Pulay, CN/shell-poly
 /// chains, \(\partial\gamma/\partial R\), pair repulsion, D3). Shared orbitals
@@ -69,8 +70,15 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
 
+    /// @brief Spatial eigenvalues of the accepted SCC Hamiltonian in ascending order.
+    /// @return All levels [eV], including virtual and repeated levels, or an empty span
+    ///         without a result. Valid until the next evaluation or SCC control change.
+    [[nodiscard]] std::span<const double> last_orbital_energies() const { return orbital_energies_; }
+    /// @brief Level spacing at the integer alpha electron count before thermal smearing.
+    /// @return Gap [eV], or NaN without a result or when either frontier level is absent.
+    [[nodiscard]] double last_homo_lumo_gap() const;
     /// @brief Spin-summed occupations in ascending orbital energy order.
-    /// @return Electrons per orbital, valid until the next evaluation.
+    /// @return Electrons per orbital, with the same lifetime as last_orbital_energies().
     [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
     /// @brief Accepted density trace.
     /// @return Tr(PS) [electrons].
@@ -86,9 +94,13 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
   private:
+    void clear_results_() override;
+    void on_controls_changed_() override { clear_results_(); }
+
     struct Workspace;
     std::shared_ptr<Workspace> work_;
-    std::vector<double> occupations_;
+    std::vector<double> occupations_, orbital_energies_;
+    std::size_t n_alpha_ = 0;
     double electron_count_ = 0, entropy_ = 0, internal_energy_ = 0;
     double scc_residual_ = 0;
     int charge_;

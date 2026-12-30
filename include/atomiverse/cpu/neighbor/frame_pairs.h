@@ -11,6 +11,10 @@
 namespace ATV::cpu
 {
 
+class CellList;
+template <class Strategy>
+class NeighborList;
+
 /// @brief Positions of a Frame with their periodic images and one list.
 ///
 /// For a calculation on its own geometry, such as `md::QEq::run`. The images come
@@ -23,6 +27,10 @@ class FramePairs
     /// @param reach Distance the list covers [length of the Frame] (> 0).
     /// @param mode List to publish.
     FramePairs(const Frame& frame, double reach, NeighborListMode mode);
+    /// @brief Build a full snapshot list with a registered provider.
+    /// @param frame Atoms and cell. Only the positions are read.
+    /// @param neighbor Dedicated provider, borrowed until this snapshot is destroyed.
+    FramePairs(const Frame& frame, NeighborList<CellList>& neighbor);
     ~FramePairs();
     FramePairs(const FramePairs&) = delete;
     FramePairs& operator=(const FramePairs&) = delete;

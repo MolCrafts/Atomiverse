@@ -7,6 +7,7 @@
 #include "xtb_basis.h"
 #include <cmath>
 #include <cstdint>
+#include <numeric>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -42,7 +43,7 @@ inline const Gfn0Element& element_row(int z)
             return kGfn0Element;
     }
     throw std::runtime_error("GFN0: unsupported element Z=" + std::to_string(z) +
-                             " (static tables cover H/C/N/O only; add a transcribed row to "
+                             " (static tables cover H/C/N/O/P/S only; add a transcribed row to "
                              "basis_data/gfn0_tables.h)");
 }
 
@@ -63,15 +64,6 @@ inline double pauling_en(int z)
     }
 }
 
-inline int ncore(int z)
-{
-    if (z <= 2)
-        return 0;
-    if (z <= 10)
-        return 2;
-    throw std::runtime_error("GFN0: ncore only tabulated for Z<=10");
-}
-
 inline std::int64_t resolve_elements(std::span<const int> species, int charge,
                                      std::vector<const Gfn0Element*>& elements)
 {
@@ -80,8 +72,11 @@ inline std::int64_t resolve_elements(std::span<const int> species, int charge,
     std::int64_t electrons = -static_cast<std::int64_t>(charge);
     for (int z : species)
     {
-        elements.push_back(&element_row(z));
-        electrons += z - ncore(z);
+        const auto& row = element_row(z);
+        elements.push_back(&row);
+        // Individual shell occupations can be fractional, but their sum is integral.
+        const double valence = std::accumulate(row.ref_occ, row.ref_occ + row.n_shell, 0.0);
+        electrons += static_cast<std::int64_t>(valence);
     }
     return electrons;
 }
@@ -107,15 +102,15 @@ ATV_GFN0_HD inline double srb_steepness(double pauling_i, double pauling_j)
 
 ATV_GFN0_HD inline double k_scale(int li, int lj)
 {
-    const double ki = (li == 0) ? kGfn0Kss : kGfn0Kpp;
-    const double kj = (lj == 0) ? kGfn0Kss : kGfn0Kpp;
+    const double ki = (li == 0) ? kGfn0Kss : (li == 1 ? kGfn0Kpp : basis_data::kGfn0Kdd);
+    const double kj = (lj == 0) ? kGfn0Kss : (lj == 1 ? kGfn0Kpp : basis_data::kGfn0Kdd);
     return 0.5 * (ki + kj);
 }
 
 ATV_GFN0_HD inline double en_scale(int li, int lj)
 {
-    const double ei = (li == 0) ? kGfn0EnScaleS : kGfn0EnScaleP;
-    const double ej = (lj == 0) ? kGfn0EnScaleS : kGfn0EnScaleP;
+    const double ei = (li == 0) ? kGfn0EnScaleS : (li == 1 ? kGfn0EnScaleP : basis_data::kGfn0EnScaleD);
+    const double ej = (lj == 0) ? kGfn0EnScaleS : (lj == 1 ? kGfn0EnScaleP : basis_data::kGfn0EnScaleD);
     return 0.005 * (ei + ej);
 }
 
@@ -253,6 +248,8 @@ inline void build_basis(const std::vector<const Gfn0Element*>& el, int n_at, std
     for (int a = 0; a < n_at; ++a)
     {
         const auto& e = *el[static_cast<std::size_t>(a)];
+        if (e.n_shell > 2)
+            throw std::runtime_error("GFN0: Cartesian s/p basis does not support Z=" + std::to_string(e.z));
         double val_s_a[8] = {};
         double val_s_c[8] = {};
         int val_s_n = 0;

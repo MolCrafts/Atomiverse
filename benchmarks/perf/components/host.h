@@ -35,6 +35,8 @@ namespace atv_perf::component
 {
 using namespace ATV;
 
+inline constexpr double kSkin = 0.3;
+
 /// @brief A system a component runs on.
 struct Workload
 {
@@ -45,6 +47,7 @@ struct Workload
     /// Whether the forces are the gradient of the energy. Not so for friction and
     /// noise, nor where force and energy are cut off differently.
     bool gradient = true;
+    double skin = kSkin; ///< Neighbor skin for pair components in reduced length units.
 };
 
 /// @brief The values of the local atoms in a column.
@@ -114,12 +117,10 @@ inline cpu::Frame ionic(int side)
     return frame;
 }
 
-/// @brief The lattice as chains of four atoms with two angles and a dihedral,
-///        all near 90 degrees: every cube of eight atoms holds two chains.
-inline cpu::Frame chains(int side)
+/// @brief Visit each ordered four-site path through a cube of the lattice.
+template <class Visit>
+void for_each_chain(int side, Visit visit)
 {
-    cpu::Frame frame = crystal(side);
-    frame.rebuild_tag_index(0, frame.nlocal());
     // Corners of the cube, as offsets along x, y and z.
     constexpr int paths[2][4][3] = {{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {1, 1, 1}},
                                     {{0, 1, 0}, {0, 1, 1}, {0, 0, 1}, {1, 0, 1}}};
@@ -135,15 +136,26 @@ inline cpu::Frame chains(int side)
                     std::ranges::transform(path, atom.begin(), [&](const auto& p) {
                         return x + p[0] + side * (y + p[1] + side * (z + p[2]));
                     });
-                    for (std::size_t k = 0; k + 1 < 4; ++k)
-                        frame.add_bond(atom[k], atom[k + 1], 0);
-                    for (std::size_t k = 0; k + 2 < 4; ++k)
-                        frame.add_angle(atom[k], atom[k + 1], atom[k + 2], 0);
-                    frame.add_dihedral(atom[0], atom[1], atom[2], atom[3], 0);
+                    visit(atom);
                 }
             }
         }
     }
+}
+
+/// @brief The lattice as chains of four atoms with two angles and a dihedral,
+///        all near 90 degrees: every cube of eight atoms holds two chains.
+inline cpu::Frame chains(int side)
+{
+    cpu::Frame frame = crystal(side);
+    frame.rebuild_tag_index(0, frame.nlocal());
+    for_each_chain(side, [&](const auto& atom) {
+        for (std::size_t k = 0; k + 1 < 4; ++k)
+            frame.add_bond(atom[k], atom[k + 1], 0);
+        for (std::size_t k = 0; k + 2 < 4; ++k)
+            frame.add_angle(atom[k], atom[k + 1], atom[k + 2], 0);
+        frame.add_dihedral(atom[0], atom[1], atom[2], atom[3], 0);
+    });
     return frame;
 }
 
@@ -195,7 +207,6 @@ inline constexpr Workload kOpenLiquid{open_liquid, 32, 100, 0.002};
 inline constexpr Workload kCrystal{crystal, 32, 20, 0.002};
 
 inline constexpr double kLjCutoff = 2.5;
-inline constexpr double kSkin = 0.3;
 
 /// Inverse splitting length of the long-range terms; the real-space half that
 /// mount() puts beside one is negligible at its cutoff.
@@ -216,14 +227,23 @@ double reach(const typename B::NeighborConsumer& pairs)
 
 /// @brief Put @p part where it belongs in an MD run.
 template <class B, class C>
-void mount(typename B::MD& md, C& part, double dt)
+void mount(typename B::MD& md, C& part, double dt, double skin = kSkin)
 {
     md.set_units("lj");
     constexpr bool force = is_force_term<B, C>;
     if constexpr (force)
     {
         if constexpr (std::derived_from<C, typename B::NeighborConsumer>)
-            md.set_neighbor(typename B::NeighborList{reach<B>(part), kSkin});
+        {
+            md.set_neighbor(typename B::NeighborList{reach<B>(part), skin});
+        }
+        else if constexpr (B::kBackend == Backend::cpu)
+        {
+            // Use the same skin test as bulk MD. Without a list every step
+            // rebuilds the halo and invalidates the resolved bond rows.
+            if (part.profile_category() == ProfileCategory::bond)
+                md.set_neighbor(typename B::NeighborList{kLjCutoff, kSkin});
+        }
         if constexpr (requires { typename B::KSpace; })
         {
             if constexpr (std::derived_from<C, typename B::KSpace>)
@@ -410,7 +430,7 @@ void measure_in_md(Session& s, const Workload& w, Make& make, MakeTwin& make_twi
     cpu::Frame frame = w.make(side);
     auto part = make(); // outlives the driver that borrows it
     typename B::MD md;
-    mount<B>(md, part, w.dt);
+    mount<B>(md, part, w.dt, w.skin);
     if constexpr (is_force_term<B, decltype(make())>)
     {
         if constexpr (B::kBackend == Backend::cuda)

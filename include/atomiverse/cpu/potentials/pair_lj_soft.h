@@ -14,6 +14,7 @@
 #pragma once
 
 #include <bit>
+#include <span>
 #include <string>
 
 #include "atomiverse/core/pair_kernel.h"
@@ -45,19 +46,29 @@ class PairLJSoft : public Pair
     /// @return The bit representation of the dimensionless coupling.
     [[nodiscard]] std::uint64_t force_revision() const override { return std::bit_cast<std::uint64_t>(lambda_); }
 
-    /// @param epsilon Well depth [eV].
-    /// @param sigma   Length scale [Å].
-    /// @param cutoff  Interaction cutoff on raw r [Å].
+    /// @param epsilon Well depth [run energy].
+    /// @param sigma   Length scale [run length].
+    /// @param cutoff  Interaction cutoff on raw r [run length].
     /// @param alpha   Soft-core strength (dimensionless, default 0.5).
     /// @param p       Soft-core λ power (dimensionless, default 1).
+    /// @param cross_only Couple only unlike atoms.group_mask labels (1 or 2). Like pairs stay hard.
+    ///                   Set kColMigrate in the column flags so labels follow atoms through sorting.
     /// @throws std::invalid_argument if any length/energy/α/p is non-positive.
-    PairLJSoft(double epsilon, double sigma, double cutoff, double alpha = 0.5, double p = 1.0);
+    PairLJSoft(double epsilon, double sigma, double cutoff, double alpha = 0.5, double p = 1.0,
+               bool cross_only = false);
+
+    /// @brief Whether only pairs across the two groups depend on lambda.
+    [[nodiscard]] bool cross_only() const { return cross_only_; }
+    [[nodiscard]] bool requires_full_frame() const override { return cross_only_; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
 
     [[nodiscard]] std::string name() const override { return "lj/soft"; }
 
     void build(const BuildContext& ctx) override;
 
-    /// @brief Analytic ∂U/∂λ [eV] from the last compute() (fixed geometry).
+    /// @brief Analytic ∂U/∂λ [run energy] from the last compute() (fixed geometry).
     [[nodiscard]] double dU_dlambda() const { return dU_dlambda_; }
 
   protected:
@@ -65,6 +76,7 @@ class PairLJSoft : public Pair
 
   private:
     potentials::internal::LJSoftCoefficients coeffs_;
+    bool cross_only_;
     double lambda_ = 1;
     double dU_dlambda_ = 0;
 

@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/electronic/internal/gfn1_range.h"
 #include "xtb_basis.h"
+#include "xtb_d_overlap.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -23,7 +24,7 @@ struct ShellSystem
     int n_sh = 0;
     std::vector<const Element*> el;
     std::vector<std::array<double, 3>> xyz; // Bohr
-    std::vector<double> cn;
+    std::vector<double> cn, dEdcn;
     std::vector<basis::Shell> sh;
     std::vector<int> atom_sh0; // first shell of atom
     linalg::RealMatrix S;
@@ -53,22 +54,40 @@ inline double distance(const std::array<double, 3>& a, const std::array<double, 
 // The overlap and its derivative skip the same primitive pairs.
 struct ShellOverlap
 {
+    int la, lb;
     double radial = 0, diagonal = 0;
+    double second = 0, d_second = 0;
     double d_radial = 0, d_diagonal = 0; // twice the derivatives w.r.t. |D|²
 
-    ShellOverlap(const basis::Shell& a, const basis::Shell& b, double r2)
+    ShellOverlap(const basis::Shell& a, const basis::Shell& b, double r2,
+                 double limit = electronic::internal::kPrimitiveExponent)
+        : la(a.l), lb(b.l)
     {
         for (const auto& p : a.prim)
         {
             for (const auto& q : b.prim)
             {
-                if (electronic::internal::screen_primitive(p.a, q.a, r2))
+                if (electronic::internal::screen_primitive(p.a, q.a, r2, limit))
                     continue;
                 const double g = p.a + q.a;
                 const double mu = p.a * q.a / g;
                 const double volume = basis::kPi / g;
                 double term = p.c * q.c * volume * std::sqrt(volume) * std::exp(-mu * r2);
-                if (a.l && b.l)
+                // For harmonics f,g at the product centre, Wick contraction
+                // gives fg + v grad f . grad g + v²/2 Hess f : Hess g.
+                // Each cross contraction removes one offset on each side.
+                // This costs O(primitive pairs + AO pairs), also for d-d.
+                if (la == 2 && lb == 2)
+                {
+                    const double moment = term * 0.75 / (g * g);
+                    second += moment;
+                    d_second -= 2 * mu * moment;
+                }
+                if (la == 2)
+                    term *= -q.a / g;
+                if (lb == 2)
+                    term *= p.a / g;
+                if (la != 0 && lb != 0)
                 {
                     const double variance = term * (0.5 / g);
                     diagonal += variance;
@@ -86,18 +105,44 @@ struct ShellOverlap
 
     double value(int i, int j, const double d[3], double* grad = nullptr) const
     {
+        if (la == 2 || lb == 2)
+        {
+            const SolidHarmonic a(la, i, d);
+            const SolidHarmonic b(lb, j, d);
+            const auto& u = a.gradient;
+            const auto& v = b.gradient;
+            const double product = a.value * b.value;
+            const double cross = u[0] * v[0] + u[1] * v[1] + u[2] * v[2];
+            if (grad)
+            {
+                const double slope = d_radial * product + d_diagonal * cross + (i == j ? d_second : 0.);
+                for (int k = 0; k < 3; ++k)
+                {
+                    double dc = 0;
+                    for (int m = 0; m < 3; ++m)
+                    {
+                        if (la == 2)
+                            dc += SolidHarmonic::hessian[i][k][m] * v[m];
+                        if (lb == 2)
+                            dc += SolidHarmonic::hessian[j][k][m] * u[m];
+                    }
+                    grad[k] = slope * d[k] + radial * (u[k] * b.value + v[k] * a.value) + diagonal * dc;
+                }
+            }
+            return radial * product + diagonal * cross + (i == j ? second : 0.);
+        }
         // An s orbital has no Cartesian factor.
-        const double x = i < 0 ? 1. : d[i];
-        const double y = j < 0 ? 1. : d[j];
-        const bool same_axis = i >= 0 && i == j;
+        const double x = la == 0 ? 1. : d[i];
+        const double y = lb == 0 ? 1. : d[j];
+        const bool same_axis = la == 1 && lb == 1 && i == j;
         if (grad)
         {
             const double slope = d_radial * x * y + (same_axis ? d_diagonal : 0.);
             for (int k = 0; k < 3; ++k)
                 grad[k] = slope * d[k];
-            if (i >= 0)
+            if (la == 1)
                 grad[i] += radial * y;
-            if (j >= 0)
+            if (lb == 1)
                 grad[j] += radial * x;
         }
         return radial * x * y + (same_axis ? diagonal : 0.);
@@ -128,7 +173,7 @@ void place_shells(ShellSystem<Element>& sys)
             Shell& sh = sys.sh.emplace_back();
             sh.atom = a;
             sh.l = e.ang[i];
-            sh.nao = sh.l == 0 ? 1 : 3;
+            sh.nao = 2 * sh.l + 1;
             sh.ao0 = sys.n_ao;
             sh.valence = e.valence[i];
             sh.kcn = e.kcn[i];
@@ -150,6 +195,7 @@ void place_shells(ShellSystem<Element>& sys)
     const auto n = static_cast<std::size_t>(sys.n_ao);
     sys.xyz.resize(sys.el.size());
     sys.cn.resize(sys.el.size());
+    sys.dEdcn.resize(sys.el.size());
     sys.S.resize({n, n});
     sys.H0.resize({n, n});
     sys.gamma.resize(shells * shells);
@@ -244,7 +290,7 @@ void place_atoms(ShellSystem<Element>& sys, const StorageReal* x, const StorageR
             {
                 for (int ib = 0; ib < sj.nao; ++ib)
                 {
-                    const double s = overlap.value(si.l ? ia : -1, sj.l ? ib : -1, delta);
+                    const double s = overlap.value(ia, ib, delta);
                     const int mu = si.ao0 + ia;
                     const int nu = sj.ao0 + ib;
                     sys.S(nu, mu) = sys.S(mu, nu) = s;
@@ -280,10 +326,10 @@ double repulsive_energy(const ShellSystem<Element>& sys, const PairTerms& terms)
 /// @brief dE/dCN [Hartree] of every atom, through the shell levels.
 /// @param P Density matrix.
 template <class Element, class Scale>
-std::vector<double> coordination_slopes(const ShellSystem<Element>& sys, const linalg::RealMatrix& P, Scale hscale)
+void coordination_slopes(ShellSystem<Element>& sys, const linalg::RealMatrix& P, Scale hscale)
 {
     double d[3];
-    std::vector<double> dEdcn(sys.el.size());
+    std::ranges::fill(sys.dEdcn, 0.);
     for (int i = 0; i < sys.n_sh; ++i)
     {
         const auto& si = sys.sh[i];
@@ -304,9 +350,8 @@ std::vector<double> coordination_slopes(const ShellSystem<Element>& sys, const l
                     dEdh += P(si.ao0 + ia, sj.ao0 + ja) * scale * sys.S(si.ao0 + ia, sj.ao0 + ja);
             }
         }
-        dEdcn[si.atom] -= dEdh * si.kcn;
+        sys.dEdcn[si.atom] -= dEdh * si.kcn;
     }
-    return dEdcn;
 }
 
 /// @brief dE/dR [Hartree/Bohr] at a converged density: H0, overlap, Coulomb,
@@ -317,7 +362,7 @@ std::vector<double> coordination_slopes(const ShellSystem<Element>& sys, const l
 /// @param q Shell populations minus reference.
 /// @param g Output, one vector per atom.
 template <class Element, class Scale>
-void nuclear_gradient(const ShellSystem<Element>& sys, const linalg::RealMatrix& P, const linalg::RealMatrix& W,
+void nuclear_gradient(ShellSystem<Element>& sys, const linalg::RealMatrix& P, const linalg::RealMatrix& W,
                       const std::vector<double>& V, const std::vector<double>& q, const int* type,
                       const PairTerms& terms, Scale hscale, std::vector<std::array<double, 3>>& g)
 {
@@ -332,7 +377,8 @@ void nuclear_gradient(const ShellSystem<Element>& sys, const linalg::RealMatrix&
         }
     };
     double d[3];
-    const std::vector<double> dEdcn = coordination_slopes(sys, P, hscale);
+    coordination_slopes(sys, P, hscale);
+    const auto& dEdcn = sys.dEdcn;
 
     // Unique atom pairs: Tr(P dH0 − W dS) needs the factor 2 for μν+νμ.
     for (int i = 0; i < sys.n_sh; ++i)
@@ -357,7 +403,7 @@ void nuclear_gradient(const ShellSystem<Element>& sys, const linalg::RealMatrix&
                 for (int ib = 0; ib < sj.nao; ++ib)
                 {
                     double ds[3];
-                    const double s = overlap.value(si.l ? ia : -1, sj.l ? ib : -1, d, ds);
+                    const double s = overlap.value(ia, ib, d, ds);
                     const double p = P(si.ao0 + ia, sj.ao0 + ib);
                     const double w = W(si.ao0 + ia, sj.ao0 + ib);
                     for (int k = 0; k < 3; ++k)

@@ -11,10 +11,43 @@ and repulsion to 25 Bohr. Dispersion switches smoothly to zero between
 49.95 and 50 Bohr. The long-range shell Coulomb interaction remains active
 beyond both distances. These limits also apply to the analytic forces.
 
+## Phosphorus and sulfur
+
+For an isolated molecule, pass atomic numbers and Cartesian coordinates in Å.
+This distorted phosphine sulfide has 14 valence electrons and 24 orbitals.
+The [roadmap](../../roadmap/semiempirical.md) lists element coverage by backend.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(30.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([15, 16, 1, 1, 1], dtype=np.uint32))
+xyz = np.array([[0, 0, 0], [0.12, -0.08, 1.94], [1.31, 0.03, -0.53], [-0.62, 1.18, -0.44], [-0.71, -1.11, -0.48]])
+for key, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(key, column.copy())
+frame["atoms"] = atoms
+method = atv.semiempirical.GFN1(electronic_temperature=300, device="cpu")
+method.set_convergence(2e-9)
+method.set_max_iter(500)
+forces = method.calc_forces(frame)  # eV/Å
+print(method.last_energy(), method.last_charges())  # eV, e
+```
+
+P and S each supply one 3s, three 3p and five real 3d orbitals.
+Their neutral shell populations are \((2,3,0)\) and \((2,4,0)\).
+The empty d shell still uses valence scaling and participates in the
+self-consistent charge calculation. For an energy and charge calculation
+alone, call `method.calc_energy(frame)`.
+
 ## Electronic temperature
 
 Use `cpu::semiempirical::GFN1{charge, multiplicity, electronic_temperature}`
-for an isolated H/C/N/O molecule. The defaults are 0, 1 and
+for an isolated H/C/N/O/P/S molecule. The defaults are 0, 1 and
 0 K. The temperature must be finite and nonnegative. At or below 0.1 K the
 occupations are integers. Above that threshold the chemical
 potential adjusts at every SCC iteration to conserve electron count.
@@ -53,7 +86,30 @@ frame.box = molpy.Box.cube(30.0)
 method = atv.semiempirical.GFN1(charge=1, multiplicity=2, device="cpu")
 forces = method.calc_forces(frame)
 print(method.last_occupations())  # 2 2 2 1 0 0 0 0
+levels = method.last_orbital_energies()
+print(levels)  # eight spatial levels, in eV
+print(method.last_homo_lumo_gap())  # levels[4] - levels[3], in eV
 ```
+
+The spectrum contains every eigenvalue of the last converged SCC Hamiltonian
+in ascending order. Each entry corresponds to the occupation at the same
+index. Repeated levels and empty orbitals are included. The gap uses the
+integer alpha count `h = (N + u) // 2` and equals `levels[h] - levels[h - 1]`.
+Heating can give the LUMO a small occupation without changing this index.
+Both results use eV in every Frame unit style.
+
+Read the results after `calc_energy`, `calc_forces` or a run of `Evaluate` that
+borrows the method. Python returns an independent array. The C++ span lasts
+until the next evaluation or a change of SCC controls. With zero or all
+alpha levels filled, the spectrum is available but the gap is NaN.
+
+On CPU, a failed SCC solve or a change to the convergence tolerance, mixing
+fraction or iteration limit resets the method to its initial result state.
+The orbital energies, occupations and charges are empty. The gap, free energy
+and internal energy are NaN. The electron count, entropy, SCC iteration count
+and residual are zero. Setting a control to its current value or passing a
+value the setter rejects preserves the previous result. A failed
+`calc_energy` or `calc_forces` call leaves the Frame unchanged.
 
 Subtract the molecular charge from the neutral valence count to get N.
 At or below 0.1 K with u unpaired electrons, (N − u)/2 orbitals hold pairs, followed by u
@@ -189,8 +245,15 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
 1. **Basis / overlap.** Per-element Stewart STO-\(n\)G primitives
    (Stewart's coefficients). H: 1s (4G, valence) + 2s (3G,
    polarization, Gram–Schmidt against 1s), i.e. hydrogen is double-ζ.
-   C/N/O: 2s + 2p (6G). Cartesian overlap \(S_{\mu\nu}\) from Gaussian
-   product integrals.
+   C/N/O use 2s and 2p (6G). P/S use 3s and 3p (6G) and 3d (4G).
+   For a Gaussian pair with exponents \(a,b\), let \(v=1/[2(a+b)]\).
+   The angular average of two solid harmonics at the product centre is
+   \(fg+v\nabla f\cdot\nabla g+(v^2/2)\nabla^2 f:\nabla^2 g\),
+   where the last term contracts the two Hessians. Traces vanish and
+   polynomials through d have no higher derivatives. Grouping terms by
+   powers of the centre offsets lets all orbital pairs share three radial
+   sums. Differentiating those sums and the angular factors gives the
+   overlap gradient with the same primitive screening.
 2. **EHT \(H^0\).** On-site \(h_l - k_{\mathrm{CN},l}\,\mathrm{CN}_A\) with D3
    exponential coordination numbers (Pyykkö \(r_{\mathrm{cov}}\), \(k_1=16\)).
    Off-site
@@ -201,11 +264,12 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
        \bigl(1+k_{\mathrm{poly},\nu}\sqrt{R/(r_\mu+r_\nu)}\bigr)
        S_{\mu\nu},
    \]
-   \(k_{\mu\nu}\) from \(k_s=1.85\), \(k_p=2.25\), \(k_{sp}=2.08\),
+   \(k_{\mu\nu}\) from \(k_s=1.85\), \(k_p=2.25\), \(k_d=2.00\), \(k_{sp}=2.08\),
    \(k_{\mathrm{diff}}=2.85\) (polarization), pair scales \(k_{\mathrm{HH}}=0.96\),
    \(k_{\mathrm{NH}}=1.04\), and \(k_{\mathrm{EN}}=-7\times10^{-3}\) on
-   \((\Delta\chi)^2\).
-3. **SCC.** Shell charges \(q_i = n_i - n_i^0\) (Mulliken). Klopman–Ohno
+   \((\Delta\chi)^2\). Mixed pairs with d use the arithmetic mean of
+   the shell factors, including \(k_{\mathrm{diff}}\) for hydrogen 2s.
+3. **SCC.** Shell charges \(q_i = n_i^0 - n_i\) (Mulliken). Klopman–Ohno
    \(\gamma_{ij}\) with \(g_{\exp}=2\) and harmonic-mean shell hardness.
    On-site third-order \(E_{\Gamma}=\frac13\sum_A\Gamma_A q_A^3\). Anderson
    mixing uses the fraction `mix_beta`. For \(M\) shells, both backends retain up
@@ -225,13 +289,13 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
 
 Parameter path: static tables → D3 exponential CN → shifted atomic levels
 \(\varepsilon_{A\ell}\) → \(H/S\) → generalized eigen → Mulliken shell \(q\) →
-Anderson SCC → repulsion/D3 → \(E/F\), with static H/C/N/O tables in
+Anderson SCC → repulsion/D3 → \(E/F\), with static H/C/N/O/P/S tables in
 `basis_data/gfn1_tables.h`. Unsupported \(Z\) throws.
 
 | Path | Role |
 | ---- | ---- |
 | `gfn1.h` | Public `GFN1` |
-| `basis_data/gfn1_tables.h` | Static GFN1 H/C/N/O rows + global scales |
+| `basis_data/gfn1_tables.h` | Static GFN1 H/C/N/O/P/S rows + global scales |
 | `src/cpu/semiempirical/gfn1.cpp` | Stewart overlap / EHT+SCC / rep / D3 / analytic \(\nabla E\) (private) |
 
 ## Oracle
@@ -239,6 +303,12 @@ Anderson SCC → repulsion/D3 → \(E/F\), with static H/C/N/O tables in
 The [reference record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn1-xtb/REFERENCE.md)
 compares energies, forces, occupations and charges with **xtb 6.8.0** for
 methane, water, stretched hydrogen and formamide at 0, 300, 10000 and 20000 K.
+For P and S the 300 K singlet tests compare H₃PS with formamide, P₂H₄
+and H₂S₂ against xtb 6.8.0 at accuracy 0.0001. The absolute limits are
+0.00001 eV per molecule, 0.000001 e per charge and 0.0001 eV/Å per force
+component. The shell residual limit is 2 × 10⁻⁹ e, applied to the maximum
+here and the RMS in the reference.
+
 The sections below use **xtb 6.7.1** (`OMP_NUM_THREADS=1`, `--acc 0.01`, SCF
 \(10^{-8}\) Eh). Energies convert with
 \(E[\mathrm{eV}] = E[\mathrm{Ha}] \times 27.211386245988\)
@@ -254,7 +324,7 @@ Build with `ATV_BUILD_SEMIEMPIRICAL`, and `ATV_BUILD_EVALUATE` for
 
 ## Limitations
 
-- **H/C/N/O tables only.** Unsupported \(Z\) throws with a how-to; other GFN1
+- **H/C/N/O/P/S tables only.** Unsupported \(Z\) throws with a how-to; other GFN1
   elements are not in-tree.
 - CUDA requires a singlet.
 - **Halogen-bond correction** (xtb term) is not implemented; it is identically

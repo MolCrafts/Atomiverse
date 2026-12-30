@@ -271,6 +271,41 @@ nh.set_ramp(/*T_stop=*/100.0, /*nfirst=*/0, /*nlast=*/10000);
 sim.set_thermostat(std::move(nh));
 ```
 
+### Rigid-body NVT
+
+[`RigidNVT`](../user-guide/python.md#rigid-bodies-at-constant-temperature)
+uses separate Nosé–Hoover chains for translation and rotation following
+Kamberaj et al. (JCP **122**, 224114, 2005). For $B$ bodies including $b$
+linear ones, the two mean kinetic-energy targets are $3B k_B T/2$ and
+$(3B-b)k_B T/2$. The thermodynamic temperature instead uses the usual
+centre-of-mass subtraction,
+
+$$
+T_\mathrm{kin} = \frac{2(K_t+K_r)}{(6B-b-3) k_B}.
+$$
+
+A dimer and a nonlinear trimer have six translational and five rotational
+modes. Their reported temperature divides by eight modes. The distinction
+matters most for small samples. The inertia pseudoinverse drops moments
+below $10^{-7}$ of the largest. The rotational bath also omits moments
+smaller than $10^{-7}$ in run mass times length squared.
+
+Each step sums atomic force and torque about the centre of mass, applies a
+half kick, then scales the momenta with the old chain rates. The rigid
+drift uses the NO_SQUISH split (Miller et al., JCP **116**, 8649, 2002).
+For a principal unit vector $e_k$, the Hamiltonian
+$(L\cdot e_k)^2/(2I_k)$ keeps both the laboratory angular momentum $L$
+and $e_k$ fixed. Rotate the other two axes through
+$\delta (L\cdot e_k)/I_k$. Apply half steps about axes 3 and 2, a full
+step about 1, then the reverse half steps, skipping only zero moments.
+This implements the quaternion rotation directly on the body axes.
+
+Advance both chains once with fixed post-drift kinetic energies, evaluate
+forces on the reconstructed sites and scale momenta with the new rates
+before the final half kick. The two force reductions and site reconstruction
+cost linear time in the number of atoms. Each body needs one inertia
+diagonalization at setup and at most five rotations per step.
+
 ### NVT with CSVR — canonical, stochastic, with a conserved quantity
 
 The Bussi canonical-sampling-through-velocity-rescaling thermostat is

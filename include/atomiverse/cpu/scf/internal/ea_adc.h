@@ -1,10 +1,15 @@
 #pragma once
 
 #include "atomiverse/cpu/scf/adc.h"
+#include <numbers>
 #include <xtensor/containers/xtensor.hpp>
 
 namespace ATV::cpu::scf::internal
 {
+
+// S²=2I-P, where P interchanges the two particles. S acts as 1 on
+// symmetric pairs (including equal indices), sqrt(3) on antisymmetric ones.
+constexpr double ea_metric(double xy, double yx) { return xy + (std::numbers::sqrt3 - 1) * 0.5 * (xy - yx); }
 
 /// Strict EA operator and transition moments in orthonormal coordinates.
 class EaAdc
@@ -38,4 +43,7 @@ class EaAdc
     std::vector<double> diagonal_;
 };
 
+/// Spin-summed squared orbital projections for a panel of orthonormal roots.
+std::vector<double> ea_strengths(const EaAdc::Matrix& occupied, const EaAdc::Matrix& particles,
+                                 const EaAdc::Matrix& vectors);
 } // namespace ATV::cpu::scf::internal

@@ -8,6 +8,7 @@
 #include <gtest/gtest.h>
 
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
@@ -106,4 +107,84 @@ TEST(FixMove, InitializeForcesProjectsSelectionAndKeepsFirstStepOrigin)
     move.launch({ctx, f, drift, 13});
     EXPECT_EQ(f.span(kAtom_z)[0], .75);
     EXPECT_EQ(move.last_z(), .75);
+}
+
+TEST(FixMove, BuildRequiresClockUnlessSupplied)
+{
+    cpu::Context context;
+    cpu::Frame frame(1);
+    frame.span(kAtom_type)[0] = 0;
+    cpu::md::FixMove motion(1, 0, 0, 0);
+    EXPECT_TRUE(motion.timestep_required());
+    EXPECT_FALSE(motion.timestep().has_value());
+    EXPECT_THROW(motion.build({context, frame}), std::runtime_error);
+    motion.set_timestep(0.25);
+    EXPECT_FALSE(motion.timestep_required());
+    EXPECT_EQ(motion.timestep(), 0.25);
+    EXPECT_NO_THROW(motion.build({context, frame}));
+}
+
+TEST(FixMove, ConstructorRejectsInvalidRotation)
+{
+    const double nan = std::numeric_limits<double>::quiet_NaN();
+    const double inf = std::numeric_limits<double>::infinity();
+    const std::array<double, 3> axis{1, 2, 2};
+    EXPECT_THROW(cpu::md::FixMove({0, nan, 0}, axis, 1, 7, .5), std::invalid_argument);
+    EXPECT_THROW(cpu::md::FixMove({}, {0, 0, inf}, 1, 7, .5), std::invalid_argument);
+    EXPECT_THROW(cpu::md::FixMove({0, 0, 0}, {0, 0, 0}, 1, 7, .5), std::invalid_argument);
+    for (double period : {0., -1., nan, inf, std::numeric_limits<double>::denorm_min()})
+        EXPECT_THROW(cpu::md::FixMove({}, axis, period, 7, .5), std::invalid_argument);
+    EXPECT_THROW(cpu::md::FixMove({}, axis, 1, 7, 0), std::invalid_argument);
+}
+
+TEST(FixMove, SetTimestepControlsRotationPhase)
+{
+    atv_test::dynamics::expect_consumer_uses_published_timestep(
+        [](double dt) { return cpu::md::FixMove({0, 0, 0}, {1, 2, 2}, 8, 7, dt); }, md::Phase::initial_integrate);
+}
+
+TEST(FixMove, LaunchRotatesUnwrappedOriginsByTagFromSetupStep)
+{
+    // A right-handed quarter turn about z maps (1,0,z) to (0,1,z),
+    // with v = (-pi/2,0,0) for a period of four time units.
+    cpu::Frame frame(2);
+    frame.box = cpu::Box::cubic(10);
+    frame.span(kAtom_tag)[0] = 11;
+    frame.span(kAtom_tag)[1] = 22;
+    frame.span(kAtom_type)[0] = frame.span(kAtom_type)[1] = 7;
+    frame.span(kAtom_x)[0] = 9;
+    frame.span(kAtom_x)[1] = 8;
+    frame.span(kAtom_image)(0, 0) = frame.span(kAtom_image)(1, 0) = -1;
+    frame.span(kAtom_image)(1, 2) = 1;
+    frame.span(kAtom_z)[1] = 3;
+    cpu::Context context;
+    cpu::md::FixMove move({-2, 0, 0}, {0, 0, 2}, 4, 7, 1);
+    move.build({context, frame});
+    move.initialize_forces({context, frame, slot_of(md::Phase::post_force), 17});
+    const auto original = frame;
+    frame.copy_row_from(original, 0, 1);
+    frame.copy_row_from(original, 1, 0);
+    move.launch({context, frame, slot_of(md::Phase::initial_integrate), 17});
+    EXPECT_DOUBLE_EQ(move.last_z(), 13);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_z)[0], 3);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[0], 8);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_y)[0], 0);
+    for (const auto& key : {kAtom_vx, kAtom_vy, kAtom_vz})
+        EXPECT_DOUBLE_EQ(frame.span(key)[0], 0);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[1], 8);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_y)[1], 1);
+    EXPECT_NEAR(frame.span(kAtom_vx)[1], -std::numbers::pi / 2, 1e-12);
+    EXPECT_NEAR(frame.span(kAtom_vy)[1], 0, 1e-12);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_vz)[1], 0);
+
+    // After a change from dt=1 to dt=2, the second drift completes
+    // three quarters of a turn. A force refresh must keep the origin.
+    context.md.clock = {18, 18.0};
+    move.set_timestep(2);
+    move.initialize_forces({context, frame, slot_of(md::Phase::post_force), 18});
+    move.launch({context, frame, slot_of(md::Phase::initial_integrate), 18});
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[1], 8);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_y)[1], -1);
+    EXPECT_NEAR(frame.span(kAtom_vx)[1], std::numbers::pi / 2, 1e-12);
+    EXPECT_NEAR(frame.span(kAtom_vy)[1], 0, 1e-12);
 }

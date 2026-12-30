@@ -1,7 +1,6 @@
 /// @file core/dispersion/dftd3_parameters.h
-/// @brief Grimme DFT-D3 reference parameters. All data is in-tree static tables
-///        (core/dispersion/dftd3_tables.h) — nothing is parsed at build, test
-///        or run time. Shared by GPW, molecular D3(BJ), DFTB/xTB and PW D3.
+/// @brief Reduced D3 reference set for periodic electronic methods.
+/// Molecular and classical evaluators use the full reference grids directly.
 ///
 /// Three tables feed the D3 model (Grimme, Antony, Ehrlich, Krieg,
 /// J. Chem. Phys. 132, 154104 (2010)):

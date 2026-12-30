@@ -55,9 +55,9 @@ inline double max_abs_local(const double* __restrict a, int n)
 ///        force columns. `sqrt(max |f|²)` is bit-identical to `max |f|`.
 template <class T>
 inline void force_norms_local(const T* __restrict fx, const T* __restrict fy, const T* __restrict fz, int n,
-                              double& sum_f2, double& max_f2, const int* fixed)
+                              double& sum_f2, double& max_f2, const int* fixed, const unsigned char* axes = nullptr)
 {
-    if (fixed)
+    if (fixed || axes)
     {
         double sum = 0;
         double peak = 0;
@@ -65,11 +65,10 @@ inline void force_norms_local(const T* __restrict fx, const T* __restrict fy, co
     reduction(max : peak) if (parallel : n >= kParallelMinElements)
         for (int i = 0; i < n; ++i)
         {
-            if (fixed[i])
-                continue;
-            const double x = fx[i];
-            const double y = fy[i];
-            const double z = fz[i];
+            const int bits = axes ? axes[i] : (fixed[i] ? 7 : 0);
+            const double x = bits & 1 ? 0 : fx[i];
+            const double y = bits & 2 ? 0 : fy[i];
+            const double z = bits & 4 ? 0 : fz[i];
             const double f2 = x * x + y * y + z * z;
             sum += f2;
             peak = std::fmax(peak, f2);
@@ -105,9 +104,9 @@ inline void force_norms_local(const T* __restrict fx, const T* __restrict fy, co
 template <class T>
 inline void displacement_norms_local(const T* __restrict x, const T* __restrict y, const T* __restrict z,
                                      const double* __restrict prev, int n, double& sum_d2, double& max_d,
-                                     const int* fixed)
+                                     const int* fixed, const unsigned char* axes = nullptr)
 {
-    if (fixed)
+    if (fixed || axes)
     {
         double sum = 0;
         double peak = 0;
@@ -115,11 +114,10 @@ inline void displacement_norms_local(const T* __restrict x, const T* __restrict 
     reduction(max : peak) if (parallel : n >= kParallelMinElements)
         for (int i = 0; i < n; ++i)
         {
-            if (fixed[i])
-                continue;
-            const double dx = x[i] - prev[std::ptrdiff_t{3} * i];
-            const double dy = y[i] - prev[std::ptrdiff_t{3} * i + 1];
-            const double dz = z[i] - prev[std::ptrdiff_t{3} * i + 2];
+            const int bits = axes ? axes[i] : (fixed[i] ? 7 : 0);
+            const double dx = bits & 1 ? 0 : x[i] - prev[std::ptrdiff_t{3} * i];
+            const double dy = bits & 2 ? 0 : y[i] - prev[std::ptrdiff_t{3} * i + 1];
+            const double dz = bits & 4 ? 0 : z[i] - prev[std::ptrdiff_t{3} * i + 2];
             sum += dx * dx + dy * dy + dz * dz;
             peak = std::fmax(peak, std::fmax(std::abs(dx), std::fmax(std::abs(dy), std::abs(dz))));
         }

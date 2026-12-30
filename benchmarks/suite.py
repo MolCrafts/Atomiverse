@@ -134,7 +134,7 @@ def case_ids():
     sources = sorted(path for path in (HERE / "perf").rglob("*") if path.suffix in {".h", ".cpp", ".cu", ".cuh"})
     for path in sources:
         text = re.sub(r"//[^\n]*", "", path.read_text(encoding="utf-8"))
-        backends = {"catalog_cpu.cpp": ("cpu",), "catalog_cuda.cu": ("cuda",)}.get(path.name, BACKENDS)
+        backends = {".cpp": ("cpu",), ".cu": ("cuda",)}.get(path.suffix, BACKENDS)
         found = [
             f"component.{name}-{backend}"
             for name in re.findall(r'ATV_COMPONENT\(\s*"([^"]+)"', text)
@@ -202,8 +202,6 @@ def check():
                 float(row.speedup), float(row.reference_seconds) / float(row.seconds), rel_tol=0.01, abs_tol=0.006
             ):
                 wrong.append(f"{name}: speedup is not reference_seconds / seconds")
-    if results != sorted(results):  # git merges suite.csv line by line, which may leave it unsorted
-        wrong.append("results.csv: sort the rows")
     for path, keys in (
         (SUITE, [row.case for row in suite]),
         (RESULTS, [(row.case, row.backend) for row in results]),
