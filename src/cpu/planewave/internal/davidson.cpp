@@ -504,15 +504,15 @@ class SubspaceHamiltonian
 
     /// Once most roots have converged, even a narrow correction would
     /// cost a cubic diagonalization and two full Ritz rotations. Compress
-    /// again only after the active count halves. Repeated restarts
-    /// at constant rank discard the search directions needed to resolve
+    /// again only after the active count halves and the retained space
+    /// has doubled. This amortizes the rotation and keeps directions for
     /// clustered roots. Retain one adjacent Ritz vector per active root
     /// so the retained block and the next corrections fit in
     /// two band blocks. Rotate both V and HV before replacing the prefix.
     int retain_neighbors(int bands, int active, std::vector<Complex>& basis, std::vector<Complex>& applied,
                          std::vector<Complex>& residuals)
     {
-        if (size_ <= 2 * bands || active > restart_width_.value_or(bands) / 2)
+        if (size_ <= 2 * (bands + restart_width_.value_or(0)) || active > restart_width_.value_or(bands) / 2)
             return 0;
         const auto block = residuals.size();
         const auto count = static_cast<std::size_t>(active) * ng_;
