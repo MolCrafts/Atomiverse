@@ -114,8 +114,10 @@ constexpr Workload kDipolarLiquid{[](int side) {
 constexpr Workload kImpropers{[](int side) {
                                   auto frame = lattice(side);
                                   for (int i = 0; i < frame.nlocal(); ++i)
+                                  {
                                       if (i % side < side - 2 && i / side % side < side - 1)
                                           frame.add_improper(i, i + 1, i + 2, i + side + 1, 0);
+                                  }
                                   return frame;
                               },
                               36, 100, 1e-5};
