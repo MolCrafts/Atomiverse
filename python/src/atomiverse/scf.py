@@ -145,8 +145,8 @@ Constructors
 
 ``RHF(basis, charge=0, tol=1e-9, max_iter=100, x2c=False)``
     Closed-shell Hartree-Fock. Set ``x2c=True`` for the contracted spin-free
-    X2C-1e core in energies and analytic forces. The read-only ``x2c``
-    property reports the choice. ECP centers and Hessians are incompatible
+    X2C-1e core in energies, analytic forces and RHF Hessians. The read-only ``x2c``
+    property reports the choice. ECP centers are incompatible
     with X2C. Property operators remain untransformed.
     For energies use ``rhf.set_density_fitting("J")`` to fit
     Coulomb only, ``"JK"`` to fit Coulomb and exchange, or ``"none"`` (default)
@@ -167,7 +167,7 @@ Constructors
     With ``x2c=True``, both spins share the contracted spin-free X2C-1e
     core for energies and analytic forces. Read the choice from ``uhf.x2c``.
     Use all-electron basis sets without ECP centers. Two-electron integrals
-    and property operators are unchanged. X2C Hessians are unavailable.
+    and property operators are unchanged. UHF Hessians exclude X2C.
     ``polarizability(frame)`` runs the zero-field SCF and returns an owned
     3 by 3 array in atomic units, indexed by dipole and field axes.
     Use stable, integer-occupation all-electron UHF in vacuum with exact
@@ -218,7 +218,8 @@ Constructors
     of dipole component a with respect to atom A's coordinate j in e.
     Only the reference energy is written to the Frame, in its energy units.
     Requires convergence, occupied and virtual orbitals and an all-electron
-    basis (Cartesian or real spherical) without RI or X2C. UHF needs at least
+    basis (Cartesian or real spherical) without RI. RHF supports contracted spin-free
+    X2C-1e. UHF requires a nonrelativistic core and at least
     one occupied and one virtual orbital in each spin channel (alpha and beta).
     The matrix is unweighted.
 

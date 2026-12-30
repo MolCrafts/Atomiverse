@@ -434,7 +434,7 @@ ATV_CALL("hf-ecp", iodine, 1, {
     hf.set_ecp("def2-ECP");
     return energy(std::move(hf), frame);
 });
-ATV_CALL("hf-x2c-hessian", hcl_chain, 4, {
+ATV_CALL("hf-x2c-hessian", hcl_chain, 5, {
     RHF hf{BasisSet::Pople631G, 0, 1e-11, 200};
     hf.set_convergence(1e-11, 1e-8);
     hf.set_x2c(true);

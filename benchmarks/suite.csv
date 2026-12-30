@@ -116,7 +116,7 @@ scf.hf-ecp,hartree-fock/effective-core-potentials,PySCF,
 scf.hf-level-shift,hartree-fock/level-shift,PySCF,
 scf.hf-stability,hartree-fock/hf-stability-analysis,PySCF,
 scf.hf-x2c,hartree-fock/x2c-one-electron,PySCF,
-scf.hf-x2c-hessian,hartree-fock/x2c-one-electron,PySCF,--size 4 --threads 1
+scf.hf-x2c-hessian,hartree-fock/x2c-one-electron,PySCF,--size 5 --threads 1
 scf.ip-adc2,excited-states/ip-adc-2,PySCF,
 scf.ks-hessian,dft/rks-uks-hessian,PySCF,
 scf.lowdin,multiscale/löwdin-charge-and-spin,PySCF,

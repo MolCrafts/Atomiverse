@@ -1042,7 +1042,7 @@ void bind_scf(nb::module_& m)
         "more expensive), molecular charge [e], SCF tolerance on the "
         "energy change per iteration [Hartree], and the iteration cap. "
         "Set x2c=True for contracted spin-free X2C-1e energies and analytic "
-        "forces on all-electron systems. "
+        "forces and Hessians on all-electron systems. "
         "An unknown basis name raises ValueError listing the supported ones.");
     rhf.def_prop_ro(
         "x2c", [](const MethodHandle<RHF>& self) { return self.method.x2c(); },
@@ -1506,7 +1506,8 @@ void bind_scf(nb::module_& m)
         "Analytic nuclear Hessian for Cartesian or spherical all-electron AOs. Keeps the RHF reference alive.")
         .def(nb::init<MethodHandle<RHF>&>(), nb::arg("rhf"), nb::keep_alive<1, 2>())
         .def("run", &RHFHessian::run, nb::arg("frame"), nb::kw_only(), nb::arg("return_dipole_derivatives") = false,
-             "Run fresh RHF and nuclear CPHF. Return an independent float64 "
+             "Run fresh RHF and nuclear CPHF with the selected core, including contracted spin-free X2C-1e. "
+             "Density fitting is excluded. Return an independent float64 "
              "(3N, 3N) array in eV/Å², atom-major xyz order. Write the RHF "
              "energy to frame.meta['energy'] in the Frame units. With return_dipole_derivatives=True "
              "return (H, D) from the same solve. D is an independent float64 (3N, 3) array in e, "

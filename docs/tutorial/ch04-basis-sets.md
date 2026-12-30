@@ -599,12 +599,15 @@ atoms.insert("y", np.zeros(2))
 atoms.insert("z", np.array([0.0, 1.35]))
 frame["atoms"] = atoms
 
-rhf = atv.scf.RHF("6-31G", tol=1e-12, max_iter=200, x2c=True)
+rhf = atv.scf.RHF("6-31G", max_iter=200, x2c=True)
+rhf.set_convergence(1e-11, 1e-8)
 forces = rhf.calc_forces(frame)
 print(rhf.x2c, rhf.converged(), rhf.energy(), forces)
+h = atv.scf.RHFHessian(rhf).run(frame)
+print(h.shape, h[5, 5])  # (6, 6), H displacement along z with Cl fixed, eV/Å²
 ```
 
-Use `rhf.calc_energy(frame)` for energy alone. Both calls write the total in eV to
+Use `rhf.calc_energy(frame)` for energy alone. All three calls write the total in eV to
 `frame.meta["energy"]` and expose it in Hartree through `rhf.energy()`.
 The force array and the `fx`, `fy`, `fz` columns contain the negative energy
 gradient in eV/Å. The basis must be all-electron on every center. For
@@ -665,7 +668,13 @@ include contributions from each spin separately. Two-electron integrals
 stay non-relativistic. The call returns `GradientResult`
 (`forces` [eV/Å], `energy` [eV]) and writes the same numbers onto the
 Frame (`kAtom_fx/fy/fz`, `kEnergy`). `energy()` remains Hartree.
-`Hessian<RHF>::run` and `Hessian<UHF>::run` throw with X2C.
+For closed shells, `Hessian<RHF>::run` differentiates this same contracted
+core twice. Nuclear CPHF supplies the orbital relaxation, including the
+first derivative of the decoupling transformation. The returned matrix is
+the curvature of the total energy, including nuclear repulsion, in atom-major
+xyz order without mass weighting. The method requires an all-electron basis,
+occupied and virtual orbitals, and no density fitting. Spin-orbit coupling
+and two-electron picture change are excluded. `Hessian<UHF>::run` rejects X2C.
 
 ```cpp
 cpu::Frame frame(2);

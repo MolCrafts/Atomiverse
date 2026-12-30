@@ -284,6 +284,8 @@ scf.hf3c-gcp,dft/hf-3c-pbeh-3c
 scf.pbeh3c-gcp,dft/hf-3c-pbeh-3c
 potentials.multilevel-summation,force-fields/open-boundary-multilevel-summation-for-neutral-point-ions
 semiempirical.gfn0-ps,semiempirical/gfn0
+scf.rhf-x2c,hartree-fock/x2c-one-electron
+scf.rhf-x2c-analytic,hartree-fock/rhf-analytic-hessian
 scf.uhf-x2c,hartree-fock/x2c-one-electron
 scf.resp-two-stage,multiscale/two-stage-resp-with-equivalent-and-frozen-sites
 semiempirical.dftb2-3ob-charge,semiempirical/dftb2-scc
