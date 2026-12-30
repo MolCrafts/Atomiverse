@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "gfn1_mixing.h"
 #include "xtb_system.h"
 
 #include <algorithm>
@@ -166,7 +167,7 @@ struct IPEA::Workspace
     std::vector<std::array<double, 3>> forces, gradient;
     std::vector<double> q_at, q_out, ao_shift;
     Gfn1Filling filling;
-    std::vector<double> equilibrium_q;
+    std::vector<double> equilibrium_q, parent_q;
     internal::ChargeMixer mixer;
     linalg::RealMatrix C;
     linalg::RealVector eps;
@@ -175,7 +176,8 @@ struct IPEA::Workspace
     Workspace(IpeaSystem basis, const int* type, double beta)
         : sys(std::move(basis)), solver(sys.n_ao), forces(sys.n_at), gradient(sys.n_at), q_at(sys.n_at),
           q_out(sys.n_sh), ao_shift(sys.n_ao),
-          filling(sys.n_ao, 0, Gfn1Filling::HartreeWidth{kIpeaEtempK * Gfn1Filling::reference_kb_eh}), mixer(beta, 6)
+          filling(sys.n_ao, 0, Gfn1Filling::HartreeWidth{kIpeaEtempK * Gfn1Filling::reference_kb_eh}),
+          parent_q(sys.n_sh), mixer(beta, internal::gfn1_history_depth(sys.n_sh))
     {
         mixer.reset(sys.n_sh, beta);
         d3.resize(sys.n_at);
@@ -221,7 +223,13 @@ double IPEA::Workspace::solve(const IPEA& method, int delta, int multiplicity, b
     const int max_iter = method.max_iter();
     mixer.reset(sys.n_sh, method.mix_beta());
     auto& q = out.q;
-    if (delta == 0 && !equilibrium_q.empty())
+    // The first ion diagonalization fills the parent Hamiltonian with the
+    // changed spin counts. Each ion has its own fresh mixer history.
+    if (delta != 0)
+    {
+        q = parent_q;
+    }
+    else if (!equilibrium_q.empty())
     {
         q = equilibrium_q;
     }
@@ -407,18 +415,9 @@ void IPEA::launch(const LaunchContext& ctx)
     double dispersion = 0;
     d3.evaluate(gpw::d3_molecular_reference(), kIpeaD3s6, kIpeaD3s8, kIpeaD3a1, kIpeaD3a2, kShortRangeBohr,
                 kPairRangeBohr, dispersion, forces, nullptr, kSwitchWidthBohr);
-    set_energy_ev_((parent + repulsive_energy(sys, kPairTerms) + dispersion) * kHa2eV);
-    scc_residual_ = w.out.residual;
-    mutable_scc_iterations_() = w.out.iterations;
-    f.meta.get(kEnergy) += energy_ev_();
-    f.meta.get(kEnergyElectronic) += energy_ev_();
-    // Shell charges are populations minus reference.
-    auto& charges = mutable_charges_();
-    charges.assign(static_cast<std::size_t>(n_at), 0.);
-    for (int i = 0; i < sys.n_sh; ++i)
-        charges[sys.sh[i].atom] -= w.out.q[i];
-    std::copy_n(charges.data(), n_at, f.span(kAtom_charge).data());
-
+    const double residual = w.out.residual;
+    const int iterations = w.out.iterations;
+    w.parent_q = w.out.q;
     // Consume the parent density before reusing the SCC buffers for ions.
     if (do_f)
         nuclear_gradient(sys, w.out.P, w.out.W, w.out.V, w.out.q, type, kPairTerms, hscale_pair, w.gradient);
@@ -429,6 +428,16 @@ void IPEA::launch(const LaunchContext& ctx)
     if (vea_multiplicity_)
         vea_ = (parent - w.solve(*this, 1, *vea_multiplicity_, false, host)) * kHa2eV - kIpeaShiftEv;
     vip_ = vip;
+    set_energy_ev_((parent + repulsive_energy(sys, kPairTerms) + dispersion) * kHa2eV);
+    scc_residual_ = residual;
+    mutable_scc_iterations_() = iterations;
+    f.meta.get(kEnergy) += energy_ev_();
+    f.meta.get(kEnergyElectronic) += energy_ev_();
+    auto& charges = mutable_charges_();
+    charges.assign(static_cast<std::size_t>(n_at), 0.);
+    for (int i = 0; i < sys.n_sh; ++i)
+        charges[sys.sh[i].atom] -= w.parent_q[i];
+    std::copy_n(charges.data(), n_at, f.span(kAtom_charge).data());
     if (do_f)
     {
         const auto& gradient = w.gradient;
