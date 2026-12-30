@@ -375,12 +375,16 @@ void bind_potentials(nb::module_& m)
         .value("CutoffNonPeriodic", Gb::Mode::CutoffNonPeriodic)
         .value("CutoffPeriodic", Gb::Mode::CutoffPeriodic);
     using Pb = cpu::PbMolecular;
-    auto pb = nb::class_<Pb>(m, "PbMolecular",
-                             "Linear molecular Poisson-Boltzmann polar energy on a fixed, isolated grid. "
-                             "Index radii by type_id. Supply lengths in frame units, kappa in inverse lengths, "
-                             "relative permittivities and the lower halo origin. Shape counts interior nodes. "
-                             "All settings are read-only. Evaluate adds energy only. Use separate instances "
-                             "for concurrent solves and read diagnostics after the call returns.");
+    auto pb =
+        nb::class_<Pb>(m, "PbMolecular",
+                       "Linear molecular Poisson-Boltzmann polar energy on a fixed, isolated grid. "
+                       "Index radii by type_id. Supply radii, both probes, origin and spacing in the "
+                       "frame's length unit for calc_energy and single_point. Evaluate uses the driver's length unit. "
+                       "Supply kappa in the corresponding inverse length unit. Match the driver and frame "
+                       "unit styles to reuse the same instance. Permittivities are relative. "
+                       "Origin is the lower halo corner. Shape counts interior nodes. "
+                       "All settings are read-only. Evaluate adds energy only. Use separate instances "
+                       "for concurrent solves and read diagnostics after the call returns.");
     nb::enum_<Pb::Boundary>(pb, "Boundary")
         .value("Grounded", Pb::Boundary::Grounded)
         .value("Screened", Pb::Boundary::Screened);

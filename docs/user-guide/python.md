@@ -1179,11 +1179,19 @@ energy and dispersion. It supports a single fixed grid and linear screening.
 Use a complete molecule without ghost atoms. Image flags restore unwrapped
 positions. No periodic copies enter the field.
 
+For `calc_energy` and `atv.single_point`, supply `radii`, `solvent_probe`,
+`ion_probe`, `origin` and `spacing` in the frame's length unit and `kappa`
+in its inverse. With `Evaluate`, use the driver's length unit and its
+inverse instead. The driver converts the frame data but leaves the PB
+parameters unchanged. For example, `Evaluate(units="nano")` expects
+lengths in nm and `kappa` in nm⁻¹ even when the frame uses `real`.
+
 To add the reaction energy to other terms at the same geometry, register
-the method with `Evaluate`. For example, using the frame above,
+the method with `Evaluate`. To reuse the same `pb` instance, match the
+driver's unit style to the frame's.
 
 ```python
-evaluation = atv.Evaluate(units="real").set_evaluator(pb)
+evaluation = atv.Evaluate(units=frame.meta["units_style"]).set_evaluator(pb)
 evaluation.run(frame)
 print(frame.meta["energy"], pb.spacing, pb.radii)
 ```
@@ -1199,8 +1207,7 @@ An overlapping solve or diagnostic read on a busy instance raises
 `RuntimeError`. Read `iterations` and `residual` after the solve returns.
 
 The lower halo corner is `origin`. Along each axis the interior nodes
-are $o+ih$ for $i=1,\ldots,n$, where $h$ is `spacing`. Use frame lengths
-for all distances and inverse frame lengths for $\kappa$. Both dielectric
+are $o+ih$ for $i=1,\ldots,n$, where $h$ is `spacing`. Both dielectric
 constants are relative. The solute is the union of balls of radius
 $R_a+\text{solvent_probe}$. Ions are excluded from the union for
 $R_a+\text{ion_probe}$. The ion probe must be at least the solvent
