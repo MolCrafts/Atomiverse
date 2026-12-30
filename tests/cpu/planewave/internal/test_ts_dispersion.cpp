@@ -135,6 +135,58 @@ TEST(TsDispersion, EvaluateIncludesSelfImagesAndSkewOverlap)
     EXPECT_THROW(ts.evaluate(density, result), std::domain_error);
 }
 
+TEST(TsDispersion, StepSharesTheValencePotentialAndSubtractsItsBandIntegral)
+{
+    // Single Si in a 12 Bohr cube. Only the four points on the x axis
+    // lie inside the 5 Bohr support, so q = r^3 there and zero elsewhere.
+    cpu::Frame frame(1);
+    frame.box.set_cell(Mat3::cubic(12 / units::kAngstromInBohr));
+    PWSetup setup;
+    setup.ions.species.push_back(std::make_shared<NcPotentialData>(constant_density()));
+    setup.ions.positions = {{1.25, 0, 0}};
+    setup.ions.atom_species = {0};
+    setup.ions.vol_bohr = 1728;
+    setup.gv0.nx = 4;
+    setup.gv0.ny = setup.gv0.nz = 2;
+    setup.gv0.h = {0, 1, -1};
+    setup.gv0.k = setup.gv0.l = {0, 0, 0};
+    setup.V_loc_G = {0.25, 0., 0.};
+    PWWorkspace ws;
+    ws.omega = setup.ions.vol_bohr;
+    ws.fft = std::make_unique<FFTPlan3D>(4, 2, 2);
+    ws.nr = ws.fft->nr();
+    ws.nc = ws.fft->nc();
+    ws.n_g = 3;
+    ws.ts_local_G.resize(3);
+    ws.V_loc_G = setup.V_loc_G;
+    ws.nspin = 2;
+    // n = (1 + sin(2 pi x/L)/2) / Omega. Even sites see no sine.
+    using C = std::complex<AccReal>;
+    const auto n = 1 / ws.omega;
+    ws.rho_G = decltype(ws.rho_G){C(n), C(0, -n / 4), C(0, n / 4)};
+    const std::array<C, 3> core{C(n), C(0), C(0)};
+    ws.core_G = core;
+    TsDispersion ts(frame, setup, 1);
+    cpu::pw::PWResult result;
+    const double q[] = {std::pow(1.25, 3), std::pow(1.75, 3), std::pow(4.75, 3), std::pow(4.25, 3)};
+    const double volume = (q[0] + q[2]) / 2;
+    // Saturated first shell as above, with dE/dV = 2E/V.
+    const double ratio = volume / TsRadial(*setup.ions.species[0]).free_volume;
+    const double e = -305 * ratio * ratio * (3 + 6. / 8 + 4. / 27) / std::pow(12, 6);
+    const double scale = 2 * e / volume / ws.nr;
+    const double integral = scale * (q[0] + 1.5 * q[1] + q[2] + 0.5 * q[3]);
+    const C u1 = scale * C(q[0] - q[2], q[3] - q[1]);
+    for (int sweep = 0; sweep < 2; ++sweep)
+    {
+        EXPECT_NEAR(ts.step(setup, ws, result), e - integral, std::abs(e) * 1e-12);
+        EXPECT_NEAR(result.ts_volumes.at(0), volume, 1e-12);
+        EXPECT_DOUBLE_EQ(setup.V_loc_G[0].real(), 0.25);
+        EXPECT_DOUBLE_EQ(ws.V_loc_G[0].real(), 0.25 + scale * (q[0] + q[1] + q[2] + q[3]));
+        EXPECT_NEAR(std::abs(ws.V_loc_G[1] - u1), 0, std::abs(u1) * 1e-12);
+        EXPECT_NEAR(std::abs(ws.V_loc_G[2] - std::conj(u1)), 0, std::abs(u1) * 1e-12);
+    }
+}
+
 namespace
 {
 /// One model crystal: silicon free atoms with a smooth density, evaluated in

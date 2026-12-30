@@ -25,6 +25,9 @@
 #include "atomiverse/cpu/potentials/sw.h"
 #include "atomiverse/cpu/task/internal/potential_builders.h"
 #endif
+#ifdef ATV_HAS_PW
+#include "atomiverse/cpu/planewave/pw.h"
+#endif
 #include "atomiverse/cpu/task/task_spec.h"
 
 using namespace ATV;
@@ -35,18 +38,14 @@ namespace
 
 struct PhononHandle
 {
-    // The frame must outlive driver teardown. All output belongs to the
-    // result, so never write a displaced frame back into the caller.
-    cpu::Frame unit{0};
     Phonon driver;
-    bool built = false;
     std::mutex running;
 
     PhononHandle(int a, int b, int c, bool asr) : driver(a, b, c, asr) {}
 
     Phonon& configurable()
     {
-        if (built)
+        if (driver.is_built())
             throw std::runtime_error("Configure Phonon before the first run()");
         return driver;
     }
@@ -74,12 +73,9 @@ struct PhononHandle
     {
         auto lock = acquire();
         auto ref = borrow_molpy_frame(frame);
-        unit = cpu::from_molpy_for_run(*ref, driver.units().name());
-        if (!built)
-        {
+        auto unit = cpu::from_molpy_for_run(*ref, driver.units().name());
+        if (!driver.is_built())
             driver.build();
-            built = true;
-        }
         nb::gil_scoped_release release;
         return driver.run(unit);
     }
@@ -144,11 +140,11 @@ void bind_phonon(nb::module_& m)
         .def("run_from_cartesian", &PhononHandle::run_from_cartesian, nb::arg("frame"),
              nb::arg("hessian_ev_ang2").noconvert(),
              "Return all 3N modes from a finite symmetric float64 [3N,3N] supercell matrix in eV/Å². "
-             "Order by ia, ib, ic, unit atom, xyz. Masses follow atomic_number (Z=1..18). "
+             "Order by ia, ib, ic, unit atom, xyz. Masses follow atomic_number (Z = 1–42, 44–60, 62–83 or 90–92). "
              "No evaluator or neighbor list is needed.")
         .def("run", &PhononHandle::run, nb::arg("frame"),
              "Return a PhononResult without modifying the molpy unit cell. "
-             "Masses follow atomic_number (Z=1..18).");
+             "Masses follow atomic_number (Z = 1–42, 44–60, 62–83 or 90–92).");
 #ifdef ATV_HAS_POTENTIALS
     phonon.def(
         "set_evaluator",
@@ -161,6 +157,13 @@ void bind_phonon(nb::module_& m)
         [](PhononHandle& self, cpu::StillingerWeber& comp) { self.configurable().set_evaluator_ref(comp); },
         nb::arg("comp"), nb::keep_alive<1, 2>(),
         "Append a Stillinger-Weber force source. Set a NeighborList covering comp.neighbor_cutoff.");
+#endif
+#ifdef ATV_HAS_PW
+    phonon.def(
+        "set_evaluator", [](PhononHandle& self, cpu::pw::PW& method) { self.configurable().set_evaluator_ref(method); },
+        nb::arg("comp"), nb::keep_alive<1, 2>(),
+        "Keep PW alive for all displacements. Configure its grid and k points for the expanded periodic cell. "
+        "Every displaced SCF must converge.");
 #endif
 #ifdef ATV_HAS_NEIGHBOR
     phonon.def(
@@ -253,6 +256,6 @@ void bind_phonon(nb::module_& m)
             nb::arg("unit"), nb::arg("supercell"), nb::arg("hessian").noconvert(), nb::arg("na"), nb::arg("nb"),
             nb::arg("nc"), nb::kw_only(), nb::arg("hessian_units"),
             "Interpolate a full symmetric float64 Cartesian Hessian in eV/Angstrom^2. "
-            "Supply periodic frames with atomic_number (1..18), ordered by ia, ib, ic, basis, then xyz. "
+            "Supply periodic frames with atomic_number as for Phonon, ordered by ia, ib, ic, basis, then xyz. "
             "Return all signed branches in cm^-1 without forces or acoustic correction.");
 }

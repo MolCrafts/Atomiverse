@@ -12,7 +12,7 @@ from dataclasses import dataclass, replace
 import atomiverse as atv
 import molpy
 import numpy as np
-from catalog import ROTATIONS, Case, cases, dftb2
+from catalog import ROTATIONS, AdiabaticPath, Case, SllodContinuation, cases, dftb2
 from systems import System, argon, rigid_waters, three_atoms, water
 
 KB = 8.617333262e-5  # [eV/K]
@@ -102,6 +102,7 @@ class Contact(Case):
 
 
 ROWS = [
+    AdiabaticPath(),
     Contact("continuum-contact", 0.001),
     Dynamics("adaptive-timestep", lambda: _with_velocities(argon(), 94.4), _adaptive, 0.010, 400, 1e-4),
     Bath("berendsen", lambda: atv.md.thermostat.Berendsen(2.0, 0.02, 0.002, T_stop=0.25)),
@@ -191,6 +192,19 @@ def test_constrained_bath_work(row, check):
     check("published_energy_error", abs(np.array(published) - totals) / totals[0], 1e-13, "1")
 
 
+@cases("row", (row for row in ROWS if isinstance(row, AdiabaticPath)))
+def test_adiabatic_norm_and_reversibility(row, check):
+    densities = []
+    for steps in (64, 128, 256):
+        c = row.propagate(steps)
+        check(f"norm_error_{steps}", abs(np.sum(abs(c) ** 2, axis=1) - 1), 1e-10, "1")
+        densities.append(np.outer(c[-1], c[-1].conj()))
+    reverse = row.propagate(256, reverse=c[-1])
+    check("time_reversal", abs(reverse - c[::-1].conj()), 1e-10, "1")
+    coarse, fine = np.linalg.norm(np.diff(densities, axis=0), axis=(1, 2))
+    check("second_order", abs(coarse / fine - 4), 0.2, "1")
+
+
 @cases("row", (row for row in ROWS if isinstance(row, Contact)))
 def test_atom_and_free_solid_conserve_momentum(row, check):
     """An atom crosses a face seam and leaves the moving pyramid over four MD calls."""
@@ -275,3 +289,56 @@ def test_rotation_preserves_rigid_geometry(row, check):
         endpoints.append((r, v))
     check("split_position", abs(endpoints[0][0] - endpoints[1][0]), 1e-12, "sigma")
     check("split_velocity", abs(endpoints[0][1] - endpoints[1][1]), 1e-12, "lj")
+
+
+@cases("row", [SllodContinuation()])
+def test_sllod_preserves_peculiar_velocity_and_split_state(row, check):
+    """A free particle at fixed y has constant peculiar vx through a shear flip."""
+    dt = 1 / 512
+    for rate in (-1, 1):
+        tilt = rate * (5 - 16 * dt)
+        cell = np.array([[10, tilt, 0], [0, 8, 0], [0, 0, 8]])
+        for n in (1, 3):
+            xyz = np.array([[4.0, 2, 3], [5.2, 2.1, 3.1], [6, 5, 6]])[:n]
+            system = System(
+                np.ones(n, dtype=int),
+                xyz,
+                cell,
+                "lj",
+                types=np.ones(n, dtype=np.uint32),
+                columns={
+                    "vx": np.full(n, 0.25),
+                    "iy": np.ones(n, dtype=np.int32),
+                    "ix": np.zeros(n, dtype=np.int32),
+                    "iz": np.zeros(n, dtype=np.int32),
+                },
+            )
+            endpoints = []
+            for chunks in ((2, 1, 0, 1, 3), (7,)):
+                frame = system.frame()
+                sim = atv.md.MD(device="cpu", units="lj")
+                sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+                sim.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5, energy_shift=True))
+                sim.set_integrator(atv.md.integrator.NvtSllod(1, 0.1, dt, rate, 5, 3))
+                step = 0
+                for count in chunks:
+                    sim.run(frame, count)
+                    step += count
+                    h = np.asarray(frame.box.matrix)
+                    expected = tilt + 8 * rate * dt * step - (10 * rate if step >= 4 else 0)
+                    check("engineering_tilt", abs(h[0, 1] - expected), 1e-12, "sigma")
+                    atoms = frame["atoms"]
+                    order = np.argsort(atoms["tag"])
+                    r, v, image, force = (
+                        np.column_stack([atoms[p + k] for k in "xyz"])[order] for p in ("", "v", "i", "f")
+                    )
+                    unwrapped = r + image @ h.T
+                    if n == 1:
+                        stream = rate * (xyz[0, 1] + 8)
+                        trajectory = xyz[0, 0] + tilt + dt * step * (0.25 + stream)
+                        check("free_drift", abs(unwrapped[0, 0] - trajectory), 1e-12, "sigma")
+                        check("peculiar_velocity", abs(v[0, 0] - rate * r[0, 1] - 0.25), 1e-12, "lj")
+                endpoints.append(
+                    np.r_[unwrapped.ravel(), v.ravel(), image.ravel(), force.ravel(), frame.meta["energy"]]
+                )
+            check("split_state", abs(endpoints[0] - endpoints[1]), 1e-12, "lj")

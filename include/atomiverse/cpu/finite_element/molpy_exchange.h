@@ -11,7 +11,9 @@
 /// | `nodes.X_held`, per unknown | i32 | read | |
 /// | `elements.nodes` | u64, shape (elements, nodes per element) | read | |
 ///
-/// Every column is required. Other blocks and columns are not read, so one
+/// With contact enabled, also read nodes.contact_candidate (i32) and
+/// write the seven kContactResults columns (f64).
+/// Every input column is required. Other blocks and columns are not read, so one
 /// molpy.Frame can carry the columns of several weak forms.
 #pragma once
 
@@ -27,16 +29,24 @@ namespace ATV::cpu::fem
 /// @brief Read a mesh and the columns of the given unknowns.
 /// @param src      The molpy.Frame.
 /// @param unknowns Unknowns to read, from `WeakForm::unknowns`.
+/// @param contact Read the required contact_candidate mask when true.
 /// @return A Frame with the blocks `nodes` and `elements`.
 /// @throws std::exception for a missing block or column, or one of another
 ///         dtype, naming it.
-Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns);
+Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns, bool contact = false);
 
 /// @brief Write the value of the given unknowns back.
 /// @param src      The solved Frame.
 /// @param dst      The molpy.Frame it was read from.
 /// @param unknowns Unknowns to write.
+/// @param contact Write contact gaps and reactions when true.
 /// @throws std::invalid_argument if dst has another number of nodes.
-void to_molpy(const Frame& src, molrs::FrameRef& dst, std::span<const Unknown> unknowns);
+void to_molpy(const Frame& src, molrs::FrameRef& dst, std::span<const Unknown> unknowns, bool contact = false);
+
+namespace internal
+{
+/// Add committed integration point data to a mesh read by from_molpy.
+void read_j2_history(const molrs::FrameRef& src, Frame& mesh);
+} // namespace internal
 
 } // namespace ATV::cpu::fem

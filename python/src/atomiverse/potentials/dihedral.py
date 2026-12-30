@@ -16,6 +16,9 @@ MultiHarmonic = _cpp.DihedralMultiHarmonic
 #: add LJ and Coulomb terms to pair energy. Exclude ordinary 1-4 pairs.
 Charmm = _cpp.DihedralCharmm
 
+#: Restricted torsion K(cos φ − cos φ₀)² / sin² φ, K [energy] and phi0 [rad] per type.
+CosineSquaredRestricted = _cpp.DihedralCosineSquaredRestricted
+
 #: One periodic term with amplitude K [energy], multiplicity n (0..6)
 #: and phase delta [rad].
 TorsionTerm = _cpp.TorsionTerm
@@ -32,7 +35,7 @@ Helix = _cpp.DihedralHelix
 #: Spline mode uses the negative derivative of the periodic energy spline.
 Table = _cpp.DihedralTable
 
-__all__ = ["Charmm", "Fourier", "Helix", "MultiHarmonic", "Table", "TorsionTerm"]
+__all__ = ["Charmm", "CosineSquaredRestricted", "Fourier", "Helix", "MultiHarmonic", "Table", "TorsionTerm"]
 
 if hasattr(_cpp, "DihedralClass2"):
     Class2 = _cpp.DihedralClass2

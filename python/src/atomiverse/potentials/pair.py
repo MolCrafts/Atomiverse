@@ -13,13 +13,14 @@ which derive it from σ, and :data:`LJExpand`,
 which adds delta to the nominal cutoff.
 
 Except for :data:`LJExpand`, whose shift can leave a jump,
-a style shifted at the cutoff subtracts the
+a style with an energy-only shift subtracts the
 constant ``U(r_c)`` from the energy of every pair it does count, so the energy
 reaches zero *continuously* at ``r_c`` instead of stepping there. A constant
 has zero derivative, so the force is untouched — which means the *force* still
 steps at ``r_c`` for most styles, and that discontinuity is a slow source of
 energy drift in a long run. :data:`LJCubic` joins a cubic energy tail to bring
-the force to zero. :data:`LJSmooth` brings the force and its slope to zero
+the force to zero. :data:`LJSFDipoleSF` subtracts a tangent from the LJ and
+multipole energies to bring forces and torques to zero. :data:`LJSmooth` brings the force and its slope to zero
 over a shell of positive width. :data:`WCA` cuts exactly at the Lennard-Jones minimum,
 where the force is already zero, and :data:`Dpd`'s weight ``1 − r/r_c``
 vanishes there on its own.
@@ -98,6 +99,13 @@ LJCutSoft = _cpp.PairLJCutSoft
 #: Implicit M site for local Evaluate. See PairLJCutTip4pCut for tag requirements.
 LJCutTip4pCut = _cpp.PairLJCutTip4pCut
 LJCutTip4pLong = _cpp.PairLJCutTip4pLong
+
+#: Fixed permanent point moments and LJ interactions with independent cutoffs.
+LJDipoleCut = _cpp.PairLJDipoleCut
+
+#: Force-shifted LJ and permanent point moments with independent cutoffs.
+LJSFDipoleSF = _cpp.PairLJSFDipoleSF
+
 #: LJ at r − delta, with physical cutoff cutoff + delta.
 LJExpand = _cpp.PairLJExpand
 #: Uniform LJ with a cubic radial force from inner to cutoff. Energy shift defaults to off.
@@ -153,8 +161,13 @@ SDK = _cpp.PairSDK
 Colloid = _cpp.PairColloid
 #: Additive explicit three-body water correction for consecutive O,H,H tags.
 E3B = _cpp.PairE3B
+
+#: LocalDensity(windows) sums tabulated site energies over type-selective neighbor densities.
+LocalDensity = _cpp.PairLocalDensity
 #: Linear or cubic spline lookup of energy and F/r on a squared-distance grid.
 Table = _cpp.PairTable
+#: Ordered triplet grids with nearest-sample energy and six independent force coefficients.
+ThreeBodyTable = _cpp.ThreeBodyTable
 
 #: Scaled Uhlenbeck–Ford reference fluid with a strict cutoff.
 UhlenbeckFord = _cpp.PairUhlenbeckFord
@@ -163,6 +176,10 @@ UhlenbeckFord = _cpp.PairUhlenbeckFord
 #: ``cpu::PairMorse(D [energy], alpha [1/length], r0 [length], cutoff [length])``. Install a neighbor
 #: list covering the cutoff for bulk systems.
 Morse = _cpp.PairMorse
+
+#: Morse well with the tangent subtracted at each cutoff. Supply D, alpha, r0 and cutoff
+#: or a complete table of zero-based type pairs and a default cutoff.
+MorseSmoothLinear = _cpp.PairMorseSmoothLinear
 
 #: Buckingham U = A e^{−r/ρ} − C/r⁶, shifted at the cutoff —
 #: ``cpu::PairBuck(A [energy], rho [length], C [energy·length⁶],
@@ -248,16 +265,21 @@ __all__ = [
     "LJCutSoft",
     "LJCutTip4pCut",
     "LJCutTip4pLong",
+    "LJDipoleCut",
     "LJExpand",
     "LJPirani",
+    "LJSFDipoleSF",
     "LJSmooth",
     "LJSoft",
     "LJTypeCoeff",
+    "LocalDensity",
     "MieCut",
     "Morse",
+    "MorseSmoothLinear",
     "PimInducedDipole",
     "R4TypeCoeff",
     "Table",
+    "ThreeBodyTable",
     "UhlenbeckFord",
     "Yukawa",
 ]

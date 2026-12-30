@@ -17,6 +17,7 @@
 #include <nanobind/stl/tuple.h>
 #include <nanobind/stl/vector.h>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <memory>
@@ -93,8 +94,6 @@ Verb verb_from_name(std::string_view name)
 /// The array owns its buffer through the shared `to_owned_array()` primitive
 /// so nothing may alias either side. Unlike `result_array.h`, this converts to
 /// the dtype that the molpy schema asks for.
-/// asks for — the one call site that needs a non-`double` element type, which
-/// is why it cannot go through `result_array.h`.
 ///
 /// @tparam Out numpy element type of the produced array (`double` /
 ///         `std::uint32_t`) — the dtype the molpy schema declares for that
@@ -117,7 +116,7 @@ nb::object array_column(const In* src, std::size_t n)
 /// Leave mutable columns to to_molpy so unset fields stay absent.
 ///
 /// @param frame_obj The `molpy.Frame` whose `atoms` block is replaced.
-/// @param work Accepted native Frame with the new rows.
+/// @param work Accepted Frame with the new rows in destination units.
 void rebuild_atoms_block(const nb::object& frame_obj, const cpu::Frame& work)
 {
     const auto n = static_cast<std::size_t>(work.nlocal());
@@ -133,6 +132,10 @@ void rebuild_atoms_block(const nb::object& frame_obj, const cpu::Frame& work)
     frame_obj["atoms"] = block;
 }
 
+constexpr std::string_view kExchangeColumns[]{
+    "x",   "y",  "z",  "vx", "vy", "vz", "fx", "fy", "fz", "mass", "charge", "type_id", "atomic_number",
+    "tag", "ix", "iy", "iz"};
+
 // A population change rebuilds every atom column. Reject spectator
 // annotations that the generic geometry importer may otherwise leave behind.
 cpu::Frame gibbs_box(const nb::object& object)
@@ -147,13 +150,10 @@ cpu::Frame gibbs_box(const nb::object& object)
         if (!nb::cast<bool>(keys.attr("__contains__")(required)))
             throw std::invalid_argument(std::string("Gibbs requires atoms.") + required + " even for empty boxes");
     }
-    constexpr std::string_view allowed[]{
-        "x",   "y",  "z",  "vx", "vy", "vz", "fx", "fy", "fz", "mass", "charge", "type_id", "atomic_number",
-        "tag", "ix", "iy", "iz"};
     for (const auto& key : keys)
     {
         const auto name = nb::cast<std::string>(key);
-        if (std::ranges::find(allowed, name) == std::end(allowed))
+        if (std::ranges::find(kExchangeColumns, name) == std::end(kExchangeColumns))
             throw std::invalid_argument("Gibbs cannot transfer atoms." + name);
     }
     // Keep mass and position in the same native units during block replacement.
@@ -286,6 +286,20 @@ class McHandle
             built_ = true;
         }
         auto fref = borrow_molpy_frame(frame_obj);
+        // Check the destination on every call, even when resuming a materialized chain.
+        const bool exchange = mover_ && mover_->changes_population();
+        if (exchange)
+        {
+            for (const auto& raw : molrs::frame_block_columns(*fref, "atoms"))
+            {
+                const std::string_view key{raw.data(), raw.size()};
+                if (std::ranges::find(kExchangeColumns, key) == std::end(kExchangeColumns))
+                {
+                    throw std::invalid_argument("InsertDeleteMove cannot assign atoms." + std::string(key) +
+                                                " to new guests. Remove this column before run().");
+                }
+            }
+        }
         if (!materialized_)
         {
             if (mover_ && mover_->changes_connectivity())
@@ -293,12 +307,13 @@ class McHandle
             work_ = cpu::from_molpy_for_run(*fref, driver_->units().name());
             materialized_ = true;
         }
+        const auto deletions = exchange ? driver_->accepts(Verb::Delete) : 0;
         BigInt completed = 0;
         {
             nb::gil_scoped_release release;
             completed = driver_->run(work_, n_trials);
         }
-        write_back_(frame_obj, *fref);
+        write_back_(frame_obj, *fref, exchange && driver_->accepts(Verb::Delete) != deletions);
         return completed;
     }
 
@@ -377,13 +392,35 @@ class McHandle
     ///
     /// @param frame_obj The `molpy.Frame` (needed for the Python-API rebuild).
     /// @param fref The same frame borrowed as a CXX handle.
-    void write_back_(const nb::object& frame_obj, molrs::FrameRef& fref)
+    /// @param deleted A deletion may move a host even if an insertion restores the length.
+    void write_back_(const nb::object& frame_obj, molrs::FrameRef& fref, bool deleted)
     {
         const auto rows = molrs::frame_block_n_rows(fref, "atoms");
-        if (rows != static_cast<std::int64_t>(work_.nlocal()))
-            rebuild_atoms_block(frame_obj, work_);
-        cpu::to_molpy(work_, fref);
-        if (dynamic_cast<const cpu::mc::TransmutationMove*>(mover_.get()))
+        const bool rebuild = deleted || rows != static_cast<std::int64_t>(work_.nlocal());
+        if (rebuild)
+        {
+            // Export generated tags and zero defaults even for deletion-only runs.
+            for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz, kAtom_charge})
+                work_.span(key);
+            work_.span(kAtom_tag);
+            work_.span(kAtom_image);
+        }
+        const bool semigrand = dynamic_cast<const cpu::mc::TransmutationMove*>(mover_.get()) != nullptr;
+        // Only equilibrium chains have a mover. Kinetic events leave spectator forces alone.
+        if (mover_ && !semigrand)
+        {
+            // Energy-only trials leave imported forces stale, even on rows moved by deletion.
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                std::fill_n(work_.span(key).data(), work_.nlocal(), 0);
+        }
+        // Mass is immutable in ordinary exports. Seed it from the same converted
+        // snapshot as the mutable columns when a deletion has reordered the rows.
+        const auto converted = cpu::internal::converted_for_export(work_, fref);
+        const auto& output = converted ? *converted : work_;
+        if (rebuild)
+            rebuild_atoms_block(frame_obj, output);
+        cpu::to_molpy(output, fref, false);
+        if (semigrand)
         {
             nb::object atoms = frame_obj["atoms"];
             const auto types = array_column<std::uint32_t>(work_.span(kAtom_type).data(), work_.nlocal());
@@ -549,8 +586,8 @@ void bind_mc_methods(nb::class_<McHandle>& cls)
              "those names for that verb alone; an unknown name raises "
              "ValueError.\n\n"
              "With no argument you get the aggregate, which also counts the "
-             "trials that ended up with NO verb — a deletion drawn on an "
-             "empty cell, or a volume draw that would have taken V <= 0. "
+             "trials that ended up with NO verb — a deletion drawn with "
+             "no guests, or a volume draw that would have taken V <= 0. "
              "Those are real, decided trials (always rejected), so the "
              "aggregate is exactly the number of trials run so far, while "
              "the named verbs can sum to less.")
@@ -562,8 +599,8 @@ void bind_mc_methods(nb::class_<McHandle>& cls)
              "same verb argument as attempts(). Acceptance alone does not "
              "measure how well a chain explores the ensemble.")
         .def("n_atoms", &Handle::n_atoms,
-             "Atoms in the current configuration — the fluctuating observable "
-             "of the muVT ensemble. 0 before the first run(), when no chain "
+             "All owned atoms, including hosts in a mixture. "
+             "0 before the first run(), when no chain "
              "exists yet.");
 }
 
@@ -644,15 +681,23 @@ void bind_mc(nb::module_& m)
 {
     using cpu::mc::Gibbs;
     nb::class_<Gibbs>(m, "Gibbs",
-                      "Fixed-volume particle transfer between two unbonded periodic boxes at one temperature.")
+                      "Exchange particles between two periodic boxes. Supply dv_max (run length cubed) "
+                      "and volume_probability in (0, 1] together to exchange volume. Use 1 for fixed counts.")
         .def(
             "__init__",
-            [](Gibbs* self, double temperature, std::uint64_t seed, const std::optional<std::string>& units) {
+            [](Gibbs* self, double temperature, std::uint64_t seed, const std::optional<std::string>& units,
+               std::optional<double> dv_max, std::optional<double> volume_probability) {
                 const auto style = ATV::python::resolve_units(units);
-                new (self) Gibbs(temperature, seed);
+                if (dv_max.has_value() != volume_probability.has_value())
+                    throw std::invalid_argument("Gibbs requires dv_max and volume_probability together");
+                std::optional<Gibbs::VolumeExchange> volume;
+                if (dv_max)
+                    volume = Gibbs::VolumeExchange{*dv_max, *volume_probability};
+                new (self) Gibbs(temperature, seed, volume);
                 self->set_units(style);
             },
-            nb::arg("temperature"), nb::arg("seed"), nb::arg("units") = nb::none())
+            nb::arg("temperature"), nb::arg("seed"), nb::arg("units") = nb::none(), nb::kw_only(),
+            nb::arg("dv_max") = nb::none(), nb::arg("volume_probability") = nb::none())
         .def(
             "set_neighbor",
             [](Gibbs& self, int box, const cpu::task::NeighborListParams& p) {
@@ -679,6 +724,7 @@ void bind_mc(nb::module_& m)
                 const auto& t = *self.last();
                 nb::dict result;
                 result["donor"] = t.donor;
+                result["delta_volume"] = t.delta_volume;
                 result["tag"] = t.tag;
                 result["position"] = t.position;
                 result["delta_energy"] = t.delta_energy;
@@ -686,7 +732,7 @@ void bind_mc(nb::module_& m)
                 result["accepted"] = t.accepted;
                 return result;
             },
-            "Last attempt in run units, or None before the first direction draw.");
+            "Last trial with donor or signed delta_volume for box 0, or None before the first draw.");
 
     nb::enum_<cpu::WidomPotential>(m, "WidomPotential", "Ghost interaction model.")
         .value("lj_cut", cpu::WidomPotential::lj_cut)
@@ -762,13 +808,16 @@ void bind_mc(nb::module_& m)
         m, "InsertDeleteMove",
         "Grand-canonical insertion/deletion of a single species: with equal "
         "probability either insert one atom at a uniform position in the cell "
-        "or delete one uniformly chosen atom.\n\n"
-        "A deletion drawn on an empty cell is simply rejected. An inserted "
+        "or delete one uniformly chosen guest.\n\n"
+        "A deletion drawn with no guests is simply rejected. An inserted "
         "atom carries the configured identity and mass and nothing else: zero "
         "velocity, zero charge, no bonds, and a freshly allocated atom tag "
-        "(never a recycled one). The Frame must contain only this neutral, "
-        "unbonded species. The mover and GCMC policy must use the same mass.")
-        .def(nb::init<int, int, double>(), nb::arg("type"), nb::arg("atomic_number"), nb::arg("mass"),
+        "(never a recycled one). The Frame must be unbonded. By default every "
+        "atom must be a neutral guest. With allow_hosts=True rows differing "
+        "in type_id or atomic_number (where present) remain as interacting hosts. "
+        "Guests, mover and GCMC policy must use the same mass.")
+        .def(nb::init<int, int, double, bool>(), nb::arg("type"), nb::arg("atomic_number"), nb::arg("mass"),
+             nb::arg("allow_hosts") = false,
              "Construct with the force-field type (> 0), the species "
              "atomic_number (Z, 0..118) and the mass [mass] (> 0) stamped on "
              "inserted atoms.\n\n"
@@ -776,7 +825,10 @@ void bind_mc(nb::module_& m)
              "type goes to the 'type_id' column and atomic_number to the "
              "'atomic_number' column, so an inserted Ar atom of LJ type 1 is "
              "InsertDeleteMove(type=1, atomic_number=18, mass=39.948) and "
-             "comes back out in both rebuilt columns.");
+             "comes back out in both rebuilt columns. Extra atom annotations "
+             "raise ValueError before any trials.")
+        .def_prop_ro("allow_hosts", &cpu::mc::InsertDeleteMove::allow_hosts,
+                     "Whether atoms of other identities may remain as hosts.");
 
     nb::class_<cpu::mc::MoveSelector, cpu::Mover>(
         m, "MoveSelector",
