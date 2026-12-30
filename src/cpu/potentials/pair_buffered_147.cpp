@@ -97,8 +97,10 @@ void PairBuffered147::build(const BuildContext& ctx)
         for (int i = 0; i < frame.nlocal(); ++i)
         {
             if (bonds[i] && !counts(i, 0))
+            {
                 throw std::invalid_argument(
                     "Buffered147 requires Frame::build_special_list() after adding or changing bonds");
+            }
         }
     }
     sites_.resize(frame.capacity());
