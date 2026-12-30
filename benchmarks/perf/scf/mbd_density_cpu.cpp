@@ -87,7 +87,9 @@ def evaluate():
     s.metric("atoms", 6 * count, "count");
     s.metric("energy", energy, "Ha");
     if (count == 4)
+    {
         s.check_oracle("dispersion", energy, -0.0065021312271618115, 1e-8, 0, "Ha",
                        "PySCF 2.15.1 RHF/STO-3G level 3, HORTON 2.3.5 neutral tables, libMBD 0.16.0 rsSCS");
+    }
 }
 } // namespace

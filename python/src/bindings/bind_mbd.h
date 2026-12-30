@@ -20,7 +20,7 @@ inline void bind_mbd(nb::module_& m)
                 auto ref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
                 MBD result(self.beta(), self.damping());
-                double energy;
+                double energy = 0.0;
                 {
                     nb::gil_scoped_release release;
                     energy = result.calc_energy(work);
