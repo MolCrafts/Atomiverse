@@ -30,8 +30,10 @@ def test_lsda_keyword_reaches_calc_energy():
 
 @pytest.mark.parametrize("xc", ["PBE0", "unknown"])
 def test_constructor_rejects_unsupported_xc(xc):
-    with pytest.raises(ValueError, match="LSDA"):
+    with pytest.raises(ValueError, match=r"LSDA.*PBE") as error:
         atv.scf.GKS("STO-3G", xc=xc)
+    if xc == "unknown":
+        assert str(error.value) == "GKS: unknown functional 'unknown'. Choose LSDA or PBE."
 
 
 @pytest.mark.parametrize("offset, positions", [(0, _HEH), (98, _HEH), (196, _H3)], ids=["rotated", "uks", "h3"])

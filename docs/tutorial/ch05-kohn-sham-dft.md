@@ -353,7 +353,7 @@ print(result.energy_ha, ks.exc_ha, ks.veff)
 ```
 
 The optional `xc` keyword defaults to `"LSDA"`. Use `"PBE"` for multi-collinear PBE.
-Other names raise `ValueError`.
+Other names raise `ValueError` with the two choices GKS accepts.
 
 Use a Hermitian complex matrix of shape $(2N,2N)$ for $N$ spatial AOs.
 All alpha AOs precede all beta AOs. The trace with the spinor overlap

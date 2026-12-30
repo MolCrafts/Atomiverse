@@ -23,7 +23,16 @@ inline void bind_gks(nb::module_& m)
            "__init__",
            [](GKS* self, const std::string& basis, int charge, double tol, int max_iter, const std::string& xc,
               std::optional<int> spin_samples) {
-               new (self) GKS(basis_from_name(basis), charge, tol, max_iter, xc_from_name(xc), spin_samples);
+               ATV::cpu::xc::XCType functional;
+               try
+               {
+                   functional = xc_from_name(xc);
+               }
+               catch (const std::invalid_argument&)
+               {
+                   throw std::invalid_argument("GKS: unknown functional '" + xc + "'. Choose LSDA or PBE.");
+               }
+               new (self) GKS(basis_from_name(basis), charge, tol, max_iter, functional, spin_samples);
            },
            nb::arg("basis"), nb::arg("charge") = 0, nb::arg("tol") = 1e-11, nb::arg("max_iter") = 200, nb::kw_only(),
            nb::arg("xc") = lsda, nb::arg("spin_samples") = nb::none())
