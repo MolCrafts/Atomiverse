@@ -45,12 +45,30 @@ class RestrictedLoop final : public cpu::Driver<Phase>
         RealMatrix fock;
         RealMatrix mixed;
         RealMatrix error;
-        RealMatrix orbitals;
+        RealMatrix rotation;
+        // Keep the occupied projector in the working metric. Forming
+        // X^T S P F X from AO products loses precision when small overlap
+        // eigenvalues amplify cancellation in S P. Here X^T S X = I, so
+        // the same residual is the commutator of Q and X^T F X.
+        const auto transform_fock = [&] {
+            auto projected = mixer.working_fock(fock, transform);
+            for (int i = 0; i < nb; ++i)
+            {
+                for (int j = 0; j < i; ++j)
+                {
+                    const double v = 0.5 * (projected(i, j) + projected(j, i));
+                    projected(i, j) = projected(j, i) = v;
+                }
+            }
+            return projected;
+        };
         RealMatrix p = xt::zeros<double>({nb, nb});
         // Starting from the potential of the bare nuclei includes their
         // compensation field, which is absent from the screened core matrix.
         problem.evaluate(p, fock);
-        p = linalg::build_density_matrix(linalg::diagonalize_fock(fock, transform).second, occ, nb, 2.);
+        rotation = std::get<1>(xt::linalg::eigh(transform_fock()));
+        auto q = linalg::build_density_matrix(rotation, occ, nb, 2.);
+        p = linalg::build_density_matrix(xt::linalg::dot(transform, rotation), occ, nb, 2.);
         GapwResult result;
         double previous = 0;
         double residual = 0;
@@ -64,7 +82,9 @@ class RestrictedLoop final : public cpu::Driver<Phase>
         on(Phase::ks_build).add(KsBuildStage([&] {
             previous = result.energy_ha;
             result.energy_ha = problem.evaluate(p, fock);
-            mixer.error_into(fock, p, s, &transform, error);
+            mixed = transform_fock();
+            const auto product = xt::linalg::dot(q, mixed);
+            error = xt::transpose(product) - product;
             residual = 0;
             for (double v : error)
             {
@@ -78,14 +98,13 @@ class RestrictedLoop final : public cpu::Driver<Phase>
             }
             skip = stop.accepts();
         }));
-        on(Phase::mix).add(MixStage([&] { mixed = mixer.step(mixer.working_fock(fock, transform), error); }, skip));
-        on(Phase::diagonalize)
-            .add(DiagonalizeStage([&] { orbitals = xt::linalg::dot(transform, std::get<1>(xt::linalg::eigh(mixed))); },
-                                  skip));
+        on(Phase::mix).add(MixStage([&] { mixed = mixer.step(mixed, error); }, skip));
+        on(Phase::diagonalize).add(DiagonalizeStage([&] { rotation = std::get<1>(xt::linalg::eigh(mixed)); }, skip));
         on(Phase::density)
             .add(DensityStage(
                 [&] {
-                    auto next = linalg::build_density_matrix(orbitals, occ, nb, 2.);
+                    auto next = linalg::build_density_matrix(xt::linalg::dot(transform, rotation), occ, nb, 2.);
+                    auto next_q = linalg::build_density_matrix(rotation, occ, nb, 2.);
                     change = 0;
                     for (std::size_t i = 0; i < p.size(); ++i)
                     {
@@ -102,9 +121,11 @@ class RestrictedLoop final : public cpu::Driver<Phase>
                     if (fraction < 1.)
                     {
                         next = p + fraction * (next - p);
+                        next_q = q + fraction * (next_q - q);
                         change = xt::amax(xt::abs(next - p))();
                     }
                     p = std::move(next);
+                    q = std::move(next_q);
                 },
                 skip));
         add_criterion_ref(stop);
@@ -135,9 +156,9 @@ class RestrictedLoop final : public cpu::Driver<Phase>
         {
             throw std::runtime_error("GapwRks: SCF failed to converge");
         }
-        const auto [levels, coefficients] = linalg::diagonalize_fock(fock, transform);
+        const auto [levels, vectors] = xt::linalg::eigh(mixed);
         // Check the idempotent state from the unextrapolated Hamiltonian.
-        p = linalg::build_density_matrix(coefficients, occ, nb, 2.);
+        p = linalg::build_density_matrix(xt::linalg::dot(transform, vectors), occ, nb, 2.);
         const double energy = problem.evaluate(p, fock);
         if (!std::isfinite(energy) || std::abs(energy - result.energy_ha) >= tol)
             throw std::runtime_error("GapwRks: final density changed the energy beyond tolerance");
