@@ -12,7 +12,7 @@ using Vector = Operator::Vector;
 class UeomIp : public testing::Test
 {
   protected:
-    const CCSDSolution& solution() const { return s; }
+    [[nodiscard]] const CCSDSolution& solution() const { return s; }
 
   private:
     // Noninteracting determinant with two alpha holes and one beta hole.
