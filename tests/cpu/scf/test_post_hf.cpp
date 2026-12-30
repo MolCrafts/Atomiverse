@@ -42,6 +42,15 @@ using Cc2 = cpu::scf::CC2<cpu::scf::RHF>;
 
 // ── MP2 ───────────────────────────────────────────────────────────────────
 
+TEST(MP2, CalcDensityRefusesPeriodicReferencesBeforeSolving)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    rhf.set_periodic(true);
+    cpu::Frame frame;
+    cpu::scf::MP2 mp2(rhf);
+    EXPECT_THROW(mp2.calc_density(frame), std::invalid_argument);
+}
+
 TEST(MP2, RunPropagatesRefusalOfReferenceRun)
 {
     // Public wrapper configures CP; standalone reference run refuses it before
@@ -143,6 +152,23 @@ TEST(CASSCF, CalcForcesRejectsOpenShellBeforeScf)
     cpu::scf::CASSCF method{ref, 2, 1};
     cpu::Frame frame;
     EXPECT_THROW(method.calc_forces(frame), std::invalid_argument);
+    EXPECT_FALSE(ref.has_result());
+}
+
+TEST(NEVPT2, CalcEnergyRejectsOpenShellBeforeScf)
+{
+    cpu::scf::ROHF ref{cpu::scf::BasisSet::STO3G, 2, 1};
+    cpu::scf::NEVPT2 method{ref};
+    cpu::Frame frame;
+    try
+    {
+        method.calc_energy(frame, 2, 1);
+        FAIL() << "NEVPT2 must reject an open-shell reference before SCF";
+    }
+    catch (const std::invalid_argument& e)
+    {
+        EXPECT_NE(std::string(e.what()).find("closed-shell RHF"), std::string::npos);
+    }
     EXPECT_FALSE(ref.has_result());
 }
 

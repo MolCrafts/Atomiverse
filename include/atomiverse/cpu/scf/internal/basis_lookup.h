@@ -21,7 +21,8 @@ constexpr std::string_view default_orbital_ecp(BasisSet basis)
 {
     if (basis == BasisSet::Def2mTZVP)
         return "def2-ECP+Stuttgart-RSC";
-    return (basis == BasisSet::MINIX || basis == BasisSet::Def2TZVPPD || basis == BasisSet::Def2TZVPPDCartesian)
+    return (basis == BasisSet::MINIX || basis == BasisSet::Def2MSVP || basis == BasisSet::Def2TZVPPD ||
+            basis == BasisSet::Def2TZVPPDCartesian)
                ? "def2-ECP"
                : "";
 }
