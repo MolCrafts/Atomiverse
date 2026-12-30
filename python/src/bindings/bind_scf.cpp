@@ -455,7 +455,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
             "'hcore' uses the core Hamiltonian. 'minao' projects neutral atomic "
             "occupations without trace rescaling and uses Hcore on unsupported packs. "
             "'huckel' uses full-AO extended Hückel (H through Ar, s/p/d). "
-            "'sap' superposes atomic potentials (Z=1..118) on the molecular grid. "
+            "'sap' superposes atomic potentials on the molecular grid (Z=1..86). "
             "Both require all-electron centers. GHF requires 'hcore'.")
         .def_prop_ro(
             "damping", [](const Handle& self) { return self.method.damping(); },

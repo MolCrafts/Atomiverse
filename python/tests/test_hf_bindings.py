@@ -576,6 +576,75 @@ def water_frame():
     return frame
 
 
+@pytest.mark.parametrize("guess", ["hcore", "minao", "huckel", "sap"])
+def test_init_guess_round_trip_and_invalid_name(guess):
+    method = atv.scf.RHF("6-31G")
+    method.set_init_guess(guess)
+    assert method.init_guess == guess
+    with pytest.raises(ValueError, match="init_guess"):
+        method.set_init_guess("hueckel")
+    assert method.init_guess == guess
+    with pytest.raises(AttributeError):
+        method.init_guess = guess
+
+
+# PySCF 2.15.1, water_frame in Bohr (Å × 1.8897261245650618), Cartesian
+# 6-31G, NORMALIZE_GTO=False. AO order O 1s/2s/3s/2p/3p, H 1s/2s twice.
+# S, then F, Q=make_rdm1/2, QS for each guess. Hoffmann full-AO F uses
+# Kgwh(updated_rule=False), O s/p and H s -1.1870032/-0.5438900/-0.4997915 Ha.
+# SAP uses init_guess_by_sap with sapgrasplarge (analytic Coulomb integrals).
+@pytest.mark.parametrize("guess,index,tol", [("huckel", 2, 1e-8), ("sap", 5, 1e-6)])
+@pytest.mark.parametrize("restricted", [True, False])
+def test_initial_density_occupied_projector(guess, index, tol, restricted):
+    records = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/hf_guess_631g.npy").reshape(7, -1)
+    np.testing.assert_equal(records[:, :2], np.full((7, 2), 13))
+    matrices = records[:, 2:].reshape(7, 13, 13).transpose(0, 2, 1)
+    method = atv.scf.RHF("6-31G") if restricted else atv.scf.UHF("6-31G", 5, 5)
+    method.set_init_guess(guess)
+    seed = method.initial_density(water_frame(), with_overlap=True)
+    # UHF mixes only the alpha orbitals to break spin symmetry.
+    q = seed[0] / 2 if restricted else seed[1]
+    overlap = seed[-1]
+    np.testing.assert_allclose(overlap, matrices[0], rtol=0, atol=1e-12)
+    np.testing.assert_allclose(q, matrices[index], rtol=0, atol=tol)
+    np.testing.assert_allclose(q @ overlap, matrices[index + 1], rtol=0, atol=tol)
+
+
+@pytest.mark.parametrize("guess,first,tol", [("huckel", -74.9555466595855, 1e-8), ("sap", -75.74767500812746, 1e-6)])
+def test_rhf_guess_first_energy(guess, first, tol):
+    # PySCF 2.15.1 RHF.energy_tot(dm=2*Q) [Ha] for the water guesses above.
+    method = atv.scf.RHF("6-31G", max_iter=1)
+    method.set_init_guess(guess)
+    method.set_damping(0.0)
+    result = method.calc_energy(water_frame())
+    assert method.iterations() == 1
+    assert result.energy_ha == pytest.approx(first, abs=tol, rel=0)
+
+
+def test_huckel_rejects_missing_vsip():
+    method = atv.scf.RHF("6-31G")
+    method.set_init_guess("huckel")
+    with pytest.raises(ValueError, match=r"VSIP.*Z=20"):
+        method.initial_density(diatomic_frame(4.0, element=20, mass=40.078))
+
+
+@pytest.mark.parametrize("guess", ["huckel", "sap"])
+def test_initial_guess_rejects_ghost_centers(guess):
+    method = atv.scf.RHF("6-31G")
+    method.set_init_guess(guess)
+    method.set_ghost_atoms([1, 2])
+    with pytest.raises(ValueError, match="ghost atoms"):
+        method.initial_density(water_frame())
+
+
+@pytest.mark.parametrize("guess", ["huckel", "sap"])
+def test_ghf_rejects_spin_balanced_guess(guess):
+    method = atv.scf.GHF("STO-3G", n_electrons=2)
+    method.set_init_guess(guess)
+    with pytest.raises(ValueError, match="GHF supports InitGuess::Hcore"):
+        method.calc_energy(h2_frame())
+
+
 def test_cpu_casscf_keeps_reference_alive_and_recomputes_geometry():
     method = scf.CASSCF(scf.RHF("STO-3G", tol=1e-12), ncas=2, nelecas=2)
     gc.collect()

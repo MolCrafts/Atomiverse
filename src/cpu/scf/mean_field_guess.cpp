@@ -206,6 +206,8 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
                                  "the atomic tables would resolve the wrong element). Use "
                                  "InitGuess::MINAO or InitGuess::Hcore.");
     }
+    if ((want_hueckel || want_sap) && !ghost_atoms_.empty())
+        throw std::invalid_argument("Hueckel/SAP initial guesses require real centers. Use Hcore for ghost atoms.");
     if (want_hueckel)
     {
         internal::HueckelGuess hueckel(ints.shells, ints.S, ints.atoms);

@@ -640,6 +640,19 @@ def _rhf_cdiis(frame, want):
     assert method.converged() and 0 <= method.diis_error < method.residual_tol
 
 
+def _rhf_guess(frame, want, guess):
+    method = atv.scf.RHF("6-31G", max_iter=200)
+    method.set_init_guess(guess)
+    method.set_diis(8, start=1)
+    method.set_damping(0.0)
+    method.set_convergence(1e-11, residual=1e-8)
+    if FORCE in want:
+        method.calc_forces(frame)
+    else:
+        method.calc_energy(frame)
+    assert method.converged()
+
+
 def _ccsd_density(frame):
     method = atv.scf.CCSD(atv.scf.RHF("STO-3G", tol=1e-12))
     return method.calc_density(frame).e_tot * HARTREE
@@ -2433,6 +2446,8 @@ METHODS = [
         columns={"group_mask": np.array([1, 1, 1, 2, 1, 2], dtype=np.uint64)},
     ), energy_only(_counterpoise), frozenset({SYMMETRY}), (_HF,)),
     Method("rhf-cdiis", displaced_water_chain, _rhf_cdiis, frozenset({FORCE}), (_HF,)),
+    Method("rhf-huckel", water, lambda frame, want: _rhf_guess(frame, want, "huckel"), frozenset({FORCE}), (_HF,)),
+    Method("rhf-sap", water, lambda frame, want: _rhf_guess(frame, want, "sap"), frozenset({FORCE}), (_HF,)),
     Method("wb97x", water, evaluator(_wb97x), _ISOLATED, (_HF,), grid=3e-4),
     Method("rohf-stability", _oxygen, energy_only(_rohf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),

@@ -102,6 +102,8 @@ semiempirical.td-dftb-kpoints,semiempirical/td-dftb
 potentials.bond-squared-distance,force-fields/harmonic-bond-in-squared-distance
 potentials.daim,electrodes/aim-daim
 scf.rhf-cdiis,hartree-fock/diis
+scf.rhf-huckel,hartree-fock/extended-hückel-initial-guess
+scf.rhf-sap,hartree-fock/superposition-of-atomic-potentials-sap-initial-guess
 minimizer.fletcher-reeves,optimization/fletcher-reeves-cg
 minimizer.lbfgs,optimization/l-bfgs
 minimizer.polak-ribiere,optimization/polak-ribière-cg
