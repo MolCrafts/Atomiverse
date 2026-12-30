@@ -9,6 +9,11 @@
 /// chloroalkane (all-trans X–(CH₂)n–X, --size n, default 4).
 /// huckel-631g and sap-631g use H–(CH₂)n–H with the same backbone,
 /// terminal C–H 1.09 Å, full-AO extended Hückel or Fine-grid SAP, respectively.
+/// atv_perf run --case scf.rhf-cpu --variant sap-631g --size 18 --threads 1 --warmup 0 --repeats 1
+/// All-trans C18H38 (56 atoms, 238 AOs), AMD EPYC 9655, one thread, best of five alternating
+/// calls after one warm-up each. Native 13.8655 s, Python calc_energy 12.4208 s, PySCF 2.15.1
+/// init_guess_by_sap (sapgrasplarge) + RHF.kernel(dm0) 42.0431 s. Cartesian 6-31G,
+/// NORMALIZE_GTO=False, 4000 MB, DIIS 8 from cycle 1, no damping, 1e-11 Ha and 1e-8 residual.
 /// Bases sto3g (Cartesian) and def2svp. GHF cfmm-631g uses --size equilateral H3
 /// fragments (1.4 Å sides, 40 Å apart), 6-31G, rotation π/3 per AO,
 /// CFMM order 10, streaming by default, 1e-11 Ha and 1e-8 residual.

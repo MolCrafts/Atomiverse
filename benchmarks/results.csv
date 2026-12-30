@@ -198,7 +198,7 @@ sampling.rest2,cpu,"69984 atoms in 23328 trimers, 9 Å cutoff, exchange 1 and 0.
 md.spring-tether,cpu,"46,656 LJ atoms with 512 restrained, 100 Verlet steps",1,AMD EPYC 9655 96-Core Processor,0.920692,LAMMPS 20250722,1.69894,1.85,8167a4ca8,2026-12-29
 scf.romp2,cpu,"OH + 28 waters, 86 atoms, STO-3G, semicanonical ROMP2",1,AMD EPYC 9655 96-Core Processor,12.048,PySCF 2.15.1,106.292,8.82,f28ae3964,2026-12-29
 md.rpmd,cpu,"16 x 3125 Ar, tilted, 100 steps",1,AMD EPYC 9655 96-Core Processor,1.05021,OpenMM 8.6.1,21.3918,20.37,47b2563fb,2026-12-29
-scf.rhf,cpu,"Cl-(CH2)13-Cl, 41 atoms, STO-3G forces",1,AMD EPYC 9655 96-Core Processor,17.5028,PySCF 2.15.1,24.7305,1.41,5f328ba8e,2026-12-29
+scf.rhf,cpu,"All-trans C18H38, 56 atoms, 238 AOs, SAP 6-31G",1,AMD EPYC 9655 96-Core Processor,13.8655,PySCF 2.15.1,42.0431,3.03,a349fb10e,2026-12-30
 md.ewald-group-group,cpu,"50000 monovalent ions, 0.04 per cubic angstrom, overlapping groups",1,AMD EPYC 9655 96-Core Processor,1.11021,LAMMPS 2025.7.22.4.0,38.5936,34.76,17e0cba66,2026-12-29
 component.kspace.pppm-charge-subset,cpu,"46,656 LJ liquid sites, 4,664 charged, 48^3 ik mesh, 100 Kspace calls",1,AMD EPYC 9655 96-Core Processor,0.308058,LAMMPS 2025.7.22.4.0,1.7622,5.72,5defc39b0,2026-12-29
 md.rigid-nvt,cpu,"48000 LJ sites, 9600 dimers and 9600 trimers, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.744909,LAMMPS 22 Jul 2025 update 4,1.20109,1.61,9ed88439a,2026-12-29
