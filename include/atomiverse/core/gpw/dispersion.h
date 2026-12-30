@@ -11,6 +11,7 @@
 #include <optional>
 #include <variant>
 
+#include "atomiverse/core/dispersion/xdm.h"
 #include "atomiverse/core/planewave/dispersion.h"
 #include "atomiverse/core/unit_constants.h"
 
@@ -45,10 +46,12 @@ struct TS
     bool hirshfeld = false;
 };
 
-/// @brief Exchange-hole dipole moment pair dispersion with free-atom moments
-///        (Becke–Johnson, PBE a1 and a2).
+/// @brief Exchange-hole dipole moment pair dispersion with PBE BJ damping.
 struct XDM
 {
+    /// @brief Neutral splines for isolated, restricted density-derived energy.
+    /// Omit to use fixed free-atom moments.
+    std::optional<std::vector<dispersion::XDMReference>> references = std::nullopt;
 };
 
 /// @brief Many-body dispersion MBD@rsSCS (PBE, beta = 0.83).
@@ -74,5 +77,14 @@ enum class NonlocalCorrelation
 
 /// @brief The dispersion term of a `GpwDft`: none, or one model.
 using Dispersion = std::variant<std::monostate, pw::D2, D3, D4, TS, XDM, MBD, NonlocalCorrelation>;
+
+/// @brief Find the neutral inputs of a density-derived XDM selection.
+/// @param model Selected dispersion.
+/// @return Borrowed data, or null if no orbital moments are needed.
+inline const std::vector<dispersion::XDMReference>* xdm_references(const Dispersion& model)
+{
+    const auto* xdm = std::get_if<XDM>(&model);
+    return xdm && xdm->references ? &*xdm->references : nullptr;
+}
 
 } // namespace ATV::gpw

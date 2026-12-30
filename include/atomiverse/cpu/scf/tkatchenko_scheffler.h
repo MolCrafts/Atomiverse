@@ -6,7 +6,7 @@
 namespace ATV::cpu::scf
 {
 class RKS;
-/// @brief Isolated post-SCF TS for H, C and O. Only RHF supplies relaxed forces.
+/// @brief Isolated post-SCF TS for H, C and O. Relaxed forces use RHF or PBE RKS.
 class TkatchenkoScheffler
 {
   public:
@@ -30,9 +30,9 @@ class TkatchenkoScheffler
     /// @param frame Isolated molecule in run units (default Å). Forces are unchanged.
     /// @return Total [Ha] with the bare reference's convergence and iteration count.
     ATV::electronic::EnergyResult calc_energy(Frame& frame);
-    /// @brief Solve RHF and publish the corrected energy and forces.
-    /// @param frame Isolated molecule in run units (default Å).
-    /// @return RHF + TS energy [eV] and forces [eV/Å].
+    /// @brief Solve RHF or PBE RKS and publish the corrected energy and forces.
+    /// @param frame Isolated molecule in run units (default Å). A failed RKS response leaves it unchanged.
+    /// @return Reference + TS energy [eV] and forces [eV/Å].
     GradientResult calc_forces(Frame& frame);
     /// @brief Results for one atom in Frame order, in atomic units.
     struct Atom
@@ -51,12 +51,12 @@ class TkatchenkoScheffler
         GradientResult total;                ///< TS alone [eV and eV/Å].
         xt::xtensor<double, 2> fixed_forces; ///< TS forces at fixed volumes [Ha/Bohr].
     };
-    /// @brief The last successful correction. A failed RKS solve invalidates its energy-only result.
-    /// @return RHF correction with forces or RKS correction with empty force arrays.
+    /// @brief The last successful correction. A failed RKS solve invalidates its result.
+    /// @return TS contribution with force arrays populated only by calc_forces.
     [[nodiscard]] const Correction& correction() const;
 
   private:
-    template <class Method>
+    template <bool forces, class Method>
     auto calculate_(Method& method, Frame& frame);
     std::variant<RHF*, RKS*> reference_;
     double sr_, damping_;

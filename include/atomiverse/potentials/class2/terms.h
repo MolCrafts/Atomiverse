@@ -116,9 +116,11 @@ ATV_CLASS2_HD inline TupleTerm<2> angle(const AngleClass2Coeff& c, const Vec (&l
     const double dr1 = r1 - c.bb_r1;
     const double dr2 = r2 - c.bb_r2;
     const double ba = c.ba_n1 * (r1 - c.ba_r1) + c.ba_n2 * (r2 - c.ba_r2);
-    // Project the three internal-coordinate derivatives onto the legs.
-    const double angular = (quartic_slope(dt, c.k2, c.k3, c.k4) + ba) / sine;
-    return {quartic_energy(dt, c.k2, c.k3, c.k4) + c.bb_m * dr1 * dr2 + dt * ba,
+    // Evaluate the bend and its slope together, then project the three derivatives once.
+    const double bend = dt * dt * (c.k2 + dt * (c.k3 + dt * (c.k4 + dt * (c.k5 + dt * c.k6))));
+    const double slope = dt * (2 * c.k2 + dt * (3 * c.k3 + dt * (4 * c.k4 + dt * (5 * c.k5 + dt * 6 * c.k6))));
+    const double angular = (slope + ba) / sine;
+    return {bend + c.bb_m * dr1 * dr2 + dt * ba,
             {(u2 - u1 * cosine) * (angular / r1) - u1 * (c.bb_m * dr2 + c.ba_n1 * dt),
              (u1 - u2 * cosine) * (angular / r2) - u2 * (c.bb_m * dr1 + c.ba_n2 * dt)}};
 }

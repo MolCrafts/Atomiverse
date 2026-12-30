@@ -10,6 +10,7 @@
 #pragma once
 
 #include <complex>
+#include <span>
 #include <vector>
 
 #include "atomiverse/core/precision.h"
@@ -23,6 +24,13 @@
 
 namespace ATV::cpu::pw::internal
 {
+
+struct PWIons;
+
+/// Nonidentity translations preserving species, quadrature and the frozen
+/// restricted density. Each permutation maps old atom indices to new ones.
+std::vector<std::vector<int>> gamma_translations(const cpu::Box& box_bohr, const PWIons& ions, const GVectorList& modes,
+                                                 bool gga, std::span<const std::complex<AccReal>> density, AccReal tol);
 
 /// @brief Analytic q = 0 ion–ion (Ewald) force-constant matrix.
 ///

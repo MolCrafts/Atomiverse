@@ -28,7 +28,10 @@ Cvff = _cpp.ImproperCvff
 #: Tables use raw type IDs and run energy/length² and energy/length⁴.
 Distance = _cpp.ImproperDistance
 
-__all__ = ["Cvff", "Distance", "Harmonic"]
+#: Ordered I,J,K,L umbrella. IL leaves the IJK plane about I.
+Umbrella = _cpp.ImproperUmbrella
+
+__all__ = ["Cvff", "Distance", "Harmonic", "Umbrella"]
 
 if hasattr(_cpp, "ImproperClass2"):
     Class2 = _cpp.ImproperClass2
