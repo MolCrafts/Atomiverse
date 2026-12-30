@@ -847,6 +847,41 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             if (warm && converge_trial && worst > kPoorWarmStart2)
                 break;
         }
+        // Near stationarity, minimize the diagonal quadratic model on
+        // the tangent space of the trial orbitals. For X = -D⁻¹R take
+        // Q = qr(Ψ + (I - ΨΨ†)X). Projecting out all in-block rotations
+        // preserves the Ritz filling to first order even when occupations
+        // differ. The Rayleigh shifts are O(||R||²), so retain the trial
+        // energies and avoid applying H to a second block. A rank loss
+        // reseeds below. No accepting sweep uses this approximation.
+        if (warm && !converge_trial && idavid == 0 && worst <= kPoorWarmStart2 && max_iter_ > 1)
+        {
+            for (int b = 0; b < nb; ++b)
+            {
+                const auto first = static_cast<std::ptrdiff_t>(b) * width;
+                precondition(kinetic, residuals_.data() + first, ws.eigenvalues[b], applied_.data() + first);
+            }
+            const bool real = !pairs_.empty();
+            const auto gemm = real ? dgemm_ : zgemm_;
+            const int rows = real ? 2 * width : width;
+            const auto* psi = reinterpret_cast<const double*>(ws.wfc.data());
+            auto* x = reinterpret_cast<double*>(applied_.data());
+            auto& overlap = panel_.overlaps;
+            overlap.resize(static_cast<std::size_t>(nb) * nb * (real ? 1 : 2));
+            constexpr double minus_one[] = {-1, 0};
+            constexpr double one[] = {1, 0};
+            constexpr double zero[] = {0, 0};
+            gemm(real ? "T" : "C", "N", &nb, &nb, &rows, minus_one, psi, &rows, x, &rows, zero, overlap.data(), &nb);
+            for (int b = 0; b < nb; ++b)
+                overlap[static_cast<std::size_t>(b) * (nb + 1) * (real ? 1 : 2)] += 1;
+            gemm("N", "N", &rows, &nb, &nb, one, psi, &rows, overlap.data(), &nb, one, x, &rows);
+            if (orthonormalize(applied_, width, 0, nb, overlap, real) == nb)
+            {
+                std::copy_n(applied_.data(), residuals_.size(), ws.wfc.data());
+                reseed = false;
+            }
+            break;
+        }
         // Only a density predictor may stop on progress in the occupied
         // block. Acceptance still requires independent seeds and the
         // worst-band test above, including every virtual band.
