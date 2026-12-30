@@ -94,8 +94,15 @@ if extension_available() and hasattr(_cpp, "RKS"):
             )
         reference, expected = min(references, key=lambda pair: abs(pair[0] - actual_energy))
         assert actual_energy == pytest.approx(reference, rel=0, abs=1e-8)
-        if observable == "forces":
-            np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-6)
+        if observable == "energy":
+            if numbers != [8, 1]:
+                return
+            # Reuse the converged OH density. The force solve must stay on
+            # the same stationary solution as the preceding energy solve.
+            actual = mf.calc_forces(frame) / (27.211386245988 * _BOHR_PER_ANGSTROM)
+            assert mf.converged()
+            assert mf.energy() == pytest.approx(reference, rel=0, abs=1e-8)
+        np.testing.assert_allclose(actual, expected, rtol=0, atol=1e-6)
 
     def test_m06_2x_uniform_grid():
         method = atv.scf.RKS("def2-SVP", "M06-2X")

@@ -306,19 +306,21 @@ M06Spin m06_spin(double n, double sigma, double kinetic_density)
     const auto h = correlation<First>(like, x, z, 2 * tau * inv53);
     // The Fermi-hole curvature factor D = 1 - tau_W/tau removes
     // the same-spin correlation of a single occupied orbital.
-    const double ratio = sigma / (8 * n * tau);
-    const double d = 1 - ratio;
+    const double ratio = tau_w / tau;
+    const double d = (tau - tau_w) / tau;
     const double local = n * ec;
     M06Spin s{n, x, z, tau,        2 * inv53, local, ec - rs * radial / 3, ex.energy * fit.value + local * h.value * d,
               0, 0, 0, below_bound};
     if constexpr (First)
     {
-        const double dw = ex.energy * fit.slope;
+        // In dilute tails w approaches -1. Differentiate the quotient
+        // directly to avoid cancellation in both 1+w and 1-w².
+        const double exchange_tau = -2 * ex.energy * fit.slope * (tau0 / (tau0 + tau)) / (tau0 + tau);
         const double dh = -(8 * x * h.dx + 10 * tau * inv53 * h.dz) / (3 * n);
-        s.vrho = ex.potential * fit.value + dw * (5.0 / 6) * (1 - w * w) / n + s.potential * h.value * d +
+        s.vrho = ex.potential * fit.value - (5.0 / 3) * (tau / n) * exchange_tau + s.potential * h.value * d +
                  local * (dh * d + h.value * ratio / n);
         s.vsigma = ex.sigma * fit.value + ec * (d * inv53 * h.dx - h.value / (8 * tau));
-        s.vtau = -dw * (1 + w) / (tau0 + tau) + local * (d * s.dtau * h.dz + h.value * ratio / tau);
+        s.vtau = exchange_tau + local * (d * s.dtau * h.dz + h.value * ratio / tau);
     }
     return s;
 }
