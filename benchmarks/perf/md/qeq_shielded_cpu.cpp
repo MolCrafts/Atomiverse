@@ -1,9 +1,4 @@
-/// @brief Neutral shielded charge updates in freely moving periodic water.
-// atv_perf run --case md.qeq-shielded-cpu --size 26 --steps 5 --threads 1 --warmup 0 --repeats 1
-// 52,728 atoms, fresh inputs, setup included. Best of five alternating one-thread
-// runs after warm-up on AMD EPYC 9655. Native 8.627751 s, Python MD.run(frame, 5)
-// 7.527081 s, LAMMPS 22 Jul 2025 Update 4 run 5 with zero, nve and qeq/reaxff
-// (every step, 0 to 10 Å, tolerance 1e-12, maxiter 500) 23.115301 s.
+/// @brief Neutral shielded charge equilibration at fixed geometry and during MD.
 #include "../core/timer.h"
 #include "atomiverse/cpu/dynamics/fix_gravity.h"
 #include "atomiverse/cpu/dynamics/md.h"
@@ -18,6 +13,62 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
+void set_oxygen_hydrogen(cpu::md::QEq& model)
+{
+    model.set_type(1, 8.5, 17.9978, 1.0503);
+    model.set_type(2, 5.32, 14.8732, 1.0206);
+}
+
+void check_charges(Session& s, const cpu::md::QEq& model, int atoms)
+{
+    s.metric("atoms", atoms, "count");
+    const double objective = model.qeq_energy();
+    s.metric("objective", objective, "eV");
+    s.check_invariant("mean_charge", std::abs(model.net_charge()) / atoms, 1e-12, "e", "Neutral system");
+    // With unequal electronegativities the minimum lies below the zero-charge trial state.
+    s.check_invariant("negative_objective", std::isfinite(objective) && objective < 0 ? 0. : 1., 0., "flag",
+                      "Finite energy below that of neutral atoms");
+}
+
+// atv_perf run --case md.qeq-shielded-single-cpu --size 37 --threads 1 --warmup 1 --repeats 5
+ATV_PERF_CASE(s, {"md.qeq-shielded-single-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "One shielded charge solve on a distorted periodic C/H/O lattice",
+                  {"cho"}})
+{
+    const int side = s.size(37);
+    if (side < 10 || side > 1290)
+        throw UsageError("Shielded QEq requires 10 to 1290 sites per side");
+    cpu::Frame frame(side * side * side);
+    constexpr double spacing = 2.2;
+    frame.box = cpu::Box::cubic(spacing * side);
+    constexpr double mass[] = {15.999, 1.008, 12.011};
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_type)[i] = 1 + i % 3;
+        frame.span(kAtom_mass)[i] = mass[i % 3];
+        frame.span(kAtom_charge)[i] = 0;
+        frame.span(kAtom_x)[i] = spacing * (i % side + .5) + .18 * std::sin(.7 * i);
+        frame.span(kAtom_y)[i] = spacing * (i / side % side + .5) + .18 * std::cos(.29 * i);
+        frame.span(kAtom_z)[i] = spacing * (i / side / side + .5) + .18 * std::sin(.37 * i);
+    }
+
+    cpu::md::QEq model(10.);
+    set_oxygen_hydrogen(model);
+    model.set_type(3, 5.343, 11.741, .9);
+    auto solve = [&] { model.run(frame, "metal"); };
+    s.warmup(solve);
+    s.measure(1, "call", solve);
+    check_charges(s, model, frame.nlocal());
+}
+
+// atv_perf run --case md.qeq-shielded-cpu --size 26 --steps 5 --threads 1 --warmup 0 --repeats 1
+// 52,728 atoms, fresh inputs, setup included. Best of five alternating one-thread
+// runs after warm-up on AMD EPYC 9655. Native 8.627751 s, Python MD.run(frame, 5)
+// 7.527081 s, LAMMPS 22 Jul 2025 Update 4 run 5 with zero, nve and qeq/reaxff
+// (every step, 0 to 10 Å, tolerance 1e-12, maxiter 500) 23.115301 s.
 ATV_PERF_CASE(s, {"md.qeq-shielded-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
@@ -52,8 +103,7 @@ ATV_PERF_CASE(s, {"md.qeq-shielded-cpu",
     cpu::Frame frame(initial);
     cpu::Frame restart(initial);
     cpu::md::QEq model(10.);
-    model.set_type(1, 8.5, 17.9978, 1.0503);
-    model.set_type(2, 5.32, 14.8732, 1.0206);
+    set_oxygen_hydrogen(model);
     cpu::md::MD sim;
     sim.set_units("metal");
     if (s.threads() > 0)
@@ -70,8 +120,6 @@ ATV_PERF_CASE(s, {"md.qeq-shielded-cpu",
     });
     timer.warmup();
     timer.measure();
-    s.metric("atoms", frame.nlocal(), "count");
-    s.metric("objective", model.qeq_energy(), "eV");
-    s.check_invariant("mean_charge", std::abs(model.net_charge()) / frame.nlocal(), 1e-12, "e", "Neutral system");
+    check_charges(s, model, frame.nlocal());
 }
 } // namespace
