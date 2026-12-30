@@ -474,11 +474,10 @@ ATV_PERF_CASE(s, {"scf.rks-cpu", Backend::cpu, Scope::warm_e2e, "waters", {"defa
 ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); });
 ATV_CALL("rks-pbe0", waters, 16, { return energy(rks(XCType::PBE0), frame); });
 ATV_CALL("rks-pw86pbe", waters, 10, { return energy(rks(XCType::PW86PBE), frame); });
-// atv_perf run --case scf.rks-m06-2x-cpu --size 16 --threads 8 --warmup 0 --repeats 1
+// OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 atv_perf run --case scf.rks-m06-2x-cpu --size 16 --warmup 0 --repeats 1
 // 16 waters (48 atoms, 384 spherical def2-SVP AOs), Fine grid, fresh SCF and forces with grid response.
 // AMD EPYC 9655, eight threads each, one warm-up then best of five alternating runs.
-// Native 12.3554 s, Python calc_forces 8.3018 s, PySCF 2.15.1 level 3 with grid_response=True 70.9105 s.
-// Both Python processes used single-threaded BLAS.
+// Native 6.72606 s, PySCF 2.15.1 level 3 with grid_response=True 61.6064 s. Single-threaded BLAS for both.
 ATV_CALL("rks-m06-2x", waters, 16, {
     RKS ks{BasisSet::Def2SVP, XCType::M062X};
     ks.set_grid(GridLevel::Fine);
