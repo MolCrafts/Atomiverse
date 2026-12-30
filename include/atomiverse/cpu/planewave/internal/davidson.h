@@ -110,6 +110,8 @@ class DavidsonSolver
     /// @param first First band to refresh, through the end of eigenvalues.
     /// @return Largest squared residual norm including deferred bands.
     AccReal form_residuals_(PWWorkspace& ws, std::span<const double> eigenvalues, int width, int first);
+    /// Update the trial density orbitals, returning false on rank loss.
+    bool predict_density_(PWWorkspace& ws, std::span<const AccReal> kinetic);
     /// Replace the basis and its images by the Ritz block.
     void restart_basis_(const PWWorkspace& ws, std::span<const double> eigenvalues, int width);
     /// Append orthonormal corrections for the unconverged bands.

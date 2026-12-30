@@ -835,6 +835,31 @@ void DavidsonSolver::expand_orbitals_(PWWorkspace& ws)
     }
 }
 
+// One preconditioned gradient step Q = qr(Ψ - D⁻¹R) in ascending
+// Ritz order. QR preserves each prefix span of the updated orbitals.
+// For small R the Rayleigh shifts are second order, so keep the trial
+// energies. One O(width * nb²) QR replaces a second H application and
+// an enlarged eigensolve. Only non-accepting smeared trials use this.
+bool DavidsonSolver::predict_density_(PWWorkspace& ws, std::span<const AccReal> kinetic)
+{
+    const int width = static_cast<int>(kinetic.size());
+    for (int b = 0; b < n_bands_; ++b)
+    {
+        const auto start = static_cast<std::ptrdiff_t>(b) * width;
+        auto* column = applied_.data() + start;
+        // Halving the regularization doubles the unscaled step at T = ε
+        // while preserving its high-energy asymptote.
+        precondition(kinetic, residuals_.data() + start, ws.eigenvalues[b], column,
+                     rounded_units::rydberg_to_hartree / 2);
+        for (int ig = 0; ig < width; ++ig)
+            column[ig] += ws.wfc.data()[start + ig];
+    }
+    if (orthonormalize(applied_, width, 0, n_bands_, panel_.overlaps, !pairs_.empty()) != n_bands_)
+        return false;
+    std::copy_n(applied_.data(), residuals_.size(), ws.wfc.data());
+    return true;
+}
+
 void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* seeds, bool predict,
                           ProjectorPanel* panel, bool converge_trial, std::span<const AccReal> occupations)
 {
@@ -932,33 +957,17 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             if (idavid == 0)
             {
                 initial_block2 = block2;
-                // For a near-stationary smeared predictor, take one simultaneous
-                // inverse iteration Q = qr(Ψ - D⁻¹R) in ascending Ritz order.
-                // QR preserves the nested occupied spans. The stationary
-                // Rayleigh quotients change only to second order in the step.
-                // This costs one O(width * nb²) QR and saves H on a second
-                // block and the enlarged eigensolve. Acceptance still uses
-                // the independent pool and the full Davidson residual test.
-                if (!occupations.empty() && worst <= kPoorWarmStart2 && max_iter_ > 1)
+                if (max_iter_ > 1 && !occupations.empty())
                 {
-                    for (int b = 0; b < nb; ++b)
+                    // Judge the rms residual of the density-carrying block.
+                    // A high empty root alone need not force a second H application.
+                    const auto weight2 =
+                        std::inner_product(occupations.begin(), occupations.end(), occupations.begin(), AccReal{});
+                    if (weight2 > 0 && block2 <= kPoorWarmStart2 * weight2)
                     {
-                        const auto start = static_cast<std::ptrdiff_t>(b) * width;
-                        auto* column = applied_.data() + start;
-                        // Halve the regularization for the unscaled inverse step.
-                        // This doubles the response at T = ε and preserves its
-                        // high-energy asymptote.
-                        precondition(kinetic, residuals_.data() + start, ws.eigenvalues[b], column,
-                                     rounded_units::rydberg_to_hartree / 2);
-                        for (int ig = 0; ig < width; ++ig)
-                            column[ig] += ws.wfc.data()[start + ig];
+                        reseed = !predict_density_(ws, kinetic);
+                        break;
                     }
-                    if (orthonormalize(applied_, width, 0, nb, panel_.overlaps, !pairs_.empty()) == nb)
-                    {
-                        std::copy_n(applied_.data(), residuals_.size(), ws.wfc.data());
-                        reseed = false;
-                    }
-                    break;
                 }
             }
             else if (block2 < initial_block2)
