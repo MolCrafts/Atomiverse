@@ -34,7 +34,7 @@ ATV_PERF_CASE(s, {"vibration.phonon-polarizations-cpu",
     unit.box = cpu::Box::orthorhombic(66.0 * n, 256, 256);
     for (int i = 0; i < n; ++i)
     {
-        unit.span(kAtom_x)[i] = 132.0 * (i / 2) + 64.0 * (i % 2);
+        unit.span(kAtom_x)[i] = 66.0 * i - 2.0 * (i % 2);
         unit.span(kAtom_y)[i] = unit.span(kAtom_z)[i] = 0;
         unit.span(kAtom_tag)[i] = i + 1;
         unit.span(kAtom_atomic_number)[i] = i % 2 == 0 ? 6 : 14;

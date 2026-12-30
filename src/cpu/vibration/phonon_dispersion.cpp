@@ -508,7 +508,9 @@ PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& h
             std::copy_n(vectors.data(), vectors.size(), out.polarizations->data() + offset);
         }
         else
+        {
             values = hermitian_eigenvalues(std::move(D));
+        }
         out.frequencies_cm.push_back(lambdas_to_cm(values));
     }
     return out;

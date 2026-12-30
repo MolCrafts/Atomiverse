@@ -343,9 +343,65 @@ TEST(PhononDispersion, ComputeFromCartesianRejectsUnrepresentableImage)
     EXPECT_THROW((void)path.compute_from_cartesian(unit, unit, h, 1, 1, 1), std::invalid_argument);
 }
 
+namespace
+{
+// IUPAC 2013 masses, CODATA 2014 (Bohr = 1/1.8897261245650618 Å).
+// eV/Å² to Hartree/Bohr² and sqrt(eV/Å²/amu) to cm^-1.
+constexpr double chain_scale = 0.010290858417989178;
+constexpr double chain_cm = 521.4709003339824;
 // Diatomic spring ring. Each direction reduces to a two-site block under
 // u(l,s) = v(s) exp(2πi q l) / sqrt(m_s). Use its quadratic roots and
 // P_± = (D - λ_∓ I)/(λ_± - λ_∓), independent of any numerical eigensolve.
+void check_chain_block(const PhononDispersionResult& modes, std::size_t q, bool transverse, double sign)
+{
+    using Complex = std::complex<double>;
+    const auto& D = *modes.dynamical_matrices;
+    const auto& V = *modes.polarizations;
+    const auto& w = modes.frequencies_cm.at(q);
+    const auto phase = std::polar(1.0, -2 * std::numbers::pi * modes.qfrac.at(q)[0]);
+    constexpr double m = 12.011;
+    constexpr double M = 28.085;
+    const double k1 = transverse ? 1 : 3;
+    const double k2 = transverse ? 2 : -1;
+    const double a = (k1 + k2) / m;
+    const double d = (k1 + k2) / M;
+    const Complex b = -(k1 + k2 * phase) / std::sqrt(m * M);
+    const double gap = std::hypot(a - d, 2 * std::abs(b));
+    const double root = (a + d + sign * gap) / 2;
+    const double other = (a + d - sign * gap) / 2;
+    const double expected = std::copysign(chain_cm * std::sqrt(std::abs(root)), root);
+    std::vector<int> columns;
+    for (int k = 0; k < 6; ++k)
+    {
+        if (std::abs(w[k] - expected) <= 1e-8 * std::abs(expected))
+            columns.push_back(k);
+    }
+    ASSERT_EQ(columns.size(), transverse ? 2u : 1u);
+    for (int i = 0; i < 6; ++i)
+    {
+        for (int j = 0; j < 6; ++j)
+        {
+            Complex projector{};
+            if (i % 3 == j % 3 && (i % 3 != 0) == transverse)
+            {
+                const Complex entry = i == j ? Complex(i < 3 ? a : d) : (i < 3 ? b : std::conj(b));
+                EXPECT_LE(std::abs(D(q, i, j) - chain_scale * entry), 1e-8 * chain_scale * std::abs(entry));
+                projector = (entry - (i == j ? other : 0.)) / (root - other);
+            }
+            Complex actual{};
+            Complex reversed{};
+            for (int k : columns)
+            {
+                actual += V(q, i, k) * std::conj(V(q, j, k));
+                reversed += V(q ^ 1, i, k) * std::conj(V(q ^ 1, j, k));
+            }
+            EXPECT_LE(std::abs(actual - projector), 1e-13 + 1e-10 * std::abs(projector));
+            EXPECT_LE(std::abs(actual - std::conj(reversed)), 1e-10);
+        }
+    }
+}
+} // namespace
+
 TEST(PhononDispersion, ComputeResolvesComplexModesAndDegenerateSubspaces)
 {
     using Complex = std::complex<double>;
@@ -378,22 +434,15 @@ TEST(PhononDispersion, ComputeResolvesComplexModesAndDegenerateSubspaces)
     ASSERT_EQ(D.shape(), shape);
     ASSERT_EQ(V.shape(), shape);
 
-    // IUPAC 2013 masses, CODATA 2014 (Bohr = 1/1.8897261245650618 Å).
-    // eV/Å² to Hartree/Bohr² and sqrt(eV/Å²/amu) to cm^-1.
-    constexpr double scale = 0.010290858417989178;
-    constexpr double cm = 521.4709003339824;
-    constexpr double m = 12.011;
-    constexpr double M = 28.085;
     for (std::size_t q = 0; q < 4; ++q)
     {
         const auto& w = modes.frequencies_cm.at(q);
         ASSERT_EQ(w.size(), 6u);
         EXPECT_TRUE(std::ranges::is_sorted(w));
-        const auto phase = std::polar(1.0, -2 * std::numbers::pi * path.qfrac()[q][0]);
         for (int i = 0; i < 6; ++i)
         {
             EXPECT_NEAR(w[i], plain.frequencies_cm.at(q).at(i), 1e-10);
-            const double lambda = scale * w[i] * std::abs(w[i]) / (cm * cm);
+            const double lambda = chain_scale * w[i] * std::abs(w[i]) / (chain_cm * chain_cm);
             for (int j = 0; j < 6; ++j)
             {
                 EXPECT_LE(std::abs(D(q, i, j) - std::conj(D(q, j, i))), 1e-14);
@@ -402,7 +451,8 @@ TEST(PhononDispersion, ComputeResolvesComplexModesAndDegenerateSubspaces)
                 {
                     EXPECT_LE(std::abs(D(q, i, j)), 1e-14);
                 }
-                Complex dot{}, product{};
+                Complex dot{};
+                Complex product{};
                 for (int k = 0; k < 6; ++k)
                 {
                     dot += std::conj(V(q, k, i)) * V(q, k, j);
@@ -412,48 +462,10 @@ TEST(PhononDispersion, ComputeResolvesComplexModesAndDegenerateSubspaces)
                 EXPECT_LE(std::abs(product - lambda * V(q, j, i)), 1e-10 * std::abs(lambda));
             }
         }
-        for (bool transverse : {false, true})
+        for (double sign : {-1., 1.})
         {
-            const double k1 = transverse ? 1 : 3;
-            const double k2 = transverse ? 2 : -1;
-            const double a = (k1 + k2) / m;
-            const double d = (k1 + k2) / M;
-            const Complex b = -(k1 + k2 * phase) / std::sqrt(m * M);
-            const double gap = std::hypot(a - d, 2 * std::abs(b));
-            for (double sign : {-1., 1.})
-            {
-                const double root = (a + d + sign * gap) / 2;
-                const double other = (a + d - sign * gap) / 2;
-                const double expected = std::copysign(cm * std::sqrt(std::abs(root)), root);
-                std::vector<int> columns;
-                for (int k = 0; k < 6; ++k)
-                {
-                    if (std::abs(w[k] - expected) <= 1e-8 * std::abs(expected))
-                        columns.push_back(k);
-                }
-                ASSERT_EQ(columns.size(), transverse ? 2u : 1u);
-                for (int i = 0; i < 6; ++i)
-                {
-                    for (int j = 0; j < 6; ++j)
-                    {
-                        Complex projector{};
-                        if (i % 3 == j % 3 && (i % 3 != 0) == transverse)
-                        {
-                            const Complex entry = i == j ? Complex(i < 3 ? a : d) : (i < 3 ? b : std::conj(b));
-                            EXPECT_LE(std::abs(D(q, i, j) - scale * entry), 1e-8 * scale * std::abs(entry));
-                            projector = (entry - (i == j ? other : 0.)) / (root - other);
-                        }
-                        Complex actual{}, reversed{};
-                        for (int k : columns)
-                        {
-                            actual += V(q, i, k) * std::conj(V(q, j, k));
-                            reversed += V(q ^ 1, i, k) * std::conj(V(q ^ 1, j, k));
-                        }
-                        EXPECT_LE(std::abs(actual - projector), 1e-13 + 1e-10 * std::abs(projector));
-                        EXPECT_LE(std::abs(actual - std::conj(reversed)), 1e-10);
-                    }
-                }
-            }
+            check_chain_block(modes, q, false, sign);
+            check_chain_block(modes, q, true, sign);
         }
     }
 }
