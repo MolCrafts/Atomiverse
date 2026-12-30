@@ -87,7 +87,7 @@ void SteepestDescent::launch(const LaunchContext& ctx)
         if (bits == 7)
             continue;
         double scale = impulse / mass[i];
-        auto [dx, dy, dz] = internal::SearchAxes::project(bits, fx[i], fy[i], fz[i]);
+        auto [dx, dy, dz] = cpu::internal::SearchAxes::project(bits, fx[i], fy[i], fz[i]);
         if (limit > 0)
         {
             // Bound the largest component before forming the displacement.

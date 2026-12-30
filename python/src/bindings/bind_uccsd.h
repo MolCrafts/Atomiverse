@@ -15,4 +15,15 @@ void bind_uccsd(nb::module_& m, const char* name)
         .def("calc_energy", &Uccsd::template run<>, nb::arg("frame"),
              "Run fresh UHF and UCCSD. Return energies in Hartree and publish "
              "the total in Frame units.");
+    if constexpr (requires(Solver& solver, ATV::cpu::Frame& work) { solver.eom_ea_ccsd(work, 1); })
+    {
+        cls.def(
+            "eom_ea_ccsd",
+            [](Uccsd& self, const nb::object& frame, int states) {
+                return self.invoke(frame, [&](auto& work) { return self.solver.eom_ea_ccsd(work, states); });
+            },
+            nb::arg("frame"), nb::arg("n_states") = 1,
+            "Return the lowest signed E(N+1) - E(N) in eV over both spin channels, with right residuals in Ha. "
+            "Requires molecular all-electron UHF with exact integrals. Publish the parent UCCSD energy on success.");
+    }
 }

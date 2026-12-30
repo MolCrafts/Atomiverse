@@ -16,46 +16,53 @@ Record of the comparison with the reference program: [`regressions/scf/uks/`](ht
 
 ## Vertical excitation with frozen IMOM
 
-For a single alpha excitation, choose an occupied and a virtual orbital
-by their zero-based indices in the ground-state alpha spectrum. This
-water example promotes the highest occupied orbital to the lowest
-unoccupied orbital at fixed geometry.
+Choose an occupied orbital and a virtual orbital by their zero-based
+indices in the same ground-state spin channel. The keyword `spin`
+accepts `"alpha"` (default) or `"beta"`. IMOM requires at least one
+occupied alpha orbital even when you promote a beta electron. For a
+one-electron system, assign the electron to alpha and use the default.
+
+This water cation has five alpha electrons and four beta electrons.
+Orbital 4 is available for the beta promotion below, but already occupied
+in the alpha channel.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse.scf import UKS
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
 frame.box = molpy.Box.cube(40.0)
 atoms = molpy.Block()
-xyz = np.array([[0.0, 0.0, 0.0], [0.754, 0.0, 0.582], [-0.779, 0.0, 0.612]])  # Å
+xyz = np.array([[0.05, 0.02, 0.11], [0.03, 0.80, -0.47], [-0.06, -0.72, -0.51]])  # Å
 for axis, name in enumerate("xyz"):
     atoms.insert(name, xyz[:, axis].copy())
 atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
 frame["atoms"] = atoms
-method = UKS("STO-3G", 5, 5, "LSDA", tol=1e-12, max_iter=200)
+method = atv.scf.UKS("STO-3G", 5, 4, "LSDA", charge=1, tol=1e-11, max_iter=200)
 method.set_grid("Fine")
 method.set_init_guess("minao")
 method.set_damping(0.0)
 method.set_diis(8)
 method.set_convergence(method.tol, residual=1e-8)
-result = method.delta_scf(frame, from_mo=4, to_mo=5)
+result = method.delta_scf(frame, from_mo=3, to_mo=4, spin="beta")
 print(result.e_ground, result.e_excited)  # Hartree
 print(result.delta_e_ev, frame.meta["energy"])  # gap and excited energy in eV
 print(method.occupations_alpha, method.occupations_beta)
 ```
 
-Each call starts a fresh ground-state calculation. The initial maximum
-overlap method (IMOM) freezes the promoted alpha and unchanged beta
-occupied spaces as references. Both spin densities relax. At each
-iteration the orbitals with the largest projections onto their spin
-reference are occupied. Final MO indices can change as levels reorder.
+The vertical gap is about 2.287 eV. Each call starts a fresh ground-state
+calculation at the supplied geometry. The initial maximum overlap method
+(IMOM, Barca, Gilbert and Gill, 2018) freezes both occupied reference
+spaces after the promotion. Both spin densities relax. At each iteration
+each spin occupies the orbitals with the largest squared projections onto
+its reference. Final MO indices can change as levels reorder.
 
 Inspect `result.particle_character` and `result.hole_character` for the
 projections of the original particle and hole onto the final occupied
-alpha space. The method rejects nonconvergence, a nonpositive gap or a
+space of the selected spin. Spin flips and VV10 are unsupported.
+The method rejects nonconvergence, a nonpositive gap or a
 particle projection no larger than the hole projection. These checks
 cannot uniquely identify a state in a degenerate manifold. The excited
 determinant can mix spin states. Use `method.spin_square()` to check it.

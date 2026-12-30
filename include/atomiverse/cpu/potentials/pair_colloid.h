@@ -57,7 +57,7 @@ class PairColloid final : public PairPotential
   private:
     struct Entry
     {
-        double cutoff_sq, contact_sq, hamaker, sigma_sq;
+        double cutoff_sq, contact_sq = 0, hamaker, sigma_sq;
         double offset = 0;
         double mixed_scale = 0, sigma6 = 0;
         double h = 0, m = 0, difference_sq = 0, repulsion = 0;

@@ -31,11 +31,12 @@ struct ObcModel
     };
     std::vector<double> radii, scales;
     Mode mode;
-    double cutoff, gamma, dielectric_difference;
+    double cutoff, gamma, solute, solvent, kappa;
 
-    ObcModel(std::vector<double> r, std::vector<double> s, Mode m, double rc, double solute, double solvent,
-             double tension, const char* name = "GbObc2")
-        : radii(std::move(r)), scales(std::move(s)), mode(m), cutoff(rc), gamma(tension)
+    ObcModel(std::vector<double> r, std::vector<double> s, Mode m, double rc, double solute_eps, double solvent_eps,
+             double tension, const char* name = "GbObc2", double inverse_length = 0)
+        : radii(std::move(r)), scales(std::move(s)), mode(m), cutoff(rc), gamma(tension), solute(solute_eps),
+          solvent(solvent_eps), kappa(inverse_length)
     {
         if (radii.empty() || radii.size() != scales.size())
             throw std::invalid_argument(std::string(name) + ": supply a radius and screen for each type");
@@ -56,10 +57,18 @@ struct ObcModel
             throw std::invalid_argument(std::string(name) + ": supply positive dielectrics and "
                                                             "nonnegative surface tension");
         }
+        if (mode != Mode::NoCutoff && mode != Mode::CutoffPeriodic && mode != Mode::CutoffNonPeriodic)
+            throw std::invalid_argument(std::string(name) + ": select a valid cutoff mode");
         if (!std::isfinite(cutoff) || (mode == Mode::NoCutoff ? cutoff != 0 : cutoff <= 0))
-            throw std::invalid_argument(std::string(name) + ": use zero for NoCutoff or a positive cutoff");
-        dielectric_difference = 1 / solvent - 1 / solute;
+        {
+            throw std::invalid_argument(std::string(name) +
+                                        ": cutoff modes require a finite positive cutoff, NoCutoff takes none");
+        }
+        if (!std::isfinite(kappa) || kappa < 0)
+            throw std::invalid_argument(std::string(name) + ": kappa must be finite and nonnegative");
     }
+
+    [[nodiscard]] double dielectric_difference() const { return 1 / solvent - 1 / solute; }
 
     std::vector<ObcType> types(const auto& units, const char* name = "GbObc2") const
     {
@@ -120,13 +129,47 @@ struct ObcPair
     double energy, force, d_product;
 };
 
-ATV_OBC_HD inline ObcPair obc_pair(double r2, double product, double kqq, double inv_cutoff)
+struct ObcPolar
+{
+    double energy, force;
+};
+
+// Salt-dependent GB (Srinivasan et al., 1999). The self and pair terms share
+// E = Q D(x) (1/x - c) and H = -E'(x)/x. The cutoff shift multiplies D'(x) too.
+template <bool screened>
+ATV_OBC_HD inline ObcPolar obc_polar(double x, double kqq, double inv_cutoff, double solvent_qq, double kappa)
+{
+    const double inv = 1 / x;
+    const double shifted = inv - inv_cutoff;
+    double derivative = 0;
+    if constexpr (screened)
+    {
+        const double t = kappa * x;
+        double decay = 0;
+        if (t < 0.5)
+        {
+            const double delta = expm1(-t);
+            kqq += solvent_qq * delta;
+            decay = 1 + delta;
+        }
+        else
+        {
+            decay = exp(-t);
+            kqq += solvent_qq * (decay - 1);
+        }
+        derivative = (kappa * decay) * solvent_qq * shifted;
+    }
+    return {kqq * shifted, (kqq * inv * inv + derivative) * inv};
+}
+
+template <bool screened = false>
+ATV_OBC_HD inline ObcPair obc_pair(double r2, double product, double kqq, double inv_cutoff, double solvent_qq = 0,
+                                   double kappa = 0)
 {
     const double d = r2 / (4 * product);
     const double h = exp(-d);
-    const double f2 = r2 + product * h;
-    const double g = kqq / sqrt(f2);
-    return {g - kqq * inv_cutoff, g * (1 - h / 4) / f2, -g * h * (1 + d) / (2 * f2)};
+    const auto p = obc_polar<screened>(sqrt(r2 + product * h), kqq, inv_cutoff, solvent_qq, kappa);
+    return {p.energy, p.force * (1 - h / 4), -0.5 * p.force * h * (1 + d)};
 }
 
 ATV_OBC_HD inline double obc_ace(double area_energy, double ratio)

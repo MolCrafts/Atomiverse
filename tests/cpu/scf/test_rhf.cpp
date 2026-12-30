@@ -63,3 +63,20 @@ TEST(RHF, InitialDensityRejectsInvalidOccupationAndAnEmptyMetric)
     method.set_periodic(true);
     EXPECT_THROW((void)method.initial_density(frame), std::invalid_argument);
 }
+
+TEST(RHF, SetSymmetryKeepsPredictorEnabled)
+{
+    RHF method{BasisSet::STO3G};
+    method.set_predictor();
+    method.set_symmetry("C2v");
+    EXPECT_FALSE(method.trial_invariant());
+}
+
+TEST(RHF, ClearSymmetryKeepsPredictorEnabled)
+{
+    RHF method{BasisSet::STO3G};
+    method.set_symmetry("C2v");
+    method.set_predictor();
+    method.clear_symmetry();
+    EXPECT_FALSE(method.trial_invariant());
+}

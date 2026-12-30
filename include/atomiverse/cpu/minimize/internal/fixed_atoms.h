@@ -3,6 +3,7 @@
 #include "atomiverse/core/fixed_atoms.h"
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/search_axes.h"
 #include "atomiverse/cpu/minimize/vector_loop.h"
 #include <algorithm>
 #include <array>
@@ -19,24 +20,10 @@ using ATV::minimizer::kAtomFixed;
 // An absent count leaves the unmasked path free to follow nlocal across migration.
 inline std::optional<int> mobile_count(const Frame& f, bool migrating)
 {
-    if (!f.has(kAtomFixed.block, kAtomFixed.key))
+    const auto fixed = cpu::internal::fixed_atoms(f, migrating);
+    if (!fixed)
         return std::nullopt;
-    if (migrating)
-    {
-        throw std::invalid_argument("atoms.fixed cannot migrate. Use a single "
-                                    "rank or omit the column.");
-    }
-    const auto& column = f.block(kAtomFixed.block).columns().at(kAtomFixed.key);
-    if (column.dtype() != ColDType::Int || column.cols() != 1)
-        throw std::invalid_argument("Insert atoms.fixed with ColDType::Int and width 1.");
-    const auto fixed = f.span(kAtomFixed);
-    int mobile = 0;
-    for (int i = 0; i < f.nlocal(); ++i)
-    {
-        ATV::minimizer::internal::require_fixed_value(fixed[i]);
-        mobile += static_cast<int>(fixed[i] == 0);
-    }
-    return mobile;
+    return static_cast<int>(std::count(fixed->data(), fixed->data() + f.nlocal(), 0));
 }
 
 // The projected gradient loses the anchor forces needed on rollback.
@@ -63,8 +50,8 @@ struct FixedReactions
 struct TrialRows
 {
     Frame& frame;
-    int n;
-    const unsigned char* axes;
+    int n = 0;
+    const unsigned char* axes = nullptr;
     const int* fixed = nullptr;
     StorageReal* x = frame.span(kAtom_x);
     StorageReal* y = frame.span(kAtom_y);

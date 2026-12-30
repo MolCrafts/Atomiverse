@@ -66,6 +66,7 @@ The CUDA equivalents are `cuda::md::MD` (`cuda/dynamics/md.cuh`),
 ### Solve a finite-element problem
 
 - [`cpu::fem::StaticProblem`](finite-elements.md) joins the three parts and solves
+- [`cpu::fem::J2Plasticity`](finite-elements.md) equilibrates one small-strain load increment and commits point history
 - [`cpu::fem::ElasticModes`](finite-elements.md) returns angular frequencies and mass-normalized displacement modes
 - [`cpu::fem::Element`](finite-elements.md), [`WeakForm`](finite-elements.md) and
   [`LinearSolver`](finite-elements.md) are the interfaces to derive from
@@ -84,7 +85,7 @@ Start with these CPU headers:
 - [`cpu::gpw::GpwDft`](electronic.md) — GPW DFT with `calc_energy` / `calc_forces` / `calc_stress`; mount the method directly for Born–Oppenheimer work. [`GPWEvaluator`](electronic.md) wraps it for the electronic propagators.
 - [`cpu::semiempirical::AM1` / `RM1`](electronic.md) — NDDO
 - [`cpu::semiempirical::DFTB2`](electronic.md) (also `DFTB0`, `DFTB3`) — SCC-DFTB on in-tree Slater-Koster tables
-- [`cpu::semiempirical::GFN1`](electronic.md) (also `GFN0`, `GFN2`, `IPEA`) — extended tight binding, energy + analytic forces (H/C/N/O, plus P/S for `GFN1` and F for `GFN2`)
+- [`cpu::semiempirical::GFN1`](electronic.md) (also `GFN0`, `GFN2`, `IPEA`) — extended tight binding, energy + analytic forces (H/C/N/O, plus P/S for `GFN0`, `GFN1` and `GFN2`, and F for `GFN2`)
 
 Gaussian `calc_energy(frame)` requests energy and preserves unrequested forces;
 `calc_forces(frame)` explicitly requests the analytic nuclear forces.
