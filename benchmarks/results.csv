@@ -10,7 +10,6 @@ component.bond.fene-expand,cpu,,,,,LAMMPS,,1.20,,2026-12-27
 component.bond.harmonic,cpu,"46,656 atoms",,,,LAMMPS,,1.04,,2026-12-28
 component.bond.harmonic,cuda,"46,656 atoms",,,,LAMMPS,,7.58,,2026-12-28
 component.bond.harmonic-shift,cpu,"46,656 atoms, 23,328 dimers, 2000 steps",1,AMD EPYC 9655 96-Core Processor,0.244173,LAMMPS 22 Jul 2025 Update 4,0.30126,1.23,ab4798834,2026-12-30
-component.bond.harmonic-shift-cut,cpu,"46,656 atoms, 23,328 dimers, 2000 steps",1,AMD EPYC 9655 96-Core Processor,0.312628,LAMMPS 22 Jul 2025 Update 4,0.32368,1.04,ab4798834,2026-12-30
 component.bond.morse,cpu,"50,653 atoms",,,,LAMMPS,,1.12,,2026-12-28
 component.bond.table,cpu,,,,,LAMMPS,,1.12,,2026-12-28
 component.constraint.rattle,cpu,,,,,LAMMPS,,1.04,,2026-12-28

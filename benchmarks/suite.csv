@@ -7,8 +7,7 @@ component.barostat.berendsen,molecular-dynamics/berendsen-barostat,LAMMPS,
 component.barostat.mtk,molecular-dynamics/mtk-npt-diagonal,LAMMPS,
 component.bond.fene-expand,force-fields/expanded-fene-bond-fene-expand,LAMMPS,
 component.bond.harmonic,force-fields/harmonic-bond-angle,LAMMPS,
-component.bond.harmonic-shift,force-fields/shifted-harmonic-bonds-with-optional-truncation,LAMMPS,--size 36 --steps 2000 --threads 1
-component.bond.harmonic-shift-cut,force-fields/shifted-harmonic-bonds-with-optional-truncation,LAMMPS,--size 36 --steps 2000 --threads 1
+component.bond.harmonic-shift,force-fields/shifted-harmonic-bonds-with-optional-truncation,LAMMPS,--variant uncut --size 36 --steps 2000 --threads 1
 component.bond.morse,force-fields/morse-bond,LAMMPS,
 component.bond.table,force-fields/tabulated-bond,LAMMPS,
 component.constraint.rattle,molecular-dynamics/shake-rattle,LAMMPS,
