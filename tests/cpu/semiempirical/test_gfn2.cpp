@@ -265,3 +265,38 @@ INSTANTIATE_TEST_SUITE_P(PhosphorusSulfur, GFN2Reference,
                                           testing::Values(Operation::energy, Operation::forces, Operation::reordered,
                                                           Operation::rotated)));
 } // namespace
+
+// xtb 6.8.0 (103e542) mol.xyz --gfn 2 --chrg 0 --uhf 1 --etemp 0 --grad --acc 0.0001 --iterations 500 --norestart --json
+// Z, x, y, z in Å, charge in e, negative gradient in eV/Å. Energy in eV.
+TEST(GFN2, LaunchMatchesPhosphinoDoublet)
+{
+    const std::array<std::array<double, 8>, 3> atoms{{
+        {15, 0, 0, 0, -0.12320132, 0.10576638909, 0.699068728279, 0.026016615637},
+        {1, 1.40, 0.05, -0.03, 0.06697957, -0.14484678592, -0.004920853923, 0.003114120535},
+        {1, -0.08, 1.43, 0.06, 0.05622176, 0.03908039683, -0.694147874356, -0.029130736172},
+    }};
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(60.);
+    for (std::size_t i = 0; i < atoms.size(); ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = static_cast<int>(atoms[i][0]);
+        frame.span(kAtom_x)[i] = static_cast<StorageReal>(atoms[i][1]);
+        frame.span(kAtom_y)[i] = static_cast<StorageReal>(atoms[i][2]);
+        frame.span(kAtom_z)[i] = static_cast<StorageReal>(atoms[i][3]);
+        frame.span(kAtom_fx)[i] = frame.span(kAtom_fy)[i] = frame.span(kAtom_fz)[i] = 0;
+    }
+    GFN2 method{0, 2};
+    method.set_max_iter(250);
+    cpu::Context context;
+    method.build({context, frame});
+    method.launch({context, frame, 0, 0, true});
+    EXPECT_NEAR(method.last_energy(), -94.54462298359586, 1e-4);
+    ASSERT_EQ(method.last_charges().size(), atoms.size());
+    for (std::size_t i = 0; i < atoms.size(); ++i)
+    {
+        EXPECT_NEAR(method.last_charges()[i], atoms[i][4], 1e-5);
+        EXPECT_NEAR(frame.span(kAtom_fx)[i], atoms[i][5], 1e-3);
+        EXPECT_NEAR(frame.span(kAtom_fy)[i], atoms[i][6], 1e-3);
+        EXPECT_NEAR(frame.span(kAtom_fz)[i], atoms[i][7], 1e-3);
+    }
+}
