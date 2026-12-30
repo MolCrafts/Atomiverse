@@ -196,8 +196,10 @@
 ::: ATV::cpu::semiempirical::GFN1
 ::: ATV::cpu::semiempirical::GFN1::last_electron_count
 ::: ATV::cpu::semiempirical::GFN1::last_entropy
+::: ATV::cpu::semiempirical::GFN1::last_homo_lumo_gap
 ::: ATV::cpu::semiempirical::GFN1::last_internal_energy
 ::: ATV::cpu::semiempirical::GFN1::last_occupations
+::: ATV::cpu::semiempirical::GFN1::last_orbital_energies
 ::: ATV::cpu::semiempirical::GFN1::last_scc_residual
 ::: ATV::cpu::semiempirical::GFN2
 ::: ATV::cpu::semiempirical::GFN2::boundary

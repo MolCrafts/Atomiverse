@@ -313,3 +313,4 @@ potentials.ewald-per-atom,force-fields/direct-ewald-per-atom-energy-and-virial
 scf.f12-pairs,post-hf/occupied-slater-geminal-and-yukawa-matrix-elements
 potentials.solvation-windows,sampling/mbar-absolute-solvation-bar-campaigns
 scf.uadc3-ip,excited-states/unrestricted-ip-adc-3-on-uhf
+semiempirical.gfn1-orbitals,semiempirical/gfn1-orbital-spectrum
