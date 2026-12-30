@@ -44,7 +44,8 @@ ATV_PERF_CASE(s, {"path.metad-history-cpu",
     constexpr BigInt warm_periods = 32;
     constexpr BigInt target = 10'000;
     constexpr BigInt preloaded = target - warm_periods;
-    std::vector<double> centers(preloaded), heights(preloaded);
+    std::vector<double> centers(preloaded);
+    std::vector<double> heights(preloaded);
     for (std::size_t i = 0; i < centers.size(); ++i)
     {
         centers[i] = liquid::kSigma + .01 * static_cast<double>(i % 101);
