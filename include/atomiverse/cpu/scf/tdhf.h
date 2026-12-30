@@ -13,6 +13,7 @@
 #include <array>
 #include <concepts>
 #include <optional>
+#include <variant>
 #include <vector>
 
 #include <xtensor/containers/xtensor.hpp>
@@ -24,6 +25,11 @@ namespace scf
 {
 class RKS;
 class UKS;
+
+namespace internal
+{
+using TransitionSelection = std::variant<std::monostate, int, std::array<double, 2>>;
+}
 
 /// @brief Spin symmetry of the excitation out of a closed-shell reference
 ///        (dimensionless selector): `singlet` (spin-conserving, dipole-
@@ -208,26 +214,28 @@ class TDDFT
     /// @return Excitation energies [eV] and transition properties.
     [[nodiscard]] ExcitedStatesResult solve(int n_states, ExcitationChannel channel = ExcitationChannel::singlet) const;
 
-    /// @brief Core-valence separation on a converged RKS reference.
+    /// @brief Core-valence separation on a converged RKS or LSDA UKS reference.
     /// @param n_states Number of roots in the selected space.
-    /// @param n_core Number of lowest occupied spatial orbitals.
-    /// @param channel Singlet or triplet.
+    /// @param n_core Number of lowest occupied orbitals per spin.
+    /// @param channel Singlet or triplet for RKS, ignored for UKS.
     /// @return Excitations [eV] and length-gauge transition properties.
     [[nodiscard]] ExcitedStatesResult cvs(int n_states, int n_core,
                                           ExcitationChannel channel = ExcitationChannel::singlet) const
-        requires std::same_as<Method, RKS>;
+        requires(std::same_as<Method, RKS> || std::same_as<Method, UKS>);
 
-    /// @brief Restricted energy window on a converged RKS reference.
+    /// @brief Restricted energy window on a converged RKS or LSDA UKS reference.
     /// @param n_states Number of roots in the selected space.
     /// @param min_ev Inclusive lower orbital gap [eV].
     /// @param max_ev Inclusive upper orbital gap [eV].
-    /// @param channel Singlet or triplet.
+    /// @param channel Singlet or triplet for RKS, ignored for UKS.
     /// @return Excitations [eV] and length-gauge transition properties.
     [[nodiscard]] ExcitedStatesResult rew(int n_states, double min_ev, double max_ev,
                                           ExcitationChannel channel = ExcitationChannel::singlet) const
-        requires std::same_as<Method, RKS>;
+        requires(std::same_as<Method, RKS> || std::same_as<Method, UKS>);
 
   private:
+    [[nodiscard]] ExcitedStatesResult unrestricted(int n_states, internal::TransitionSelection selection) const
+        requires std::same_as<Method, UKS>;
     [[nodiscard]] ExcitedStatesResult restricted(int n_states, ExcitationChannel channel, std::optional<int> core,
                                                  std::optional<std::array<double, 2>> window) const
         requires std::same_as<Method, RKS>;

@@ -1352,20 +1352,21 @@ class TestCudaUCCSD:
 
 @pytest.mark.skipif(not _HAS_HF, reason="extension built without ATV_BUILD_HF")
 class TestTDDFT:
-    def test_selected_requires_current_restricted_solution(self):
-        unrestricted = TDDFT(UKS("STO-3G", 9, 7))
-        mf = RKS("STO-3G", "PBE")
+    @pytest.mark.parametrize("open_shell", [False, True])
+    def test_selected_requires_current_solution(self, open_shell):
+        mf = UKS("STO-3G", 5, 4, "LSDA", charge=1) if open_shell else RKS("STO-3G", "PBE")
         td = TDDFT(mf)
-        for response, error in ((unrestricted, ValueError), (td, RuntimeError)):
-            with pytest.raises(error, match="RKS"):
-                response.cvs(1, 1)
-            with pytest.raises(error, match="RKS"):
-                response.rew(1, 0, 20)
-        mf.calc_energy(_h2o_pyscf_frame())
-        with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
-            mf.calc_energy(object())
-        with pytest.raises(RuntimeError, match="RKS"):
-            td.cvs(1, 1)
+        error = "converged UKS solve" if open_shell else "completed RKS solve"
+        for rerun in (False, True):
+            if rerun:
+                mf.calc_energy(_h2o_pyscf_frame())
+                assert mf.converged()
+                with pytest.raises(RuntimeError, match=r"molpy\.Frame"):
+                    mf.calc_energy(object())
+            with pytest.raises(RuntimeError, match=error):
+                td.cvs(1, 1)
+            with pytest.raises(RuntimeError, match=error):
+                td.rew(1, 0, 20)
 
     def test_selected_core_matches_window_and_checks_dimension(self):
         mf = RKS("STO-3G", "B3LYP", tol=1e-12)

@@ -2593,14 +2593,19 @@ void bind_scf(nb::module_& m)
     {
         std::variant<MethodHandle<RKS>*, MethodHandle<UKS>*> reference;
 
-        [[nodiscard]] const RKS& restricted() const
+        void require_completed() const
         {
-            const auto* rks = std::get_if<MethodHandle<RKS>*>(&reference);
-            if (!rks)
-                throw std::invalid_argument("Selected TDDFT requires RKS");
-            if (!(*rks)->completed)
-                throw std::runtime_error("Selected TDDFT requires a completed RKS solve");
-            return (*rks)->method;
+            if (const auto* rks = std::get_if<MethodHandle<RKS>*>(&reference))
+            {
+                if (!(*rks)->completed)
+                    throw std::runtime_error("Selected TDDFT requires a completed RKS solve");
+            }
+            else
+            {
+                const auto& mf = *std::get<MethodHandle<UKS>*>(reference);
+                if (!mf.completed || !mf.method.converged())
+                    throw std::runtime_error("Selected TDDFT requires a converged UKS solve");
+            }
         }
     };
     nb::class_<Response>(m, "TDDFT",
@@ -2635,21 +2640,30 @@ void bind_scf(nb::module_& m)
         .def(
             "cvs",
             [](const Response& self, int n_states, int n_core, ExcitationChannel channel) {
-                return ATV::cpu::scf::TDDFT<RKS>(self.restricted()).cvs(n_states, n_core, channel);
+                self.require_completed();
+                return std::visit(
+                    [&](const auto* mf) { return ATV::cpu::scf::TDDFT(mf->method).cvs(n_states, n_core, channel); },
+                    self.reference);
             },
             nb::arg("n_states"), nb::arg("n_core"), nb::arg("channel") = ExcitationChannel::singlet,
             nb::call_guard<nb::gil_scoped_release>(),
-            "Dense RKS response from the lowest n_core occupied spatial "
-            "orbitals to all virtuals.")
+            "Dense response from the lowest n_core occupied "
+            "orbitals per spin to all virtuals. LSDA UKS ignores channel and allows 512 retained pairs total.")
         .def(
             "rew",
             [](const Response& self, int n_states, double min_ev, double max_ev, ExcitationChannel channel) {
-                return ATV::cpu::scf::TDDFT<RKS>(self.restricted()).rew(n_states, min_ev, max_ev, channel);
+                self.require_completed();
+                return std::visit(
+                    [&](const auto* mf) {
+                        return ATV::cpu::scf::TDDFT(mf->method).rew(n_states, min_ev, max_ev, channel);
+                    },
+                    self.reference);
             },
             nb::arg("n_states"), nb::arg("min_ev"), nb::arg("max_ev"), nb::arg("channel") = ExcitationChannel::singlet,
             nb::call_guard<nb::gil_scoped_release>(),
-            "Dense RKS response retaining orbital gaps in the inclusive "
-            "interval [min_ev, max_ev] in eV.")
+            "Dense response retaining orbital gaps in the inclusive "
+            "interval [min_ev, max_ev] in eV. LSDA UKS ignores channel and allows one empty spin block and up to 512 "
+            "retained pairs total.")
         .def(
             "solve",
             [](const Response& self, int n_states, ExcitationChannel channel) {
