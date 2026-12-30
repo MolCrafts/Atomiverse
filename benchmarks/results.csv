@@ -69,7 +69,7 @@ gpw.uks,cpu,,,,,CP2K,,2.86,,2026-12-28
 md.agni,cpu,"50653 liquid Al, Batra 2019, 2.37 g/cm³",1,AMD EPYC 9655 96-Core Processor,3.96978,LAMMPS 22 Jul 2025 Update 4,6.07609,1.53,e156872e0,2026-12-29
 md.gb-n,cpu,"50,653 atoms, periodic GBn with ACE, 10 Å cutoff",1,AMD EPYC 9655 96-Core Processor,0.265577,OpenMM 8.6.1.dev-b399af4 CPU,1.21376,4.57,bfb9b5c91,2026-12-29
 md.gb-obc2,cuda,"70,936 atoms",,,,OpenMM,,8.89,,2026-12-27
-md.improper-cosine-squared,cpu,10 evaluations of 46656 beads with 42768 impropers in 1296 LJ chains at density 0.8,1,AMD EPYC 9655 96-Core Processor,0.105018,LAMMPS 22 Jul 2025 Update 4,0.766268,7.30,ef3dcfde4,2026-12-30
+md.improper-cosine-squared,cpu,10 evaluations of 46656 beads with 42768 impropers in 1296 LJ chains at density 0.8,1,AMD EPYC 9655 96-Core Processor,0.0768635,LAMMPS 22 Jul 2025 Update 4,0.620498,8.07,1a52b1f90,2026-12-30
 md.nanotube-stretch,cpu,"46,656 sites, four-bead chains, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.424087,LAMMPS 22 Jul 2025 Update 4,1.24801,2.94,c33979f19,2026-12-29
 md.pair-colloid,cpu,"50653 atoms, ternary colloid liquid, 8.5 Å cutoff, 4 force evaluations",1,AMD EPYC 9655 96-Core Processor,0.129911,LAMMPS 2025.7.22.4.0,0.287076,2.21,c9572a65c,2026-12-29
 md.sw,cpu,,,,,LAMMPS,,1.40,,2026-12-27
