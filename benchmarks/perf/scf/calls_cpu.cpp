@@ -1985,13 +1985,13 @@ ATV_CALL("eom-ip-ea-ccsd", waters, 2, {
     return cc.eom_ip_ccsd(frame).energy_ev.front() + cc.eom_ea_ccsd(frame).energy_ev.front();
 });
 // Fresh UHF through four right ionizations of an aligned (H2O)n+ chain.
-// atv_perf run --case scf.ueom-ip-ccsd-cpu --size 7 --threads 1 --warmup 0 --repeats 1
+// atv_perf run --case scf.ueom-ip-ccsd-cpu --size 8 --threads 1 --warmup 0 --repeats 1
 // PySCF 2.15.1 UHF, UCCSD and EOMIP with the same MO integrals reused.
 // Rescale the DIIS vectors by 1e5 before extrapolation and undo it afterward
 // to keep the absolute dependence cutoff below the 1e-10 increment threshold.
 // Davidson residual 1e-9 Ha, dependence cutoff 1e-24, subspace 40 in PySCF.
-// Best of five alternating samples after one warm-up, AMD EPYC 9655, 21 atoms, one thread.
-// Native 23.1929 s, PySCF 25.7213 s.
+// Best of five alternating samples after one warm-up, AMD EPYC 9655, 24 atoms, one thread.
+// Native 73.1292 s, PySCF 52.3333 s.
 ATV_PERF_CASE(s, {"scf.ueom-ip-ccsd-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,

@@ -296,7 +296,7 @@ md.ewald-slab,cpu,"50000 ions, 50x50x20 film, slab 3",1,AMD EPYC 9655 96-Core Pr
 md.gb-hct,cpu,"50653 atoms, displaced periodic HCT with ACE, 10 Å cutoff",1,AMD EPYC 9655 96-Core Processor,0.237627,OpenMM 8.6.1.dev-b399af4 Reference,1.99649,8.40,d4b1f03de,2026-12-29
 md.improper-umbrella,cpu,"50,653 beads, 46,546 impropers, 10 evaluations",1,AMD EPYC 9655 96-Core Processor,0.241684,LAMMPS 22 Jul 2025 Update 4,0.8231,3.41,ea43c7dd8,2026-12-30
 scf.ueom-ea-ccsd,cpu,"H47 doublet, alternating 0.74/1.50 Å, STO-3G, four roots",1,AMD EPYC 9655 96-Core Processor,31.7369,PySCF 2.15.1,24.0514,0.76,3be87709c,2026-12-29
-scf.ueom-ip-ccsd,cpu,"Aligned (H2O)7+, 21 atoms, STO-3G, fresh UHF through four EOM-IP-CCSD roots",1,AMD EPYC 9655 96-Core Processor,23.1929,PySCF 2.15.1,25.7213,1.11,0c9821263,2026-12-30
+scf.ueom-ip-ccsd,cpu,"Aligned (H2O)8+, 24 atoms, STO-3G, fresh UHF through four EOM-IP-CCSD roots",1,AMD EPYC 9655 96-Core Processor,73.1292,PySCF 2.15.1,52.3333,0.72,35f5d7a7d,2026-12-30
 scf.rohf-stability,cpu,"Triplet O2 and 8 waters, 26 atoms, 220 spherical def2-SVP AOs, internal root, SCF excluded",1,AMD EPYC 9655 96-Core Processor,5.72282,PySCF 2.15.1,71.268,12.45,7b9a861b9,2026-12-29
 md.sllod-continuation,cpu,"46,656 LJ atoms, xy shear, 50+50 steps",1,AMD EPYC 9655 96-Core Processor,0.743787,LAMMPS 2025.7.22.4.0,1.49409,2.01,8e820d46a,2026-12-30
 scf.ump2-hessian,cpu,"OH + 4 waters, 14 atoms, doublet STO-3G",1,AMD EPYC 9655 96-Core Processor,50.4896,PySCF 2.15.1,54.1026,1.07,bdeb33bfc,2026-12-29
