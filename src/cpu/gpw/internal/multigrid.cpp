@@ -1061,30 +1061,18 @@ std::vector<double> collocate_products_cells(const UniformGrid& grid, const std:
     return rho;
 }
 
-std::vector<std::vector<double>> integrate_products_cells(
-    const UniformGrid& grid, const std::vector<GridProduct>& prods, const std::vector<CollintTask>& tasks,
-    const std::vector<PrimRef>& prims, const std::vector<PrimContrib>& contribs, int nb,
-    const std::vector<double>& V_level, std::size_t ncells, double eps)
+namespace
+{
+void accumulate_image_potential(const UniformGrid& grid, const std::vector<GridProduct>& prods,
+                                const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
+                                const std::vector<PrimContrib>& contribs, int nb, const std::vector<double>& V_level,
+                                double eps, std::vector<std::vector<double>>& V)
 {
     const double eps_drop = eps * kProductMassMargin;
     const double eps_win = eps * kProductWindowEps;
-    // KS scatter per image cell; shell-task monom integrate.
-    const std::size_t nn = static_cast<std::size_t>(nb) * nb;
-    const std::size_t nnall = nn * ncells;
-    std::vector<std::vector<double>> V(ncells, std::vector<double>(nn, 0.0));
     const double w = grid.weight();
     const long nt = static_cast<long>(tasks.size());
-    // Stripe diffuse products as in collocate_products_cells and fold the
-    // nb²·ncells accumulators in ascending chunk order.
-    const device::ChunkedRange range(nt, scatter_chunks(nnall * sizeof(double)));
-    const long nc = range.chunks();
-    // Concurrent solvers own separate pools. Capture the calling thread's
-    // pool by reference so the entire OpenMP team shares that allocation.
-    static thread_local FlatChunkPool pool;
-    auto& g_ks_cell_scatter = pool;
-    g_ks_cell_scatter.prepare_zeroed(nc, nnall);
-    // Shell integrals own disjoint product ranges. Let the full team gather
-    // them before the memory-limited image scatter, keeping its summation order.
+    // Each shell task owns a disjoint range of integrals.
     std::vector<double> integrals(prods.size());
 #pragma omp parallel for schedule(dynamic, 8)
     for (long g = 0; g < nt; ++g)
@@ -1099,16 +1087,26 @@ std::vector<std::vector<double>> integrate_products_cells(
         internal::collint_integrate_group(grid, prods.data() + task.beg, task.end - task.beg, mag, eps_win,
                                           V_level.data(), integrals.data() + task.beg, task.radius);
     }
-#pragma omp parallel for schedule(dynamic, 1)
-    for (long c = 0; c < nc; ++c)
+    // Each batch has a single image t. For screened pairs build_products
+    // visits only the lesser of t and -t, so that writer also owns the
+    // transpose. Unscreened tasks update only their own image. Preserve task
+    // order per image and accumulate levels directly into V: O(tasks) indices
+    // replace O(chunks * images * nb²) private matrices and their reduction.
+    std::vector<std::vector<const CollintTask*>> by_image(V.size());
+    for (const auto& task : tasks)
     {
-        double* Vloc = g_ks_cell_scatter.chunk(c);
-        for (long g = c; g < nt; g += nc)
+        if (!task.transposed && task.beg < task.end)
+            by_image[prods[task.beg].tcell].push_back(&task);
+    }
+#pragma omp parallel for schedule(dynamic, 1)
+    for (std::size_t c = 0; c < by_image.size(); ++c)
+    {
+        double* Vcell = V[c].data();
+        for (const auto* entry : by_image[c])
         {
-            const CollintTask& task = tasks[static_cast<std::size_t>(g)];
+            const auto& task = *entry;
+            double* reverse = task.transpose_cell < 0 ? nullptr : V[task.transpose_cell].data();
             const int n = task.end - task.beg;
-            if (n <= 0 || task.transposed)
-                continue;
             const double* gacc = integrals.data() + task.beg;
             for (int gi = 0; gi < n; ++gi)
             {
@@ -1116,7 +1114,6 @@ std::vector<std::vector<double>> integrate_products_cells(
                 const PrimRef& A = prims[static_cast<std::size_t>(prod.ua)];
                 const PrimRef& B = prims[static_cast<std::size_t>(prod.ub)];
                 const double sw = prod.k * w * gacc[static_cast<std::size_t>(gi)];
-                double* Vcell = Vloc + static_cast<std::size_t>(prod.tcell) * nn;
                 for (int i = 0; i < A.cn; ++i)
                 {
                     const PrimContrib& ca = contribs[A.cbeg + i];
@@ -1127,21 +1124,23 @@ std::vector<std::vector<double>> integrate_products_cells(
                         const PrimContrib& cb = contribs[B.cbeg + j];
                         const double value = cas * cb.coeff;
                         Vcell[row + static_cast<std::size_t>(cb.mu)] += value;
-                        if (task.transpose_cell >= 0)
-                            Vloc[task.transpose_cell * nn + static_cast<std::size_t>(cb.mu) * nb + ca.mu] += value;
+                        if (reverse != nullptr)
+                            reverse[static_cast<std::size_t>(cb.mu) * nb + ca.mu] += value;
                     }
                 }
             }
         }
     }
-#pragma omp parallel for schedule(static)
-    for (long kk = 0; kk < static_cast<long>(nnall); ++kk)
-    {
-        double s = 0.0;
-        for (long c = 0; c < nc; ++c)
-            s += g_ks_cell_scatter.chunk(c)[static_cast<std::size_t>(kk)];
-        V[static_cast<std::size_t>(kk) / nn][static_cast<std::size_t>(kk) % nn] = s;
-    }
+}
+} // namespace
+
+std::vector<std::vector<double>> integrate_products_cells(
+    const UniformGrid& grid, const std::vector<GridProduct>& prods, const std::vector<CollintTask>& tasks,
+    const std::vector<PrimRef>& prims, const std::vector<PrimContrib>& contribs, int nb,
+    const std::vector<double>& V_level, std::size_t ncells, double eps)
+{
+    std::vector<std::vector<double>> V(ncells, std::vector<double>(static_cast<std::size_t>(nb) * nb));
+    accumulate_image_potential(grid, prods, tasks, prims, contribs, nb, V_level, eps, V);
     return V;
 }
 
@@ -1251,13 +1250,8 @@ std::vector<std::vector<double>> multigrid_integrate_veff_cells(const MultiGrid&
             V_l = restrict_fft(mg.levels[0], mg.levels[l], veff,
                                /*spectral*/ true);
         }
-        const auto Vt_l = integrate_products_cells(mg.levels[l], products.by_level[l], products.tasks_by_level[l],
-                                                   products.prims, products.contribs, nb, V_l, n_tcells, eps);
-        for (std::size_t c = 0; c < n_tcells; ++c)
-        {
-            for (std::size_t e = 0; e < Vt[c].size(); ++e)
-                Vt[c][e] += Vt_l[c][e];
-        }
+        accumulate_image_potential(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
+                                   products.contribs, nb, V_l, eps, Vt);
     }
     return Vt;
 }

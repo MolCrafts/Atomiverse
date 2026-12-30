@@ -1001,3 +1001,24 @@ TEST(Multigrid, IntegrateProductsIsThreadIndependent)
     }
     thr::set_width(1);
 }
+
+TEST(Multigrid, MultigridIntegrateVeffCellsIsThreadIndependent)
+{
+    const double cell[3] = {6.0, 6.0, 6.0};
+    const auto mg = make_multigrid(cell, 60.0, 2, 5.0);
+    const auto basis = cells_toy_basis(cell[0]);
+    const int nb = static_cast<int>(basis.size());
+    const auto field = thr::pseudo_field(mg.levels.front());
+    for (bool screened : {false, true})
+    {
+        const auto ps = build_products(mg, basis, cell, 12.0, 1e-12, true, screened);
+        ASSERT_GT(ps.cells.size(), 1u);
+        const auto serial = multigrid_integrate_veff_cells(mg, ps, nb, field, 1e-12);
+        for (int width : thr::kWidths)
+        {
+            thr::set_width(width);
+            EXPECT_EQ(multigrid_integrate_veff_cells(mg, ps, nb, field, 1e-12), serial) << "thread count " << width;
+        }
+        thr::set_width(1);
+    }
+}
