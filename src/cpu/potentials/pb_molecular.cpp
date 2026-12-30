@@ -53,6 +53,10 @@ void interior(const Grid& g, Visit visit)
         for (int y = 1; y <= g.n[1]; ++y)
         {
             const int base = z * g.plane + y * g.row;
+            // Each visitor writes only its own node and reads neighbors from a separate field.
+#ifdef _OPENMP
+#pragma omp simd
+#endif
             for (int x = 1; x <= g.n[0]; ++x)
             {
                 visit(base + x);
