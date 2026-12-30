@@ -283,28 +283,26 @@ class KDiis
   public:
     using Reducer = std::function<void(double*, int)>;
     /// @param max_vectors History depth (≥ 1). @param weights k weights.
+    /// @param H Hamiltonian layout, including empty matrices for non-owned k points.
+    /// @param e Residual layout in the retained orthogonal basis at each k point.
     /// @param sum Optional in-place reduction of the packed Pulay block.
-    /// Empty means local histories; the helper never chooses a communicator.
-    KDiis(int max_vectors, std::vector<double> weights, Reducer sum = {})
-        : max_vectors_(max_vectors), weights_(std::move(weights)), sum_(std::move(sum))
-    {
-        if (max_vectors < 1)
-            throw std::invalid_argument("KDiis: history depth must be positive");
-    }
+    KDiis(int max_vectors, std::vector<double> weights, const SpinMatrices& H, const SpinMatrices& e, Reducer sum = {});
 
-    /// @brief Extrapolate all spin channels with the same Pulay coefficients.
-    /// @param H Physical Hamiltonians in Hartree.
-    /// @param e Orthonormal commutator residuals in Hartree.
-    /// @return Mixed Hamiltonians, or the latest set during warm-up or on a singular solve.
-    SpinMatrices step(const SpinMatrices& H, const SpinMatrices& e);
+    /// @brief Save physical matrices and extrapolate all spins with the same coefficients.
+    /// @param[in,out] H Hamiltonians [Ha], unchanged during warm-up or on a singular solve.
+    /// @param e Orthonormal commutator residuals [Ha]. Both layouts stay fixed throughout the SCF.
+    void step(SpinMatrices& H, const SpinMatrices& e);
 
   private:
-    int max_vectors_;
     std::vector<double> weights_;
     Reducer sum_;
     std::vector<SpinMatrices> h_hist_;
     std::vector<SpinMatrices> e_hist_;
-    std::vector<std::vector<double>> local_gram_;
+    std::size_t first_ = 0;
+    std::size_t count_ = 0;
+    linalg::RealMatrix local_gram_;
+    std::vector<double> packed_;
+    std::vector<double> augmented_;
 };
 
 } // namespace ATV::cpu::gpw::internal

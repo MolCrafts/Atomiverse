@@ -742,7 +742,16 @@ void KpointScf::mix_densities_(const ScfDrive& scf)
     std::optional<KDiis> diis;
     if (use_diis)
     {
-        diis.emplace(cfg_.diis_history(), weights_, [ranks = ranks_](double* values, int count) {
+        for (int ik = ranks_.rank; ik < nk_; ik += ranks_.nprocs)
+        {
+            const auto rank = orth_[ik].X.shape(1);
+            for (int s = 0; s < spins_; ++s)
+            {
+                H_[s][ik].resize(S_[ik].shape());
+                errors_[s][ik].resize({rank, rank});
+            }
+        }
+        diis.emplace(cfg_.diis_history(), weights_, H_, errors_, [ranks = ranks_](double* values, int count) {
             ranks.sum({values, static_cast<std::size_t>(count)});
         });
     }
@@ -761,7 +770,7 @@ void KpointScf::mix_densities_(const ScfDrive& scf)
             };
             MixStage::Op mix = [&] {
                 if (diis)
-                    H_ = diis->step(H_, errors_);
+                    diis->step(H_, errors_);
             };
             DiagonalizeStage::Op diagonalize = [&] { diagonalize_(); };
             DensityStage::Op density = [&] { update_density_(); };

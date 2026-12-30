@@ -275,7 +275,7 @@ class State:
 class Method(Case):
     name: str
     system: Callable[[], System]
-    solve: Callable[[object, set], tuple[np.ndarray, float] | None]  # Optional center [Å] and spread [Å²].
+    solve: Callable[[object, set], tuple[np.ndarray, np.ndarray] | None]  # Centers [Å] and spreads [Å²].
     claims: frozenset
     needs: tuple[str, ...]  # ATV_BUILD_* flags
     noise: float = 1e-9  # reproducibility of the energy under a small change [eV]
@@ -2219,10 +2219,19 @@ def _gpw_mlwf(frame, _want):
     method.set_eps_default(1e-12)
     method.build(frame)
     w = atv.gpw.PeriodicWannier()
-    w.set_projection(1.0, [[np.mean(frame["atoms"][axis]) for axis in "xyz"]])
-    result = w.compute(method, frame)
-    assert result.scf_converged and result.converged and result.n_wann == 1
-    return np.array(result.centers[0]), result.total_spread
+    w.set_max_iter(1000)
+    w.set_convergence(1e-9)
+    centers, spreads = [], []
+    for projected in (False, True):
+        if projected:
+            w.set_projection(1.0, [[np.mean(frame["atoms"][axis]) for axis in "xyz"]])
+        else:
+            w.set_projection(None)
+        result = w.compute(method, frame)
+        assert result.scf_converged and result.converged and result.n_wann == 1
+        centers.append(result.centers[0])
+        spreads.append(result.total_spread)
+    return np.array(centers), np.array(spreads)
 
 
 def _gpw_u_gap(frame):
@@ -3327,9 +3336,9 @@ def cases(argument: str, rows: Iterable[Case]):
     return pytest.mark.parametrize(argument, [pytest.param(row, id=row.id, marks=needs(*row.needs)) for row in rows])
 
 
-def claiming(*principles: str):
-    """Parametrize a test over the methods that claim any of ``principles``."""
-    return cases("method", (m for m in METHODS if not m.claims.isdisjoint(principles)))
+def claiming(principle: str):
+    """Parametrize a test over the methods that claim ``principle``."""
+    return cases("method", (m for m in METHODS if principle in m.claims))
 
 
 def rigid_nvt_samples(rotation):

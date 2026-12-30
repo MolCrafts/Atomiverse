@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <complex>
 #include <limits>
 #include <numeric>
 #include <optional>
@@ -74,10 +75,11 @@ TEST(PeriodicWannier, ComputeRejectsMetal)
 
 // CP2K 2026.2 (9e9476c), GPW PBE, atomic guess, analytic CORE_PPL, EPS_DEFAULT 1e-12,
 // EPS_SCF 1e-10, one 400 Ry grid (75³ or 90³), full 2³ mesh at ±1/4, weights 1/8.
-// gpw_wannier.npy holds the occupied eigenvectors of KS_CSR_WRITE against S_CSR_WRITE
+// gpw_wannier.npy holds localized occupied vectors from KS_CSR_WRITE against S_CSR_WRITE
 // (REAL_SPACE F, THRESHOLD 1e-14), in k, AO, band, real/imag order. Undo wrapping by
 // multiplying each AO row by exp(2πi k·T) for its cell translation T, divide by the
-// contraction norm and choose each band's phase to make its first coefficient real.
+// contraction norm and retain the final gauge. The localized coefficients are the
+// projected occupied vectors right-multiplied by the checkpoint U matrix at each k.
 // PySCF 2.15.1 ft_aopair_kpts at q=k'-k+G, ket k', contracted with the occupied
 // vectors projected onto symmetric H pairs, supplied the links to Wannier90 3.1.0
 // (num_iter=1000, conv_tol=1e-12, conv_window=8). Final State "WF centre and spread"
@@ -88,7 +90,6 @@ TEST(PeriodicWannier, LocalizeOccupiedMatchesHydrogenCentersAndSpreads)
     using Coefficients = std::vector<std::array<double, 2>>;
     const auto frozen = atv_test::Reference::load<std::array<Coefficients, 2>>("gpw_wannier");
     const Point positions[] = {{2.8, 2.7, 2.3}, {3.5, 3.0, 2.6}, {5.1, 4.7, 5.1}, {5.3, 5.4, 5.3}};
-    const Point trials[] = {{3.15, 2.85, 2.45}, {5.2, 5.05, 5.2}};
     const GaussianBasis basis(molrs::Element::H, "DZV-GTH-PADE");
     const GthPotential potential(molrs::Element::H, "GTH-PBE-q1");
     struct Case
@@ -150,54 +151,48 @@ TEST(PeriodicWannier, LocalizeOccupiedMatchesHydrogenCentersAndSpreads)
             return internal::localize_occupied(wannier, geometry, bands, ref.bands, down, 1e-12);
         };
         wannier.set_projection(std::nullopt);
+        wannier.set_max_iter(0);
+        const auto result = localize();
+        ASSERT_TRUE(result.scf_converged && result.converged);
+        EXPECT_EQ(result.iterations, 0);
+        EXPECT_EQ(result.total_spread, result.total_spread_initial);
+        const int channels = ref.uks ? 2 : 1;
+        EXPECT_EQ(result.n_wann_up, ref.uks ? 1 : 0);
+        EXPECT_EQ(result.n_wann_dn, ref.uks ? 1 : 0);
+        EXPECT_EQ(result.spin, (ref.uks ? std::vector<int>{0, 1} : std::vector<int>{}));
+        ASSERT_EQ(result.n_wann, ref.bands * channels);
+        ASSERT_EQ(result.centers.size(), ref.centers.size() * channels);
+        ASSERT_EQ(result.spreads.size(), result.centers.size());
+        EXPECT_NEAR(result.total_spread, std::accumulate(result.spreads.begin(), result.spreads.end(), 0.0), 1e-12);
+        EXPECT_NEAR(result.total_spread, channels * ref.total, 1e-4);
+
+        // Minimize the largest periodic distance over both possible two-band assignments.
+        const auto distance = [&](int i, int j) {
+            Point delta{};
+            for (int d = 0; d < 3; ++d)
+                delta[d] = std::remainder(result.centers[i][d] - ref.centers[j][d], ref.side);
+            return std::hypot(delta[0], delta[1], delta[2]);
+        };
+        const bool swap =
+            ref.bands == 2 && std::max(distance(0, 1), distance(1, 0)) < std::max(distance(0, 0), distance(1, 1));
+        for (int i = 0; i < result.n_wann; ++i)
+        {
+            const int j = swap ? 1 - i : i % ref.bands;
+            EXPECT_LE(distance(i, j), 1e-4);
+            EXPECT_NEAR(result.spreads[i], ref.spreads[j], 1e-4);
+        }
+
         if (!ref.uks && ref.bands == 1)
         {
-            wannier.set_max_iter(0);
-            const auto initial = localize();
-            EXPECT_TRUE(initial.converged);
-            EXPECT_EQ(initial.iterations, 0);
-            EXPECT_EQ(initial.total_spread, initial.total_spread_initial);
+            // Displace one Bloch phase from the frozen minimum for a single step.
+            for (auto& z : bands.C_k.front())
+                z *= std::complex<double>(0, 1);
             wannier.set_max_iter(1);
             wannier.set_convergence(1e-14);
             const auto limited = localize();
             EXPECT_FALSE(limited.converged);
             EXPECT_EQ(limited.iterations, 1);
-            EXPECT_EQ(initial.iterations, 0);
-        }
-        wannier.set_max_iter(1000);
-        wannier.set_convergence(1e-9);
-        for (bool projected : {false, true})
-        {
-            SCOPED_TRACE(testing::Message() << "projected=" << projected);
-            if (projected)
-                wannier.set_projection(ATV::cpu::electronic::GaussianProjection{1.0, {trials, trials + ref.bands}});
-            const auto result = localize();
-            ASSERT_TRUE(result.scf_converged && result.converged);
-            const int channels = ref.uks ? 2 : 1;
-            EXPECT_EQ(result.n_wann_up, ref.uks ? 1 : 0);
-            EXPECT_EQ(result.n_wann_dn, ref.uks ? 1 : 0);
-            EXPECT_EQ(result.spin, (ref.uks ? std::vector<int>{0, 1} : std::vector<int>{}));
-            ASSERT_EQ(result.n_wann, ref.bands * channels);
-            ASSERT_EQ(result.centers.size(), ref.centers.size() * channels);
-            ASSERT_EQ(result.spreads.size(), result.centers.size());
-            EXPECT_NEAR(result.total_spread, std::accumulate(result.spreads.begin(), result.spreads.end(), 0.0), 1e-12);
-            EXPECT_NEAR(result.total_spread, channels * ref.total, 1e-4);
-
-            // Minimize the largest periodic distance over both possible two-band assignments.
-            const auto distance = [&](int i, int j) {
-                Point delta{};
-                for (int d = 0; d < 3; ++d)
-                    delta[d] = std::remainder(result.centers[i][d] - ref.centers[j][d], ref.side);
-                return std::hypot(delta[0], delta[1], delta[2]);
-            };
-            const bool swap =
-                ref.bands == 2 && std::max(distance(0, 1), distance(1, 0)) < std::max(distance(0, 0), distance(1, 1));
-            for (int i = 0; i < result.n_wann; ++i)
-            {
-                const int j = swap ? 1 - i : i % ref.bands;
-                EXPECT_LE(distance(i, j), 1e-4);
-                EXPECT_NEAR(result.spreads[i], ref.spreads[j], 1e-4);
-            }
+            EXPECT_EQ(result.iterations, 0);
         }
     }
 }

@@ -189,34 +189,35 @@ def test_neutral_dipole_response_is_translation_free_and_ir_bands_survive_rotati
     check("rotated_bands", abs(spectra[0] - spectra[1]), 1e-6, "km/mol")
 
 
-@claiming(FORCE_SYMMETRY, CENTER_SYMMETRY)
-def test_observables_follow_translation_and_exchange(method, check):
-    """A center follows the displacement. Atom-indexed forces follow the permutation."""
-    system = method.system()
-    shift = np.array([0.37, -0.21, 0.53])
-    last = len(system.numbers) - 1
+@claiming(FORCE_SYMMETRY)
+def test_predicted_forces_follow_translation_and_exchange(method, check):
+    """Independent Cartesian force fits need neither an energy nor a vanishing resultant."""
 
-    def evaluate(geometry):
-        frame = geometry.frame()
-        if CENTER_SYMMETRY in method.claims:
-            return method.solve(frame, set())
+    def forces(system):
+        frame = system.frame()
         method.solve(frame, {FORCE})
         return np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"])
 
-    start = evaluate(system)
-    for name, geometry, offset in (
-        ("translation", system.moved(shift), shift),
-        ("exchange", system.swapped(0, last), 0),
+    system = method.system()
+    start = forces(system)
+    check("translation", abs(forces(system.moved([0.37, -0.21, 0.53])) - start), 1e-12, "eV/A")
+    last = len(start) - 1
+    start[[0, last]] = start[[last, 0]]
+    check("exchange", abs(forces(system.swapped(0, last)) - start), 1e-12, "eV/A")
+
+
+@claiming(CENTER_SYMMETRY)
+def test_centers_follow_translation_and_exchange(method, check):
+    """The two starting gauges agree modulo lattice translations and preserve the spread."""
+    system = method.system()
+    shift = np.array([0.37, -0.21, 0.53])
+    centers, spreads = method.solve(system.frame(), set())
+    for name, (positions, widths), offset in (
+        ("gauge", (centers[:1], spreads[:1]), 0),
+        ("translation", method.solve(system.moved(shift).frame(), set()), shift),
+        ("exchange", method.solve(system.swapped(0, len(system.numbers) - 1).frame(), set()), 0),
     ):
-        moved = evaluate(geometry)
-        if CENTER_SYMMETRY in method.claims:
-            center, spread = start
-            position, width = moved
-            delta = position - center - offset
-            delta -= system.cell @ np.rint(np.linalg.solve(system.cell, delta))
-            check(f"{name}_center", np.linalg.norm(delta), method.grid, "A")
-            check(f"{name}_spread", abs(width - spread), method.grid, "A^2")
-        else:
-            if name == "exchange":
-                moved[[0, last]] = moved[[last, 0]]
-            check(name, abs(moved - start), 1e-12, "eV/A")
+        delta = (positions - centers - offset).T
+        delta -= system.cell @ np.rint(np.linalg.solve(system.cell, delta))
+        check(f"{name}_center", np.linalg.norm(delta, axis=0), method.grid, "A")
+        check(f"{name}_spread", abs(widths - spreads), method.grid, "A^2")
