@@ -11,6 +11,7 @@
 #include <cmath>
 #include <limits>
 #include <numbers>
+#include <span>
 #include <stdexcept>
 #include <type_traits>
 
@@ -297,26 +298,19 @@ void DihedralTable::build(const BuildContext& ctx)
 
 void DihedralTable::launch(const LaunchContext& ctx)
 {
-    if (cubic_.empty())
-    {
-        accumulate<false>(ctx);
-    }
-    else
-    {
+    if (uses_spline())
         accumulate<true>(ctx);
-    }
+    else
+        accumulate<false>(ctx);
 }
 
 void DihedralTableCut::launch(const LaunchContext& ctx)
 {
+    const std::span<const Taper> tapers{taper_};
     if (uses_spline())
-    {
-        accumulate<true>(ctx, taper_.data());
-    }
+        accumulate<true>(ctx, tapers);
     else
-    {
-        accumulate<false>(ctx, taper_.data());
-    }
+        accumulate<false>(ctx, tapers);
 }
 
 template <bool Spline, typename Tapers>
@@ -326,8 +320,14 @@ void DihedralTable::accumulate(const LaunchContext& ctx, Tapers tapers)
     constexpr bool cut = !std::is_same_v<Tapers, std::nullptr_t>;
     auto& f = ctx.frame;
     const bool rebuild = cache_.stale(ctx);
+    const auto table_count = (Spline ? cubic_.size() : grid_.size()) / points_;
     std::string_view issue;
-    if (rebuild)
+    if constexpr (cut)
+    {
+        if (tapers.size() != table_count)
+            issue = "supply one bend taper per dihedral table";
+    }
+    if (rebuild && issue.empty())
     {
         const auto count = f.span(kAtom_num_dihedral);
         const auto atom = f.span(kAtom_dihedral_atom);
@@ -347,7 +347,7 @@ void DihedralTable::accumulate(const LaunchContext& ctx, Tapers tapers)
             for (int m = 0; m < count[j]; ++m)
             {
                 const int t = type(j, m);
-                if (t < 0 || static_cast<std::size_t>(t) >= (Spline ? cubic_.size() : grid_.size()) / points_)
+                if (t < 0 || static_cast<std::size_t>(t) >= table_count)
                 {
                     issue = "supply a table for every zero-based dihedral type";
                     continue;

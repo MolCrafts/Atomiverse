@@ -37,6 +37,7 @@ class DihedralTableCut final : public DihedralTable
     [[nodiscard]] const std::vector<double>& theta_hi() const { return hi_; }
     /// @brief Accumulate the weighted energy and requested forces and virial.
     /// @param ctx Driver evaluation context.
+    /// @throws std::runtime_error if assignment through DihedralTable changed the number of tables.
     void launch(const LaunchContext& ctx) override;
 
   private:
