@@ -415,16 +415,20 @@ ATV_CALL("ks-hessian", waters, 2, {
     return magnitude(Hessian{ks}.run(frame).hessian);
 });
 
-// atv_perf run --case scf.uks-lsda-hessian-cpu --size 2 --threads 1 (triplet O2 + 2 waters, 8 atoms, 24 AOs).
-// AMD EPYC 9655, one busy thread each, MINAO, STO-3G, Fine, thresholds below. Native best of five 6.47870 s.
-// Fresh Python SCF + Hessian, best of five alternating calls after warm-up: 6.80452 s vs PySCF 2.15.1
-// UKS LDA_X,LDA_C_VWN level 3 moving-grid gradient differences (±0.001 Bohr) 64.7449 s.
-// Its analytic fixed-grid Hessian took 6.70998 s and omits the moving-grid terms.
-ATV_CALL("uks-lsda-hessian", oxygen, 2, {
-    auto ks = uks(frame, XCType::LSDA);
+// atv_perf run --case scf.uks-lsda-hessian-cpu --size 2 --threads 1 (doublet OH + 2 waters, 8 atoms, 20 AOs).
+// Fix points and weights for comparison with the analytic reference.
+ATV_CALL("uks-lsda-hessian", hydrated_oh, 2, {
+    const int up = 5 + 5 * ((frame.nlocal() - 2) / 3);
+    UKS ks(BasisSet::STO3G, up, up - 1, XCType::LSDA);
+    ks.set_grid(GridLevel::Fine);
     ks.set_convergence(1e-11, 1e-9);
     ks.set_init_guess(InitGuess::MINAO);
-    return magnitude(Hessian{ks}.run(frame).hessian);
+    // Follow the occupied beta subspace through a negative orbital gap.
+    ks.set_level_shift(0.008);
+    ks.set_damping(0.5);
+    ks.set_diis(0);
+    ks.set_max_iter(500);
+    return magnitude(Hessian{ks, false}.run(frame).hessian);
 });
 
 // Correlated ground states
