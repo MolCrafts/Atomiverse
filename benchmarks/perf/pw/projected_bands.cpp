@@ -2,18 +2,18 @@
 // 64 atoms of 3C-SiC, Gamma, 128 bands, PBE (rounded PW92), 20/80 Ry, 64³ FFT, mixing 0.4.
 // Density tolerance 1e-9, Quantum ESPRESSO 7.6 conv_thr=1e-9 Ry, diago_full_acc, nosym, noinv,
 // lsym=false, diag_basis=false. One active thread each on AMD EPYC 9655. After one warm-up,
-// five rounds (seconds) on a shared CPU with one-minute load 93–169 on 384 logical CPUs.
+// five rounds (seconds) on a shared CPU with one-minute load 115–236 on 384 logical CPUs.
 // Each round ran both executables, the two Python calls in alternating order, then the native call.
-// pw.x + projwfc.x                                18.5034  12.9990  15.4456  14.0236  16.6781
-// atv.pw.ProjectedBands().compute(method, frame)  22.3154  25.5036  37.6039  22.9432  22.0339
-// Same Python call before the change (da621d982)  25.3278  25.1606  30.6675  28.1220  22.5300
-// atv_perf (native call)                          22.2147  33.1711  37.7868  33.3519  34.0281
+// pw.x + projwfc.x                                14.8283  35.5300  18.1012  17.1623  16.2831
+// atv.pw.ProjectedBands().compute(method, frame)   6.7962   7.7974   7.0062   8.4678   8.1489
+// Same Python call before the change (c5e19446a)  24.9473  32.1839  26.1413  30.8747  26.2412
+// atv_perf (native call)                           6.6609   8.4398   6.4021   6.5596   7.8814
 //
-// Elemental baseline (--variant si): 64 diamond Si, Gamma, PZ81, 15/60 Ry, 64³ FFT, 128 bands, mixing 0.4.
-// atv_perf run --case pw.projected-bands-cpu --size 2 --threads 1 --warmup 0 --repeats 1
+// Elemental baseline (--variant si) with 64 diamond Si, Gamma, PZ81, 15/60 Ry, 64³ FFT, 128 bands, mixing 0.4.
+// atv_perf run --case pw.projected-bands-cpu --variant si --size 2 --threads 1 --warmup 0 --repeats 1
 // Alternate with Quantum ESPRESSO 7.6 pw.x + projwfc.x (lsym=false, diag_basis=false),
 // one thread, density tolerance 1e-6 and conv_thr 1e-6 Ry respectively. After one warm-up,
-// best of five on AMD EPYC 9655: Atomiverse 46.6711 s, reference 15.0858 s.
+// best of five on AMD EPYC 9655 with load 132–181 on 384 logical CPUs, Atomiverse 12.3332 s, reference 14.7892 s.
 #include "atomiverse/cpu/planewave/projected_bands.h"
 #include "si_supercell.h"
 #include <numeric>
