@@ -15,10 +15,9 @@
 /// One sample includes build and Bands::compute from a fresh PBE method.
 /// 18 H atoms, 12 points, 8 threads on AMD EPYC 9655, best of five alternating
 /// rounds after warm-up. atv_perf run --case gpw.bands-cpu --threads 8
-/// --variant plus-u-chain --warmup 0 --repeats 1 took 43.2165 s. Python build
-/// plus Bands.compute took 36.3323 s. CP2K 2026.2 cp2k.psmp took 64.8672 s
-/// for ENERGY + BAND_STRUCTURE
-/// with an explicit 1×1×1 Γ mesh and ATOMIC guess.
+/// --variant plus-u-chain --warmup 0 --repeats 1 took 44.7567 s. Python build
+/// plus Bands.compute took 52.6519 s. CP2K 2026.2 cp2k.psmp took 74.4079 s
+/// for ENERGY + BAND_STRUCTURE with an explicit 1×1×1 Γ mesh and ATOMIC guess.
 
 #include <array>
 #include <stdexcept>
