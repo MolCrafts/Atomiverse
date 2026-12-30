@@ -2,10 +2,14 @@
 
 from pathlib import Path
 
-import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
+from _domains import needs, skip_module_unless
+
+skip_module_unless("ATV_BUILD_POTENTIALS")
+
+import atomiverse as atv
 
 # LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), units metal, periodic 20 Å cube,
 # pair_style zero 6, angle_style mm3, angle_coeff 1 2.75 90 and 2 4.125 107.5.
@@ -17,7 +21,7 @@ _U = (-1.25, 0.5, 0.75)
 _V = (1.25, 0.75, -1.125)
 
 
-@pytest.mark.parametrize("md", [False, True])
+@pytest.mark.parametrize("md", [False, pytest.param(True, marks=needs("ATV_BUILD_MD"))])
 @pytest.mark.parametrize(
     "row, legs, types",
     [
