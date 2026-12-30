@@ -1,3 +1,7 @@
+#include <cmath>
+#include <limits>
+#include <numbers>
+
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/scf/internal/uks_tddft_gradient.h"
@@ -29,6 +33,51 @@ TEST(LsdaSpectrum, RootsIncludeDeexcitation)
     EXPECT_NEAR(r.omega(0), 2., 1e-14);
     EXPECT_NEAR(std::abs(r.Y(0, 0)), std::sqrt(.125), 1e-14);
     EXPECT_NEAR(r.X(0, 0) * r.Y(0, 0), -.375, 1e-14);
+}
+
+TEST(LsdaSpectrum, LowestRootsNormalizesCoupledUnequalGaps)
+{
+    // M = [[3,sqrt(2)],[sqrt(2),8]]. For the lower eigenvalue lambda,
+    // z is proportional to (1,(lambda-3)/sqrt(2)), up to a global sign.
+    const auto r = internal::LsdaSpectrum::lowest_roots({{2., .5}, {.5, 3.}}, {1., 2.}, 1);
+    ASSERT_EQ(r.omega.size(), 1u);
+    ASSERT_EQ(r.X.shape()[1], 2u);
+    ASSERT_EQ(r.Y.shape()[1], 2u);
+    const double lambda = (11 - std::sqrt(33.)) / 2;
+    const double omega = std::sqrt(lambda);
+    EXPECT_NEAR(r.omega(0), omega, 1e-14);
+    const double ratio = (lambda - 3) / std::numbers::sqrt2;
+    const double z0 = std::copysign(1 / std::hypot(1., ratio), r.X(0, 0));
+    double metric = 0;
+    for (int i = 0; i < 2; ++i)
+    {
+        const double z = i == 0 ? z0 : z0 * ratio;
+        const double scale = std::sqrt((i + 1) / omega);
+        const double x = r.X(0, i);
+        const double y = r.Y(0, i);
+        EXPECT_NEAR(x + y, z * scale, 1e-14);
+        EXPECT_NEAR(x - y, z / scale, 1e-14);
+        metric += x * x - y * y;
+    }
+    EXPECT_NEAR(metric, 1., 1e-14);
+}
+
+TEST(LsdaSpectrum, LowestRootsRejectsInstability)
+{
+    // The diagonal is positive but the two eigenvalues of 2A-D are -1 and 3.
+    const RealMatrix a = {{1., 1.}, {1., 1.}};
+    EXPECT_THROW((void)internal::LsdaSpectrum::lowest_roots(a, {1., 1.}, 1), std::runtime_error);
+    const RealMatrix stable = {{1., 0.}, {0., 1.}};
+    for (const double gap :
+         {0., 1e-10, std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW((void)internal::LsdaSpectrum::lowest_roots(stable, {1., gap}, 1), std::runtime_error);
+}
+
+TEST(LsdaSpectrum, LowestRootsRejectsInvalidCounts)
+{
+    const RealMatrix a = {{1., 0.}, {0., 1.}};
+    for (const int count : {0, 3})
+        EXPECT_THROW((void)internal::LsdaSpectrum::lowest_roots(a, {1., 1.}, count), std::invalid_argument);
 }
 
 TEST(LsdaSpectrum, AdjointSolvesCoupledSpinBlocks)

@@ -210,12 +210,82 @@ sim.run(frame, 1000);
 ```
 
 `EAMPotential(molrs::Element, name)` looks up a built-in
-table and throws on an element or parameterization it does not have. EAM does not
-read `setfl` / `.eam.alloy` files.
+table and throws on an element or parameterization it does not have.
 
 A note on the cutoff. Sutton–Chen is a **power law** — it has no intrinsic range, so
 the cutoff is a convergence parameter you own. The pair term is shifted to zero at the
 cutoff. It matters; see the results below.
+
+### One-site concentration-dependent alloys
+
+The first two labels of a `cdeam` file designate A and B. Map both labels
+exactly once by atomic number. The order of Frame rows and the force-field
+type IDs have no effect on the mapping. Supply the full file in metal units
+(eV and Å), including the setfl tables through $r\phi$, an optional
+`#` comment and the polynomial degree followed by coefficients in ascending
+powers. Ordinary alloy files lack this trailer.
+
+In the one-site model of Stukowski, Sadigh, Erhart and Caro
+(*Modelling Simul. Mater. Sci. Eng.* **17**, 075005, 2009, Eq. 21),
+each site's fraction of density from B is $x_i=b_i/\rho_i$, where
+$b_i=\sum_{j\in B}f_j(r_{ij})$. An A–B bond with two nonzero densities
+has weight $w_{ij}=[h(x_i)+h(x_j)]/2$. All other bonds have unit weight.
+
+$$
+E=\sum_i F_i(\rho_i)+\sum_{i<j}w_{ij}\phi_{ij}(r_{ij}).
+$$
+
+Let $S_i$ sum the unweighted $\phi_{ij}$ over A–B bonds with **both**
+densities nonzero. A unit-weight bond with a zero-density endpoint
+contributes no composition derivative at either site. For an active A or B site define
+$q_i=S_i h'(x_i)/(2\rho_i)$ and $u_i=F'_i-x_i q_i$. In the force
+pass the coefficient of $f'_j$ is $u_i+q_i$ for a B donor and $u_i$
+otherwise. Thus like bonds also carry a composition force. Zero-density
+sites use only $F'_i$ and still contribute $F_i(0)$. Above the last density knot $\rho_m$,
+the embedding continues linearly as $F_i(\rho_m)+F'_i(\rho_m)(\rho_i-\rho_m)$
+so that its energy and force have the same slope convention.
+
+If the cutoff exceeds the last radial knot $r_m$, the donor densities and
+the tabulated product $r\phi$ stay constant for $r_m < r < r_c$. The pair
+potential there is $\phi(r)=r_m\phi(r_m)/r$, with derivative $-\phi(r)/r$.
+At $r_m$ the force uses the slope from inside the grid. Pairs at or beyond
+the file cutoff $r_c$ contribute nothing. This format uses the one-site average,
+which differs from evaluating $h$ at the mean fraction.
+
+Run this periodic dimer from the repository root with the synthetic test
+table. Substitute a fitted one-site table for material calculations.
+
+```python
+from pathlib import Path
+
+import molpy
+import numpy as np
+import atomiverse as atv
+
+text = Path("tests/data/synthetic.cdeam").read_text()
+term = atv.potentials.EAM(text, {26: "Fe", 24: "Cr"}, format="cdeam")
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(16)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([0, 1], dtype=np.uint64))
+atoms.insert("atomic_number", np.array([26, 24], dtype=np.uint64))
+atoms.insert("mass", np.array([55.845, 51.996]))
+atoms.insert("x", np.array([1.0, 14.5]))
+atoms.insert("y", np.array([2.0, 2.0]))
+atoms.insert("z", np.array([3.0, 3.0]))
+frame["atoms"] = atoms
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(term.neighbor_cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])
+```
+
+The result includes embedding in both `energy` and `energy_pair` (eV).
+For dynamics, pass the same term and a covering neighbor list to
+`atv.md.MD` with metal units and a velocity Verlet integrator.
 
 ### Results — copper
 
@@ -443,6 +513,63 @@ pair potentials. Separately testing the angular energy and its derivatives
 is still necessary: a wrong derivative can coexist with a correct energy
 ordering. Phase stability at equal pressure also requires volume relaxation
 and, at finite temperature, free-energy information.
+
+## Reactive hydrocarbon bonds
+
+In [second-generation REBO](https://doi.org/10.1088/0953-8984/14/4/312),
+stretching a bond changes the strength of neighbouring bonds. The energy of
+each unordered pair is
+
+$$
+E_{ij}=w_{ij}\left[(1+Q/r)A e^{-\alpha r}
+-b_{ij}\sum_m B_m e^{-\beta_m r}\right],\qquad
+b_{ij}=\tfrac12(p_{ij}+p_{ji})+\pi^{RC}+TD .
+$$
+
+The cosine taper $w$ drops from one to zero over 1.7–2.0 Å for C–C,
+1.3–1.8 Å for C–H and 1.1–1.7 Å for H–H. For each direction, count
+neighbours of each species with these weights, excluding the other end of
+the bond. Write $N_{ij}=N_C+N_H$. Then
+
+$$
+p_{ij}^{-2}=1+P_{ij}(N_C,N_H)+
+\sum_{k\ne j} w_{ik}G_i(\cos\theta_{jik},N_{ij})e^{\lambda_{ijk}} .
+$$
+
+Only hydrogen centres use a nonzero exponent,
+$\lambda_{ijk}=4[(\rho_{kH}-r_{ik})-(\rho_{jH}-r_{ij})]$ in angstrom units.
+Only carbon centres use $P$. The carbon angular fit blends two quintics
+between coordinations 3.2 and 3.7.
+
+Conjugation depends on the carbon neighbours of both endpoints. With $S$
+a decreasing cosine taper between 2 and 3, define
+$c_{ij}=\sum_{k\ne j,\;k\in C}w_{ik}S(N_{ki})$.
+The radical and conjugation correction $\pi^{RC}$ and the C–C coefficient
+$T$ use $(N_{ij},N_{ji},1+c_{ij}^2+c_{ji}^2)$, capped at $(4,4,9)$.
+Tensor products of cubic Hermite segments reproduce the fitted knot values
+and first partials. Mixed partials vanish at the knots. Between knots,
+changing either endpoint coordination also changes the weight of the
+slope at the other endpoint. Forces and virials include these terms when
+several bonds are in their switching ranges. The local coordinates avoid
+subtracting large powers of the absolute coordination.
+
+For distinct $k,i,j,l$, $D$ sums $\sin^2\omega_{kijl}$ weighted by the
+two outer bond switches (C–H ends at 1.6 Å here). Each bend also contributes
+a cubic factor rising from zero to one as its cosine goes from −1 to −0.995.
+The dihedral therefore affects bond order even without a separate torsion term.
+
+The force pass refreshes the counts, differentiates both directions and
+combines the spline derivatives as $\nabla\pi^{RC}+D\nabla T$ before
+adding $T\nabla D$. An edge $\mathbf d$ contributes
+$-\mathbf d\otimes\partial E/\partial\mathbf d$ to the extensive virial.
+Using shifted image coordinates on each edge keeps this valid across a
+periodic face. Conjugation reaches three bonds away, so the communication
+range is 6 Å plus skin even though neighbour enumeration uses 2 Å plus
+skin. At bounded coordination the work is linear in atom count. A bond
+with endpoint degrees $d_i,d_j$ has up to $(d_i-1)(d_j-1)$ outer-leg
+pairs for the dihedral.
+
+See the [Python hydrocarbon example](../user-guide/python.md#reactive-hydrocarbon-bonds).
 
 ## Reactive bond orders
 

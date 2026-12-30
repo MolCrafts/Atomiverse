@@ -177,6 +177,7 @@ void MinimaHopping::validate_components() const
     bool source = false;
     for (auto* c : local_.plan().components())
     {
+        const bool lists_neighbors = c->neighbor_provider() != nullptr;
         if (dynamic_cast<Optimizer*>(c))
         {
             if (c->requires_system_stress())
@@ -186,7 +187,7 @@ void MinimaHopping::validate_components() const
         {
             source = true;
         }
-        else if (!c->neighbor_provider() && !dynamic_cast<Criterion*>(c) && !dynamic_cast<ZeroEnergy*>(c) &&
+        else if (!lists_neighbors && !dynamic_cast<Criterion*>(c) && !dynamic_cast<ZeroEnergy*>(c) &&
                  !dynamic_cast<ZeroForces*>(c) && !dynamic_cast<ZeroStress*>(c) && !dynamic_cast<md::mpi::Reduce*>(c))
         {
             throw std::invalid_argument("Unsupported MinimaHopping component: " + c->name());

@@ -1,5 +1,5 @@
 /// @file cpu/finite_element/internal/reduced_equations.h
-/// @brief Static equations with prescribed values eliminated before compression.
+/// @brief Static equations with prescribed values eliminated.
 #pragma once
 
 #include <map>
@@ -22,6 +22,7 @@ class ReducedEquations
     void add_spring(std::span<const int> nodes, std::span<const double> weights, std::size_t axis, double k,
                     double offset);
     double solve();
+    double solve_contact(Frame& frame, const RigidPlane& plane);
     void scatter(Frame& frame) const;
 
     [[nodiscard]] const linalg::RealVector& values() const { return values_; }
@@ -33,6 +34,7 @@ class ReducedEquations
     std::vector<int> equation_;
     SparseMatrix whole_;
     linalg::RealVector values_;
+    SparseMatrix reduced_{{}};
     std::vector<std::map<int, double>> rows_;
     linalg::RealVector rhs_;
 };

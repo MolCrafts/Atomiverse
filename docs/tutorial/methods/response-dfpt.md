@@ -15,7 +15,7 @@ The sections pin diamond Si on the CPU backend across every axis the
 calculator supports: wavevector (Γ, commensurate X via a supercell,
 incommensurate \(\mathbf{q}=(0.3,0,0)\) via direct Sternheimer), XC kernel
 (LSDA, pure-GGA PBE), spin (restricted, collinear \(M=0\)) and occupations
-(fixed, Fermi–Dirac smearing). Finite-displacement crystal phonons and IFC
+(fixed, Fermi–Dirac, Gaussian and Methfessel–Paxton orders 1–3). Finite-displacement crystal phonons and IFC
 dispersions are on [response-phonons.md](response-phonons.md#fd-phonon-supercell).
 
 Record of the comparison with the reference program: [`regressions/response/dfpt/`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/response/dfpt).
@@ -104,28 +104,49 @@ density convergence, and `set_cg` for the inner linear solves, whose tolerance
 is 1/100 of the density tolerance unless given.
 The input Frame stays unchanged.
 
-For a metallic filling, continue the example with restricted first-order
-Methfessel–Paxton (MP1) or call `pw.set_smearing("gaussian")` for Gaussian broadening.
+For a metallic filling, continue the example with restricted
+Methfessel–Paxton (MP) smearing of order 1, 2 or 3. Call `pw.set_smearing("gaussian")` for Gaussian broadening.
 The width below deliberately broadens Si occupations to exercise the signed
 tails. For a material calculation converge the electronic mesh, width and
 extra bands together until adding empty bands leaves the spectrum unchanged.
 
 ```python
-pw.set_smearing("methfessel_paxton", width_ry=0.15)  # Ry
+pw.set_smearing("methfessel_paxton", width_ry=0.15, order=2)
 pw.set_extra_bands(16)
 phonon.set_convergence(1e-8)
-phonon.set_cg(max_iter=200, tol=1e-8)
+phonon.set_cg(max_iter=200, tol=1e-10)
 metal = phonon.compute(pw, frame)
 if not (metal.scf_converged and metal.response_converged):
     raise RuntimeError("Unconverged metallic response")
-print(metal.frequencies[3:])  # optical triplet near 411 cm⁻¹
+print(metal.frequencies[3:])  # optical triplet near 415 cm⁻¹
 ```
 
-MP1 keeps negative occupations and shifts the chemical potential across
-the entire k mesh to conserve charge. Spin-polarized MP, higher orders and
-finite-q MP are excluded. For every filling, `response_converged` requires
-convergence of all response densities and every inner CG solve. If a linear
-solve stalls, increase `max_iter` in `phonon.set_cg` and repeat.
+Omitting `order` selects MP1. Change it to 3 for MP3. All three orders
+retain signed occupation tails and signed derivatives. The chemical potential
+shift is shared across the entire k mesh at each response iteration to conserve charge.
+If positive and negative weights cancel, change the width or refine the mesh.
+Spin-polarized MP, orders above 3 and finite-q MP (including supercells)
+are excluded.
+
+The example compares implementations at the same finite cutoff and k mesh.
+It does not give a converged material spectrum. When comparing results,
+check which empty bands enter the response. An energy cutoff on those
+bands can discard a small signed derivative even when the corresponding
+occupation is nearly zero. This matters especially for acoustic modes
+without a sum rule.
+
+After the ground-state SCF, `compute` checks the normalization and residual
+of each eigenpair of the frozen Hamiltonian, even for fixed occupations.
+A nonfinite residual or a failed check after retries raises `RuntimeError`
+before the response iterations start. No result or convergence flags are
+returned. Changing `phonon.set_cg` cannot fix this failure.
+
+When `compute` returns, `scf_converged` reports ground-state convergence and
+`response_converged` covers the density response to every displacement.
+For every filling, this flag also requires every inner CG solve to converge.
+If a linear solve stalls, increase `max_iter` in `phonon.set_cg` and rerun
+at the same CG tolerance. Use the frequencies and force constants only
+once both flags are true.
 
 Each result array is an independent NumPy copy. The sorted frequencies
 (cm⁻¹) use tabulated atomic masses and negative signs for imaginary modes.
@@ -249,7 +270,10 @@ response, the projector removes all computed bands. Within that space
 the density matrix responds with the divided difference
 \((f_j-f_i)/(\varepsilon_j-\varepsilon_i)\) multiplying the screened
 perturbation, including the chemical-potential shift. Coincident levels
-use the analytic derivative. The signed MP1 occupations may exceed two
+use the analytic derivative. At fixed charge the chemical-potential shift
+is the mean diagonal perturbation weighted by the k weights and
+\(\partial f_i/\partial\mu\). The same weights enter the denominator
+with their signs. The signed MP occupations may exceed two
 or fall below zero. Fermi–Dirac occupations have the longest tail, so converge
 the force constants with `extra_bands`. For a displaced two-atom Al cell
 (14 Ry, 2×2×2, `degauss = 0.05` Ry) the Γ force constants with 16 extra bands
@@ -277,7 +301,7 @@ the e2e path).
 
 **Guards.** `compute` throws `std::invalid_argument` unless `method.xc` is pure
 LDA or pure GGA and the method has a scalar NC provider for every element.
-Direct response requires LDA. MP1 requires restricted Γ. In C++, restricted
+Direct response requires LDA. MP orders 1–3 require restricted Γ. In C++, restricted
 Fermi–Dirac or Gaussian smearing is allowed at Γ and commensurate \(\mathbf{q}\).
 Direct finite-\(q\) and collinear spin accept them only when no band is
 partially filled.

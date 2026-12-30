@@ -320,8 +320,27 @@ ReferenceCharge reference_charge(D4Reference model, int z, int ir)
         static_assert(std::ssize(states) == kD4NRef[9]);
         return states[ir - 1];
     }
+    case 15: {
+        static constexpr ReferenceCharge states[] = {
+            {-2e-14, 0.0},
+            {-0.08781933942405, 0.08781933942403},
+            {-0.03728416546523, 0.03728416546523},
+            {-0.11027568692625, 0.03675856230875},
+        };
+        static_assert(std::ssize(states) == kD4NRef[15]);
+        return states[ir - 1];
+    }
+    case 16: {
+        static constexpr ReferenceCharge states[] = {
+            {0.0, 0.0},
+            {-0.17222533230765, 0.17222533230765},
+            {-0.34208440200689, 0.17104220100345},
+        };
+        static_assert(std::ssize(states) == kD4NRef[16]);
+        return states[ir - 1];
+    }
     default:
-        throw std::runtime_error("GFN2 D4 requires H/C/N/O/F reference systems");
+        throw std::runtime_error("GFN2 D4 requires H/C/N/O/F/P/S reference systems");
     }
 }
 
@@ -835,7 +854,9 @@ void atomic_c6(const ReferenceStates& refs, const std::vector<int>& Z, const std
                std::vector<std::vector<double>>& c6)
 {
     const int n = static_cast<int>(Z.size());
-    c6.assign(static_cast<std::size_t>(n), std::vector<double>(static_cast<std::size_t>(n), 0.0));
+    c6.resize(n);
+    for (auto& row : c6)
+        row.resize(n);
     for (int i = 0; i < n; ++i)
     {
         const int zi = Z[static_cast<std::size_t>(i)];
@@ -919,22 +940,58 @@ double triple_scale(int ii, int jj, int kk)
     return 0.5;     // ijj' / iji'
 }
 
-// Smooth cutoff, differentiated with respect to squared distance for the ATM
-// edge derivatives. Callers reject r² > cutoff².
-struct DispersionSwitch
+using internal::dispersion_switch;
+
+struct AtmTerm
 {
-    double weight;
-    double dr2;
+    double energy, ij, jk, ik;
 };
 
-DispersionSwitch dispersion_switch(double r2, double cutoff, double width)
+AtmTerm atm_term(double r2ij, double r2jk, double r2ik, double r0, double c9, double triple, double alp,
+                 double disp3_cut, double width, bool derivatives)
 {
-    const double inner = cutoff - width;
-    if (width == 0 || r2 <= inner * inner)
-        return {1, 0};
-    const double r = std::sqrt(r2);
-    const double x = (cutoff - r) / width;
-    return {x * x * x * (10 + x * (-15 + 6 * x)), -15 * x * x * (1 - x) * (1 - x) / (width * r)};
+    const double r2 = r2ij * r2ik * r2jk;
+    const double r1 = std::sqrt(r2);
+    const double r3 = r2 * r1;
+    const double r5 = r3 * r2;
+
+    const double u = std::pow(r0 / r1, alp / 3.0);
+    const double fdmp = 1.0 / (1.0 + 6.0 * u);
+    const double P = (r2ij + r2jk - r2ik) * (r2ij - r2jk + r2ik) * (-r2ij + r2jk + r2ik);
+    const double ang = 0.375 * P / r5 + 1.0 / r3;
+    const double rr = ang * fdmp;
+    // Per-atom: energy_i -= dE/3 with dE = rr*c9*triple
+    // → total E += -rr*c9*triple
+    const auto ij = dispersion_switch(r2ij, disp3_cut, width);
+    const auto jk = dispersion_switch(r2jk, disp3_cut, width);
+    const auto ik = dispersion_switch(r2ik, disp3_cut, width);
+    const double weight = ij.weight * jk.weight * ik.weight;
+    const double raw = -rr * c9 * triple;
+    const double e_t = raw * weight;
+    if (!derivatives)
+        return {e_t, 0., 0., 0.};
+    // E_t = G·ang·fdmp with G = −c9·triple, over the
+    // squared edges x=r²ij, y=r²jk, z=r²ik.
+    // ∂fdmp/∂x = fdmp²·u·alp/x (u shrinks with r1).
+    // ang = 0.375·P/r5 + 1/r3 with symmetric
+    // P = (x+y−z)(x−y+z)(−x+y+z):
+    // ∂P/∂x = 2xy + 2xz − 3x² + y² + z² − 2yz.
+    const double G = -c9 * triple;
+    const double x = r2ij;
+    const double y = r2jk;
+    const double z = r2ik;
+    const double dP_dx = 2.0 * x * y + 2.0 * x * z - 3.0 * x * x + y * y + z * z - 2.0 * y * z;
+    const double dP_dy = 2.0 * y * x + 2.0 * y * z - 3.0 * y * y + x * x + z * z - 2.0 * x * z;
+    const double dP_dz = 2.0 * z * x + 2.0 * z * y - 3.0 * z * z + x * x + y * y - 2.0 * x * y;
+    auto dE_dr2 = [&](double dP_de, double e) {
+        const double dang = 0.375 * (dP_de - 2.5 * P / e) / r5 - 1.5 / (e * r3);
+        const double dfdmp = fdmp * fdmp * u * alp / e;
+        return G * (dang * fdmp + ang * dfdmp) * weight;
+    };
+    const double dij = dE_dr2(dP_dx, x) + raw * ij.dr2 * jk.weight * ik.weight;
+    const double djk = dE_dr2(dP_dy, y) + raw * jk.dr2 * ik.weight * ij.weight;
+    const double dik = dE_dr2(dP_dz, z) + raw * ik.dr2 * ij.weight * jk.weight;
+    return {e_t, dij, djk, dik};
 }
 
 /// @brief Axilrod–Teller–Muto three-body.
@@ -1021,24 +1078,9 @@ double disp3_atm(const std::vector<int>& Z, const std::vector<std::array<double,
                         if (r2jk > cutoff2 || r2jk < eps)
                             continue;
 
-                        const double r2 = r2ij * r2ik * r2jk;
-                        const double r1 = std::sqrt(r2);
-                        const double r3 = r2 * r1;
-                        const double r5 = r3 * r2;
-
-                        const double u = std::pow(r0 / r1, alp / 3.0);
-                        const double fdmp = 1.0 / (1.0 + 6.0 * u);
-                        const double P = (r2ij + r2jk - r2ik) * (r2ij - r2jk + r2ik) * (-r2ij + r2jk + r2ik);
-                        const double ang = 0.375 * P / r5 + 1.0 / r3;
-                        const double rr = ang * fdmp;
-                        // Per-atom: energy_i -= dE/3 with dE = rr*c9*triple
-                        // → total E += -rr*c9*triple
-                        const auto ij = dispersion_switch(r2ij, disp3_cut, width);
-                        const auto jk = dispersion_switch(r2jk, disp3_cut, width);
-                        const auto ik = dispersion_switch(r2ik, disp3_cut, width);
-                        const double weight = ij.weight * jk.weight * ik.weight;
-                        const double raw = -rr * c9 * triple;
-                        const double e_t = raw * weight;
+                        const auto term =
+                            atm_term(r2ij, r2jk, r2ik, r0, c9, triple, alp, disp3_cut, width, forces != nullptr);
+                        const double e_t = term.energy;
                         energy += e_t;
 
                         if (dEdc6)
@@ -1064,27 +1106,9 @@ double disp3_atm(const std::vector<int>& Z, const std::vector<std::array<double,
                         }
                         if (forces)
                         {
-                            // E_t = G·ang·fdmp with G = −c9·triple, over the
-                            // squared edges x=r²ij, y=r²jk, z=r²ik.
-                            // ∂fdmp/∂x = fdmp²·u·alp/x (u shrinks with r1).
-                            // ang = 0.375·P/r5 + 1/r3 with symmetric
-                            // P = (x+y−z)(x−y+z)(−x+y+z):
-                            // ∂P/∂x = 2xy + 2xz − 3x² + y² + z² − 2yz.
-                            const double G = -c9 * triple;
-                            const double x = r2ij;
-                            const double y = r2jk;
-                            const double z = r2ik;
-                            const double dP_dx = 2.0 * x * y + 2.0 * x * z - 3.0 * x * x + y * y + z * z - 2.0 * y * z;
-                            const double dP_dy = 2.0 * y * x + 2.0 * y * z - 3.0 * y * y + x * x + z * z - 2.0 * x * z;
-                            const double dP_dz = 2.0 * z * x + 2.0 * z * y - 3.0 * z * z + x * x + y * y - 2.0 * x * y;
-                            auto dE_dr2 = [&](double dP_de, double e) {
-                                const double dang = 0.375 * (dP_de - 2.5 * P / e) / r5 - 1.5 / (e * r3);
-                                const double dfdmp = fdmp * fdmp * u * alp / e;
-                                return G * (dang * fdmp + ang * dfdmp) * weight;
-                            };
-                            const double dij = dE_dr2(dP_dx, x) + raw * ij.dr2 * jk.weight * ik.weight;
-                            const double djk = dE_dr2(dP_dy, y) + raw * jk.dr2 * ik.weight * ij.weight;
-                            const double dik = dE_dr2(dP_dz, z) + raw * ik.dr2 * ij.weight * jk.weight;
+                            const double dij = term.ij;
+                            const double djk = term.jk;
+                            const double dik = term.ik;
                             // ∂r²ij/∂R_j = 2v_ij (v_ij = R_j+T_j−R_i), etc.;
                             // F = −∇E. Self-image edges cancel identically.
                             auto& fi = (*forces)[static_cast<std::size_t>(iat)];
@@ -1185,6 +1209,9 @@ struct ReferenceWeights
     ReferenceWeights(const ReferenceStates& refs, const std::vector<int>& Z, const std::vector<double>& cn_d,
                      const std::vector<double>& q, double ga, double gc, double wf);
 
+    void update(const ReferenceStates& refs, const std::vector<int>& Z, const std::vector<double>& cn_d,
+                const std::vector<double>& q, double ga, double gc, double wf);
+
     std::vector<std::vector<double>> gw, gwk, charge_scale, dgwk_dcn, dscale_dq;
 };
 
@@ -1199,6 +1226,13 @@ ReferenceWeights::ReferenceWeights(const ReferenceStates& refs, const std::vecto
     for (auto* rows : {&gw, &gwk, &charge_scale, &dgwk_dcn, &dscale_dq})
         rows->assign(static_cast<std::size_t>(n), std::vector<double>(static_cast<std::size_t>(mref) + 1, 0.0));
 
+    update(refs, Z, cn_d, q, ga, gc, wf);
+}
+
+void ReferenceWeights::update(const ReferenceStates& refs, const std::vector<int>& Z, const std::vector<double>& cn_d,
+                              const std::vector<double>& q, double ga, double gc, double wf)
+{
+    const int n = static_cast<int>(Z.size());
     constexpr double eps_norm = 1.0e-150;
     for (int iat = 0; iat < n; ++iat)
     {
@@ -1209,8 +1243,8 @@ ReferenceWeights::ReferenceWeights(const ReferenceStates& refs, const std::vecto
         const double cni = cn_d[static_cast<std::size_t>(iat)];
         const double qi = q[static_cast<std::size_t>(iat)];
 
-        std::vector<double> expw(static_cast<std::size_t>(nref + 1), 0.0);
-        std::vector<double> dexpw(static_cast<std::size_t>(nref + 1), 0.0);
+        std::array<double, kD4MaxRef + 1> expw{};
+        std::array<double, kD4MaxRef + 1> dexpw{};
         double norm_sum = 0.0;
         double dnorm_sum = 0.0;
         double maxcn = 0.0;
@@ -1683,6 +1717,273 @@ D4Result internal::fixed_charge_dispersion(D4Reference model, const std::vector<
                gfn2 ? 25.0 : 40.0, res.energy, res.forces, &q, &dEdq, model, gfn2 ? 0.05 : 0.0);
     return res;
 }
+
+namespace internal
+{
+namespace
+{
+using Vector3 = std::array<double, 3>;
+using Tensor6 = std::array<double, 6>;
+using Rows = std::vector<std::vector<double>>;
+
+// Geometry derivatives of the pair energy per C6 and of the D4 coordination number.
+struct PairResponse
+{
+    double energy = 0, atm_adj = 0;
+    Vector3 gradient{}, cn_gradient{};
+    Tensor6 strain{}, cn_strain{};
+};
+} // namespace
+
+struct LatticeDispersion::Data
+{
+    D4Parameters damping;
+    std::vector<int> z;
+    ReferenceStates refs;
+    std::vector<double> cn, adj;
+    std::vector<Vector3> gradients;
+    Tensor6 strain{};
+    double atm = 0;
+    std::vector<PairResponse> pairs;
+    ReferenceWeights weights;
+    Rows c6, dgw;
+
+    Data(const std::vector<int>& numbers, const D4Parameters& parameters)
+        : damping(parameters), z(numbers), refs(z, 3, 2, D4Reference::GFN2), cn(z.size()), adj(z.size()),
+          gradients(z.size()), pairs(z.size() * z.size()), weights(refs, z, cn, adj, 3, 2, 6),
+          c6(z.size(), std::vector<double>(z.size())), dgw(weights.gw)
+    {
+    }
+
+    [[nodiscard]] double radius(int i, int j) const
+    {
+        return damping.a1() * std::sqrt(3 * kD4R4r2[z[i]] * kD4R4r2[z[j]]) + damping.a2();
+    }
+
+    void edge(int i, int j, const Vector3& r, double factor)
+    {
+        add_dyad(strain, r, r, factor);
+        for (int d = 0; d < 3; ++d)
+        {
+            gradients[i][d] += factor * r[d];
+            gradients[j][d] -= factor * r[d];
+        }
+    }
+};
+
+LatticeDispersion::LatticeDispersion(const std::vector<int>& numbers, const D4Parameters& damping)
+    : data_(std::make_unique<Data>(numbers, damping))
+{
+}
+LatticeDispersion::~LatticeDispersion() = default;
+
+void LatticeDispersion::reset(std::span<const int> species)
+{
+    auto& w = *data_;
+    if (species.size() != w.z.size())
+        throw std::logic_error("D4: atom count changed, rebuild the method");
+    for (int z : species)
+    {
+        if (z < 1 || z > kD4MaxElem || w.refs.offset[z] < 0)
+        {
+            throw std::logic_error("D4: species changed, rebuild the method");
+        }
+    }
+    std::ranges::copy(species, w.z.begin());
+    std::ranges::fill(w.cn, 0.);
+    std::ranges::fill(w.adj, 0.);
+    std::ranges::fill(w.gradients, Vector3{});
+    std::ranges::fill(w.pairs, PairResponse{});
+    w.strain = {};
+    w.atm = 0.;
+}
+
+void LatticeDispersion::count(int i, const DispersionImage& image)
+{
+    auto& w = *data_;
+    const int j = image.atom;
+    const int a = w.z[i];
+    const int b = w.z[j];
+    const double r2 = image.squared;
+    const double r = std::sqrt(r2);
+    const double scale = i == j ? 0.5 : 1.;
+    auto& pair = w.pairs[i * w.z.size() + j];
+    if (r2 <= 900.)
+    {
+        const double rc = kD4Rcov[a] + kD4Rcov[b];
+        const double den = scale * en_factor(kD4En[a], kD4En[b]);
+        const double c = den * erf_count(r, rc, kKcn);
+        w.cn[i] += c;
+        w.cn[j] += c;
+        const double dc = den * derf_count(r, rc, kKcn) / r;
+        for (int d = 0; d < 3; ++d)
+            pair.cn_gradient[d] += dc * image.r[d];
+        add_dyad(pair.cn_strain, image.r, image.r, dc);
+    }
+    const double rr = 3 * kD4R4r2[a] * kD4R4r2[b];
+    const double r0 = w.radius(i, j);
+    const double r6 = r2 * r2 * r2;
+    const double t6 = 1 / (r6 + std::pow(r0, 6));
+    const double t8 = 1 / (r6 * r2 + std::pow(r0, 8));
+    const auto sw = dispersion_switch(r2, 50., 0.05);
+    const double e = -scale * (w.damping.s6() * t6 + w.damping.s8() * rr * t8);
+    pair.energy += e * sw.weight;
+    const double de = scale * r6 * (6 * w.damping.s6() * t6 * t6 / r2 + 8 * w.damping.s8() * rr * t8 * t8) * sw.weight +
+                      2 * e * sw.dr2;
+    add_dyad(pair.strain, image.r, image.r, de);
+    for (int d = 0; d < 3; ++d)
+        pair.gradient[d] += de * image.r[d];
+}
+
+void LatticeDispersion::prepare()
+{
+    auto& w = *data_;
+    w.weights.update(w.refs, w.z, w.cn, w.adj, 3., 2., 6.);
+    atomic_c6(w.refs, w.z, w.weights.gw, w.c6);
+    for (auto& row : w.dgw)
+        std::ranges::fill(row, 0.);
+}
+
+void LatticeDispersion::accumulate(int i, std::span<const DispersionImage> row)
+{
+    auto& w = *data_;
+    for (const auto& ij : row)
+    {
+        const int j = ij.atom;
+        const double rij = w.radius(i, j);
+        for (const auto& ik : row)
+        {
+            const int k = ik.atom;
+            if (k > j)
+                continue;
+            Vector3 jk{};
+            double r2 = 0;
+            for (int d = 0; d < 3; ++d)
+            {
+                jk[d] = ik.r[d] - ij.r[d];
+                r2 += jk[d] * jk[d];
+            }
+            if (r2 > 625. || r2 < 1.e-24)
+                continue;
+            const double c9 = -w.damping.s9() * std::sqrt(w.c6[i][j] * w.c6[i][k] * w.c6[j][k]);
+            const auto term = atm_term(ij.squared, r2, ik.squared, rij * w.radius(i, k) * w.radius(j, k), c9,
+                                       triple_scale(i, j, k), 16., 25., 0.05, true);
+            w.atm += term.energy;
+            w.edge(i, j, ij.r, 2 * term.ij);
+            w.edge(i, k, ik.r, 2 * term.ik);
+            w.edge(j, k, jk, 2 * term.jk);
+            w.pairs[i * w.z.size() + j].atm_adj += 0.5 * term.energy / w.c6[i][j];
+            w.pairs[i * w.z.size() + k].atm_adj += 0.5 * term.energy / w.c6[i][k];
+            w.pairs[j * w.z.size() + k].atm_adj += 0.5 * term.energy / w.c6[j][k];
+        }
+    }
+}
+
+double LatticeDispersion::contract(const std::vector<double>& charges, std::vector<double>& potential, bool final)
+{
+    auto& w = *data_;
+    auto& v = w.weights;
+    const auto n = w.z.size();
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        const int z = w.z[i];
+        const double q = charges[i] + kD4Zeff[z];
+        for (int a = 1; a <= nref_of(z); ++a)
+        {
+            const auto& ref = w.refs.reference(z, a);
+            const double g = 2 * kD4Hardness[z];
+            v.charge_scale[i][a] = zeta(3., g, ref.charge, q);
+            v.dscale_dq[i][a] = dzeta_dqmod(3., g, ref.charge, q);
+            v.gw[i][a] = v.gwk[i][a] * v.charge_scale[i][a];
+            w.dgw[i][a] = 0.;
+        }
+    }
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        for (std::size_t j = 0; j <= i; ++j)
+        {
+            if (const auto e = w.pairs[i * n + j].energy; e != 0.)
+            {
+                add_c6_adjoint(w.refs, w.z, v.gw, i, j, e, w.dgw);
+            }
+        }
+    }
+    double energy = w.atm;
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        potential[i] = 0;
+        for (int a = 1; a <= nref_of(w.z[i]); ++a)
+        {
+            potential[i] += w.dgw[i][a] * v.gwk[i][a] * v.dscale_dq[i][a];
+            if (final)
+            {
+                energy += 0.5 * w.dgw[i][a] * v.gw[i][a];
+                w.adj[i] += w.dgw[i][a] * v.charge_scale[i][a] * v.dgwk_dcn[i][a];
+            }
+        }
+    }
+    return energy;
+}
+
+void LatticeDispersion::gradient(std::vector<Vector3>& g, Tensor6& strain)
+{
+    auto& w = *data_;
+    auto& v = w.weights;
+    const auto n = w.z.size();
+    atomic_c6(w.refs, w.z, v.gw, w.c6);
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        std::ranges::fill(w.dgw[i], 0.);
+        for (int a = 1; a <= nref_of(w.z[i]); ++a)
+        {
+            v.gw[i][a] = v.gwk[i][a] * w.refs.reference(w.z[i], a).neutral;
+        }
+    }
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        for (std::size_t j = 0; j <= i; ++j)
+        {
+            if (const auto e = w.pairs[i * n + j].atm_adj; e != 0.)
+            {
+                add_c6_adjoint(w.refs, w.z, v.gw, i, j, e, w.dgw);
+            }
+        }
+    }
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        for (int a = 1; a <= nref_of(w.z[i]); ++a)
+        {
+            w.adj[i] += w.dgw[i][a] * w.refs.reference(w.z[i], a).neutral * v.dgwk_dcn[i][a];
+        }
+        for (int d = 0; d < 3; ++d)
+        {
+            g[i][d] += w.gradients[i][d];
+        }
+    }
+    for (int d = 0; d < 6; ++d)
+    {
+        strain[d] += w.strain[d];
+    }
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        for (std::size_t j = 0; j <= i; ++j)
+        {
+            const auto& p = w.pairs[i * n + j];
+            const double dc = w.adj[i] + w.adj[j];
+            for (int d = 0; d < 3; ++d)
+            {
+                const double value = w.c6[i][j] * p.gradient[d] + dc * p.cn_gradient[d];
+                g[i][d] += value;
+                g[j][d] -= value;
+            }
+            for (int d = 0; d < 6; ++d)
+            {
+                strain[d] += w.c6[i][j] * p.strain[d] + dc * p.cn_strain[d];
+            }
+        }
+    }
+}
+} // namespace internal
 
 namespace
 {

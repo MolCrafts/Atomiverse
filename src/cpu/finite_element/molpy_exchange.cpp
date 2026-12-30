@@ -1,11 +1,18 @@
 #include "atomiverse/cpu/finite_element/molpy_exchange.h"
 
+#include "atomiverse/cpu/finite_element/rigid_plane.h"
+#include "atomiverse/cpu/finite_element/weak_form.h"
+#include "rust/cxx.h"
+
 #include <algorithm>
 #include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
+
+#include "atomiverse/cpu/finite_element/internal/j2_return.h"
 
 namespace ATV::cpu::fem
 {
@@ -28,15 +35,16 @@ int row_count(const molrs::FrameRef& src, const char* block)
     return static_cast<int>(rows);
 }
 
-/// Insert a `nodes` column and fill it with the values of the molpy column.
+/// Insert a scalar column and fill it with the values of the molpy column.
 template <typename T, typename Values>
 void insert_column(Frame& dst, const ColKey<T>& key, const Values& values)
 {
     auto& block = dst.block(key.block);
     if (values.size() != static_cast<std::size_t>(block.rows()))
     {
-        throw std::invalid_argument("fem::from_molpy: the column '" + std::string(key.key) +
-                                    "' needs one value per node");
+        const char* unit = std::string_view(key.block) == "nodes" ? "node" : "row";
+        throw std::invalid_argument("fem::from_molpy: the column '" + std::string(key.block) + "." + key.key +
+                                    "' needs one value per " + unit);
     }
     block.insert(key.key, {.dtype = key.dtype});
     std::copy(values.begin(), values.end(), dst.span(key).data());
@@ -44,7 +52,24 @@ void insert_column(Frame& dst, const ColKey<T>& key, const Values& values)
 
 } // namespace
 
-Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns)
+void internal::read_j2_history(const molrs::FrameRef& src, Frame& mesh)
+{
+    mesh.blocks.emplace("j2", Block(row_count(src, "j2")));
+    const auto read = [&](const ColKey<AccReal>& key) {
+        insert_column(mesh, key, molrs::frame_column_f64(src, key.block, key.key));
+    };
+    for (const auto& key : kPlastic)
+        read(key);
+    read(kAlpha);
+    const auto columns = molrs::frame_block_columns(src, "j2");
+    for (const auto& key : kStress)
+    {
+        if (std::ranges::any_of(columns, [&](const rust::String& name) { return std::string(name) == key.key; }))
+            read(key);
+    }
+}
+
+Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns, bool contact)
 {
     Frame dst;
     dst.blocks.emplace("nodes", Block(row_count(src, "nodes")));
@@ -59,6 +84,42 @@ Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns)
         real(value);
         real(load);
         insert_column(dst, held, molrs::frame_column_i32(src, held.block, held.key));
+    }
+
+    if (dst.has("nodes", Conduction::kUnknowns[0].value.key) && molrs::frame_has_block(src, kHeatFlux.block))
+    {
+        dst.blocks.emplace(kHeatFlux.block, Block(row_count(src, kHeatFlux.block)));
+        for (const auto& key : {kHeatElement, kHeatFace})
+        {
+            try
+            {
+                insert_column(dst, key, molrs::frame_column_i32(src, key.block, key.key));
+            }
+            catch (const rust::Error&)
+            {
+                throw std::invalid_argument(std::string("set heat_flux.") + key.key + " to an int32 column");
+            }
+        }
+        try
+        {
+            real(kHeatFlux);
+        }
+        catch (const rust::Error&)
+        {
+            throw std::invalid_argument("set heat_flux.flux to a float64 column of inward fluxes");
+        }
+    }
+
+    if (contact)
+    {
+        try
+        {
+            insert_column(dst, kContactCandidate, molrs::frame_column_i32(src, "nodes", kContactCandidate.key));
+        }
+        catch (const rust::Error&)
+        {
+            throw std::invalid_argument("set nodes.contact_candidate to an int32 column of zeros and ones");
+        }
     }
 
     const auto nodes = molrs::frame_column_u64(src, kElementNodes.block, kElementNodes.key);
@@ -83,15 +144,21 @@ Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns)
     return dst;
 }
 
-void to_molpy(const Frame& src, molrs::FrameRef& dst, std::span<const Unknown> unknowns)
+void to_molpy(const Frame& src, molrs::FrameRef& dst, std::span<const Unknown> unknowns, bool contact)
 {
     const int rows = src.block("nodes").rows();
     if (molrs::frame_block_n_rows(dst, "nodes") != rows)
         throw std::invalid_argument("fem::to_molpy: the frames have different numbers of nodes");
+    const auto write = [&](const ColKey<AccReal>& key) {
+        const auto value = src.span(key);
+        molrs::frame_set_column_f64(dst, "nodes", key.key, {value.data(), static_cast<std::size_t>(rows)});
+    };
     for (const Unknown& unknown : unknowns)
+        write(unknown.value);
+    if (contact)
     {
-        const auto value = src.span(unknown.value);
-        molrs::frame_set_column_f64(dst, "nodes", unknown.value.key, {value.data(), static_cast<std::size_t>(rows)});
+        for (const auto& key : kContactResults)
+            write(key);
     }
 }
 

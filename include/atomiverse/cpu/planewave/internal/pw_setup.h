@@ -62,6 +62,11 @@ struct PWKMesh
 /// @return True for exactly one k point at k = 0.
 bool is_gamma_only(const PWKMesh& mesh);
 
+/// Find independent translations a_i / n_i preserving the species-labelled
+/// motif. Return repetition counts and one original row per translation orbit.
+std::array<int, 3> translation_periods(const Frame& frame, std::span<const std::size_t> species,
+                                       std::vector<int>& representatives);
+
 struct PWStrainReference
 {
     const PWIons& ions;
@@ -144,6 +149,11 @@ std::vector<std::vector<AccReal>> nc_vloc_to_gspace(std::span<const std::shared_
 ///         couplings between distinct angular momenta.
 void setup_kb_projectors(KBProjectors& out, const GVectorList& gv, const NcPotentialData& upf,
                          const std::vector<Vec3>& pos_bohr, AccReal omega);
+
+/// Fourier transform of one atomic channel at |G+k|, including 4π/√Ω.
+/// Integrate over the first points samples. The initial guess uses the full mesh.
+std::vector<AccReal> atomic_radial_transform(const GVectorList& gv, const NcPotentialData& upf, int iw, AccReal omega,
+                                             std::size_t points);
 
 /// Transport a converged spin density at fixed fractional coordinates to
 /// the strained SCF basis, preserving charge and both spin populations.

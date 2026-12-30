@@ -4,7 +4,7 @@ import atomiverse as atv
 import molpy
 import numpy as np
 import pytest
-from _domains import needs
+from _domains import built, needs
 from _precision import tolerance
 from atomiverse._binding import _cpp
 
@@ -43,50 +43,56 @@ def _dftb(method, sk_set, boundary):
     return term
 
 
-@pytest.mark.parametrize(
-    "term",
-    [
-        pytest.param(lambda: atv.potentials.GbObc1(RADII, SCALES), id="GbObc1"),
-        pytest.param(lambda: atv.potentials.GbObc2(RADII, SCALES), id="GbObc2"),
-        pytest.param(lambda: _gb_cutoff(atv.potentials.GbObc1), id="GbObc1-cutoff"),
-        pytest.param(lambda: _gb_cutoff(atv.potentials.GbObc2), id="GbObc2-cutoff"),
-        pytest.param(lambda: atv.scf.D3Zero(), id="D3Zero", marks=_HF),
-        pytest.param(lambda: atv.scf.RHF("STO-3G"), id="RHF", marks=_HF),
-        pytest.param(lambda: atv.scf.UHF("STO-3G", 5, 4, charge=1), id="UHF", marks=_HF),
-        pytest.param(lambda: atv.scf.RKS("STO-3G", "PBE"), id="RKS", marks=_HF),
-        pytest.param(lambda: atv.semiempirical.AM1(), id="AM1", marks=_SQM),
-        pytest.param(lambda: atv.semiempirical.GFN0(), id="GFN0", marks=_SQM),
-        pytest.param(lambda: atv.semiempirical.GFN1(), id="GFN1", marks=_SQM),
-        pytest.param(lambda: atv.semiempirical.GFN2(), id="GFN2", marks=_SQM),
-        pytest.param(lambda: atv.semiempirical.IPEA(), id="IPEA", marks=_SQM),
-        pytest.param(lambda: atv.semiempirical.DFTB0(), id="DFTB0", marks=_SQM),
-        pytest.param(lambda: atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio), id="DFTB2", marks=_SQM),
-        pytest.param(lambda: _dftb("DFTB2", "mio", "cluster"), id="DFTB2-cluster", marks=_SQM),
-        pytest.param(lambda: _dftb("DFTB2", "threeob", "cluster"), id="DFTB2-3ob", marks=_SQM),
-        pytest.param(lambda: _dftb("DFTB3", "threeob", "cluster"), id="DFTB3-cluster", marks=_SQM),
-        pytest.param(lambda: _dftb("DFTB3", "threeob", "lattice"), id="DFTB3", marks=_SQM),
-    ],
-)
-@needs("ATV_BUILD_POTENTIALS")
-def test_molecule_across_the_cell_face(term):
-    results = []
-    for x in (BOX / 2, 0.1):  # the second one has an atom at x < 0
-        frame = _water([x, BOX / 2, BOX / 2])
-        driver = atv.Evaluate(units="metal")
-        driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
-        driver.set_evaluator(atv.potentials.pair.LJCut(1e-9, 1.0, 6.0))
-        driver.set_evaluator(term())
-        driver.run(frame)
-        atoms = frame["atoms"]
-        results.append((frame.meta["energy"], np.column_stack([atoms["f" + k] for k in "xyz"])))
-    assert abs(results[0][0]) > 1e-6
-    assert results[1][0] == pytest.approx(results[0][0], abs=1e-7)
-    np.testing.assert_allclose(results[1][1], results[0][1], atol=1e-6)
+_HAS_NEIGHBOR = built("ATV_BUILD_POTENTIALS") and hasattr(getattr(_cpp, "_Evaluate", None), "set_neighbor")
+if _HAS_NEIGHBOR:
+
+    @pytest.mark.parametrize(
+        "term",
+        [
+            pytest.param(lambda: atv.potentials.GbHct(RADII, SCALES), id="GbHct"),
+            pytest.param(lambda: _gb_cutoff(atv.potentials.GbHct), id="GbHct-cutoff"),
+            pytest.param(lambda: atv.potentials.GbObc1(RADII, SCALES), id="GbObc1"),
+            pytest.param(lambda: atv.potentials.GbObc2(RADII, SCALES), id="GbObc2"),
+            pytest.param(lambda: _gb_cutoff(atv.potentials.GbObc1), id="GbObc1-cutoff"),
+            pytest.param(lambda: _gb_cutoff(atv.potentials.GbObc2), id="GbObc2-cutoff"),
+            pytest.param(lambda: atv.scf.D3Zero(), id="D3Zero", marks=_HF),
+            pytest.param(lambda: atv.scf.RHF("STO-3G"), id="RHF", marks=_HF),
+            pytest.param(lambda: atv.scf.UHF("STO-3G", 5, 4, charge=1), id="UHF", marks=_HF),
+            pytest.param(lambda: atv.scf.RKS("STO-3G", "PBE"), id="RKS", marks=_HF),
+            pytest.param(lambda: atv.semiempirical.AM1(), id="AM1", marks=_SQM),
+            pytest.param(lambda: atv.semiempirical.GFN0(), id="GFN0", marks=_SQM),
+            pytest.param(lambda: atv.semiempirical.GFN1(), id="GFN1", marks=_SQM),
+            pytest.param(lambda: atv.semiempirical.GFN2(), id="GFN2", marks=_SQM),
+            pytest.param(lambda: atv.semiempirical.IPEA(), id="IPEA", marks=_SQM),
+            pytest.param(lambda: atv.semiempirical.DFTB0(), id="DFTB0", marks=_SQM),
+            pytest.param(lambda: atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio), id="DFTB2", marks=_SQM),
+            pytest.param(lambda: _dftb("DFTB2", "mio", "cluster"), id="DFTB2-cluster", marks=_SQM),
+            pytest.param(lambda: _dftb("DFTB2", "threeob", "cluster"), id="DFTB2-3ob", marks=_SQM),
+            pytest.param(lambda: _dftb("DFTB3", "threeob", "cluster"), id="DFTB3-cluster", marks=_SQM),
+            pytest.param(lambda: _dftb("DFTB3", "threeob", "lattice"), id="DFTB3", marks=_SQM),
+        ],
+    )
+    def test_molecule_across_the_cell_face(term):
+        results = []
+        for x in (BOX / 2, 0.1):  # the second one has an atom at x < 0
+            frame = _water([x, BOX / 2, BOX / 2])
+            driver = atv.Evaluate(units="metal")
+            driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+            driver.set_evaluator(atv.potentials.pair.LJCut(1e-9, 1.0, 6.0))
+            driver.set_evaluator(term())
+            driver.run(frame)
+            atoms = frame["atoms"]
+            results.append((frame.meta["energy"], np.column_stack([atoms["f" + k] for k in "xyz"])))
+        assert abs(results[0][0]) > 1e-6
+        assert results[1][0] == pytest.approx(results[0][0], abs=1e-7)
+        np.testing.assert_allclose(results[1][1], results[0][1], atol=1e-6)
 
 
 def _run(term, frame, device):
     """Energy [eV] and forces [eV/Å] of a term mounted on ``Evaluate``."""
     driver = atv.Evaluate(device=device, units="metal")
+    if device == "cpu" and _HAS_NEIGHBOR and isinstance(term, (atv.potentials.GbObc1, atv.potentials.GbObc2)):
+        driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
     driver.set_evaluator(term)
     driver.run(frame)
     atoms = frame["atoms"]
@@ -123,8 +129,14 @@ def _cuda_rks(frame):
 @pytest.mark.parametrize(
     "run",
     [
-        pytest.param(lambda f: _run(atv.potentials.GbObc1(RADII, SCALES), f, "cpu"), id="GbObc1-cpu"),
-        pytest.param(lambda f: _run(atv.potentials.GbObc2(RADII, SCALES), f, "cpu"), id="GbObc2-cpu"),
+        *(
+            [
+                pytest.param(lambda f: _run(atv.potentials.GbObc1(RADII, SCALES), f, "cpu"), id="GbObc1-cpu"),
+                pytest.param(lambda f: _run(atv.potentials.GbObc2(RADII, SCALES), f, "cpu"), id="GbObc2-cpu"),
+            ]
+            if _HAS_NEIGHBOR
+            else []
+        ),
         pytest.param(lambda f: _run(atv.scf.D3Zero(), f, "cpu"), id="D3Zero-cpu", marks=_HF),
         pytest.param(_d4, id="D4-cpu", marks=_HF),
         pytest.param(lambda f: _run(atv.scf.RHF("STO-3G"), f, "cpu"), id="RHF-cpu", marks=_HF),
