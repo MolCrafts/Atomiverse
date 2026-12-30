@@ -120,12 +120,7 @@ template <std::size_t Spins>
 void RTPropagator::contract_(std::span<const RTMatrix> densities)
 {
     const int n = static_cast<int>(core_.shape()[0]);
-    if constexpr (Spins == 2)
-    {
-        // The real spin sum depends only on the ket pair, even at half time.
-        for (std::size_t i = 0; i < core_.size(); ++i)
-            coulomb_density_.data()[i] = densities[0].data()[i].real() + densities[1].data()[i].real();
-    }
+    constexpr double exchange_scale = Spins == 1 ? .5 : 1.;
     // For (ij|kl) accumulate J_ji from the total real density and K_ki
     // from P_lj of each spin. Real ERIs cancel only the imaginary Coulomb
     // term. One worker owns column i of both Focks throughout.
@@ -160,11 +155,8 @@ void RTPropagator::contract_(std::span<const RTMatrix> densities)
                 for (; l <= n - width; l += width)
                 {
                     const auto integrals = V::load_unaligned(g + l);
-                    V total;
-                    if constexpr (Spins == 2)
-                        total = V::load_unaligned(&coulomb_density_(l, k));
-                    else
-                        total = C::load_unaligned(&densities[0](l, k)).real();
+                    const auto total = Spins == 2 ? V::load_unaligned(&coulomb_density_(l, k))
+                                                  : C::load_unaligned(&densities[0](l, k)).real();
                     direct = xsimd::fma(integrals, total, direct);
                     for (std::size_t a = 0; a < Spins; ++a)
                     {
@@ -176,10 +168,8 @@ void RTPropagator::contract_(std::span<const RTMatrix> densities)
                 coulomb += xsimd::reduce_add(direct);
                 for (int tail = l; tail < n; ++tail)
                 {
-                    if constexpr (Spins == 2)
-                        coulomb += g[tail] * coulomb_density_(tail, k);
-                    else
-                        coulomb += g[tail] * densities[0](tail, k).real();
+                    const double total = Spins == 2 ? coulomb_density_(tail, k) : densities[0](tail, k).real();
+                    coulomb += g[tail] * total;
                 }
                 for (std::size_t a = 0; a < Spins; ++a)
                 {
@@ -187,7 +177,7 @@ void RTPropagator::contract_(std::span<const RTMatrix> densities)
                     Complex exchange(xsimd::reduce_add(real[a]), xsimd::reduce_add(imag[a]));
                     for (int tail = l; tail < n; ++tail)
                         exchange += g[tail] * densities[a](tail, j);
-                    spin.f_(k, i) -= (Spins == 1 ? .5 : 1.) * exchange;
+                    spin.f_(k, i) -= exchange_scale * exchange;
                 }
             }
             for (std::size_t a = 0; a < Spins; ++a)
@@ -207,6 +197,9 @@ void RTPropagator::fock(std::span<const RTMatrix> densities)
     }
     else
     {
+        // The real spin sum depends only on the ket pair, even at half time.
+        for (std::size_t i = 0; i < core_.size(); ++i)
+            coulomb_density_.data()[i] = densities[0].data()[i].real() + densities[1].data()[i].real();
         contract_<2>(densities);
     }
     for (auto& spin : channels_)
