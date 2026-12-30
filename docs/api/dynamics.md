@@ -799,7 +799,8 @@ must match row by row or be absent from both Frames. A Python function gets a
 fresh copy of the start Frame with the current coordinates and with energy
 and forces reset to NaN. The start Frame also supplies the template for
 exported images.
-Read `converged` for the force criterion and `n_images` for the fixed count.
+Read `converged` for the force criterion. The fixed count `n_images` is
+available even inside an evaluator callback.
 After a successful run, `image(i)` copies a final Frame with physical forces,
 `energy(i)` reads its energy and `max_energy()` returns the largest energy
 including both endpoints. Indices start at zero.
@@ -819,3 +820,26 @@ See the [fixed substrate example](../user-guide/methods.md#locking-a-substrate) 
 [string example](../user-guide/methods.md#following-a-fixed-image-string).
 
 ::: ATV::cpu::path::StringMethod
+
+## Growing string
+
+`atv.path.GrowingString(spacing, step=0.01, max_iter=200, f_tol=0.05)`
+uses the same endpoint, evaluator, neighbor and fixed-row conventions as
+`StringMethod`. Supply a finite positive `spacing` in run length units.
+Read the four constructor arguments through the read-only properties
+`spacing`, `step`, `max_iter` and `f_tol`.
+The [growing string example](../user-guide/methods.md#growing-a-string-from-both-ends)
+shows how to choose the growth distance and read a barrier.
+
+`run(start_frame, end_frame)` returns the number of paired growth and
+joined sweeps. Read `joined` before treating the images as a continuous
+path and `converged` for the final force test. `n_images` counts both
+endpoints and all inserted images, even on a partial path. It is zero
+before a run or after a failed run. Reading it during a run raises
+`RuntimeError`. Use zero-based `image(i)`, `energy(i)`
+and `max_energy()` for physical results. After joining, `projected_force(i)`
+returns the **final** normal force in atom-major xyz order for each
+interior index. Fixed rows have zero projection and retain their physical
+reactions in `image(i)`.
+
+::: ATV::cpu::path::GrowingString

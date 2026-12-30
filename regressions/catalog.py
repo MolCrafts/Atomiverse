@@ -1656,10 +1656,15 @@ def fixed_band(method):
         end["atoms"]["x"] = np.asarray(atoms["x"]) + 1.5 * ~locked
         bond = atv.potentials.bond
         term = bond.Class2([bond.Class2Coeff(1, 4, -2, 0, 1), bond.Class2Coeff(2, 2, 0.25, 0, 0)])
-        if method == "string":
-            band = atv.path.StringMethod(9, f_tol=1e-10)
+        if method in ("string", "growing-string"):
+            if method == "growing-string":
+                spacing = 1.5 * np.sqrt(np.count_nonzero(~locked)) / 8
+                band = atv.path.GrowingString(spacing, f_tol=1e-10)
+            else:
+                band = atv.path.StringMethod(9, f_tol=1e-10)
             band.set_evaluator(term)
             band.run(frame, end)
+            assert band.n_images == 9
             images = [band.image(i) for i in range(band.n_images)]
         else:
             band = atv.path.NEB(end, 9, 2.0, ftol=1e-10)
@@ -1957,6 +1962,7 @@ METHODS = [
     ), _dimer_step, frozenset({SYMMETRY, SIZE}), ("ATV_BUILD_PATH", _FF)),
     Method("dimer-fixed-axes", anchored_well, fixed_dimer, frozenset({FORCE}), ("ATV_BUILD_PATH",)),
     Method("fixed-string", anchored_well, fixed_band("string"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
+    Method("growing-string", anchored_well, fixed_band("growing-string"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("fixed-neb", anchored_well, fixed_band("neb"), frozenset({SIZE}), ("ATV_BUILD_PATH", "ATV_BUILD_CLASS2")),
     Method("neb-lj", anchored_lj, neb_lj, frozenset({SIZE}), ("ATV_BUILD_PATH", *_PAIRS)),
     Method("periodic-dihedral-hills", chain, _periodic_hill, frozenset({FORCE}), ("ATV_BUILD_PATH", "ATV_BUILD_MD")),
