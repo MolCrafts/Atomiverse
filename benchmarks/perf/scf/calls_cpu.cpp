@@ -363,7 +363,7 @@ void measure(Session& s, auto molecule, int size, auto call, void (*check)(Sessi
     static_assert(true)
 
 // Hartree-Fock and its options
-ATV_CALL("dhf-forces", hydrogen_fluoride_chain, 10, {
+ATV_CALL("dhf-forces", hydrogen_fluoride_chain, 11, {
     DHF method{BasisSet::STO3G, 0, 1e-11, 200, {}, 1e-8};
     const double norm = magnitude(method.calc_forces(frame).forces);
     if (!std::isfinite(norm) || norm == 0.)

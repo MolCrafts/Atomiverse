@@ -35,9 +35,7 @@ class DhfCycle
     /// @throws std::runtime_error naming `dhf_ao_lgt1` when a shell has l > 1.
     /// @param exponents Nuclear exponents by element [Bohr⁻²].
     /// @param forces Retain the unmixed state for nuclear derivatives.
-    /// @param check_gradient Compute the occupied–virtual Fock norm on each iterate.
-    DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents,
-             bool check_gradient, bool forces);
+    DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents, bool forces);
 
     /// @brief Stationary nuclear gradient of the last tested iterate [Hartree/Bohr].
     [[nodiscard]] RealMatrix nuclear_gradient() const;
@@ -62,7 +60,7 @@ class DhfCycle
 
     /// Last total energy [Hartree], nuclear repulsion included.
     [[nodiscard]] double energy() const { return energy_; }
-    /// Occupied–virtual Fock norm [Hartree] before mixing, when requested.
+    /// Occupied–virtual Fock norm [Hartree] before mixing.
     [[nodiscard]] double gradient() const { return gradient_; }
 
   private:
@@ -79,7 +77,6 @@ class DhfCycle
     ComplexMatrix occupied;
     ComplexMatrix f_occ, left, right, fps, transformed;
     int first_occupied = 0;
-    bool measure_gradient;
     double gradient_ = 0;
     int n2 = 0;
     int n_elec = 0;

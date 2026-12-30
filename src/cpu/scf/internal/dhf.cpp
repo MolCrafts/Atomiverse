@@ -24,9 +24,8 @@ namespace ATV::cpu::scf::internal
 using linalg::c_dagger_mul;
 using linalg::c_mul;
 
-DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents,
-                   bool check_gradient, bool forces)
-    : pack(frame, basis, charge, false, {}, {}, false, true), measure_gradient(check_gradient)
+DhfCycle::DhfCycle(const Frame& frame, BasisSet basis, int charge, const std::map<int, double>& exponents, bool forces)
+    : pack(frame, basis, charge, false, {}, {}, false, true)
 {
     auto u = dhf_spinors(pack.view());
     n2 = 2 * pack.n_basis;
@@ -102,19 +101,16 @@ void DhfCycle::fock()
     }
     // Both the residual and the following CDIIS step need F Cocc.
     spinor_product(f_occ, F, occupied);
-    if (measure_gradient)
+    spinor_product(left, orbitals.V, f_occ, 'C');
+    double sum = 0;
+    for (int i = 0; i < 2 * n2; ++i)
     {
-        spinor_product(left, orbitals.V, f_occ, 'C');
-        double sum = 0;
-        for (int i = 0; i < 2 * n2; ++i)
-        {
-            if (i >= first_occupied && i < first_occupied + n_elec)
-                continue;
-            for (int a = 0; a < n_elec; ++a)
-                sum += std::norm(left(i, a));
-        }
-        gradient_ = std::sqrt(sum);
+        if (i >= first_occupied && i < first_occupied + n_elec)
+            continue;
+        for (int a = 0; a < n_elec; ++a)
+            sum += std::norm(left(i, a));
     }
+    gradient_ = std::sqrt(sum);
 }
 
 RealMatrix DhfCycle::nuclear_gradient() const

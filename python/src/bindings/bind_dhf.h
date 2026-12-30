@@ -18,7 +18,7 @@ inline void bind_dhf(nb::module_& m)
         "Four-component Dirac–Coulomb HF with s and p shells. Point nuclei include SS|SS. Gaussian nuclei retain LL|LL "
         "and SS|LL. "
         "nuclear_exponents maps atomic numbers to positive Gaussian exponents in Bohr^-2. "
-        "Unlisted elements are point nuclei. residual optionally bounds the occupied–virtual Fock norm in Hartree.")
+        "Unlisted elements are point nuclei. residual bounds the occupied–virtual Fock norm in Hartree.")
         .def(
             "__init__",
             [](DHF* self, const std::string& basis, int charge, double tol, int max_iter, Exponents exponents,
@@ -33,6 +33,8 @@ inline void bind_dhf(nb::module_& m)
         .def_prop_ro("max_iter", &DHF::max_iter)
         .def_prop_ro("nuclear_exponents", &DHF::nuclear_exponents)
         .def_prop_ro("residual", &DHF::residual)
+        .def("set_convergence", &DHF::set_convergence, nb::arg("tol"), nb::arg("residual") = nb::none(),
+             "Set energy change and orbital residual thresholds in Hartree. The residual defaults to sqrt(tol).")
         .def("energy", &DHF::energy, "Last total energy in Hartree.")
         .def("calc_energy", &method_energy<DHF>, nb::arg("frame"),
              "Return the converged EnergyResult and write total energy in Frame units. Raises RuntimeError on "

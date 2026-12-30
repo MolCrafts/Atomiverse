@@ -34,7 +34,8 @@ if has_domain("hf"):
                 [0.003953928544541352, -0.00535693544764948, 0.010076140484958973],
             ]
         )
-        method = atv.scf.DHF("STO-3G", tol=1e-11, residual=1e-8, max_iter=200)
+        method = atv.scf.DHF("STO-3G", max_iter=200)
+        method.set_convergence(1e-11, residual=1e-8)
         forces = method.calc_forces(tilted)
         assert abs(method.energy() - energy) <= 1e-8
         assert abs(tilted.meta["energy"] / EV - energy) <= 1e-8
@@ -50,3 +51,12 @@ if has_domain("hf"):
             atv.scf.DHF("STO-3G", max_iter=1).calc_forces(tilted)
         for key in ("fx", "fy", "fz"):
             np.testing.assert_array_equal(tilted["atoms"][key], [4.0, -3.0])
+
+    def test_set_convergence_validates_both_thresholds_before_update():
+        method = atv.scf.DHF("STO-3G", tol=1e-11, residual=1e-8)
+        for tol, residual in ((0.0, 1e-7), (1e-7, np.nan)):
+            with pytest.raises(ValueError, match="must be finite and positive"):
+                method.set_convergence(tol, residual=residual)
+            assert method.tol == 1e-11 and method.residual == 1e-8
+        method.set_convergence(1e-12)
+        assert method.tol == 1e-12 and method.residual is None

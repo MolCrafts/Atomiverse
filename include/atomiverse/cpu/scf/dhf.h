@@ -55,6 +55,11 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
     explicit DHF(BasisSet basis_in, int charge_in = 0, double tol_in = 1e-10, int max_iter_in = 80,
                  std::map<int, double> nuclear_exponents_in = {}, std::optional<double> residual_in = std::nullopt);
 
+    /// @brief Set both convergence thresholds for subsequent solves.
+    /// @param tol Bound on two successive energy changes [Hartree].
+    /// @param residual Bound on the occupied–virtual Fock norm [Hartree], default sqrt(tol).
+    void set_convergence(double tol, std::optional<double> residual = {});
+
     /// @brief Gaussian nuclear charge exponents [Bohr⁻²] by atomic number.
     [[nodiscard]] const std::map<int, double>& nuclear_exponents() const { return nuclear_exponents_; }
     /// @brief Optional occupied–virtual Fock norm threshold [Hartree].
@@ -152,7 +157,7 @@ class DHF : public cpu::Driver<ATV::scf::Phase>, public HF
 
     BasisSet basis_;
     int charge_;
-    double tol_;
+    double tol_{};
     int max_iter_;
     std::map<int, double> nuclear_exponents_;
     std::optional<double> residual_;

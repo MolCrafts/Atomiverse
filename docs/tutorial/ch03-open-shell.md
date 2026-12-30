@@ -669,9 +669,10 @@ each has shape (2N, 2N). Restricted kinetic balance gives the small
 Hamiltonian block \(W/(4c^2)-T\).
 
 The core guess and CDIIS iterations retain all four components. Two successive
-energy changes must fall below `tol`. If supplied, `residual` also bounds the
+energy changes must fall below `tol`. The `residual` threshold bounds the
 Frobenius norm of the unmixed virtual–occupied Fock block in Hartree,
-including negative-energy virtuals. A nonempty nuclear exponent map selects
+including negative-energy virtuals. It defaults to the square root of
+`tol`. A nonempty nuclear exponent map selects
 the energy model with (LL|LL) and (SS|LL) only. It omits the (SS|SS)
 correction and has no analytic forces. Both models omit Gaunt and Breit.
 The returned energy is in Hartree and the Frame receives the energy in its

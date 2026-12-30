@@ -2319,7 +2319,8 @@ for axis, x in zip("xyz", (0.31, -0.42, 0.79)):
     atoms.insert(axis, np.array([0.0, x]))
 frame["atoms"] = atoms
 
-dhf = atv.scf.DHF("STO-3G", tol=1e-11, residual=1e-8, max_iter=200)
+dhf = atv.scf.DHF("STO-3G", max_iter=200)
+dhf.set_convergence(1e-11, residual=1e-8)
 forces = dhf.calc_forces(frame)
 print(frame.meta["energy"], forces)  # eV and eV/Å
 ```
