@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -20,8 +21,7 @@ struct BoundaryLoad
 {
     Corners corners;
     int row;
-    double power = 0;
-    bool found = false;
+    std::optional<double> power = std::nullopt;
 };
 
 double affine_area(const Face& face, std::span<const Vec3> reference, std::span<const Vec3> position, bool triangle)
@@ -44,18 +44,25 @@ double affine_area(const Face& face, std::span<const Vec3> reference, std::span<
     const Vec3 normal = u.cross(v);
     const Vec3 dual_u = v.cross(normal) / normal.norm_squared();
     const Vec3 dual_v = normal.cross(u) / normal.norm_squared();
-    const double scale = std::max({position[a].norm(), position[b].norm(), position[c].norm()});
-    const double tolerance = 64 * std::numeric_limits<double>::epsilon() * scale;
+    // A large translation affects the rounding of only that coordinate.
+    Vec3 tolerance;
+    for (int d = 0; d < 3; ++d)
+    {
+        const double scale = std::max({std::abs(position[a][d]), std::abs(position[b][d]), std::abs(position[c][d]),
+                                       std::abs(edge[d]), std::abs(other[d])});
+        tolerance[d] = 64 * std::numeric_limits<double>::epsilon() * scale;
+    }
     for (std::size_t i = 3; i < face.size(); ++i)
     {
         const int node = face[i].node;
         const Vec3 offset = reference[node] - reference[a];
         const Vec3 expected = edge * offset.dot(dual_u) + other * offset.dot(dual_v);
-        const double error = (position[node] - position[a] - expected).norm();
-        if (!std::isfinite(error) || error > tolerance)
+        const Vec3 error = position[node] - position[a] - expected;
+        for (int d = 0; d < 3; ++d)
         {
-            throw std::invalid_argument(
-                "heat_flux needs affine triangles or parallelograms with midside nodes at edge midpoints");
+            if (!std::isfinite(error[d]) || std::abs(error[d]) > tolerance[d])
+                throw std::invalid_argument(
+                    "heat_flux needs affine triangles or parallelograms with midside nodes at edge midpoints");
         }
     }
     return area;
@@ -120,11 +127,10 @@ void add_heat_flux(const Frame& frame, const Element& element, std::span<double>
             const auto it = std::ranges::lower_bound(requested, corners, {}, &BoundaryLoad::corners);
             if (it == requested.end() || it->corners != corners)
                 continue;
-            if (it->found)
+            if (it->power)
                 throw std::invalid_argument("heat_flux requires exterior faces with exactly one incident element");
-            it->found = true;
             it->power = flux[it->row] * affine_area(face, element.nodes(), position, triangle);
-            if (!std::isfinite(it->power))
+            if (!std::isfinite(*it->power))
                 throw std::invalid_argument("heat_flux needs finite power on each face");
         }
     });
@@ -134,7 +140,7 @@ void add_heat_flux(const Frame& frame, const Element& element, std::span<double>
     for (const auto& item : requested)
     {
         for (const auto& [node, share] : table[faces[item.row]])
-            load[cells(elements[item.row], node)] += item.power * share;
+            load[cells(elements[item.row], node)] += *item.power * share;
     }
 }
 

@@ -242,6 +242,8 @@ unless you supply another load or hold the temperature. Use a conforming mesh
 of linear or quadratic tetrahedra or hexahedra. Each selected face must be
 exterior and appear once, even for zero flux. Triangles must be flat and
 quadrilaterals must be parallelograms, with quadratic nodes at edge midpoints.
+The solver checks each coordinate separately so that a large offset along
+one axis cannot hide a distorted face along another.
 Tetrahedral face $i$ is opposite corner $i$. Brick faces follow the low and
 high sides of each reference axis in order, so face 1 is at reference $x=1$.
 

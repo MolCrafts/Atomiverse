@@ -149,6 +149,24 @@ TEST(HeatFlux, AddHeatFluxRejectsInvalidRecordsAndConnectivity)
     EXPECT_THROW(add_heat_flux(mesh, tet, load), std::invalid_argument);
 }
 
+TEST(HeatFlux, AddHeatFluxDetectsTransverseDistortionAfterTranslation)
+{
+    Frame mesh;
+    const LinearHexahedron hex;
+    constexpr double x = 0x1p40;
+    add_brick_mesh(mesh, hex, {1, 1, 1}, {x, 0, 0}, {x + 1, 1, 1});
+    prescribe(mesh);
+    mesh.span(kHeatFace)[0] = 1;
+    mesh.span(kHeatFlux)[0] = 4;
+    std::array<double, 8> load{};
+    add_heat_flux(mesh, hex, load);
+    // A unit square at x + 1 receives 4 W, independent of the translation.
+    EXPECT_EQ(std::accumulate(load.begin(), load.end(), 0.0), 4);
+    const int corner = hex.faces()[1][3].node;
+    mesh.span(kNodePosition[1])[mesh.span(kElementNodes)(0, corner)] += 0.01;
+    EXPECT_THROW(add_heat_flux(mesh, hex, load), std::invalid_argument);
+}
+
 TEST(HeatFlux, AddHeatFluxRejectsNonaffineAndDegenerateFaces)
 {
     Frame mesh;
