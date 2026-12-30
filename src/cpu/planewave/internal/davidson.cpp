@@ -718,6 +718,68 @@ bool trial_improved(std::span<const AccReal> norms2, std::span<const AccReal> oc
     return block2 < *initial_block2;
 }
 
+// Only a provisional density may use a partially refined block. Fixed
+// shells use the worst residual after two corrections. For smearing,
+// previous occupations allow a density-weighted test, while the first
+// independent trial has only uniform weights. Full solves never predict.
+class TrialProgress
+{
+    using Refinement = DavidsonSolver::TrialRefinement;
+
+  public:
+    enum class Action
+    {
+        expand,
+        keep,
+        update,
+        reseed
+    };
+
+    TrialProgress(Refinement refinement, bool warm, bool first_density, std::span<const AccReal> occupations)
+        : refinement_(refinement), warm_(warm), first_density_(first_density), occupations_(occupations)
+    {
+    }
+
+    [[nodiscard]] bool needs_all(int sweep) const
+    {
+        return refinement_ == Refinement::include_seeds || (refinement_ != Refinement::full && sweep <= 2);
+    }
+
+    Action assess(int sweep, AccReal worst, std::span<const AccReal> norms2, bool last)
+    {
+        if (sweep == 0)
+            initial_worst_ = worst;
+        if (refinement_ == Refinement::warm_only && (first_density_ || (warm_ && !occupations_.empty())))
+        {
+            if (sweep > 2)
+                return Action::expand;
+            const bool improved = trial_improved(norms2, occupations_, initial_block2_);
+            const bool refine = !occupations_.empty() && !last;
+            if (improved || (refine && sweep == 0 && worst <= kPoorWarmStart2))
+                return refine ? Action::update : Action::keep;
+            if (warm_ && sweep == 2 && initial_worst_ > kPoorWarmStart2)
+                return Action::reseed;
+            return Action::expand;
+        }
+        const bool fixed = refinement_ == Refinement::fixed_warm || refinement_ == Refinement::include_seeds;
+        if (warm_ && sweep == (fixed ? 2 : 0) && worst > kPoorWarmStart2)
+            return Action::reseed;
+        const bool can_predict =
+            warm_ ? refinement_ != Refinement::full && sweep == 2
+                  : refinement_ == Refinement::include_seeds && sweep >= 2 && worst <= kPoorWarmStart2;
+        return can_predict && worst < initial_worst_ ? Action::keep : Action::expand;
+    }
+
+    [[nodiscard]] AccReal initial_worst() const { return initial_worst_; }
+
+  private:
+    Refinement refinement_;
+    bool warm_, first_density_;
+    std::span<const AccReal> occupations_;
+    AccReal initial_worst_ = 0;
+    std::optional<AccReal> initial_block2_;
+};
+
 // A retained Ritz block Q is usually orthonormal to rounding error.
 // Check ||QᵀQ - I||_F on the packed real columns in one symmetric
 // rank-k product, instead of projecting each panel against its prefix.
@@ -1067,7 +1129,8 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     // Ritz block from the independent pool before investing in more H·V
     // and cubic diagonalizations of a potential about to change. A failed
     // warm start still needs the full enriched solve.
-    const bool fresh_or_warm = warm || ws.wfc.dimension() != 2;
+    const bool first_density = predict && paw_ == nullptr && ws.wfc.dimension() != 2;
+    TrialProgress trial(refinement, warm, first_density, occupations);
     ws.wfc.resize({static_cast<std::size_t>(nb), static_cast<std::size_t>(ng)});
     auto& projectors = panel ? *panel : panel_;
     const std::span<const AccReal> kinetic = pairs_.empty() ? ws.gvec->ekin : kinetic_;
@@ -1090,10 +1153,6 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     // ── Davidson iteration ──
     SubspaceHamiltonian subspace(width, !partner.empty());
     const AccReal tolerance2 = tol_ * tol_;
-    AccReal initial_worst = 0;
-    std::optional<AccReal> initial_block2;
-    const bool fixed = refinement == TrialRefinement::fixed_warm || refinement == TrialRefinement::include_seeds;
-    const bool trial = predict && fresh_or_warm && !paw_ && refinement == TrialRefinement::warm_only;
     bool reseed = warm;
     residual_norm2_.resize(nb);
     const auto rotate = [&](int first, int end) {
@@ -1112,20 +1171,22 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         const auto offset = static_cast<std::size_t>(subspace.size()) * width;
         const int added = n_sub - subspace.size();
         if (pairs_.empty())
+        {
             apply_hamiltonian(ws, basis_.data() + offset, applied_.data() + offset, work_buf, added, wave_fft_,
                               projectors, partner, workers, subspace.size());
+        }
         else
+        {
             apply_packed_hamiltonian(ws, basis_.data() + offset, applied_.data() + offset, work_buf, added, wave_fft_,
                                      projectors, pairs_, workers, ws.wfc.data(), panel_.beta.data());
+        }
         subspace.extend(basis_, applied_, n_sub);
         // Keep the entire Ritz problem, but defer lifting an already
         // converged prefix through V and HV. With p deferred roots this
         // costs O(width * n_sub * (nb - p)) instead of two full rotations.
         // Predictors, possible restarts and the last sweep need every column.
         int first = 0;
-        const bool check_trial = trial && idavid <= 2;
-        if (idavid > 0 && idavid + 1 < max_iter_ && !paw_ && !check_trial &&
-            refinement != TrialRefinement::include_seeds && !(fixed && idavid <= 2))
+        if (idavid > 0 && idavid + 1 < max_iter_ && paw_ == nullptr && !trial.needs_all(idavid))
         {
             first = subspace.deferred_prefix(residual_norm2_, tolerance2, capacity, ng);
         }
@@ -1142,42 +1203,13 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
             reseed = false;
             break;
         }
-        if (idavid == 0)
-            initial_worst = worst;
-        // Fixed fillings can wait two corrections. With previous
-        // fillings, measure progress in the density block below. Other
-        // warm starts need reliable eigenvalues immediately.
-        const bool weighted = trial && !occupations.empty();
-        if (warm && !weighted && idavid == (fixed ? 2 : 0) && worst > kPoorWarmStart2)
-            break;
-        const bool seeded =
-            !warm && refinement == TrialRefinement::include_seeds && idavid >= 2 && worst <= kPoorWarmStart2;
-        const bool corrected = warm && !trial && refinement != TrialRefinement::full && idavid == 2;
-        if ((seeded || corrected) && worst < initial_worst)
+        const auto action = trial.assess(idavid, worst, residual_norm2_, idavid == max_iter_ - 1);
+        if (action != TrialProgress::Action::expand)
         {
-            reseed = false;
+            reseed = action == TrialProgress::Action::reseed ||
+                     (action == TrialProgress::Action::update && !predict_density_(ws, kinetic));
             break;
         }
-        // Only a density predictor may stop on progress in the occupied
-        // block. Acceptance still requires independent seeds and the
-        // worst-band test above, including every virtual band.
-        if (check_trial)
-        {
-            const bool improved = trial_improved(residual_norm2_, occupations, initial_block2);
-            // A first density has no filling yet. Carry its corrected
-            // Ritz vectors into the next sweep. For smeared trials add
-            // one ordered QR step after the weighted orbital residual
-            // falls, or directly if every root is near stationary.
-            const bool refine = !occupations.empty() && idavid + 1 < max_iter_;
-            const bool stationary = refine && idavid == 0 && worst <= kPoorWarmStart2;
-            if (stationary || improved)
-            {
-                reseed = refine && !predict_density_(ws, kinetic);
-                break;
-            }
-        }
-        if (warm && weighted && idavid == 2 && initial_worst > kPoorWarmStart2)
-            break;
         if (idavid == max_iter_ - 1)
             break;
 
@@ -1190,7 +1222,7 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
         const bool needs_restart = capacity < ng && n_sub + unconverged > capacity;
         const AccReal fraction = static_cast<AccReal>(idavid) / (max_iter_ - 1);
         if (needs_restart && adaptive_restart_ &&
-            worst >= initial_worst * std::pow(tolerance2 / initial_worst, fraction))
+            worst >= trial.initial_worst() * std::pow(tolerance2 / trial.initial_worst(), fraction))
         {
             capacity = ng;
         }

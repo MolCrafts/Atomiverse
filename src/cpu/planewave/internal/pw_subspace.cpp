@@ -94,6 +94,27 @@ bool cholesky_qr(double* x, int rows, int n, bool real, double min_norm2, std::v
     return true;
 }
 
+// Daniel–Gragg–Kaufman–Stewart reorthogonalization. By Pythagoras,
+// a column retains at most half its squared norm iff ||x_new||²
+// <= ||Q†x_old||². A partial norm can rule this out early. If
+// any column needs the second pass, keep the whole BLAS panel.
+bool needs_reorthogonalization(const std::complex<AccReal>* v, int ng, int count, const double* coefficients,
+                               int stride)
+{
+    for (int j = 0; j < count; ++j, v += ng, coefficients += stride)
+    {
+        AccReal removed = 0;
+        for (int i = 0; i < stride; ++i)
+            removed += coefficients[i] * coefficients[i];
+        AccReal retained = 0;
+        for (int i = 0; i < ng && retained <= removed; ++i)
+            retained += std::norm(v[i]);
+        if (retained <= removed)
+            return true;
+    }
+    return false;
+}
+
 AccReal column_norm2(const std::complex<AccReal>* v, int ng, std::span<const std::complex<AccReal>> metric, int first)
 {
 
@@ -140,6 +161,7 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
         return kept;
     const int np = projected.empty() ? 0 : static_cast<int>(projected.size() / n_sub);
     const int rows = real_bloch ? 2 * ng : ng;
+    const int components = real_bloch ? 1 : 2;
     const auto gemm = real_bloch ? dgemm_ : zgemm_;
     constexpr double one[] = {1, 0};
     constexpr double zero[] = {0, 0};
@@ -156,7 +178,7 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
                     ? q
                     : reinterpret_cast<const double*>(metric.data() + static_cast<std::ptrdiff_t>(prefix) * ng);
             auto* x = reinterpret_cast<double*>(column(first));
-            const auto size = static_cast<std::size_t>(rank) * count * (real_bloch ? 1 : 2);
+            const auto size = static_cast<std::size_t>(rank) * count * components;
             if (overlaps.size() < size)
                 overlaps.resize(size);
             const auto update = [&](std::span<std::complex<AccReal>> image, int width) {
@@ -166,7 +188,8 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
                      data + static_cast<std::ptrdiff_t>(prefix) * 2 * width, &stride, overlaps.data(), &rank, one,
                      data + static_cast<std::ptrdiff_t>(first) * 2 * width, &stride);
             };
-            const auto project = [&] {
+            for (int pass = 0; pass < 2; ++pass)
+            {
                 gemm(real_bloch ? "T" : "C", "N", &rank, &count, &rows, one, sq, &rows, x, &rows, zero, overlaps.data(),
                      &rank);
                 gemm("N", "N", &rows, &count, &rank, minus_one, q, &rows, overlaps.data(), &rank, one, x, &rows);
@@ -174,29 +197,11 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
                     update(metric, ng);
                 if (np)
                     update(projected, np);
-            };
-            project();
-            // Daniel–Gragg–Kaufman–Stewart reorthogonalization. By Pythagoras,
-            // a column retains at most half its squared norm iff ||x_new||²
-            // <= ||Q†x_old||². A partial norm can rule this out early. If
-            // any column needs the second pass, keep the whole BLAS panel.
-            // Cached overlap images require both metric projections.
-            const int stride = real_bloch ? rank : 2 * rank;
-            bool repeat = !metric.empty() || np != 0;
-            for (int j = 0; j < count && !repeat; ++j)
-            {
-                const auto* coefficients = overlaps.data() + static_cast<std::size_t>(j) * stride;
-                AccReal removed = 0;
-                for (int i = 0; i < stride; ++i)
-                    removed += coefficients[i] * coefficients[i];
-                const auto* v = column(first + j);
-                AccReal retained = 0;
-                for (int i = 0; i < ng && retained <= removed; ++i)
-                    retained += std::norm(v[i]);
-                repeat = retained <= removed;
+                // Cached overlap images require both metric projections.
+                if (pass == 0 && metric.empty() && projected.empty() &&
+                    !needs_reorthogonalization(column(first), ng, count, overlaps.data(), components * rank))
+                    break;
             }
-            if (repeat)
-                project();
         }
         if (count > 1)
         {
