@@ -16,6 +16,9 @@ CosinePeriodic = _cpp.AngleCosinePeriodic
 #: Displaced cosine with per-type depth (shift) or amplitude (delta) and theta0 [rad].
 CosineShift = _cpp.AngleCosineShift
 
+#: Exponentially shaped bend with per-type Umin [energy], theta0 [rad] and signed a.
+CosineShiftExp = _cpp.AngleCosineShiftExp
+
 #: Squared cosine difference with per-type K [energy] and theta0 [rad].
 CosineSquared = _cpp.AngleCosineSquared
 
@@ -35,6 +38,7 @@ __all__ = [
     "Cosine",
     "CosinePeriodic",
     "CosineShift",
+    "CosineShiftExp",
     "CosineSquared",
     "Fourier",
     "Gaussian",

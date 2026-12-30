@@ -69,6 +69,7 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | Periodic cosine angle (cosine/periodic) | ✓ | ○ | [evidence](../../python/tests/test_angle_cosine_periodic.py) |
 | Restricted squared-cosine torsion | ✓ | ○ | [evidence](../../python/tests/test_dihedral_cosine_squared_restricted.py) |
 | Displaced cosine angle (cosine/shift and cosine/delta) | ✓ | ○ | CosineShift in local Evaluate and MD uses a common regularized force and convention-specific energy. [evidence](../../python/tests/test_angle_cosine_shift.py) |
+| Exponentially shifted cosine angle (cosine/shift/exp) | ✓ | ○ | CosineShiftExp in local Evaluate and MD with signed shaping, periodic legs and a regularized sine. [evidence](../../python/tests/test_angle_cosine_shift_exp.py) |
 | CHARMM angle with Urey–Bradley coupling | ✓ | ✓ | Local Evaluate and MD with zero-based type tables, including Urey–Bradley endpoint forces and virials. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/angle-charmm) |
 | Carbon nanotube axial stretch from chirality | ✓ | ○ | Local Evaluate and MD with carbon and custom rows. [evidence](../../python/tests/test_bond_nanotube_stretch.py) |
 | Carbon nanotube bending and buckling | ✓ | ○ | Local Evaluate and MD, carbon and custom rows. [evidence](../../python/tests/test_angle_nanotube_bend.py) |
