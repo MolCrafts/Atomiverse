@@ -304,14 +304,8 @@ TaskSpec make_minimize_spec()
     // gets an ASYMMETRIC pattern: {false, false, true} survives neither a
     // codec that writes one bool for all three nor one that swaps two of
     // them. Not all-false: that would be a cell relax that relaxes nothing.
-    entries.push_back(MinimizeComponentEntry{AnisotropicCellRelaxParams{/*P_target=*/2e-4,
-                                                                        /*alpha0=*/0.09,
-                                                                        /*max_scale=*/0.06,
-                                                                        /*bulk_mod=*/0.75,
-                                                                        /*relax_x=*/false,
-                                                                        /*relax_y=*/false,
-                                                                        /*relax_z=*/true},
-                                             std::nullopt});
+    entries.push_back(MinimizeComponentEntry{
+        AnisotropicCellRelaxParams{UniformStress{2e-4, {false, false, true}}, 0.09, 0.06, 0.75}, std::nullopt});
     entries.push_back(MinimizeComponentEntry{TriclinicCellRelaxParams{/*alpha0=*/0.03,
                                                                       /*max_strain=*/0.04,
                                                                       /*bulk_mod=*/0.6},
@@ -386,11 +380,11 @@ TEST(TaskCodec, UnpackInvertsPackForEveryMinimizeCriterion)
     // positive (`PressureConverged` / `StressConverged` throw on ptol/stol
     // <= 0 and on nothing else), and the mask triple is asymmetric so a
     // codec writing one bool for three cannot pass.
-    const std::vector<MinimizeCriterionParams> criteria{ForceConvergedParams{0.02, 0.01, 0.003, 0.002, 2e-6},
-                                                        PressureConvergedParams{/*P_target=*/1e-4, /*ptol=*/5e-4},
-                                                        StressConvergedParams{/*sigma_target=*/1.5e-3, /*stol=*/2e-3,
-                                                                              /*check_x=*/true, /*check_y=*/false,
-                                                                              /*check_z=*/true}};
+    const std::vector<MinimizeCriterionParams> criteria{
+        ForceConvergedParams{0.02, 0.01, 0.003, 0.002, 2e-6}, PressureConvergedParams{/*P_target=*/1e-4, /*ptol=*/5e-4},
+        StressConvergedParams{UniformStress{1.5e-3, {true, false, true}}, 2e-3},
+        StressConvergedParams{std::monostate{}, 2e-3},
+        StressConvergedParams{ATV::cpu::StressTarget::Components{0, -1, std::nullopt, 2, std::nullopt, -3}, 1e-5}};
 
     for (std::size_t i = 0; i < criteria.size(); ++i)
     {
@@ -571,6 +565,18 @@ TEST(TaskCodec, UnpackResultRejectsTruncation)
     const TaskResult result{17, true, "force_converged"};
     const auto bytes = pack_result(result);
     EXPECT_THROW((void)unpack_result(bytes.data(), bytes.size() - 1), std::runtime_error);
+}
+
+TEST(TaskCodec, UnpackRestoresIndependentPressuresAndInactiveComponents)
+{
+    const cpu::StressTarget::Components target{1., std::nullopt, 0., -3., 4., std::nullopt};
+    const cpu::StressTarget::Diagonal diagonal{0., std::nullopt, -3.};
+    const std::vector<MinimizeComponentEntry> entries{
+        {AnisotropicCellRelaxParams{diagonal, 0.07, 0.06, 1.}, std::nullopt},
+        {TriclinicCellRelaxParams{0.05, 0.04, 2., target}, std::nullopt}};
+    const TaskSpec spec(MinimizeTask{entries, 8, StressConvergedParams{target, 0.01}});
+    const auto bytes = pack(spec);
+    EXPECT_EQ(unpack(bytes.data(), bytes.size()).minimize(), spec.minimize());
 }
 
 TEST(TaskCodec, PackRejectsStaggeredPppmWithoutChangingOrdinaryWire)

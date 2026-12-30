@@ -118,6 +118,8 @@ StaticContinuumTie::StaticContinuumTie(fem::StaticProblem problem, double stiffn
 {
     if (!(stiffness > 0) || !std::isfinite(stiffness))
         throw std::invalid_argument("StaticContinuumTie needs a finite positive stiffness");
+    if (problem_.contact())
+        throw std::invalid_argument("StaticContinuumTie requires a StaticProblem without rigid-plane contact");
     const auto fields = problem_.unknowns();
     if (fields.size() != 1 && fields.size() != 3)
         throw std::invalid_argument("StaticContinuumTie needs AxialBar or Elasticity");

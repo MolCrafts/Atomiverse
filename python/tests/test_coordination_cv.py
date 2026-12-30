@@ -105,9 +105,20 @@ def test_owned_window_parameters():
     window = atv.bias.HarmonicBias(atv.bias.CoordinationCV(2.0, 7.5), k=2.5, center=1.25)
     assert (window.cv.switch_distance, window.cv.cutoff) == (2.0, 7.5)
     assert (window.k, window.center) == (2.5, 1.25)
+    assert window.lower == window.upper == window.center
+    assert not window.periodic
     for name in ("cv", "k", "center"):
         with pytest.raises(AttributeError):
             setattr(window, name, getattr(window, name))
+
+
+def test_coordination_requires_an_individual_point_window():
+    cv = atv.bias.CoordinationCV(2.0, 7.5)
+    with pytest.raises(TypeError):
+        atv.bias.HarmonicBias(cv, k=2.5, upper=1.25)
+    window = atv.bias.HarmonicBias(cv, k=2.5, center=1.25)
+    with pytest.raises(ValueError, match="distance, angle or dihedral"):
+        atv.bias.HarmonicWindows([window])
 
 
 @pytest.mark.parametrize("mask,count,energy,gradient,force,virial", PINS)

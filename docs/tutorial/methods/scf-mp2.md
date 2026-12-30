@@ -21,6 +21,61 @@ The double-hybrid use of `MP2<RKS>` is [`b2plyp-h2o`](scf-rks.md#b2plyp-h2o).
 Background: [Ch. 7 Correlation](../ch07-correlation.md),
 [Ch. 3 Open shell](../ch03-open-shell.md).
 
+## Unrelaxed MP2 densities
+
+Use `calc_density(frame)` for the one-particle density. Pass `order=2` to
+obtain both densities from one fresh SCF and one doubles calculation.
+Use a molecular RHF or UHF reference with integer Aufbau occupations,
+all electrons, exact integrals and unit spin scales. A failed SCF raises
+an exception. The reference retains its HF energy, and the Frame receives
+the correlated total in its own units.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+atoms.insert("mass", np.full(2, 1.008))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.74]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+mf = atv.scf.RHF("STO-3G", tol=1e-12)
+result = atv.scf.MP2(mf).calc_density(frame, order=2)
+print(result.energy.e_tot, result.energy.e_corr)  # Hartree
+print(result.rdm1.shape, result.rdm2.shape)  # (2, 2) and (2, 2, 2, 2)
+```
+
+`MP2DensityResult` stores dimensionless coefficients in the reference AO
+basis. Each Python array is an independent copy. RHF gives spin sums.
+UHF gives `da, db = result.rdm1` and `aa, ab, bb = result.rdm2` in that order.
+Add `aa + ab + ab.transpose(2, 3, 0, 1) + bb` for the spin sum. Each dense
+pair block takes \(8 n_{\rm AO}^4\) bytes, plus transformation workspace and
+the Python copy. At order 1, `rdm2` is `None`. Both orders may need dense integrals if the SCF cache cannot bound the doubles error.
+
+With chemists’ pair order, the spin sums reproduce the electronic energy
+plus nuclear repulsion as
+\(E = E_{\rm nuc}+\mathrm{tr}(hD)+\tfrac12\sum_{pqrs}(pq|rs)\Gamma_{pqrs}\).
+The one-body correction \(d=D-P\) to the HF density \(P\) contracts the
+first-order doubles with themselves. The pair density keeps the reference
+direct and exchange products and their linear changes in \(d\). Only the
+reference–double transitions need a four-index transformation, costing
+\(O(n^5)\). They contribute both \(ia,jb\) and \(ai,bj\), with no separate
+symmetrization within either pair.
+
+These energy densities omit orbital response, the product \(d\otimes d\)
+and the complete quadratic doubles cumulant. For AO overlap \(S\),
+\(\mathrm{tr}(SD)=N\), but contracting the last pair with \(S\) gives
+\((N-1)P+Nd-c(PSd+dSP)\), generally different from \((N-1)D\).
+Use \(c=1/2\) for RHF and \(c=1\) with the corresponding spin population
+for a like-spin UHF block. The mixed block contracts to
+\(N_\beta D_\alpha\) over the last pair and \(N_\alpha D_\beta\) over the first.
+
 ## Compare UMP2 and ROMP2 on triplet oxygen
 
 Use `atv.scf.UMP2(uhf)` for independent spin orbitals and
@@ -54,30 +109,65 @@ for reference in (atv.scf.UHF, atv.scf.ROHF):
     mf.set_diis(12, start=1)
     mf.set_damping(0.0)
     method = atv.scf.MP2(mf)
-    print(reference.__name__, method.calc_energy(frame).e_tot)  # Hartree
+    result = method.calc_energy(frame)
+    print(reference.__name__, mf.energy(), result.e_corr_ss, result.e_corr_os, result.e_corr, result.e_tot)  # Hartree
+    print(frame.meta["energy"])  # correlated total in eV
     if reference is atv.scf.ROHF:
         method.set_semicanonical(True)
         result = method.calc_energy(frame)
         print(mf.energy(), result.e_corr_singles, result.e_tot)  # Hartree
         print(frame.meta["energy"])  # correlated total in eV
+
+uhf = atv.scf.UHF("def2-SVP", 9, 7, tol=1e-12, max_iter=200)
+uhf.set_init_guess("minao")
+uhf.set_convergence(uhf.tol, residual=1e-10)
+uhf.set_diis(12, start=5)
+uhf.set_density_fitting("JK", aux_basis="def2-universal-jkfit")
+result = atv.scf.UMP2(uhf).calc_energy(frame)
+print(result.ri, uhf.energy(), result.e_corr_os, result.e_corr_ss, result.e_tot)
 ```
 
-For triplet oxygen the ROMP2 total changes from −147.728886 Ha to
+For triplet oxygen in STO-3G, expect a UMP2 total near −147.730340 Ha.
+Switching on semicanonical rotations changes the ROMP2 total from −147.728886 Ha to
 −147.730051 Ha. Singles contribute −0.001072 Ha and the rotated doubles
 account for the rest of the change. Read `method.semicanonical` to
 check the setting or call `method.set_semicanonical(False)` to restore the
 diagonal convention.
 
+### Density fitting for UMP2
+
+The def2-SVP calculation gives a fitted UHF energy near −149.490204 Ha
+and a correlated total near −149.838175 Ha. The Frame receives the latter
+in eV. `atv.scf.MP2(uhf)` selects the same calculation.
+Use `"JK"` to fit the combined Coulomb matrix and both spin exchange
+matrices, `"J"` to keep exact exchange, or `"none"` to disable fitting.
+Both fits reuse the reference auxiliary basis for correlation. RI-UMP2
+requires canonical UHF orbitals, includes all electrons and provides
+energies only. Spin scaling changes the correlation and total energies
+while leaving the reported spin contributions unscaled.
+
+Each spin transforms the whitened AO pairs into occupied–virtual pairs
+\(X^s_{ia,P}\). For each occupied pair the product
+\(G_{ab}=\sum_P X^s_{ia,P}X^t_{jb,P}\) is computed in blocks of occupied pairs.
+Each worker reuses one block of virtual-pair matrices. Opposite spins contribute \(G_{ab}^2/D_{ij}^{ab}\)
+once for every αβ pair. For equal spins, exchanging either occupied or
+virtual indices leaves \((G_{ab}-G_{ba})^2/D_{ij}^{ab}\) unchanged.
+Summing over \(i>j\) and \(a>b\) therefore cancels the factor of one
+quarter in the ordered sum. The denominator is
+\(D_{ij}^{ab}=\varepsilon_i^s+\varepsilon_j^t-\varepsilon_a^s-\varepsilon_b^t\).
+For occupied, virtual and auxiliary dimensions \(o,v,q\), the pair
+contractions cost \(O(o^2v^2q)\) with \(O(ovq)\) transformed storage.
+
 ## Cartesian MP2 Hessian
 
-Use `scf.MP2Hessian` for the curvature of the total closed-shell MP2
+Use `atv.scf.MP2Hessian` for the curvature of the total RHF-MP2 or UHF-MP2
 energy, including nuclear repulsion. This example computes the stretch
 curvature of H₂ with the first atom held fixed.
 
 ```python
 import molpy
 import numpy as np
-from atomiverse import scf
+import atomiverse as atv
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
@@ -90,12 +180,46 @@ atoms.insert("z", np.array([0.0, 0.74]))
 frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
-rhf = scf.RHF("STO-3G", tol=1e-12, max_iter=200)
+rhf = atv.scf.RHF("STO-3G", tol=1e-12, max_iter=200)
 rhf.set_convergence(rhf.tol, residual=1e-10)
-mp2 = scf.MP2(rhf)
-h = scf.MP2Hessian(mp2).run(frame)
+mp2 = atv.scf.MP2(rhf)
+h = atv.scf.MP2Hessian(mp2).run(frame)
 print(h[5, 5])  # d²E/dz₂² in eV/Å²
 ```
+
+For an open shell, specify the two spin populations and the molecular
+charge. This example uses the neutral OH doublet in a Cartesian basis.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008]))
+atoms.insert("x", np.zeros(2))
+atoms.insert("y", np.zeros(2))
+atoms.insert("z", np.array([0.0, 0.97]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+uhf = atv.scf.UHF("STO-3G", 5, 4, charge=0, tol=1e-12, max_iter=200)
+uhf.set_init_guess("minao")
+uhf.set_convergence(1e-12, residual=1e-11)
+uhf.set_diis(6, start=1)
+uhf.set_damping(0)
+h = atv.scf.MP2Hessian(atv.scf.MP2(uhf)).run(frame)
+print(h[5, 5], uhf.spin_square(), frame.meta["energy"])
+```
+
+Each displaced UHF calculation starts from the same two densities at
+the original geometry and keeps the electron counts fixed. After the
+call, `uhf.energy()` and `uhf.spin_square()` describe the original determinant.
+For a free orbital rotation, the response uses the minimum-norm solution.
+A gradient component along an unresolved rotation raises an exception.
 
 The symmetric matrix has shape `(3*N, 3*N)` in atom order (x, y, z per
 atom), without mass weighting. Its units are always eV/Å². The Frame
@@ -103,9 +227,14 @@ keeps the original coordinates and force columns. Its energy is the
 undisplaced correlated total in Frame units. The C++ equivalent is
 `ATV::cpu::scf::Hessian{mp2}.run(frame).hessian`.
 
-Use a Cartesian basis and ordinary molecular RHF with all electrons
-correlated. Frozen cores, spin scaling, density fitting, external fields,
-embedding, ghost centres, ECPs, X2C, D4 and periodic references are excluded.
+Use a Cartesian basis and molecular RHF or UHF with direct Coulomb integrals
+and all electrons correlated. For UHF, both the alpha and beta spin channels
+need at least one virtual orbital for the analytic forces. A fully occupied
+spin channel can still yield a UMP2 energy, but it rules out this Hessian.
+ROMP2 has no analytic forces for this stencil.
+Frozen cores, spin scaling, density fitting, external fields,
+embedding, ghost centres, ECPs, X2C, dispersion, maximum-overlap occupations,
+extended dynamics and periodic references are excluded.
 The displaced calculations run in vacuum, so the Hessian rejects active
 continuum solvation (`WithSolvent<RHF>`) before SCF.
 Allow for one reference solve and 6N fresh analytic force calculations
