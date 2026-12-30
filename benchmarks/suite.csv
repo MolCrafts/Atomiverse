@@ -316,3 +316,4 @@ scf.ghf-direct-spinor,hartree-fock/direct-scf-spinor-ghf,PySCF,--size 8 --thread
 md.spring-self-ramp,molecular-dynamics/linear-stiffness-ramp-for-per-atom-springs,LAMMPS,--size 36 --steps 100 --threads 1
 scf.df-casci,post-hf/df-casci,PySCF,--size 36 --threads 1
 multiscale.qmmm-mechanical-rks,multiscale/mechanical-embedding,PySCF,--threads 1
+md.addforce,molecular-dynamics/constant-force-pull,LAMMPS,--size 37 --steps 100 --threads 1 --warmup 1 --repeats 5

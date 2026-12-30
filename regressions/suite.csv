@@ -306,3 +306,4 @@ pw.ts,dft/periodic-dispersion
 md.spring-self-ramp,molecular-dynamics/linear-stiffness-ramp-for-per-atom-springs
 scf.df-casci,post-hf/df-casci
 scf.qmmm-mechanical-rks,multiscale/mechanical-embedding
+md.addforce-virial,molecular-dynamics/constant-force-pull
