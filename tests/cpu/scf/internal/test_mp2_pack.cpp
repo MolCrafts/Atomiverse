@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/mp2_pack.h"
 
+#include <algorithm>
 #include <limits>
 #include <stdexcept>
 
@@ -10,6 +11,72 @@
 namespace
 {
 using namespace ATV::cpu::scf;
+
+TEST(Mp2Pack, Gmp2EnergyPreservesSpinRotationAndSeparateOrbitalPermutations)
+{
+    internal::IntegralWorkspace ints;
+    ints.n_basis = 3;
+    ints.ERI = xt::zeros<double>({3, 3, 3, 3});
+    // Both spins on AO 0 are occupied, both on AO 1 are virtual, and
+    // AO 2 lies outside the MO space. (01|01) = 2 is the only excitation.
+    for (int p : {0, 1})
+        for (int q : {0, 1})
+            ints.ERI(p, 1 - p, q, 1 - q) = 2.;
+    // Rotating both spins together leaves |A|=2. Exchanging just the
+    // occupied or virtual pair changes only its sign.
+    for (double sine : {0., 0.8})
+        for (bool swap_occ : {false, true})
+            for (bool swap_vir : {false, true})
+            {
+                RealMatrix c = xt::zeros<double>({6, 4});
+                RealVector eps = {-2., -1., 1., 4.};
+                for (int p : {0, 1})
+                {
+                    const int a = 2 * p + static_cast<int>(p ? swap_vir : swap_occ);
+                    const int b = a ^ 1;
+                    c(p, a) = c(p + 3, b) = sine == 0. ? 1. : 0.6;
+                    c(p + 3, a) = sine;
+                    c(p, b) = -sine;
+                    if (a > b)
+                        std::swap(eps(a), eps(b));
+                }
+                SlaterDeterminant det(SlaterDeterminant::Generalized{}, c, eps, {1, 1, 0, 0}, 2);
+                const auto result = gmp2_energy(ints.view(), det, -9.);
+                EXPECT_NEAR(result.e_corr, 4. / (-2. - 1. - 1. - 4.), 1e-14);
+                EXPECT_NEAR(result.e_tot, -9.5, 1e-14);
+            }
+}
+
+TEST(Mp2Pack, Gmp2EnergyHasNoDoublesWithoutTwoPairs)
+{
+    internal::IntegralWorkspace ints;
+    ints.n_basis = 2;
+    for (int n : {1, 3})
+    {
+        RealVector occ = xt::zeros<double>({4});
+        std::fill_n(occ.begin(), n, 1.);
+        SlaterDeterminant det(SlaterDeterminant::Generalized{}, xt::eye<double>(4), {-2, -1, 1, 2}, occ, n);
+        const auto result = gmp2_energy(ints.view(), det, -3.);
+        EXPECT_DOUBLE_EQ(result.e_corr, 0.);
+        EXPECT_DOUBLE_EQ(result.e_tot, -3.);
+    }
+}
+
+TEST(Mp2Pack, Gmp2EnergyRejectsInvalidSpinorReferenceBeforeTransform)
+{
+    internal::IntegralWorkspace ints;
+    ints.n_basis = 2;
+    const auto evaluate = [&](const RealVector& eps, const RealVector& occ) {
+        SlaterDeterminant det(SlaterDeterminant::Generalized{}, xt::eye<double>(4), eps, occ, 2);
+        return gmp2_energy(ints.view(), det, -1.);
+    };
+    EXPECT_THROW(evaluate({0, 0, 0, 0}, {1, 1, 0, 0}), std::invalid_argument);
+    EXPECT_THROW(evaluate({-1, 0, 1, std::numeric_limits<double>::infinity()}, {1, 1, 0, 0}), std::invalid_argument);
+    EXPECT_THROW(evaluate({-2, -1, 1, 2}, {1, 0, 1, 0}), std::invalid_argument);
+    EXPECT_THROW(evaluate({-2, -1, 1, 2}, {1, 0.5, 0.5, 0}), std::invalid_argument);
+    const SlaterDeterminant rhf(xt::eye<double>(2), {-1, 1}, {1, 0}, 1);
+    EXPECT_THROW(gmp2_energy(ints.view(), rhf, -1.), std::invalid_argument);
+}
 
 TEST(Mp2Pack, Mp2EnergyReturnsTheSignedDoublesOfTheActiveSpace)
 {

@@ -688,6 +688,18 @@ def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
+def _gmp2(frame):
+    mf = atv.scf.GHF("STO-3G", 3, max_iter=2500, spin_rotation=2 * np.pi / 3)
+    mf.set_damping(0.0)
+    mf.set_diis(8, start=0)
+    mf.set_convergence(1e-12, residual=1e-10)
+    result = atv.scf.MP2(mf).calc_energy(frame)
+    z = mf.spin_density_block("alpha", "alpha") - mf.spin_density_block("beta", "beta")
+    moments = np.stack([2 * mf.spin_density_block().diagonal(), z.diagonal()])
+    assert np.linalg.svd(moments, compute_uv=False)[1] > 1e-3
+    return result.e_tot * HARTREE
+
+
 def _ueom_ea_ccsd(frame):
     """Lowest signed vertical attachment to the water cation."""
     mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-12, max_iter=200)
@@ -2451,6 +2463,7 @@ METHODS = [
     Method("casci-roots", water, energy_only(_casci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("gmp2", lambda: System(np.array([1, 1, 1]), np.array([[0., 0., 0.], [1., 0., 0.], [0.5, np.sqrt(3) / 2, 0.]])), energy_only(_gmp2), frozenset({SYMMETRY}), (_HF,)),
     Method("ump2", water, energy_only(lambda f: ump2().calc_energy(f).e_tot * HARTREE), frozenset({SYMMETRY}), (_HF,)),
     Method("ri-ump2", water, energy_only(_ri_ump2), frozenset({SYMMETRY}), (_HF,)),
     Method("td-amplitudes", water, energy_only(_td_amplitudes), frozenset({SYMMETRY}), (_HF,)),

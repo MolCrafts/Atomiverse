@@ -297,7 +297,8 @@ Constructors
     For open shells, use ``UMP2(uhf)`` or ``ROMP2(rohf)`` directly.
     For real canonical GHF use ``GMP2(ghf)`` for an all-electron energy
     without fitting, freezing or spin scaling. Its OS and SS fields are
-    unassigned (zero). UHF and ROHF also correlate all electrons. ROHF defaults to doubles with diagonal
+    unassigned (zero). UHF and ROHF also correlate all electrons.
+    ROHF defaults to doubles with diagonal
     spin-Fock denominators. With ``set_semicanonical(True)``, it rotates
     each spin's occupied and virtual orbitals and includes singles.
     ``CudaMP2`` explicitly requires a ``CudaRHF`` reference. Each

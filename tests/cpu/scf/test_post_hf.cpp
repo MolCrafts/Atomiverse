@@ -22,6 +22,7 @@
 #include "atomiverse/cpu/component/hf.h"
 #include "atomiverse/cpu/electronic/aimd_method.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/scf/ghf.h"
 #include "atomiverse/cpu/scf/post_hf.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "atomiverse/cpu/scf/rohf.h"
@@ -41,6 +42,34 @@ using Cc2 = cpu::scf::CC2<cpu::scf::RHF>;
 } // namespace
 
 // ── MP2 ───────────────────────────────────────────────────────────────────
+
+TEST(MP2, SetFrozenRejectsGeneralizedCore)
+{
+    cpu::scf::GHF ghf{cpu::scf::BasisSet::STO3G, 3};
+    cpu::scf::MP2 mp(ghf);
+    mp.set_frozen(0);
+    EXPECT_THROW(mp.set_frozen(1), std::invalid_argument);
+    EXPECT_EQ(mp.frozen(), 0);
+}
+
+TEST(MP2, SetSpinScalingRequiresUnitWeightsForGeneralizedSpinors)
+{
+    cpu::scf::GHF ghf{cpu::scf::BasisSet::STO3G, 3};
+    cpu::scf::MP2 mp(ghf);
+    mp.set_spin_scaling(1., 1.);
+    EXPECT_THROW(mp.set_spin_scaling(0., 1.), std::invalid_argument);
+    EXPECT_THROW(mp.set_spin_scaling(1., 0.), std::invalid_argument);
+    EXPECT_DOUBLE_EQ(mp.os_scale(), 1.);
+    EXPECT_DOUBLE_EQ(mp.ss_scale(), 1.);
+}
+
+TEST(MP2, CalcForcesRejectsGeneralizedReferenceBeforeSolving)
+{
+    cpu::scf::GHF ghf{cpu::scf::BasisSet::STO3G, 3};
+    cpu::Frame frame;
+    cpu::scf::MP2 mp(ghf);
+    EXPECT_THROW(mp.calc_forces(frame), std::invalid_argument);
+}
 
 TEST(MP2, CalcDensityRefusesPeriodicReferencesBeforeSolving)
 {
