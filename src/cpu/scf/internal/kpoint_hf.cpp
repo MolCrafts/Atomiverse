@@ -1391,6 +1391,24 @@ KrhfStatic kuhf_assemble(const Frame& frame, BasisSet basis, const ATV::electron
 namespace
 {
 
+void initialize_fock(std::span<std::vector<CMat>> spins, const std::vector<CMat>& core,
+                     std::span<const Complex> initial)
+{
+    if (!initial.empty() && initial.size() != spins.size() * core.size() * core.front().a.size())
+        throw std::invalid_argument("initial Fock matrices must cover every spin, k point and AO pair");
+    for (auto& spin : spins)
+    {
+        spin = core;
+        if (initial.empty())
+            continue;
+        for (auto& matrix : spin)
+        {
+            std::ranges::copy(initial.first(matrix.a.size()), matrix.a.begin());
+            initial = initial.subspan(matrix.a.size());
+        }
+    }
+}
+
 void eigh_all(const Setup& s, const std::vector<CMat>& f, std::vector<std::vector<double>>& eps,
               std::vector<linalg::CplxMatrix>& cmo, std::span<const std::vector<double>> occupations)
 {
@@ -1598,17 +1616,16 @@ void krhf_cycle_delete(KrhfCycle* cycle) { std::default_delete<KrhfCycle>{}(cycl
 
 KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
                                int charge, double sigma, std::optional<std::array<int, 3>> mesh,
-                               KpointDerivative derivative)
+                               KpointDerivative derivative, std::span<const Complex> initial_fock)
 {
     KrhfCycleOwner own(new KrhfCycle, &krhf_cycle_delete);
     own->sigma = sigma;
     own->setup = setup_krhf(frame, basis, k_points, charge, "KRHF", true, nullptr, true, mesh, derivative);
-    // init_guess_by_1e: occupy the core Hamiltonian (hf.kernel dm0).
     const auto& s = own->setup;
     own->work.prepare(s.nk, s.nao, s.ng, 1);
     prepare_exchange(s.ao, s.coords, s.kpts, s.coul_k, s.vol, mesh_fft(own->setup), own->work);
     own->dm = own->work.vj;
-    own->fock = s.H;
+    initialize_fock({&own->fock, 1}, s.H, initial_fock);
     krhf_cycle_diagonalize(*own);
     krhf_cycle_density(*own);
     // Reserve both occupation buffers before the first density update.
@@ -1719,20 +1736,18 @@ void kuhf_cycle_density(KuhfCycle& c)
 
 KuhfCycleOwner kuhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
                                int n_alpha, int n_beta, int charge, std::optional<std::array<int, 3>> mesh,
-                               KpointDerivative derivative)
+                               KpointDerivative derivative, std::span<const Complex> initial_fock)
 {
     KuhfCycleOwner own(new KuhfCycle, &kuhf_cycle_delete);
     own->setup = setup_kuhf(frame, basis, k_points, n_alpha, n_beta, charge, true, mesh, derivative);
     own->n_alpha = n_alpha;
     own->n_beta = n_beta;
-    // init_guess_by_1e: occupy the core Hamiltonian (hf.kernel dm0).
     const auto& s = own->setup;
     own->work.prepare(s.nk, s.nao, s.ng, 2);
     prepare_exchange(s.ao, s.coords, s.kpts, s.coul_k, s.vol, mesh_fft(own->setup), own->work);
     for (auto& spin : own->dm)
         spin = own->work.vj;
-    own->fock[0] = own->setup.H;
-    own->fock[1] = own->setup.H;
+    initialize_fock(own->fock, s.H, initial_fock);
     kuhf_cycle_diagonalize(*own);
     kuhf_cycle_density(*own);
     return own;

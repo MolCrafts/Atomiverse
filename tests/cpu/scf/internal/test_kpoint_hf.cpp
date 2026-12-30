@@ -22,6 +22,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/kpoint_hf.h"
 #include "atomiverse/cpu/scf/internal/krhf_fermi.h"
+#include "support/reference.h"
 
 using ATV::cpu::scf::internal::ewald_nuclear;
 using ATV::cpu::scf::internal::fft_mesh_orthorhombic;
@@ -387,4 +388,93 @@ TEST_F(OrbitalGradient, KuhfCycleResidualJoinsBothEvaluatedSpins)
     kuhf_cycle_diagonalize(*cycle);
     kuhf_cycle_density(*cycle);
     EXPECT_NEAR(kuhf_cycle_residual(*cycle), .0800850262891927, 1e-8);
+}
+
+namespace
+{
+// PySCF 2.15.1 FFTDF, bare H/STO-3G, precision 1e-8, Ewald exchange,
+// k = (±1/4,0,0), core guess, no DIIS, dE < 1e-11 Ha, orbital norm < 1e-8.
+// Start from get_fock(dm=make_rdm1()) after kernel() so one Fock evaluation
+// tests the full derivative without iterating. Stored as (real, imaginary)
+// pairs in spin, k, AO row, AO column order for KRHF then KUHF.
+struct TiltedHydrogen
+{
+    cpu::Frame frame;
+    const electronic::MonkhorstPack mesh{{2, 1, 1}, false, false};
+    static constexpr auto basis = cpu::scf::BasisSet::STO3G;
+    std::vector<std::complex<double>> fock;
+
+    TiltedHydrogen(double length, std::span<const Vec3> xyz, size_t filling) : frame(static_cast<int>(xyz.size()))
+    {
+        Mat3 tilt{};
+        tilt(0, 0) = 1.;
+        tilt(0, 1) = .063;
+        tilt(0, 2) = -.041;
+        tilt(1, 1) = 1.02;
+        tilt(1, 2) = .052;
+        tilt(2, 2) = 1.04;
+        frame.box = cpu::Box(tilt * (length * units::kBohrInAngstrom));
+        for (size_t i = 0; i < xyz.size(); ++i)
+        {
+            const auto r = tilt * xyz[i];
+            frame.span(kAtom_atomic_number)[i] = 1;
+            frame.span(kAtom_x)[i] = r[0] * units::kBohrInAngstrom;
+            frame.span(kAtom_y)[i] = r[1] * units::kBohrInAngstrom;
+            frame.span(kAtom_z)[i] = r[2] * units::kBohrInAngstrom;
+        }
+        using Matrices = std::array<std::vector<std::array<double, 2>>, 2>;
+        const auto matrices = atv_test::Reference::load<Matrices>("kpoint_hf_stress_fock");
+        for (const auto& [re, im] : matrices.at(filling))
+            fock.emplace_back(re, im);
+    }
+
+    // -d(kernel())/d(strain)/volume at fixed fractional positions and k.
+    // Symmetric half shear, Richardson extrapolation of central differences
+    // at 0.001 and 0.0005. Order xx, yy, zz, xy, xz, yz [Ha/Bohr³].
+    void expect_stress(const std::array<double, 6>& expected) const
+    {
+        const auto pressure = cpu::scf::internal::kpoint_pressure(frame);
+        constexpr double b = units::kBohrInAngstrom;
+        for (size_t d = 0; d < expected.size(); ++d)
+            EXPECT_NEAR(pressure[d] * b * b * b / units::kHartreeInEv, expected[d], 2e-6) << d;
+    }
+};
+} // namespace
+
+TEST(KpointHf, PublishKpointStressMatchesTiltedKrhf)
+{
+    using namespace cpu::scf::internal;
+    const Vec3 xyz[] = {{.13, .28, .31}, {.42, .51, 1.66}};
+    TiltedHydrogen h(4., xyz, 0);
+    auto cycle = krhf_cycle_open(h.frame, TiltedHydrogen::basis, h.mesh, 0, 0., std::array{31, 33, 35},
+                                 KpointDerivative::Stress, h.fock);
+    krhf_cycle_fock(*cycle);
+    publish_kpoint_stress(h.frame, *cycle);
+    EXPECT_NEAR(krhf_cycle_energy(*cycle), -1.4526943735029951, 1e-6);
+    h.expect_stress({-0.001449871402450481, -0.005694712586046078, -0.0047742972024858235, -0.0001773517139358867,
+                     0.0006523480262885067, 0.000502127396247205});
+}
+
+TEST(KpointHf, PublishKpointStressMatchesTiltedKuhf)
+{
+    using namespace cpu::scf::internal;
+    const Vec3 xyz[] = {{.11, .23, .39}, {.55, .31, 1.87}, {2.68, 2.03, .38}, {3.03, 2.4, 2.31}};
+    TiltedHydrogen h(6., xyz, 1);
+    auto cycle = kuhf_cycle_open(h.frame, TiltedHydrogen::basis, h.mesh, 6, 2, 0, std::array{47, 49, 51},
+                                 KpointDerivative::Stress, h.fock);
+    kuhf_cycle_fock(*cycle);
+    publish_kpoint_stress(h.frame, *cycle);
+    EXPECT_NEAR(kuhf_cycle_energy(*cycle), -1.9232200211893713, 1e-6);
+    h.expect_stress({0.00022237132410780992, -0.0006845281985506012, 0.0018664576459917965, 6.873401152115488e-05,
+                     2.7665693914909027e-05, 0.00027428753747059793});
+}
+
+TEST(KpointHf, KuhfCycleOpenRejectsMissingSpinBlock)
+{
+    using namespace cpu::scf::internal;
+    HydrogenCell h;
+    const std::array<std::complex<double>, 1> alpha{};
+    EXPECT_THROW(kuhf_cycle_open(h.frame, HydrogenCell::basis, h.mesh, 1, 0, 0, std::array{3, 3, 3},
+                                 KpointDerivative::None, alpha),
+                 std::invalid_argument);
 }

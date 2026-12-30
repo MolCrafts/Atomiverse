@@ -170,7 +170,7 @@ void krhf_cycle_delete(KrhfCycle* cycle);
 ///        see the cycle body.
 using KrhfCycleOwner = std::unique_ptr<KrhfCycle, void (*)(KrhfCycle*)>;
 
-/// @brief Assemble the cell and the core-Hamiltonian density guess.
+/// @brief Assemble the cell and the initial density from the core Hamiltonian or supplied Fock matrices.
 /// @param frame Periodic geometry [Å].
 /// @param basis Gaussian basis (s and p functions for CPU cycles).
 /// @param k_points Full mesh (`require_full_mesh`).
@@ -178,9 +178,11 @@ using KrhfCycleOwner = std::unique_ptr<KrhfCycle, void (*)(KrhfCycle*)>;
 /// @param sigma Fermi width [Ha], zero for integer filling.
 /// @param mesh Optional fixed quadrature dimensions.
 /// @param derivative Retain the evaluated state for the requested derivative.
+/// @param initial_fock Optional Hermitian AO matrices [Ha], ordered by spin, k point, row and column.
 KrhfCycleOwner krhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
                                int charge, double sigma = 0, std::optional<std::array<int, 3>> mesh = {},
-                               KpointDerivative derivative = KpointDerivative::None);
+                               KpointDerivative derivative = KpointDerivative::None,
+                               std::span<const std::complex<double>> initial_fock = {});
 
 /// Occupations used for the most recent energy trace.
 const KrhfFilling& krhf_cycle_filling(const KrhfCycle& cycle);
@@ -221,7 +223,7 @@ void kuhf_cycle_delete(KuhfCycle* cycle);
 ///        see the cycle body.
 using KuhfCycleOwner = std::unique_ptr<KuhfCycle, void (*)(KuhfCycle*)>;
 
-/// @brief Assemble the cell and the core-Hamiltonian density guess.
+/// @brief Assemble the cell and the initial density from the core Hamiltonian or supplied Fock matrices.
 /// @param frame Periodic geometry [Å].
 /// @param basis Gaussian basis (s and p functions for CPU cycles).
 /// @param k_points Full mesh (`require_full_mesh`).
@@ -231,9 +233,11 @@ using KuhfCycleOwner = std::unique_ptr<KuhfCycle, void (*)(KuhfCycle*)>;
 ///        `(ΣZ)*nk − charge`.
 /// @param mesh Optional fixed quadrature dimensions.
 /// @param derivative Retain the evaluated state for the requested derivative.
+/// @param initial_fock Optional Hermitian AO matrices [Ha], ordered by spin, k point, row and column.
 KuhfCycleOwner kuhf_cycle_open(const Frame& frame, BasisSet basis, const ATV::electronic::MonkhorstPack& k_points,
                                int n_alpha, int n_beta, int charge, std::optional<std::array<int, 3>> mesh = {},
-                               KpointDerivative derivative = KpointDerivative::None);
+                               KpointDerivative derivative = KpointDerivative::None,
+                               std::span<const std::complex<double>> initial_fock = {});
 
 /// @brief `KUHF.get_veff` + `energy_elec` for the current spin densities.
 ///        J = Ja+Jb, vhf = J−K per spin. Stores the total energy
