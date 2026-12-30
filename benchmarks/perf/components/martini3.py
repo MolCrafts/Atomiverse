@@ -1,11 +1,15 @@
 """Input and timed Python call of component.martini3-python-cpu."""
 
+import os
 import runpy
 import time
 from pathlib import Path
 
 import atomiverse as atv
 import numpy as np
+
+# The embedded extension initializes its own logger. Keep stdout for atv_perf JSON.
+os.environ.setdefault("ATV_LOG_LEVEL", "error")
 
 deck = runpy.run_path(str(Path(__file__).resolve().parents[3] / "examples/python/martini3.py"))
 rng = np.random.default_rng(34567)
@@ -40,6 +44,7 @@ setup_s = time.perf_counter() - start
 # Relax the two leaflets under a 323 K bath before collecting snapshots.
 # Keep the MD work, frame copies and driver setup outside the measurement.
 bath = atv.md.MD(units=model.units)
+bath.enable_profiling("off")
 bath.set_integrator(atv.md.integrator.VelocityVerlet(10.0))
 bath.set_thermostat(atv.md.thermostat.Langevin(323.0, 323.0, 200.0, 10.0, 153))
 bath.set_neighbor(atv.neighbor.NeighborList(model.cutoff, 2.75))
