@@ -10,13 +10,11 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_coul_soft.h"
 #include "atomiverse/cpu/potentials/pair_lj_soft.h"
-
-#include "window_liquid.h"
+#include "soft_core_liquid.h"
 
 #include <array>
 #include <cmath>
 #include <string>
-#include <vector>
 
 namespace
 {
@@ -29,18 +27,12 @@ ATV_PERF_CASE(s, {"sampling.ti-window-records-cpu",
                   "Soft-core energy and coupling derivative at liquid density",
                   {"lj", "coul"}})
 {
-    const double sigma = window_liquid::spacing * std::cbrt(0.8);
+    const double sigma = soft_core::sigma;
     const double cutoff = 2.5 * sigma;
     constexpr int windows = 12;
     constexpr int per_window = 8;
     constexpr int snapshots = windows * per_window;
-    std::vector<cpu::Frame> frames;
-    frames.reserve(snapshots);
-    for (int id = 0; id < snapshots; ++id)
-    {
-        auto& frame = frames.emplace_back(window_liquid::n);
-        window_liquid::fill(frame, id);
-    }
+    const auto frames = soft_core::liquid(snapshots);
 
     auto measure = [&](auto pair, double reference) {
         cpu::Evaluate eval;

@@ -10,7 +10,7 @@
 #include "atomiverse/cpu/frame/group_mask.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_solvation_windows.h"
-#include "window_liquid.h"
+#include "soft_core_liquid.h"
 
 #include <string>
 
@@ -32,14 +32,11 @@ ATV_PERF_CASE(s, {"sampling.solvation-windows-cpu",
         targets.push_back({0, i / 6.});
     constexpr std::size_t per_source = 2;
     const auto snapshots = per_source * targets.size();
-    std::vector<cpu::Frame> frames;
-    frames.reserve(snapshots);
-    const double sigma = window_liquid::spacing * std::cbrt(.8);
+    auto frames = soft_core::liquid(static_cast<int>(snapshots));
+    const double sigma = soft_core::sigma;
     const double cutoff = 2.5 * sigma;
-    for (std::size_t id = 0; id < snapshots; ++id)
+    for (auto& frame : frames)
     {
-        auto& frame = frames.emplace_back(window_liquid::n);
-        window_liquid::fill(frame, static_cast<int>(id));
         frame.block("atoms").insert(cpu::kAtomGroupMask.key,
                                     cpu::ColumnSpec{ColDType::Int, 1, ColGroup::Core, 0, kColMigrate, kDynamicFieldId});
         auto mask = frame.span(cpu::kAtomGroupMask);
