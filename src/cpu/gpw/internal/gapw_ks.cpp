@@ -1,0 +1,271 @@
+/// @file Restricted GAPW energy and first variation. Lippert, Hutter and
+/// Parrinello (1999) and Krack and Parrinello, PCCP 2, 2105–2112 (2000).
+#include "atomiverse/cpu/gpw/internal/gapw_ks.h"
+#include <algorithm>
+#include <cmath>
+#include <map>
+#include <numbers>
+#include <numeric>
+
+#include "atomiverse/core/units.h"
+#include "atomiverse/cpu/gpw/internal/core_overlap.h"
+#include "atomiverse/cpu/gpw/internal/gamma_matrices.h"
+#include "atomiverse/cpu/gpw/internal/ks_grid_build.h"
+#include "atomiverse/cpu/gpw/internal/one_electron.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+
+namespace ATV::cpu::gpw::internal
+{
+namespace
+{
+constexpr double eps = 1e-12;
+constexpr int modes = 9; // monopole through quadrupole
+struct OrbitalImage
+{
+    GridPrimitive primitive;
+    int column;
+    double r2;
+};
+
+// Work relative to the nucleus. The exponent of the three-Gaussian
+// prefactor bounds the erfc tail before either Coulomb integral is needed.
+void add_attraction(linalg::RealMatrix& core, const GpwAtom& atom, const std::vector<OrbitalImage>& images)
+{
+    const double zeta = 0.5 / (atom.rloc * atom.rloc);
+    constexpr double origin[3] = {};
+    for (std::size_t i = 0; i < images.size(); ++i)
+    {
+        const auto& a = images[i];
+        const auto& p = a.primitive;
+        for (std::size_t j = 0; j <= i; ++j)
+        {
+            const auto& b = images[j];
+            const auto& q = b.primitive;
+            double d2 = 0;
+            for (int d = 0; d < 3; ++d)
+            {
+                const double dx = p.center[d] - q.center[d];
+                d2 += dx * dx;
+            }
+            const double exponent =
+                (p.alpha * q.alpha * d2 + zeta * (p.alpha * a.r2 + q.alpha * b.r2)) / (p.alpha + q.alpha + zeta);
+            if (exponent > 34.)
+                continue;
+            const double v = -atom.z_val * screened_attraction(p, q, origin, atom.rloc);
+            core(a.column, b.column) += v;
+            if (i != j)
+                core(b.column, a.column) += v;
+        }
+    }
+}
+} // namespace
+
+GapwKs::GapwKs(const Frame& frame, double cutoff)
+{
+    const auto cell = cell_from_box(frame.box);
+    const int count = frame.nlocal();
+    if (count < 1 || frame.nghost() != 0 || !frame.has("atoms", "atomic_number") ||
+        frame.box.periodic() != std::array{true, true, true})
+        throw std::invalid_argument("GapwRks needs local atoms with atomic_number and a periodic orthorhombic cell");
+    grids = make_multigrid(cell.data(), cutoff, 4);
+    std::vector<GpwAtom> atoms;
+    std::vector<int> offset;
+    int nb = 0;
+    double alpha = 0;
+    const auto numbers = frame.span(kAtom_atomic_number);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    for (int i = 0; i < count; ++i)
+    {
+        double pos[3] = {x[i], y[i], z[i]};
+        for (int d = 0; d < 3; ++d)
+        {
+            if (!std::isfinite(pos[d]))
+                throw std::invalid_argument("GapwRks needs finite positions");
+            pos[d] = std::remainder(pos[d] * units::kAngstromInBohr, cell[d]);
+            if (pos[d] < 0)
+                pos[d] += cell[d];
+        }
+        const int charge = numbers[i];
+        if (charge != 1 && charge != 6 && charge != 8)
+            throw std::invalid_argument("GapwRks requires H, C or O");
+        atoms.emplace_back(pos, static_cast<molrs::Element>(charge));
+        electrons += charge;
+        offset.push_back(nb);
+        nb += static_cast<int>(atoms.back().basis.size());
+        alpha = std::max(alpha, std::ceil(10 * GapwSpecies::threshold(charge, 2, 1e-10)) / 10);
+        // Unit-norm AOs make density changes and the rank threshold comparable
+        // across contractions. The same scale feeds both projection maps.
+        for (auto& orbital : atoms.back().basis)
+        {
+            const double scale = 1. / std::sqrt(overlap(orbital, orbital));
+            for (auto& p : orbital)
+                p.coeff *= scale;
+        }
+    }
+    if (electrons % 2)
+        throw std::invalid_argument("GapwRks needs an even neutral electron count");
+    const GpwAoBasis ao(atoms, cell.data(), true, eps);
+    overlap_matrix = xt::zeros<double>({nb, nb});
+    core = overlap_matrix;
+    nuclear = -core_self_energy(atoms);
+    std::map<int, GapwSpecies> species;
+    std::vector<GridBasisFunction> soft, profiles;
+    for (int i = 0; i < count; ++i)
+    {
+        const auto& atom = atoms[i];
+        const auto& kind = species.try_emplace(atom.z, atom, alpha).first->second;
+        centers.emplace_back(kind, nb, offset[i]);
+        for (auto orbital : kind.soft)
+        {
+            for (auto& p : orbital)
+                std::copy_n(atom.pos, 3, p.center);
+            soft.push_back(std::move(orbital));
+        }
+        for (int l = 0; l <= 2; ++l)
+        {
+            // Each profile has unit moment in the 4 pi/(2l+1) convention.
+            const double scale = (2 * l + 1) * std::pow(alpha, l + 1.5) / (2 * std::numbers::pi * std::tgamma(l + 1.5));
+            for (const auto& harmonic : real_spherical_harmonics_normalized(l))
+            {
+                auto& profile = profiles.emplace_back();
+                for (const auto& t : harmonic)
+                    profile.push_back(
+                        {alpha, {atom.pos[0], atom.pos[1], atom.pos[2]}, {t.lx, t.ly, t.lz}, scale * t.coeff});
+            }
+        }
+    }
+    // A single full list supplies the physical images for the nuclear,
+    // overlap and projection operators, including periodic self images.
+    const double reach = std::max(8., 2 * ao.rmax);
+    NeighborList<> provider(reach * units::kBohrInAngstrom, 0.);
+    FramePairs snapshot(frame, provider);
+    const auto ctx = snapshot.context();
+    const auto* pairs = ctx.runtime.md.full_pair_list;
+    const auto* owners = ctx.runtime.md.image_owner;
+    if (!pairs || pairs->inum != count || (ctx.frame.nghost() && !owners))
+        throw std::runtime_error("GapwRks requires a full NeighborList with periodic image owners");
+    const auto rx = ctx.frame.span(kAtom_x);
+    const auto ry = ctx.frame.span(kAtom_y);
+    const auto rz = ctx.frame.span(kAtom_z);
+    for (int i = 0; i < count; ++i)
+    {
+        const auto& atom = atoms[i];
+        const auto& kind = species.at(atom.z);
+        std::vector<OrbitalImage> images;
+        std::vector<bool> visited(count);
+        for (int k = -1; k < pairs->numneigh[i]; ++k)
+        {
+            const int row = k < 0 ? i : pairs->neighbors[pairs->firstneigh[i] + k];
+            const int j = row < count ? row : owners[row];
+            const auto& other = atoms.at(j);
+            double delta[3] = {rx[row] - rx[i], ry[row] - ry[i], rz[row] - rz[i]};
+            for (double& r : delta)
+                r *= units::kAngstromInBohr;
+            const double r2 = std::inner_product(delta, delta + 3, delta, 0.);
+            if (k >= 0 && r2 < 64.)
+            {
+                if (r2 == 0)
+                    throw std::invalid_argument("GapwRks requires distinct nuclei");
+                nuclear +=
+                    0.5 * gaussian_core::evaluate_pair({i,
+                                                        j,
+                                                        {delta[0], delta[1], delta[2]},
+                                                        atom.z_val * other.z_val,
+                                                        1. / (std::numbers::sqrt2 * std::hypot(atom.rloc, other.rloc))})
+                              .energy;
+            }
+            if (!visited[j] && j <= i)
+            {
+                visited[j] = true;
+                for (int a = 0; a < static_cast<int>(atom.basis.size()); ++a)
+                {
+                    const int mu = offset[i] + a;
+                    for (int b = 0; b < static_cast<int>(other.basis.size()); ++b)
+                    {
+                        const int nu = offset[j] + b;
+                        if (nu > mu)
+                            continue;
+                        double s, t;
+                        contracted_ST_periodic(ao.basis[mu], ao.basis[nu], cell.data(), ao.mimg,
+                                               ao.radii[mu] + ao.radii[nu], s, t);
+                        overlap_matrix(mu, nu) = overlap_matrix(nu, mu) = s;
+                        core(mu, nu) += t;
+                        if (mu != nu)
+                            core(nu, mu) += t;
+                    }
+                }
+            }
+            for (int b = 0; b < static_cast<int>(other.basis.size()); ++b)
+            {
+                const int nu = offset[j] + b;
+                const auto limit = GapwSpecies::threshold(other.z, other.basis_l[b], 1e-12);
+                GridBasisFunction translated;
+                for (auto p : other.basis[b])
+                {
+                    std::copy_n(delta, 3, p.center);
+                    if (r2 / (1. / p.alpha + 2 * atom.rloc * atom.rloc) < 34.)
+                        images.push_back({p, nu, r2});
+                    if (k >= 0 && p.alpha < limit &&
+                        r2 / (1. / p.alpha + 1. / GapwSpecies::threshold(atom.z, 0, 1e-6)) < 44.)
+                        translated.push_back(p);
+                }
+                if (translated.empty())
+                    continue;
+                for (int a = 0; a < kind.local->count; ++a)
+                {
+                    const double c = overlap(kind.projectors[a], translated);
+                    centers[i].hard(a, nu) += c;
+                    centers[i].soft(a, nu) += c;
+                }
+            }
+        }
+        add_attraction(core, atom, images);
+    }
+    products = build_products(grids, soft, cell.data(), 60., eps, true);
+    compensation = build_compact_basis_grid(grids.levels.front(), profiles, true, eps);
+}
+
+double GapwKs::evaluate(const linalg::RealMatrix& density, linalg::RealMatrix& hamiltonian)
+{
+    const int nb = static_cast<int>(density.shape(0));
+    const auto& fine = grids.levels.front();
+    const auto rho = multigrid_collocate_rho(grids, products, nb, to_rows(density), eps);
+    population = std::accumulate(rho.begin(), rho.end(), 0.) * fine.weight();
+    double energy = nuclear + std::inner_product(core.begin(), core.end(), density.begin(), 0.);
+    std::vector<double> q(modes * centers.size()), dual(q.size());
+#pragma omp parallel for schedule(static)
+    for (std::size_t i = 0; i < centers.size(); ++i)
+        centers[i].project(density, std::span(q).subspan(modes * i, modes));
+    for (const auto& site : centers)
+    {
+        const auto& c = site.center;
+        population += c.hard - c.soft;
+        energy += c.e_h + c.e_z - c.e_s - c.e_0 + site.exc;
+    }
+    // The signed compensation already includes the nuclei. The shared
+    // grid builder subtracts its second density and applies PBE only to rho.
+    std::vector<double> negative(rho.size());
+    for (std::size_t i = 0; i < compensation.gidx.size(); ++i)
+        for (auto k = compensation.off[i]; k < compensation.off[i + 1]; ++k)
+            negative[compensation.gidx[i]] -= compensation.fv[k] * q[compensation.fu[k]];
+    const auto grid = ks_grid_build_rks(fine, rho, negative, {}, xc::XCType::PBE, false);
+    energy += grid.e_hartree + grid.e_xc;
+    const auto smooth = multigrid_integrate_veff(grids, products, nb, grid.veff, eps);
+    hamiltonian = core;
+    for (int i = 0; i < nb; ++i)
+        for (int j = 0; j < nb; ++j)
+            hamiltonian(i, j) += smooth[i * nb + j];
+    for (std::size_t i = 0; i < compensation.gidx.size(); ++i)
+    {
+        const double v = fine.weight() * grid.v_es[compensation.gidx[i]];
+        for (auto k = compensation.off[i]; k < compensation.off[i + 1]; ++k)
+            dual[compensation.fu[k]] += compensation.fv[k] * v;
+    }
+    for (std::size_t i = 0; i < centers.size(); ++i)
+        centers[i].integrate(std::span(dual).subspan(modes * i, modes), hamiltonian);
+    return energy;
+}
+} // namespace ATV::cpu::gpw::internal

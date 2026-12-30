@@ -10,7 +10,7 @@
 #include <stdexcept>
 
 #include "atomiverse/core/gto.h"
-#include "atomiverse/cpu/gpw/internal/gapw_xc.h"
+#include "atomiverse/cpu/gpw/internal/gapw_local.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -65,16 +65,11 @@ double gaunt(const RealHarmonic& a, const RealHarmonic& b, const RealHarmonic& c
     return sum;
 }
 
-struct Coupling
-{
-    int pair;
-    int radial;
-    double weight;
-};
+} // namespace
 
-struct Channel
+struct internal::GapwLocal::Channel
 {
-    std::vector<std::vector<Coupling>> angular;
+    std::vector<std::vector<GapwProducts::Entry>> angular;
     std::vector<double> metric, moments, populations;
     double nuclear_moment = 0;
     double core = 0;
@@ -124,7 +119,8 @@ struct Channel
             throw std::invalid_argument("GapwKind: use numerically resolvable Gaussian exponents");
     }
 
-    void accumulate(const double* hard, const double* soft, GapwCenter& result, std::vector<double>& scratch) const
+    void accumulate(const double* hard, const double* soft, GapwCenter& result, std::vector<double>& scratch,
+                    std::span<double> q, std::span<double> dh, std::span<double> ds) const
     {
         const int n = static_cast<int>(moments.size());
         scratch.resize(4 * moments.size());
@@ -132,10 +128,11 @@ struct Channel
         auto* s = h + n;
         auto* vh = s + n;
         auto* vs = vh + n;
+        int mode = 0;
         for (const auto& couplings : angular)
         {
             std::ranges::fill(scratch, 0.);
-            for (const auto& [pair, i, w] : couplings)
+            for (const auto& [pair, i, g, w] : couplings)
             {
                 h[i] += w * hard[pair];
                 s[i] += w * soft[pair];
@@ -165,10 +162,33 @@ struct Channel
             result.e_s += std::inner_product(s, s + n - 2, vs, 0.);
             result.e_z += h[n - 2] * vh[n - 2];
             result.e_0 += s[n - 1] * vs[n - 1];
+            if (q.empty() || compensator == 0)
+            {
+                if (dh.empty())
+                    continue;
+            }
+            else
+            {
+                q[mode++] = moment;
+            }
+            // On a finite quadrature K is not symmetric. Differentiate x^T K x
+            // with (K+K^T)x, including the dependence of s+g on both densities.
+            for (int j = 0; j < n; ++j)
+            {
+                const auto* col = metric.data() + static_cast<std::size_t>(j) * n;
+                vh[j] += std::inner_product(col, col + n, h, 0.);
+                vs[j] += std::inner_product(col, col + n, s, 0.);
+            }
+            for (const auto& entry : couplings)
+            {
+                const int i = entry.radial;
+                const double b = moments[i] * compensator * vs[n - 1];
+                dh[entry.pair] += entry.gaunt * (vh[i] - b);
+                ds[entry.pair] += entry.gaunt * (vs[i] - b);
+            }
         }
     }
 };
-} // namespace
 
 internal::GapwProducts::GapwProducts(std::span<const std::pair<int, double>> shells)
 {
@@ -228,49 +248,79 @@ internal::GapwProducts::GapwProducts(std::span<const std::pair<int, double>> she
     }
 }
 
-struct GapwAugmentation::Basis
-{
-    int count;
-    std::vector<Channel> channels;
-    std::unique_ptr<const internal::GapwXc> xc;
+internal::GapwLocal::~GapwLocal() = default;
 
-    Basis(const GapwKind& kind, int points, GapwTerm term)
+internal::GapwLocal::GapwLocal(const GapwKind& kind, int points, std::optional<GapwTerm> term)
+{
+    const auto positive = [](double x) { return x > 0 && std::isfinite(x); };
+    if (!positive(kind.core_exponent) || !positive(kind.compensation_exponent) || kind.core_charge < 0 ||
+        !std::isfinite(kind.core_charge))
+        throw std::invalid_argument("GapwKind: supply shells, nonnegative core charge and positive exponents");
+    const internal::GapwProducts products(kind.shells);
+    count = products.count;
+    if (kind.compensation_lmax < 0 || kind.compensation_lmax >= static_cast<int>(products.degrees.size()))
+        throw std::invalid_argument("GapwKind: set compensation_lmax from zero through twice the largest shell l");
+    if (!term || term == GapwTerm::pbe_xc)
     {
-        const auto positive = [](double x) { return x > 0 && std::isfinite(x); };
-        if (!positive(kind.core_exponent) || !positive(kind.compensation_exponent) || kind.core_charge < 0 ||
-            !std::isfinite(kind.core_charge))
-            throw std::invalid_argument("GapwKind: supply shells, nonnegative core charge and positive exponents");
-        const internal::GapwProducts products(kind.shells);
-        count = products.count;
-        if (kind.compensation_lmax < 0 || kind.compensation_lmax >= static_cast<int>(products.degrees.size()))
-            throw std::invalid_argument("GapwKind: set compensation_lmax from zero through twice the largest shell l");
-        if (term == GapwTerm::pbe_xc)
-        {
-            xc = std::make_unique<internal::GapwXc>(products, points);
+        xc = std::make_unique<internal::GapwXc>(products, points);
+        if (term)
             return;
-        }
-        channels.resize(products.degrees.size());
-        for (int l = 0; l < static_cast<int>(channels.size()); ++l)
+    }
+    channels.resize(products.degrees.size());
+    for (int l = 0; l < static_cast<int>(channels.size()); ++l)
+    {
+        const auto& degree = products.degrees[l];
+        auto& channel = channels[l];
+        channel.angular = degree.angular;
+        std::vector<Gaussian> terms;
+        terms.reserve(degree.terms.size() + 2);
+        for (const auto& [power, exponent] : degree.terms)
+            terms.push_back({power, exponent});
+        terms.push_back({l, kind.core_exponent});
+        terms.push_back({l, kind.compensation_exponent});
+        channel.prepare(l, terms, kind, points);
+    }
+}
+
+GapwCenter internal::GapwLocal::hartree(std::span<const double> h, std::span<const double> s,
+                                        std::vector<double>& scratch, std::span<double> q, std::span<double> vh,
+                                        std::span<double> vs) const
+{
+    GapwCenter result;
+    const auto size = static_cast<std::size_t>(count) * (count + 1) / 2;
+    if (h.size() != size || s.size() != size || (!q.empty() && (vh.size() != size || vs.size() != size)) ||
+        (q.empty() && (!vh.empty() || !vs.empty())))
+        throw std::invalid_argument("GAPW requires matching lower triangles");
+    for (const auto& channel : channels)
+    {
+        const auto modes = !q.empty() && channel.compensator != 0 ? channel.angular.size() : 0;
+        if (q.size() < modes)
+            throw std::invalid_argument("Incomplete GAPW moment vector");
+        channel.accumulate(h.data(), s.data(), result, scratch, q.first(modes), vh, vs);
+        q = q.subspan(modes);
+    }
+    return result;
+}
+
+void internal::GapwLocal::add_grid_adjoint(std::span<const double> dual, std::span<double> vh,
+                                           std::span<double> vs) const
+{
+    for (const auto& channel : channels)
+    {
+        if (channel.compensator == 0)
+            break;
+        for (const auto& couplings : channel.angular)
         {
-            const auto& degree = products.degrees[l];
-            auto& channel = channels[l];
-            channel.angular.resize(degree.angular.size());
-            for (std::size_t m = 0; m < degree.angular.size(); ++m)
+            for (const auto& entry : couplings)
             {
-                channel.angular[m].reserve(degree.angular[m].size());
-                for (const auto& entry : degree.angular[m])
-                    channel.angular[m].push_back({entry.pair, entry.radial, entry.weight});
+                const double b = dual.front() * entry.gaunt * channel.moments[entry.radial];
+                vh[entry.pair] += b;
+                vs[entry.pair] += b;
             }
-            std::vector<Gaussian> terms;
-            terms.reserve(degree.terms.size() + 2);
-            for (const auto& [power, exponent] : degree.terms)
-                terms.push_back({power, exponent});
-            terms.push_back({l, kind.core_exponent});
-            terms.push_back({l, kind.compensation_exponent});
-            channel.prepare(l, terms, kind, points);
+            dual = dual.subspan(1);
         }
     }
-};
+}
 
 GapwAugmentation::GapwAugmentation(std::vector<GapwKind> kinds, int radial_points, GapwTerm term)
     : kinds_(std::move(kinds)), radial_points_(radial_points), term_(term)
@@ -392,10 +442,8 @@ double GapwAugmentation::calc_energy(const Frame& input)
 #pragma omp for schedule(static)
         for (int i = 0; i < atoms; ++i)
         {
-            for (const auto& channel : basis[i]->channels)
-            {
-                channel.accumulate(h + offsets[i], s + offsets[i], results[i], scratch);
-            }
+            const auto n = offsets[i + 1] - offsets[i];
+            results[i] = basis[i]->hartree({h + offsets[i], n}, {s + offsets[i], n}, scratch);
         }
     }
     double energy = 0;
