@@ -26,6 +26,7 @@
 #include "atomiverse/cpu/observe/lowdin.h"
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/counterpoise.h"
+#include "atomiverse/cpu/scf/dhf.h"
 #include "atomiverse/cpu/scf/dmet.h"
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/gf2.h"
@@ -172,6 +173,18 @@ Frame hydrated_oh(int count)
         atom(2 + 3 * j, 8, 2.66 + dx, 0.69, 0.41);
         atom(3 + 3 * j, 1, 3.03 + dx, 1.55, 0.63);
         atom(4 + 3 * j, 1, 3.20 + dx, 0.03, 0.85);
+    }
+    return frame;
+}
+
+Frame hydrogen_fluoride_chain(int count)
+{
+    Frame frame(2 * count);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = i % 2 ? 1 : 9;
+        frame.span(kAtom_x)[i] = 3.5 * (i / 2) + .917 * (i % 2);
+        frame.span(kAtom_y)[i] = frame.span(kAtom_z)[i] = 0.;
     }
     return frame;
 }
@@ -349,6 +362,14 @@ void measure(Session& s, auto molecule, int size, auto call, void (*check)(Sessi
     static_assert(true)
 
 // Hartree-Fock and its options
+ATV_CALL("dhf-forces", hydrogen_fluoride_chain, 10, {
+    DHF method{BasisSet::STO3G, 0, 1e-11, 200, {}, 1e-8};
+    const double norm = magnitude(method.calc_forces(frame).forces);
+    if (!std::isfinite(norm) || norm == 0.)
+        throw std::runtime_error("Invalid DHF force norm");
+    return norm;
+});
+
 ATV_CALL("hf-damping", waters, 16, {
     auto hf = rhf();
     hf.set_damping(0.2);

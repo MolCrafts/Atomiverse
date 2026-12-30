@@ -2301,6 +2301,36 @@ The printed energy reproduces **−74.961754 Ha**, the reference value at this
 geometry (LibreTexts *Live Textbook of Physical Chemistry* §28.2,
 cross-checked against PySCF 2.13), within 1 × 10⁻³ Ha.
 
+### Four-component forces on point nuclei
+
+Use `atv.scf.DHF` with an all-electron basis containing only s and p
+shells. This example computes the force on each atom of hydrogen fluoride.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([9, 1], dtype=np.uint32))
+for axis, x in zip("xyz", (0.31, -0.42, 0.79)):
+    atoms.insert(axis, np.array([0.0, x]))
+frame["atoms"] = atoms
+
+dhf = atv.scf.DHF("STO-3G", tol=1e-11, residual=1e-8, max_iter=200)
+forces = dhf.calc_forces(frame)
+print(frame.meta["energy"], forces)  # eV and eV/Å
+```
+
+The returned array has one row per atom. Its columns also appear as
+`fx`, `fy` and `fz` in the Frame, in the Frame's units. A subsequent
+`calc_energy(frame)` preserves them. A nonempty `nuclear_exponents` map
+selects the Gaussian-nucleus energy model, which rejects force requests.
+See the [Dirac–Coulomb derivative](../tutorial/ch03-open-shell.md#point-nucleus-forces)
+for the Hamiltonian and convergence conditions.
+
 ### Python exchange-correlation callbacks
 
 Pass an `atv.scf.XcFunctional` as `xc` to `RKS` or `UKS`. This example uses
