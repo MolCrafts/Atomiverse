@@ -41,7 +41,7 @@ class Dftb3KMesh
         std::optional<FactoredOrbitals> real;
         std::vector<Complex> lower, tau;
         linalg::RealVector eps;
-        std::vector<double> filling;
+        std::vector<double> filling, transformed_diagonal;
         int count = 0;
         Point(std::size_t n, const cpu::electronic::KPoint& k, Image extent);
         void density(int n, bool weighted);

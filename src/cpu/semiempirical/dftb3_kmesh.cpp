@@ -27,6 +27,7 @@ Dftb3KMesh::Point::Point(std::size_t n, const cpu::electronic::KPoint& k, Image 
     {
         lower.resize(n * n);
         tau.resize(n);
+        transformed_diagonal.resize(n);
         matrices.emplace<Matrices<Complex>>(n);
     }
     for (int i = -extent[0]; i <= extent[0]; ++i)
@@ -146,13 +147,33 @@ void Dftb3KMesh::factor()
             k.real->factor(std::get<Matrices<double>>(k.matrices).s);
             continue;
         }
-        const auto& s = std::get<Matrices<Complex>>(k.matrices).s;
-        std::copy_n(s.data(), s.size(), k.lower.data());
+        auto& m = std::get<Matrices<Complex>>(k.matrices);
+        std::copy_n(m.s.data(), m.s.size(), k.lower.data());
         int info = 0;
         zpotrf_("L", &n_, reinterpret_cast<double*>(k.lower.data()), &n_, &info);
         if (info)
         {
             throw std::runtime_error("DFTB3: Bloch overlap is not positive definite");
+        }
+
+        // S = L L†. Cache A = L^-1 H0 L^-† once per geometry. Keep the
+        // original lower H0 for the band energy and store A transposed
+        // in its unused upper triangle, with a separate real diagonal.
+        std::copy_n(m.h0.data(), m.h0.size(), m.c.data());
+        constexpr int type = 1;
+        zhegst_(&type, "L", &n_, reinterpret_cast<double*>(m.c.data()), &n_, reinterpret_cast<double*>(k.lower.data()),
+                &n_, &info);
+        if (info)
+        {
+            throw std::runtime_error("DFTB3: overlap transformation failed");
+        }
+        for (int j = 0; j < n_; ++j)
+        {
+            k.transformed_diagonal[j] = m.c(j, j).real();
+            for (int i = j + 1; i < n_; ++i)
+            {
+                m.h0(j, i) = m.c(i, j);
+            }
         }
     }
 }
@@ -219,31 +240,54 @@ void Dftb3KMesh::solve(const std::vector<double>& half_shift)
     auto* work = reinterpret_cast<double*>(work_.data());
     for (auto& k : points_)
     {
-        std::visit(
-            [&](auto& m) {
-                for (int j = 0; j < n_; ++j)
-                {
-                    for (int i = j; i < n_; ++i)
-                    {
-                        m.c(i, j) = m.h0(i, j) + m.s(i, j) * (half_shift[i] + half_shift[j]);
-                    }
-                }
-            },
-            k.matrices);
         if (k.real)
         {
-            k.real->diagonalize(std::get<Matrices<double>>(k.matrices).c, k.eps);
+            auto& m = std::get<Matrices<double>>(k.matrices);
+            for (int j = 0; j < n_; ++j)
+            {
+                for (int i = j; i < n_; ++i)
+                {
+                    m.c(i, j) = m.h0(i, j) + m.s(i, j) * (half_shift[i] + half_shift[j]);
+                }
+            }
+            k.real->diagonalize(m.c, k.eps);
             continue;
         }
         auto& m = std::get<Matrices<Complex>>(k.matrices);
+        // For diagonal half-shift D, L^-1 (D S + S D) L^-† = 2D + X + X†,
+        // X = L^-1 (D L - L D) is strictly lower triangular. Solve only
+        // the trailing rows of each column panel (n³/6 complex multiply-adds
+        // plus O(panel * n²) edge work).
+        constexpr int panel = 64;
+        constexpr double one[] = {1., 0.};
+        for (int first = 0; first < n_ - 1; first += panel)
+        {
+            const int rows = n_ - first - 1;
+            const int cols = std::min(panel, rows);
+            for (int j = first; j < first + cols; ++j)
+            {
+                for (int i = first + 1; i <= j; ++i)
+                {
+                    m.c(i, j) = 0.;
+                }
+                for (int i = j + 1; i < n_; ++i)
+                {
+                    m.c(i, j) = (half_shift[i] - half_shift[j]) * k.lower[j * n_ + i];
+                }
+            }
+            ztrsm_("L", "L", "N", "N", &rows, &cols, one, reinterpret_cast<double*>(&k.lower[(first + 1) * (n_ + 1)]),
+                   &n_, reinterpret_cast<double*>(&m.c(first + 1, first)), &n_);
+        }
+        for (int j = 0; j < n_; ++j)
+        {
+            m.c(j, j) = k.transformed_diagonal[j] + 2 * half_shift[j];
+            for (int i = j + 1; i < n_; ++i)
+            {
+                m.c(i, j) += m.h0(j, i);
+            }
+        }
         auto* c = reinterpret_cast<double*>(m.c.data());
         int info = 0;
-        constexpr int type = 1;
-        zhegst_(&type, "L", &n_, c, &n_, reinterpret_cast<double*>(k.lower.data()), &n_, &info);
-        if (info)
-        {
-            throw std::runtime_error("DFTB3: overlap transformation failed");
-        }
         // Split the Hermitian solve at T = Q† H' Q. Keep Q in c and tau,
         // and the eigenvectors of T in the still unused density buffer.
         // All energies are needed to decide occupations across points.

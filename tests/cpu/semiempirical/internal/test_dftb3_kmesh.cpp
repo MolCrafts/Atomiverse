@@ -69,6 +69,34 @@ TEST(Dftb3KMesh, PopulationsShareOneFermiGroupAcrossUnequalWeights)
     EXPECT_NEAR(mesh.band_energy(), 0., 1e-12);
 }
 
+TEST(Dftb3KMesh, SolveUpdatesShiftWithComplexOverlap)
+{
+    // H0 = 2 S, |S01| = 3/5. For D = diag(v,-v), the occupied pair has
+    // energy 4 - 4 |v| / sqrt(1 - |S01|²). Differentiating in v gives
+    // 2 (q0 - q1), while q0 + q1 = 2 and Tr(P H0) = 4.
+    const KPointList list{{{.25, 0, 0}}, {1}};
+    Dftb3KMesh mesh(2, 1, sample_kpoints(list), ATV::cpu::Box(ATV::Mat3::diagonal(4., 4., 4.)), 5.);
+    RealMatrix h;
+    h.resize({8, 8});
+    h.fill(0.);
+    RealMatrix s = h;
+    h(0, 0) = h(1, 1) = 2.;
+    mesh.reset(h);
+    h(0, 4) = 1.2;
+    s(0, 4) = .6;
+    mesh.add_block({1, 0, 0}, 0, 1, 1, 1, h, s);
+    mesh.factor();
+    std::vector<double> diag(2);
+    for (double v : {.5, -.5})
+    {
+        mesh.solve({v, -v});
+        mesh.populations(diag);
+        EXPECT_NEAR(diag[0], 1. - 2.5 * v, 1e-12);
+        EXPECT_NEAR(diag[1], 1. + 2.5 * v, 1e-12);
+        EXPECT_NEAR(mesh.band_energy(), 4., 1e-12);
+    }
+}
+
 TEST(Dftb3KMesh, SolveRedistributesOccupiedColumnsAcrossComplexPoints)
 {
     // Self hopping -1 gives -2 cos(2πk) = -1 and +1. With equal weights
