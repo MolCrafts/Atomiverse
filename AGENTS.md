@@ -5,6 +5,19 @@ The rules of this repository, each stated once, here. Step-by-step procedures ar
 [`docs/developer/project-contract.md`](docs/developer/project-contract.md) and the other
 pages of `docs/developer/`.
 
+Run commands from the repository root unless the guide specifies otherwise.
+
+| Task | Guide |
+| --- | --- |
+| Write, select or diagnose unit tests and physics regressions | [atomiverse-test](.agents/skills/atomiverse-test/SKILL.md) |
+| Prepare a batch job, run CUDA or MPI tests, or profile on a GPU | [atomiverse-cluster](.agents/skills/atomiverse-cluster/SKILL.md) |
+| Edit the manual, API reference or roadmap and check the site | [atomiverse-docs](.agents/skills/atomiverse-docs/SKILL.md) |
+| Bump a version, rehearse packaging or publish a release | [atomiverse-release](.agents/skills/atomiverse-release/SKILL.md) |
+
+Combine guides as needed. For a CUDA test, use the test guide to select the
+case and the cluster guide to run it. For a release rehearsal, stop at local
+checks. The guides do not authorize job submissions, pushes or publication.
+
 ## What this is
 
 Atomiverse is an engine for multiscale, multiphysics atomistic simulation:
@@ -22,8 +35,8 @@ Two backends, CPU and CUDA, sit behind one Driver/Component/Frame API.
 |---|---|
 | `include/atomiverse/`, `src/` | mirrored header / implementation trees: `cpu/`, `cuda/`, and what both read: `core/`, `electronic/`, `potentials/`, `semiempirical/`, `portable/` |
 | `tests/` | unit tests only (gtest `atv_tests`, plus `atv_tests_cuda` / `atv_tests_mpi`) |
-| `regressions/` | end-to-end checks against physical principles, one file each (`pytest regressions`); a new method is one row in `catalog.py` |
-| `benchmarks/` | timing of Atomiverse itself: one program, `atv_perf`, with one case per driver or component (`ATV_PERF_CASE`); no other program runs here; never registered with ctest; no results in git |
+| `regressions/` | end-to-end checks with `pytest regressions`, one file per principle; `suite.csv` names every case and its roadmap row, as described in [the regression guide](regressions/README.md) |
+| `benchmarks/` | timing of Atomiverse itself: one program, `atv_perf`, with one case per driver or component (`ATV_PERF_CASE`); no other program runs here; never registered with ctest; `suite.csv` says what is timed next to other programs and `results.csv`, the only results in git, how fast it was: work that was timed against one renews its row with `suite.py add` in the same commit ([the unit of a case](benchmarks/README.md#the-unit-one-case)) |
 | `examples/` | API examples by audience: `cpp/` (numbered), `python/`, `cli/`, `extensions/`; compiled by the unit gate, never run by it |
 | `docs/` + `zensical.toml` | the manual (Zensical); `docs/roadmap/` is the **only** place that states what is implemented on which backend |
 | `app/`, `python/` | the `atomiverse` CLI and the nanobind wheel (`python/tests/` for Python tests) |
@@ -197,79 +210,61 @@ registered as tests.
 
 ## Testing
 
-`tests/` holds only single-function / single-method unit tests mirroring the
-source layout, linked into one gtest executable `atv_tests` (plus
-`atv_tests_cuda` / `atv_tests_mpi`; a dedicated executable only for a test
-that needs its own link line). The suite runs in seconds: a test has 10 s. The
-presets run 8 tests at a time; `ctest --preset cpu-unit -j N` changes it for one run.
+Use [atomiverse-test](.agents/skills/atomiverse-test/SKILL.md) for test design,
+registration, presets and reproduction commands.
 
-- **One test file per source file**: `tests/<path>/test_<stem>.{cpp,cu}` tests
-  `include/atomiverse/<path>/<stem>.*` (or `src/<path>/<stem>.*`);
-  `tests/mpi/<path>/` holds the multi-rank tests of `cpu/<path>/`,
-  `tests/app/` mirrors `app/atomiverse/`. No topic files
-  (`test_<stem>_<topic>`), no module-level files.
-- **One suite per class**: the suite (or fixture) is the name of the class
-  under test; free functions use the CamelCase of the file stem.
-- **One test per function and direction**: the test name starts with the
-  function (`Constructor` for construction and argument checks) and states
-  the behaviour (`StepRejectsUphillTrial`, `ComputeMatchesFiniteDifference`).
-  No two tests check the same function in the same direction.
-- A check shared by sibling classes is written once as a template in a
-  `<topic>_helpers.h` beside the tests, with one short test per class.
-- Each file is one line of `tests/unit_tests.cmake`
-  (`atv_unit_test(<file> [REQUIRES <domain>...] [RANKS <n>...] [SERIAL]
-  [OWN_EXE ...])`).
-- **Hardware is a configure-time fact, never a runtime skip.** A CUDA test
-  named `*On<Two|Four|Eight>Gpus` needs that many devices; it is registered
-  (label `multigpu`) only when `-DATV_TEST_GPUS=<count>` (default 1) covers it, and asserts the count.
-  `atv_tests_cuda` fails at start-up on a host with fewer devices than
-  `ATV_TEST_GPUS`. MPI files list their world sizes in `RANKS`; a test that
-  holds only at some of them is named `*On<One|Two|...>[Or<...>]Rank(s)`
-  (`OnOneRank`, `OnTwoOrFourRanks`), is registered at those sizes only and
-  asserts the size with `atv_test::world_size_is` (`tests/mpi/world_size.h`).
-  Build-config facts (OpenMP, ID width) gate a test at compile time, never
-  by `GTEST_SKIP`.
-- **No end-to-end of any kind** in `tests/`: no full SCF/MD/vib/MC solve,
-  convergence loop, timing or external-engine comparison.
-- **No reading outside the repository** at build or test time. In-tree
-  parameter data (`basis_data/`) is part of the source.
-- **No style / surface / architecture gates**: no grep scrubs, no scripts via
-  `add_test`, no test reading the source tree. No opt-in switch: if it is
-  registered, it runs.
-- **Python** tests live in `python/tests/` (pytest).
-- **`regressions/` checks principles, end to end**: energy conservation, force =
-  −dE/dR, stress, symmetry, size consistency, the variational principle, ensembles,
-  vibrations. One principle, one file; a method is a row, never a new file. No
-  number of another program goes there: reference values are constants in the unit tests.
-- An oracle is a number another code printed (program + version/sha + input +
-  output line), a literature value with citation, an analytic result, or a
-  `cpu-twin` of a pinned CPU case. Never an oracle: Atomiverse's own earlier
-  output, an Atomiverse-only finite difference as the sole check, a numpy
-  re-implementation, or a twin with a different Hamiltonian. No script
-  of this repository installs or runs another program: write the number into the
-  test, with the program, its version and the input; a large table goes to
-  `tests/data/reference/*.npy` (`tests/support/reference.h`).
-- After class-layout changes, rebuild every consuming translation unit;
-  mixed-layout binaries are not numerical evidence.
-- Never set `OMP_PROC_BIND` / `OMP_PLACES` when timing a BLAS-bound path
-  (SCF, GPW, plane-wave, DFTB SCC): it single-threads OpenBLAS.
+- `tests/` holds single-function or single-method unit tests. Mirror the
+  source layout, one file per source, one suite per class, one test per
+  function and direction. Register each file once with `atv_unit_test` in
+  `tests/unit_tests.cmake`. Only a distinct link line warrants its own
+  executable. Python tests live in `python/tests/`.
+- Keep complete solves, convergence loops, timing, source scans and style or
+  architecture checks out of CTest. Read input data only from the repository
+  at build and test time. Never add a runtime skip or opt-in gate for a
+  registered test. Configure for real GPU counts and MPI ranks and assert
+  those requirements. Gate OpenMP and ID width at compile time.
+  In mixed builds CTest prefixes CPU GoogleTest names with `cpu.` to keep
+  their labels separate from CUDA tests with the same suite and case.
+- Ordinary unit presets allow 10 seconds per case and run up to eight at
+  once. [The test definitions](tests/CMakeLists.txt) set one OpenMP thread
+  per test or MPI rank by default. Reduce parallelism on a busy host.
+- Pin independent numbers in unit tests. Give the program, version or SHA,
+  input and output line, or cite the analytic or literature source. A CPU
+  twin must use the same Hamiltonian and settings. Never install or run a
+  reference engine from repository scripts. Prior Atomiverse output, an
+  Atomiverse-only finite difference or a NumPy rewrite cannot serve as an
+  independent oracle. Keep large tables in `tests/data/reference/*.npy` and
+  read them through `tests/support/reference.h`.
+- Check end-to-end physical principles with pytest in `regressions/`. Keep
+  one file per principle. Add a row for a method. Leave other programs'
+  numbers in unit tests.
+- After a class-layout change rebuild every consuming translation unit.
+  Mixed-layout binaries give no numerical evidence. Leave `OMP_PROC_BIND`
+  and `OMP_PLACES` unset when timing BLAS-bound SCF, GPW, plane-wave or
+  DFTB SCC paths.
 
 ## Build and gates
 
-`uvx pre-commit install` once per clone. A commit, a merge included, checks its own files; a push
-runs the checks of `.github/ci.toml` that it affects (`.github/check.py cpp python regressions`,
-incremental, in `build/check`). Nothing else runs before `dev`; `master` runs every
-check on every platform. Do not run the same tests by hand before a push. Never bypass
-the hooks with `--no-verify`. The hooks call `molci`, installed with
-`uv tool install git+https://github.com/MolCrafts/molcrafts-ci@v1`.
+Install `molci` with `uv tool install git+https://github.com/MolCrafts/molcrafts-ci@v1`
+and run `uvx pre-commit install` once per clone. Commits and merges check their
+own files. On push, `python3 .github/check.py push` checks changed C++ lines
+with clang-tidy before calling `molci push`. The [affected checks](.github/ci.toml)
+reuse the CPU build if clang-tidy prepared one for that push.
+C++, Python and physics regressions run together with
+`python3 .github/check.py cpp python regressions` in `build/check`.
+Read the push summary for checks deferred by the local time limit.
+`master` runs every check on its configured platforms. Do not run the same
+tests by hand before a push. Never bypass the hooks with `--no-verify`.
 
-GitHub has no GPU: run `.github/check.py cuda` on a host with one, or the job script of
-the `atomiverse-cluster` skill. A change to CUDA numerics also runs with
-`-DATV_CUDA_PREC_MODE=mixed` and `-DATV_CUDA_PREC_MODE=single`.
+For CUDA, run `python3 .github/check.py cuda` on a GPU host or follow
+[atomiverse-cluster](.agents/skills/atomiverse-cluster/SKILL.md) for a batch job.
+A change to CUDA numerics also runs with `-DATV_CUDA_PREC_MODE=mixed` and
+`-DATV_CUDA_PREC_MODE=single`.
 
 | Tool | Files | When |
 |---|---|---|
 | clang-format, ruff, gersemi, shellcheck, typos | C++/CUDA, Python, CMake, shell, all text | every commit |
+| Agent Skills and local links | guides and their supporting files | commit and merge, with batch selection checks on push and `master` |
 | clang-tidy | C++; the changed lines, on `master` every file | push (`check.py tidy-diff`), `master` (`check.py tidy`) |
 | clang-tidy on CUDA | every `.cu` file, read as clang reads the host side | by hand (`check.py tidy-cuda`; needs the CUDA toolkit, no GPU) |
 | compiler warnings as errors | C++ | every build of `check.py` (`-DATV_WARNINGS_AS_ERRORS=ON`) |
@@ -282,16 +277,10 @@ single-precision atom columns (`check.py float`): spell a column type `StorageRe
 Worktrees share compiled objects through `ccache` and link with `lld`, when these are
 installed.
 
-```bash
-cmake --workflow --preset cpu-unit # classical configure+build+test
-cmake --preset cpu-unit-hf && cmake --build --preset cpu-unit-hf && ctest --preset cpu-unit-hf
-cmake --workflow --preset cuda-unit # CUDA unit tests, on a host with a GPU
-```
-
-`CMakePresets.json` holds the presets. Work on one domain with its closure only (e.g.
-semiempirical: `ATV_BUILD_SEMIEMPIRICAL` and `ATV_BUILD_EVALUATE` ON, everything else OFF).
-The options are listed in the contract, "Build options". C++ is compiled with
-`-march=native`: build on the kind of CPU that runs the program.
+Use the smallest domain and its dependency closure in
+[the module DAG](cmake/AtvProductModules.cmake). Check the
+[presets](CMakePresets.json) and [build options](docs/developer/project-contract.md#build-options).
+C++ is compiled with `-march=native`, so build on the kind of CPU that runs the program.
 
 ### Lists that many branches extend
 
@@ -353,48 +342,50 @@ Detail: the contract and [`docs/developer/index.md`](docs/developer/index.md).
 
 ## Documentation
 
-The manual is built with Zensical and the shared MolCrafts theme from
-`zensical.toml`. The C++ API reference is part of the site: pages under `docs/api/` use
-`::: ATV::<qualified name>` blocks, which the `cpp` mkdocstrings handler of
-`molcrafts-zensical-theme` renders from the header comments (it runs the
-`doxygen` executable internally; there is no Doxyfile).
-A new public entry point gets a `:::` line in `docs/api/<page>-symbols.txt`, or on
-the page itself when prose there introduces it.
+Follow [atomiverse-docs](.agents/skills/atomiverse-docs/SKILL.md) for publication,
+roadmap operations and strict builds. Run `python3 .github/check.py docs`
+with uv and Doxygen. The check installs documentation dependencies in an
+isolated environment and needs no Rust toolchain.
 
-```bash
-uv run --with zensical --with molcrafts-zensical-theme zensical serve   # live preview
-```
-
-- **Adding a page is two edits**: the markdown under `docs/` and its `nav`
-  entry in `zensical.toml`; a page absent from `nav` is not published.
-- **No custom CSS or HTML** in product docs: no stylesheets,
-  `extra_css`/`extra_javascript`, `custom_dir`, raw HTML or `molcrafts-*`
-  class names. Missing visual treatment is fixed in the theme. The
-  exceptions are `[project.extra.molcrafts].accent` in `zensical.toml` and the
-  map of `docs/roadmap/index.md`.
-- **`docs/roadmap/`** is the only place that states what runs on which
-  backend; a capability is claimed only with evidence. Read it before
-  planning work around a method. Change it with `molci roadmap`, never by hand
-  and never by drawing:
-  - Found a gap (census, research, review)?
-    `molci roadmap add "<name>" --chapter <file> --section <words>` writes an empty
-    dot. It stops when a similar row exists: use that row.
-  - Code, tests and docs of a capability are finished? In the same commit,
-    `molci roadmap mark <id> cpu=done cuda=partial --evidence <test file>`.
-  - `molci roadmap find <words>` prints ids and states.
-    `molci roadmap verify` runs in the commit hook.
-  - The map (`docs/assets/roadmap/` and the README part) is rendered on `dev` with
-    `molci roadmap render --out docs/assets/roadmap --readme README.md`, not on a
-    feature branch.
-- **API comments**: every public symbol has `@brief`, `@param` (with units) and
-  `@return`.
+- Pair every new page in `docs/` with its `nav` entry in `zensical.toml`.
+  Use the shared MolCrafts theme. No custom CSS, JavaScript, raw HTML,
+  template overrides or theme classes in product docs. Preserve the theme
+  accent and the map in `docs/roadmap/index.md`.
+- Give public C++ symbols a header `@brief`, `@param` with units and `@return`
+  as applicable. Register new public entry points with a `:::` directive on
+  the API page or in its symbol list.
+- Only `docs/roadmap/` states backend capabilities. Use `molci roadmap` for
+  changes. Read the [roadmap](docs/roadmap/index.md) before planning work on
+  a method. Reuse existing rows, require evidence for claims and update the
+  row in the same commit as the code, tests and docs. The commit hook runs
+  `molci roadmap verify`. Never render the map by hand: every merge into
+  `master` does it there (`.github/workflows/readme.yml`).
 
 ## Workflow
 
 Develop on `dev`; worktrees branch off `dev`. `dev` takes direct pushes. `master` is the
-released state: it takes only pull requests from `dev`, never a commit of its own. Where
+released state: it takes only pull requests from `dev`, never a commit of its own but the drawn roadmap. Where
 they differ, `dev` describes the current behaviour. A contributor without write access
 opens a pull request against `dev`.
 
 Releases ship the pure `atomiverse` wheel and sdist to PyPI; the native extension is built
-on the user's machine from the matching tag. The steps are in the `atomiverse-release` skill.
+on the user's machine from the matching tag. Follow
+[atomiverse-release](.agents/skills/atomiverse-release/SKILL.md) for version bumps,
+local package checks and publication.
+
+## Maintaining these guides
+
+Keep shared policy here and task-specific steps in the relevant
+`.agents/skills/<name>/SKILL.md`. Follow the [Agent Skills specification](https://agentskills.io/specification).
+Use relative links from each skill to its scripts and supporting material.
+After changing skills, run the [harness check](.github/check_harness.py)
+and verify the affected examples against the checkout. The check uses
+`skills-ref` to validate each directory and generate the discovery prompt,
+then checks local links and headings. The full check also runs the
+[batch selection tests](.agents/skills/atomiverse-cluster/scripts/check_jobs.sh)
+with Bash and CMake 3.25+ on the local machine.
+
+```bash
+uv run --script .github/check_harness.py --skills-only  # commit and merge
+uv run --script .github/check_harness.py                # full check
+```

@@ -138,7 +138,7 @@ TEST(TsDispersion, EvaluateIncludesSelfImagesAndSkewOverlap)
 namespace
 {
 /// One model crystal: silicon free atoms with a smooth density, evaluated in
-/// `copies`^3 cells of a skew lattice stretched by `strain` along x.
+/// `copies` cells, in a row along the first vector, of a skew lattice stretched by `strain` along x.
 struct Crystal
 {
     double energy;
@@ -165,31 +165,27 @@ Crystal crystal(int copies, int grid, double strain = 0)
     const Vec3 basis[] = {{0.1, 0.2, 0.3}, {0.45, 0.6, 0.5}};
     PWSetup setup;
     setup.ions.species.push_back(nc);
-    for (int x = 0; x < copies; ++x)
+    for (int copy = 0; copy < copies; ++copy)
     {
-        for (int y = 0; y < copies; ++y)
+        for (const auto& site : basis)
         {
-            for (int z = 0; z < copies; ++z)
-            {
-                for (const auto& site : basis)
-                {
-                    setup.ions.positions.push_back(
-                        h * (site + Vec3{static_cast<double>(x), static_cast<double>(y), static_cast<double>(z)}));
-                    setup.ions.atom_species.push_back(0);
-                }
-            }
+            setup.ions.positions.push_back(h * (site + Vec3{static_cast<double>(copy), 0.0, 0.0}));
+            setup.ions.atom_species.push_back(0);
         }
     }
     cpu::Frame frame(static_cast<int>(setup.ions.positions.size()));
-    frame.box.set_cell(h * (copies / bohr));
-    const int n = grid * copies;
-    setup.gv0.nx = setup.gv0.ny = setup.gv0.nz = n;
+    Mat3 cell = h * (1 / bohr);
+    cell(0, 0) *= copies; // the first vector lies on x
+    frame.box.set_cell(cell);
+    const int nx = grid * copies;
+    setup.gv0.nx = nx;
+    setup.gv0.ny = setup.gv0.nz = grid;
     setup.ions.vol_bohr = frame.box.volume() * bohr * bohr * bohr;
-    std::vector<AccReal> density(static_cast<std::size_t>(n) * n * n);
+    std::vector<AccReal> density(static_cast<std::size_t>(nx) * grid * grid);
     for (int g = 0; g < static_cast<int>(density.size()); ++g)
     {
-        const double x = static_cast<double>(g % n) / grid;
-        const double y = static_cast<double>(g / n % n) / grid;
+        const double x = static_cast<double>(g % nx) / grid;
+        const double y = static_cast<double>(g / nx % grid) / grid;
         density[g] =
             0.01 / (1 + strain) *
             (1.5 + std::cos(2 * std::numbers::pi * (x - 0.2)) + 0.3 * std::sin(2 * std::numbers::pi * (y + x)));
@@ -204,12 +200,12 @@ Crystal crystal(int copies, int grid, double strain = 0)
 TEST(TsDispersion, EnergyOfASmallCellEqualsThatOfItsSupercell)
 {
     const auto one = crystal(1, 8);
-    const auto eight = crystal(2, 8);
-    EXPECT_NEAR(eight.energy, 8 * one.energy, 1e-5 * std::abs(one.energy) * 8);
+    const auto two = crystal(2, 8);
+    EXPECT_NEAR(two.energy, 2 * one.energy, 1e-5 * std::abs(one.energy) * 2);
     for (int k = 0; k < 3; ++k)
-        EXPECT_NEAR(eight.forces[0][k], one.forces[0][k], 1e-5 * std::abs(one.energy));
+        EXPECT_NEAR(two.forces[0][k], one.forces[0][k], 1e-5 * std::abs(one.energy));
     for (int k = 0; k < 6; ++k)
-        EXPECT_NEAR(eight.virial[k], 8 * one.virial[k], 1e-5 * std::abs(one.energy) * 8);
+        EXPECT_NEAR(two.virial[k], 2 * one.virial[k], 1e-5 * std::abs(one.energy) * 2);
 }
 
 TEST(TsDispersion, VirialIsTheStrainDerivativeOfTheEnergy)

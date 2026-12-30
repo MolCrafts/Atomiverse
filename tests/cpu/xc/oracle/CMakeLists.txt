@@ -30,10 +30,11 @@ foreach(stem xc_functional xc_internal)
     set_target_properties(test_cpu_xc_oracle_${stem} PROPERTIES CXX_STANDARD 20)
     gtest_discover_tests(
         test_cpu_xc_oracle_${stem}
+        ${ATV_CPU_TEST_PREFIX}
         DISCOVERY_MODE PRE_TEST
         PROPERTIES
             TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
-            LABELS "unit;xc_oracle"
+            LABELS "unit\;xc_oracle"
             ${ATV_TEST_THREAD_PROPERTIES}
     )
 endforeach()

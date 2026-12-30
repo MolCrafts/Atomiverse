@@ -520,10 +520,7 @@ TEST(SlaterDeterminant, PySCFDensityOccupationsAndPermutations)
     auto r = density_cpu_rows().at(1);
     density_cpu_check(r);
     // Reverse each coefficient/occupation panel together, retaining raw values.
-    for (auto pair : {std::make_pair(&r.ca, &r.fa), std::make_pair(&r.cb, &r.fb)})
-    {
-        auto& c = *pair.first;
-        auto& f = *pair.second;
+    const auto reverse_panel = [&r](auto& c, auto& f) {
         for (size_t j = 0; j < f.size() / 2; ++j)
         {
             size_t other = f.size() - 1 - j;
@@ -531,7 +528,9 @@ TEST(SlaterDeterminant, PySCFDensityOccupationsAndPermutations)
             for (int i = 0; i < r.n; ++i)
                 std::swap(c[i + static_cast<size_t>(r.n) * j], c[i + static_cast<size_t>(r.n) * other]);
         }
-    }
+    };
+    reverse_panel(r.ca, r.fa);
+    reverse_panel(r.cb, r.fb);
     density_cpu_check(r);
     // Exactly zero columns are excluded before reading NaN/Inf. Tiny positive
     // occupations contribute O(1) and must never be screened.

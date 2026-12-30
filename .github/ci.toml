@@ -8,23 +8,23 @@ python = "3.12"
 rust = true
 
 [check.versions]
+rust = false
 run = "python3 .github/check.py versions"
 
+[check.harness]
+rust = false
+paths = ["AGENTS.md", ".agents/skills/*", ".github/check_harness.py", ".pre-commit-config.yaml"]
+run = "uv run --script .github/check_harness.py"
+
 [check.test]
-paths = ["include/*", "src/*", "tests/*", "examples/*", "app/*", "cmake/*", "CMakeLists.txt", "python/*", "regressions/*", "rust-toolchain.toml"]
+paths = [
+    "include/*", "src/*", "tests/*", "examples/*", "app/*", "benchmarks/*",
+    "cmake/*", "CMakeLists.txt", "CMakePresets.json", "python/*", "regressions/*",
+    "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
+    ".github/workflows/test.yml", ".pre-commit-config.yaml",
+]
 os = ["linux", "macos"]
-setup = '''
-if [ "$(uname)" = Darwin ]; then
-    export HOMEBREW_NO_AUTO_UPDATE=1
-    brew install --quiet libomp openblas fftw ninja ccache doxygen
-else
-    sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends \
-        libopenblas-pthread-dev libfftw3-dev zlib1g-dev ninja-build ccache doxygen
-fi &&
-echo "CCACHE_DIR=$GITHUB_WORKSPACE/build/ccache" >> "$GITHUB_ENV" &&
-echo "CCACHE_MAXSIZE=2G" >> "$GITHUB_ENV" &&
-echo "ATV_CHECK_CACHE=$GITHUB_WORKSPACE/build/check-cache" >> "$GITHUB_ENV"
-'''
+setup = "bash .github/setup_native.sh"
 cache = ["build/ccache", "build/check-cache"]
 timeout = 120
 run = "python3 .github/check.py cpp python regressions"
@@ -37,34 +37,40 @@ run = "python3 .github/check.py package"
 
 [check.docs]
 stage = "master"
+rust = false
 setup = "sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends doxygen"
 timeout = 60
 run = "python3 .github/check.py docs"
 
 [check.lint]
 stage = "master"
+rust = false
 run = "uvx pre-commit run --all-files --show-diff-on-failure"
 
 [check.tidy]
 stage = "master"
-setup = "sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libopenblas-pthread-dev libfftw3-dev zlib1g-dev ninja-build ccache"
+setup = "bash .github/setup_native.sh"
+cache = ["build/ccache", "build/check-cache"]
 timeout = 240
 run = "python3 .github/check.py tidy"
 
 [check.sanitize]
 stage = "master"
-setup = "sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libopenblas-pthread-dev libfftw3-dev zlib1g-dev ninja-build ccache"
+setup = "bash .github/setup_native.sh"
+cache = ["build/ccache", "build/check-cache"]
 timeout = 180
 run = "python3 .github/check.py sanitize"
 
 [check.float]
 stage = "master"
-setup = "sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libopenblas-pthread-dev libfftw3-dev zlib1g-dev ninja-build ccache"
+setup = "bash .github/setup_native.sh"
+cache = ["build/ccache", "build/check-cache"]
 timeout = 120
 run = "python3 .github/check.py float"
 
 [check.mpi]
 stage = "master"
-setup = "sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends libopenblas-pthread-dev libfftw3-dev zlib1g-dev ninja-build ccache libopenmpi-dev openmpi-bin"
+setup = "bash .github/setup_native.sh libopenmpi-dev openmpi-bin"
+cache = ["build/ccache", "build/check-cache"]
 timeout = 120
 run = "python3 .github/check.py mpi"

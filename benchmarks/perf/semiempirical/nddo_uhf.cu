@@ -4,7 +4,7 @@
 namespace
 {
 using namespace atv_perf;
-ATV_PERF_CASE(s, {"semiempirical.nddo-uhf.cuda",
+ATV_PERF_CASE(s, {"semiempirical.nddo-uhf-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,
                   "Standalone AM1 doublet forces on aminoalkoxy or "

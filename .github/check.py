@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tomllib
 import zipfile
+from functools import cache, lru_cache
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -76,12 +77,12 @@ def only_one(directory: Path):
 
 
 def environment() -> None:
-    """The Python environment of the checks: every dependency, not the two projects."""
+    """Install the dependencies used by the build and test checks."""
     os.environ["UV_PYTHON"] = (ROOT / "python/.python-version").read_text(encoding="utf-8").strip()
     if not PYTHON.exists():
         run("uv", "venv", "--quiet", VENV)
     project = "python/pyproject.toml"
-    extras = [f"--extra={name}" for name in ("dev", "native", "docs")]
+    extras = [f"--extra={name}" for name in ("dev", "native")]
     # molpy itself comes from the checkout; this only brings its dependencies.
     run(
         "uv",
@@ -109,8 +110,12 @@ def only(directory: Path, pattern: str) -> Path:
     return found
 
 
+@cache
 def molpy_wheel() -> Path:
     """Install molpy at MOLPY_COMMIT, built once with the command Atomiverse gives its users."""
+    # Use the same Rust for the molpy wheel and the C++ bridge.
+    os.environ["RUSTUP_TOOLCHAIN"] = rust()
+    os.environ.update(CARGO_PROFILE_RELEASE_LTO="false", CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16")
     environment()
     sys.path.insert(0, str(ROOT / "python/src"))
     from atomiverse.cli.build import build_env, build_molpy_wheel_command
@@ -156,9 +161,6 @@ def share_rust(tree: Path) -> Path:
     return tree
 
 
-built: set[str] = set()
-
-
 def configuration(kind: str) -> dict[str, str]:
     """The CMake definitions of a build in ``build/check/<kind>``."""
     os.environ["ATV_MOLPY_PATH"] = str(molpy_cache() / "molpy")
@@ -169,9 +171,8 @@ def configuration(kind: str) -> dict[str, str]:
         ]
         os.environ["CMAKE_PREFIX_PATH"] = os.pathsep.join(prefixes)
     molpy_wheel()
-    from atomiverse.cli.build import BuildState, run_config, state_file_in_build
-    from atomiverse.cli.config import PRODUCT_MODULES, InstallConfig
-    from atomiverse.cli.source import resolve_source
+    from atomiverse.cli.config import PRODUCT_MODULES, InstallConfig, resolve_defines
+    from atomiverse.cli.source import molpy_source_root, resolve_source
 
     real = "float" if kind == "float" else "double"
     modules = {name: name not in ("cuda", "hip") or name == kind for name in PRODUCT_MODULES}
@@ -200,9 +201,9 @@ def configuration(kind: str) -> dict[str, str]:
             "CORROSION_TOOLS_RUST_TOOLCHAIN": rust(),
         },
     )
-    build = WORK / kind
-    run_config(config, resolve_source(str(ROOT)), build_dir=build)
-    return BuildState.load(state_file_in_build(build)).defines
+    # Validate both checkouts without changing the user's active CLI build.
+    source = resolve_source(str(ROOT))
+    return resolve_defines(config) | {"ATV_MOLPY_PATH": str(molpy_source_root(source.root))}
 
 
 def ships(wheel: Path, *names: str) -> None:
@@ -213,11 +214,10 @@ def ships(wheel: Path, *names: str) -> None:
         sys.exit(f"{wheel.name} lacks {', '.join(sorted(missing))}")
 
 
-def native(kind: str = "cpu") -> Path:
-    """Build and install the native wheel; its CMake tree also holds the unit tests."""
+@cache
+def native_wheel(kind: str) -> Path:
+    """Build each backend once, even when checks switch between wheels."""
     build = WORK / kind
-    if kind in built:
-        return build / "cmake"
     defines = configuration(kind)
     from atomiverse.cli.build import build_env, build_wheel_command
 
@@ -227,10 +227,19 @@ def native(kind: str = "cpu") -> Path:
     run(*command, env=tool_path(build_env(jobs())))
     wheel = only(build / "dist", "atomiverse-*.whl")
     ships(wheel, "py.typed", "_atomiverse.pyi")
-    install(wheel)
-    built.clear()  # the environment holds one wheel
-    built.add(kind)
-    return build / "cmake"
+    return wheel
+
+
+@lru_cache(maxsize=1)
+def native(kind: str = "cpu") -> Path:
+    """Only one wheel can be active in the check environment at a time."""
+    tree = WORK / kind / "cmake"
+    # The pre-push parent just installed this wheel for clang-tidy. Consume
+    # its hint once, scoped to this checkout. Never infer freshness from disk.
+    pushed = os.environ.pop("ATV_PUSH_BUILD", None)
+    if pushed != str(tree) or not (tree / "compile_commands.json").is_file():
+        install(native_wheel(kind))
+    return tree
 
 
 def ctest(tree: Path, *selection: str, timeout: str = TIMEOUT) -> None:
@@ -337,7 +346,7 @@ def compiled(tree: Path) -> set[str]:
     return {entry["file"] for entry in commands}
 
 
-def check_tidy_diff() -> None:
+def check_tidy_diff() -> Path | None:
     """clang-tidy on the lines that the push (or this branch, outside a push) changes."""
     base = (
         os.environ.get("PRE_COMMIT_FROM_REF")
@@ -353,7 +362,7 @@ def check_tidy_diff() -> None:
     skipped += [":!*basis_data/*", ":!*lebedev_data.h", ":!src/cpu/xc/wb97m/*"]
     names = subprocess.check_output([*changed, "--name-only", "--", "*.cpp", "*.h", *skipped], cwd=ROOT, text=True)
     if not names:
-        return
+        return None
     tree = native()
     built = compiled(tree)
     files = [name for name in names.splitlines() if name.endswith(".h") or str(ROOT / name) in built]
@@ -362,6 +371,16 @@ def check_tidy_diff() -> None:
         # The driver takes the last "+N" of a hunk header, so cut the code that git appends to it.
         diff = re.sub(r"(?m)^(@@ [^@]* @@).*", r"\1", diff)
         tidy("clang-tidy-diff.py", "-p1", "-path", tree, input=diff, text=True)
+    return tree
+
+
+def check_push() -> None:
+    """Keep clang-tidy mandatory, outside the time budget of molci push."""
+    tree = check_tidy_diff()
+    env = os.environ.copy()
+    if tree is not None:
+        env["ATV_PUSH_BUILD"] = str(tree)
+    run("molci", "push", env=env)
 
 
 def cpp_build(kind: str, **extra: str) -> Path:
@@ -414,16 +433,19 @@ def check_cpp() -> None:
     ctest(tree, "-LE", "mpi|cuda")
 
 
-def check_python() -> None:
+def native_pytest(directory: str) -> None:
     native()
     run(PYTHON, "-I", "-c", "from atomiverse._binding import require_cpp; require_cpp()")
-    run(PYTHON, "-m", "pytest", "python/tests", "-q")
+    run(PYTHON, "-m", "pytest", directory, "-q")
+
+
+def check_python() -> None:
+    native_pytest("python/tests")
 
 
 def check_regressions() -> None:
     """The laws of physics, end to end (regressions/README.md)."""
-    native()
-    run(PYTHON, "-m", "pytest", "regressions", "-q")
+    native_pytest("regressions")
 
 
 def check_float() -> None:
@@ -432,8 +454,18 @@ def check_float() -> None:
 
 
 def check_docs() -> None:
-    molpy_wheel()
-    run(PYTHON, "-m", "zensical", "build", "--clean", "--strict")
+    deps = toml("python/pyproject.toml")["project"]["optional-dependencies"]["docs"]
+    run(
+        "uv",
+        "run",
+        "--no-project",
+        "--isolated",
+        *(f"--with={dep}" for dep in deps),
+        "zensical",
+        "build",
+        "--clean",
+        "--strict",
+    )
 
 
 def check_package() -> None:
@@ -446,6 +478,7 @@ def check_package() -> None:
     wheel = only(out, "atomiverse-*.whl")
     ships(wheel, "py.typed")
     install(wheel)
+    native.cache_clear()
     run(PYTHON, "-m", "pytest", "python/tests/test_pure_import.py", "python/tests/test_install_cli.py", "-q")
 
 
@@ -465,11 +498,6 @@ def main(names: list[str]) -> None:
     if not names or set(names) - set(CHECKS):
         sys.exit(f"usage: .github/check.py {{{','.join(CHECKS)}}}...")
     os.environ.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
-    # molpy's wheel and the C++ bridge exchange frames only when one Rust built both;
-    # molpy's own rust-toolchain.toml would choose another for the wheel.
-    os.environ["RUSTUP_TOOLCHAIN"] = rust()
-    # molpy's release profile (LTO, one codegen unit) is for the published wheel.
-    os.environ.update(CARGO_PROFILE_RELEASE_LTO="false", CARGO_PROFILE_RELEASE_CODEGEN_UNITS="16")
     os.environ.setdefault("CCACHE_BASEDIR", str(ROOT))
     for name in names:
         CHECKS[name]()

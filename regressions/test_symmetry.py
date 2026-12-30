@@ -12,27 +12,28 @@ def _rotation():
 
 
 @claiming(SYMMETRY)
-def test_energy_and_forces_follow_the_symmetry_of_space(method):
+def test_energy_and_forces_follow_the_symmetry_of_space(method, baseline, check):
     system = method.system()
-    start = method(system, FORCE)
+    start = baseline(method)
     numbers = system.numbers
     size = np.linalg.norm(start.forces)
     allowed = 1e-6 * size + 1e-7 + method.grid
 
     def same(state, forces, what):
-        assert abs(state.energy - start.energy) < 10 * method.noise + 1e-12 * abs(start.energy) + method.grid, what
-        np.testing.assert_allclose(state.forces, forces, rtol=0, atol=allowed, err_msg=what)
+        bound = 10 * method.noise + 1e-12 * abs(start.energy) + method.grid
+        check(f"{what}_energy", abs(state.energy - start.energy), bound, "eV")
+        check(f"{what}_forces", abs(state.forces - forces), allowed, "eV/A")
 
-    assert abs(start.forces.sum(axis=0)).max() < allowed, "the forces do not add up to zero"
+    check("net_force", abs(start.forces.sum(axis=0)), allowed, "eV/A")
     same(method(system.moved([0.37, -0.21, 0.53]), FORCE), start.forces, "translation")
 
     i, j = next((i, j) for i in range(len(numbers)) for j in range(len(numbers) - 1, i, -1) if numbers[i] == numbers[j])
     order = np.arange(len(numbers))
     order[[i, j]] = j, i
-    same(method(system.swapped(i, j), FORCE), start.forces[order], "exchange of equal atoms")
+    same(method(system.swapped(i, j), FORCE), start.forces[order], "exchange")
 
     if system.cell is None:
         torque = np.cross(system.xyz, start.forces).sum(axis=0)
-        assert abs(torque).max() < allowed * max(1, abs(system.xyz).max()), "the torque is not zero"
+        check("torque", abs(torque), allowed * max(1, abs(system.xyz).max()), "eV")
         turn = _rotation()
         same(method(system.rotated(turn), FORCE), start.forces @ turn.T, "rotation")

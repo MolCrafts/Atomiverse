@@ -7,8 +7,31 @@ the output of another program. Reference numbers belong to the unit tests in
 
 ```sh
 python3 .github/check.py regressions   # builds what is needed
-python -m pytest regressions         # with atomiverse installed
+python -m pytest regressions           # with atomiverse installed
+python3 regressions/suite.py status    # every case and its roadmap row
 ```
+
+## The unit
+
+The smallest unit is a **case**: one method on one small system, or one kind of
+dynamics, sampler, energy ladder or Hessian. A **principle** is applied to a case,
+which makes one pytest test, such as `test_force.py::…[potentials.lj]`. A test
+makes one or more **checks**, each a number and the bound it must stay below.
+
+A case is called `AREA.NAME`. The area is the module of `atomiverse` that is under
+test and follows from the first `ATV_BUILD_*` flag of the row; `NAME` is the `name` of
+the row, in lower case with hyphens. `suite.csv` has one row per case:
+
+| Column | Meaning |
+|---|---|
+| `case` | the name, as pytest prints it |
+| `roadmap` | the capability it covers, `PAGE/ID` as `molci roadmap find` prints it; empty if the roadmap has none |
+
+`suite.py check` runs at every commit and refuses a malformed name, a name that is there
+twice and an unknown roadmap row. `test_suite.py` fails if a case is missing in
+`suite.csv` or has no regression.
+
+## The principles
 
 One principle, one file:
 
@@ -25,18 +48,36 @@ One principle, one file:
 
 ## Adding a method
 
-Add one row; write no new file and no new check.
+Add one row, and its name to `suite.csv`; write no new file and no new check.
 
 - **Energy, force, stress, symmetry, size:** a `Method` row in `catalog.py` names the
   system, the call and the principles that the method claims. All files that state
   these principles pick it up. Systems are in `systems.py`; use one that is there.
   `strain` names the strains a stress is tested with, `grid` what a real-space grid
-  adds to the errors.
+  adds to the errors. Use `_PAIRS` for force fields that set a neighbor list.
+  Keep each system factory deterministic. Force, symmetry, size and Hessian tests
+  share the read-only starting result for each method's default system in one pytest
+  session. Each displaced, rotated, permuted or doubled system gets a fresh calculation.
 - **Dynamics, samplers, energy ladders, Hessians:** a row in the list `ROWS` of the file.
   Conservation has one row for each *kind* of dynamics, not one for each method:
   `test_force.py` already shows that the forces of a method fit its energy.
 
 A new file needs a principle that is not in the table.
+
+## Results
+
+`python -m pytest regressions --results out.json` writes every check, and
+`python3 regressions/suite.py status out.json` shows for each case and principle how much
+of its bound the tightest check used: 100 % is the limit. The file is not committed.
+
+| Key | Meaning |
+|---|---|
+| `schema`, `end_unix_s` | `atomiverse.regression-result/1`, and when the run ended |
+| `results[]` | one per test: `case`, `principle` (its file), `status` (`ok`, `wrong_answer`, `error`, `skipped`), `reason`, `seconds`, `checks` |
+| `checks[]` | the form of `atomiverse.perf-result/2` of the benchmarks: `name`, `kind`, `value`, `bound`, `unit`, `pass`, `justification` |
+
+A principle states every check through the `check` fixture, `check(name, value, bound, unit)`,
+which records the number and fails the test above the bound.
 
 ## Rules
 

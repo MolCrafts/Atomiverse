@@ -46,7 +46,7 @@ int main(int argc, char** argv)
                          "(ATV_TEST_GPUS), found %d (cudaGetDeviceCount: %s). "
                          "Run it on such a host: "
                          "cmake --workflow --preset cuda-unit, or "
-                         ".agents/skills/atomiverse-cluster/gpu_job.sh; "
+                         ".agents/skills/atomiverse-cluster/scripts/gpu_job.sh; "
                          "reconfigure with "
                          "-DATV_TEST_GPUS=<count> for another host; check "
                          "CUDA_VISIBLE_DEVICES and the driver (nvidia-smi).\n",
