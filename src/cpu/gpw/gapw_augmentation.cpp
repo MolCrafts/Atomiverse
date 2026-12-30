@@ -414,9 +414,9 @@ double GapwAugmentation::calc_energy(const Frame& input)
             for (int i = 0; i < atoms; ++i)
             {
                 const auto n = offsets[i + 1] - offsets[i];
-                const std::span hard(h + offsets[i], n);
-                const std::span soft(s + offsets[i], n);
-                failure.run(i, [&] { evaluate(i, hard, soft, scratch); });
+                const std::span hard_density(h + offsets[i], n);
+                const std::span soft_density(s + offsets[i], n);
+                failure.run(i, [&] { evaluate(i, hard_density, soft_density, scratch); });
             }
         }
         failure.rethrow();
