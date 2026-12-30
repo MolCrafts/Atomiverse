@@ -433,7 +433,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
         .def_prop_ro(
             "init_guess",
             [](const Handle& self) {
-                const auto entry = std::ranges::find(guesses, self.method.init_guess(), &Guess::second);
+                const auto* const entry = std::ranges::find(guesses, self.method.init_guess(), &Guess::second);
                 if (entry == std::end(guesses))
                     throw std::logic_error("unknown initial density policy");
                 return entry->first;
@@ -442,7 +442,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
         .def(
             "set_init_guess",
             [](Handle& self, const std::string& guess) {
-                const auto entry = std::ranges::find(guesses, guess, &Guess::first);
+                const auto* const entry = std::ranges::find(guesses, guess, &Guess::first);
                 if (entry == std::end(guesses))
                     throw std::invalid_argument("init_guess must be hcore, minao, huckel or sap");
                 self.method.set_init_guess(entry->second);
