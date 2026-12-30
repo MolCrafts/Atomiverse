@@ -148,6 +148,8 @@
 ::: ATV::cpu::scf::MP2DensityResult
 ::: ATV::cpu::scf::MP2Result
 ::: ATV::cpu::scf::MP2Result::e_corr_singles
+::: ATV::cpu::scf::MP4
+::: ATV::cpu::scf::MP4Result
 ::: ATV::cpu::scf::Polarizability
 ::: ATV::cpu::scf::NEVPT2
 ::: ATV::cpu::scf::NEVPT2Result

@@ -768,6 +768,10 @@ def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
 
 
+def _mp4(frame):
+    return atv.scf.MP4(atv.scf.RHF("STO-3G", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
+
+
 def _vertical_cpcm(frame):
     reference = atv.scf.CPCM("STO-3G")
     target = atv.scf.CPCM("6-31G")
@@ -2722,6 +2726,7 @@ METHODS = [
     Method("df-casci", water, energy_only(_df_casci), frozenset({SYMMETRY}), (_HF,)),
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("mp4", water, energy_only(_mp4), frozenset({SYMMETRY, SIZE}), (_HF,)),
     # Rotating the 302-point switched cavity shifts numerical forces by up to 0.00089 eV/Å.
     Method("vertical-cpcm", water, energy_only(_vertical_cpcm), frozenset({SYMMETRY}), (_HF,), grid=1e-3),
     Method("f12-pairs", water, energy_only(_f12_pairs), frozenset({SYMMETRY}), (_HF,)),

@@ -647,7 +647,9 @@ MP4Result MP4<Method>::calc_energy(Frame& frame, const SCFInitialGuess* guess)
         throw std::invalid_argument("MP4::calc_energy: RI-MP4 is not implemented — set ri=RI::None");
     drive_converged(mf, frame, guess, "MP4::calc_energy");
     mf.materialize_eri_();
-    return mp4_energy(mf.integral_view_(), mf.determinant(), mf.energy(), frozen_);
+    const MP4Result result = mp4_energy(mf.integral_view_(), mf.determinant(), mf.energy(), frozen_);
+    frame.meta.get(kEnergy) = result.e_tot * units::kHartreeInEv;
+    return result;
 }
 
 DMETResult DMET::calc_energy(Frame& frame)

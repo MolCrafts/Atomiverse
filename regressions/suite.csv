@@ -332,3 +332,4 @@ potentials.dihedral-helix,force-fields/helical-torsion-harmonics
 scf.gks,dft/molecular-dft-u-δscf-dft-gks
 potentials.tersoff-mod,force-fields/modified-tersoff-bond-order
 potentials.bond-gaussian,force-fields/gaussian-mixture-bond-free-energies
+scf.mp4,post-hf/rmp4-sdtq

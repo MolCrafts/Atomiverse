@@ -812,6 +812,7 @@ void bind_scf(nb::module_& m)
     bind_kpoint_hf(m);
     using ATV::cpu::scf::MP2Result;
     using ATV::cpu::scf::MP3Result;
+    using ATV::cpu::scf::MP4Result;
     using ATV::cpu::scf::RHF;
     using ATV::cpu::scf::RKS;
     using ATV::cpu::scf::UHF;
@@ -1770,7 +1771,21 @@ void bind_scf(nb::module_& m)
         .def_ro("e_corr_mp2", &MP3Result::e_corr_mp2)
         .def_ro("e_corr_mp3", &MP3Result::e_corr_mp3)
         .def_ro("frozen", &MP3Result::frozen);
+
+    nb::class_<MP4Result>(m, "MP4Result", "Canonical RMP4 energies in Hartree.")
+        .def_ro("e_tot", &MP4Result::e_tot)
+        .def_ro("e_corr", &MP4Result::e_corr)
+        .def_ro("e_corr_mp2", &MP4Result::e_corr_mp2)
+        .def_ro("e_corr_mp3", &MP4Result::e_corr_mp3)
+        .def_ro("e_corr_mp4", &MP4Result::e_corr_mp4)
+        .def_ro("e_corr_s", &MP4Result::e_corr_s)
+        .def_ro("e_corr_d", &MP4Result::e_corr_d)
+        .def_ro("e_corr_t", &MP4Result::e_corr_t)
+        .def_ro("e_corr_q", &MP4Result::e_corr_q)
+        .def_ro("frozen", &MP4Result::frozen);
     bind_restricted_mp<ATV::cpu::scf::MP3<RHF>, MethodHandle<RHF>>(m, "MP3", "Canonical MP3 on a CPU RHF reference.");
+    bind_restricted_mp<ATV::cpu::scf::MP4<RHF>, MethodHandle<RHF>>(m, "MP4",
+                                                                   "Canonical MP4(SDTQ) on a CPU RHF reference.");
 
     using CC2 = ReferenceRun<ATV::cpu::scf::CC2<RHF>, MethodHandle<RHF>>;
     using ATV::cpu::scf::CC2Result;

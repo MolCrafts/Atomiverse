@@ -337,3 +337,4 @@ component.dihedral.helix,cpu,"46,656 beads, 42,768 torsions, 100 fixed-melt eval
 scf.gks,cpu,H3 (120 deg) + 8 waters (27 atoms),1,AMD EPYC 9655 96-Core Processor,3.83129,PySCF 2.15.1,92.1653,24.06,8187087e2,2026-12-29
 component.pair.tersoff-mod,cpu,50653 liquid Si at 2500 K,1,AMD EPYC 9655 96-Core Processor,0.133923,LAMMPS 2025.7.22.4.0,0.387721,2.90,30bb16eec,2026-12-30
 md.bond-gaussian,cpu,100 Gaussian bond launches on 49284 bonds in 50653 LJ beads at density 0.8,1,AMD EPYC 9655 96-Core Processor,0.207111,LAMMPS 22 Jul 2025 Update 4,0.25406,1.23,d3a58bc0c,2026-12-30
+scf.mp4,cpu,"14 waters, 42 atoms, 98 Cartesian STO-3G AOs, RHF + MP4(SDTQ)",1,AMD EPYC 9655 96-Core Processor,42.2549,PySCF 2.15.1 (RCCSD moments),49.3129,1.17,65cfda265,2026-12-30
