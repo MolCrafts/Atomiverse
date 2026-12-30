@@ -118,12 +118,25 @@ Frame waters_with_oh(int count)
     return frame;
 }
 
+Frame solvated(int solute_atoms, int count)
+{
+    const Frame chain = waters(count);
+    Frame frame(solute_atoms + chain.nlocal());
+    frame.box = chain.box;
+    for (int i = 0; i < chain.nlocal(); ++i)
+    {
+        frame.span(kAtom_atomic_number)[i + solute_atoms] = chain.span(kAtom_atomic_number)[i];
+        frame.span(kAtom_mass)[i + solute_atoms] = chain.span(kAtom_mass)[i];
+        for (const auto& key : {kAtom_x, kAtom_y, kAtom_z})
+            frame.span(key)[i + solute_atoms] = chain.span(key)[i];
+    }
+    return frame;
+}
+
 /// Two atoms along z, 6 Å beside `count` waters.
 Frame diatomic(int number, double bond, int count)
 {
-    const Frame chain = waters(count);
-    Frame frame(2 + chain.nlocal());
-    frame.box = chain.box;
+    Frame frame = solvated(2, count);
     for (int i = 0; i < 2; ++i)
     {
         frame.span(kAtom_atomic_number)[i] = number;
@@ -132,12 +145,21 @@ Frame diatomic(int number, double bond, int count)
         frame.span(kAtom_y)[i] = 0;
         frame.span(kAtom_z)[i] = i * bond;
     }
-    for (int i = 0; i < chain.nlocal(); ++i)
+    return frame;
+}
+
+Frame hydrogen_triangle(int count)
+{
+    Frame frame = solvated(3, count);
+    const double radius = 4 * units::kBohrInAngstrom / std::numbers::sqrt3;
+    for (int i = 0; i < 3; ++i)
     {
-        frame.span(kAtom_atomic_number)[i + 2] = chain.span(kAtom_atomic_number)[i];
-        frame.span(kAtom_mass)[i + 2] = chain.span(kAtom_mass)[i];
-        for (const auto& key : {kAtom_x, kAtom_y, kAtom_z})
-            frame.span(key)[i + 2] = chain.span(key)[i];
+        const double angle = 2 * std::numbers::pi * i / 3;
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_mass)[i] = 1.008;
+        frame.span(kAtom_x)[i] = -6.;
+        frame.span(kAtom_y)[i] = radius * std::cos(angle);
+        frame.span(kAtom_z)[i] = radius * std::sin(angle);
     }
     return frame;
 }
@@ -619,6 +641,30 @@ ATV_CALL("uhf-polarizability", hydrated_oh, 1, {
 });
 
 // Density functionals
+// atv_perf run --case scf.gks-cpu --size 8 --threads 1 --warmup 1 --repeats 1 (27 atoms, 59 spatial AOs).
+// AMD EPYC 9655, one busy thread each, one-minute load 111–195. Five alternating warm rounds with
+// PySCF 2.15.1 GKS.kernel. Best times were 3.83129 s for the driver, 3.70487 s for calc_energy
+// and 92.1653 s for PySCF.
+// STO-3G, noncollinear LSDA, level 3, no density pruning, energy 1e-11 Ha, gradient 1e-8 Ha, 200 steps maximum.
+// Equilateral H3 (side 4 Bohr), with one xy spin per hydrogen at
+// azimuths 0, 120 and 240 degrees. Neutral, unpolarized atoms in the waters.
+ATV_CALL("gks", hydrogen_triangle, 8, {
+    const std::size_t n = 3 + 7 * ((frame.nlocal() - 3) / 3);
+    cpu::linalg::CplxMatrix seed({2 * n, 2 * n});
+    seed.fill(0.);
+    for (std::size_t i = 0; i < 3; ++i)
+    {
+        seed(i, i) = seed(i + n, i + n) = 0.5;
+        seed(i, i + n) = std::polar(0.5, -2 * std::numbers::pi * i / 3);
+        seed(i + n, i) = std::conj(seed(i, i + n));
+    }
+    constexpr std::array occupations{1., 1., 2. / 3., 2. / 3., 2. / 3., 0.5, 0.5};
+    for (std::size_t i = 3; i < n; ++i)
+        seed(i, i) = seed(i + n, i + n) = occupations[(i - 3) % occupations.size()];
+    GKS method(BasisSet::STO3G);
+    method.set_initial_density(seed);
+    return method.calc_energy(frame).energy_ha;
+});
 // atv_perf run --case scf.rks-cpu --variant def2-msvp --size 32 --threads 8
 // AMD EPYC 9655, 8 threads, best of five alternating warm runs per system.
 // PBE with Hcore, exact J, Fine/level 3, 1e-11 Ha energy and 1e-8 residual.
@@ -1128,6 +1174,19 @@ ATV_PERF_CASE(s, {"scf.uks-tddft-cpu",
         s.check_oracle("strength_" + label, result.oscillator_strength.at(i), strength[i], 1e-6, 0., "", source);
     }
 }
+// atv_perf run --case scf.cvs-ip-adc2x-cpu --size 20 --threads 1 --warmup 1 --repeats 1
+// 20 waters 4 Å apart, Cartesian STO-3G, RHF (1e-11 Ha, residual 1e-9), 20 core orbitals, three roots.
+// AMD EPYC 9655, one thread, best of five alternating warm calls per program.
+// Native 48.4983 s vs PySCF 2.15.1 72.0620 s. Separate Python series 44.6387 s vs PySCF 2.15.1 72.5447 s.
+// Both series used PySCF kernel_gs, RADCIPCVS.gen_matvec in sqrt(2I-P) coordinates and davidson1
+// with 20 core guesses, max_space=512, residual 1e-9 Ha, no properties and approximate transition moments.
+ATV_CALL("cvs-ip-adc2x", waters, 20, {
+    RHF reference{BasisSet::STO3G, 0, 1e-11, 200};
+    reference.set_convergence(1e-11, 1e-9);
+    const auto hf = solved(std::move(reference), frame);
+    const auto roots = ADC{hf}.cvs_ip_adc2x(frame.nlocal() / 3, 3);
+    return roots.energy_ev.at(0) + roots.energy_ev.at(1) + roots.energy_ev.at(2);
+});
 ATV_CALL("ea-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.ea_adc2().energy_ev.front();

@@ -127,6 +127,7 @@
 ::: ATV::cpu::scf::GF2Result
 ::: ATV::cpu::scf::GHF
 ::: ATV::cpu::scf::GHF::coulomb_matrix
+::: ATV::cpu::scf::GKS
 ::: ATV::cpu::scf::GradientResult
 ::: ATV::cpu::scf::HF3c
 ::: ATV::cpu::scf::HF3cResult

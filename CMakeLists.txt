@@ -657,6 +657,7 @@ if(ATV_BUILD_PATH)
         $<$<BOOL:${ATV_BUILD_MD}>:src/cpu/bias/abf.cpp>
         src/cpu/bias/distance_cv.cpp
         src/cpu/bias/angle_cv.cpp
+        src/cpu/bias/coordination_cv.cpp
         src/cpu/bias/dihedral_cv.cpp
         src/cpu/bias/rmsd_cv.cpp
         src/cpu/bias/harmonic_bias.cpp
@@ -1016,6 +1017,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/uadc_ip.cpp
             src/cpu/scf/internal/uadc3_ip.cpp
             src/cpu/scf/internal/ea_adc.cpp
+            src/cpu/scf/internal/ip_adc2x.cpp
             src/cpu/scf/g0w0.cpp
             src/cpu/scf/g0w0_cd.cpp
             src/cpu/scf/rpa.cpp
@@ -1033,6 +1035,8 @@ if(ATV_BUILD_HF)
             src/cpu/scf/complex_ghf.cpp
             src/cpu/scf/internal/complex_ghf.cpp
             src/cpu/scf/internal/spinor_jk.cpp
+            src/cpu/scf/gks.cpp
+            src/cpu/scf/internal/gks.cpp
             src/cpu/scf/dhf.cpp
             src/cpu/scf/internal/dhf.cpp
             src/cpu/scf/internal/dhf_attraction.cpp

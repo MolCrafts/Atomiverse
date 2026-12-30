@@ -52,12 +52,14 @@ improper topology. The CPU class2 bond, angle, dihedral and improper retain the 
 | Anharmonic MM3 bond stretching | ✓ | ○ | MM3 stretch in Evaluate and MD with physical length scaling and periodic virials. [evidence](../../python/tests/test_bond_mm3.py) |
 | Meltable wormlike chain angle (MWLC) | ✓ | ○ | [evidence](../../python/tests/test_angle_mwlc.py) |
 | Restrained harmonic bonds | ✓ | ○ | Single-rank Evaluate and MD retain initial positions by tag and reimage them in the current cell. [evidence](../../python/tests/test_bond_harmonic_restrain.py) |
+| Helical torsion harmonics | ✓ | ○ | Signed Guo–Thirumalai harmonics in local Evaluate and MD, including the planar force regularization. [evidence](../../python/tests/test_dihedral_helix.py) |
 | Harmonic bond in squared distance | ✓ | ○ | SquaredDistance in Evaluate and MD uses K(r² − r₀²)², including coincident endpoints. [evidence](../../tests/cpu/potentials/test_bond_squared_distance.cpp) |
 | Fourier angle | ✓ | ✓ | Local Evaluate and MD with per-type K, C0, C1 and C2, including straight angles. Single GPU, one angle style per CUDA MD run. [LAMMPS reference](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/angle-fourier/REFERENCE.md) |
 | FENE bond | ✓ | ✓ | Pure `BondFene` uses the shared law in `core/fene.h`. The LAMMPS pin sets ε=0 inside the WCA range. CUDA tests cover overstretch and untyped bonds. See also the FENE+WCA composition below. [C++ and Python Evaluate pins](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/charmm-public-proof/REFERENCE.md) |
 | Tabulated bond | ✓ | ○ | Linear lookup with independent energy and force tables in single-rank Evaluate and MD. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/bond-table) Independent linear and clamped cubic energy and radial force lookup in Evaluate and MD. [evidence](../../python/tests/test_bond_table.py) |
 | Tabulated angle | ✓ | ○ | Linear and spline lookup of independent energy and signed angular force in single-rank Evaluate and MD. [evidence](../../tests/cpu/potentials/test_angle_table.cpp) |
 | Tabulated dihedral | ✓ | ○ | Periodic linear and cubic energy and torque tables. Without a torque column (NOF) the torque is the centered grid difference or the spline derivative. [evidence](../../tests/cpu/potentials/test_dihedral_table.cpp) |
+| Angle-tapered tabulated dihedral | ✓ | ○ | TableCut weights periodic linear or cubic tables by both adjacent bends in Evaluate and MD. [evidence](../../python/tests/test_dihedral_table_cut.py) |
 | Expanded FENE bond (fene/expand) | ✓ | ✓ | BondFeneExpand in local Evaluate and MD. Both spring and repulsive core use the signed offset. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/bond-fene-expand) |
 | Morse bond | ✓ | ○ | Single-rank BondMorse in Evaluate and MD, including Python. [LAMMPS pins](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/bond-morse/REFERENCE.md) |
 | Cosine angle (Kremer–Grest bending) | ✓ | ✓ | `AngleCosine` evaluates K(1+cos θ). C++ and Python match the acute and obtuse LAMMPS pins in FP64, including the small center force in `cosine-obtuse`. Python Evaluate also matches the two-type chain. CUDA MD accepts one angle style per run. [C++ and Python Evaluate pins](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/charmm-public-proof/REFERENCE.md) |
@@ -139,6 +141,7 @@ stack, which reduces the total only.
 | Cubic spline tabulated pair (table spline) | ✓ | ○ | [evidence](../../tests/cpu/potentials/test_pair_table.cpp) |
 | Periodic FMM as MD KSpace | ✓ | ○ | Neutral fixed orthorhombic cells on one rank. PeriodicFMM supplies energy, forces and six virials in Evaluate and MD. [evidence](../../tests/cpu/potentials/test_periodic_fmm.cpp) |
 | Damped shifted force Coulomb | ✓ | ✓ | C++ `PairCoulDSF` with polynomial screening, self energy and special weights. [LAMMPS Evaluate cases](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/damped-coulomb/REFERENCE.md) CPU Python supports local Evaluate, MD and Minimize. CUDA Python supports local Evaluate and MD. Both drivers match the LAMMPS pins on both backends. |
+| Geometric and sixth-power mixing for cutoff LJ | ✓ | ○ | Typed LJCut and LJCutCoulLong mix sizes and LJ cutoffs independently. Explicit pairs override the rule. Arithmetic mixing remains the default. [evidence](../../python/tests/test_lj_mixing.py) |
 | Mie (mie/cut) | ✓ | ✓ | Local MD and Evaluate with scalar and mixed typed Mie coefficients, pair cutoffs and optional shifts. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/mie-cut) |
 | Wolf Coulomb | ✓ | ✓ | C++ `PairCoulWolf` with independent energy and force shifts, self energy and special weights. [LAMMPS Evaluate cases](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/damped-coulomb/REFERENCE.md) CPU Python supports local Evaluate, MD and Minimize. CUDA Python supports local Evaluate and MD. Both drivers match the LAMMPS pins on both backends. |
 | Reaction-field | ○ | ○ | |
@@ -168,6 +171,7 @@ stack, which reduces the total only.
 | Tabulated three-body potentials | ✓ | ○ | [evidence](../../python/tests/test_three_body_table.py) |
 | Type-selective local-density embedding | ✓ | ○ | [evidence](../../python/tests/test_pair_local_density.py) |
 | Tersoff | ✓ | ○ | Original style with ordered triples and radial shift through Evaluate in metal units. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/tersoff) |
+| Modified Tersoff bond order | ✓ | ○ | [evidence](../../python/tests/test_tersoff_modified.py) |
 
 ## 5. Coarse-grained / ML
 

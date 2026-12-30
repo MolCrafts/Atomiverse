@@ -17,6 +17,7 @@ component.constraint.settle,cpu,,,,,LAMMPS,,1.41,,2026-12-28
 component.constraint.shake-nvt,cpu,,,,,LAMMPS,,0.74,,2026-12-26
 component.dihedral.multi-harmonic,cpu,"46,656 atoms",,,,LAMMPS 20250722,,1.55,,2026-12-27
 component.dihedral.table,cpu,"50,616 atoms",,,,LAMMPS,,1.36,,2026-12-28
+component.dihedral.table-cut,cpu,"50653 beads, 46546 weighted spline torsions, LJ melt, 100 torsion kernel calls",1,AMD EPYC 9655 96-Core Processor,0.770771,LAMMPS 22 Jul 2025 Update 4,0.605551,0.79,54161d50a,2026-12-30
 component.fix.aveforce,cpu,,,,,LAMMPS,,1.56,,2026-12-28
 component.fix.dfield,cpu,"46,656 atoms",,,,LAMMPS,,3.02,,2026-12-27
 component.fix.dfield,cuda,"46,656 atoms",,,,LAMMPS,,7.50,,2026-12-27
@@ -326,3 +327,13 @@ scf.casci-gradient,cpu,"Asymmetric H86, 172 Cartesian 6-31G AOs, RHF + CASCI(6,6
 component.pair.lj-dipole-cut,cpu,"46,656 dipolar sites, 10 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.404247,LAMMPS 22 Jul 2025 Update 4,1.5607,3.86,ac7e18fdd,2026-12-30
 component.pair.lj-sf-dipole-sf,cpu,"46,656 dipolar sites, 10 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.284415,LAMMPS 22 Jul 2025 Update 4,1.2832,4.51,ac7e18fdd,2026-12-30
 md.bond-table-spline,cpu,"20 evaluations of 50653 beads in 1369 LJ chains at density 0.8, 49284 bonds, spline 1024",1,AMD EPYC 9655 96-Core Processor,0.211546,LAMMPS 22 Jul 2025 Update 4,1.59296,7.53,c4c5fdfd9,2026-12-30
+sampling.coordination-cv,cpu,"50653 sites, 512 centers, rho*=0.8, 100 evaluations",1,AMD EPYC 9655 96-Core Processor,1.78978,OpenMM 8.6.1.dev-b399af4,21.2185,11.86,1de431d65,2026-12-30
+md.lj-mixing,cpu,"46,656 atoms, sixthpower, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,1.1198,LAMMPS 22 Jul 2025 Update 4,2.49422,2.23,1a5e96972,2026-12-29
+md.lj-mixing-evaluate,cpu,"238,328 atoms, sixthpower, one force evaluation",1,AMD EPYC 9655 96-Core Processor,0.153392,LAMMPS 22 Jul 2025 Update 4,0.216793,1.41,95d636ceb,2026-12-30
+md.lj-mixing-long,cpu,"46,656 atoms, sixthpower, PPPM 64³, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,3.49002,LAMMPS 22 Jul 2025 Update 4,8.81894,2.53,1a5e96972,2026-12-29
+md.lj-mixing-long-evaluate,cpu,"85,184 atoms, sixthpower, PPPM 64³, one force evaluation",1,AMD EPYC 9655 96-Core Processor,0.123363,LAMMPS 22 Jul 2025 Update 4,0.1986,1.61,95d636ceb,2026-12-30
+scf.cvs-ip-adc2x,cpu,"20 waters, STO-3G, 20 core orbitals, 3 roots",1,AMD EPYC 9655 96-Core Processor,48.4983,PySCF 2.15.1,72.062,1.49,7e36249c4,2026-12-29
+md.sllod-psllod,cpu,"46656 LJ atoms, x erate .01, p-SLLOD, 100 steps",1,AMD EPYC 9655 96-Core Processor,0.656393,LAMMPS 2025.7.22.4.0,1.62685,2.48,1473e5435,2026-12-30
+component.dihedral.helix,cpu,"46,656 beads, 42,768 torsions, 100 fixed-melt evaluations",1,AMD EPYC 9655 96-Core Processor,0.409058,LAMMPS 22 Jul 2025 Update 4,0.49421,1.21,823916a1a,2026-12-30
+scf.gks,cpu,H3 (120 deg) + 8 waters (27 atoms),1,AMD EPYC 9655 96-Core Processor,3.83129,PySCF 2.15.1,92.1653,24.06,8187087e2,2026-12-29
+component.pair.tersoff-mod,cpu,50653 liquid Si at 2500 K,1,AMD EPYC 9655 96-Core Processor,0.133923,LAMMPS 2025.7.22.4.0,0.387721,2.90,30bb16eec,2026-12-30

@@ -53,13 +53,12 @@ R4TypeCoeff = _cpp.R4TypeCoeff
 #: * ``LJCut(epsilon [energy], sigma [length], cutoff [length], s12=1, s13=1, s14=1,
 #:   energy_shift=True)`` — one ε/σ for every pair
 #:   (``cpu::PairLJCut(epsilon, sigma, cutoff)``);
-#: * ``LJCut(coeffs, cutoff [length], s12=1, s13=1, s14=1, energy_shift=True)`` —
-#:   a list of
-#:   :data:`LJTypeCoeff` rows (``cpu::PairLJCut(coeffs, cutoff)`` /
-#:   ``cuda::PairLJCut``). The table is completed as follows: an
-#:   unlisted pair mixes Lorentz–Berthelot (geometric ε, arithmetic σ) and
-#:   takes the arithmetic mean of the two diagonal cutoffs; a listed row
-#:   overrides; a type with no diagonal row has no LJ site. ``cutoff`` is the
+#: * ``LJCut(coeffs, cutoff [length], s12=1, s13=1, s14=1, energy_shift=True,
+#:   mix="arithmetic")`` accepts :data:`LJTypeCoeff` rows. The read-only
+#:   ``mix`` selects Lorentz–Berthelot (``"arithmetic"``), geometric means
+#:   (``"geometric"``) or Waldman–Hagler (``"sixthpower"``). Unlisted pairs
+#:   mix σ and cutoff separately. An explicit row overrides all three
+#:   parameters. A type with no diagonal has no LJ site in unlisted pairs. ``cutoff`` is the
 #:   default for rows that name none; the neighbor list must cover the
 #:   largest per-pair cutoff.
 #:
@@ -76,11 +75,10 @@ R4TypeCoeff = _cpp.R4TypeCoeff
 LJCut = _cpp.PairLJCut
 
 #: Fused typed Lennard-Jones + Ewald real-space Coulomb —
-#: ``cpu::PairLJCutCoulLong(coeffs, alpha
-#: [1/Å], cutoff [length])`` / ``cuda::PairLJCutCoulLong`` with identical
-#: semantics. ``coeffs`` are :data:`LJTypeCoeff` rows completed as for
-#: :data:`LJCut`; Coulomb uses ``cutoff``, each LJ pair its own cutoff. The
-#: real-space half of an Ewald split: install ``KSpacePME`` at the same
+#: ``LJCutCoulLong(coeffs, alpha [1/length], cutoff [length], mix="arithmetic")``.
+#: The read-only ``mix`` selects the same rule for :data:`LJTypeCoeff` rows as
+#: :data:`LJCut`. Coulomb uses ``cutoff`` and each LJ pair uses its own cutoff.
+#: Install a reciprocal solver such as ``KSpaceEwald`` at the same
 #: ``alpha``, and a per-atom ``charge`` column. Setters:
 #: ``set_special_bonds(lj12, lj13, lj14, c12, c13,
 #: c14)``, ``set_special_bonds_amber()`` (the default: LJ 0/0/½, Coulomb

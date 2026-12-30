@@ -277,6 +277,59 @@ print(atoms["x"] + 10.0 * atoms["ix"])
 print(frame.meta["energy"] + frame.meta["kinetic"])
 ```
 
+## Mixing cutoff Lennard-Jones pairs
+
+Supply one diagonal row per interacting type using the frame's `type_id`.
+For unlisted pairs, `LJCut` and `LJCutCoulLong` apply the chosen distance
+rule separately to the two sizes and the two LJ cutoffs. With
+$G=\sqrt{\epsilon_i\epsilon_j}$ the choices are
+
+| `mix` | Distance for inputs $a,b$ | Well depth |
+| --- | --- | --- |
+| `"arithmetic"` (default, Lorentz–Berthelot) | $(a+b)/2$ | $G$ |
+| `"geometric"` | $\sqrt{ab}$ | $G$ |
+| `"sixthpower"` (Waldman–Hagler) | $[(a^6+b^6)/2]^{1/6}$ | $2G\sigma_i^3\sigma_j^3/(\sigma_i^6+\sigma_j^6)$ |
+
+An explicit cross row overrides all three mixed values in either order.
+Omitting the cutoff on any row selects the global cutoff. The last row
+wins, including rows added with `set_type_coeff`. An unlisted pair with
+a missing diagonal has no LJ interaction. The neighbor list must cover
+the largest cutoff. Energy shifts use each pair's own LJ cutoff.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(10.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint64))
+atoms.insert("mass", np.ones(2))
+atoms.insert("charge", np.array([0.25, -0.25]))
+atoms.insert("x", np.array([2.0, 3.2]))
+atoms.insert("y", np.ones(2))
+atoms.insert("z", np.ones(2))
+frame["atoms"] = atoms
+
+pair = atv.potentials.pair
+rows = [pair.LJTypeCoeff(1, 1, 0.8, 0.95, 2.5), pair.LJTypeCoeff(2, 2, 1.2, 1.05)]
+for term in (pair.LJCut(rows, 2.75, mix="geometric"), pair.LJCutCoulLong(rows, 0.55, 2.75, mix="sixthpower")):
+    sim = atv.Evaluate(device="cpu", units="lj")
+    sim.set_neighbor(atv.neighbor.NeighborList(2.75, 0.3))
+    sim.set_evaluator(term)
+    if isinstance(term, pair.LJCutCoulLong):
+        sim.set_evaluator(atv.longrange.KSpaceEwald(0.55, 1e-10))
+    sim.run(frame)
+    print(term.mix, frame.meta["energy"])
+```
+
+The fused evaluator uses the global cutoff for real-space Coulomb.
+Give it charges and a reciprocal solver with the same Ewald splitting
+parameter. The read-only `mix` property reports the LJ rule.
+
 ## Cubic Lennard-Jones pairs
 
 Use `atv.potentials.pair.LJCubic(epsilon, sigma)` for one well or pass
@@ -3070,6 +3123,73 @@ every setter raises `RuntimeError` after the first completed `run()`. Calling
 `run()` again is still legal and re-optimizes from the frame's current state,
 which is how you interleave analysis with chunks of optimization.
 
+### Holding a bend while the bonds relax
+
+Use `ProjectedGradient` to hold selected Frame angles at their targets while
+the two leg lengths relax independently. In metal units this example leaves
+the right angle strained by 0.25 rad. Its harmonic energy is 1/16 eV even
+after the two bonds reach 1 and 2 Å.
+
+```python
+import math
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(32)
+atoms = molpy.Block()
+atoms.insert("x", np.array([1.12, 1.0, 2.8]))
+atoms.insert("y", np.array([2.15, 1.0, 1.0]))
+atoms.insert("z", np.ones(3))
+atoms.insert("mass", np.full(3, 12.0))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0, 1], dtype=np.uint32))
+bonds.insert("atomj", np.array([1, 2], dtype=np.uint32))
+bonds.insert("type_id", np.array([1, 2], dtype=np.uint32))
+frame["bonds"] = bonds
+angles = molpy.Block()
+for name, value in [("atomi", 0), ("atomj", 1), ("atomk", 2), ("type_id", 1)]:
+    angles.insert(name, np.array([value], dtype=np.uint32))
+frame["angles"] = angles
+
+right = math.pi / 2
+opt = atv.minimizer.Minimize(units="metal", device="cpu")
+step = atv.minimizer.ProjectedGradient(angle_targets={1: right})
+stop = atv.minimizer.DistanceConverged(force=1e-10, tolerance=step.tolerance)
+assert step.angle_targets[1] == right
+opt.set_optimizer(step)
+opt.add_criterion(stop)
+opt.set_evaluator(atv.potentials.bond.Harmonic([0, 2, 2], [0, 1, 2]))
+opt.set_evaluator(atv.potentials.angle.Harmonic([0, 1], [0, right - 0.25]))
+result = opt.run(frame, 500)
+assert result.converged
+assert math.isclose(frame.meta["energy"], 1 / 16, rel_tol=1e-8)
+```
+
+Both objects expose their constructor arguments as read-only properties.
+For example, inspect `step.max_step` for the displacement limit before
+projection and `stop.force` for the projected force threshold. The
+`targets` and `angle_targets` dictionaries are copies.
+
+To hold the second bond too, pass `targets={2: 2.0}` alongside
+`angle_targets`. Each key selects all rows of that topology type. Supply
+at least one target and use radians strictly between zero and π.
+`DistanceConverged` checks the maximum mobile projected force norm and
+the larger of the fractional length error and absolute angle error in
+radians. The optimizer's `tolerance` controls the same geometry errors
+during projection. Even `run(frame, 0)` projects the initial geometry.
+The returned physical forces in `fx`, `fy` and `fz` can remain nonzero.
+
+Keep a fixed cell and unchanged topology on one rank. Choose unambiguous
+minimum images, noncollinear legs and independent constraints. Each
+connected component containing a bend can have up to 24 active rows.
+Use `atoms.fixed` for whole-atom anchors. A fully anchored bend must
+already satisfy its target. Partial axis locks are unsupported.
+
 ### Choosing an optimizer
 
 Choose one fixed-cell optimizer.
@@ -3081,6 +3201,7 @@ Choose one fixed-cell optimizer.
 | `CG(alpha0, formula=CGFormula.fletcher_reeves, line_search=LineSearchMode.fixed)` | fixed-step Fletcher–Reeves | you know a suitable step for your force scale |
 | `SteepestDescent(alpha, device=…, max_step=None)` | mass-weighted fixed step | you want to bound each atom’s move independently |
 | `FIRE(dt0, dt_max, …)` | damped dynamics, no line search | far from the minimum, or the force source is noisy |
+| `ProjectedGradient(targets, angle_targets=…)` | projected descent with backtracking | bond lengths or angles must stay fixed |
 | `InternalCoordinates(inverse_curvature, max_step)` | descent in bonds, angles and torsions | a bonded molecule on CUDA; see [Methods](methods.md#minimizing-in-molecular-coordinates) |
 
 Choose the direction and the step independently. The following example
@@ -4456,7 +4577,8 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `set_evaluator` | [`bond.MM3(K, r0)`](#mm3-bond-stretching) | Anharmonic stretch with per-type stiffness [energy/length²] and equilibrium distance [length]. Requires a physical length scale. |
 | `set_evaluator` | `bond.Morse(D0, alpha, r0)` | Unshifted Morse bond `D0 (1 − exp(−alpha (r − r0)))²`. Supply one positive, finite value per type for each parameter in run units of energy, inverse length and length, respectively. |
 | `set_evaluator` | `bond.Table(radii, energies, forces, points, fp=[], interpolation="linear")` | Independent linear or cubic spline lookup of bond energy and radial force. |
-| `set_evaluator` | `dihedral.Table(angles, energies, torques, points)` | Periodic linear energy and torque lookup. |
+| `set_evaluator` | `dihedral.Table(angles, energies, torques, points)` | Periodic linear or spline energy and torque lookup. |
+| `set_evaluator` | `dihedral.TableCut(angles, energies, torques, points, K, theta_lo, theta_hi, spline=False)` | Weight a periodic table by both adjoining bends. |
 | `set_evaluator` | `bond.Fene(K, R0)` | Kremer-Grest FENE bond `−½KR₀²ln(1 − (r/R₀)²)`; `r ≥ R0` raises `RuntimeError` rather than reporting an infinite energy. `K` [eV/Å²], `R0` [Å], per bond type |
 | `set_evaluator` | `angle.Harmonic(K, θ0)` | Angle bending `K(θ − θ₀)²`. `K` [eV/rad²], `θ0` [rad], per angle type |
 | `set_evaluator` | `angle.Charmm(K, theta0, Kub, r0)` | CHARMM bend plus Urey–Bradley spring between the two endpoints |
@@ -4476,6 +4598,55 @@ brackets are those of `metal`; every parameter uses the units of the run.
 | `on("end_of_step").add` | `Thermo(freq)` | Thermodynamic output |
 | `set_record` | `XYZ(filename, freq=1)` | XYZ trajectory (CPU only) — one frame whenever the completed-step count is a multiple of `freq`, the frame being the state after that many steps (LAMMPS `dump`). A run writes the initial state (step 0) and then the end of every `freq`-th step, so 10 steps at `freq=5` write 3 frames (steps 0, 5 and 10). A recorder truncates the file on its first write and appends afterwards, so give a second run its own `XYZ(...)` |
 | `set_record` | `MrecRecorder(path, every=1, flush_every=0, durable=True)` | molrec trajectory at end_of_step, same cadence rule as `XYZ`; CPU and `MD(device="cuda")`. Path must end in `.mrec`; replaced on the first frame |
+
+#### Choosing p-SLLOD for extension
+
+Use `psllod=True` when the streaming correction should depend on the
+laboratory velocity \(v\). The default is plain SLLOD. Both thermostat the
+peculiar velocity \(c = v - u\), where \(u\) is the streaming velocity.
+With \(G = \dot H H^{-1}\) and thermostat scale \(a\), a p-SLLOD half-step
+gives \(v' = u + a c - (\Delta t / 2)Gv\). Plain SLLOD uses \(Gc\) in the
+correction. Both use the velocity before scaling and drift with the updated
+laboratory velocity. In simple shear \(Gu = 0\), so
+both choices agree. In extension an atom moving with the stream away
+from the cell center feels a correction even when \(c = 0\).
+
+For example, stretch the x edge of a periodic box at a constant
+engineering rate of 0.5 in reduced units. Supply peculiar velocities
+only at the start. The first positive step adds the stream. Keep the
+laboratory velocities on the same Frame when continuing the run.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "lj"
+frame.box = molpy.Box.cube(8.0)
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+atoms.insert("mass", np.ones(3))
+atoms.insert("type_id", np.ones(3, dtype=np.uint32))
+xyz = np.array([[2, 2.1, 2], [3.2, 2.3, 2.15], [5, 5.1, 5.25]])
+for axis, column in zip("xyz", xyz.T):
+    atoms.insert(axis, column.copy())
+    atoms.insert("v" + axis, np.zeros(3))
+frame["atoms"] = atoms
+sim = atv.md.MD(device="cpu", units="lj")
+sim.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+sim.set_evaluator(atv.potentials.pair.LJCut(1, 1, 2.5, energy_shift=True))
+bath = atv.md.integrator.NvtSllod(1, 0.1, 0.002, 0.5, 0, tchain=3, psllod=True)
+sim.set_integrator(bath)
+sim.run(frame, 7)
+print(bath.psllod, frame.box.matrix[0][0], frame["atoms"]["vx"])
+```
+
+Choose one direction per run, numbered 0 through 5 for x, y, z, yz, xz
+and xy. Use an upper-triangular cell. The integrator deforms the cell,
+remaps velocities at periodic boundaries and includes its own Nosé–Hoover
+chain (default length 1). Use it without another thermostat or deformation
+component. The MPI launcher cannot carry this integrator.
 
 #### Ordered umbrella impropers
 
@@ -6109,6 +6280,58 @@ each grid interval, including the last to the first. The torque can
 therefore differ from the negative slope of the reported energy.
 Collinear triples with undefined torsion contribute zero. The table adds
 no endpoint pair interaction.
+
+#### Angle-weighted tabulated dihedrals
+
+Use `atv.potentials.dihedral.TableCut` in `Evaluate` or `MD` to couple
+the torsion to the bends $\alpha=\angle ijk$ and $\beta=\angle jkl$.
+For the [Salerno and Bernstein potential](https://doi.org/10.1021/acs.jctc.7b01229),
+the energy is $U(\phi)g(\alpha)g(\beta)$, where
+
+$$
+g(\theta) = K\left[1 - \left(
+\frac{\max(0,\theta-\theta_{\rm lo})}{\theta_{\rm hi}-\theta_{\rm lo}}
+\right)^2\right].
+$$
+
+Supply one dimensionless `K` and two thresholds in **radians** per type,
+with $0 \le \theta_{\rm lo} < \theta_{\rm hi} \le \pi$. Convert degree thresholds
+even when the table knots are already in radians. The three properties
+are read-only. Below both onsets the energy is $K^2 U$. At the upper
+threshold the weight vanishes, but its slope can still exert a force.
+Above it the quadratic continues and the weight changes sign for positive
+`K`. Keep the energy offset when preparing the table because it affects
+both bend forces.
+
+The periodic interpolation and empty torque rows follow `Table` above.
+For `TableCut` supply at least three knots per spline. Interpolation
+wraps across the $0/2\pi$ seam. A sine floor multiplies the torsional
+force by $\min(1,|\sin\phi|/10^{-7})$. At exactly planar geometries
+this contribution vanishes even for a nonzero tabulated torque. The
+energy and both bend forces retain their full weights. A collinear
+triple leaves the torsion undefined and contributes zero.
+
+Reuse the four-atom Frame above. Both bends are at $\pi/2$, halfway
+between the thresholds, so each weight is 0.6.
+
+```python
+weighted = atv.potentials.dihedral.TableCut(
+    angles=[[0, pi / 2, pi, 3 * pi / 2]],
+    energies=[[2, 1, 0, 1]],
+    torques=[[]],
+    points=128,
+    K=[0.8],
+    theta_lo=[pi / 3],
+    theta_hi=[2 * pi / 3],
+    spline=True,
+)
+driver = atv.Evaluate(units="metal")
+driver.set_evaluator(weighted)
+driver.run(frame)
+print(frame.meta["energy_dihedral"])  # 0.36 eV
+print(frame["atoms"]["fx"], frame["atoms"]["fy"], frame["atoms"]["fz"])
+print(frame.meta["stress"])  # extensive virial in xx, yy, zz, xy, xz, yz order
+```
 
 #### Restraining each bond to its initial length
 

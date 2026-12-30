@@ -80,6 +80,23 @@ class DavidsonBasis
         }
         return {std::move(x), std::move(image)};
     }
+    /// @brief Retain the first count orthonormal Ritz columns of a symmetric solve.
+    /// For orthonormal Q, VQ remains orthonormal and A(VQ) = (AV)Q.
+    /// Rotating the cached images saves one operator application per retained column.
+    void restart_orthonormal(const linalg::RealMatrix& coefficients, int count)
+    {
+        std::vector<Vector> vectors;
+        std::vector<Vector> images;
+        for (int k = 0; k < count; ++k)
+        {
+            auto [x, image] = combine(coefficients, k);
+            vectors.push_back(std::move(x));
+            images.push_back(std::move(image));
+        }
+        vectors_ = std::move(vectors);
+        images_ = std::move(images);
+        cached_ = 0;
+    }
     /// @brief The operator in this basis. Only new rows and columns are computed.
     /// @param store Square buffer that holds them, at least `size()` wide.
     linalg::RealMatrix project(linalg::RealMatrix& store)
