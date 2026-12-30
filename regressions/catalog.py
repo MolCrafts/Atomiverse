@@ -506,6 +506,16 @@ def rhf_sto3g():
     return method
 
 
+def dftb3_kmesh():
+    se = atv.semiempirical
+    method = se.DFTB3(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
+    method.set_hubbard_derivatives(se.k3obHubbardDerivsHa)
+    method.set_k_points(se.MonkhorstPack((3, 1, 1)))
+    method.set_convergence(1e-11)
+    method.set_max_iter(200)
+    return method
+
+
 def gfn2_field():
     method = atv.semiempirical.GFN2()
     method.set_electric_field((0.001, -0.001, 0.0005))
@@ -3103,6 +3113,7 @@ METHODS = [
     Method("dftb2-d3-atm", _skew_water, evaluator(lambda: _dftb_d3(True)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),
     Method("dftb3-fractional", water, evaluator(lambda: dftb3(3.5)), _ISOLATED, (_SQM,)),
+    Method("dftb3-kmesh", water_box, evaluator(dftb3_kmesh), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb3-undamped", water, evaluator(lambda: dftb3(None)), _ISOLATED, (_SQM,)),
     Method("gfn0", water, evaluator(lambda: atv.semiempirical.GFN0()), _ISOLATED, (_SQM,)),
     Method("gfn0-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN0()), frozenset({FORCE, SYMMETRY}), (_SQM,)),

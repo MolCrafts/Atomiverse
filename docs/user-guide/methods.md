@@ -726,7 +726,10 @@ PM3, DFTB0, GFN0 and GFN1.
   by default. Call `method.set_hydrogen_damping(3.5)` to change it or
   `method.set_hydrogen_damping(None)` to keep full third order without
   damping. Read `method.hydrogen_damping` to check the setting. The
-  mixed-set MioSketch calculation accepts only `None`.
+  mixed-set MioSketch calculation accepts only `None`. For periodic 3ob at
+  zero temperature, pass `atv.semiempirical.MonkhorstPack((3, 1, 1))` or
+  an explicit `atv.semiempirical.KPointList` to `method.set_k_points`.
+  The default samples Γ alone.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
   analytic forces and an FD Hessian. GFN0 accepts isolated molecules containing H, C, N, O, P and S.
   See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn0-xtb.md#phosphine-sulfide).

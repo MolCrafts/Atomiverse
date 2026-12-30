@@ -221,9 +221,15 @@ void GammaLattice::prepare_cell(const Box& box)
 template <class Visit>
 void GammaLattice::walk_row(int a, const DftbImages* images, double cutoff_sq, Visit&& visit) const
 {
+    // Distinct rows can coincide. Leave their rejection to the bond walk
+    // and exclude the singularity from both Ewald energy and gradient.
+    auto separated = [&](int b, double dx, double dy, double dz, double r2) {
+        if (r2 >= 1e-24)
+            visit(b, dx, dy, dz, r2);
+    };
     if (images)
     {
-        images->for_each(a, cutoff_sq, visit);
+        images->for_each(a, cutoff_sq, separated);
         return;
     }
     for (int n0 = -nmax_[0]; n0 <= nmax_[0]; ++n0)
@@ -241,8 +247,8 @@ void GammaLattice::walk_row(int a, const DftbImages* images, double cutoff_sq, V
                     const double dy = y_[b] + ty;
                     const double dz = z_[b] + tz;
                     const double r2 = dx * dx + dy * dy + dz * dz;
-                    if (r2 >= 1e-24 && r2 <= cutoff_sq)
-                        visit(b, dx, dy, dz, r2);
+                    if (r2 <= cutoff_sq)
+                        separated(b, dx, dy, dz, r2);
                 }
             }
         }
