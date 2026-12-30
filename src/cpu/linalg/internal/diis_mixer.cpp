@@ -159,12 +159,13 @@ void DIISMixer::prepare(std::size_t n, std::size_t r)
     work_left_.resize({r, n});
     work_right_.resize({r, n});
     work_square_.resize({r, r});
-    if (!source_ && !channels_ && (fa_.empty() || fa_[0].shape(0) != n || ea_[0].shape(0) != r))
-        prepare_history(n, r, 1);
 }
 
 void DIISMixer::prepare_history(std::size_t n, std::size_t r, int channels)
 {
+    if (source_ || channels_ || (channels != 1 && channels != 2) || !r || r > n)
+        throw std::invalid_argument(
+            "DIIS: prepare a fresh chronological mixer with one or two channels and 0 < r <= n");
     const auto depth = static_cast<std::size_t>(max_vectors_);
     fa_.resize(depth);
     ea_.resize(depth);
@@ -187,6 +188,7 @@ void DIISMixer::prepare_history(std::size_t n, std::size_t r, int channels)
     bordered_.resize({depth + 1, depth + 1});
     coefficients_.resize({depth + 1});
     pivots_.resize(depth + 1);
+    channels_ = channels;
 }
 
 RealMatrix DIISMixer::error(const RealMatrix& f, const RealMatrix& p, const RealMatrix& s, const RealMatrix* x)
@@ -267,20 +269,13 @@ RealMatrix DIISMixer::step(const RealMatrix& F, const RealMatrix& e, const RealM
     return update(F, e, nullptr, nullptr, previous, nullptr).first;
 }
 
-void DIISMixer::step_in_place(RealMatrix& f, const RealMatrix& e)
+void DIISMixer::step_in_place(RealMatrix& f, const RealMatrix& e, RealMatrix* b, const RealMatrix* eb)
 {
-    if (source_ || fa_.empty())
+    if (source_ || !channels_)
         throw std::invalid_argument("DIIS: prepare a chronological mixer before in-place extrapolation");
-    update_chronological_(f, e, nullptr, nullptr);
-}
-
-void DIISMixer::update_chronological_(RealMatrix& f, const RealMatrix& e, RealMatrix* b, const RealMatrix* eb)
-{
-    const int channels = b ? 2 : 1;
-    if ((channels_ && channels != channels_) || f.shape() != fa_.front().shape() || e.shape() != ea_.front().shape() ||
-        (b && (b->shape() != f.shape() || eb->shape() != e.shape())))
+    if ((b ? 2 : 1) != channels_ || (b == nullptr) != (eb == nullptr) || f.shape() != fa_.front().shape() ||
+        e.shape() != ea_.front().shape() || (b && (b->shape() != f.shape() || eb->shape() != e.shape())))
         throw std::invalid_argument("DIIS: reset before changing channel count or dimensions");
-    channels_ = channels;
     // Record the physical matrices before overwriting the caller's Fock.
     const int slot = head_;
     std::copy_n(f.data(), f.size(), fa_[slot].data());
@@ -347,13 +342,13 @@ std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const R
 {
     if (!source_)
     {
-        if (fa_.empty() || (b && fb_.empty() && !channels_))
+        if (!channels_)
             prepare_history(f.shape(0), e.shape(0), b ? 2 : 1);
         RealMatrix alpha = f;
         RealMatrix beta;
         if (b)
             beta = *b;
-        update_chronological_(alpha, e, b ? &beta : nullptr, eb);
+        step_in_place(alpha, e, b ? &beta : nullptr, eb);
         return {std::move(alpha), std::move(beta)};
     }
     const int channels = b ? 2 : 1;

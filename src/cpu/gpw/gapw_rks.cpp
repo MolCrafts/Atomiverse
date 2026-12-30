@@ -77,6 +77,7 @@ GapwResult GapwRks::calc_energy(Frame& frame) const
     const auto& transform = orth.X;
     linalg::internal::DIISMixer mixer(8, ATV::gpw::internal::multigrid_diis_shift);
     mixer.prepare(nb, nb);
+    mixer.prepare_history(nb, nb, 1);
     RealMatrix fock;
     RealMatrix mixed = RealMatrix::from_shape(s.shape());
     RealMatrix product = RealMatrix::from_shape(s.shape());

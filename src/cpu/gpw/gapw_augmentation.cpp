@@ -4,7 +4,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <exception>
 #include <map>
 #include <numbers>
 #include <numeric>
@@ -12,6 +11,7 @@
 
 #include "atomiverse/core/gto.h"
 #include "atomiverse/cpu/gpw/internal/gapw_local.h"
+#include "atomiverse/cpu/gpw/internal/worker_failure.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -406,29 +406,20 @@ double GapwAugmentation::calc_energy(const Frame& input)
     const auto* h = packed_h ? packed_h.get() : dh.data();
     const auto* s = packed_s ? packed_s.get() : ds.data();
     const auto for_centers = [&](const auto& evaluate) {
-        std::vector<std::exception_ptr> errors(atoms);
+        internal::WorkerFailure failure;
 #pragma omp parallel if (atoms > 1)
         {
             std::vector<double> scratch;
 #pragma omp for schedule(static)
             for (int i = 0; i < atoms; ++i)
             {
-                try
-                {
+                failure.run(i, [&] {
                     const auto n = offsets[i + 1] - offsets[i];
                     evaluate(i, std::span(h + offsets[i], n), std::span(s + offsets[i], n), scratch);
-                }
-                catch (...)
-                {
-                    errors[i] = std::current_exception();
-                }
+                });
             }
         }
-        for (const auto& error : errors)
-        {
-            if (error)
-                std::rethrow_exception(error);
-        }
+        failure.rethrow();
     };
     if (term_ == GapwTerm::pbe_xc)
     {

@@ -62,10 +62,16 @@ class DIISMixer
     static RealMatrix error(const RealMatrix& F, const RealMatrix& P, const RealMatrix& S,
                             const RealMatrix* X = nullptr);
 
-    /// @brief Reserve products and, for chronological DIIS, restricted history and solve storage.
+    /// @brief Reserve product scratch without touching DIIS history.
     /// @param n AO dimension, positive and within BLAS integer limits.
     /// @param r Working rank, 1 through n; n without an orthogonalizer.
     void prepare(std::size_t n, std::size_t r);
+
+    /// @brief Reserve chronological history and solve storage before the first step.
+    /// @param n AO dimension of each Fock matrix.
+    /// @param r Working rank of each residual.
+    /// @param channels One restricted or two coupled spin channels.
+    void prepare_history(std::size_t n, std::size_t r, int channels);
 
     /// @brief Write the physical residual using reusable contiguous scratch.
     /// @param F Physical Fock [Hartree]; P/S are density/overlap.
@@ -103,10 +109,12 @@ class DIISMixer
     /// @return Mixed AO Fock.
     RealMatrix step(const RealMatrix& F, const RealMatrix& e, const RealMatrix* previous = nullptr);
 
-    /// @brief Extrapolate a restricted Fock in its own storage after prepare().
+    /// @brief Extrapolate in the supplied Fock storage after prepare_history().
     /// @param f Physical Fock [Hartree], replaced only on a successful chronological solve.
     /// @param e Commutator residual [Hartree].
-    void step_in_place(RealMatrix& f, const RealMatrix& e);
+    /// @param b Second Fock [Hartree] for a coupled spin solve.
+    /// @param eb Second residual [Hartree], required with b.
+    void step_in_place(RealMatrix& f, const RealMatrix& e, RealMatrix* b = nullptr, const RealMatrix* eb = nullptr);
 
     /// @brief Number of slots admitted to the last solve.
     [[nodiscard]] int size() const { return count_; }
@@ -126,8 +134,6 @@ class DIISMixer
     void reset();
 
   private:
-    void prepare_history(std::size_t n, std::size_t r, int channels);
-    void update_chronological_(RealMatrix& f, const RealMatrix& e, RealMatrix* b, const RealMatrix* eb);
     std::pair<RealMatrix, RealMatrix> update(const RealMatrix& /*f*/, const RealMatrix& /*e*/, const RealMatrix* /*b*/,
                                              const RealMatrix* /*eb*/, const RealMatrix* /*prev*/,
                                              const RealMatrix* /*prevb*/);
