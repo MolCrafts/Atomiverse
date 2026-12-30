@@ -55,18 +55,23 @@ void EAM::prepare_neighbor_cell(const Frame& frame) const
     response_.resize(capacity);
 }
 
+// Resolve checked Frame columns and the potential variant once, outside OpenMP.
+struct EAM::AlloyRows
+{
+    const internal::Setfl& table;
+    const PairList& list;
+    const int* species;
+    const StorageReal* x;
+    const StorageReal* y;
+    const StorageReal* z;
+    double limit;
+};
+
 // Each thread owns one slice of the density sums. Report bad distances
 // after the team has completed both communication phases.
-bool EAM::accumulate_cd(const LaunchContext& ctx, Sums* local) const
+bool EAM::accumulate_cd(const AlloyRows& rows, Sums* local) noexcept
 {
-    const auto& frame = ctx.frame;
-    const auto& table = std::get<internal::Setfl>(pot_);
-    const auto& list = *ctx.runtime.md.pair_list;
-    const auto* species = frame.span(kAtom_atomic_number).data();
-    const auto* x = frame.span(kAtom_x).data();
-    const auto* y = frame.span(kAtom_y).data();
-    const auto* z = frame.span(kAtom_z).data();
-    const double limit = cutoff_ * cutoff_;
+    const auto& [table, list, species, x, y, z, limit] = rows;
     bool valid = true;
     // Sum_AB phi*(h_i+h_j)/2 = sum_i S_i*h_i/2. S needs no
     // concentrations, so it travels with the two density sums.
@@ -115,16 +120,9 @@ bool EAM::accumulate_cd(const LaunchContext& ctx, Sums* local) const
 }
 
 template <bool Forces, bool Stress>
-double EAM::pair_cd(const LaunchContext& ctx, md::ForceRows force, md::Voigt6& virial) const
+double EAM::pair_cd(const AlloyRows& rows, md::ForceRows force, md::Voigt6& virial) const noexcept
 {
-    const auto& frame = ctx.frame;
-    const auto& table = std::get<internal::Setfl>(pot_);
-    const auto& list = *ctx.runtime.md.pair_list;
-    const auto* species = frame.span(kAtom_atomic_number).data();
-    const auto* x = frame.span(kAtom_x).data();
-    const auto* y = frame.span(kAtom_y).data();
-    const auto* z = frame.span(kAtom_z).data();
-    const double limit = cutoff_ * cutoff_;
+    const auto& [table, list, species, x, y, z, limit] = rows;
     double energy = 0;
 #pragma omp for schedule(static)
     for (int row = 0; row < list.inum; ++row)
@@ -202,6 +200,13 @@ void EAM::evaluate_cd(const LaunchContext& ctx, bool distributed)
         if (table.element(species[i]) < 0)
             throw std::invalid_argument("EAM: map every atomic_number to a file label");
     }
+    const AlloyRows rows{table,
+                         list,
+                         species,
+                         frame.span(kAtom_x).data(),
+                         frame.span(kAtom_y).data(),
+                         frame.span(kAtom_z).data(),
+                         cutoff_ * cutoff_};
     md::ForcePass pass(ctx);
     const int team = pass.team(list.total_pairs);
     const auto stride = static_cast<std::size_t>(active);
@@ -221,7 +226,7 @@ void EAM::evaluate_cd(const LaunchContext& ctx, bool distributed)
         md::Voigt6 virial;
         auto* local = sums_.data() + stride * tid;
         std::fill_n(local, active, Sums{});
-        if (!accumulate_cd(ctx, local))
+        if (!accumulate_cd(rows, local))
             invalid.store(true, std::memory_order_relaxed);
         if (workers > 1)
         {
@@ -272,7 +277,7 @@ void EAM::evaluate_cd(const LaunchContext& ctx, bool distributed)
                 ctx.runtime.md.comm->forward_comm(static_cast<ForwardPacker&>(*this));
         }
 #pragma omp barrier
-        energy += pair_cd<Forces, Stress>(ctx, pass.rows(tid), virial);
+        energy += pair_cd<Forces, Stress>(rows, pass.rows(tid), virial);
         pass.store(tid, energy, virial);
     }
     if (invalid.load(std::memory_order_relaxed))

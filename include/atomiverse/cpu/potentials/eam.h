@@ -94,9 +94,10 @@ class EAM : public cpu::Potential, public cpu::NeighborConsumer, private cpu::Fo
 
     using Sums = std::array<double, 3>;     // total density, B density, unweighted AB pair sum
     using Response = std::array<double, 4>; // non-B and B derivatives, h, active flag
-    bool accumulate_cd(const LaunchContext& ctx, Sums* local) const;
+    struct AlloyRows;
+    static bool accumulate_cd(const AlloyRows& rows, Sums* local) noexcept;
     template <bool Forces, bool Stress>
-    double pair_cd(const LaunchContext& ctx, md::ForceRows force, md::Voigt6& virial) const;
+    double pair_cd(const AlloyRows& rows, md::ForceRows force, md::Voigt6& virial) const noexcept;
 
     std::vector<double> coefficients_;
     mutable std::vector<Sums> sums_;
