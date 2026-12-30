@@ -199,12 +199,14 @@ void check_continuation(Driver& split, Driver& whole)
         const auto a = split.replica(slot);
         const auto b = whole.replica(slot);
         for (int axis = 0; axis < 3; ++axis)
+        {
             for (int i = 0; i < 2; ++i)
             {
                 EXPECT_EQ(a.span(position[axis])[i], b.span(position[axis])[i]);
                 EXPECT_EQ(a.span(velocity[axis])[i], b.span(velocity[axis])[i]);
                 EXPECT_EQ(a.span(force[axis])[i], b.span(force[axis])[i]);
             }
+        }
         for (auto key : {kEnergy, kKinetic, kThermostatEnergy, kConserved})
             EXPECT_EQ(a.meta.get(key), b.meta.get(key));
         EXPECT_EQ(a.meta.get(kStress), b.meta.get(kStress));
