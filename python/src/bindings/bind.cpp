@@ -648,9 +648,13 @@ NB_MODULE(_atomiverse, m)
             self.driver.set_evaluator(ATV::cpu::task::internal::make_pair_lj_cut(p));
             using ATV::cpu::internal::SpecialList;
             if (p.s12 != 1 || p.s13 != 1 || p.s14 != 1)
+            {
                 self.lj_special = SpecialList::build;
+            }
             else if (!self.lj_special)
+            {
                 self.lj_special = SpecialList::omit;
+            }
         },
         nb::arg("evaluator"));
     evaluate.def(
