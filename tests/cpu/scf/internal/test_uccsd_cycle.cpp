@@ -85,9 +85,9 @@ TEST_F(UccsdCycle, UpdateContractsOppositeSpinTransfers)
     sol.t2(1, 0, 0, 1) = sol.t2(0, 1, 1, 0) = -3.;
     cycle.update();
     // Gauss and Stanton, Table III. The odd-virtual integrals vanish.
-    // Equal spin transfer gives 3 * (1/2 * 3/2) - 1/2. Opposite
+    // Zero transfer includes exchange: 3 * (1/2 + 1/2 * 3/2) - 1/2. Opposite
     // transfers give (-3) * (-1/2) * (-3/2 - 2) in both orientations.
-    EXPECT_DOUBLE_EQ(cycle.ring(0, 0, 1, 1), 1.75);
+    EXPECT_DOUBLE_EQ(cycle.ring(0, 0, 1, 1), 3.25);
     EXPECT_DOUBLE_EQ(cycle.ring(0, 1, 1, 0), -5.25);
     EXPECT_DOUBLE_EQ(cycle.ring(1, 0, 0, 1), -5.25);
 }
