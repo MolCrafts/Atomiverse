@@ -2,7 +2,7 @@
 /// atv_perf run --case scf.uadc3-ip-cpu --size 80 --threads 1 --repeats 5
 /// PySCF 2.15.1, MINAO UHF, 1e-11 thresholds, exact IP-ADC(3), 1e-9 Ha residuals.
 /// AMD EPYC 9655, one thread, best of five alternating H80+ calls.
-/// Native 18.3493 s vs PySCF 39.5551 s. Public Python 18.6254 s vs PySCF 44.0362 s.
+/// Native 14.7712 s and public Python 14.2985 s vs PySCF 39.0946 s.
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/uhf.h"
 #include "uhf_tda.h"
