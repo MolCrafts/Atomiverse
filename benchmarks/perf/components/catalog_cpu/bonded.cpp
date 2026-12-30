@@ -47,7 +47,7 @@ constexpr Workload kImpropers{[](int side) {
                                   }
                                   return frame;
                               },
-                              36, 100, 1e-5};
+                              36, 200, 1e-5};
 
 cpu::BondTable tabulated_bond()
 {
