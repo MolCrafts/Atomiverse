@@ -3,8 +3,11 @@
 /// Nuclear forces are the closed-form non-SCC gradient (Hellmann–Feynman +
 /// Pulay + repulsive). There is no SCC shift and no γ term.
 #include "atomiverse/cpu/semiempirical/dftb0.h"
+#include "atomiverse/cpu/communication/comm.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/frame/pbc.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "dftb0_lattice.h"
 #include "result_units.h"
@@ -121,6 +124,20 @@ struct DFTB0::Workspace
     std::unique_ptr<internal::Dftb0Lattice> lattice;
     double energy = 0;
     double length = 1, force_scale = 1, charge_scale = 1;
+
+    // Only a coupling owns a private model. FramePairs borrows the provider
+    // and keeps its own wrapped coordinates, communicator and image owners.
+    struct QmPairs
+    {
+        NeighborList<> neighbor;
+        FramePairs pairs;
+
+        QmPairs(const Frame& frame, double reach) : neighbor(reach, 0.), pairs(frame, neighbor)
+        {
+            pairs.context().runtime.units = units::UnitSystem::electronic();
+        }
+    };
+    std::unique_ptr<QmPairs> qm;
 };
 
 DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
@@ -880,6 +897,40 @@ std::array<double, 6> DFTB0::calc_stress(Frame& frame)
     evaluate_(frame, false, true);
     publish_(frame, false, false, true);
     return stress_;
+}
+
+void DFTB0::prepare(const BuildContext& qm_ctx)
+{
+    build(qm_ctx);
+    if (as_neighbor_consumer())
+        workspace_->qm = std::make_unique<Workspace::QmPairs>(qm_ctx.frame, neighbor_cutoff());
+}
+
+void DFTB0::evaluate(const LaunchContext& qm_ctx)
+{
+    if (!as_neighbor_consumer())
+    {
+        launch(qm_ctx);
+        return;
+    }
+
+    const auto& frame = qm_ctx.frame;
+    if (!workspace_ || !workspace_->qm || frame.nlocal() != workspace_->n_at)
+        throw std::invalid_argument("DFTB0: prepare the QM model before evaluation");
+    auto& model = *workspace_->qm;
+    const auto local = model.pairs.context();
+    local.frame.box = frame.box;
+    for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+        std::copy_n(frame.span(key).data(), frame.nlocal(), local.frame.span(key).data());
+    std::fill_n(local.frame.span(kAtom_image).data(), 3 * frame.nlocal(), ImageInt{0});
+    md::wrap_owned(local.frame, frame.nlocal());
+    local.runtime.md.comm->borders(local);
+    model.neighbor.launch(local);
+
+    // Species and outputs belong to the model frame. Only the shifted rows
+    // and their owner indices come from the private list.
+    evaluate_(frame, qm_ctx.forces_requested, false, &local);
+    publish_(qm_ctx.frame, qm_ctx.forces_requested, false);
 }
 
 void DFTB0::launch(const LaunchContext& ctx)

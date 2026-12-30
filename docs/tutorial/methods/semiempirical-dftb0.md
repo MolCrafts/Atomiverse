@@ -42,8 +42,26 @@ Select `s.DftbSkSet.threeob` for molecular 3ob-3-1 or omit `sk_set` for
 mio-1-1. Read the choice from `method.sk_set`. Both sets fill the lowest
 orbitals twice at zero temperature. Use a gapped closed shell.
 The 3ob calculation uses one nearest image per distinct pair. Standalone
-calls build their own full neighbor list. When mounting the method on a
-driver, register a neighbor list covering the full table range.
+calls build their own full neighbor list. In ONIOM, DFTB0 updates a
+private list for the QM atoms and link hydrogens. The parent list only
+needs to cover the classical interactions.
+
+When mounting 3ob directly on a driver, size the list with the read-only
+`neighbor_cutoff` property. It gives the maximum table range in Å even
+before the first evaluation. Convert it to the driver's length unit if
+needed. For the electronic frame above, a `metal` driver uses Å and eV.
+
+```python
+method = s.DFTB0(sk_set=s.DftbSkSet.threeob)
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(method.neighbor_cutoff, 0.3))
+driver.set_evaluator(method).run(frame)
+print(frame.meta["energy"])
+```
+
+For a mio molecule, `neighbor_cutoff` is zero. For a mio lattice, it is
+zero until the method prepares a frame, then reports the cutoff in that
+frame's length units.
 
 ## Periodic cells and bands
 

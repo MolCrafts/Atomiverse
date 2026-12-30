@@ -102,8 +102,12 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
     void launch(const LaunchContext& ctx) override;
 
     [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
-    void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
-    void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
+    /// @brief Prepare the model and its own image list, including link atoms.
+    /// @param qm_ctx Private QM frame in electronic units.
+    void prepare(const BuildContext& qm_ctx) override;
+    /// @brief Refresh model neighbors and write the QM energy, charges and requested forces.
+    /// @param qm_ctx Private QM frame in electronic units.
+    void evaluate(const LaunchContext& qm_ctx) override;
 
   private:
     [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override

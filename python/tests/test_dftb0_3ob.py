@@ -182,3 +182,38 @@ def test_driver_uses_parent_length_for_list(units, reach):
     np.testing.assert_allclose(result["atoms"]["charge"], MONOMER[1], atol=1e-5, rtol=0)
     force = np.column_stack([result["atoms"]["f" + axis] for axis in "xyz"])
     np.testing.assert_allclose(force, MONOMER[2], atol=1e-4, rtol=0)
+
+
+@needs("ATV_BUILD_POTENTIALS")
+def test_oniom_uses_private_threeob_neighbors_with_link():
+    # Replace the last H of formamide by a link cap at the same position.
+    # ONIOM requests only a half list for the twelve parent atoms.
+    term = s.QmmmOniom([atv.potentials.pair.LJTypeCoeff(1, 1, 0.016, 0.69)], 5.5)
+    term.set_evaluator(s.DFTB0(sk_set=s.DftbSkSet.threeob))
+    xyz = np.vstack((B, A))
+    xyz[11] = xyz[8] + (xyz[11] - xyz[8]) / term.link_scale
+    frame = atv.units.convert(_frame(xyz), "metal")
+    frame["atoms"]["type_id"] = np.ones(12, np.uint64)
+    frame["atoms"]["qm"] = np.array([0] * 6 + [1] * 5 + [0], np.uint64)
+    bonds = molpy.Block()
+    for key, value in {"atomi": 8, "atomj": 11, "type_id": 1}.items():
+        bonds.insert(key, np.array([value], np.uint64))
+    frame["bonds"] = bonds
+    driver = atv.Evaluate(units="metal").set_evaluator(term)
+    driver.set_neighbor(atv.neighbor.NeighborList(5.5, 0.3)).run(frame)
+    assert term.last_n_links() == 1
+    assert abs(term.last_high_energy() - MONOMER[0]) < 1e-5
+
+
+@needs("ATV_BUILD_POTENTIALS")
+def test_neighbor_cutoff_before_build():
+    assert s.DFTB0().neighbor_cutoff == 0
+    assert s.DFTB0(boundary=s.DftbBoundary.lattice).neighbor_cutoff == 0
+    method = s.DFTB0(sk_set=s.DftbSkSet.threeob)
+    with pytest.raises(AttributeError):
+        method.neighbor_cutoff = 1.0
+    driver = atv.Evaluate(units="metal").set_evaluator(method)
+    driver.set_neighbor(atv.neighbor.NeighborList(method.neighbor_cutoff, 0.3))
+    frame = _frame(A)
+    driver.run(frame)
+    assert abs(frame.meta["energy"] - MONOMER[0]) < 1e-5
