@@ -13,6 +13,10 @@ namespace ATV::cpu
 class Frame;
 namespace gpw
 {
+namespace internal
+{
+class GapwLocal;
+}
 /// @brief Per-species one-center basis and charge profiles in atomic units.
 struct GapwKind
 {
@@ -90,7 +94,7 @@ class GapwAugmentation
     [[nodiscard]] int radial_points() const { return radial_points_; }
 
   private:
-    struct Basis;
+    using Basis = internal::GapwLocal;
     std::vector<GapwKind> kinds_;
     int radial_points_;
     GapwTerm term_;

@@ -31,10 +31,29 @@ struct UccsdCycle
     bool trivial = false;
 
     std::vector<Excitation> excitations;
-    // Occupied–virtual pairs grouped by spin transfer −1, 0, +1.
-    std::array<std::vector<std::pair<int, int>>, 3> particle_holes;
-    xt::xtensor<double, 2> Fvv, Foo, Fme;
-    xt::xtensor<double, 4> tau, tau_h, Wmnij, Wabef, ladder, left, right, ring, interaction;
+    xt::xtensor<double, 2> Fvv, Foo, Fme, Fvv_doubles, Foo_doubles;
+    xt::xtensor<double, 4> tau, tau_h, ring;
+
+    // Rows (m,e) of W have fixed spin(m) - spin(e). T2 couples
+    // opposite transfers, whose dimensions can differ for a UHF reference.
+    struct RingSector
+    {
+        std::vector<std::pair<int, int>> pairs;
+        xt::xtensor<double, 2> interaction, bare, dressed, doubles, singles, product;
+    };
+    std::array<RingSector, 3> sectors{};
+    xt::xtensor<double, 2> hole_term, particle_term;
+    std::vector<double> singles_in, singles_out;
+
+    // Independent occupied and virtual pairs in the order of the doubles.
+    struct Ladder
+    {
+        std::vector<std::pair<int, int>> holes, particles;
+        std::size_t offset;
+        xt::xtensor<double, 2> integrals, tau, Wmnij, Wabef;
+    };
+    std::array<Ladder, 3> ladders{}; // alpha-alpha, beta-beta, alpha-beta
+    std::vector<double> ladder;
     static constexpr int depth = AmplitudeIteration::max_diis_history;
     int history; ///< Vectors in the extrapolation, 1 without DIIS.
     int count = 0;

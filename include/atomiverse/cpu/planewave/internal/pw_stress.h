@@ -13,19 +13,17 @@ namespace ATV::cpu::pw::internal
 struct PWStrainReference;
 struct PWDensityView;
 
-/// @brief Whether Methfessel–Paxton filling may use the closed-form stress
-///        tensor instead of the strain finite difference.
+/// @brief Whether the ensemble admits the analytic stress tensor.
 ///
-/// Admitted settings are those with a regression: first order, for LSDA and the
-/// four pure PBE variants, restricted or collinear, at actual Gamma and on
-/// general k meshes. An empty minority seed is
-/// qualified only for LSDA. Signed occupations and
-/// the signed LSDA minority density (`electronic/vwn5_endpoint.h`) are kept unchanged.
+/// For MP1, LSDA and BLYP admit an empty minority seed because a common
+/// chemical potential determines the final populations. Signed weights
+/// are retained even for an initially empty channel.
 /// @param functional Exchange-correlation functional.
-/// @param order Methfessel–Paxton order.
+/// @param filling Occupation law, including fixed occupations.
+/// @param order Methfessel–Paxton order, ignored for other fillings.
 /// @param empty_seed Whether the nominal minority electron count is zero.
 /// @return True when the closed-form tensor applies.
-bool qualifies_mp_tensor(cpu::xc::XCType functional, int order, bool empty_seed);
+bool qualifies_stress_tensor(cpu::xc::XCType functional, electronic::Smearing filling, int order, bool empty_seed);
 
 /// @brief Frozen-density NSCF strain-FD stress σ [eV/Å³], Voigt xx,yy,zz,xy,xz,yz.
 ///

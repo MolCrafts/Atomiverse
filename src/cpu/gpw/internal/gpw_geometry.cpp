@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "atomiverse/core/real_harmonics.h"
+#include "atomiverse/cpu/gpw/basis_data/gapw_tables.h"
 #include "atomiverse/cpu/gpw/internal/periodic.h"
 
 namespace ATV::cpu::gpw::internal
@@ -139,6 +140,19 @@ GpwAtom::GpwAtom(const double position[3], const GaussianBasis& orbitals, const 
     : z_val(pot.zion), z(atomic_number), pos{position[0], position[1], position[2]}, rloc(pot.rloc), cloc(pot.cloc),
       nonlocal(pot.channels)
 {
+    expand_basis(orbitals);
+}
+
+GpwAtom::GpwAtom(const double position[3], molrs::Element species)
+    : z_val(static_cast<int>(species)), z(static_cast<int>(species)), pos{position[0], position[1], position[2]}
+{
+    const auto& row = basis_data::dzvp_all(species);
+    rloc = row.radius;
+    expand_basis(row.orbitals);
+}
+
+void GpwAtom::expand_basis(const GaussianBasis& orbitals)
+{
     for (const auto& set : orbitals.sets)
     {
         int column = 0;
@@ -148,7 +162,7 @@ GpwAtom::GpwAtom(const double position[3], const GaussianBasis& orbitals, const 
             {
                 for (const Harmonic& harmonic : harmonics()[l])
                 {
-                    GridBasisFunction function = contracted_function(set, column, l, harmonic, position);
+                    GridBasisFunction function = contracted_function(set, column, l, harmonic, pos);
                     if (function.empty())
                         continue;
                     basis.push_back(std::move(function));

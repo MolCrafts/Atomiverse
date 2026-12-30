@@ -3,7 +3,8 @@
 ///        full Gauss–Stanton one-/two-body intermediates, and the dense dgeev
 ///        glue used by EOM-CC2 and EOM-SF.
 ///
-/// The constructor `EomImds(const CCSDSolution&)` builds the spin-orbital intermediates.
+/// The intermediates are built by the constructor `EomImds(const CCSDSolution&)`. The ionization
+/// sector omits Wvvvo, Wvvvv and Wvovv.
 ///
 /// References: Gauss & Stanton, J. Chem. Phys. 103, 3561 (1995) Table III (EOM
 /// section (b)).
@@ -47,11 +48,18 @@ struct EomImds
     int no = 0;                   ///< occupied spin-orbital count
     int nv = 0;                   ///< virtual spin-orbital count
 
-    /// @brief Compute the full Gauss–Stanton one-/two-body intermediates from a
+    enum class Sector
+    {
+        Full,
+        Ionization
+    };
+
+    /// @brief Compute the requested Gauss–Stanton one-/two-body intermediates from a
     ///        converged CCSD solution.
     /// @param sol Converged spin-orbital CCSD amplitudes + antisymmetrized MO
     ///            blocks (`internal/ccsd_pack.h`).
-    explicit EomImds(const CCSDSolution& sol);
+    /// @param sector Skip blocks with three or more virtual indices for IP.
+    explicit EomImds(const CCSDSolution& sol, Sector sector = Sector::Full);
 };
 
 /// @brief Dense right-eigenpair of a real nonsymmetric matrix (LAPACK dgeev via

@@ -4,7 +4,6 @@
 
 #include "atomiverse/cpu/linalg/internal/cdiis_product.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
-#include "atomiverse/cpu/linalg/pulay.h"
 #include <algorithm>
 #include <cblas.h>
 #include <cmath>
@@ -162,6 +161,38 @@ void DIISMixer::prepare(std::size_t n, std::size_t r)
     work_square_.resize({r, r});
 }
 
+void DIISMixer::prepare_history(std::size_t n, std::size_t r, int channels)
+{
+    if (source_ || channels_ || (channels != 1 && channels != 2) || !r || r > n)
+    {
+        throw std::invalid_argument(
+            "DIIS: prepare a fresh chronological mixer with one or two channels and 0 < r <= n");
+    }
+    const auto depth = static_cast<std::size_t>(max_vectors_);
+    fa_.resize(depth);
+    ea_.resize(depth);
+    if (channels == 2)
+    {
+        fb_.resize(depth);
+        eb_.resize(depth);
+    }
+    for (std::size_t i = 0; i < depth; ++i)
+    {
+        fa_[i].resize({n, n});
+        ea_[i].resize({r, r});
+        if (channels == 2)
+        {
+            fb_[i].resize({n, n});
+            eb_[i].resize({r, r});
+        }
+    }
+    gram_.resize({depth, depth});
+    bordered_.resize({depth + 1, depth + 1});
+    coefficients_.resize({depth + 1});
+    pivots_.resize(depth + 1);
+    channels_ = channels;
+}
+
 RealMatrix DIISMixer::error(const RealMatrix& f, const RealMatrix& p, const RealMatrix& s, const RealMatrix* x)
 {
     DIISMixer workspace(1, 0, 0);
@@ -211,7 +242,7 @@ void DIISMixer::error_into(const RealMatrix& F, const RealMatrix& P, const RealM
     finite(result);
 }
 
-RealMatrix DIISMixer::working_fock(const RealMatrix& F, const RealMatrix& X)
+RealMatrix DIISMixer::working_fock(const RealMatrix& F, const RealMatrix& X, RealMatrix out)
 {
     const auto n = F.shape(0);
     const auto r = X.shape(1);
@@ -223,7 +254,7 @@ RealMatrix DIISMixer::working_fock(const RealMatrix& F, const RealMatrix& X)
     const int ni = static_cast<int>(n);
     const int ri = static_cast<int>(r);
     cdiis_product('T', 'N', ri, ni, ni, X.data(), ni, F.data(), ni, work_left_.data(), ri);
-    RealMatrix out = RealMatrix::from_shape({r, r});
+    out.resize({r, r});
     cdiis_product('N', 'N', ri, ri, ni, work_left_.data(), ri, X.data(), ni, out.data(), ri);
     finite(out);
     return out;
@@ -240,52 +271,70 @@ RealMatrix DIISMixer::step(const RealMatrix& F, const RealMatrix& e, const RealM
     return update(F, e, nullptr, nullptr, previous, nullptr).first;
 }
 
-std::pair<RealMatrix, RealMatrix> DIISMixer::update_chronological_(const RealMatrix& f, const RealMatrix& e,
-                                                                   const RealMatrix* b, const RealMatrix* eb)
+void DIISMixer::step_in_place(RealMatrix& f, const RealMatrix& e, RealMatrix* b, const RealMatrix* eb)
 {
-    // The policy of the GPW matrix mixer: the restricted residual counts twice, the history is
-    // chronological and the fallback is the latest Fock matrix. The Gaussian policy above differs.
-    legacy_fa_.push_back(f);
-    legacy_fb_.push_back(b ? *b : f);
-    legacy_ea_.push_back(e);
-    legacy_eb_.push_back(eb ? *eb : e);
-    while (static_cast<int>(legacy_fa_.size()) > max_vectors_)
+    if (source_ || !channels_)
+        throw std::invalid_argument("DIIS: prepare a chronological mixer before in-place extrapolation");
+    if ((b ? 2 : 1) != channels_ || (b == nullptr) != (eb == nullptr) || f.shape() != fa_.front().shape() ||
+        e.shape() != ea_.front().shape() || (b && (b->shape() != f.shape() || eb->shape() != e.shape())))
+        throw std::invalid_argument("DIIS: reset before changing channel count or dimensions");
+    // Record the physical matrices before overwriting the caller's Fock.
+    const int slot = head_;
+    std::copy_n(f.data(), f.size(), fa_[slot].data());
+    std::copy_n(e.data(), e.size(), ea_[slot].data());
+    if (b)
     {
-        legacy_fa_.pop_front();
-        legacy_fb_.pop_front();
-        legacy_ea_.pop_front();
-        legacy_eb_.pop_front();
+        std::copy_n(b->data(), b->size(), fb_[slot].data());
+        std::copy_n(eb->data(), eb->size(), eb_[slot].data());
     }
-    const int m = static_cast<int>(legacy_fa_.size());
-    if (m < 2)
-        return {legacy_fa_.back(), legacy_fb_.back()};
-    RealMatrix gram = xt::zeros<double>({m, m});
+    head_ = (slot + 1) % max_vectors_;
+    count_ = std::min(count_ + 1, max_vectors_);
+    // Only the newest row changes. A restricted residual contributes twice.
+    for (int i = 0; i < count_; ++i)
+    {
+        const double alpha = xt::sum(e * ea_[i])();
+        const double value = alpha + (b ? xt::sum(*eb * eb_[i])() : alpha);
+        if (!std::isfinite(value))
+            throw std::invalid_argument("DIIS: residual inner products must be finite");
+        gram_(slot, i) = gram_(i, slot) = value;
+    }
+    if (count_ == 1)
+        return;
+
+    // Factor the bordered Pulay system [G -1; -1^T 0] in chronological
+    // order. Keep the unshifted Gram in physical slots across wraps.
+    const int m = count_;
+    const auto index = [&](int i) { return (head_ + max_vectors_ - m + i) % max_vectors_; };
     for (int i = 0; i < m; ++i)
     {
-        for (int j = 0; j <= i; ++j)
-        {
-            gram(i, j) = gram(j, i) =
-                xt::sum(legacy_ea_[i] * legacy_ea_[j])() + xt::sum(legacy_eb_[i] * legacy_eb_[j])();
-        }
+        for (int j = 0; j < m; ++j)
+            bordered_(i, j) = gram_(index(i), index(j));
+        bordered_(i, i) *= 1. + relative_shift_;
+        if (!std::isfinite(bordered_(i, i)))
+            throw std::invalid_argument("DIIS: shifted residual norm must be finite");
+        bordered_(i, m) = bordered_(m, i) = -1.;
+        coefficients_(i) = 0.;
     }
-    for (int i = 0; i < m; ++i)
-        gram(i, i) *= 1. + relative_shift_;
-    try
-    {
-        auto c = pulay_coefficients(gram);
-        RealMatrix a = xt::zeros<double>(f.shape());
-        RealMatrix beta = xt::zeros<double>(f.shape());
+    bordered_(m, m) = 0.;
+    coefficients_(m) = -1.;
+    const int n = m + 1;
+    if (cxxlapack::gesv(n, 1, bordered_.data(), max_vectors_ + 1, pivots_.data(), coefficients_.data(), n) != 0 ||
+        !std::all_of(coefficients_.data(), coefficients_.data() + m, [](double c) { return std::isfinite(c); }))
+        return; // Singular history retains the latest physical Fock.
+
+    const auto mix = [&](RealMatrix& out, const std::vector<RealMatrix>& history) {
+        std::fill_n(out.data(), out.size(), 0.);
         for (int i = 0; i < m; ++i)
         {
-            a += c(i) * legacy_fa_[i];
-            beta += c(i) * legacy_fb_[i];
+            const double weight = coefficients_(i);
+            const auto& matrix = history[index(i)];
+            for (std::size_t k = 0; k < out.size(); ++k)
+                out.data()[k] += weight * matrix.data()[k];
         }
-        return {std::move(a), std::move(beta)};
-    }
-    catch (const std::runtime_error&)
-    {
-        return {legacy_fa_.back(), legacy_fb_.back()};
-    }
+    };
+    mix(f, fa_);
+    if (b)
+        mix(*b, fb_);
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the second spin channel repeats each step under `if (b)`
@@ -294,7 +343,16 @@ std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const R
                                                     const RealMatrix* prevb)
 {
     if (!source_)
-        return update_chronological_(f, e, b, eb);
+    {
+        if (!channels_)
+            prepare_history(f.shape(0), e.shape(0), b ? 2 : 1);
+        RealMatrix alpha = f;
+        RealMatrix beta;
+        if (b)
+            beta = *b;
+        step_in_place(alpha, e, b ? &beta : nullptr, eb);
+        return {std::move(alpha), std::move(beta)};
+    }
     const int channels = b ? 2 : 1;
     square(f, f.shape(0));
     square(e, e.shape(0));

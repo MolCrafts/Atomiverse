@@ -425,6 +425,35 @@ class TestPwForces:
         np.testing.assert_allclose(written, forces, atol=1e-4, rtol=0)
         assert frame.meta["energy"] == pytest.approx(_PIN_FORCE_PATH_ENERGY_EV, abs=_TOL_PIN_ENERGY_EV)
 
+    def test_blyp_stress(self) -> None:
+        """MP1 stress in eV/Å³ and the extensive Frame virial in eV for the C++ H3 quartet seed."""
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        frame.box = molpy.Box(molpy.core.Cell.matrix([[4.2, 0.3, 0.2], [0.0, 4.0, 0.1], [0.0, 0.0, 3.8]]))
+        atoms = molpy.Block()
+        atoms.insert("x", np.array([1.2, 2.1, 1.6]))
+        atoms.insert("y", np.array([1.1, 1.6, 2.25]))
+        atoms.insert("z", np.array([1.0, 1.3, 1.8]))
+        atoms.insert("mass", np.full(3, 1.008))
+        atoms.insert("atomic_number", np.full(3, 1, dtype=np.uint32))
+        frame["atoms"] = atoms
+        pw = atv.pw.PW(xc="BLYP", potentials=[atv.pw.GthPseudopotential(1, _GTH_H)], ecut_ry=6, ecutrho_ry=24)
+        pw.set_grid((72,) * 3)
+        pw.set_mixing(0.55)
+        pw.set_max_iter(250)
+        pw.set_convergence(1e-9)
+        pw.set_spin(True, multiplicity=4)
+        pw.set_smearing("methfessel_paxton", width_ry=0.02, order=1)
+        pw.set_extra_bands(3)
+        stress = pw.calc_stress(frame)
+        assert pw.last_result.converged
+        assert pw.xc == "BLYP" and pw.multiplicity == 4
+        assert pw.smearing == "methfessel_paxton" and pw.mp_order == 1
+        assert pw.degauss == pytest.approx(0.02) and pw.extra_bands == 3
+        assert stress.shape == (6,)
+        assert stress[5] == pytest.approx(0.02358196, abs=2e-3, rel=0)
+        np.testing.assert_allclose(frame.meta["stress"], stress * frame.box.volume(), atol=1e-12, rtol=0)
+
     def test_stress_publishes_the_extensive_virial(self) -> None:
         """The returned stress is per volume [eV/Å³], the Frame's is not [eV];
         the atoms stay where they are."""

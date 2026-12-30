@@ -4,7 +4,6 @@
 
 #include "atomiverse/cpu/linalg/matrix.h"
 #include <cstddef>
-#include <deque>
 #include <span>
 #include <utility>
 #include <vector>
@@ -63,10 +62,16 @@ class DIISMixer
     static RealMatrix error(const RealMatrix& F, const RealMatrix& P, const RealMatrix& S,
                             const RealMatrix* X = nullptr);
 
-    /// @brief Reserve product scratch for n AOs and r working coordinates.
+    /// @brief Reserve product scratch without touching DIIS history.
     /// @param n AO dimension, positive and within BLAS integer limits.
     /// @param r Working rank, 1 through n; n without an orthogonalizer.
     void prepare(std::size_t n, std::size_t r);
+
+    /// @brief Reserve chronological history and solve storage before the first step.
+    /// @param n AO dimension of each Fock matrix.
+    /// @param r Working rank of each residual.
+    /// @param channels One restricted or two coupled spin channels.
+    void prepare_history(std::size_t n, std::size_t r, int channels);
 
     /// @brief Write the physical residual using reusable contiguous scratch.
     /// @param F Physical Fock [Hartree]; P/S are density/overlap.
@@ -80,8 +85,9 @@ class DIISMixer
     /// @brief Left-associated X^T F X using the same product workspace.
     /// @param F Physical or shifted AO operator [Hartree], n by n.
     /// @param X Supplied immutable transform, n by r.
+    /// @param out Reusable working matrix, resized to the working rank.
     /// @return Working operator [Hartree]; never pushes or shifts history.
-    RealMatrix working_fock(const RealMatrix& F, const RealMatrix& X);
+    RealMatrix working_fock(const RealMatrix& F, const RealMatrix& X, RealMatrix out = {});
 
     /// @brief Push both physical errors and mix both Focks with ONE coefficient vector.
     /// @param F_alpha Alpha Fock, Hartree.
@@ -103,8 +109,15 @@ class DIISMixer
     /// @return Mixed AO Fock.
     RealMatrix step(const RealMatrix& F, const RealMatrix& e, const RealMatrix* previous = nullptr);
 
+    /// @brief Extrapolate in the supplied Fock storage after prepare_history().
+    /// @param f Physical Fock [Hartree], replaced only on a successful chronological solve.
+    /// @param e Commutator residual [Hartree].
+    /// @param b Second Fock [Hartree] for a coupled spin solve.
+    /// @param eb Second residual [Hartree], required with b.
+    void step_in_place(RealMatrix& f, const RealMatrix& e, RealMatrix* b = nullptr, const RealMatrix* eb = nullptr);
+
     /// @brief Number of slots admitted to the last solve.
-    [[nodiscard]] int size() const { return source_ ? count_ : static_cast<int>(legacy_fa_.size()); }
+    [[nodiscard]] int size() const { return count_; }
     /// @brief Source head (one past last physical slot, before next wrap).
     [[nodiscard]] int head() const { return head_; }
     /// @brief Physical slots in source bookkeeping order (diagnostic).
@@ -121,15 +134,12 @@ class DIISMixer
     void reset();
 
   private:
-    /// The step of a mixer without a CDIIS source: histories in time order,
-    /// and the latest matrix when the equations have no solution.
-    std::pair<RealMatrix, RealMatrix> update_chronological_(const RealMatrix& f, const RealMatrix& e,
-                                                            const RealMatrix* b, const RealMatrix* eb);
     std::pair<RealMatrix, RealMatrix> update(const RealMatrix& /*f*/, const RealMatrix& /*e*/, const RealMatrix* /*b*/,
                                              const RealMatrix* /*eb*/, const RealMatrix* /*prev*/,
                                              const RealMatrix* /*prevb*/);
     bool source_ = true;
-    std::deque<RealMatrix> legacy_fa_, legacy_fb_, legacy_ea_, legacy_eb_;
+    RealMatrix bordered_;
+    std::vector<int> pivots_;
     int max_vectors_, rollback_;
     double damp_;
     double max_gram_scale_;

@@ -31,6 +31,7 @@
 #include "atomiverse/cpu/gpw/bands_dos.h"
 #include "atomiverse/cpu/gpw/berry_polarization.h"
 #include "atomiverse/cpu/gpw/gapw_augmentation.h"
+#include "atomiverse/cpu/gpw/gapw_rks.h"
 #include "atomiverse/cpu/gpw/gpw.h"
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h"
 #include "atomiverse/cpu/gpw/internal/xdm_moments.h"
@@ -722,6 +723,38 @@ void bind_gpw(nb::module_& m)
             "Frame units only if absent.");
     bind_kind(m);
     bind_energy_result(m);
+    nb::class_<GapwResult, ATV::electronic::EnergyResult>(m, "GapwResult", "Independent restricted GAPW solution.")
+        .def_ro("trace_ps", &GapwResult::trace_ps, "Tr(PS) in electrons.")
+        .def_ro("electrons_grid", &GapwResult::electrons_grid, "Integrated reconstructed electron density.")
+        .def_ro("occupied_ha", &GapwResult::occupied_ha, "Doubly occupied energies in Ha.");
+    nb::class_<GapwRks>(m, "GapwRks", "Periodic neutral Gamma-point all-electron PBE with DZVP-ALL for H, C and O.")
+        .def(nb::init<double, double, int>(), nb::arg("cutoff_ry") = 900., nb::arg("tol") = 1e-10,
+             nb::arg("max_iter") = 100)
+        .def_prop_ro("cutoff_ry", &GapwRks::cutoff_ry)
+        .def_prop_ro("tol", &GapwRks::tol)
+        .def_prop_ro("max_iter", &GapwRks::max_iter)
+        .def(
+            "build",
+            [](GapwRks& self, const nb::object& frame) {
+                auto ref = borrow_molpy_frame(frame);
+                self.build(ATV::cpu::from_molpy(*ref));
+            },
+            nb::arg("frame"), "Validate the cell and set the neutral closed-shell composition.")
+        .def(
+            "calc_energy",
+            [](const GapwRks& self, const nb::object& frame) {
+                auto ref = borrow_molpy_frame(frame);
+                auto work = ATV::cpu::from_molpy(*ref);
+                GapwResult result;
+                {
+                    nb::gil_scoped_release release;
+                    result = self.calc_energy(work);
+                }
+                ATV::cpu::to_molpy(work, *ref);
+                return result;
+            },
+            nb::arg("frame"),
+            "Solve at the current coordinates and cell, returning a GapwResult and publishing energy in Frame units.");
     nb::class_<Summary, ATV::electronic::EnergyResult>(
         m, "GpwResult",
         "Independent SCF or frozen projection snapshot. For GAPW, energy_ha contains only the local correction. "

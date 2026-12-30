@@ -649,10 +649,10 @@ class CCSD : public cpu::Driver<ATV::cc::Phase>, public internal::AmplitudeItera
     /// @throws std::runtime_error if the requested real roots cannot be converged to 1e-9 Ha.
     EOMEECCSDResult eom_ee_ccsd(Frame& frame, int n_states = 1);
 
-    /// @brief Restricted all-electron EOM-IP with spatial multiplicities.
-    /// @param frame Geometry in run units, receives the neutral CCSD total.
-    /// @param n_states Lowest real roots, from 1 through o + o²v for o occupied and v virtual orbitals.
-    /// @return E(N−1) − E(N) [eV], neutral energies and right residuals [Ha].
+    /// @brief All-electron EOM-IP with RHF spatial or UHF spin multiplicities.
+    /// @param frame Geometry in run units, receives the parent CCSD total (including charged parents).
+    /// @param n_states Lowest real roots in the 1h and 2h1p space, counting both removal spins for UHF.
+    /// @return E(N−1) − E(N) [eV], parent energies and right residuals [Ha].
     EOMIPCCSDResult eom_ip_ccsd(Frame& frame, int n_states = 1);
 
     /// @brief All-electron restricted CVS-IP with spatial multiplicities.

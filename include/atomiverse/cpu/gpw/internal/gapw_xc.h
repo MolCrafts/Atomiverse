@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "atomiverse/core/real_harmonics.h"
+#include "atomiverse/electronic/pbe_parameters.h"
 
 namespace ATV::cpu::gpw::internal
 {
@@ -47,6 +48,9 @@ struct GapwProducts
 class GapwXc
 {
   public:
+    // Use the same rounded gradient constants on both sides of the
+    // decomposition. mu and beta enter multiplied by the squared gradient.
+    static constexpr double gradient_scale_squared = 0.066725 / ATV::electronic::kPbeParameters.beta;
     /// @param products Validated electronic products through twice the largest shell degree.
     /// @param points Gauss-Chebyshev radial grid size.
     GapwXc(const GapwProducts& products, int points);

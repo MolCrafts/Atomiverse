@@ -856,7 +856,7 @@ class OwnedRun
 
 } // namespace
 
-void GpwDft::iterate_(cpu::Runtime& runtime, const std::function<void(int)>& step, GpwResult& res)
+void GpwDft::iterate_(cpu::Runtime& runtime, const std::function<void(int)>& step, ATV::electronic::EnergyResult& res)
 {
     const int limit = step_limit_();
     const bool trace = ATV::detail::environment("ATV_GPW_TRACE") != nullptr;
@@ -882,7 +882,7 @@ void GpwDft::iterate_(cpu::Runtime& runtime, const std::function<void(int)>& ste
     }
 }
 
-bool GpwDft::drive_stage_loop_(GpwResult& res)
+bool GpwDft::drive_stage_loop_(ATV::electronic::EnergyResult& res)
 {
     {
         const ScopedValue<const bool*> unlocked(this->mutation_lock_, nullptr);
@@ -911,7 +911,7 @@ bool GpwDft::drive_stage_loop_(GpwResult& res)
     return res.converged;
 }
 
-bool GpwDft::drive_path_diis_(const PathOpFactory& factory, GpwResult& res)
+bool GpwDft::drive_path_diis_(const PathOpFactory& factory, ATV::electronic::EnergyResult& res, bool respect_nostop)
 {
     reset_built_driver_();
     loop_ot_path_ = false;
@@ -921,7 +921,7 @@ bool GpwDft::drive_path_diis_(const PathOpFactory& factory, GpwResult& res)
     loop_err_norm_ = 0;
     loop_skip_update_ = false;
     auto [ks, mix, diag, dens] = factory(loop_e_total_, loop_err_norm_, loop_prev_energy_);
-    ensure_path_stages_(std::move(ks), std::move(mix), std::move(diag), std::move(dens));
+    ensure_path_stages_(std::move(ks), std::move(mix), std::move(diag), std::move(dens), respect_nostop);
     return run_stages_(res);
 }
 
@@ -950,7 +950,7 @@ bool GpwDft::drive_path_ot_(OtMeasure measure, OtUpdate update, GpwResult& res)
     return run_stages_(res);
 }
 
-bool GpwDft::run_stages_(GpwResult& res)
+bool GpwDft::run_stages_(ATV::electronic::EnergyResult& res)
 {
     try
     {

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, replace
+from functools import partial
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -1307,6 +1308,14 @@ def _uadc_cvs_ip(frame):
     return atv.scf.UADC(mf).cvs_ip_adc2(1).energy_ev[0]
 
 
+def _ueom_ip_ccsd(frame):
+    """First vertical ionization of the water cation in eV."""
+    mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-11, max_iter=200)
+    mf.set_init_guess("minao")
+    mf.set_convergence(1e-11, residual=1e-8)
+    return atv.scf.UCCSD(mf).eom_ip_ccsd(frame).energy_ev[0]
+
+
 def _bse(frame):
     """Recover the first bright transition energy [eV] from the length-gauge strength."""
     mf = atv.scf.RHF("STO-3G", tol=1e-11, max_iter=200)
@@ -2212,14 +2221,14 @@ def pw_mp3():
     return method
 
 
-def silicon_pw(volume, nx=2, *, density_factor=None):
+def silicon_pw(volume, nx=2, *, density_factor=None, xc="PBE"):
     """Scale the cutoff with volume so uniform strain leaves the plane-wave basis unchanged."""
     cutoff = 20 * (silicon_cell().volume / volume) ** (2 / 3)
     pw = atv.pw.PW(
         potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")],
         ecut_ry=cutoff,
         ecutrho_ry=None if density_factor is None else density_factor * cutoff,
-        xc="PBE",
+        xc=xc,
     )
     pw.set_k_points(atv.pw.MonkhorstPack((nx, 2, 2), gamma_centered=True))
     pw.set_convergence(1e-10)
@@ -2238,8 +2247,8 @@ def _bare_coulomb_ions():
     return pw
 
 
-def _pw(frame, want):
-    evaluator(lambda: silicon_pw(frame.box.volume()))(frame, want)
+def _pw(frame, want, *, xc="PBE"):
+    evaluator(lambda: silicon_pw(frame.box.volume(), xc=xc))(frame, want)
 
 
 _TS_GRID = 32
@@ -2300,6 +2309,12 @@ def _krhf():
     method = atv.scf.KRHF("STO-3G", tol=1e-11)
     method.set_k_points(atv.scf.MonkhorstPack((2, 1, 1), time_reversal=False))
     return method
+
+
+def _gapw_rks(frame):
+    method = atv.gpw.GapwRks(600)
+    method.build(frame)
+    return method.calc_energy(frame).energy_ha * HARTREE
 
 
 def _periodic_stress(unrestricted):
@@ -3396,6 +3411,7 @@ METHODS = [
     Method("wb97m-v", water, energy_only(_vv10), frozenset({SYMMETRY, SIZE}), (_HF,), grid=5e-3),
     Method("uadc3-ip", water, energy_only(_uadc3_ip), frozenset({SYMMETRY}), (_HF,)),
     Method("uadc-cvs-ip", water, energy_only(_uadc_cvs_ip), frozenset({SYMMETRY}), (_HF,)),
+    Method("ueom-ip-ccsd", water, energy_only(_ueom_ip_ccsd), frozenset({SYMMETRY}), (_HF,)),
     Method("bse", water, energy_only(_bse), frozenset({SYMMETRY}), (_HF,)),
     Method("ubse", water, energy_only(_ubse), frozenset({SYMMETRY}), (_HF,)),
     Method("excited-state", water, _cis(1), frozenset({FORCE, SYMMETRY}), (_HF,)),
@@ -3420,8 +3436,10 @@ METHODS = [
     Method("projected-bands", silicon_cell, energy_only(_projected_bands), frozenset({SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5),
     Method("mp3", silicon_cell, evaluator(pw_mp3), frozenset({FORCE}), ("ATV_BUILD_PW",)),
     Method("pw", silicon_cell, _pw, frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
+    Method("pw-blyp", silicon_cell, partial(_pw, xc="BLYP"), frozenset({STRESS}), ("ATV_BUILD_PW",), strain="volume"),
     Method("ts", _ts_cell, _pw_ts, frozenset({FORCE, STRESS}), ("ATV_BUILD_PW",), grid=3e-5, strain="volume"),
     Method("gapw-augmentation", water, energy_only(_gapw), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
+    Method("gapw-rks", hydrogen_cell, energy_only(_gapw_rks), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gapw-xc", water, energy_only(lambda f: _gapw(f, pbe_xc=True)), frozenset({SIZE}), ("ATV_BUILD_GPW",)),
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-xdm", hydrogen_cell, energy_only(_gpw_xdm), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),

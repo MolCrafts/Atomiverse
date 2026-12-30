@@ -19,10 +19,13 @@
 #include <cmath>
 #include <cstring>
 #include <iterator>
+#include <numbers>
 #include <stdexcept>
 #include <vector>
 
 #include <xsimd/xsimd.hpp>
+
+#include "atomiverse/cpu/scf/native_integrals.h"
 
 namespace ATV::cpu::gpw
 {
@@ -958,6 +961,50 @@ inline void contracted_ST_periodic_impl(const GridBasisFunction& a, const GridBa
 }
 
 } // namespace
+
+double internal::screened_attraction(const GridPrimitive& a, const GridPrimitive& b, const double center[3],
+                                     double radius)
+{
+    if (!(radius > 0.0) || !std::isfinite(radius))
+        throw std::invalid_argument("Gaussian nuclear width must be finite and positive");
+    const double gamma = a.alpha + b.alpha;
+    const double alpha = 0.5 / (radius * radius);
+    double pa[3];
+    double pb[3];
+    double pc[3];
+    double ab2 = 0;
+    for (int d = 0; d < 3; ++d)
+    {
+        const double p = (a.alpha * a.center[d] + b.alpha * b.center[d]) / gamma;
+        pa[d] = p - a.center[d];
+        pb[d] = p - b.center[d];
+        pc[d] = p - center[d];
+        const double delta = a.center[d] - b.center[d];
+        ab2 += delta * delta;
+    }
+    // Subtract the point potential from the Coulomb potential of a unit
+    // Gaussian, represented by two coincident s factors of exponent alpha/2.
+    // The smooth potential is already included in the Hartree functional.
+    const double kab = std::exp(-a.alpha * b.alpha / gamma * ab2);
+    const double point = scf::native::nuclear_prim(a.l, b.l, gamma, pa, pb, pc, kab);
+    constexpr int s[3] = {};
+    const double smooth =
+        std::pow(alpha / std::numbers::pi, 1.5) * scf::native::eri_prim(a.l, b.l, s, s, a.alpha, a.center, b.alpha,
+                                                                        b.center, alpha / 2, center, alpha / 2, center);
+    return a.coeff * b.coeff * (smooth - point);
+}
+
+double internal::screened_attraction(const GridBasisFunction& a, const GridBasisFunction& b, const double center[3],
+                                     double radius)
+{
+    double value = 0;
+    for (const auto& bra : a)
+    {
+        for (const auto& ket : b)
+            value += screened_attraction(bra, ket, center, radius);
+    }
+    return value;
+}
 
 double prim_overlap(const GridPrimitive& a, const GridPrimitive& b)
 {

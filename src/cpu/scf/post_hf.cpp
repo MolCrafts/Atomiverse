@@ -44,6 +44,7 @@
 #include "atomiverse/cpu/scf/internal/nevpt2_pack.h"
 #include "atomiverse/cpu/scf/internal/uccsd_cycle.h"
 #include "atomiverse/cpu/scf/internal/ueom_ea_ccsd.h"
+#include "atomiverse/cpu/scf/internal/ueom_ip.h"
 #include "atomiverse/cpu/scf/methods.h"
 
 namespace ATV::cpu::scf
@@ -1816,7 +1817,7 @@ template <typename Method>
 template <class Result>
 Result CCSD<Method>::charged(Frame& frame, int n_states, std::optional<int> core)
 {
-    constexpr bool unrestricted = std::is_same_v<Method, UHF> && std::is_same_v<Result, EOMEACCSDResult>;
+    constexpr bool unrestricted = std::is_same_v<Method, UHF>;
     if constexpr (!std::is_same_v<Method, RHF> && !unrestricted)
     {
         throw std::invalid_argument("Charged EOM requires a closed-shell RHF reference");
@@ -1844,7 +1845,8 @@ Result CCSD<Method>::charged(Frame& frame, int n_states, std::optional<int> core
         int active = 0;
         if constexpr (unrestricted)
         {
-            internal::UeomEa::check_count(cycle.solution, n_states);
+            using Operator = std::conditional_t<ip, internal::UeomIp, internal::UeomEa>;
+            Operator::check_count(cycle.solution, n_states);
         }
         else
         {
@@ -1858,7 +1860,14 @@ Result CCSD<Method>::charged(Frame& frame, int n_states, std::optional<int> core
         Result result;
         if constexpr (unrestricted)
         {
-            result = internal::UeomEa(cycle).solve(n_states);
+            if constexpr (ip)
+            {
+                result = internal::UeomIp::solve(cycle.solution, n_states);
+            }
+            else
+            {
+                result = internal::UeomEa(cycle).solve(n_states);
+            }
         }
         else
         {

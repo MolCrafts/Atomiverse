@@ -383,13 +383,15 @@ Two engines: **plane-wave** (`cpu::pw::PW` / `cuda::pw::PW`) and **GPW**
 | PW same-element species | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/same-element-species) |
 | Frozen GAPW one-center Hartree correction | ✓ | ○ | Projected Γ densities, [local energy and populations](../tutorial/ch09-gpw.md#frozen-gapw-one-center-electrostatics). [evidence](../../python/tests/test_gapw_augmentation.py) |
 | Frozen GAPW one-center PBE XC correction | ✓ | ○ | Restricted Γ projections, [local energies and primitive potentials](../tutorial/ch09-gpw.md#frozen-one-center-pbe-exchange-and-correlation). [evidence](../../python/tests/test_gapw_xc.py) |
+| Self-consistent GAPW Γ RKS PBE energy | ✓ | ○ | Neutral H, C and O, DZVP-ALL, [periodic energies and occupied levels](../tutorial/ch09-gpw.md#self-consistent-all-electron-gapw). [evidence](../../python/tests/test_gapw_rks.py) |
 | PW BLYP RKS and UKS Fermi–Dirac stress | ✓ | ○ | Γ Si₂, magnetic skew H₃ and Si₃₂ against QE 7.6, including free energy, forces and all six analytic stress components. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/blyp) |
+| PW BLYP RKS and UKS fixed, Gaussian and MP1 stress | ✓ | ○ | Analytic stress at Γ on skew Si₂ and H₃ cells against Quantum ESPRESSO 7.6, including a fully polarized MP1 seed. [evidence](../../python/tests/test_pw.py) [evidence](../../tests/cpu/planewave/internal/test_frozen_functional_virial.cpp) |
 | Periodic UMP2 / multi-k MP2 | ✓ | ○ | GPW PBE doubles at Γ and on a full three-point mesh agree with PySCF 2.15.1 within 1e-5 Ha per cell for H₃ (2α, 1β) and H₄. The unrestricted mesh reference uses the equivalent folded determinant. [evidence](../../python/tests/test_gpw.py) |
 | Periodic dRPA / URPA | ◐ | ○ | Restricted Γ PBE H₂, H₄ and water pinned to CP2K 2026.2 RI-RPA. URPA, multi-k and finite-q validation remains open. [evidence](../../python/tests/test_gpw.py) |
 | Periodic G0W0 / UGW | ◐ | ○ | Γ, multi-k, finite-q reachable; no external pin, self-pinned cases removed in earlier revisions. Restricted finite-q shifts and the indirect gap now match PySCF 2.15.1 with periodic exchange. Unrestricted validation remains open. [evidence](../../python/tests/test_gpw_g0w0.py) |
 | Periodic GPW Python energy and forces | ✓ | ○ | [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/pbe-family) Python energy and forces for H₂ and displaced Si₄, including full and folded ordinary and Γ-centered meshes against CP2K 2026.2. One Γ RKS solver also reproduces independently pinned translated and displaced PBEsol H₂ energies, forces and diagonal stresses before restoration. Shear is unsupported. |
 | Isolated GPW XDM energy from restricted PBE H/O orbitals | ✓ | ○ | Neutral H/O at Γ with integer occupations and supplied references. Two-body BJ energy only. [evidence](../../tests/cpu/gpw/internal/test_xdm_moments.cpp) |
-| GAPW / PAW / USPP | ◐ | ○ | NC-UPF or GTH only for derivatives. Restricted scalar PBE PAW energies accept resolved UPF v2 augmentation and fixed or Fermi–Dirac occupations. No PAW spin polarization, GAPW or generic USPP. [evidence](../../python/tests/test_pw_paw.py) |
+| GAPW / PAW / USPP | ◐ | ○ | NC-UPF or GTH only for derivatives. Restricted scalar PBE PAW energies accept resolved UPF v2 augmentation and fixed or Fermi–Dirac occupations. No PAW spin polarization, GAPW or generic USPP. [evidence](../../python/tests/test_pw_paw.py) This restriction concerns the plane-wave evaluator. For all-electron GAPW energies see the separate Γ RKS row. |
 
 ### Plane-wave depth (CPU)
 
@@ -523,7 +525,7 @@ coverage gaps.
 | Backend-specific treatment | LSDA × MP signed density near zero | CPU collinear PW LSDA MP1 uses QE's clipped polarization for empty and populated spin channels. CUDA retains the linear continuation with exact partials. CUDA MP stress uses strain-FD. |
 | Pending public-consumer coverage | GPW dispersion forces/stress | The energy pins of D3, TS, MBD, Hirshfeld and XDM do not certify their forces and stress. |
 | Partial device product | CUDA GPW; broader CUDA PW metallic/spin settings | Some state transfers and the force and stress assembly still run on the host. CPU-twin sections do not qualify every physical combination. |
-| Blocked by missing engine work | Periodic hybrids, meta-GGA, GAPW/PAW | No matched implemented periodic path; meta-GGA also lacks a τ channel. Stock VV10 has no CP2K `TYPE VV10` twin. |
+| Blocked by missing engine work | Periodic hybrids, meta-GGA, spin-polarized GAPW/PAW and GAPW derivatives | For periodic all-electron energies see [Self-consistent GAPW Γ RKS PBE energy](../tutorial/ch09-gpw.md#self-consistent-all-electron-gapw). Meta-GGA still lacks a τ channel. Stock VV10 has no CP2K `TYPE VV10` twin. |
 
 [scf-rks]: https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks/REFERENCE.md
 [scf-uks]: https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/uks/REFERENCE.md

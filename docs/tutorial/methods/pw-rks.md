@@ -181,13 +181,13 @@ pair uses the same GTH-PBE pseudopotential as its PBE control so that
 only the functional changes.
 
 ```python
+import atomiverse as atv
 import molpy
 import numpy as np
-from atomiverse.pw import PW, GthPseudopotential
 
 frame = molpy.Frame()
 frame.meta["units_style"] = "electronic"
-frame.box = molpy.Box.cube(6.0)
+frame.box = molpy.Box(molpy.core.Cell.matrix([[6.0, 0.3, 0.2], [0.0, 6.0, 0.1], [0.0, 0.0, 6.0]]))
 atoms = molpy.Block()
 for axis, end in zip("xyz", [3.8, 3.2, 3.0]):
     atoms.insert(axis, np.array([2.0, end]))
@@ -195,25 +195,34 @@ atoms.insert("atomic_number", np.array([14, 14], dtype=np.uint32))
 atoms.insert("mass", np.full(2, 28.0855))
 frame["atoms"] = atoms
 
-pw = PW(potentials=[GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=12.0, xc="BLYP")
+pw = atv.pw.PW(potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")], ecut_ry=12.0, xc="BLYP")
 pw.set_grid((40, 40, 40))
-pw.set_smearing("fermi_dirac", width_ry=0.02)  # Ry
+pw.set_smearing("gaussian", width_ry=0.02)  # Ry
 pw.set_extra_bands(2)
 pw.set_mixing(0.2)
-pw.set_max_iter(200)
+pw.set_max_iter(250)
 pw.set_convergence(1e-9)
-result = pw.calc_energy(frame)
-if not result.converged:
-    raise RuntimeError("PW did not converge")
-print(result.energy_ha, pw.calc_forces(frame), pw.calc_stress(frame))
+stress = pw.calc_stress(frame)
+print(pw.last_result.energy_ha, stress)
 ```
 
-The output gives the free energy in Ha, forces in eV/Å and stress in
-eV/Å³ ordered xx, yy, zz, xy, xz, yz. Positive diagonal entries indicate
-compression. BLYP uses analytic stress for Fermi–Dirac occupations only.
-For a collinear spin calculation call `pw.set_spin(True, multiplicity=...)`
-before the run. This seeds the spin imbalance while the
-two channels share one chemical potential.
+The output gives the free energy in Ha and the stress in eV/Å³, ordered
+xx, yy, zz, xy, xz, yz. Positive diagonal entries indicate compression.
+The Frame stores the stress multiplied by the volume in `frame.meta["stress"]`
+in eV. A subsequent `pw.calc_forces(frame)` reuses the same final bands if
+the geometry and settings are unchanged.
+
+BLYP evaluates the analytic stress for fixed occupations (the default),
+Gaussian, Fermi–Dirac and first-order Methfessel–Paxton (MP1) smearing.
+For MP1 use `pw.set_smearing("methfessel_paxton", width_ry=0.02, order=1)`
+in place of the Gaussian call. Higher orders use strained calculations.
+MP1 retains signed occupations. The free energy already includes the
+smearing contribution, so there is no extra entropy pressure.
+
+For collinear spin, call `pw.set_spin(True, multiplicity=m)` before solving.
+Fixed occupations enforce `N_up - N_down = m - 1`. With smearing this
+difference only initializes the spin densities. Both channels share one
+chemical potential and an initially empty channel can acquire electrons.
 
 ## pw-pbe-gga-si — True PBE GGA on bulk Si (energy + symmetry forces) {#pw-pbe-gga-si}
 

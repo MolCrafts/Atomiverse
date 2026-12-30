@@ -164,11 +164,14 @@ AccReal certify_orbitals(const PWWorkspace& check, const PWWorkspace& orbitals, 
                          AccReal target, fftw_complex* work)
 {
     AccReal worst = 0;
-    std::vector<Complex> hpsi(check.n_g);
-    for (int b = 0; b < static_cast<int>(energies.size()); ++b)
+    // Recompute H on the full sphere, independently of the Ritz images.
+    // Contract β D (β† Ψ) for all bands together so each pass reuses β.
+    std::vector<Complex> images(orbitals.wfc.size());
+    pw_apply_h(check, orbitals.wfc.data(), images.data(), work, static_cast<int>(energies.size()));
+    for (std::size_t b = 0; b < energies.size(); ++b)
     {
-        const auto* c = orbitals.wfc.data() + static_cast<std::size_t>(b) * orbitals.n_g;
-        pw_apply_h(check, c, hpsi.data(), work);
+        const auto* c = orbitals.wfc.data() + b * orbitals.n_g;
+        const auto* hpsi = images.data() + b * orbitals.n_g;
         AccReal norm2 = 0;
         AccReal coefficient_norm2 = 0;
         for (int g = 0; g < orbitals.n_g; ++g)

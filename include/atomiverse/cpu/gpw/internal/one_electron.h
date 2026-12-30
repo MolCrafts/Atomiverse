@@ -25,6 +25,23 @@ inline constexpr double kGammaPairScreen = 1e-12;
 /// nearest image for periodic axes before deciding whether to skip an AO pair.
 double pair_overlap_bound(const GridBasisFunction& mu, const GridBasisFunction& nu, const double L[3], bool periodic);
 
+/// @brief Short-range nuclear potential for one Cartesian primitive pair, including coefficients.
+/// @param a Bra primitive in atomic units.
+/// @param b Ket primitive in atomic units.
+/// @param center Nuclear image position [bohr].
+/// @param radius Gaussian nuclear width [bohr].
+/// @return Matrix element of -erfc(r/(sqrt(2) radius))/r per unit positive nuclear charge [Ha].
+double screened_attraction(const GridPrimitive& a, const GridPrimitive& b, const double center[3], double radius);
+
+/// @brief Contracted short-range nuclear potential for one AO pair and one nuclear image.
+/// @param a Bra orbital in atomic units.
+/// @param b Ket orbital in atomic units.
+/// @param center Nuclear image position [bohr].
+/// @param radius Gaussian nuclear width [bohr].
+/// @return Short-range potential per unit positive nuclear charge [Ha].
+double screened_attraction(const GridBasisFunction& a, const GridBasisFunction& b, const double center[3],
+                           double radius);
+
 } // namespace internal
 
 /// @brief Overlap integral ⟨a|b⟩ of two primitive Cartesian Gaussians.

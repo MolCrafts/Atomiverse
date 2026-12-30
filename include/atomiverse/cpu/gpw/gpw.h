@@ -532,6 +532,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
 
   private:
     friend struct internal::GpwDftAccess;
+    friend class GapwRks;
 
     /// @brief Unbuilt method with the parameters of another.
     GpwDft(const GpwParameters& parameters, const std::array<double, 3>& cell);
@@ -612,8 +613,9 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     /// @brief Run mixing iterations.
     /// @param factory Builds path Ops that write energy and residual.
     /// @param res Receives the iteration count, energy and convergence.
+    /// @param respect_nostop Honour the optional GPW debug override.
     /// @return Whether the criteria converged.
-    bool drive_path_diis_(const PathOpFactory& factory, GpwResult& res);
+    bool drive_path_diis_(const PathOpFactory& factory, ATV::electronic::EnergyResult& res, bool respect_nostop = true);
 
     /// @brief One OT measurement and orbital-update operation per Driver step.
     /// Measurement returns the physical residual and its limit this step.
@@ -623,7 +625,7 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
     bool drive_path_ot_(OtMeasure measure, OtUpdate update, GpwResult& res);
 
     /// @brief Run the wired stages and drop them, also after an error.
-    bool run_stages_(GpwResult& res);
+    bool run_stages_(ATV::electronic::EnergyResult& res);
 
     /// @brief Drop wired stages / Plan / criteria so the next ensure rebinds.
     void reset_built_driver_();
@@ -634,10 +636,10 @@ class GpwDft : public cpu::Driver<ATV::gpw::Phase>, public GpwParameters
 
     /// @brief Run the stages on the parent Runtime, or on an own one.
     /// @return Whether the criteria converged.
-    bool drive_stage_loop_(GpwResult& res);
+    bool drive_stage_loop_(ATV::electronic::EnergyResult& res);
 
     /// @brief Step and ask the criteria, up to the limit.
-    void iterate_(cpu::Runtime& runtime, const std::function<void(int)>& step, GpwResult& res);
+    void iterate_(cpu::Runtime& runtime, const std::function<void(int)>& step, ATV::electronic::EnergyResult& res);
 
     /// @brief Stages fixed by ensure; nothing user-suppliable.
     void validate_components() const override {}

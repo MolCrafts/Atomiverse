@@ -485,7 +485,11 @@ void PW::ScfRun::smeared_spin()
 
                     const auto sk = s * n_k + ik;
                     std::swap(band_ws.wfc, wfc_sk[sk]);
-                    pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik]);
+                    const auto previous =
+                        trial_only ? std::span<const AccReal>(pw.result_.scf_occupations).subspan(sk * n_bs, n_bs)
+                                   : std::span<const AccReal>{};
+                    pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik], TrialRefinement::warm_only,
+                                       previous);
                     evals_sk[sk].assign(band_ws.eigenvalues.begin(), band_ws.eigenvalues.end());
                     if (static_cast<int>(evals_sk[sk].size()) > n_bs)
                         evals_sk[sk].resize(static_cast<std::size_t>(n_bs));
@@ -664,7 +668,7 @@ void PW::ScfRun::smeared()
                 auto& orbitals = wfc_k[ik];
                 std::swap(band_ws.wfc, orbitals);
                 pw.davidson_->step(band_ws, &seeds[ik], trial_only, &panels[ik],
-                                   paw ? TrialRefinement::full : TrialRefinement::warm_only);
+                                   paw ? TrialRefinement::full : TrialRefinement::warm_only, bands.occupation_row(ik));
                 std::swap(band_ws.wfc, orbitals);
 
                 bands.store(ik, {band_ws.eigenvalues.data(), band_ws.eigenvalues.size()}, n_bands);
@@ -1441,25 +1445,10 @@ void PW::evaluate_(const Frame& frame, std::vector<std::array<double, 3>>* force
 void PW::electronic_derivatives_(const Frame& frame, std::vector<std::array<double, 3>>* forces_out,
                                  std::array<double, 6>* stress_out, internal::FinalBandState* analytic_state)
 {
-    // Qualified semilocal ensembles share all-k tensor assembly, for
-    // populated and empty spin channels alike: an exactly empty channel has
-    // zero orbital density and a constant zero-density XC tangent.
-    // MP1 keeps its signed occupations; qualifies_mp_tensor names the qualified
-    // functionals. Multiplicity seeds the common-mu solve and cannot predict
-    // whether all minority weights vanish. Independent external evidence covers
-    // Gamma and full2x2x2 meshes.
-    const bool qualified_model = xc() == cpu::xc::XCType::LSDA || cpu::xc::has_pbe_correlation(xc()) ||
-                                 (xc() == cpu::xc::XCType::BLYP && smearing() == electronic::Smearing::fermi_dirac) ||
-                                 (xc() == cpu::xc::XCType::PZ81 && (smearing() == electronic::Smearing::none ||
-                                                                    smearing() == electronic::Smearing::fermi_dirac));
     const bool empty_seed = spin_polarized() && setup_ &&
                             internal::collinear_occupations(setup_->ions.n_elec, multiplicity(), "PW stress")[1] == 0;
-    const bool qualified_filling = smearing() == electronic::Smearing::none ||
-                                   smearing() == electronic::Smearing::fermi_dirac ||
-                                   smearing() == electronic::Smearing::gaussian ||
-                                   (smearing() == electronic::Smearing::methfessel_paxton &&
-                                    internal::qualifies_mp_tensor(xc(), mp_order(), empty_seed));
-    const bool closed_form = (stress_out != nullptr) && qualified_model && qualified_filling && setup_;
+    const bool closed_form = (stress_out != nullptr) && setup_ &&
+                             internal::qualifies_stress_tensor(xc(), smearing(), mp_order(), empty_seed);
     const auto& setup = *setup_;
     const auto& ws = *workspace_;
     if (!closed_form && stress_out)

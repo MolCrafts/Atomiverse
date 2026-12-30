@@ -18,9 +18,11 @@
 #include <array>
 #include <cmath>
 #include <cstring>
+#include <memory>
 #include <mutex>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 #include <vector>
 
 #include <xsimd/xsimd.hpp>
@@ -147,19 +149,6 @@ struct SphereEntry
     std::vector<int> storage;
 };
 
-struct SphereCache
-{
-    std::mutex mu;
-    std::vector<SphereEntry> entries;
-    int prev = -1;
-};
-
-SphereCache& sphere_cache()
-{
-    static SphereCache c;
-    return c;
-}
-
 int single_sphere_bounds(double disr_radius, double di, double dj, double dk, int* bounds)
 {
     const double di_inv = 1.0 / di;
@@ -213,98 +202,48 @@ void rebuild_sphere_entry(SphereEntry& e, int max_imr)
     }
 }
 
-/// Lookup discretized sphere bounds into thread_local buffer.
-/// Hot path: per-thread (di,dj,dk) entry with per-imr vectors — no lock when
-/// the imr was already copied for this spacing. Process cache still fills new
-/// (di,dj,dk,imr) once under the mutex.
-const int* sphere_bounds_lookup(double radius, double di, double dj, double dk, double* disr_radius_out)
+int sphere_index(double radius, double di, double dj, double dk)
 {
-    struct TlsSp
-    {
-        double di = -1;
-        double dj = -1;
-        double dk = -1;
-        double drmin = 0;
-        std::vector<std::vector<int>> by_imr; // index imr-1
-    };
-    thread_local TlsSp tls;
+    return std::max(1, static_cast<int>(std::ceil(radius / std::min({di, dj, dk}))));
+}
 
-    const double drmin = std::min({di, dj, dk});
-    const int imr = std::max(1, static_cast<int>(std::ceil(radius / drmin)));
-    *disr_radius_out = drmin * static_cast<double>(imr);
+// Each worker retains its current table throughout the sphere walk. Switching
+// levels only takes another reference. A concurrent solve needing wider support
+// publishes a larger table without modifying any reader's offsets or storage.
+const SphereEntry& sphere_bounds_lookup(double di, double dj, double dk, int imr)
+{
+    static std::mutex mutex;
+    static std::vector<std::shared_ptr<const SphereEntry>> entries;
+    thread_local std::shared_ptr<const SphereEntry> current;
+    const auto matches = [=](const auto& entry) { return entry->di == di && entry->dj == dj && entry->dk == dk; };
+    if (current && matches(current) && current->max_imr >= imr)
+        return *current;
 
-    if (!(tls.di == di && tls.dj == dj && tls.dk == dk))
+    std::scoped_lock lock(mutex);
+    const auto it = std::ranges::find_if(entries, matches);
+    if (it != entries.end() && (*it)->max_imr >= imr)
     {
-        tls.di = di;
-        tls.dj = dj;
-        tls.dk = dk;
-        tls.drmin = drmin;
-        tls.by_imr.clear();
+        current = *it;
     }
-    if (static_cast<int>(tls.by_imr.size()) >= imr && !tls.by_imr[imr - 1].empty())
+    else
     {
-        return tls.by_imr[imr - 1].data();
-    }
-
-    SphereCache& cache = sphere_cache();
-    std::scoped_lock lock(cache.mu);
-    SphereEntry* ent = nullptr;
-    if (cache.prev >= 0 && cache.prev < static_cast<int>(cache.entries.size()))
-    {
-        SphereEntry& e = cache.entries[static_cast<std::size_t>(cache.prev)];
-        if (e.di == di && e.dj == dj && e.dk == dk)
-            ent = &e;
-    }
-    if (!ent)
-    {
-        for (std::size_t i = 0; i < cache.entries.size(); ++i)
+        auto entry = std::make_shared<SphereEntry>();
+        entry->di = di;
+        entry->dj = dj;
+        entry->dk = dk;
+        entry->drmin = std::min({di, dj, dk});
+        rebuild_sphere_entry(*entry, imr);
+        current = std::move(entry);
+        if (it == entries.end())
         {
-            SphereEntry& e = cache.entries[i];
-            if (e.di == di && e.dj == dj && e.dk == dk)
-            {
-                cache.prev = static_cast<int>(i);
-                ent = &e;
-                break;
-            }
-        }
-    }
-    if (!ent)
-    {
-        SphereEntry e;
-        e.di = di;
-        e.dj = dj;
-        e.dk = dk;
-        e.drmin = drmin;
-        e.max_imr = 0;
-        cache.entries.push_back(std::move(e));
-        cache.prev = static_cast<int>(cache.entries.size() - 1);
-        ent = &cache.entries.back();
-    }
-    if (ent->max_imr < imr)
-        rebuild_sphere_entry(*ent, imr);
-    // Copy all imrs up to ent->max_imr into TLS so later radii hit without lock.
-    if (static_cast<int>(tls.by_imr.size()) < ent->max_imr)
-        tls.by_imr.resize(static_cast<std::size_t>(ent->max_imr));
-    for (int r = 1; r <= ent->max_imr; ++r)
-    {
-        auto& slot = tls.by_imr[r - 1];
-        if (!slot.empty())
-            continue;
-        const int off = ent->offsets[r - 1];
-        int n = 0;
-        if (r < ent->max_imr)
-        {
-            n = ent->offsets[static_cast<std::size_t>(r)] - off;
+            entries.push_back(current);
         }
         else
         {
-            n = static_cast<int>(ent->storage.size()) - off;
+            *it = current;
         }
-        n = std::max(n, 1);
-        slot.resize(static_cast<std::size_t>(n));
-        std::memcpy(slot.data(), ent->storage.data() + off, static_cast<std::size_t>(n) * sizeof(int));
     }
-    return tls.by_imr[imr - 1].data();
+    return *current;
 }
 
 /// Largest powers of one product of a group, for each axis and in total.
@@ -998,8 +937,10 @@ void contract_sphere(const UniformGrid& grid, bool periodic, const double pc[3],
     const double roffset[3] = {rp[0] - cubecenter[0] * di, rp[1] - cubecenter[1] * dj, rp[2] - cubecenter[2] * dk};
     const double dr[3] = {di, dj, dk};
 
-    double disr_radius = 0.0;
-    const int* sphere = sphere_bounds_lookup(radius, di, dj, dk, &disr_radius);
+    const int imr = sphere_index(radius, di, dj, dk);
+    const auto& entry = sphere_bounds_lookup(di, dj, dk, imr);
+    const double disr_radius = entry.drmin * imr;
+    const int* sphere = entry.storage.data() + entry.offsets[imr - 1];
 
     int lb_cube[3];
     int ub_cube[3];
@@ -1287,6 +1228,24 @@ void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[
 }
 
 } // namespace
+
+void prepare_collint(const UniformGrid& grid, double radius)
+{
+    const double di = grid.L[2] / grid.n[2];
+    const double dj = grid.L[1] / grid.n[1];
+    const double dk = grid.L[0] / grid.n[0];
+    const int imr = sphere_index(radius, di, dj, dk);
+    sphere_bounds_lookup(di, dj, dk, imr);
+
+    // A dynamic chunk can land on any worker. The widest axis reaches
+    // imr + 1 steps, and each supported polynomial has at most kMaxL + 1 terms.
+    constexpr std::size_t powers = kMaxL + 1;
+    const std::size_t length = 2 * static_cast<std::size_t>(imr) + 3;
+    ensure_buf(3 * powers * length + 2 * powers * powers + 4 * powers);
+    ensure_imap(5 * length);
+    ensure_I(powers * powers * powers);
+    g_powers.reserve(3 * powers * powers * powers);
+}
 
 // Search only the decreasing side. Starting at zero loses diffuse angular terms
 // whose prefactor is small but whose maximum exceeds eps.

@@ -54,21 +54,22 @@ UeomEa::UeomEa(const UccsdCycle& cycle)
         coupling_ = -s.ovvv;
         return;
     }
-    // The ladder packs both antisymmetric pairs and assigns the full
-    // quadratic term to the occupied block. Restore both permutations
-    // and add the virtual tau dressing once for the EOM operator.
-    std::size_t p = 0;
-    for (int a = 1; a < v; ++a)
+    // Ground-state ladders omit sectors without hole pairs and can put the
+    // quadratic term on either side. Form the singles dressing once here
+    // for every particle pair, then add the full tau contribution below.
+    cblas_dgemm(CblasRowMajor, CblasTrans, CblasNoTrans, v, v * vv, o, 1., s.t1.data(), v, s.ovvv.data(), v * vv, 0.,
+                wvvvv_.data(), v * vv);
+    for (int a = 0; a < v; ++a)
     {
-        for (int b = 0; b < a; ++b)
+        for (int b = 0; b <= a; ++b)
         {
-            for (int e = 1; e < v; ++e)
+            for (int e = 0; e < v; ++e)
             {
-                for (int f = 0; f < e; ++f)
+                for (int f = 0; f < v; ++f)
                 {
-                    const double w = cycle.Wabef.data()[p++];
-                    wvvvv_(a, b, e, f) = wvvvv_(b, a, f, e) = w;
-                    wvvvv_(a, b, f, e) = wvvvv_(b, a, e, f) = -w;
+                    const double w = s.vvvv(a, b, e, f) - wvvvv_(a, b, e, f) + wvvvv_(b, a, e, f);
+                    wvvvv_(a, b, e, f) = w;
+                    wvvvv_(b, a, e, f) = -w;
                 }
             }
         }
@@ -89,6 +90,7 @@ UeomEa::UeomEa(const UccsdCycle& cycle)
     // to keep setup at sixth order, including the t1 t2 G term.
     xt::xtensor<double, 4> pairs(s.ovov.shape());
     xt::xtensor<double, 4> q(s.ovov.shape());
+    xt::xtensor<double, 4> interaction(s.ovov.shape());
     for (int n = 0; n < o; ++n)
     {
         for (int f = 0; f < v; ++f)
@@ -96,12 +98,15 @@ UeomEa::UeomEa(const UccsdCycle& cycle)
             for (int i = 0; i < o; ++i)
             {
                 for (int b = 0; b < v; ++b)
+                {
                     pairs(n, f, i, b) = s.t2(n, i, b, f);
+                    interaction(n, f, i, b) = s.oovv(n, i, f, b);
+                }
             }
         }
     }
-    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1., cycle.interaction.data(), ov, pairs.data(),
-                ov, 0., q.data(), ov);
+    cblas_dgemm(CblasRowMajor, CblasNoTrans, CblasNoTrans, ov, ov, ov, 1., interaction.data(), ov, pairs.data(), ov, 0.,
+                q.data(), ov);
     for (int m = 0; m < o; ++m)
     {
         for (int e = 0; e < v; ++e)

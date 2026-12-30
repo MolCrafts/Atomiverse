@@ -94,6 +94,27 @@ bool cholesky_qr(double* x, int rows, int n, bool real, double min_norm2, std::v
     return true;
 }
 
+// Daniel–Gragg–Kaufman–Stewart reorthogonalization. By Pythagoras,
+// a column retains at most half its squared norm iff ||x_new||²
+// <= ||Q†x_old||². A partial norm can rule this out early. If
+// any column needs the second pass, keep the whole BLAS panel.
+bool needs_reorthogonalization(const std::complex<AccReal>* v, int ng, int count, const double* coefficients,
+                               int stride)
+{
+    for (int j = 0; j < count; ++j, v += ng, coefficients += stride)
+    {
+        AccReal removed = 0;
+        for (int i = 0; i < stride; ++i)
+            removed += coefficients[i] * coefficients[i];
+        AccReal retained = 0;
+        for (int i = 0; i < ng && retained <= removed; ++i)
+            retained += std::norm(v[i]);
+        if (retained <= removed)
+            return true;
+    }
+    return false;
+}
+
 AccReal column_norm2(const std::complex<AccReal>* v, int ng, std::span<const std::complex<AccReal>> metric, int first)
 {
 
@@ -125,14 +146,14 @@ void retain_column(std::span<std::complex<AccReal>> image, int width, int first,
 }
 } // namespace
 
-// The prefix has already passed both projection sweeps. Compact only
+// The prefix is already orthonormal. Compact only
 // independent new directions into the same column storage.
 int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int kept, int n_sub,
                    std::vector<double>& overlaps, bool real_bloch, AccReal min_norm2, std::vector<int>* dropped,
                    std::span<std::complex<AccReal>> metric, std::span<std::complex<AccReal>> projected)
 {
     // Split each panel in two. Once the left half is orthonormal, project
-    // all remaining columns twice with X -= Q (Q† X). For reflected Bloch
+    // all remaining columns with X -= Q (Q† X). For reflected Bloch
     // columns the imaginary part of Q† X cancels pairwise.
     // The metric projection is (S Q)† X. Apply the same right factor
     // to X, S X and B† X to preserve both cached images by linearity.
@@ -140,6 +161,7 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
         return kept;
     const int np = projected.empty() ? 0 : static_cast<int>(projected.size() / n_sub);
     const int rows = real_bloch ? 2 * ng : ng;
+    const int components = real_bloch ? 1 : 2;
     const auto gemm = real_bloch ? dgemm_ : zgemm_;
     constexpr double one[] = {1, 0};
     constexpr double zero[] = {0, 0};
@@ -156,7 +178,7 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
                     ? q
                     : reinterpret_cast<const double*>(metric.data() + static_cast<std::ptrdiff_t>(prefix) * ng);
             auto* x = reinterpret_cast<double*>(column(first));
-            const auto size = static_cast<std::size_t>(rank) * count * (real_bloch ? 1 : 2);
+            const auto size = static_cast<std::size_t>(rank) * count * components;
             if (overlaps.size() < size)
                 overlaps.resize(size);
             const auto update = [&](std::span<std::complex<AccReal>> image, int width) {
@@ -175,6 +197,10 @@ int orthonormalize(std::vector<std::complex<AccReal>>& sub_vectors, int ng, int 
                     update(metric, ng);
                 if (np)
                     update(projected, np);
+                // Cached overlap images require both metric projections.
+                if (pass == 0 && metric.empty() && projected.empty() &&
+                    !needs_reorthogonalization(column(first), ng, count, overlaps.data(), components * rank))
+                    break;
             }
         }
         if (count > 1)
