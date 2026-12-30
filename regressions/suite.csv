@@ -46,6 +46,7 @@ potentials.ewald,force-fields/direct-ewald-pme-spme
 potentials.ewald-slab,force-fields/open-z-point-charge-ewald
 potentials.gaussian-charges,force-fields/gaussian-charge-coulomb
 potentials.improper-cvff,force-fields/cvff-improper-amber-gaff
+potentials.improper-distance,force-fields/distance-dependent-improper-restraint
 potentials.improper-harmonic,force-fields/harmonic-improper
 potentials.lj,force-fields/lj-12-6
 potentials.lj-class2-soft,force-fields/soft-core-class-ii-lj-9-6
