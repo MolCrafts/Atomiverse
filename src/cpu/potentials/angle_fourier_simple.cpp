@@ -4,6 +4,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <type_traits>
 #include <utility>
@@ -71,7 +72,7 @@ void AngleFourierSimple::build(const BuildContext& ctx)
 void AngleFourierSimple::compute(const LaunchContext& ctx)
 {
     std::atomic<bool> singular{false};
-    auto mode = [&]<bool Gradient, class T>(int type, T x) {
+    auto mode = [&]<bool Gradient, class T>(int type, T x, std::optional<double> endpoint_sine = {}) {
         const auto [scale, amplitude, n] = rows_[type];
         const double order = std::abs(n);
         if (scale == 0 || amplitude == 0 || order == 0)
@@ -82,32 +83,32 @@ void AngleFourierSimple::compute(const LaunchContext& ctx)
             return std::pair{scale * (1. + amplitude * value), scale * amplitude * slope};
         }
         using std::acos;
+        using std::atan2;
         using std::cos;
         using std::sin;
         using std::sqrt;
-        const T phase = order * acos(x);
+        const T phase = order * (endpoint_sine ? atan2(T(*endpoint_sine), x) : acos(x));
         T slope(0.);
         if constexpr (Gradient)
         {
-            // The angle loop sends batches touching either endpoint to the scalar path.
-            if constexpr (std::is_same_v<T, double>)
+            // At exact collinearity the loop skips the projection. Only π is singular.
+            if (endpoint_sine != 0.)
             {
-                if (x == -1)
-                    singular.store(true, std::memory_order_relaxed);
-                if (std::abs(x) == 1)
-                {
-                    return std::pair{scale * (1 + amplitude * cos(phase)),
-                                     x == 1 ? scale * amplitude * order * order : 0.};
-                }
+                const T sine = endpoint_sine ? T(*endpoint_sine) : sqrt((1. - x) * (1. + x));
+                slope = order * sin(phase) / sine;
             }
-            slope = order * sin(phase) / sqrt((1. - x) * (1. + x));
+            else if constexpr (std::is_same_v<T, double>)
+            {
+                if (x < 0)
+                    singular.store(true, std::memory_order_relaxed);
+            }
         }
         return std::pair{scale * (1. + amplitude * cos(phase)), scale * amplitude * slope};
     };
-    internal::angle_loop(ctx, cache_, rows_.size(), "AngleFourierSimple", [&]<bool Gradient, class T>(auto type, T x) {
+    auto law = [&]<bool Gradient, class T>(auto type, T x, std::optional<double> endpoint_sine = {}) {
         if constexpr (std::is_same_v<T, double>)
         {
-            return mode.template operator()<Gradient>(type, x);
+            return mode.template operator()<Gradient>(type, x, endpoint_sine);
         }
         else
         {
@@ -126,7 +127,8 @@ void AngleFourierSimple::compute(const LaunchContext& ctx)
             }
             return std::pair{T::load_aligned(values), T::load_aligned(slopes)};
         }
-    });
+    };
+    internal::angle_loop(ctx, cache_, rows_.size(), "AngleFourierSimple", law);
     if (singular.load(std::memory_order_relaxed))
     {
         throw std::runtime_error(

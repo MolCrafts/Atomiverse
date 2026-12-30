@@ -3634,7 +3634,10 @@ of n leaves the energy unchanged. At n = 0 the energy is constant at
 The same minimum-image and zero-length rules apply. Integer modes have
 zero force at both collinear geometries. At π a fractional mode with
 nonzero K and C has no unique Cartesian gradient, so requesting forces
-or a virial raises `RuntimeError`. Its energy remains defined.
+or a virial raises `RuntimeError`. Its energy remains defined. For a bend
+close to π, a nonzero cross product still defines the bending plane even
+when the cosine rounds to −1. The evaluator uses the sine from that cross
+product and `atan2(sin θ, cos θ)` to retain the angle and its gradient.
 
 For integer orders the evaluator differentiates the Chebyshev polynomial
 in x = cos θ by binary doubling, with cost logarithmic in the order.

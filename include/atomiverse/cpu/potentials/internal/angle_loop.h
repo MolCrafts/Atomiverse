@@ -12,6 +12,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -174,7 +175,7 @@ class AngleChunk
         // Separate square roots can move a collinear cosine a few ulps into
         // the interior. Resolve it before calling a law with a singular endpoint.
         constexpr double interior = 1. - 8 * std::numeric_limits<double>::epsilon();
-        bool collinear = false;
+        std::optional<double> endpoint_sine;
         if constexpr (vectorized)
         {
             // Leave invalid and collinear rows to the scalar checks before any tally.
@@ -194,22 +195,26 @@ class AngleChunk
                 const Vec3 u{d1[0], d1[1], d1[2]};
                 const Vec3 v{d2[0], d2[1], d2[2]};
                 const auto normal = u.cross(v);
-                collinear = normal.x() == 0 && normal.y() == 0 && normal.z() == 0;
-                if (collinear)
+                endpoint_sine = std::hypot(normal.x(), normal.y(), normal.z()) / ab;
+                if (endpoint_sine == 0.)
                     cosine = std::copysign(1., cosine);
             }
         }
-        auto type = [&] {
+        auto evaluate = [&]<bool Gradient> {
             if constexpr (vectorized)
             {
-                return indices[3];
+                return law.template operator()<Gradient>(indices[3], cosine);
             }
             else
             {
-                return tup[4 * t + 3];
+                const int type = tup[4 * t + 3];
+                if constexpr (requires { law.template operator()<Gradient>(type, cosine, endpoint_sine); })
+                    return law.template operator()<Gradient>(type, cosine, endpoint_sine);
+                else
+                    return law.template operator()<Gradient>(type, cosine);
             }
         };
-        const auto [energy, a] = law.template operator() < Force || Virial > (type(), cosine);
+        const auto [energy, a] = evaluate.template operator()<Force || Virial>();
         if constexpr (vectorized)
         {
             alignas(Batch) double values[width];
@@ -220,7 +225,7 @@ class AngleChunk
         else
         {
             energy_total += energy;
-            if (collinear)
+            if (endpoint_sine == 0.)
                 return true;
         }
         if constexpr (Force || Virial)
@@ -271,6 +276,7 @@ class AngleChunk
 
 // Law<need_gradient>(type, cosine) returns energy and the force
 // multiplier q/sin(theta), where q is the signed angular force.
+// Scalar laws may also take the cross-product sine near either endpoint.
 template <class Law>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one parallel loop over the angles, with one law per call
 void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types, const char* style, Law law)

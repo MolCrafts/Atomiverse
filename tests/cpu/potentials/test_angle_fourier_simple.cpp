@@ -111,6 +111,28 @@ TEST_F(AngleFourierSimple, LaunchFractionalModeDistinguishesEndpointsAndRequests
     EXPECT_THROW(angle.launch({ctx, f, 4, 0, true, true}), std::runtime_error);
 }
 
+TEST_F(AngleFourierSimple, LaunchFractionalModeResolvesNearlyOppositeLegs)
+{
+    // At θ = π - atan(δ), E = 1 + sin(atan(δ)/2) and -dE/dθ = cos(atan(δ)/2)/2.
+    // Here 1 + δ² rounds to 1, so the transverse force magnitude rounds to 1/2.
+    constexpr double delta = 0x1p-30;
+    f.span(kAtom_x)[2] = -1;
+    f.span(kAtom_y)[2] = delta;
+    cpu::AngleFourierSimple angle({1}, {1}, {0.5});
+    angle.build({ctx, f});
+    angle.launch({ctx, f, 0, 0, false, true});
+    EXPECT_DOUBLE_EQ(f.meta.get(kEnergy), 1 + delta / 2);
+    EXPECT_DOUBLE_EQ(f.meta.get(kStress)[0], delta / 2);
+    EXPECT_DOUBLE_EQ(f.meta.get(kStress)[1], -delta / 2);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[0], 0);
+
+    angle.launch({ctx, f, 1, 0, true, false});
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[0], -0.5);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[1], 1);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fx)[2], -delta / 2);
+    EXPECT_DOUBLE_EQ(f.span(kAtom_fy)[2], -0.5);
+}
+
 TEST_F(AngleFourierSimple, LaunchRejectsUnknownType)
 {
     f.span(kAtom_angle_type)(1, 0) = 1;
