@@ -328,3 +328,4 @@ potentials.lj-mixing-sixthpower,force-fields/geometric-and-sixth-power-mixing-fo
 scf.cvs-ip-adc2x,excited-states/cvs-ip-adc-2-x
 md.sllod-psllod,molecular-dynamics/nvt-p-sllod-laboratory-velocity-coupling
 potentials.dihedral-helix,force-fields/helical-torsion-harmonics
+scf.gks,dft/molecular-dft-u-δscf-dft-gks

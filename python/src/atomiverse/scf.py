@@ -8,7 +8,7 @@ until the total energy and the residual stop changing. The orbitals are
 expanded in a fixed set of Gaussian functions, the *basis set*.
 
 The surface is the **concrete method** — ``RHF``, ``UHF``, ``ROHF``, ``GHF``,
-``RKS``, ``UKS``; CUDA builds additionally carry ``CudaRHF``, ``CudaRKS`` and ``CudaUHF``.
+``RKS``, ``UKS``, ``GKS``; CUDA builds additionally carry ``CudaRHF``, ``CudaRKS`` and ``CudaUHF``.
 There is no ``SCF`` facade, no ``SCFConfig`` bag and no factory: every
 identity parameter is a constructor argument — the identity
 (``basis``, ``charge``, ``n_alpha`` / ``n_beta``,
@@ -223,6 +223,15 @@ Constructors
     ``tol`` and ``residual`` (default sqrt(tol)) in Hartree. Read the total
     from ``calc_energy(frame).energy_ha`` or the ``energy`` property. The Frame
     holds the energy in its own units. No nuclear forces.
+
+``GKS(basis, charge=0, tol=1e-11, max_iter=200, *, xc="LSDA")``
+    Molecular noncollinear DFT with one electron per spinor. The only
+    supported functional is LSDA (Slater exchange and VWN5 correlation). Supply
+    ``set_initial_density(P)`` in alpha then beta AO order for a complex
+    guess. ``calc_fixed_energy(frame)`` evaluates that guess in Hartree.
+    ``calc_energy(frame)`` solves self-consistently. Both expose ``density``,
+    ``vxc``, ``veff`` and ``exc_ha``. Potentials are in Hartree. There are
+    no analytic nuclear forces.
 
 ``RHFHessian(rhf).run(frame, *, return_dipole_derivatives=False)`` and ``UHFHessian(uhf).run(frame)``
     Run a fresh RHF or UHF calculation and solve nuclear CPHF. The owned float64

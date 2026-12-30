@@ -338,3 +338,4 @@ md.lj-mixing-long-evaluate,force-fields/geometric-and-sixth-power-mixing-for-cut
 scf.cvs-ip-adc2x,excited-states/cvs-ip-adc-2-x,PySCF,--size 20 --threads 1
 md.sllod-psllod,molecular-dynamics/nvt-p-sllod-laboratory-velocity-coupling,LAMMPS,--size 36 --steps 100 --threads 1
 component.dihedral.helix,force-fields/helical-torsion-harmonics,LAMMPS,--size 36 --threads 1
+scf.gks,dft/molecular-dft-u-δscf-dft-gks,PySCF,--threads 1

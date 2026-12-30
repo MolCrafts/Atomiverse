@@ -46,6 +46,7 @@
 #include "bind_adiabatic_propagation.h"
 #include "bind_amplitude_iteration.h"
 #include "bind_dhf.h"
+#include "bind_gks.h"
 #include "bind_kpoint_hf.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
@@ -806,6 +807,7 @@ void bind_scf(nb::module_& m)
 
 #ifdef ATV_HAS_HF
     bind_energy_result(m);
+    bind_gks(m);
     bind_dhf(m);
     bind_kpoint_hf(m);
     using ATV::cpu::scf::MP2Result;
