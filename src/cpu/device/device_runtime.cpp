@@ -6,11 +6,10 @@
 #include "atomiverse/core/log.h"
 
 #include "atomiverse/cpu/component/context.h"
+#include "atomiverse/cpu/linalg/internal/blas_threads.h"
 
 #include <chrono>
 #include <cstdlib>
-
-#include <dlfcn.h>
 
 #ifdef _OPENMP
 #include <omp.h>
@@ -19,25 +18,6 @@
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
 #endif
-
-// Optional: a BLAS may expose its own thread count. Look it up at run time so a
-// build against any other BLAS still links. A weak undefined symbol does that
-// on ELF and is rejected by the Mach-O linker. See configure_threads().
-namespace
-{
-int blas_thread_count()
-{
-    using Fn = int (*)();
-    static Fn fn = nullptr;
-    static bool resolved = false;
-    if (!resolved)
-    {
-        fn = reinterpret_cast<Fn>(dlsym(RTLD_DEFAULT, "openblas_get_num_threads"));
-        resolved = true;
-    }
-    return fn ? fn() : 0;
-}
-} // namespace
 
 namespace ATV::cpu::device
 {
@@ -74,7 +54,7 @@ void DeviceRuntime::configure_threads(Context& ctx)
     static bool s_threading_warned = false;
     if (!s_threading_warned && ctx.n_threads > 1)
     {
-        const int blas_threads = blas_thread_count();
+        const int blas_threads = linalg::internal::blas_thread_count();
         if (blas_threads == 1)
         {
             int my_rank = 0;
