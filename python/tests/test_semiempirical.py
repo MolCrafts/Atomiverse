@@ -1101,11 +1101,21 @@ class TestIPEA:
             driver.set_evaluator(method)
 
     @needs("ATV_BUILD_VIB")
-    def test_hessian_rejects_open_shell(self, ch4_frame):
+    def test_hessian_rejects_wrong_parity(self, ch4_frame):
         driver = atv.vibration.Hessian()
         driver.set_evaluator(atv.semiempirical.IPEA(charge=1))
-        with pytest.raises(RuntimeError, match=r"closed.shell"):
+        with pytest.raises(RuntimeError, match="parity"):
             driver.run(ch4_frame)
+
+    @needs("ATV_BUILD_VIB")
+    def test_hessian_preserves_doublet(self):
+        frame = _gfn1_frame([7, 1, 1], np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.0]]))
+        driver = atv.vibration.Hessian()
+        driver.set_evaluator(atv.semiempirical.IPEA(multiplicity=2))
+        matrix = driver.run(frame).hessian
+        assert matrix.shape == (9, 9)
+        assert np.isfinite(matrix).all()
+        np.testing.assert_allclose(matrix, matrix.T, atol=1e-8, rtol=0)
 
     @needs("ATV_BUILD_VIB")
     def test_hessian_respects_scc_limit(self, ch4_frame):
@@ -1137,11 +1147,81 @@ class TestIPEA:
         method.calc_energy(ch4_frame)
         assert method.last_vip() > 0 > method.last_vea()
 
-    def test_open_shell_is_rejected(self, ch4_frame):
-        with pytest.raises(ValueError, match="multiplicity must be 1"):
-            atv.semiempirical.IPEA(multiplicity=3)
-        with pytest.raises(RuntimeError, match=r"closed.shell"):
+        # tblite 0.8.0 IPEA1-xTB, ch4_frame, 300 K, accuracy 0.01,
+        # Q=0,+1,-1 with uhf=0,1,1. Both gaps include the 4.84550412446845 eV shift.
+        assert method.last_energy() == pytest.approx(-127.09010863132106, abs=1e-4, rel=0)
+        assert method.last_vip() == pytest.approx(13.009543935492529, abs=1e-4, rel=0)
+        assert method.last_vea() == pytest.approx(-1.4559509721342274, abs=1e-4, rel=0)
+        cation = atv.semiempirical.IPEA(charge=1, multiplicity=2)
+        cation.calc_energy(ch4_frame)
+        assert cation.last_energy() == pytest.approx(-109.23506057136008, abs=1e-4, rel=0)
+
+    @pytest.mark.parametrize("index, q, spin", [(0, 0, 2), (1, 1, 1), (2, -1, 1), (3, 1, 3), (4, -1, 3)])
+    def test_allyl_free_energy_charges_and_forces(self, index, q, spin):
+        # tblite 0.8.0 IPEA1-xTB singlepoint, uhf=M-1, no spin polarization,
+        # accuracy 0.01, 250 iterations, kT=300*3.166808578545117e-6 Eh.
+        # Each row in the order above is E [eV], charges [e], -gradient [eV/Å]
+        # using 27.211386245988 eV/Eh and 1.8897261245650618 Bohr/Å.
+        xyz = np.array(
+            [
+                [-1.215, -0.348, 0.012],
+                [0, 0.358, 0],
+                [1.196, -0.351, -0.009],
+                [-2.154, 0.193, 0.031],
+                [-1.217, -1.432, -0.015],
+                [0.011, 1.439, 0.023],
+                [2.142, 0.182, -0.021],
+                [1.199, -1.442, 0.018],
+            ]
+        )
+        frame = _gfn1_frame([6, 6, 6, 1, 1, 1, 1, 1], xyz)
+        pin = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/ipea_allyl.npy")[index]
+        method = atv.semiempirical.IPEA(charge=q, multiplicity=spin)
+        method.set_convergence(2e-7)
+        if q == 0:
+            method.set_compute_vip(True)
+            method.set_compute_vea(True, daughter_multiplicity=3)
+        forces = method.calc_forces(frame)
+        assert method.last_scc_residual() < method.tol
+        assert method.last_energy() == pytest.approx(pin[0], abs=1e-4, rel=0)
+        assert frame.meta["energy"] == method.last_energy()
+        np.testing.assert_allclose(method.last_charges(), pin[1:9], atol=1e-4, rtol=0)
+        np.testing.assert_allclose(frame["atoms"]["charge"], pin[1:9], atol=1e-4, rtol=0)
+        np.testing.assert_allclose(forces, pin[9:].reshape(-1, 3), atol=1e-3, rtol=0)
+        np.testing.assert_array_equal(np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]), forces)
+        if q == 0:
+            # From the same five energies, subtract 0.178069 * 27.21138505 eV once.
+            assert (method.vip_multiplicity, method.vea_multiplicity) == (1, 3)
+            assert method.last_vip() == pytest.approx(7.50900513874047, abs=1e-4, rel=0)
+            assert method.last_vea() == pytest.approx(-1.462486936428638, abs=1e-4, rel=0)
+            method.set_compute_vip(True, daughter_multiplicity=3)
+            assert np.isnan(method.last_vip()) and np.isfinite(method.last_vea())
+            method.set_compute_vea(True)
+            assert np.isnan(method.last_vea())
+            method.calc_energy(frame)
+            assert (method.vip_multiplicity, method.vea_multiplicity) == (3, 1)
+            assert method.last_vip() == pytest.approx(11.221396740364876, abs=1e-4, rel=0)
+            assert method.last_vea() == pytest.approx(0.5470179887161635, abs=1e-4, rel=0)
+
+    def test_invalid_parent_and_daughter_counts(self, ch4_frame):
+        with pytest.raises(ValueError, match="multiplicity must be positive"):
+            atv.semiempirical.IPEA(multiplicity=0)
+        with pytest.raises(RuntimeError, match="parity"):
             atv.single_point(ch4_frame, atv.semiempirical.IPEA(charge=1))
+        method = atv.semiempirical.IPEA(multiplicity=2)
+        for switch in (method.set_compute_vip, method.set_compute_vea):
+            with pytest.raises(ValueError, match="disabled"):
+                switch(False, daughter_multiplicity=1)
+            with pytest.raises(ValueError, match="differ by one"):
+                switch(True, daughter_multiplicity=2)
+        h = _gfn1_frame([1], np.zeros((1, 3)))
+        method.set_compute_vip(True)
+        method.calc_energy(h)
+        assert np.isfinite(method.last_vip()) and np.isnan(method.last_vea())
+        method.set_compute_vip(True, 3)
+        with pytest.raises(RuntimeError, match="too few electrons"):
+            method.calc_energy(h)
+        assert np.isnan(method.last_vip())
 
     def test_single_point_rejects_unsupported_species(self):
         frame = molpy.Frame()

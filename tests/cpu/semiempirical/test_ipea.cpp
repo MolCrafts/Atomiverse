@@ -5,6 +5,7 @@
 ///        Table pins in basis_data/test_ipea_tables.cpp.
 
 #include <cmath>
+#include <limits>
 
 #include <gtest/gtest.h>
 
@@ -39,6 +40,58 @@ TEST(IPEA, BuildRejectsUnsupportedElement)
 }
 
 TEST(IPEA, ConstructorRejectsNonpositiveMultiplicity) { EXPECT_THROW(IPEA(0, 0), std::invalid_argument); }
+
+TEST(IPEA, BuildChecksValenceParityAndCapacityBeforeNarrowing)
+{
+    auto f = qm::make_water();
+    cpu::Context ctx;
+    EXPECT_THROW(IPEA(0, 2).build({ctx, f}), std::runtime_error);
+    EXPECT_THROW(IPEA(std::numeric_limits<int>::min()).build({ctx, f}), std::runtime_error);
+    EXPECT_THROW(IPEA(std::numeric_limits<int>::max()).build({ctx, f}), std::runtime_error);
+}
+
+TEST(IPEA, SetComputeVipValidatesOneElectronSpinChanges)
+{
+    IPEA method(0, 2);
+    method.set_compute_vip(true);
+    EXPECT_EQ(method.vip_multiplicity(), 1);
+    EXPECT_THROW(method.set_compute_vip(true, 0), std::invalid_argument);
+    EXPECT_THROW(method.set_compute_vip(false, 3), std::invalid_argument);
+    EXPECT_EQ(method.vip_multiplicity(), 1);
+    method.set_compute_vip(false);
+    EXPECT_FALSE(method.vip_multiplicity());
+    EXPECT_FALSE(method.compute_vip());
+}
+
+TEST(IPEA, LaunchRejectsInfeasibleAttachmentAfterBuild)
+{
+    // H has two spatial orbitals. A three-electron doublet cannot add a third alpha.
+    cpu::Frame f(1);
+    f.span(kAtom_atomic_number)[0] = 1;
+    cpu::Context ctx;
+    IPEA method(-2, 2);
+    method.build({ctx, f});
+    method.set_compute_vea(true, 3);
+    EXPECT_THROW(method.launch({ctx, f, 0, 0}), std::runtime_error);
+    EXPECT_TRUE(std::isnan(method.last_vea()));
+}
+
+TEST(IPEA, CopyRetainsIndependentDaughterSettingsAndWorkspace)
+{
+    cpu::Context ctx;
+    auto f = qm::make_water();
+    IPEA method(1, 2);
+    method.build({ctx, f});
+    method.set_compute_vea(true);
+    IPEA copy(method);
+    method.set_compute_vea(false);
+    EXPECT_FALSE(method.compute_vea());
+    EXPECT_EQ(copy.vea_multiplicity(), 1);
+    copy.launch({ctx, f, 0, 0});
+    EXPECT_TRUE(std::isfinite(copy.last_vea()));
+    EXPECT_TRUE(std::isnan(copy.last_vip()));
+    EXPECT_TRUE(std::isnan(method.last_vea()));
+}
 
 TEST(IPEA, LaunchConvergesSccOnWater)
 {
