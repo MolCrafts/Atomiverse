@@ -101,9 +101,13 @@ ATV_PERF_CASE(s, {"gpw.mlwf-cpu",
         cpu::Frame frame(atoms);
         cpu::electronic::GaussianProjection trials;
         if (si)
+        {
             silicon(frame, trials);
+        }
         else
+        {
             hydrogen(frame, trials);
+        }
         method.build(frame);
         PeriodicWannier w;
         w.set_projection(std::move(trials));
