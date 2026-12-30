@@ -127,11 +127,37 @@ units. See the [example and wrapping limits](../tutorial/ch12-geometry-optimizat
 Use the cell optimizers with a periodic Frame, a positive volume and
 an evaluator that supplies the extensive virial. Omit `atoms.fixed` and `fixed_axes`.
 `IsotropicCellRelax` scales all edges together. `AnisotropicCellRelax`
-requires an orthorhombic box and at least one active axis. Use the same
-axes in `StressConverged`. `JointIsotropicRelax` takes a force step
+requires an orthorhombic box and at least one active axis. With scalar
+pressure the `StressConverged` mask is independent of the relaxed axes.
+`JointIsotropicRelax` takes a force step
 normalized by the largest atomic force before scaling the displaced atoms.
 
-All three optimizers require finite coordinates, energy and virial components
+For a component objective, construct `ATV::cpu::StressTarget` with
+`StressTarget::Components` in xx, yy, zz, xy, xz, yz order. Use
+`std::nullopt` to freeze a strain. Pass it to `TriclinicCellRelax`, or
+pass `StressTarget::Diagonal` directly to `AnisotropicCellRelax`.
+The default stress criterion follows the selected pressures. An explicit
+stress criterion must match every selected component and pressure. A uniform
+diagonal criterion therefore conflicts with any active shear. To choose
+a tolerance in the run's pressure units, add
+`ATV::cpu::StressConverged{std::nullopt, stol}`. The triclinic
+`stress_residual()` is the maximum selected absolute pressure error.
+`applied_strain()` reports the largest absolute strain entry after clipping.
+
+For a component target, `Minimize::unfix("stress_converged")` restores the
+default stress check even if a mean pressure check remains. Removing another
+criterion preserves the selected components and the tolerance of a retained
+stress check. The next `run()` needs no explicit `build()`.
+
+::: ATV::cpu::StressTarget
+
+::: ATV::cpu::StressConverged
+
+::: ATV::cpu::minimizer::AnisotropicCellRelax
+
+::: ATV::cpu::minimizer::TriclinicCellRelax
+
+All four optimizers require finite coordinates, energy and virial components
 and a finite, positive volume. On CPU, a cell step throws if any of these
 checks fail, even with `StopOnNaN`. On CUDA, invalid geometry, forces or
 virial make the step fail and `run()` throws on retrieval. If only the energy
@@ -320,6 +346,27 @@ a run for the updated energy and slope in energy per CV unit.
 See the [distance example](../tutorial/sampling.md#estimate-a-density-with-fixed-width-opes)
 for normalization, the deposition clock and continuation.
 Use `md.set_evaluator(bias)` in Python or `md.set_evaluator_ref(bias)` in C++.
+
+## Joint metadynamics
+
+Register `atv.bias.Metadynamics(cvs, height, sigma, temperature, bias_factor=10, pace=10)`
+with `md.set_evaluator(bias)` in top-level, single-rank Verlet MD without rRESPA.
+In C++ use `md.set_evaluator_ref(bias)`. The bias copies a nonempty Python
+sequence of `DistanceCV`, `AngleCV`, `DihedralCV` or `RmsdCV` objects.
+Give one positive finite width per coordinate in order, in run lengths for distances,
+radians for angles and torsions, and Å for aligned RMSD. Use whole coordinates
+and an Å run style for RMSD. Torsion differences are unwrapped.
+Use finite positive height and temperature in run units, a finite bias factor
+of at least one (one for constant heights), and positive integer pace.
+
+Python exposes read-only constructor parameters, `ndim` and `device`.
+Read `n_hills()`, `last_cv()` and `last_bias_energy()` after a run.
+The energy includes any new hill. Python returns independent snapshots from
+`centers()` (one CV vector per hill) and `heights()` (run energies), both in
+deposition order. C++ stores centers consecutively with stride `ndim()`.
+Deposits start at production call `pace + 1` and repeat every `pace` calls.
+Use `md.run(frame, 0)` on the same Frame to probe without depositing.
+A new Frame resets history. See the [joint hill example](../tutorial/sampling.md#deposit-joint-hills-on-a-distance-and-an-angle).
 
 ## Aligned RMSD biases
 

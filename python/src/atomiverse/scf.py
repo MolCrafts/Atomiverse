@@ -15,6 +15,15 @@ identity parameter is a constructor argument — the identity
 ``xc``) is read-only afterwards, and the only I/O currency is a
 ``molpy.Frame``.
 
+``DHF("6-31G", nuclear_exponents={17: 4e8}, residual=1e-8)`` uses a Gaussian
+chlorine nucleus and point charges for other species. Exponents are in Bohr⁻².
+The optional residual bounds the occupied–virtual Fock norm in Hartree.
+``nuclear_attraction(frame)`` returns independent complex V and raw W arrays.
+
+Periodic ``KRHF`` and ``KUHF`` take a full ``MonkhorstPack`` mesh through
+``set_k_points``. Use ``time_reversal=False`` and an orthorhombic Frame.
+``calc_forces(frame)`` gives fixed-cell forces in eV/Å for integer filling.
+
 For isolated HF-3c energies, ``HF3c().calc_energy(frame)`` returns the
 HF/MINIX, D3(BJ), geometric counterpoise and short-range basis contributions
 in Hartree. Supply ``occupations=(n_alpha, n_beta)`` for unrestricted HF.
@@ -213,6 +222,13 @@ Constructors
     Request 1 through the number of occupied–virtual pairs. The result uses
     the same units as CIS. An unstable channel raises ``RuntimeError``.
 
+``ExcitedStatesResult.x`` and ``ExcitedStatesResult.y``
+    For spin-conserving TDA, TDHF and TDDFT, unpack ``xa, xb = roots.x``
+    and ``ya, yb = roots.y``. Each read copies the dimensionless forward
+    or backward blocks in (root, occupied, virtual) order. The squared
+    X norm minus the squared Y norm sums to one across spins per root.
+    TDA has zero Y. Both properties are None if amplitudes are absent.
+
 ``SfTDA(uhf).solve(n_states)`` / ``SfTDHF(uhf).solve(n_states)``
     After ``uhf.calc_energy(frame)``, flip from majority to minority spin
     (alpha to beta on ties). SfTDA keeps signed energies including zero.
@@ -294,6 +310,14 @@ Constructors
     Frame energy unchanged.
     Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
     spin-summed pole strengths in ``EAADC2Result.spec_factor``.
+
+``UADC(uhf).cvs_ip_adc2(n_core, n_states=1)``
+    ``UADC`` and ``UADC3`` name the same solver. Both accept ``mf=`` or ``uhf=``.
+    Use the latest converged canonical UHF with direct Coulomb and no fitting.
+    Select the lowest ``n_core`` occupied orbitals per spin or pass ``None`` for
+    all occupied orbitals, including unpaired ones. The ``IPADC2Result`` gives
+    ascending ``energy_ev`` across both spins, including satellites, and
+    all-electron ``e_corr_mp2_ha``. The Frame retains its UHF energy.
 
 ``CC2(rhf)``
     Each ``calc_energy(frame)`` repeats closed-shell RHF and returns a ``CC2Result``

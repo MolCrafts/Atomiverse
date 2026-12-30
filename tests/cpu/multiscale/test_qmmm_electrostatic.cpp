@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/column.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/multiscale/nuclear_site_evaluator.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
 #include "atomiverse/cpu/multiscale/qmmm_electrostatic.h"
 #include "atomiverse/cpu/scf/methods.h"
@@ -107,6 +108,22 @@ TEST(QmmmElectrostatic, AsNeighborConsumerCoversBothCutoffs)
     ASSERT_NE(qmmm.as_neighbor_consumer(), nullptr);
     EXPECT_EQ(qmmm.neighbor_cutoff(), 10.0);
     EXPECT_EQ(qmmm.neighbor_list_mode(), cpu::NeighborListMode::Full);
+}
+
+TEST(QmmmElectrostatic, TrialInvariantRequiresAnInvariantEngineAndNoHistoryReset)
+{
+    cpu::scf::RHF rhf{cpu::scf::BasisSet::STO3G};
+    cpu::QmmmElectrostatic coupling{{}, 6.0, 6.0};
+    EXPECT_FALSE(coupling.trial_invariant());
+    coupling.set_evaluator(cpu::NuclearSiteEvaluator{});
+    EXPECT_FALSE(coupling.trial_invariant());
+    coupling.set_evaluator_ref(rhf);
+    EXPECT_TRUE(coupling.trial_invariant());
+    coupling.set_reset_history_each_launch(true);
+    EXPECT_FALSE(coupling.trial_invariant());
+    coupling.set_reset_history_each_launch(false);
+    rhf.set_predictor();
+    EXPECT_FALSE(coupling.trial_invariant());
 }
 
 #endif // ATV_HAS_HF

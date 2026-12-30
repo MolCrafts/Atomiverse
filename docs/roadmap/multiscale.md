@@ -49,8 +49,8 @@ link cuts derived from mask × bonds.
 | Two-layer ONIOM (subtractive) | ✓ | ○ | `QmmmOniom` with vacuum RHF and classical subtraction [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/oniom) |
 | Link atoms | ✓ | ○ | |
 | QM/MM MD | ✓ | ○ | Same composition as AIMD |
-| QM/MM geometry opt | ✓ | ○ | Mechanical RHF with Minimize and independent PySCF and OpenMM gradients [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm_opt) |
-| Periodic / PME QM/MM | ○ | ○ | |
+| QM/MM geometry opt | ✓ | ○ | Mechanical RHF with Minimize and independent PySCF and OpenMM gradients [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/multiscale/qmmm_opt) Electrostatic RHF with fixed-cell Minimize, link forces and MM reactions [evidence](../../python/tests/test_qmmm_electrostatic.py) |
+| Periodic / PME QM/MM | ◐ | ○ | [evidence](../../python/tests/test_qmmm_oniom.py) |
 | Excited-state QM/MM | ○ | ○ | |
 
 ## 4. Embedding and relativity

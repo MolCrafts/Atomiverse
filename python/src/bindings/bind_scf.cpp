@@ -43,6 +43,8 @@
 #include "basis_names.h"
 #include "bind_adiabatic_propagation.h"
 #include "bind_amplitude_iteration.h"
+#include "bind_dhf.h"
+#include "bind_kpoint_hf.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -783,6 +785,8 @@ void bind_scf(nb::module_& m)
 
 #ifdef ATV_HAS_HF
     bind_energy_result(m);
+    bind_dhf(m);
+    bind_kpoint_hf(m);
     using ATV::cpu::scf::MP2Result;
     using ATV::cpu::scf::MP3Result;
     using ATV::cpu::scf::RHF;
@@ -1278,9 +1282,27 @@ void bind_scf(nb::module_& m)
     nb::enum_<ExcitationChannel>(m, "ExcitationChannel", "Closed-shell spin channel.")
         .value("singlet", ExcitationChannel::singlet)
         .value("triplet", ExcitationChannel::triplet);
+    using Amplitudes = ExcitedStatesResult::Amplitudes;
+    const auto spin_blocks = [](const ExcitedStatesResult& r, auto direction) -> nb::object {
+        if (!r.amplitudes)
+            return nb::none();
+        const auto& blocks = (*r.amplitudes).*direction;
+        const auto copy = [](const auto& block) {
+            using Array = nb::ndarray<nb::numpy, double, nb::ndim<3>>;
+            const auto& shape = block.shape();
+            return to_owned_array<Array>(std::span(block.data(), block.size()), {shape[0], shape[1], shape[2]});
+        };
+        return nb::make_tuple(copy(blocks[0]), copy(blocks[1]));
+    };
     nb::class_<ExcitedStatesResult>(m, "ExcitedStatesResult",
                                     "Excitations in ascending energy order. Array properties return "
                                     "independent float64 copies.")
+        .def_prop_ro(
+            "x", [spin_blocks](const ExcitedStatesResult& r) { return spin_blocks(r, &Amplitudes::x); },
+            "Forward (alpha, beta) arrays [root, occupied, virtual], or None. Unit X² − Y² across spins.")
+        .def_prop_ro(
+            "y", [spin_blocks](const ExcitedStatesResult& r) { return spin_blocks(r, &Amplitudes::y); },
+            "Backward arrays with the same shapes as x, zero in TDA, or None when x is absent.")
         .def_ro("channel", &ExcitedStatesResult::channel,
                 "For unrestricted response, singlet labels spin conservation and triplet labels "
                 "dark spin flips. Neither specifies spin purity or flip direction.")
@@ -1922,10 +1944,14 @@ void bind_scf(nb::module_& m)
     nb::class_<ADC3Result>(m, "ADC3Result", "Neutral spin-conserving ADC(3) spectrum.")
         .def_ro("energy_ev", &ADC3Result::energy_ev, "Signed excitation energies in ascending order, in eV.")
         .def_ro("residual_norm_ha", &ADC3Result::residual_norm_ha, "Full residual norms in Hartree.");
-    nb::class_<Uadc>(m, "UADC3", "All-electron neutral ADC(3) on the latest converged UHF determinant.")
-        .def(
-            "__init__", [](Uadc* self, const MethodHandle<UHF>& mf) { new (self) Uadc(mf.method); }, nb::arg("mf"),
-            nb::keep_alive<1, 2>())
+    const auto init_uadc = [](Uadc* self, const MethodHandle<UHF>& mf) { new (self) Uadc(mf.method); };
+    nb::class_<Uadc>(m, "UADC3", "Neutral ADC(3) and IP-ADC(2) on the latest converged canonical UHF determinant.")
+        .def("__init__", init_uadc, nb::arg("mf"), nb::keep_alive<1, 2>())
+        .def("__init__", init_uadc, nb::arg("uhf"), nb::keep_alive<1, 2>())
+        .def("cvs_ip_adc2", &Uadc::cvs_ip_adc2, nb::arg("n_core").none(), nb::arg("n_states") = 1,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Select n_core lowest occupied orbitals per spin or None for all. Return ascending roots "
+             "of both spin sectors in eV and all-electron MP2 correlation in Hartree.")
         .def("solve", &Uadc::solve, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest signed roots at fixed spin projection with residual norms at most 1e-9 Ha.");
 
@@ -2435,13 +2461,15 @@ void bind_scf(nb::module_& m)
         .def(nb::init<>());
     nb::class_<QmmmElectrostatic, ATV::cpu::Component> embedding(
         m, "QmmmElectrostatic",
-        "Embedded QM energy and optional shifted cross LJ for Evaluate "
+        "Embedded QM energy and optional shifted cross LJ for Evaluate or fixed-cell Minimize "
         "with a NeighborList that covers both cutoffs. "
         "Supply atoms.qm and zero classical charges on QM rows. Cutoffs "
         "use run lengths. A site within embed_cutoff of any real QM atom "
         "interacts once with the whole region, beside its closest real QM atom. "
-        "Keep the region compact around its first atom. Link hydrogens follow "
-        "minimum-image bonds. No periodic lattice sum. Use a dedicated engine. "
+        "Keep the region compact around its first atom. Cut bonds add link hydrogens "
+        "along minimum-image bonds and exclude the MM partners from the field. "
+        "No periodic lattice sum. Use a dedicated engine and register MM terms separately. "
+        "Minimize honors atoms.fixed independently of atoms.qm and requires a local run without stress. "
         "For UHF and UKS set both spin counts on the engine for the capped QM region. "
         "The electronic site forces use the sum of both spin densities.");
     embedding

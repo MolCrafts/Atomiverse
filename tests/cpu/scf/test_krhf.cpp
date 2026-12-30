@@ -1,7 +1,7 @@
 /// @file tests/cpu/scf/test_krhf.cpp
 /// @brief Unit tests of `cpu::scf::KRHF` (cpu/scf/krhf.h): what the constructor
 ///        stores, the plan the
-///        constructor builds, and the refusal of `forces()`. Driver shape
+///        constructor builds, and force validation. Driver shape
 ///        only, no SCF solve.
 
 #ifdef ATV_HAS_HF
@@ -90,19 +90,28 @@ TEST(KRHF, PlanHoldsOneStagePerScfPhaseAndEnergyCriterion)
         "krhf_energy_delta");
 }
 
-TEST(KRHF, ForcesThrowsNamingTheMissingKernel)
+TEST(KRHF, CalcForcesRejectsInvalidFillingWithoutWritingFrame)
 {
-    cpu::scf::KRHF krhf{cpu::scf::BasisSet::STO3G, 0, 1e-9, 40};
-    cpu::Frame frame;
-    try
-    {
-        krhf.calc_forces(frame);
-        FAIL() << "forces must throw";
-    }
-    catch (const std::runtime_error& e)
-    {
-        EXPECT_NE(std::string(e.what()).find("krhf_nuclear_forces"), std::string::npos);
-    }
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 1;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0;
+    frame.box = cpu::Box::cubic(2.);
+    frame.meta.get(kEnergy) = 11;
+    frame.span(kAtom_fx)[0] = 7;
+    cpu::scf::KRHF method{cpu::scf::BasisSet::STO3G, 0, 1e-9, 40, 0.1};
+    EXPECT_THROW(method.calc_forces(frame), std::invalid_argument);
+    EXPECT_EQ(frame.meta.get(kEnergy), 11);
+    EXPECT_EQ(frame.span(kAtom_fx)[0], 7);
+}
+
+TEST(KRHF, SetFftMeshRejectsEvenAndOverflowingAxes)
+{
+    cpu::scf::KRHF method{cpu::scf::BasisSet::STO3G, 0, 1e-9, 40, 0.1};
+    method.set_fft_mesh({3, 5, 7});
+    EXPECT_THROW(method.set_fft_mesh({2, 3, 5}), std::invalid_argument);
+    EXPECT_THROW(method.set_fft_mesh({65537, 1, 1}), std::invalid_argument);
+    EXPECT_THROW(method.set_fft_mesh({4095, 4095, 4095}), std::invalid_argument);
+    EXPECT_EQ(method.fft_mesh(), (std::array<int, 3>{3, 5, 7}));
 }
 
 #endif // ATV_HAS_HF

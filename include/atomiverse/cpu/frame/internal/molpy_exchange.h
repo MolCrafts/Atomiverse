@@ -48,6 +48,10 @@ struct AtomViews
     std::unordered_map<std::string_view, std::span<const std::int32_t>> integer;
 };
 
+/// Convert once for all exported fields, including immutable columns of replaced rows.
+/// An empty result means the source already has the destination units.
+std::optional<Frame> converted_for_export(const Frame& src, const molrs::FrameRef& dst);
+
 /// Export to the same Frame from which the validated input views came.
 void write_back(const Frame& src, molrs::FrameRef& dst, bool restore_original_units, const AtomViews& views);
 
