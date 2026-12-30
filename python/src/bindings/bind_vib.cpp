@@ -18,7 +18,7 @@
 /// 2. **No launcher task.** A Hessian run is local to this process; the displacement loop is
 ///    deterministic, so ranks that each run it agree.
 /// 3. **Lazy build.** `Driver::validate_components()` needs the force source, so the plan is
-///    compiled on the first `run()`, and the setters refuse to run afterwards.
+///    compiled by `run()` or `run_partial()`. Building it locks the setters.
 ///
 /// Whole body gated on `ATV_HAS_VIB` (emitted by `AtvProductModules.cmake` for
 /// `ATV_BUILD_VIB=ON`), matching the `bind.cpp` dispatch line.
@@ -256,9 +256,8 @@ void bind_vib(nb::module_& m)
             "3N x 3N).")
         .def_prop_ro(
             "n_imaginary", [](const HessianResult& r) { return r.n_imaginary; },
-            "Number of imaginary modes — the entries of `frequencies` that "
-            "are not positive (an imaginary mode is stored as a NEGATIVE "
-            "wavenumber). 0 at a genuine minimum, 1 at a first-order saddle "
+            "Number of negative wavenumbers in `frequencies`. "
+            "0 at a genuine minimum, 1 at a first-order saddle "
             "point such as a transition state.")
         .def_prop_ro(
             "is_linear", [](const HessianResult& r) { return r.is_linear; },
@@ -417,12 +416,11 @@ void bind_vib(nb::module_& m)
         "accessible rotational states), so leaving it at 1 for a symmetric "
         "molecule OVERESTIMATES the rotational entropy by R ln(sigma) and "
         "under-estimates the free energy; nothing derives it for you.\n"
-        "  frequency_tsv    path of an optional tab-separated frequency "
-        "report. EMPTY BY DEFAULT, which writes no file — pass a path to opt "
-        "in.\n"
-        "  mode_xyz_prefix  prefix of optional per-mode XYZ animations, one "
-        "file '<prefix>_mode<k>.xyz' per REAL mode (imaginary modes are not "
-        "animated). EMPTY BY DEFAULT, which writes no files.");
+        "  frequency_tsv    optional TSV path. The trailer gives mode counts "
+        "for run_partial() and adds thermochemistry for run().\n"
+        "  mode_xyz_prefix  optional prefix for '<prefix>_mode<k>.xyz'. "
+        "Only strictly positive frequencies produce animations. "
+        "Both paths default to empty strings, disabling file output.");
 
 #ifdef ATV_HAS_POTENTIALS
     python::bind_hessian_forces<cpu::BondHarmonic, cpu::AngleHarmonic, cpu::CoulLong>(hessian);

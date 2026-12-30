@@ -3,7 +3,7 @@
 ///
 /// Bound at `vib::Phase::end_of_step`, this Recorder fires once on the
 /// finalize pass (`ctx.step == 2D` for D mobile coordinates), after `HessianDiagonalizer` has produced
-/// the normal modes. For each real vibrational mode it writes a
+/// the normal modes. For each strictly positive frequency it writes a
 /// multi-frame XYZ file animating the equilibrium geometry displaced
 /// along that normal-mode eigenvector through a sinusoidal sweep —
 /// suitable for visualization in any XYZ-trajectory viewer.
@@ -88,8 +88,8 @@ class NormalModeWriter : public cpu::Recorder
     /// @brief Write the per-mode XYZ animations on the finalize pass.
     ///
     /// Gates on `ctx.step == 2D` so it fires exactly once, after
-    /// `HessianDiagonalizer` has run. One XYZ file per real mode; imaginary
-    /// modes are skipped, and an empty prefix writes nothing at all.
+    /// `HessianDiagonalizer` has run. Zero and imaginary modes are skipped.
+    /// An empty prefix disables all animations.
     ///
     /// @param ctx Launch context; `ctx.step` is the displacement index.
     void launch(const cpu::LaunchContext& ctx) override;

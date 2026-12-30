@@ -10,7 +10,6 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_VIB", "ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
-from atomiverse._binding import _cpp
 
 
 def chain(n, *, order=None, transverse=False, fixed=None, numbers=None, axis_tags=None):
@@ -142,10 +141,16 @@ def test_run_partial_uses_original_atom_masses():
 
 
 @pytest.mark.parametrize("k", [-2.0, 0.0])
-def test_run_partial_retains_unstable_and_flat_modes(k):
-    result = driver(k).run_partial(chain(1, transverse=True))
+def test_run_partial_retains_unstable_and_flat_modes(k, tmp_path):
+    report = tmp_path / "partial.tsv"
+    h = driver(k, frequency_tsv=str(report), mode_xyz_prefix=str(tmp_path / "partial"))
+    result = h.run_partial(chain(1, transverse=True))
     assert result.n_imaginary == int(k < 0)
     np.testing.assert_allclose(result.frequencies, [-425.584192435108 if k else 0.0], rtol=1e-8, atol=0)
+    lines = report.read_text().splitlines()
+    assert lines[1].split("\t")[2] == ("imaginary" if k < 0 else "real")
+    assert lines[2:] == ["# n_modes\t1", f"# n_imaginary\t{result.n_imaginary}"]
+    assert not list(tmp_path.glob("*.xyz"))
 
 
 def test_run_partial_refreshes_mask_and_preserves_molecular_cache(tmp_path):
@@ -200,14 +205,3 @@ def test_run_partial_locks_configuration_before_mobile_count_check():
         h.run_partial(chain(1, fixed=np.zeros(3, dtype=np.int32)))
     with pytest.raises(RuntimeError, match="already run"):
         h.set_evaluator(bond)
-
-
-@pytest.mark.skipif(not hasattr(_cpp.Hessian, "set_neighbor"), reason="needs ATV_BUILD_NEIGHBOR")
-def test_run_partial_rejects_wrapping_a_fixed_atom():
-    h = driver()
-    h.set_neighbor(atv.neighbor.NeighborList(2.0, 0.2))
-    f = chain(1)
-    f["atoms"]["x"] = np.array([-1.0, 2.0, 3.0])
-    with pytest.raises(ValueError, match="wrapping"):
-        h.run_partial(f)
-    assert f["atoms"]["x"][0] == -1

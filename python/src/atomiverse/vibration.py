@@ -103,7 +103,7 @@ because a quantum oscillator cannot be brought to rest — and the
 temperature-dependent internal energy, enthalpy, entropy and Gibbs free
 energy (``u_tot``, ``h_tot``, ``s_*``, ``g_tot``, ``g_thermal``).
 
-After either Hessian call, ``result.cv_tot`` and ``result.cp_tot`` give the
+After either molecular call, ``result.cv_tot`` and ``result.cp_tot`` give the
 constant-volume and constant-pressure heat capacities in Hartree/K per
 molecule at the configured temperature. At 0 K both raise ``ValueError``.
 Use ``result.heat_capacities(temperature)`` for any finite positive temperature
@@ -150,12 +150,11 @@ number.
 
 No files unless you ask
 -----------------------
-``frequency_tsv`` and ``mode_xyz_prefix`` default to the EMPTY string, which
-means "write nothing". Pass a path to opt in — a tab-separated frequency
-report, and one ``<prefix>_mode<k>.xyz`` animation per real mode. The C++
-preset defaults to ``frequencies.tsv`` / prefix ``mode`` instead; that is a
-C++ caller's choice and deliberately not a Python one, since a binding that
-littered the interpreter's working directory would do so on import-and-run.
+``frequency_tsv`` and ``mode_xyz_prefix`` default to empty strings in Python.
+Supply a TSV path to record every frequency. The trailer gives mode counts
+for ``run_partial()`` and adds thermochemistry for ``run()``. Zero frequencies
+are labeled real. Supply an XYZ prefix to write ``<prefix>_mode<k>.xyz`` for
+each strictly positive frequency.
 
 Units
 -----

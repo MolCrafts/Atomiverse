@@ -51,6 +51,8 @@ import atomiverse as atv
 from atomiverse.neighbor import NeighborList
 from atomiverse.potentials.pair import LJCut
 from atomiverse.vibration import Hessian, HessianResult
+from test_vibration_partial import chain
+from test_vibration_partial import driver as chain_driver
 
 # ── Ar dimer fixture parameters ───────────────────────────────────────
 # The LJ parameters and the cutoff are the verified conftest values
@@ -232,6 +234,16 @@ def test_hessian_device_preserves_frame(device: str, ar_dimer_frame: molpy.Frame
     assert ar_dimer_frame.meta["units_style"] == "electronic"
     with pytest.raises(RuntimeError, match="already run"):
         driver.set_neighbor(NeighborList(_CUTOFF_A, _SKIN_A))
+
+
+def test_run_partial_rejects_wrapping_a_fixed_atom():
+    h = chain_driver()
+    h.set_neighbor(NeighborList(2.0, 0.2))
+    f = chain(1)
+    f["atoms"]["x"] = np.array([-1.0, 2.0, 3.0])
+    with pytest.raises(ValueError, match="wrapping"):
+        h.run_partial(f)
+    assert f["atoms"]["x"][0] == -1
 
 
 def test_run_partial_preserves_interior_triclinic_anchor(ar_dimer_frame):
