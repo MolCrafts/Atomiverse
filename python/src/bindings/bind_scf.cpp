@@ -45,6 +45,7 @@
 #include "bind_amplitude_iteration.h"
 #include "bind_dhf.h"
 #include "bind_kpoint_hf.h"
+#include "bind_orbital_projection.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -1933,6 +1934,7 @@ void bind_scf(nb::module_& m)
         "Whether delta_scf also returns the excited-state Löwdin charge and spin "
         "(default False).");
     bind_single_point(uhf);
+    bind_orbital_projection(m, rhf, uhf);
     bind_rhf_polarizability(uhf, [](UHF& method, ATV::cpu::Frame& work) {
         method.calc_energy(work);
         return ATV::cpu::scf::Polarizability<UHF>{method}.run();

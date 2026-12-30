@@ -64,6 +64,7 @@ MP3 = _cpp.MP3
 MP3Result = _cpp.MP3Result
 NEVPT2 = _cpp.NEVPT2
 NEVPT2Result = _cpp.NEVPT2Result
+OrbitalProjection = _cpp.OrbitalProjection
 QDNEVPT2 = _cpp.QDNEVPT2
 QDNEVPT2Result = _cpp.QDNEVPT2Result
 NuclearSiteEvaluator = _cpp.NuclearSiteEvaluator

@@ -41,6 +41,11 @@ class UHF : public MeanFieldMethod<UHF>
 
     [[nodiscard]] std::string_view name() const { return "uhf"; }
 
+    /// @brief Occupied molecular orbitals in the raw contraction convention of OrbitalProjection.
+    /// @param spin Alpha or beta channel of the converged determinant.
+    /// @return Dimensionless AO by occupied matrix (per-spin occupations above one half).
+    [[nodiscard]] RealMatrix occupied_coefficients(SlaterDeterminant::Spin spin) const;
+
     /// @brief Inspect the cold-start density before the first Fock build.
     /// Ignores history and leaves the last SCF result unchanged.
     /// @param frame Molecular geometry in the run's length units.

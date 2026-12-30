@@ -5,7 +5,6 @@
 
 #include <array>
 #include <cmath>
-#include <limits>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -14,7 +13,6 @@
 
 #include <xtensor-blas/xlinalg.hpp>
 
-#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/scf/ecp_potential.h"
 #include "atomiverse/cpu/scf/internal/basis_lookup.h"
 #include "atomiverse/cpu/scf/internal/external_field.h"
@@ -22,6 +20,7 @@
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/internal/level_shift.h"
 #include "atomiverse/cpu/scf/internal/minao.h"
+#include "atomiverse/cpu/scf/internal/overlap_rank.h"
 #include "atomiverse/cpu/scf/internal/pcm.h"
 #include "atomiverse/cpu/scf/internal/periodic_hf.h"
 #include "atomiverse/cpu/scf/internal/point_charges.h"
@@ -165,20 +164,8 @@ bool MeanFieldMethod<D>::prepare_projection_(const Frame& frame)
                 const int n = ints_n_basis_;
                 if (n == 0 || !(ints_S_(0, 0) > lindep_threshold_))
                     return false;
-                if (spherical && lindep_threshold_ > 0)
-                {
-                    // S - tau I positive definite certifies that every mode survives.
-                    // Leave a roundoff margin for the normalized metric. At the
-                    // boundary, let the full SCF eigensolve decide (including ties).
-                    RealMatrix shifted = ints_S_;
-                    const double margin = 16 * std::numeric_limits<double>::epsilon() * n * n;
-                    for (int i = 0; i < n; ++i)
-                        shifted(i, i) -= lindep_threshold_ + margin;
-                    int info = 0;
-                    dpotrf_("L", &n, shifted.data(), &n, &info);
-                    if (info != 0)
-                        return false;
-                }
+                if (spherical && lindep_threshold_ > 0 && !internal::full_overlap_rank(ints_S_, lindep_threshold_))
+                    return false;
                 ints_n_electrons_ = atoms.n_electrons;
                 ints_shell_data_ = std::move(shells.shell_storage);
                 *ints_shells_sp_ = std::move(shells.shells);

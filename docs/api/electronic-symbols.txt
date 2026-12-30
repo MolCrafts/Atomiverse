@@ -139,6 +139,7 @@
 ::: ATV::cpu::scf::Polarizability
 ::: ATV::cpu::scf::NEVPT2
 ::: ATV::cpu::scf::NEVPT2Result
+::: ATV::cpu::scf::OrbitalProjection
 ::: ATV::cpu::scf::QDNEVPT2
 ::: ATV::cpu::scf::QDNEVPT2Result
 ::: ATV::cpu::scf::RHF
@@ -160,6 +161,7 @@
 ::: ATV::cpu::scf::UBSEResult
 ::: ATV::cpu::scf::UHF
 ::: ATV::cpu::scf::UHF::initial_density
+::: ATV::cpu::scf::UHF::occupied_coefficients
 ::: ATV::cpu::scf::UKS
 ::: ATV::cpu::scf::WithSolvent
 ::: ATV::cpu::scf::XDM
