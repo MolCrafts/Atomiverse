@@ -220,12 +220,15 @@ struct BlochPanel
 struct KpointBasisGrid
 {
     std::vector<std::vector<BlochPanel>> panels; ///< [k][spatial block].
-    std::vector<long> gidx;                      ///< active grid-point linear indices.
+    std::vector<long> gidx;                      ///< Packed-to-grid permutation, empty for dense values.
     /// Dense per-point values: chi[k][a * nb + u] = χ_u^{k_k}(g_a).
     std::vector<std::vector<std::complex<double>>> chi;
     int nb = 0;          ///< basis size.
     long npts = 0;       ///< total grid points.
     double weight = 0.0; ///< grid integration weight per point.
+
+    /// Original grid index of a point in storage order.
+    [[nodiscard]] long grid_index(long point) const { return gidx.empty() ? point : gidx[point]; }
 
     /// Dense point-major values of a packed k point for the force contraction.
     [[nodiscard]] std::vector<std::complex<double>> unpack(std::size_t ik) const;

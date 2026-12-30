@@ -503,25 +503,73 @@ TEST(Kpoints, IntegratePotentialKKeepsTinySupportAndExactZeros)
         EXPECT_EQ(x, Cplx(0));
 }
 
-TEST(KpointBasisGrid, UnpackRestoresImagePhaseAtPartialTileCorner)
+namespace
+{
+// Unit spacing and exp(-40) < 1e-12 leave just two points on the partial tile.
+// The image at z = -1 contributes at z = 6. The factor exp(10) cancels
+// exp(-40 * 0.5^2) at y = 4 and 5. At k_z = 1/4 the rows are (i,2) and (i,0).
+constexpr long edge = (4 * 6 + 4) * 7 + 6;
+constexpr long corner = (4 * 6 + 5) * 7 + 6;
+
+KpointBasisGrid partial_tile_grid()
 {
     using namespace ATV::cpu::gpw::internal;
     const ATV::cpu::gpw::UniformGrid grid{{5, 6, 7}, {5, 6, 7}};
-    // Only the centre survives: exp(-40) < 1e-12 at every other point.
-    // The centre at (4,5,-1) reaches (4,5,6) through T = (0,0,Lz).
-    const GridPrimitive p{40, {4, 5, -1}};
+    const GridPrimitive image{40, {4, 4.5, -1}, {}, std::exp(10.0)};
+    const GridPrimitive home{40, {4, 4, 6}, {}, 2};
     const std::vector<KPoint> ks = {{{0, 0, 0.25}, 0.5}, {{0, 0, -0.5}, 0.5}};
-    const auto table = build_kpoint_basis_grid(grid, {{p}, {}}, ks, 1e-12, BlochLayout::panels);
+    return build_kpoint_basis_grid(grid, {{image}, {home}, {}}, ks, 1e-12, BlochLayout::panels);
+}
+} // namespace
+
+TEST(KpointBasisGrid, UnpackRestoresImagePhaseAtPartialTileCorner)
+{
+    const auto table = partial_tile_grid();
     ASSERT_TRUE(table.chi.empty());
-    for (std::size_t k = 0; k < ks.size(); ++k)
+    for (std::size_t k = 0; k < 2; ++k)
     {
         const auto values = table.unpack(k);
-        ASSERT_EQ(values.size(), 420u);
-        for (std::size_t i = 0; i < values.size(); ++i)
+        ASSERT_EQ(values.size(), 630u);
+        const Cplx phase = k == 0 ? Cplx(0, 1) : Cplx(-1);
+        for (long g = 0; g < table.npts; ++g)
         {
-            const Cplx phase = k == 0 ? Cplx(0, 1) : Cplx(-1);
-            EXPECT_NEAR(std::abs(values[i] - (i == 418 ? phase : Cplx{})), 0, 1e-15);
+            EXPECT_NEAR(std::abs(values[3 * g] - (g == edge || g == corner ? phase : Cplx{})), 0, 1e-15);
+            EXPECT_EQ(values[3 * g + 1], g == edge ? Cplx(2) : Cplx{});
+            EXPECT_EQ(values[3 * g + 2], Cplx{});
         }
+    }
+}
+
+TEST(Kpoints, CollocateDensityKScattersPartialTileToGrid)
+{
+    const auto table = partial_tile_grid();
+    CplxMatrix P = xt::eye<Cplx>(3);
+    P(0, 1) = Cplx(0, -0.5);
+    P(1, 0) = std::conj(P(0, 1));
+    std::vector<double> rho(table.npts, 0.25);
+    collocate_density_k(table, 0, P, 0.5, rho);
+    // Half the quadratic form is (1 + 4 + 2) / 2 at the edge and 1/2 at the corner.
+    for (long g = 0; g < table.npts; ++g)
+        EXPECT_NEAR(rho[g], 0.25 + (g == edge ? 3.5 : g == corner ? 0.5 : 0.0), 1e-15) << "grid point " << g;
+}
+
+TEST(Kpoints, IntegratePotentialKGathersPartialTileFromGrid)
+{
+    const auto table = partial_tile_grid();
+    std::vector<double> potential(table.npts, 1.0);
+    potential[edge] = -2;
+    potential[corner] = 3;
+    const auto V = integrate_potential_k(table, 0, potential);
+    // Unit volume per point gives -2 conj(i,2)^T (i,2) + 3 conj(i,0)^T (i,0).
+    CplxMatrix expected = xt::zeros<Cplx>({3, 3});
+    expected(0, 0) = 1;
+    expected(0, 1) = Cplx(0, 4);
+    expected(1, 0) = Cplx(0, -4);
+    expected(1, 1) = -8;
+    for (int u = 0; u < table.nb; ++u)
+    {
+        for (int v = 0; v < table.nb; ++v)
+            EXPECT_NEAR(std::abs(V(u, v) - expected(u, v)), 0, 1e-15) << u << "," << v;
     }
 }
 

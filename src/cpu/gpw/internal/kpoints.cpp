@@ -1109,14 +1109,12 @@ KpointBasisGrid build_kpoint_basis_grid(const UniformGrid& grid, const std::vect
     kbg.nb = nb;
     kbg.npts = npts;
     kbg.weight = grid.weight();
-    kbg.gidx.resize(static_cast<std::size_t>(npts));
     if (layout == BlochLayout::panels)
     {
+        kbg.gidx.resize(static_cast<std::size_t>(npts));
         pack_spatial_panels(kbg, grid, basis, kpts, eps);
         return kbg;
     }
-    for (long g = 0; g < npts; ++g)
-        kbg.gidx[static_cast<std::size_t>(g)] = g;
     kbg.chi.assign(static_cast<std::size_t>(nk), std::vector<Cplx>(static_cast<std::size_t>(npts) * nb, Cplx(0, 0)));
 
 #pragma omp parallel for schedule(dynamic, 1)
@@ -1160,7 +1158,7 @@ std::vector<Cplx> KpointBasisGrid::unpack(std::size_t ik) const
         const auto n = panel.active.size();
         for (int g = 0; g < panel.count; ++g)
         {
-            Cplx* row = values.data() + gidx[panel.first + g] * nb;
+            Cplx* row = values.data() + grid_index(panel.first + g) * nb;
             for (int i = 0; i < panel.nr; ++i)
                 row[panel.active[i]].real(panel.x[g * n + i]);
             for (std::size_t i = panel.nr; i < n; ++i)
@@ -1215,7 +1213,7 @@ void collocate_density_k(const KpointBasisGrid& kbg, int ik, const CplxMatrix& P
                     const auto p = static_cast<std::size_t>(g) * n + i;
                     acc += panel.x[p] * work.y[p];
                 }
-                rho[kbg.panels.empty() ? panel.first + g : kbg.gidx[panel.first + g]] += wk * acc;
+                rho[kbg.grid_index(panel.first + g)] += wk * acc;
             }
         }
     }
@@ -1248,7 +1246,7 @@ CplxMatrix integrate_potential_k(const KpointBasisGrid& kbg, int ik, const std::
             // conj(chi_u) chi_v. Scatter each block on its own AO support.
             for (int g = 0; g < count; ++g)
             {
-                const double vg = kbg.weight * V_r[kbg.panels.empty() ? panel.first + g : kbg.gidx[panel.first + g]];
+                const double vg = kbg.weight * V_r[kbg.grid_index(panel.first + g)];
                 for (int i = 0; i < n; ++i)
                 {
                     const auto p = static_cast<std::size_t>(g) * n + i;
