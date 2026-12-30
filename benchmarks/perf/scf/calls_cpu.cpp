@@ -400,7 +400,8 @@ ATV_PERF_CASE(s, {"scf.dhf-point-cpu",
             for (int i = 0; i < 2 * count; ++i)
             {
                 frame.span(kAtom_atomic_number)[i] = i % 2 ? 1 : 9;
-                frame.span(kAtom_x)[i] = 7.5 * (i / 2) * units::kBohrInAngstrom;
+                const int molecule = i / 2;
+                frame.span(kAtom_x)[i] = 7.5 * molecule * units::kBohrInAngstrom;
                 frame.span(kAtom_y)[i] = 0.;
                 frame.span(kAtom_z)[i] = 1.73 * (i % 2) * units::kBohrInAngstrom;
             }
@@ -413,8 +414,10 @@ ATV_PERF_CASE(s, {"scf.dhf-point-cpu",
         },
         [](Session& session, int count, double value) {
             if (count == 10)
+            {
                 session.check_oracle("energy", value, -1000.721272551297, 1e-8, 0., "Ha",
                                      "PySCF 2.15.1 full Dirac–Coulomb, full metric at 1e-9, core guess");
+            }
         });
 }
 

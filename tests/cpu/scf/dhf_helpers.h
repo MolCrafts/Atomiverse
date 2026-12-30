@@ -29,7 +29,8 @@ inline ATV::cpu::Frame point_molecule(int atoms)
     for (int i = 0; i < atoms; ++i)
     {
         frame.span(kAtom_atomic_number)[i] = atoms == 1 ? 2 : i % 2 ? 1 : 9;
-        frame.span(kAtom_x)[i] = (atoms == 2 ? .4 * i : 7.5 * (i / 2)) * units::kBohrInAngstrom;
+        const int molecule = i / 2;
+        frame.span(kAtom_x)[i] = (atoms == 2 ? .4 * i : 7.5 * molecule) * units::kBohrInAngstrom;
         frame.span(kAtom_y)[i] = (atoms == 2 ? .65 * i : 0.) * units::kBohrInAngstrom;
         frame.span(kAtom_z)[i] = (atoms == 2 ? 1.55 : 1.73) * (i % 2) * units::kBohrInAngstrom;
     }
