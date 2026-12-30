@@ -53,6 +53,7 @@ class RTPropagator
     const xt::xtensor<double, 2>& core_;
     std::vector<RTOrbitals> channels_;
     std::vector<RTMatrix> densities_;
+    RealMatrix coulomb_density_;
     xt::xtensor<double, 3> pair_rows_;
     std::vector<const double*> rows_;
 };

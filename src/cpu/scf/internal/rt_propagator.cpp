@@ -38,7 +38,8 @@ void RTPropagator::require_memory(double n, const ATV::scf::internal::RTSnapshot
     // bra pair remain live throughout self-consistent propagation.
     const double bytes =
         eri_bytes + (cache ? cache->cache_bytes() + (frozen ? 0. : n * (n + 1) / 2 * n * n * sizeof(double)) : 0.) +
-        n * n * sizeof(const double*) + static_cast<double>(snapshots.count()) * sizeof(ATV::scf::RTSample) +
+        n * n * (sizeof(const double*) + (unrestricted ? sizeof(double) : 0)) +
+        static_cast<double>(snapshots.count()) * sizeof(ATV::scf::RTSample) +
         (snapshots.size() + (unrestricted ? 48. : 24.)) * n * n * sizeof(std::complex<double>);
     if (!(bytes <= budget_mb * 1e6))
         throw std::length_error("RTTDHF workspace and snapshots exceed reference max_memory_mb");
@@ -62,7 +63,10 @@ RTPropagator::RTPropagator(const SlaterDeterminant& det, const xt::xtensor<doubl
     channels_.reserve(det.restricted() ? 1 : 2);
     channels_.emplace_back(det.coefficients(Spin::alpha), det.n_electrons(Spin::alpha), det.restricted() ? 2. : 1.);
     if (!det.restricted())
+    {
         channels_.emplace_back(det.coefficients(Spin::beta), det.n_electrons(Spin::beta), 1.);
+        coulomb_density_.resize(core.shape());
+    }
     for (auto& spin : channels_)
     {
         auto& p = densities_.emplace_back(core.shape());
@@ -116,6 +120,12 @@ template <std::size_t Spins>
 void RTPropagator::contract_(std::span<const RTMatrix> densities)
 {
     const int n = static_cast<int>(core_.shape()[0]);
+    if constexpr (Spins == 2)
+    {
+        // The real spin sum depends only on the ket pair, even at half time.
+        for (std::size_t i = 0; i < core_.size(); ++i)
+            coulomb_density_.data()[i] = densities[0].data()[i].real() + densities[1].data()[i].real();
+    }
     // For (ij|kl) accumulate J_ji from the total real density and K_ki
     // from P_lj of each spin. Real ERIs cancel only the imaginary Coulomb
     // term. One worker owns column i of both Focks throughout.
@@ -150,27 +160,33 @@ void RTPropagator::contract_(std::span<const RTMatrix> densities)
                 for (; l <= n - width; l += width)
                 {
                     const auto integrals = V::load_unaligned(g + l);
-                    V total(0.);
+                    V total;
+                    if constexpr (Spins == 2)
+                        total = V::load_unaligned(&coulomb_density_(l, k));
+                    else
+                        total = C::load_unaligned(&densities[0](l, k)).real();
+                    direct = xsimd::fma(integrals, total, direct);
                     for (std::size_t a = 0; a < Spins; ++a)
                     {
-                        const auto& p = densities[a];
-                        total += C::load_unaligned(&p(l, k)).real();
-                        const auto exchange = C::load_unaligned(&p(l, j));
+                        const auto exchange = C::load_unaligned(&densities[a](l, j));
                         real[a] = xsimd::fma(integrals, exchange.real(), real[a]);
                         imag[a] = xsimd::fma(integrals, exchange.imag(), imag[a]);
                     }
-                    direct = xsimd::fma(integrals, total, direct);
                 }
                 coulomb += xsimd::reduce_add(direct);
+                for (int tail = l; tail < n; ++tail)
+                {
+                    if constexpr (Spins == 2)
+                        coulomb += g[tail] * coulomb_density_(tail, k);
+                    else
+                        coulomb += g[tail] * densities[0](tail, k).real();
+                }
                 for (std::size_t a = 0; a < Spins; ++a)
                 {
                     auto& spin = channels_[a];
                     Complex exchange(xsimd::reduce_add(real[a]), xsimd::reduce_add(imag[a]));
                     for (int tail = l; tail < n; ++tail)
-                    {
-                        coulomb += g[tail] * densities[a](tail, k).real();
                         exchange += g[tail] * densities[a](tail, j);
-                    }
                     spin.f_(k, i) -= (Spins == 1 ? .5 : 1.) * exchange;
                 }
             }
