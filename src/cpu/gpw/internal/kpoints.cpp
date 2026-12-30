@@ -1003,7 +1003,7 @@ struct BlochPanel
 
     int pack(const Cplx* values, int nb, int count)
     {
-        present.assign(2 * nb, 0);
+        present.assign(2 * static_cast<std::size_t>(nb), 0);
         for (int g = 0; g < count; ++g)
         {
             const auto* row = reinterpret_cast<const double*>(values + static_cast<std::size_t>(g) * nb);
@@ -1012,12 +1012,16 @@ struct BlochPanel
         }
         active.clear();
         for (int u = 0; u < nb; ++u)
-            if (present[2 * u])
+        {
+            if (present[2 * static_cast<std::size_t>(u)])
                 active.push_back(u);
+        }
         nr = static_cast<int>(active.size());
         for (int u = 0; u < nb; ++u)
-            if (present[2 * u + 1])
+        {
+            if (present[2 * static_cast<std::size_t>(u) + 1])
                 active.push_back(u);
+        }
         const auto n = active.size();
         x.resize(n * count);
         y.resize(n * count);
