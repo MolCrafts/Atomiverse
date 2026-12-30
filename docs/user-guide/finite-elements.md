@@ -233,7 +233,7 @@ flux on each selected face, add a `heat_flux` block with one row per face.
 
 | Column | dtype | Meaning |
 |---|---|---|
-| `element` | int32 | Zero-based row in `elements` |
+| `element_row` | int32 | Zero-based row in `elements` |
 | `face` | int32 | Zero-based index in `element.faces()` |
 | `flux` | float64 | Power per physical area [W/m²], positive into the solid |
 
@@ -274,7 +274,7 @@ nodes["temperature"] = np.where(s == 0, 300.0, 0.0)
 nodes["temperature_held"] = (s == 0).astype(np.int32)
 nodes["temperature_load"] = np.zeros(len(s))
 boundary = molpy.Block()
-boundary["element"] = np.array([0], dtype=np.int32)
+boundary["element_row"] = np.array([0], dtype=np.int32)
 boundary["face"] = np.array([1], dtype=np.int32)
 boundary["flux"] = np.array([12.0])
 frame["heat_flux"] = boundary

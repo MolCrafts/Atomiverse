@@ -67,7 +67,7 @@ Every column of the chosen weak form is required. Any consistent unit system wor
 
 For ``Conduction(k)``, optionally add a ``heat_flux`` block with one row per
 affine exterior face of a tetrahedron or hexahedron. Use zero-based int32
-``element`` and ``face`` indices into the mesh and ``element.faces()``, and
+``element_row`` and ``face`` indices into the mesh and ``element.faces()``, and
 float64 ``flux`` [W/m²], positive inward. These powers add to the required
 ``temperature_load`` [W]. Omit the block for nodal loads alone.
 

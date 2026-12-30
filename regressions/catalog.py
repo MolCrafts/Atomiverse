@@ -119,7 +119,7 @@ class HeatFlux(Case):
         nodes["temperature_held"] = (x == 0).astype(np.int32)
         boundary = molpy.Block()
         q, k, area = 12.0, 4.0, 6.0
-        boundary["element"] = np.array([3], dtype=np.int32)
+        boundary["element_row"] = np.array([3], dtype=np.int32)
         boundary["face"] = np.array([1], dtype=np.int32)
         boundary["flux"] = np.array([q])
         frame["heat_flux"] = boundary

@@ -167,7 +167,7 @@ void bind_fem(nb::module_& m)
     nb::class_<fem::Conduction, fem::WeakForm>(
         m, "Conduction",
         "Steady conduction with conductivity [W/(m K)] and temperature [K]. "
-        "Optional heat_flux rows (element, face, flux) add uniform inward flux [W/m²] "
+        "Optional heat_flux rows (element_row, face, flux) add uniform inward flux [W/m²] "
         "on affine exterior solid faces to temperature_load [W]. Both indices start at zero.")
         .def(nb::init<double>(), nb::arg("conductivity"));
 

@@ -147,7 +147,7 @@ TEST(MolpyExchange, FromMolpyReadsHeatFluxOnlyWithTemperature)
     auto source = mesh();
     const std::array<std::int32_t, 2> elements{1, 2}, faces{0, 3};
     const std::array<double, 2> flux{12, -12};
-    molrs::frame_set_column_i32(*source, "heat_flux", "element", {elements.data(), elements.size()});
+    molrs::frame_set_column_i32(*source, "heat_flux", "element_row", {elements.data(), elements.size()});
     EXPECT_THROW(from_molpy(*source, Conduction::kUnknowns), std::invalid_argument);
     EXPECT_FALSE(from_molpy(*source, {}).blocks.contains("heat_flux"));
     molrs::frame_set_column_i32(*source, "heat_flux", "face", {faces.data(), faces.size()});

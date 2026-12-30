@@ -10,7 +10,7 @@
 /// | `nodes.X_load`, per unknown | f64 | read | |
 /// | `nodes.X_held`, per unknown | i32 | read | |
 /// | `elements.nodes` | u64, shape (elements, nodes per element) | read | |
-/// | `heat_flux.element`, `face` | i32 | with temperature if block present | |
+/// | `heat_flux.element_row`, `face` | i32 | with temperature if block present | |
 /// | `heat_flux.flux` | f64 | with temperature if block present | |
 ///
 /// With contact enabled, also read nodes.contact_candidate (i32) and

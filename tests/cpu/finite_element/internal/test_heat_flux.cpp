@@ -20,7 +20,7 @@ using ATV::cpu::fem::internal::add_heat_flux;
 void prescribe(Frame& mesh, int count = 1)
 {
     auto& block = mesh.blocks.try_emplace("heat_flux", count).first->second;
-    block.insert("element", {.dtype = kHeatElement.dtype});
+    block.insert("element_row", {.dtype = kHeatElement.dtype});
     block.insert("face", {.dtype = kHeatFace.dtype});
     block.insert("flux", {.dtype = kHeatFlux.dtype});
 }

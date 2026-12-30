@@ -73,7 +73,7 @@ void add_heat_flux(const Frame& frame, const Element& element, std::span<double>
     const auto flux = frame.span(kHeatFlux);
     const int count = frame.block(kHeatFlux.block).rows();
     if (count == 0 || elements.cols() != 1 || faces.cols() != 1 || flux.cols() != 1)
-        throw std::invalid_argument("supply one heat_flux.element, face and flux per row or omit heat_flux");
+        throw std::invalid_argument("supply one heat_flux.element_row, face and flux per row or omit heat_flux");
     const auto cells = frame.span(kElementNodes);
     if (cells.cols() != static_cast<int>(element.nodes().size()) ||
         load.size() != static_cast<std::size_t>(frame.block("nodes").rows()))
@@ -97,7 +97,7 @@ void add_heat_flux(const Frame& frame, const Element& element, std::span<double>
     for (int i = 0; i < count; ++i)
     {
         if (elements[i] < 0 || elements[i] >= cell_count)
-            throw std::invalid_argument("heat_flux.element must be a zero-based element row");
+            throw std::invalid_argument("heat_flux.element_row must be a zero-based element row");
         if (faces[i] < 0 || faces[i] >= static_cast<int>(table.size()))
             throw std::invalid_argument("heat_flux.face must index element.faces() starting at zero");
         if (!std::isfinite(flux[i]))

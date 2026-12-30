@@ -71,7 +71,7 @@ def _slab(element, counts, flux):
             if all(s[cell[node]] == 2 for node, _ in face)
         ]
         boundary = molpy.Block()
-        boundary["element"], boundary["face"] = np.array(selected, dtype=np.int32).T.copy()
+        boundary["element_row"], boundary["face"] = np.array(selected, dtype=np.int32).T.copy()
         boundary["flux"] = np.full(len(selected), flux, dtype=float)
         frame["heat_flux"] = boundary
     problem = fe.StaticProblem(tol=1e-10)
@@ -93,7 +93,7 @@ def test_run_fourier_slab(element, counts, q):
         for block, columns in (
             ("nodes", ("x", "y", "z", "temperature_load", "temperature_held")),
             ("elements", ("nodes",)),
-            ("heat_flux", ("element", "face", "flux")),
+            ("heat_flux", ("element_row", "face", "flux")),
         )
         for key in columns
     }
@@ -125,7 +125,7 @@ def test_run_adds_face_and_nodal_heat(flux):
     "key, values",
     [
         ("face", np.array([1.0])),
-        ("element", np.array([0.0])),
+        ("element_row", np.array([0.0])),
         ("flux", np.array([1], dtype=np.int32)),
         ("flux", np.array([[1.0, 2.0]])),
         ("flux", np.array([np.nan])),
