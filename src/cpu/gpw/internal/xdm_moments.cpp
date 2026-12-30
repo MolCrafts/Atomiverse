@@ -2,6 +2,7 @@
 
 #include "atomiverse/core/dispersion/internal/xdm.h"
 #include "atomiverse/cpu/gpw/basis_data/xdm_tables.h"
+#include "atomiverse/cpu/gpw/internal/product_collint.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/neighbor/nearest_pairs.h"
 #include "atomiverse/cpu/scf/internal/xdm.h"
@@ -16,6 +17,8 @@ scf::XDM::Pair GpwResult::xdm_pair(std::size_t i, std::size_t j) const { return 
 
 namespace internal
 {
+constexpr double kPanelThreshold = 1e-15;
+
 scf::XDM::Pair xdm_pair(std::span<const scf::XDM::Atom> atoms, std::size_t i, std::size_t j)
 {
     if (i >= atoms.size() || j >= atoms.size())
@@ -42,7 +45,9 @@ std::array<double, 5> xdm_panel(std::array<int, 3> powers, std::array<double, 3>
             p[k] *= delta[k];
         }
     }
-    const auto screen = [max_coefficient](double v) { return std::abs(v) * max_coefficient > 1e-15 ? v : 0.; };
+    const auto screen = [max_coefficient](double v) {
+        return std::abs(v) * max_coefficient > kPanelThreshold ? v : 0.;
+    };
     std::array<double, 5> out{screen(gaussian * p[0] * p[1] * p[2])};
     for (int k = 0; k < 3; ++k)
     {
@@ -67,6 +72,7 @@ struct RadialGroup
     Vec center;
     double alpha;
     std::map<Powers, std::size_t> columns;
+    double radius2{};
 };
 
 std::vector<RadialGroup> pack(const GpwGeometry& geometry, const linalg::RealMatrix& c, int no,
@@ -98,6 +104,24 @@ std::vector<RadialGroup> pack(const GpwGeometry& geometry, const linalg::RealMat
             throw std::invalid_argument("XDM nonfinite occupied coefficient");
         mesh.max_c[i / no] = std::max(mesh.max_c[i / no], std::abs(mesh.occupied[i]));
     }
+    for (auto& group : groups)
+    {
+        int degree = 0;
+        double coefficient = 0;
+        for (const auto& [powers, col] : group.columns)
+        {
+            degree = std::max(degree, powers[0] + powers[1] + powers[2]);
+            coefficient = std::max(coefficient, mesh.max_c[col]);
+        }
+        // For r >= 1 Bohr the product rule bounds every value, gradient and
+        // diagonal Hessian entry by (1 + L + 2 alpha)^2 r^(L+2) exp(-alpha r²)
+        // for all degrees up to L. Use the outer root with rounding margin
+        // so discarded groups would screen to zero even before tracing.
+        const double factor = 1 + degree + 2 * group.alpha;
+        const double radius = std::max(
+            1., gaussian_tail_radius(coefficient * factor * factor, group.alpha, degree + 2, kPanelThreshold / 2));
+        group.radius2 = radius * radius;
+    }
     return groups;
 }
 } // namespace
@@ -121,6 +145,7 @@ double xdm_energy(const GpwGeometry& geometry, const linalg::RealMatrix& C, int 
     scf::internal::XDMQuadrature mesh(centers);
     const auto groups = pack(geometry, C, occupied, mesh);
     result.xdm_atoms = mesh.integrate(centers, refs, occupied, [&](std::span<const Vec> points, double* out) {
+        std::fill_n(out, 5 * points.size() * mesh.max_c.size(), 0.);
         for (const auto& group : groups)
         {
             for (std::size_t g = 0; g < points.size(); ++g)
@@ -132,6 +157,8 @@ double xdm_energy(const GpwGeometry& geometry, const linalg::RealMatrix& C, int 
                     d[k] = points[g][k] - group.center[k];
                     r2 += d[k] * d[k];
                 }
+                if (r2 > group.radius2)
+                    continue;
                 const double gaussian = std::exp(-group.alpha * r2);
                 for (const auto& [powers, col] : group.columns)
                 {
