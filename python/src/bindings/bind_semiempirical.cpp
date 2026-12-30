@@ -395,10 +395,12 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::GFN2;
     nb::class_<GFN2, cpu::Component> gfn2(
         m, "GFN2",
-        "Restricted H/C/N/O/F/P/S GFN2-xTB at 0 K. Set multiplicity to one plus the number of unpaired electrons. "
-        "Lattice mode requires a neutral singlet in a 3D periodic cell at Gamma.");
-    gfn2.def(nb::init<int, int, DftbBoundary>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
-             nb::arg("boundary") = DftbBoundary::cluster)
+        "H/C/N/O/F/P/S GFN2-xTB at 0 K. Set multiplicity to one plus the number of unpaired electrons. "
+        "Use spin_scale=1 for collinear molecular spin polarization. Zero shares spatial orbitals. "
+        "Lattice mode requires zero scale and a neutral singlet in a 3D periodic cell at Gamma.");
+    gfn2.def(nb::init<int, int, DftbBoundary, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
+             nb::arg("boundary") = DftbBoundary::cluster, nb::arg("spin_scale") = 0.)
+        .def_prop_ro("spin_scale", &GFN2::spin_scale, "Dimensionless shell spin coupling.")
         .def_prop_ro("boundary", &GFN2::boundary)
         .def_prop_ro("multiplicity", &GFN2::multiplicity, "Spin multiplicity 2S+1.")
         .def_prop_ro("charge", &GFN2::charge, "Net molecular charge [e].")
