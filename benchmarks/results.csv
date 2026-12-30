@@ -28,6 +28,8 @@ component.fix.setforce,cpu,"48,668 atoms",,,,LAMMPS,,1.30,,2026-12-28
 component.fix.smd-cvel,cpu,"46,656 atoms",1,,,LAMMPS 20250722,,1.72,,2026-12-28
 component.fix.spring-self,cpu,,,,,LAMMPS,,1.49,,2026-12-27
 component.fix.viscous,cpu,"48,668 atoms",,,,LAMMPS 20250722,,1.94,,2026-12-27
+component.improper.distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 100 launches",1,AMD EPYC 9655 96-Core Processor,0.22906,LAMMPS 22 Jul 2025 Update 4,0.7763,3.39,5801de893,2026-12-30
+component.improper.squared-distance-harmonic,cpu,"50,653 beads, 46,546 impropers, 100 launches",1,AMD EPYC 9655 96-Core Processor,0.22364,LAMMPS 22 Jul 2025 Update 4,0.5061,2.26,5801de893,2026-12-30
 component.integrator.brownian,cpu,"49,152 atoms",,,,LAMMPS,,1.43,,2026-12-27
 component.integrator.nve-limit,cpu,"32,768 atoms",1,,,LAMMPS 20250722,,1.65,,2026-12-27
 component.integrator.velocity-verlet,cpu,"50,000 atoms",,,,LAMMPS,,1.95,,2026-12-27

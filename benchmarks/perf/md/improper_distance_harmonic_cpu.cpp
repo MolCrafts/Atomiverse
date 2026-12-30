@@ -5,6 +5,11 @@
 // AMD EPYC 9655 thread. LAMMPS 22 Jul 2025 Update 4 used run 0 pre yes post no.
 // Signed distance, native 0.133390 s, Python Evaluate.run 0.131450 s, LAMMPS 0.735130 s.
 // Squared distance, native 0.176576 s, Python Evaluate.run 0.201986 s, LAMMPS 1.065136 s.
+// atv_perf run --case component.improper.{distance,squared-distance}-harmonic-cpu
+// --size 37 --steps 100 --threads 1 --warmup 1 --repeats 1 on the same frozen melt.
+// Best of five alternating samples on one AMD EPYC 9655 thread. LAMMPS 22 Jul 2025
+// Update 4 Bond timer, impropers only, thermo 1, run 100 pre no, no integration.
+// Signed distance took 0.229060 s vs 0.776300 s, squared distance 0.223640 s vs 0.506100 s.
 
 #include "atomiverse/cpu/potentials/improper_distance_harmonic.h"
 #include "chain_melt.h"
