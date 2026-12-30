@@ -122,8 +122,10 @@ void contract(const internal::IntegralView& pack, const Density& pa, const Densi
         }
     }
     for (const auto& failure : failures)
+    {
         if (failure)
             std::rethrow_exception(failure);
+    }
     const auto add = [&](Derivative& target, std::vector<Derivative>& increments) {
         for (int t = 1; t < threads; ++t)
             increments.front() += increments[t];
