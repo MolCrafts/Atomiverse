@@ -630,7 +630,6 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
         if (guess && guess->has_alpha && guess->has_beta)
         {
             mix_stage_->restricted_error_scale_ = std::clamp(1e-5 / eff_grad, 1., 1e5);
-            err_beta_.resize(err_alpha_.shape());
         }
     }
     converged_stage_->set_tolerances(eff_tol, eff_grad);

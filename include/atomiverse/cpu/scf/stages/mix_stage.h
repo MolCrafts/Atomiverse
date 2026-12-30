@@ -119,7 +119,7 @@ class MixStage : public cpu::Component
         (void)ctx;
         diis_.prepare(S_.shape(0), X_.shape(1));
         err_alpha_.resize({X_.shape(1), X_.shape(1)});
-        if (!restricted_)
+        if (!restricted_ || restricted_error_scale_ != 1.)
             err_beta_.resize(err_alpha_.shape());
         if (internal::level_shift_active(level_shift_, !restricted_))
         {
