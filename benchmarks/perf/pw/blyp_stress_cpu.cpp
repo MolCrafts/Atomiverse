@@ -3,7 +3,7 @@
 /// atv_perf run --case pw.blyp-occupation-stress-cpu --size 2 --threads 1
 /// 64 Si, 160 bands, 50^3 grid, 12/48 Ry, Gaussian width 0.02 Ry, tolerance 1e-8.
 /// AMD EPYC 9655, one thread, best of five alternating fresh calls after warm-up.
-/// atv_perf 10.418 s, Python PW.calc_stress 10.390 s, Quantum ESPRESSO 7.6 pw.x -in pin.in 8.181 s.
+/// atv_perf 10.475 s, Python PW.calc_stress 10.300 s, Quantum ESPRESSO 7.6 pw.x -in pin.in 7.645 s.
 #include "si_supercell.h"
 
 #include <algorithm>
