@@ -1,12 +1,11 @@
 /// @file cpu/potentials/bond_fene_expand.cpp
 #include "atomiverse/cpu/potentials/bond_fene_expand.h"
+#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/frame/box_simd.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
 #include "atomiverse/cpu/potentials/resolve_view.h"
 #include <algorithm>
-#include <spdlog/spdlog.h>
-
 #include <atomic>
 #include <cmath>
 #include <stdexcept>
@@ -14,6 +13,12 @@
 
 namespace ATV::cpu
 {
+
+BondFeneExpand::BondFeneExpand(const std::vector<double>& K, const std::vector<double>& R0,
+                               const std::vector<double>& epsilon, const std::vector<double>& sigma)
+    : BondFeneExpand(K, R0, epsilon, sigma, std::vector<double>(K.size(), 0.))
+{
+}
 
 BondFeneExpand::BondFeneExpand(const std::vector<double>& K, const std::vector<double>& R0,
                                const std::vector<double>& epsilon, const std::vector<double>& sigma,
@@ -110,24 +115,34 @@ void BondFeneExpand::compute(const LaunchContext& ctx)
                 Batch dy = displacement(y_ptr);
                 Batch dz = displacement(z_ptr);
                 f.box.min_image_batch(dx, dy, dz);
-                const Batch r = xsimd::sqrt(dx * dx + dy * dy + dz * dz);
-                const Batch s = r - a.delta;
-                const Batch s2 = s * s;
+                const Batch r2 = dx * dx + dy * dy + dz * dz;
+                Batch s2 = r2;
+                Batch projection(1.);
+                if (a.delta != 0)
+                {
+                    if (!xsimd::all(r2 > 0.))
+                        return false;
+                    const Batch r = xsimd::sqrt(r2);
+                    const Batch s = r - a.delta;
+                    s2 = s * s;
+                    projection = s / r;
+                }
                 const Batch q = 1. - s2 * a.inv_r02;
                 // Leave warnings and all singular inputs to the scalar path.
-                if (!xsimd::all((r > 0.) & (s != 0.) & (q >= 0.1) & (xsimd::abs(s) < a.max_extension)))
+                if (!xsimd::all((s2 > 0.) & (q >= 0.1)))
                     return false;
                 energy += a.spring * xsimd::log(q);
-                Batch radial = -a.k * s / q;
+                Batch factor = -a.k / q;
                 if (a.four_eps != 0)
                 {
                     const auto active = s2 < a.cutoff2;
-                    const Batch ratio = xsimd::select(active, a.sigma2 / s2, Batch(0.));
+                    const Batch inv = xsimd::select(active, 1. / s2, Batch(0.));
+                    const Batch ratio = a.sigma2 * inv;
                     const Batch b = ratio * ratio * ratio;
                     energy += xsimd::select(active, a.four_eps * (b * (b - 1.) + 0.25), Batch(0.));
-                    radial += 12. * a.four_eps * b * (b - 0.5) / s;
+                    factor += 12. * a.four_eps * b * (b - 0.5) * inv;
                 }
-                const Batch factor = radial / r;
+                factor *= projection;
                 const Batch fx = factor * dx;
                 const Batch fy = factor * dy;
                 const Batch fz = factor * dz;
@@ -169,20 +184,33 @@ void BondFeneExpand::compute(const LaunchContext& ctx)
                 f.box.min_image(dx, dy, dz);
 
                 const double r2 = dx * dx + dy * dy + dz * dz;
-                const double r = std::sqrt(r2);
-                const double s = r - a.delta;
-                if (!std::isfinite(r) || r == 0 || s == 0)
+                // At zero offset, -2 dU/d(r²) is already the Cartesian multiplier.
+                // With a signed offset the chain rule adds a factor s/r.
+                if (!std::isfinite(r2) || r2 == 0)
                 {
                     invalid.store(true, std::memory_order_relaxed);
                     continue;
                 }
+                double s2 = r2;
+                double projection = 1;
+                if (a.delta != 0)
+                {
+                    const double r = std::sqrt(r2);
+                    const double s = r - a.delta;
+                    if (s == 0)
+                    {
+                        invalid.store(true, std::memory_order_relaxed);
+                        continue;
+                    }
+                    s2 = s * s;
+                    projection = s / r;
+                }
                 // The rounded reciprocal of R0² can put q above -3 at equality.
-                if (std::abs(s) >= a.max_extension)
+                if (s2 >= a.max_extension * a.max_extension)
                 {
                     overstretched.store(true, std::memory_order_relaxed);
                     continue;
                 }
-                const double s2 = s * s;
                 double q = 1 - s2 * a.inv_r02;
                 if (q < 0.1)
                 {
@@ -190,16 +218,16 @@ void BondFeneExpand::compute(const LaunchContext& ctx)
                     q = 0.1;
                 }
                 energy_total += a.spring * std::log(q);
-                double radial = -a.k * s / q;
+                double fpair = -a.k / q;
                 if (a.four_eps != 0 && s2 < a.cutoff2)
                 {
-                    const double ratio = a.sigma2 / s2;
+                    const double inv = 1 / s2;
+                    const double ratio = a.sigma2 * inv;
                     const double b = ratio * ratio * ratio;
                     energy_total += a.four_eps * (b * (b - 1) + 0.25);
-                    radial += 12 * a.four_eps * b * (b - 0.5) / s;
+                    fpair += 12 * a.four_eps * b * (b - 0.5) * inv;
                 }
-                // The signed radial derivative projects onto the physical bond.
-                const double fpair = radial / r;
+                fpair *= projection;
 
                 const double fx_val = fpair * dx;
                 const double fy_val = fpair * dy;
@@ -232,7 +260,7 @@ void BondFeneExpand::compute(const LaunchContext& ctx)
     if (overstretched)
         throw std::runtime_error("BondFeneExpand: overstretched bond (q <= -3)");
     if (clamped)
-        spdlog::warn("BondFeneExpand: stretched bond, clamping q to 0.1");
+        ATV_WARN("BondFeneExpand: stretched bond, clamping q to 0.1");
 
     const double energy_total = forces.energy();
     f.meta.get(kEnergy) += energy_total;

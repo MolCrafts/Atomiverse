@@ -65,6 +65,12 @@ For ``EulerBernoulliBeam`` on xy segments, supply ``ux``, ``uy`` [m] with forces
 and ``rotation_z`` [rad] with moments [N m], positive counterclockwise about +z.
 Every column of the chosen weak form is required. Any consistent unit system works.
 
+For ``Conduction(k)``, optionally add a ``heat_flux`` block with one row per
+affine exterior face of a tetrahedron or hexahedron. Use zero-based int32
+``element_row`` and ``face`` indices into the mesh and ``element.faces()``, and
+float64 ``flux`` [W/m²], positive inward. These powers add to the required
+``temperature_load`` [W]. Omit the block for nodal loads alone.
+
 Use ``add_brick_mesh(frame, element, counts, lower, upper)`` to add positions
 and connectivity to a frame without either mesh block. It returns None.
 Give three positive cell counts and increasing bounds in xyz order for a

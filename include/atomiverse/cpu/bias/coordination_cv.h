@@ -36,7 +36,7 @@ class CoordinationCV final : public NeighborConsumer
 
     double onset_;
     double cutoff_;
-    double inverse_width_;
+    double inverse_width_ = 0;
     std::vector<Partial> partials_;
 };
 

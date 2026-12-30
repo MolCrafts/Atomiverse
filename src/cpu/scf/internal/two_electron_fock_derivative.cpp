@@ -7,7 +7,9 @@
 #include "derivative_basis.h"
 #include "exact_jk_contraction.h"
 
+#include <algorithm>
 #include <array>
+#include <exception>
 #include <omp.h>
 #include <stdexcept>
 #include <vector>
@@ -30,7 +32,7 @@ void contract(const internal::IntegralView& pack, const Density& pa, const Densi
     const auto start = LogClock::now();
     const int n = pack.n_ao_cart();
     const int natm = static_cast<int>(pack.atoms.size());
-    const ShellBlockPairList list{pack, 0.0};
+    const ShellBlockPairList list{pack, exchange == 0. ? 1e-15 : 0.};
     const native::internal::RysDerivativePairs derivatives{list};
     const int pairs = static_cast<int>(list.pairs.size());
     Density total;
@@ -38,6 +40,7 @@ void contract(const internal::IntegralView& pack, const Density& pa, const Densi
         total = pa + *pb;
     const double* p = pb ? total.data() : pa.data();
     const int threads = omp_get_max_threads();
+    std::vector<std::exception_ptr> failures(threads);
     std::vector<Derivative> alpha(threads, xt::zeros<double>({natm, 3, n, n}));
     std::vector<Derivative> beta;
     if (pb)
@@ -49,55 +52,61 @@ void contract(const internal::IntegralView& pack, const Density& pa, const Densi
 #pragma omp for schedule(dynamic)
         for (int left = 0; left < pairs; ++left)
         {
-            const auto& bra = list.pairs[left];
-            const auto& a = list.blocks[bra.si];
-            const auto& b = list.blocks[bra.sj];
-            for (int right = 0; right <= left; ++right)
+            try
             {
-                const auto& ket = list.pairs[right];
-                const auto& c = list.blocks[ket.si];
-                const auto& d = list.blocks[ket.sj];
-                const std::array atoms{pack.shell_atom[a.ao_start], pack.shell_atom[b.ao_start],
-                                       pack.shell_atom[c.ao_start], pack.shell_atom[d.ao_start]};
-                if (atoms[0] == atoms[1] && atoms[0] == atoms[2] && atoms[0] == atoms[3])
-                    continue;
-                const auto size = static_cast<std::size_t>(a.n_cart) * b.n_cart * c.n_cart * d.n_cart;
-                tile.assign(9 * size, 0.);
-                derivatives.accumulate_abc(left, right, tile.data(), tile.data() + 3 * size, tile.data() + 6 * size);
-                // Translation gives dD = -dA-dB-dC. Sum coincident centers
-                // before scattering so the cancellation is local to the tile.
-                for (int center = 0; center < 4; ++center)
+                const auto& bra = list.pairs[left];
+                const auto& a = list.blocks[bra.si];
+                const auto& b = list.blocks[bra.sj];
+                for (int right = 0; right <= left; ++right)
                 {
-                    const int atom = atoms[center];
-                    if (std::find(atoms.begin(), atoms.begin() + center, atom) != atoms.begin() + center)
+                    const auto& ket = list.pairs[right];
+                    const auto& c = list.blocks[ket.si];
+                    const auto& d = list.blocks[ket.sj];
+                    const std::array atoms{pack.shell_atom[a.ao_start], pack.shell_atom[b.ao_start],
+                                           pack.shell_atom[c.ao_start], pack.shell_atom[d.ao_start]};
+                    if (atoms[0] == atoms[1] && atoms[0] == atoms[2] && atoms[0] == atoms[3])
                         continue;
-                    const int wa = static_cast<int>(atoms[0] == atom) - static_cast<int>(atoms[3] == atom);
-                    const int wb = static_cast<int>(atoms[1] == atom) - static_cast<int>(atoms[3] == atom);
-                    const int wc = static_cast<int>(atoms[2] == atom) - static_cast<int>(atoms[3] == atom);
-                    for (int axis = 0; axis < 3; ++axis)
+                    const auto size = static_cast<std::size_t>(a.n_cart) * b.n_cart * c.n_cart * d.n_cart;
+                    tile.assign(9 * size, 0.);
+                    derivatives.accumulate_abc(left, right, tile.data(), tile.data() + 3 * size,
+                                               tile.data() + 6 * size);
+                    // Translation gives dD = -dA-dB-dC. Sum coincident centers
+                    // before scattering so the cancellation is local to the tile.
+                    for (int center = 0; center < 4; ++center)
                     {
-                        auto* out = alpha[thread].data() + static_cast<std::size_t>(3 * atom + axis) * n * n;
-                        auto* spin =
-                            pb ? beta[thread].data() + static_cast<std::size_t>(3 * atom + axis) * n * n : nullptr;
-                        auto index = axis * size;
-                        for (int i = a.ao_start; i < a.ao_start + a.n_cart; ++i)
+                        const int atom = atoms[center];
+                        if (std::find(atoms.begin(), atoms.begin() + center, atom) != atoms.begin() + center)
+                            continue;
+                        const int wa = static_cast<int>(atoms[0] == atom) - static_cast<int>(atoms[3] == atom);
+                        const int wb = static_cast<int>(atoms[1] == atom) - static_cast<int>(atoms[3] == atom);
+                        const int wc = static_cast<int>(atoms[2] == atom) - static_cast<int>(atoms[3] == atom);
+                        for (int axis = 0; axis < 3; ++axis)
                         {
-                            for (int j = b.ao_start; j < b.ao_start + b.n_cart; ++j)
+                            auto* out = alpha[thread].data() + static_cast<std::size_t>(3 * atom + axis) * n * n;
+                            auto* spin =
+                                pb ? beta[thread].data() + static_cast<std::size_t>(3 * atom + axis) * n * n : nullptr;
+                            auto index = axis * size;
+                            for (int i = a.ao_start; i < a.ao_start + a.n_cart; ++i)
                             {
-                                for (int k = c.ao_start; k < c.ao_start + c.n_cart; ++k)
+                                for (int j = b.ao_start; j < b.ao_start + b.n_cart; ++j)
                                 {
-                                    for (int l = d.ao_start; l < d.ao_start + d.n_cart; ++l, ++index)
+                                    for (int k = c.ao_start; k < c.ao_start + c.n_cart; ++k)
                                     {
-                                        if (j > i || l > k || (left == right && (k > i || (k == i && l > j))))
-                                            continue;
-                                        const double v = wa * tile[index] + wb * tile[index + 3 * size] +
-                                                         wc * tile[index + 6 * size];
-                                        contract_j_n<1>(n, 1, p, out, i, j, k, l, v);
-                                        contract_k_n<1>(n, 1, pa.data(), out, &exchange, i, j, k, l, v);
-                                        if (pb)
+                                        for (int l = d.ao_start; l < d.ao_start + d.n_cart; ++l, ++index)
                                         {
-                                            contract_j_n<1>(n, 1, p, spin, i, j, k, l, v);
-                                            contract_k_n<1>(n, 1, pb->data(), spin, &exchange, i, j, k, l, v);
+                                            if (j > i || l > k || (left == right && (k > i || (k == i && l > j))))
+                                                continue;
+                                            const double v = wa * tile[index] + wb * tile[index + 3 * size] +
+                                                             wc * tile[index + 6 * size];
+                                            contract_j_n<1>(n, 1, p, out, i, j, k, l, v);
+                                            if (exchange == 0.)
+                                                continue;
+                                            contract_k_n<1>(n, 1, pa.data(), out, &exchange, i, j, k, l, v);
+                                            if (pb)
+                                            {
+                                                contract_j_n<1>(n, 1, p, spin, i, j, k, l, v);
+                                                contract_k_n<1>(n, 1, pb->data(), spin, &exchange, i, j, k, l, v);
+                                            }
                                         }
                                     }
                                 }
@@ -106,7 +115,16 @@ void contract(const internal::IntegralView& pack, const Density& pa, const Densi
                     }
                 }
             }
+            catch (...)
+            {
+                failures[thread] = std::current_exception();
+            }
         }
+    }
+    for (const auto& failure : failures)
+    {
+        if (failure)
+            std::rethrow_exception(failure);
     }
     const auto add = [&](Derivative& target, std::vector<Derivative>& increments) {
         for (int t = 1; t < threads; ++t)

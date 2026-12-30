@@ -150,9 +150,9 @@ class QEq : public cpu::Component, public cpu::NeighborConsumer
     double qtot_;
     struct TypeParam
     {
-        int type;
-        double chi;                      ///< [energy/charge]
-        double eta;                      ///< [energy/charge²]
+        int type = 0;
+        double chi = 0;                  ///< [energy/charge]
+        double eta = 0;                  ///< [energy/charge²]
         std::optional<double> shielding; ///< gamma^(-3/2)
     };
     std::vector<TypeParam> params_;

@@ -293,6 +293,63 @@ The RHF path excludes DF/RI BSE, dynamic \(W(\omega)\), triplet /
 spin-flip BSE. BSE is not TDDFT/TDHF (different response kernels; see
 [scf-tddft.md](scf-tddft.md) for those entry points).
 
+### Singlet intensities on water {#bse-intensities}
+
+The first five singlets of water include a dark state. To compare full
+BSE with the Tamm–Dancoff approximation, reuse the converged reference.
+BSE requires integer Aufbau occupations. Occupied orbitals must precede
+all virtual orbitals so screening and dipoles use the same transitions.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+rhf = atv.scf.RHF("STO-3G", max_iter=200)
+rhf.set_convergence(1e-11, 1e-9)
+rhf.calc_energy(frame)
+solver = atv.scf.BSE(rhf)
+for tda in (False, True):
+    spectrum = solver.solve(n_states=5, tda=tda)
+    print(spectrum.energy_ev, spectrum.oscillator_strength)
+    print(spectrum.transition_dipole_au)
+```
+
+The lowest full BSE excitation is about 12.775 eV with oscillator strength
+0.003125. The second is dark by symmetry. Each row of
+`transition_dipole_au` contains the Cartesian components in e·Bohr.
+An eigenvector can change sign, so align each entire row by one sign
+when comparing isolated states. The dimensionless oscillator strength
+is independent of this choice.
+
+For unit-normalized singlet amplitudes \(X^T X-Y^T Y=1\), the length-gauge
+transition dipole and oscillator strength are
+
+\[
+\boldsymbol\mu=\sqrt{2}\sum_{ia}(X+Y)_{ia}\langle i|\mathbf r|a\rangle,
+\qquad f=\tfrac23\omega |\boldsymbol\mu|^2,
+\]
+
+where \(\omega\) is in Hartree. TDA sets \(Y=0\). In full BSE the solver
+factors \(A-B=CC^T\) and diagonalizes \(C^T(A+B)C\). For a unit eigenvector
+\(z\) with eigenvalue \(\omega^2\), it recovers \(X+Y=Cz/\sqrt{\omega}\)
+and \(X-Y=(A+B)(X+Y)/\omega\). Both response residuals must be below
+1e−9 Ha. The solver rejects unstable modes and nonpositive quasiparticle
+gaps. Use a converged molecular RHF reference with integer occupations
+and rerun RHF after changing its settings. Each solve evaluates spectral
+G0W0 with all direct-RPA poles at RHF gaps, then uses the quasiparticle
+gaps in both the BSE diagonal and static screening.
+
 ### Pins
 
 Reference: PySCF exact-ERI BSE on spectral G0W0 (`GWExact` + dRPA), not the DF-only
@@ -308,15 +365,6 @@ stock `pyscf.gw.bse.BSE(gw.GW(...))` path.
 | Density-fitted `gw.bse.BSE` S1 | ~25.954 eV | — | ~2 meV DF error |
 
 Full BSE S1 lies below TDA S1, and both lie below the QP gap.
-
-### Performance
-
-| Calculation | \(T_{\mathrm{PySCF}}\) [s] | \(T_{\mathrm{ATV}}\) [s] | \(r\) |
-| ---- | ------------------------: | ----------------------: | ----: |
-| exact-ERI BSE@spectral-G0W0 | 0.2233 | 0.0134 | **0.060** |
-
-ATV = RHF + spectral G0W0 + BSE; PySCF = RKS(hf) + dRPA + GWExact +
-exact-ERI static BSE (G0W0 included on both sides).
 
 ### References
 

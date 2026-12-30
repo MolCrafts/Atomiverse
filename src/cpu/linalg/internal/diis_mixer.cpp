@@ -48,7 +48,7 @@ CdiisWorkspace::CdiisWorkspace(std::size_t depth)
     iwork_.resize(10 * n);
 }
 
-std::span<const double> CdiisWorkspace::solve(const RealMatrix& gram, std::size_t count)
+std::span<const double> CdiisWorkspace::solve(const RealMatrix& gram, std::size_t count, double scale)
 {
     if (!count || count >= rhs_.size() || count > gram.shape(0) || gram.shape(0) != gram.shape(1))
         throw std::invalid_argument("CDIIS: invalid active Gram dimension");
@@ -60,7 +60,7 @@ std::span<const double> CdiisWorkspace::solve(const RealMatrix& gram, std::size_
         h_[j] = h_[j * n] = 1.;
         for (std::size_t i = 1; i <= count; ++i)
         {
-            const double value = gram(i - 1, j - 1);
+            const double value = gram(i - 1, j - 1) * scale;
             if (!std::isfinite(value))
                 throw std::invalid_argument("CDIIS: nonempty finite matrices required");
             h_[i + j * n] = value;
@@ -118,12 +118,12 @@ std::span<const double> CdiisWorkspace::solve(const RealMatrix& gram, std::size_
     return result;
 }
 
-RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* eigenvalues, bool* projected)
+RealVector cdiis_coefficients(const RealMatrix& gram, RealVector* eigenvalues, bool* projected, double scale)
 {
     const auto m = gram.shape(0);
     square(gram, m);
     CdiisWorkspace workspace(m);
-    const auto weights = workspace.solve(gram, m);
+    const auto weights = workspace.solve(gram, m, scale);
     if (eigenvalues)
     {
         eigenvalues->resize({m + 1});
@@ -144,9 +144,11 @@ DIISMixer::DIISMixer(int max_vectors, double relative_shift) : DIISMixer(max_vec
     relative_shift_ = relative_shift;
 }
 
-DIISMixer::DIISMixer(int max_vectors, int rollback, double damp)
-    : max_vectors_(max_vectors), rollback_(rollback), damp_(damp)
+DIISMixer::DIISMixer(int max_vectors, int rollback, double damp, double max_gram_scale)
+    : max_vectors_(max_vectors), rollback_(rollback), damp_(damp), max_gram_scale_(max_gram_scale)
 {
+    if (!std::isfinite(max_gram_scale) || max_gram_scale < 1.)
+        throw std::invalid_argument("CDIIS: Gram scale must be finite and at least one");
     if (max_vectors < 1 || rollback < 0 || rollback > max_vectors || !std::isfinite(damp))
         throw std::invalid_argument("CDIIS: invalid depth, rollback or damping");
 }
@@ -344,7 +346,16 @@ std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const R
     }
     RealVector eig;
     bool projected = false;
-    auto c = cdiis_coefficients(gram, &eig, &projected);
+    // Uniform scaling preserves the constrained minimizer. Keep the
+    // border well conditioned and store unscaled entries for the next step.
+    double scale = 1.;
+    if (max_gram_scale_ > 1.)
+    {
+        const double largest = *std::ranges::max_element(gram);
+        if (largest > 0. && largest < 1.)
+            scale = std::min(max_gram_scale_, 1. / largest);
+    }
+    auto c = cdiis_coefficients(gram, &eig, &projected, scale);
     RealMatrix out = xt::zeros<double>(f.shape());
     RealMatrix outb;
     if (b)
@@ -393,6 +404,7 @@ std::pair<RealMatrix, RealMatrix> DIISMixer::update(const RealMatrix& f, const R
 void DIISMixer::reset()
 {
     // Swap with a new owner to release capacities, including all physical slots.
-    *this = source_ ? DIISMixer(max_vectors_, rollback_, damp_) : DIISMixer(max_vectors_, relative_shift_);
+    *this =
+        source_ ? DIISMixer(max_vectors_, rollback_, damp_, max_gram_scale_) : DIISMixer(max_vectors_, relative_shift_);
 }
 } // namespace ATV::cpu::linalg::internal

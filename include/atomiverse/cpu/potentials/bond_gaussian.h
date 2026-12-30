@@ -49,7 +49,7 @@ class BondGaussian final : public Bond
     struct Mixture
     {
         std::vector<Peak> peaks;
-        double thermal_energy;
+        double thermal_energy = 0;
     };
     std::vector<Row> rows_;
     std::vector<Mixture> mixtures_;

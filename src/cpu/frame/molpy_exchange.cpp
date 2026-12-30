@@ -6,6 +6,7 @@
 #include "atomiverse/cpu/device/team.h"
 #include "atomiverse/cpu/frame/body_id.h"
 #include "atomiverse/cpu/frame/group_mask.h"
+#include "atomiverse/cpu/frame/hirshfeld_ratio.h"
 #include "atomiverse/cpu/frame/induced_dipole.h"
 #include "atomiverse/cpu/frame/point_dipole.h"
 #include "atomiverse/cpu/multiscale/qm_mask.h"
@@ -66,7 +67,8 @@ Columns validate_columns(const molrs::FrameRef& src, const char* block, std::ini
             continue;
         if (mask && column == mask->key)
             continue;
-        if (std::string_view(block) == "atoms" && internal::is_induced_dipole(column))
+        if (std::string_view(block) == "atoms" &&
+            (internal::is_induced_dipole(column) || column == kAtomHirshfeldRatio.key))
             continue;
 #ifdef ATV_HAS_POTENTIALS
         if (std::string_view(block) == "atoms" && internal::is_ewald_column(column))
@@ -351,6 +353,9 @@ void copy_geometry(const molrs::FrameRef& src, Frame& frame, const Columns& colu
             copy_real(key);
         }
     };
+    copy_results(std::array{kAtomHirshfeldRatio}, kHirshfeldRatioColumn);
+    if (!has_column(columns, kAtomHirshfeldRatio.key) && frame.has("atoms", kAtomHirshfeldRatio.key))
+        frame.block("atoms").erase(kAtomHirshfeldRatio.key);
     copy_results(kAtomInducedDipole, kInducedDipoleColumn);
 #ifdef ATV_HAS_POTENTIALS
     copy_results(kAtomEwald, kEwaldColumn);
@@ -396,7 +401,7 @@ bool can_reuse_storage(const molrs::FrameRef& src, const Columns& columns, const
         has_column(columns, "body_id") || has_column(columns, "mux") || has_column(columns, "tqx"))
         return false;
     const auto present = [&](const auto& key) { return has_column(columns, key.key); };
-    if (std::ranges::any_of(kAtomInducedDipole, present))
+    if (present(kAtomHirshfeldRatio) || std::ranges::any_of(kAtomInducedDipole, present))
         return false;
 #ifdef ATV_HAS_POTENTIALS
     if (std::ranges::any_of(kAtomEwald, present))

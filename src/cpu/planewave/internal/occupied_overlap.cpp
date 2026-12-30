@@ -25,8 +25,8 @@ std::int64_t key(int h, int k, int l)
 }
 } // namespace
 
-linalg::CplxMatrix occupied_overlap(const GVectorList& bra, const std::vector<std::complex<AccReal>>& bra_coefficients,
-                                    const GVectorList& ket, const std::vector<std::complex<AccReal>>& ket_coefficients,
+linalg::CplxMatrix occupied_overlap(const GVectorList& bra, std::span<const std::complex<AccReal>> bra_coefficients,
+                                    const GVectorList& ket, std::span<const std::complex<AccReal>> ket_coefficients,
                                     int n_occ, const std::array<int, 3>& shift)
 {
     const std::size_t n = n_occ;

@@ -42,6 +42,10 @@
 ::: ATV::cpu::CapacitanceChargeFluctuation
 ::: ATV::cpu::ChargeChargeAutocorr
 ::: ATV::cpu::ChargeSites
+::: ATV::cpu::DihedralCosineShiftExp
+::: ATV::cpu::DihedralQuadratic
+::: ATV::cpu::DihedralQuadratic::K
+::: ATV::cpu::DihedralQuadratic::phi0
 ::: ATV::cpu::DihedralHelix
 ::: ATV::cpu::DihedralCosineSquaredRestricted
 ::: ATV::cpu::DihedralSpherical
@@ -129,6 +133,8 @@
 ::: ATV::cpu::md::FixOscillatingEfield
 ::: ATV::cpu::kAtomBodyId
 ::: ATV::cpu::kAtomGroupMask
+::: ATV::cpu::kAtomHirshfeldRatio
+::: ATV::cpu::kHirshfeldRatioColumn
 ::: ATV::cpu::kAtomInducedDipole
 ::: ATV::cpu::kInducedDipoleColumn
 ::: ATV::cpu::md::FixSmdCvel
@@ -138,6 +144,9 @@
 ::: ATV::cpu::md::FixViscous
 ::: ATV::cpu::md::FixWallHarmonic
 ::: ATV::cpu::md::FixWallLJ
+::: ATV::cpu::md::FixWallLJ::Ramp
+::: ATV::cpu::md::FixWallLJ::axis
+::: ATV::cpu::md::FixWallLJ::ramp
 ::: ATV::cpu::md::FixWallLJ1043
 ::: ATV::cpu::md::FixWallLJ126
 ::: ATV::cpu::md::FixWallLJ93
@@ -164,6 +173,7 @@
 ::: ATV::cpu::minimizer::Minimize
 ::: ATV::cpu::minimizer::SteepestDescent
 ::: ATV::cpu::PairBornGauss
+::: ATV::cpu::PairBuffered147
 ::: ATV::cpu::PairColloid
 ::: ATV::cpu::PairCoulSoft
 ::: ATV::cpu::PairDpd
@@ -216,6 +226,7 @@
 ::: ATV::cpu::path::Remd
 ::: ATV::cpu::path::Remd::assignment
 ::: ATV::cpu::path::Remd::replica
+::: ATV::cpu::PbMolecular
 ::: ATV::cpu::PbSphere
 ::: ATV::cpu::path::Rpmd
 ::: ATV::cpu::path::Rpmd::pile_seed

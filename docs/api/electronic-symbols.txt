@@ -37,6 +37,8 @@
 ::: ATV::cpu::gpw::GthNonlocalChannel
 ::: ATV::cpu::gpw::GthPotential
 ::: ATV::cpu::gpw::Kind
+::: ATV::cpu::gpw::PeriodicWannier
+::: ATV::cpu::gpw::PeriodicWannierResult
 ::: ATV::cpu::gpw::Mp2Result
 ::: ATV::cpu::gpw::RpaResult
 ::: ATV::cpu::gpw::PlusU
@@ -60,6 +62,8 @@
 ::: ATV::cpu::pw::PawPseudopotential
 ::: ATV::cpu::pw::PeriodicWannier
 ::: ATV::cpu::pw::PeriodicWannierResult
+::: ATV::cpu::pw::ProjectedBands
+::: ATV::cpu::pw::ProjectedBandsResult
 ::: ATV::cpu::Semiempirical
 ::: ATV::cpu::Semiempirical::calc_forces
 ::: ATV::cpu::Semiempirical::last_charges
@@ -83,6 +87,7 @@
 ::: ATV::cpu::scf::ADC3Result
 ::: ATV::cpu::scf::BasisSet
 ::: ATV::cpu::scf::BSE
+::: ATV::cpu::scf::BSEResult
 ::: ATV::cpu::scf::CC2
 ::: ATV::cpu::scf::CC2Result
 ::: ATV::cpu::scf::CASCI
@@ -111,6 +116,8 @@
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::EAADC2Result
+::: ATV::cpu::scf::EDA
+::: ATV::cpu::scf::EDAResult
 ::: ATV::cpu::scf::EOMEACCSDResult
 ::: ATV::cpu::scf::EOMEECCSDResult
 ::: ATV::cpu::scf::EOMIPCCSDResult
@@ -141,9 +148,13 @@
 ::: ATV::cpu::scf::Hessian
 ::: ATV::cpu::scf::HubbardDMET
 ::: ATV::cpu::scf::InitGuess
+::: ATV::cpu::scf::IPADC2DensityResult
 ::: ATV::cpu::scf::IPADC2Result
 ::: ATV::cpu::scf::KRHF
+::: ATV::cpu::scf::KRHF::calc_stress
 ::: ATV::cpu::scf::KUHF
+::: ATV::cpu::scf::MBD
+::: ATV::cpu::scf::KUHF::calc_stress
 ::: ATV::cpu::scf::MeanFieldMethod::diis_error
 ::: ATV::cpu::scf::MeanFieldMethod::nonlocal_energy
 ::: ATV::cpu::scf::MeanFieldMethod::set_coulomb
@@ -161,6 +172,7 @@
 ::: ATV::cpu::scf::Polarizability
 ::: ATV::cpu::scf::NEVPT2
 ::: ATV::cpu::scf::NEVPT2Result
+::: ATV::cpu::scf::OrbitalProjection
 ::: ATV::cpu::scf::QDNEVPT2
 ::: ATV::cpu::scf::QDNEVPT2Result
 ::: ATV::cpu::scf::RHF
@@ -188,9 +200,11 @@
 ::: ATV::cpu::scf::TDDFT::rew
 ::: ATV::cpu::scf::TDHF
 ::: ATV::cpu::scf::TkatchenkoScheffler
+::: ATV::cpu::scf::TkatchenkoScheffler::calc_volumes
 ::: ATV::cpu::scf::UBSEResult
 ::: ATV::cpu::scf::UHF
 ::: ATV::cpu::scf::UHF::initial_density
+::: ATV::cpu::scf::UHF::occupied_coefficients
 ::: ATV::cpu::scf::UIPADC3Result
 ::: ATV::cpu::scf::UKS
 ::: ATV::cpu::scf::WithSolvent

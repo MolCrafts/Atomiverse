@@ -45,7 +45,7 @@ within ``max_memory_mb`` (4000 MB by default). OpenMP uses the runtime thread
 count by default; ``set_threads(n)`` overrides it. Other controls include
 ``set_convergence(tol, residual=None)``, ``set_max_iter(n)``,
 ``set_diis(history, start=1)``, ``set_damping(fraction)``,
-``set_level_shift(shift)`` and ``set_init_guess`` (``"hcore"`` or ``"minao"``).
+``set_level_shift(shift)`` and ``set_init_guess`` (``"hcore"``, ``"minao"``, ``"huckel"`` or ``"sap"``).
 Read-only properties return the current values. A value out of range raises
 ``ValueError`` in the setter; unsupported method/control combinations raise in
 the native solver. CUDA controls retain their native
@@ -58,6 +58,14 @@ all centers, including ghosts. Spherical targets such as def2-SVP must
 retain full rank. Unsupported projections use the core Hamiltonian.
 RHF defaults to MINAO and UHF to Hcore. Set ``method.set_init_guess("hcore")``
 to request the latter explicitly.
+
+For a fresh molecular calculation, ``method.set_init_guess("huckel")``
+diagonalizes an extended Hückel matrix in the full AO basis (H through Ar,
+s, p and d functions). ``method.set_init_guess("sap")`` uses a superposition
+of atomic potentials on the molecular grid (Z up to 86). Use
+``method.set_grid(150, 770)`` for an unpruned SAP grid. Both guesses require
+real, all-electron centers. GHF accepts only Hcore. A compatible saved
+density takes priority over the selected cold start.
 
 ``method.initial_density(frame)`` returns an owned total AO density for
 RHF and an (alpha, beta) pair for UHF. With ``with_overlap=True`` it returns
@@ -253,7 +261,14 @@ Constructors
 ``Hessian(ks).run(frame)``
     Keep an RKS or UKS reference and return its symmetric Cartesian energy
     Hessian as a (3N, 3N) float64 array in eV/Å². Only the reference energy
-    is written to the frame. Both signs of every displacement inherit
+    is written to the frame. Pure Cartesian all-electron UKS LSDA in vacuum
+    with direct Coulomb uses analytic moving-grid response. Only this case
+    accepts ``Hessian(ks, grid_response=False)`` to hold the points and weights
+    fixed. The read-only property ``grid_response`` reports the constructor
+    setting (default ``True``). For gaps below 0.001 Hartree the analytic response requires dense
+    workspace. If it exceeds 5% of ``ks.max_memory_mb``, a ``RuntimeError``
+    reports the required bytes. Raise the budget with ``ks.set_max_memory_mb(mb)``.
+    On the finite-difference path, both signs of each displacement inherit
     the core potential ``ks.ecp`` and the orbital shift ``ks.level_shift``
     (default zero Hartree). An unconverged SCF raises ``RuntimeError``. For UKS, both spin diagnostics describe the restored
     reference after success and raise ``RuntimeError`` after a failed call.
@@ -302,6 +317,9 @@ Constructors
     positive norm above 1e-8 Hartree. The retained reference must converge.
     Both return ``ExcitedStatesResult`` with energies in eV. The triplet
     tag indicates zero transition moments and strengths for either direction.
+    Large spaces use block Davidson. Each entry of ``residual_norm_ha``
+    is the norm of the full eigenpair residual in Hartree, below 1e-9.
+    This array is empty for solvers that omit residual diagnostics.
 
 ``Stability(rhf).run()``
     Read the latest converged RHF determinant. The returned ``StabilityResult``
@@ -388,6 +406,9 @@ Constructors
     (``IPADC2Result``). Both result types expose ascending ``energy_ev`` and
     all-electron ``e_corr_mp2_ha``. ADC retains the reference and leaves the
     Frame energy unchanged.
+    Use ``ip_adc2_density(n_states=1)`` for the paired ``spectrum``, full
+    ``residual_norm_ha``, reference ``mo_coeff`` and unrelaxed spin-summed
+    N-1 state densities ``density_mo[root, p, q]`` on converged integer RHF.
     Use ``ea_adc2(n_states=1)`` for signed attachment energies and paired
     spin-summed pole strengths in ``EAADC2Result.spec_factor``.
 
@@ -469,6 +490,15 @@ Constructors
     orbital order. It requires converged unfitted molecular RHF and nonlinear roots.
     Screening uses all orbitals and spherical def2-universal-jkfit. A failed
     RHF call invalidates both routes until the next successful solve.
+
+``BSE(rhf).solve(n_states=1, tda=False)``
+    After ``rhf.calc_energy(frame)``, solve for the lowest closed-shell
+    singlets with spectral G0W0 and exact static screening. Use ``tda=True``
+    to omit de-excitations. ``BSEResult`` gives ``energy_ev``, dimensionless
+    ``oscillator_strength``, and ``transition_dipole_au`` in e Bohr with
+    shape (n_states, 3). The overall sign of each moment is arbitrary.
+    Read the quasiparticle spectrum from ``result.gw.qp_energy_ha``.
+    Use integer Aufbau occupations and repeat RHF after changing its settings.
 
 ``UBSE(uhf).solve(n_states, tda=False)``
     Call ``uhf.calc_energy(frame)`` with direct Coulomb, no density fitting

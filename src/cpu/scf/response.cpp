@@ -16,6 +16,7 @@
 #include <xtensor-blas/xlinalg.hpp>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/scf/internal/becke_grid.h"
 #include "atomiverse/cpu/scf/internal/cphf_pack.h"
 #include "atomiverse/cpu/scf/internal/exact_jk.h"
 #include "atomiverse/cpu/scf/internal/integral_derivatives.h"
@@ -24,6 +25,7 @@
 #include "atomiverse/cpu/scf/internal/stability.h"
 #include "atomiverse/cpu/scf/internal/ucphf_pack.h"
 #include "atomiverse/cpu/scf/internal/uhf_polarizability.h"
+#include "atomiverse/cpu/scf/internal/uks_lsda_hessian.h"
 #include "atomiverse/cpu/scf/methods.h"
 #include "atomiverse/cpu/scf/nuclear_hessian.h"
 #include "atomiverse/cpu/scf/post_hf.h"
@@ -72,8 +74,10 @@ void refuse_x2c_hessian(bool x2c)
 } // namespace
 
 template <typename Method>
-Hessian<Method>::Hessian(Method& mf) : mf_(&mf)
+Hessian<Method>::Hessian(Method& mf, bool grid_response) : mf_(&mf), grid_response_(grid_response)
 {
+    if (!grid_response && !std::is_same_v<Method, UKS>)
+        throw std::invalid_argument("Fixed-grid Hessians require analytic UKS LSDA");
 }
 
 template <typename Method>
@@ -457,11 +461,6 @@ vib::HessianResult Hessian<UHF>::run(Frame& frame, const SCFInitialGuess* guess)
     const internal::IntegralView pack = mf.integral_view_();
     check_hessian_preconditions("Hessian::run", mf.converged(), mf.stop_reason(), pack);
 
-    xt::xtensor<double, 4> working;
-    if (!pack.ERI.size())
-        working = pack.eri_working();
-    const auto& eri = pack.ERI.size() ? pack.ERI : working;
-
     using Spin = SlaterDeterminant::Spin;
     const RealMatrix Pa = det.density(Spin::alpha);
     const RealMatrix Pb = det.density(Spin::beta);
@@ -471,7 +470,14 @@ vib::HessianResult Hessian<UHF>::run(Frame& frame, const SCFInitialGuess* guess)
     xt::xtensor<double, 4> dFb = dpack.dT + dpack.dV;
     accumulate_two_electron_fock_derivative_uhf(dFa, dFb, pack, Pa, Pb);
 
-    internal::UCphfPack cphf{det, pack, eri, dpack.dS, dFa, dFb};
+    internal::ExactJK local;
+    const auto* jk = mf.post_hf_coulomb_cache_();
+    if (!jk)
+    {
+        local.prepare(pack, mf.max_memory_mb());
+        jk = &local;
+    }
+    internal::UCphfPack cphf{det, pack, *jk, dpack.dS, dFa, dFb};
     cphf.solve();
     const xt::xtensor<double, 2> H_ha = cphf.hessian();
 
@@ -569,6 +575,35 @@ vib::HessianResult Hessian<UKS>::run(Frame& frame, const SCFInitialGuess* guess)
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](Frame& native) { return run(native, guess); });
     UKS& mf = *mf_;
+    if (mf.xc() == xc::XCType::LSDA && mf.exact_exchange().value_or(0.) == 0 && !mf.vv10() &&
+        mf.density_fitting() == RI::None && mf.coulomb() == Coulomb::Direct &&
+        angular_convention(mf.basis()) == basis_data::AngularConvention::Cartesian && !mf.x2c() && !mf.dispersion() &&
+        mf.ecp().empty() && mf.ghost_atoms().empty() && mf.solvent_eps_ == 0 && mf.point_charges().empty() &&
+        mf.external_field() == std::array<double, 3>{} && mf.mom() == MomStyle::Off && !mf.is_cpmd() &&
+        !mf.is_xl_bomd())
+    {
+        mf.calc_energy(frame, guess);
+        const auto pack = mf.integral_view_();
+        check_hessian_preconditions("Hessian::run", mf.converged(), mf.stop_reason(), pack);
+        internal::ExactJK local;
+        const auto* jk = mf.post_hf_coulomb_cache_();
+        if (!jk)
+        {
+            local.prepare(pack, mf.max_memory_mb());
+            jk = &local;
+        }
+        const auto atoms = pack.elemental_atoms();
+        const MolecularGrid grid(atoms.data(), frame.nlocal(), mf.grid_level(), mf.n_radial(), mf.n_angular());
+        vib::HessianResult out;
+        out.n_atoms = frame.nlocal();
+        const internal::BeckeGrid becke(atoms.data(), frame.nlocal(), mf.grid_level());
+        out.hessian = internal::uks_lsda_hessian(pack, *jk, mf.determinant(), grid, grid_response_ ? &becke : nullptr,
+                                                 mf.max_memory_mb());
+        out.hessian *= units::kHartreeInEv / (units::kBohrInAngstrom * units::kBohrInAngstrom);
+        return out;
+    }
+    if (!grid_response_)
+        throw std::invalid_argument("Fixed-grid Hessians require analytic UKS LSDA");
     SCFInitialGuess ref_guess;
     return finite_difference_hessian(
         mf, mf.solvent_eps_ > 0, frame, guess,
