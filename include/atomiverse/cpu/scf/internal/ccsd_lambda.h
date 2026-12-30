@@ -12,13 +12,14 @@ class CcsdLambda
     using Tensor = xt::xtensor<double, 4>;
 
   public:
-    explicit CcsdLambda(const CcsdSpatialCycle& right);
+    explicit CcsdLambda(const CcsdSpatialCycle& right, const TriplesResponse* response = nullptr);
     double update(const Matrix& singles, const Tensor& doubles);
     void mix(Matrix& singles, Tensor& doubles, CcAmplitudeDiis* diis) const;
     [[nodiscard]] CCSDDensityResult density(const Matrix& coefficients, int frozen) const;
 
   private:
     const CcsdSpatialCycle& t_;
+    const TriplesResponse* response_;
     int o_, v_, n_;
     Matrix f_, loo_, lvv_, one_, grad_;
     Tensor g_, two_, y_, dt_, integral_, ladder_, hole_, particle_, virtual_dual_, direct_, crossed_, theta_, pair_,

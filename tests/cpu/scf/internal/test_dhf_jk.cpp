@@ -11,7 +11,7 @@ TEST(DhfJK, ComputeMatchesComplexCoreDensityContraction)
     using namespace ATV::cpu::scf;
     atv_test::Reference in("dhf_jk");
     const internal::IntegralWorkspace ints{atv_test::scf::hcl(), BasisSet::Pople631G};
-    internal::DhfJK jk(ints.view(), internal::dhf_spinors(ints.view()));
+    internal::DhfJK jk(ints.view(), internal::dhf_spinors(ints.view()), internal::DhfJK::Interaction::SSLL);
     auto density = atv_test::scf::spinor_matrix(in, 60);
     const auto& [j, k] = jk.compute(density);
     for (const auto* block : {&j, &k})
@@ -50,11 +50,12 @@ TEST(DhfJK, ComputeGauntMatchesDirectAndExchange)
     const auto p = atv_test::scf::spinor_matrix(in, 24);
     const auto dj = atv_test::scf::spinor_matrix(in, 24);
     const auto dk = atv_test::scf::spinor_matrix(in, 24);
-    internal::DhfJK coulomb(ints.view(), internal::dhf_spinors(ints.view()));
+    internal::DhfJK coulomb(ints.view(), internal::dhf_spinors(ints.view()), internal::DhfJK::Interaction::SSLL);
     const auto& [j0, k0] = coulomb.compute(p);
     for (const auto bytes : {0U, 1024U * 1024U})
     {
-        internal::DhfJK magnetic(ints.view(), internal::dhf_spinors(ints.view()), true, bytes);
+        internal::DhfJK magnetic(ints.view(), internal::dhf_spinors(ints.view()),
+                                 internal::DhfJK::Interaction::SSLLGaunt, bytes);
         const auto& [j, k] = magnetic.compute(p);
         EXPECT_LE(xt::amax(xt::abs(j - j0 - dj))(), 1e-8);
         EXPECT_LE(xt::amax(xt::abs(k - k0 - dk))(), 1e-8);

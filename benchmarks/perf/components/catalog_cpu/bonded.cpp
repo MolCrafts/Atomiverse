@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/potentials/angle_cosine_buck6d.h"
 #include "atomiverse/cpu/potentials/angle_cosine_shift.h"
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
+#include "atomiverse/cpu/potentials/angle_cosine_squared_restricted.h"
 #include "atomiverse/cpu/potentials/angle_dipole.h"
 #include "atomiverse/cpu/potentials/angle_fourier.h"
 #include "atomiverse/cpu/potentials/angle_fourier_simple.h"
@@ -147,6 +148,11 @@ ATV_COMPONENT("angle.cosine-buck6d", kBuck6DChains,
 // Best times were 0.185119 s here and 0.2389 s for LAMMPS 22 Jul 2025 Update 4 (Bond timer, only angles active).
 ATV_COMPONENT("angle.cosine-shift", kChains, backend::AngleCosineShift{{5.}, {107 * std::numbers::pi / 180}});
 ATV_COMPONENT("angle.cosine-squared", kChains, backend::AngleCosineSquared{{5.}, {1.8}});
+// atv_perf run --case component.angle.cosine-squared-restricted-cpu --size 36 --steps 600 --threads 1 --warmup 1 --repeats 5
+// 46,656 atoms, 23,328 bends. Five alternating groups of five on one AMD EPYC 9655 thread.
+// Best component time 0.166679 s. LAMMPS 22 Jul 2025 Update 4 took 0.36186 s (Bond timer, angle energy and virial each step).
+ATV_COMPONENT("angle.cosine-squared-restricted", kChains,
+              backend::AngleCosineSquaredRestricted{{5.}, {107 * std::numbers::pi / 180}});
 // atv_perf run --case component.angle.dipole-cpu --size 36 --steps 100 --threads 4 --warmup 1 --repeats 1
 // AMD EPYC 9655, 46656 sites, 23328 angles, dt 1e-5. Best of five alternating warmed trials.
 // Four threads: 0.0104273 s vs LAMMPS 22 Jul 2025 Update 4 Bond 0.028228 s (-sf omp -pk omp 4, zero 2.5, nve).

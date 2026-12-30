@@ -105,8 +105,17 @@ std::vector<KPoint> sample_kpoints(const ATV::electronic::KPointList& list)
     long double total = 0;
     if (scale > 0)
     {
+        // Accumulate the rounding residual separately, including when a
+        // signed quadrature cancels two much larger terms.
+        long double correction = 0;
         for (const double weight : weights)
-            total += static_cast<long double>(weight) / scale;
+        {
+            const long double term = static_cast<long double>(weight) / scale;
+            const long double next = total + term;
+            correction += std::abs(total) >= std::abs(term) ? (total - next) + term : (term - next) + total;
+            total = next;
+        }
+        total += correction;
     }
     if (total == 0)
         throw std::invalid_argument("KPointList: the k-point weights add up to zero");

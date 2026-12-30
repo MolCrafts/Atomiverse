@@ -25,6 +25,9 @@ CosineShiftExp = _cpp.AngleCosineShiftExp
 #: Squared cosine difference with per-type K [energy] and theta0 [rad].
 CosineSquared = _cpp.AngleCosineSquared
 
+#: Restricted squared cosine with per-type K [energy] and theta0 [rad].
+CosineSquaredRestricted = _cpp.AngleCosineSquaredRestricted
+
 #: Ordered stretch–stretch and stretch–bend couplings, with theta0 in radians.
 Cross = _cpp.AngleCross
 
@@ -51,6 +54,7 @@ __all__ = [
     "CosineShift",
     "CosineShiftExp",
     "CosineSquared",
+    "CosineSquaredRestricted",
     "Cross",
     "Dipole",
     "Fourier",

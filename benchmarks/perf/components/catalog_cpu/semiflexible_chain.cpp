@@ -1,7 +1,8 @@
-/// @brief Mixed angle and dihedral types on chains bending across periodic faces.
+/// @brief Mixed bond, angle and dihedral types on chains bending across periodic faces.
 #include "../case_cpu.h"
 #include "atomiverse/cpu/potentials/angle_cosine_periodic.h"
 #include "atomiverse/cpu/potentials/angle_mwlc.h"
+#include "atomiverse/cpu/potentials/bond_harmonic_shift.h"
 #include "atomiverse/cpu/potentials/dihedral_spherical.h"
 #include <numbers>
 
@@ -11,32 +12,51 @@ using namespace ATV;
 using namespace atv_perf;
 using namespace atv_perf::component;
 
+cpu::Frame periodic_chains(int side, const ColKey<int>& counts, const ColKey<int>& kinds)
+{
+    auto frame = chains(side);
+    // Translate by half a lattice spacing so chains straddle all three periodic faces.
+    const double shift = 0.5 * frame.box.lengths()[0] / side;
+    int axis = 0;
+    for (const auto& key : {kAtom_x, kAtom_y, kAtom_z})
+    {
+        for (auto& q : values(frame, key))
+            q = frame.box.wrap_axis(q - shift, axis);
+        ++axis;
+    }
+    const auto count = frame.span(counts);
+    auto types = frame.span(kinds);
+    int index = 0;
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        for (int j = 0; j < count[i]; ++j)
+            types(i, j) = index++ % 2;
+    }
+    return frame;
+}
+
+// atv_perf run --case component.bond.harmonic-shift-cpu --variant uncut --size 36 --steps 2000 --threads 1
+// 46,656 atoms, 34,992 alternating bonds in periodic chains, density 0.8, Verlet dt=1e-5.
+// Initial lengths [1.037, 1.119] keep the gradient check away from both cutoffs. The cut variant skips half.
+// AMD EPYC 9655, one thread each, best of five alternating groups vs LAMMPS 22 Jul 2025 Update 4.
+// Uncut component 0.381888 s vs Bond 0.49236 s (five samples per group, pair zero 2.5, skin 0.3, thermo 1).
+// With shifted LJ (2.5, skin 0.3, unit special weights), 16 warm Evaluate.run calls vs run 0 per group.
+// Per call, cut 11.96 vs 50.04 ms and uncut 9.51 vs 28.75 ms, including setup.
+ATV_PERF_CASE(
+    s, {"component.bond.harmonic-shift-cpu", Backend::cpu, Scope::kernel, "Shifted harmonic bonds", {"uncut", "cut"}})
+{
+    const auto mixed = [](int side) { return periodic_chains(side, kAtom_num_bond, kAtom_bond_type); };
+    const auto bond = [cut = s.variant() == "cut"] {
+        return cpu::BondHarmonicShift{{0.125, 0.0625}, {0.875, 0.75}, {1.125, 1.0}, cut};
+    };
+    measure<Cpu>(s, {mixed, 36, kChains.steps, kChains.dt}, bond, bond);
+}
+
 template <const ColKey<int>& Count, const ColKey<int>& Type, class Make>
 void time_mixed_chains(Session& s, int steps, Make make, const char* metric, const MetaKey<double>& energy_key)
 {
-    const auto mixed = [](int side) {
-        auto frame = chains(side);
-        // Translate by half a lattice spacing so chains straddle all three periodic faces.
-        const double shift = 0.5 * frame.box.lengths()[0] / side;
-        int axis = 0;
-        for (const auto& key : {kAtom_x, kAtom_y, kAtom_z})
-        {
-            for (auto& q : values(frame, key))
-                q = frame.box.wrap_axis(q - shift, axis);
-            ++axis;
-        }
-        // NOLINTNEXTLINE(readability-redundant-parentheses): span requires call parentheses around the template argument
-        const auto count = frame.span(Count);
-        // NOLINTNEXTLINE(readability-redundant-parentheses): span requires call parentheses around the template argument
-        auto types = frame.span(Type);
-        int index = 0;
-        for (int i = 0; i < frame.nlocal(); ++i)
-        {
-            for (int j = 0; j < count[i]; ++j)
-                types(i, j) = index++ % 2;
-        }
-        return frame;
-    };
+    // NOLINTNEXTLINE(readability-redundant-parentheses): the call requires parentheses around its template arguments
+    const auto mixed = [](int side) { return periodic_chains(side, Count, Type); };
     check_gradient<Cpu>(s, {mixed, 36, steps, kChains.dt}, make);
 
     auto frame = mixed(s.size(36));

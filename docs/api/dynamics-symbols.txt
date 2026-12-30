@@ -35,6 +35,7 @@
 ::: ATV::cpu::BondGaussian
 ::: ATV::cpu::BondHarmonic
 ::: ATV::cpu::BondHarmonicRestrain
+::: ATV::cpu::BondHarmonicShift
 ::: ATV::cpu::BondMM3
 ::: ATV::cpu::BondMorse
 ::: ATV::cpu::BondSquaredDistance

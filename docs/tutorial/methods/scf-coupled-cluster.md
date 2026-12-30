@@ -358,7 +358,7 @@ FD vs analytic agreement on this system is \(\le 4\times 10^{-8}\) Ha/Bohr.
   spherical functions and the amplitude settings are those of the reference.
 - Frozen core, RI/DF, an unrestricted reference, solvent, point charges and
   maximum-overlap occupations throw.
-- No CCSD(T) forces, no EOM-CCSD gradients, no Hessian.
+- For analytic [CCSD(T) forces](#analytic-triples-forces), select `triples=True`.
 - \(x\) components ~0 (yz-plane molecule).
 
 ### Implementation
@@ -426,7 +426,7 @@ Median of 3.
 - FD gradient: cost scales as \(O(6N_{\mathrm{atoms}})\) full CCSD energy
   evaluations plus SCF.
 - Open-shell, RI, frozen core, solvent and point charges throw.
-- No CCSD(T) forces, no EOM-CC / ADC response gradients, no Hessian.
+- This call gives ground-state forces only.
 
 ### References
 
@@ -497,7 +497,7 @@ PySCF 2.15.1 gives −0.000067485712702 Ha for the increment and
 
 **Scope.**
 
-- Energy only — no \(\Lambda\), no densities, no analytic gradient.
+- Use `ccsd_t(frame)` for energy and `calc_forces(frame, triples=True)` for the corrected energy and forces.
 - Non-iterative (T) only; no iterative CCSDT / CC3 / CCSDT-n.
 - Full MO \(O(N^7)\) (T) path.
 - H₂O/STO-3G: 7 AO; 5 occupied + 2 virtual spatial MO (spin-orbital
@@ -536,8 +536,53 @@ CCSD oracle `pyscf.cc.CCSD(mf)`, `conv_tol=1e-12`; (T) `mycc.ccsd_t()`.
 
 ### Limitations
 
-- Energy only; no UCCSD(T) / ROCCSD(T); no Hessian.
-- Triples require canonical CCSD. CCSD(T) gradients are unavailable.
+- Triples require canonical closed-shell CCSD.
+- The energy call accepts frozen orbitals. The analytic derivative requires all electrons.
+
+### Analytic CCSD(T) forces {#analytic-triples-forces}
+
+Use `calc_forces(frame, triples=True)` to evaluate the corrected energy and
+all nuclear forces together. The default `calc_forces(frame)` takes central
+differences of ordinary CCSD. In C++ the corresponding analytic call is
+`ccsd.calc_forces(frame, true)`. The Python array has one row per atom in eV/Å.
+The Frame receives the corrected total and all three force columns in its own units.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+bohr = np.array([[0.0, 0.0, 0.0], [1.49, 0.18, 1.10], [-1.32, -0.31, 1.37]])
+for axis, values in zip("xyz", bohr.T):
+    atoms.insert(axis, values / 1.8897261245650618)
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(40.0)
+reference = atv.scf.RHF("6-31G", tol=1e-12, max_iter=200)
+reference.set_init_guess("hcore")
+reference.set_convergence(1e-12, residual=1e-10)
+method = atv.scf.CCSD(reference)
+forces = method.calc_forces(frame, triples=True)
+print(frame.meta["energy"] / 27.211386245988)  # about -76.11789559 Ha
+print(forces)  # eV/Å
+```
+
+Use isolated, all-electron RHF with integer Aufbau occupations, Cartesian
+basis functions, exact integrals and zero level shift. Disable pair domains,
+density fitting, external fields, ghost atoms, solvent, embedding charges,
+dispersion and relativistic corrections. The amplitude tolerance and iteration
+cap also govern the left equations. A failed solve raises `ValueError`.
+
+The implementation differentiates the spin-free Lagrangian
+\(L = E_{\rm CCSD(T)} + \Lambda \cdot R_{\rm CCSD}\).
+One ordered triples contraction gives both the explicit density changes and
+the extra source for the adjoint amplitude equations. The singlet orbital
+response then relaxes the occupied–virtual density before contraction with
+integral derivatives. The triples work scales as \(O(N^7)\) once per geometry
+with quartic storage. See [J. Chem. Phys. 147, 044104 (2017)](https://doi.org/10.1063/1.4994918).
 
 ### References
 

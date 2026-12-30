@@ -1603,6 +1603,18 @@ void bind_bonds_and_torsions(nb::module_& m)
         .def(nb::init<std::vector<double>>(), nb::arg("K"))
         .def_prop_ro("K", &cpu::BondHarmonicRestrain::K, "Per-type energy/length**2 including the half factor.");
 
+    nb::class_<cpu::BondHarmonicShift, cpu::Component>(
+        m, "BondHarmonicShift",
+        "Shifted harmonic energy Umin*((r-r0)**2/(r0-rc)**2 - 1) per zero-based bond type. "
+        "Supply distinct r0 and rc. Truncation sets energy and force to zero only for r > rc. "
+        "At coincidence the force is zero.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>, bool>(), nb::arg("Umin"),
+             nb::arg("r0"), nb::arg("rc"), nb::arg("truncate") = false)
+        .def_prop_ro("Umin", &cpu::BondHarmonicShift::Umin, "Signed well depths in run energy units.")
+        .def_prop_ro("r0", &cpu::BondHarmonicShift::r0, "Stationary distances in run length units.")
+        .def_prop_ro("rc", &cpu::BondHarmonicShift::rc, "Zero crossings in run length units.")
+        .def_prop_ro("truncate", &cpu::BondHarmonicShift::truncate, "Whether r > rc disables the bond.");
+
     nb::class_<cpu::BondGaussian, cpu::Component>(
         m, "BondGaussian",
         "Gaussian-mixture bond free energy -kBT log(sum A exp(-2((r-r0)/w)**2)/(w sqrt(pi/2))). "
@@ -1735,6 +1747,14 @@ void bind_bonds_and_torsions(nb::module_& m)
             nb::arg("K"), nb::arg("chi0"),
             "Construct with force constants K [energy/rad^2] and equilibrium "
             "angles chi0 [rad] per improper type.");
+
+    nb::class_<cpu::ImproperInversionHarmonic, cpu::Component>(
+        m, "ImproperInversionHarmonic",
+        "K times the mean squared deviation of three unsigned elevations about the first atom. "
+        "Supply K [energy/rad²] and omega0 [rad] by zero-based improper type.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("omega0"))
+        .def_prop_ro("K", &cpu::ImproperInversionHarmonic::K)
+        .def_prop_ro("omega0", &cpu::ImproperInversionHarmonic::omega0);
 }
 
 void bind_coulomb(nb::module_& m)
@@ -2199,6 +2219,14 @@ void bind_list_and_angles(nb::module_& m)
         "K (cos(theta) - cos(theta0))^2. Supply K in run energy units and "
         "theta0 in radians per angle type.")
         .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("theta0"));
+    nb::class_<cpu::AngleCosineSquaredRestricted, cpu::Component>(
+        m, "AngleCosineSquaredRestricted",
+        "K (cos(theta) - cos(theta0))^2 / sin(theta)^2 on minimum-image legs. "
+        "Index K (run energy units, half factor included) and theta0 (radians) by raw angle type. "
+        "Zero-length or collinear legs and cosines rounded to +/-1 raise RuntimeError.")
+        .def(nb::init<std::vector<double>, std::vector<double>>(), nb::arg("K"), nb::arg("theta0"))
+        .def_prop_ro("K", &cpu::AngleCosineSquaredRestricted::K)
+        .def_prop_ro("theta0", &cpu::AngleCosineSquaredRestricted::theta0);
     nb::class_<cpu::AngleDipole, cpu::Component>(
         m, "AngleDipole",
         "Ordered (dipole, reference, dummy) angles. K in energy units and gamma0 in radians per raw type. "
