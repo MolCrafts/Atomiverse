@@ -4,8 +4,8 @@ from dataclasses import dataclass
 
 import atomiverse as atv
 import numpy as np
-from catalog import FORCE, FORCE_SYMMETRY, POLARIZABILITIES, SYMMETRY, Case, cases, claiming
-from systems import water
+from catalog import FORCE, FORCE_SYMMETRY, POLARIZABILITIES, SYMMETRY, Case, cases, claiming, silicon_pw
+from systems import silicon_cell, water
 
 
 def _rotation():
@@ -52,6 +52,32 @@ def test_polarizability_follows_the_symmetry_of_space(row, check):
     check("exchange", abs(row.tensor(system.swapped(1, 2)) - alpha), 1e-5, "a.u.")
     turn = _rotation()
     check("rotation", abs(row.tensor(system.rotated(turn)) - turn @ alpha @ turn.T), 1e-5, "a.u.")
+
+
+class Berry(Case):
+    name = "berry"
+    needs = ("ATV_BUILD_PW",)
+
+
+@cases("row", [Berry()])
+def test_neutral_crystal_polarization_survives_translation_and_exchange(row, check):
+    system = silicon_cell()
+    # Keep the distorted Si pair inside the insulating regime.
+    system.xyz[1] = system.cell @ [0.25, 0.25, 0.255]
+    method = silicon_pw(system.volume)
+    berry = atv.pw.BerryPolarization()
+    berry.set_strings(2, 4)
+
+    def polarization(geometry):
+        result = berry.compute(method, geometry.frame())
+        assert result.scf_converged
+        return np.asarray(result.p_frac)
+
+    initial = polarization(system)
+    for label, geometry in (("translation", system.moved([0.37, -0.21, 0.53])), ("exchange", system.swapped(0, 1))):
+        delta = polarization(geometry) - initial
+        # Restricted Si has even ionic valence and a quantum of 2 e.
+        check(label, abs(delta - 2 * np.rint(delta / 2)), 1e-4, "e")
 
 
 @dataclass(frozen=True)

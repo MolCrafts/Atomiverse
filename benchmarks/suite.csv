@@ -71,7 +71,7 @@ minimize.cell-triclinic,optimization/variable-cell-triclinic,OpenMM,
 minimize.internal-coordinates,optimization/internal-redundant-internals,OpenMM,
 multiscale.qeq,multiscale/qeq-population-analysis,LAMMPS,
 multiscale.qmmm-mechanical,multiscale/mechanical-embedding,OpenMM,
-pw.berry,dft/berry-polarization,Quantum ESPRESSO,
+pw.berry,dft/berry-polarization,Quantum ESPRESSO,--size 1 --param layers=2 --threads 1
 pw.blyp-stress,dft/pw-blyp-rks-and-uks-fermi-dirac-stress,Quantum ESPRESSO,
 pw.d2,dft/periodic-dispersion,Quantum ESPRESSO,
 pw.empty-minority-bands,dft/pw-post-force-collinear-minority-eigenvalues-and-occupations,Quantum ESPRESSO,

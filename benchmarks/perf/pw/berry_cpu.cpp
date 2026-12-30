@@ -2,8 +2,6 @@
 #include "atomiverse/cpu/planewave/berry_polarization.h"
 #include "si_supercell.h"
 
-#include <algorithm>
-
 namespace
 {
 using namespace ATV;
@@ -13,16 +11,16 @@ ATV_PERF_CASE(
     s, {"pw.berry-cpu", Backend::cpu, Scope::warm_e2e, "Diamond silicon, Berry polarization including SCF", {"lsda"}})
 {
     const int n = pw_si::size_of(s);
-    const int layers = static_cast<int>(s.param_number("layers", n));
-    if (layers < 1 || layers > 4)
+    const double requested = s.param_number("layers", n);
+    if (!(requested >= 1 && requested <= 4) || requested != std::floor(requested))
         throw UsageError("--param layers must be in [1, 4]");
+    const auto layers = static_cast<int>(requested);
     const auto frame = pw_si::make_si_supercell(n, layers);
-    const int grid = 32 * std::max(n, layers);
     cpu::pw::PW method{{std::make_shared<cpu::pw::UpfPseudopotential>(source_path("tests/data/pw/Si_lda_nc.upf"))},
                        15,
                        cpu::xc::XCType::LSDA};
     method.set_k_points({{1, 1, 1}, true, false});
-    method.set_grid({grid, grid, grid});
+    method.set_grid({32 * n, 32 * n, 32 * layers});
     method.set_mixing(0.3);
     method.set_max_iter(100);
     method.set_convergence(1e-6);
