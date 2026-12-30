@@ -29,6 +29,7 @@
 #include "atomiverse/cpu/scf/adc.h"
 #include "atomiverse/cpu/scf/counterpoise.h"
 #include "atomiverse/cpu/scf/dmet.h"
+#include "atomiverse/cpu/scf/f12.h"
 #include "atomiverse/cpu/scf/g0w0.h"
 #include "atomiverse/cpu/scf/gf2.h"
 #include "atomiverse/cpu/scf/methods.h"
@@ -699,6 +700,34 @@ ATV_CALL("ks-hessian", waters, 2, {
 });
 
 // Correlated ground states
+// atv_perf run --case scf.f12-pairs-cpu --size 7 --threads 1
+// Cartesian 6-31G RHF, STO-3G complement, projected linear and bare kinetic terms at zeta=1/Bohr.
+// PySCF 2.15.1 find_cabs and int2e_yp/stg with explicit amplitude contractions. For ssss primitives
+// beyond T=19682.99 replace the saturated contribution with the Gaussian limit in the MP2 tutorial.
+// Seven waters on AMD EPYC 9655, one thread each, best of five alternating samples after warm-up.
+// Native 8.52319 s, Python 9.31198 s, PySCF 2.15.1 with the distant Gaussian correction 97.1753 s.
+ATV_CALL(
+    "f12-pairs", waters, 7,
+    {
+        // 13 orbital and 7 auxiliary functions per water.
+        const int count = frame.nlocal() / 3;
+        if (count > 64 || water_chain::planned_bytes(20 * count) > 128.0 * (1ULL << 30))
+            throw UsageError("water chain outside 128 GiB dense workspace budget");
+        RHF hf{BasisSet::Pople631G, 0, 1e-12, water_chain::kMaxIterations};
+        hf.set_diis(8, 1);
+        hf.set_init_guess(InitGuess::Hcore);
+        hf.set_convergence(1e-12, 1e-10);
+        hf.calc_energy(frame);
+        return F12Pairs(hf, 1.).pair_terms(BasisSet::STO3G).total();
+    },
+    [](Session& session, int count, double value) {
+        if (count == 2 || count == 7)
+        {
+            const double expected = count == 2 ? -0.5489732961283069 : -1.921578799536425;
+            session.check_oracle("total", value, expected, 1e-9, 0., "Ha",
+                                 "PySCF 2.15.1 plus distant Gaussian limit, water chain, 6-31G/STO-3G, zeta=1/Bohr");
+        }
+    });
 // atv_perf run --case scf.ump2-hessian-cpu --size 4 --threads 1 --warmup 0 --repeats 1
 // OH + four waters (14 atoms), Cartesian STO-3G (25α,24β), ±1e-4 Bohr, best of five alternating calls.
 // PySCF 2.15.1 used Newton UHF for displacements and a Krylov residual below 1e-12 for the response.

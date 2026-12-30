@@ -106,6 +106,9 @@
 ::: ATV::cpu::scf::EAADC2Result
 ::: ATV::cpu::scf::EOMEACCSDResult
 ::: ATV::cpu::scf::EOMIPCCSDResult
+::: ATV::cpu::scf::F12PairResult
+::: ATV::cpu::scf::F12PairTerms
+::: ATV::cpu::scf::F12Pairs
 ::: ATV::cpu::scf::FCI
 ::: ATV::cpu::scf::FCI::calc_energy
 ::: ATV::cpu::scf::FCI::n_states

@@ -1604,6 +1604,59 @@ void bind_scf(nb::module_& m)
              "Analyze the most recent converged determinant without rerunning "
              "RHF.");
 
+    using ATV::cpu::scf::F12PairResult;
+    using PairHandle = ReferenceRun<ATV::cpu::scf::F12Pairs, MethodHandle<RHF>>;
+    const auto pair_array = [](const xt::xtensor<double, 4>& values) {
+        const auto o = values.shape(0);
+        auto buffer = to_owned_array<nb::ndarray<nb::numpy, const double, nb::ndim<4>>>(
+            std::span<const double>(values.data(), values.size()), {o, o, o, o});
+        auto array = nb::cast(buffer, nb::rv_policy::reference);
+        array.attr("setflags")(false);
+        return array;
+    };
+    nb::class_<F12PairResult>(m, "F12PairResult", "Occupied spatial tensors (ij|kl) in chemists' order.")
+        .def_prop_ro(
+            "slater", [pair_array](const F12PairResult& r) { return pair_array(r.slater); }, nb::rv_policy::move,
+            "Read-only exp(-zeta r12) matrix elements, dimensionless.")
+        .def_prop_ro(
+            "yukawa", [pair_array](const F12PairResult& r) { return pair_array(r.yukawa); }, nb::rv_policy::move,
+            "Read-only exp(-zeta r12)/r12 matrix elements in Hartree.");
+    using ATV::cpu::scf::F12PairTerms;
+    nb::class_<F12PairTerms>(m, "F12PairTerms", "Fixed-amplitude contributions in Hartree.")
+        .def_ro("yukawa", &F12PairTerms::yukawa)
+        .def_ro("kinetic", &F12PairTerms::kinetic)
+        .def_ro("orbital", &F12PairTerms::orbital)
+        .def_ro("complement", &F12PairTerms::complement)
+        .def_prop_ro("total", &F12PairTerms::total);
+    const auto checked_pairs = [](const PairHandle& self) -> const ATV::cpu::scf::F12Pairs& {
+        if (!self.reference.completed)
+            throw std::runtime_error("F12Pairs requires a completed, converged RHF calculation");
+        return self.solver;
+    };
+    nb::class_<PairHandle>(m, "F12Pairs", "Retain a molecular RHF reference and a positive zeta in inverse Bohr.")
+        .def(nb::init<MethodHandle<RHF>&, double>(), nb::arg("rhf"), nb::arg("zeta"), nb::keep_alive<1, 2>())
+        .def_prop_ro("zeta", [](const PairHandle& self) { return self.solver.zeta(); })
+        .def(
+            "run",
+            [checked_pairs](const PairHandle& self) {
+                const auto& pairs = checked_pairs(self);
+                nb::gil_scoped_release release;
+                return pairs.run();
+            },
+            "Use the latest converged integer occupations. Return two owned (o,o,o,o) tensors without changing "
+            "energy.")
+        .def(
+            "pair_terms",
+            [checked_pairs](const PairHandle& self, const std::string& auxiliary) {
+                const auto& pairs = checked_pairs(self);
+                const auto basis = basis_from_name(auxiliary);
+                nb::gil_scoped_release release;
+                return pairs.pair_terms(basis);
+            },
+            nb::arg("auxiliary"),
+            "Projected linear and bare kinetic contributions in Hartree. Requires full-rank Cartesian molecular "
+            "RHF without ghosts and a Cartesian auxiliary basis with an independent complement.");
+
     nb::class_<MP2Result>(m, "MP2Result", "Canonical or fitted MP2 energies in Hartree.")
         .def_ro("e_tot", &MP2Result::e_tot)
         .def_ro("e_corr", &MP2Result::e_corr)

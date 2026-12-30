@@ -724,6 +724,18 @@ def _vertical_cpcm(frame):
     return target.energy() * HARTREE
 
 
+def _f12_pairs(frame):
+    """Occupied trace of the bare Yukawa and kinetic terms at zeta = 1/Bohr."""
+    rhf = atv.scf.RHF("def2-SVP", tol=1e-12, max_iter=200)
+    rhf.set_convergence(1e-12, residual=1e-10)
+    rhf.calc_energy(frame)
+    y = atv.scf.F12Pairs(rhf, 1.0).run().yukawa
+    r = atv.scf.F12Pairs(rhf, 2.0).run().slater
+    v = -(5 * np.einsum("iijj", y) - np.einsum("ijji", y)) / 4
+    b = (7 * np.einsum("iijj", r) + np.einsum("ijji", r)) / 32
+    return (v + b) * HARTREE
+
+
 def _ueom_ea_ccsd(frame):
     """Lowest signed vertical attachment to the water cation."""
     mf = atv.scf.UHF("STO-3G", 5, 4, charge=1, tol=1e-12, max_iter=200)
@@ -2562,6 +2574,7 @@ METHODS = [
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
     # Rotating the 302-point switched cavity shifts numerical forces by up to 0.00089 eV/Å.
     Method("vertical-cpcm", water, energy_only(_vertical_cpcm), frozenset({SYMMETRY}), (_HF,), grid=1e-3),
+    Method("f12-pairs", water, energy_only(_f12_pairs), frozenset({SYMMETRY}), (_HF,)),
     Method("ump2", water, energy_only(lambda f: ump2().calc_energy(f).e_tot * HARTREE), frozenset({SYMMETRY}), (_HF,)),
     Method("ri-ump2", water, energy_only(_ri_ump2), frozenset({SYMMETRY}), (_HF,)),
     Method("td-amplitudes", water, energy_only(_td_amplitudes), frozenset({SYMMETRY}), (_HF,)),
