@@ -23,10 +23,11 @@ std::string_view resolve_impropers(const LaunchContext& ctx, md::BondedTupleCach
                                    std::span<int> tag_rows)
 {
     const md::ResolveView view(ctx);
-    const auto count = ctx.frame.span(kAtom_num_improper);
-    const auto partner = ctx.frame.span(kAtom_improper_atom);
-    const auto kind = ctx.frame.span(kAtom_improper_type);
-    const auto slots = std::min<std::int64_t>({ctx.frame.meta.get(kImproperPerAtom), kind.cols(), partner.cols() / 3});
+    const auto& frame = std::as_const(ctx.frame);
+    const auto* count = frame.span(kAtom_num_improper).data();
+    const auto partner = frame.span(kAtom_improper_atom);
+    const auto kind = frame.span(kAtom_improper_type);
+    const auto slots = std::min<std::int64_t>({frame.meta.get(kImproperPerAtom), kind.cols(), partner.cols() / 3});
 
     // Keep the reserved storage, but a failed rebuild must leave no valid Frame identity.
     md::BondedTupleCache fresh;
@@ -36,12 +37,12 @@ std::string_view resolve_impropers(const LaunchContext& ctx, md::BondedTupleCach
     // A spatial sort permutes even consecutive tags. Bucket the owned rows in one pass
     // and verify each hit against the live tags. Collisions, incomplete indices and remote ghosts
     // still use the authoritative map. A stale bucket cannot match an absent tag.
-    const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
+    const auto* tags = frame.span(kAtom_tag).data();
     const int n = view.n_local();
     const auto& runtime = ctx.runtime.md;
     const bool self_images = runtime.image_owner && runtime.image_owner_rows == view.n_force();
     const bool local = !tag_rows.empty() && !multi_rank_dd(ctx.runtime) && (n == view.n_force() || self_images) &&
-                       ctx.frame.meta.get(kTagIndex).size() == static_cast<std::size_t>(n);
+                       frame.meta.get(kTagIndex).size() == static_cast<std::size_t>(n);
     const auto bucket = [mask = tag_rows.size() - 1](TagInt tag) { return static_cast<std::size_t>(tag) & mask; };
     if (local)
     {
@@ -66,9 +67,10 @@ std::string_view resolve_impropers(const LaunchContext& ctx, md::BondedTupleCach
             const int type = kind(j, m);
             if (type < 0 || static_cast<std::size_t>(type) >= types)
                 return "supply coefficients for every zero-based improper type";
-            const int i = resolve(partner(j, 3 * m));
-            const int k = resolve(partner(j, 3 * m + 1));
-            const int l = resolve(partner(j, 3 * m + 2));
+            const auto* triple = &partner(j, 3 * m);
+            const int i = resolve(triple[0]);
+            const int k = resolve(triple[1]);
+            const int l = resolve(triple[2]);
             if (i < 0 || k < 0 || l < 0)
             {
                 ++cache.dropped_at_build;
