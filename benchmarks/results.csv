@@ -125,6 +125,7 @@ scf.eom-ip-ea-ccsd,cpu,,,,,PySCF,,1.35,,2026-12-28
 scf.esp-charges,cpu,90 atoms,,,,PySCF,,4.96,,2026-12-27
 scf.fci,cpu,5 atoms,,,,PySCF,,3.80,,2026-12-27
 scf.fci,cuda,5 atoms,,,,PySCF,,15.91,,2026-12-27
+scf.bse,cpu,"15 waters at 4 Å, STO-3G, RHF + spectral G0W0 + full BSE, 5 singlets",1,AMD EPYC 9655 96-Core Processor,13.6132,PySCF 2.15.1,67.3047,4.94,1856d7523,2026-12-30
 scf.g0w0,cpu,11 waters,,,,PySCF,,2.58,,2026-12-27
 scf.g0w0-cd,cpu,"6 waters, STO-3G, RHF + CD through LUMO",1,AMD EPYC 9655 96-Core Processor,1.34898,PySCF 2.15.1,60.4005,44.78,996b93c2b,2026-12-29
 scf.hf-damping,cpu,16 waters,,,,PySCF 2.15.1,,1.54,,2026-12-27
