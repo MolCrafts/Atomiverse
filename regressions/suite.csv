@@ -20,6 +20,7 @@ md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale
 montecarlo.grand-canonical,sampling/gcmc-μvt
 montecarlo.isobaric,sampling/npt-mc
 montecarlo.metropolis,sampling/nvt-metropolis-with-shifted-pairljcut
+montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
 montecarlo.widom-mixtures,sampling/widom-insertion-in-lj-mixtures
 path.fixed-neb,optimization/fixed-substrate-atoms-in-neb-and-string-paths
 path.fixed-string,optimization/fixed-substrate-atoms-in-neb-and-string-paths
@@ -27,6 +28,7 @@ path.rmsd-metadynamics,sampling/well-tempered-metad-1d
 path.neb-initial-band,optimization/neb-prescribed-initial-band
 potentials.agni,force-fields/elemental-agni-force-prediction
 potentials.angle-cosine,force-fields/cosine-angle-kremer-grest-bending
+potentials.angle-mm3,force-fields/mm3-anharmonic-angle
 potentials.atoms-on-a-solid,multiscale/atoms-tied-to-an-elastic-solid
 potentials.bonded,force-fields/harmonic-bond-angle
 potentials.born,force-fields/born-fumi-tosi
@@ -214,8 +216,6 @@ semiempirical.td-dftb3,semiempirical/td-dftb
 scf.wb97m,dft/ωb97m-v-ωb97m-no-vv10
 scf.wb97m-cation,dft/ωb97m-v-ωb97m-no-vv10
 scf.wb97m-triplet,dft/ωb97m-v-ωb97m-no-vv10
-montecarlo.rigid-dimer,sampling/rigid-molecule-translations-and-rotations
-potentials.angle-mm3,force-fields/mm3-anharmonic-angle
 montecarlo.identity-exchange,sampling/atom-identity-exchange
 path.periodic-dihedral-hills,sampling/well-tempered-metad-1d
 path.periodic-dihedral-umbrella,sampling/umbrella-dihedral
