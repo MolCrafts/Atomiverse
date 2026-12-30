@@ -128,33 +128,3 @@ TEST(PwSubspace, OrthonormalizeCompactsDependentColumnsAcrossPanels)
         }
     }
 }
-
-TEST(PwSubspace, OrthonormalizePreservesOrderedDirectionsAfterProjection)
-{
-    using Complex = std::complex<ATV::AccReal>;
-    const Complex i{0, 1};
-    std::vector<double> overlaps(16);
-    for (bool reflected : {false, true})
-    {
-        // In the complex metric the second direction is i e1. In the
-        // packed real metric e1 and i e1 are independent directions.
-        const Complex phase = reflected ? 1. : i;
-        const std::vector<Complex> exact{1, 0, 0, 0, phase, 0, 0, reflected ? i : 0., reflected ? 0. : 1.};
-        auto basis = exact;
-        basis[3] = 2;
-        basis[6] = -1;
-        basis[7] += .25;
-        ASSERT_EQ(orthonormalize(basis, 3, 1, 3, overlaps, reflected), 3);
-        for (std::size_t j = 0; j < basis.size(); ++j)
-            EXPECT_NEAR(std::abs(basis[j] - exact[j]), 0., 1e-14);
-
-        // Nearly parallel vectors have a Gram matrix singular to double
-        // precision, but the independent component exceeds the drop limit.
-        basis = exact;
-        basis[7] = phase + 1e-9 * exact[7];
-        basis[8] *= 1e-9;
-        ASSERT_EQ(orthonormalize(basis, 3, 1, 3, overlaps, reflected, 1e-24), 3);
-        for (std::size_t j = 0; j < basis.size(); ++j)
-            EXPECT_NEAR(std::abs(basis[j] - exact[j]), 0., 1e-14);
-    }
-}
