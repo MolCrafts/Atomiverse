@@ -405,6 +405,8 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2_onsite.cpp
         src/cpu/semiempirical/dftb2_scc.cpp
         src/cpu/semiempirical/dftb2_scc_kmesh.cpp
+        src/cpu/semiempirical/stda_xtb.cpp
+        src/cpu/semiempirical/stda_xtb_orbitals.cpp
         src/cpu/semiempirical/td_dftb2.cpp
         src/cpu/semiempirical/td_dftb2_kmesh.cpp
         src/cpu/semiempirical/dftb0.cpp
@@ -488,6 +490,7 @@ if(ATV_BUILD_MD)
         src/cpu/dynamics/fix_addforce.cpp
         src/cpu/dynamics/fix_aveforce.cpp
         src/cpu/dynamics/fix_smd_cvel.cpp
+        src/cpu/dynamics/fix_spring_couple.cpp
         src/cpu/dynamics/fix_spring_self.cpp
         src/cpu/dynamics/fix_spring_tether.cpp
         src/cpu/dynamics/fix_viscous.cpp
