@@ -115,7 +115,7 @@ scf.cis-gradient,cpu,48 atoms,8,,,PySCF 3.3992,,1.72,,2026-12-27
 scf.counterpoise,cpu,,,,,PySCF,,13.16,,2026-12-28
 scf.cpcm,cpu,,,,,PySCF,,3.80,,2026-12-27
 scf.cvs-eom-ip-ccsd,cpu,,,,,PySCF,,2.71,,2026-12-28
-scf.d3-atm,cpu,"1000 waters (3000 atoms), PBE-D3(BJ) with ATM, 3.1 Å spacing",1,AMD EPYC 9655 96-Core Processor,36.2152,simple-dftd3 1.7.0,97.4423,2.69,9435b796e,2026-12-30
+scf.d3-atm,cpu,"1000 waters (3000 atoms), PBE-D3(BJ) with ATM, 3.1 Å spacing",1,AMD EPYC 9655 96-Core Processor,19.2445,simple-dftd3 1.7.0,97.444,5.06,4fcd83cc6,2026-12-30
 scf.delta-scf,cpu,28 atoms,,,,PySCF 2.15.1,,2.90,,2026-12-27
 scf.ea-adc2,cpu,102 AOs,,,,PySCF,,3.97,,2026-12-27
 scf.ee-adc2,cpu,,,,,PySCF,,1.57,,2026-12-27
