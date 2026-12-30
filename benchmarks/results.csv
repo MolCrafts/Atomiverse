@@ -67,7 +67,7 @@ gpw.smearing,cpu,,,,,CP2K,,1.05,,2026-12-28
 gpw.stress,cpu,24 atoms,,,,CP2K,,5.99,,2026-12-28
 gpw.uks,cpu,,,,,CP2K,,2.86,,2026-12-28
 md.agni,cpu,"50653 liquid Al, Batra 2019, 2.37 g/cm³",1,AMD EPYC 9655 96-Core Processor,3.96978,LAMMPS 22 Jul 2025 Update 4,6.07609,1.53,e156872e0,2026-12-29
-md.bond-gaussian,cpu,10 evaluations of 50653 beads in 1369 LJ chains at density 0.8,1,AMD EPYC 9655 96-Core Processor,0.150248,LAMMPS 22 Jul 2025 Update 4,1.00108,6.66,808874f5b,2026-12-30
+md.bond-gaussian,cpu,100 Gaussian bond launches on 49284 bonds in 50653 LJ beads at density 0.8,1,AMD EPYC 9655 96-Core Processor,0.207111,LAMMPS 22 Jul 2025 Update 4,0.25406,1.23,d3a58bc0c,2026-12-30
 md.gb-n,cpu,"50,653 atoms, periodic GBn with ACE, 10 Å cutoff",1,AMD EPYC 9655 96-Core Processor,0.265577,OpenMM 8.6.1.dev-b399af4 CPU,1.21376,4.57,bfb9b5c91,2026-12-29
 md.gb-obc1,cpu,,,,,OpenMM,,3.53,,2026-12-27
 md.gb-obc2,cpu,"70,936 atoms",,,,OpenMM,,4.01,,2026-12-27

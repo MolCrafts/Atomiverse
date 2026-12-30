@@ -2,6 +2,8 @@
 // Use --artifacts snapshots for the fixed melt. Join chains by tag, alternating types within each chain.
 // 50,653 beads, 1,369 chains, density 0.8, unshifted LJ cutoff 2.5, skin 0.3, unit special weights.
 // Best of five alternating samples on one AMD EPYC 9655 thread. LAMMPS 22 Jul 2025 Update 4.
+// 100 launches over 49,284 bonds took 0.207111 s vs 0.254060 s on the Bond timer
+// (bond_style gaussian, thermo 1, no integration, run 100 pre no after 100 warm-up steps).
 // Ten Python Evaluate.run calls took 0.393923 s vs 1.086609 s for ten run 0 pre yes post no calls.
 
 #include "atomiverse/cpu/potentials/bond_gaussian.h"
