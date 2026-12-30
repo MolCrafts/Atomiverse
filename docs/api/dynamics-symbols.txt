@@ -32,6 +32,7 @@
 ::: ATV::cpu::DipolarShape
 ::: ATV::cpu::DispersionD3
 ::: ATV::cpu::ElastanceObserver
+::: ATV::cpu::electrodes::ChargeASPC
 ::: ATV::cpu::electrodes::ChargingWork
 ::: ATV::cpu::ElectrodeChargeObserver
 ::: ATV::cpu::Ewald2D

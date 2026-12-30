@@ -17,6 +17,7 @@
 /// launcher's TaskSpec. ``MdHandle`` materializes the C++ component on each setter and records the
 /// mirror entry.
 
+#include "atomiverse/cpu/electrodes/charge_aspc.h"
 #include "atomiverse/cpu/electrodes/charging_work.h"
 #include "bind_modules.h"
 #include "capture_stats.h"
@@ -204,6 +205,16 @@ const char* electrode_solver_name(const cpu::md::ConstPotBO& bo)
             return name;
     }
     throw std::logic_error("ConstPotBO: unnamed solver");
+}
+
+std::optional<std::vector<double>> predict_charges(const cpu::electrodes::ChargeASPC& history)
+{
+    std::vector<double> charges;
+    if (!history.predict(charges))
+    {
+        return std::nullopt;
+    }
+    return charges;
 }
 
 /// The profile lives on this process's driver; under the MPI launcher each
@@ -1519,6 +1530,19 @@ void bind_md(nb::module_& m)
         .def_prop_ro("last_joint_iters", &Joint::last_joint_iters)
         .def_prop_ro("last_joint_converged", &Joint::last_joint_converged)
         .def_prop_ro("n_electrode", &Joint::n_electrode);
+
+    using ASPC = cpu::electrodes::ChargeASPC;
+    nb::class_<ASPC>(m, "ChargeASPC",
+                     "Standalone electrode charge predictor of order K from 0 to 30 (default 2). "
+                     "Order zero repeats the latest sample. Orders above 30 raise OverflowError.")
+        .def(nb::init<int>(), nb::arg("order") = 2)
+        .def_prop_ro("order", &ASPC::order, "K, requiring K+1 samples.")
+        .def_prop_ro("history_size", &ASPC::history_size, "Stored samples, including the spare slot (up to K+2).")
+        .def("coefficient", &ASPC::coefficient, nb::arg("k"), "Weight at index k, from oldest (0) to newest (K).")
+        .def("record", &ASPC::record, nb::arg("charges"), "Append one charge vector [e] in consistent site order.")
+        .def("reset", &ASPC::reset, "Clear history and forget the site count.")
+        .def("predict", &predict_charges, "Return predicted charges [e] or None until K+1 samples are available.");
+
     using BO = cpu::md::ConstPotBO;
     nb::class_<BO, cpu::Component>(m, "ConstPotBO",
                                    "CPU Gaussian electrode solve before forces at fixed potential or "
@@ -1543,6 +1567,14 @@ void bind_md(nb::module_& m)
         .def_prop_ro("tol", &BO::tol, "Relative CG residual tolerance.")
         .def_prop_ro("max_iter", &BO::max_iter, "Maximum iterations per CG solve.")
         .def_prop_ro("last_iters", &BO::last_iters, "Last primary CG iteration count, zero for Cholesky.")
+        .def("set_predictor", &BO::set_predictor, nb::arg("order"),
+             "Use K+1 converged steps to seed finite-cell CG for orders K from 1 to 30. "
+             "Changing K clears history. Zero disables prediction and is the only slab setting. "
+             "Finite-cell orders above 30 raise OverflowError.")
+        .def_prop_ro("predictor_order", &BO::predictor_order, "ASPC order K, zero by default.")
+        .def_prop_ro("predictor_history_size", &BO::predictor_history_size,
+                     "Stored unconstrained solutions, up to K+2 including the spare slot.")
+        .def_prop_ro("last_used_predictor", &BO::last_used_predictor, "Whether ASPC seeded the last primary CG solve.")
         .def("set_thomas_fermi", nb::overload_cast<double, double>(&BO::set_thomas_fermi), nb::arg("l_tf"),
              nb::arg("site_density"),
              "Set Thomas–Fermi screening length [Å] and common site density [1/Å³]. "
@@ -1574,11 +1606,13 @@ void bind_md(nb::module_& m)
                      "Row-major slab elastance in ascending tag order, run "
                      "energy/charge².")
         .def_prop_ro("ion_potentials", &BO::ion_potentials,
-                     "Slab ionic potentials excluding the field in tag order, run energy/charge.")
+                     "Site potentials b in tag order, in run energy/charge. Finite cells include the applied "
+                     "potential -E·r. Open-z slabs exclude it.")
         .def_prop_ro("potential_offset", &BO::potential_offset,
-                     "Mean slab AQ + b - Psi - Ez*z at unwrapped heights, run energy/charge.")
+                     "Mean site error under neutrality projection, zero otherwise, in run energy/charge. "
+                     "The error is AQ + b - Psi in finite cells and AQ + b - Psi - Ez*z at unwrapped slab heights.")
         .def_prop_ro("constrained_residual", &BO::constrained_residual,
-                     "Maximum slab error after removing the shift, run energy/charge.")
+                     "Maximum absolute potential error after removing the shift, run energy/charge.")
         .def("add_electrode", nb::overload_cast<int, double>(&BO::add_electrode), nb::arg("type"), nb::arg("psi"),
              "Add a Frame atom type at potential psi [V].")
         .def("add_electrode", nb::overload_cast<int, double, double>(&BO::add_electrode), nb::arg("type"),
