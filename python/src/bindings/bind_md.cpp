@@ -1059,6 +1059,16 @@ nb::tuple recenter_axes(const cpu::md::FixRecenter& fix)
     return nb::tuple(axes);
 }
 
+nb::object spring_ramp(const cpu::md::FixSpringSelf& spring)
+{
+    const auto& ramp = spring.ramp();
+    if (!ramp)
+    {
+        return nb::none();
+    }
+    return nb::make_tuple(ramp->stop, ramp->first, ramp->last);
+}
+
 struct MdPhaseBuilder
 {
     MdHandle* handle;
@@ -2167,17 +2177,7 @@ void bind_md(nb::module_& m)
              nb::arg("K_stop"), nb::arg("first"), nb::arg("last"), nb::arg("direction") = "xyz",
              nb::arg("type_id") = nb::none())
         .def_prop_ro("device", [](const Spring&) { return "cpu"; })
-        .def_prop_ro(
-            "ramp",
-            [](const Spring& spring) -> nb::object {
-                const auto& ramp = spring.ramp();
-                if (!ramp)
-                {
-                    return nb::none();
-                }
-                return nb::make_tuple(ramp->stop, ramp->first, ramp->last);
-            },
-            "Configured (K_stop, first, last) or None for constant stiffness.")
+        .def_prop_ro("ramp", &spring_ramp, "Configured (K_stop, first, last) or None for constant stiffness.")
         .def_prop_ro("last_energy", &Spring::last_energy, "Spring energy in run units.");
     md.def("set_evaluator", &MdHandle::set_wall<Spring>, nb::arg("spring"), nb::keep_alive<1, 2>());
     using Tether = cpu::md::FixSpringTether;
