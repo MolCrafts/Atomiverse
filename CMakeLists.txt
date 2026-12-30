@@ -1005,6 +1005,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/internal/rt_propagator.cpp
             src/cpu/scf/cisd.cpp
             src/cpu/scf/adc.cpp
+            src/cpu/scf/almo_eda.cpp
             src/cpu/scf/uadc.cpp
             src/cpu/scf/internal/uadc_ip.cpp
             src/cpu/scf/uadc3.cpp

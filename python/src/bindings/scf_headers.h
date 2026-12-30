@@ -10,6 +10,7 @@
 #include "atomiverse/cpu/observe/internal/lowdin.h"
 #include "atomiverse/cpu/observe/internal/mulliken.h"
 #include "atomiverse/cpu/scf/adc.h"
+#include "atomiverse/cpu/scf/almo_eda.h"
 #include "atomiverse/cpu/scf/adiabatic_propagation.h"
 #include "atomiverse/cpu/scf/basis_set.h"
 #include "atomiverse/cpu/scf/complex_ghf.h"
