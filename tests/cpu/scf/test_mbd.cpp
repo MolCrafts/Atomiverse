@@ -150,7 +150,7 @@ TEST(MBD, CalcForcesRelaxesTheHirshfeldDensity)
             frame.span(kAtom_y)[i] = pin.xyz[i][1] * units::kBohrInAngstrom;
             frame.span(kAtom_z)[i] = pin.xyz[i][2] * units::kBohrInAngstrom;
         }
-        scf::RHF hf(scf::BasisSet::STO3G, 0, 1e-11, 200);
+        cpu::scf::RHF hf(cpu::scf::BasisSet::STO3G, 0, 1e-11, 200);
         hf.set_convergence(1e-11, 1e-9);
         MBD model(hf);
         const auto result = model.calc_forces(frame);

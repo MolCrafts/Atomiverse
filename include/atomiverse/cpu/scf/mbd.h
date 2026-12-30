@@ -5,7 +5,6 @@
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/hirshfeld_ratio.h"
-
 #include "atomiverse/cpu/scf/gradient_result.h"
 
 namespace ATV::cpu::scf
@@ -68,5 +67,3 @@ class MBD
     std::vector<double> screened_alpha_;
 };
 } // namespace ATV::cpu::scf
-
-namespace ATV::cpu::scf
