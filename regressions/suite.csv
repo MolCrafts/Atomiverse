@@ -319,3 +319,4 @@ path.metad-history,sampling/well-tempered-metad-1d
 scf.casci-gradient,post-hf/casci-analytic-gradient
 potentials.lj-sf-dipole-sf,force-fields/force-shifted-point-dipoles-with-lennard-jones-sites
 potentials.bond-table-spline,force-fields/tabulated-bond
+minimizer.constrained-angle,optimization/constrained-opt

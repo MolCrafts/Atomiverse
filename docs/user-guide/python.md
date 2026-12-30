@@ -2955,6 +2955,73 @@ every setter raises `RuntimeError` after the first completed `run()`. Calling
 `run()` again is still legal and re-optimizes from the frame's current state,
 which is how you interleave analysis with chunks of optimization.
 
+### Holding a bend while the bonds relax
+
+Use `ProjectedGradient` to hold selected Frame angles at their targets while
+the two leg lengths relax independently. In metal units this example leaves
+the right angle strained by 0.25 rad. Its harmonic energy is 1/16 eV even
+after the two bonds reach 1 and 2 Å.
+
+```python
+import math
+
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(32)
+atoms = molpy.Block()
+atoms.insert("x", np.array([1.12, 1.0, 2.8]))
+atoms.insert("y", np.array([2.15, 1.0, 1.0]))
+atoms.insert("z", np.ones(3))
+atoms.insert("mass", np.full(3, 12.0))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+bonds.insert("atomi", np.array([0, 1], dtype=np.uint32))
+bonds.insert("atomj", np.array([1, 2], dtype=np.uint32))
+bonds.insert("type_id", np.array([1, 2], dtype=np.uint32))
+frame["bonds"] = bonds
+angles = molpy.Block()
+for name, value in [("atomi", 0), ("atomj", 1), ("atomk", 2), ("type_id", 1)]:
+    angles.insert(name, np.array([value], dtype=np.uint32))
+frame["angles"] = angles
+
+right = math.pi / 2
+opt = atv.minimizer.Minimize(units="metal", device="cpu")
+step = atv.minimizer.ProjectedGradient(angle_targets={1: right})
+stop = atv.minimizer.DistanceConverged(force=1e-10, tolerance=step.tolerance)
+assert step.angle_targets[1] == right
+opt.set_optimizer(step)
+opt.add_criterion(stop)
+opt.set_evaluator(atv.potentials.bond.Harmonic([0, 2, 2], [0, 1, 2]))
+opt.set_evaluator(atv.potentials.angle.Harmonic([0, 1], [0, right - 0.25]))
+result = opt.run(frame, 500)
+assert result.converged
+assert math.isclose(frame.meta["energy"], 1 / 16, rel_tol=1e-8)
+```
+
+Both objects expose their constructor arguments as read-only properties.
+For example, inspect `step.max_step` for the displacement limit before
+projection and `stop.force` for the projected force threshold. The
+`targets` and `angle_targets` dictionaries are copies.
+
+To hold the second bond too, pass `targets={2: 2.0}` alongside
+`angle_targets`. Each key selects all rows of that topology type. Supply
+at least one target and use radians strictly between zero and π.
+`DistanceConverged` checks the maximum mobile projected force norm and
+the larger of the fractional length error and absolute angle error in
+radians. The optimizer's `tolerance` controls the same geometry errors
+during projection. Even `run(frame, 0)` projects the initial geometry.
+The returned physical forces in `fx`, `fy` and `fz` can remain nonzero.
+
+Keep a fixed cell and unchanged topology on one rank. Choose unambiguous
+minimum images, noncollinear legs and independent constraints. Each
+connected component containing a bend can have up to 24 active rows.
+Use `atoms.fixed` for whole-atom anchors. A fully anchored bend must
+already satisfy its target. Partial axis locks are unsupported.
+
 ### Choosing an optimizer
 
 Choose one fixed-cell optimizer.
@@ -2966,6 +3033,7 @@ Choose one fixed-cell optimizer.
 | `CG(alpha0, formula=CGFormula.fletcher_reeves, line_search=LineSearchMode.fixed)` | fixed-step Fletcher–Reeves | you know a suitable step for your force scale |
 | `SteepestDescent(alpha, device=…, max_step=None)` | mass-weighted fixed step | you want to bound each atom’s move independently |
 | `FIRE(dt0, dt_max, …)` | damped dynamics, no line search | far from the minimum, or the force source is noisy |
+| `ProjectedGradient(targets, angle_targets=…)` | projected descent with backtracking | bond lengths or angles must stay fixed |
 | `InternalCoordinates(inverse_curvature, max_step)` | descent in bonds, angles and torsions | a bonded molecule on CUDA; see [Methods](methods.md#minimizing-in-molecular-coordinates) |
 
 Choose the direction and the step independently. The following example

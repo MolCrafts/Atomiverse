@@ -219,11 +219,31 @@ has its own optimizer bindings.
 
 ::: ATV::cpu::minimizer::ProjectedGradient
 
+::: ATV::cpu::minimizer::ProjectedGradient::targets
+
+::: ATV::cpu::minimizer::ProjectedGradient::angle_targets
+
+::: ATV::cpu::minimizer::ProjectedGradient::scale
+
+::: ATV::cpu::minimizer::ProjectedGradient::max_step
+
+::: ATV::cpu::minimizer::ProjectedGradient::tolerance
+
+::: ATV::cpu::minimizer::ProjectedGradient::projections
+
+::: ATV::cpu::minimizer::ProjectedGradient::trials
+
 ::: ATV::cpu::minimizer::DistanceConverged
+
+::: ATV::cpu::minimizer::DistanceConverged::force
+
+::: ATV::cpu::minimizer::DistanceConverged::tolerance
 
 ::: ATV::cuda::minimizer::ProjectedGradient
 
 ::: ATV::cuda::minimizer::DistanceConverged
+
+::: ATV::cpu::minimizer::kAngleReaction
 
 ::: ATV::minimizer::kDistanceReaction
 
@@ -243,6 +263,22 @@ opt.build();
 opt.run(frame, 500);
 ```
 
+For bends, pass the angle type map as the final argument, for example
+`ATV::cpu::minimizer::ProjectedGradient step({}, 0.1, 0.2, 1e-12, 32, 32, {{1, 1.57}});`.
+Targets are interior angles in radians. The middle atom is the vertex.
+Use three distinct atoms, nonzero legs and a normalized cross product
+with magnitude above `1e-12`. Reversing the endpoints selects the same
+bend. A fully fixed bend must already satisfy the target. Each component
+with a bend supports up to 24 independent active rows, counting bonds
+and bends together.
+
+For the mobile Cartesian mask $W$ and constraint Jacobian $J$, each
+Newton correction solves $JWJ^T \lambda = c$ and subtracts
+$WJ^T \lambda$ from the coordinates. The residuals are half the difference
+of squared lengths and the angle minus its target. Projection of physical
+forces uses $JWF$ on the right instead. Disconnected components solve
+independently, then one backtracking decision uses the total energy.
+
 Each selected pair must occur once. Use unambiguous minimum images.
 Components with up to 24 active bonds need independent constraint rows.
 Larger components must be trees with at most one fixed atom. A bond
@@ -250,24 +286,26 @@ between two fixed atoms must already have its target length within the
 specified relative tolerance. Three fixed atoms may be collinear when
 all three distances satisfy that check.
 Even a zero-step run projects the starting geometry and evaluates forces.
-The criterion checks maximum relative length error and maximum projected
-atomic force together. If you also register `ATV::cpu::ForceConverged`,
+The criterion checks maximum relative length error, absolute angle error
+in radians and maximum projected atomic force together. If you also register `ATV::cpu::ForceConverged`,
 it checks the absolute energy change and the maximum absolute and RMS
 Cartesian displacement components of mobile atoms between consecutive
 accepted geometries. The initial projected geometry supplies the baseline.
 Periodic wrapping does not count as motion.
 
-For CUDA use the same constructors in `ATV::cuda::minimizer` with
+For CUDA distance constraints use the bond-only constructors in `ATV::cuda::minimizer` with
 `DistanceConverged` as the sole criterion. Choose a distance tolerance
 attainable at the coordinate precision. The device freezes the first
 terminal state. The driver stops submitting bounded batches as soon as a
 completed batch reports termination. The returned
 count includes only iterations through that state.
 
-Physical forces stay in `fx`, `fy`, `fz`. Read `kDistanceReaction` and
-`kProjectedGradient` as three-component columns in force units. The
-gradient is zero on fixed rows. The reaction includes only distance
-constraints. `kStress` includes their virial in energy units.
+Physical forces stay in `fx`, `fy`, `fz`. Read `kDistanceReaction` and,
+when angles are selected, `kAngleReaction` as three-component columns
+in force units. Reactions on active rows include fixed endpoints.
+`kProjectedGradient` is the negative sum of physical force and both
+reactions on mobile atoms and zero on fixed atoms. `kStress` includes
+both reaction virials in energy units. Reactions add no penalty energy.
 
 Use `Minimize::set_optimizer_ref` with `InternalCoordinates` to minimize in
 Frame bond lengths, angles and signed proper torsions. Use `atoms.fixed`

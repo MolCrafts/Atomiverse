@@ -336,6 +336,15 @@ def _ti_window(frame, want):
     frame.meta["energy"] = record.energy
 
 
+def _constrained_angle(frame, want):
+    driver = atv.minimizer.Minimize(device="cpu", units="metal")
+    driver.set_optimizer(atv.minimizer.ProjectedGradient(angle_targets={1: np.pi / 2}))
+    driver.add_criterion(atv.minimizer.DistanceConverged(force=1e-10))
+    driver.set_evaluator(atv.potentials.bond.Harmonic([0, 2], [0, 1.53]))
+    driver.set_evaluator(atv.potentials.angle.Harmonic([0, 1], [0, np.pi / 2 - 0.25]))
+    assert driver.run(frame, 500).converged
+
+
 def minimize(optimizer: Callable[[], object]):
     """Two steps on the open harmonic chain keep the final forces nonzero."""
 
@@ -2325,6 +2334,7 @@ METHODS = [
         atv.bias.DihedralCV(1, 2, 3, 4), 2, -3, periodic=True)), frozenset({FORCE}), ("ATV_BUILD_PATH",)),
     # Finite optimization maps preserve independent copies. The final forces
     # differentiate the final geometry, not the input to the map.
+    Method("constrained-angle", chain, _constrained_angle, frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
     Method("fletcher-reeves", chain, minimize(lambda: atv.minimizer.CG(formula=atv.minimizer.CGFormula.fletcher_reeves, line_search=atv.minimizer.LineSearchMode.armijo)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
     Method("lbfgs", chain, minimize(lambda: atv.minimizer.LBFGS(line_search=atv.minimizer.LineSearchMode.armijo)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
     Method("polak-ribiere", chain, minimize(lambda: atv.minimizer.CG(c2=0.25)), frozenset({SIZE}), ("ATV_BUILD_MINIMIZER",)),
