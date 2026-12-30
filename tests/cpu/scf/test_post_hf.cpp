@@ -56,20 +56,32 @@ TEST(MP2, CalcForcesRefusesUnsupportedRomp2BeforeSolving)
     cpu::scf::ROHF ref{cpu::scf::BasisSet::STO3G, 5, 4};
     cpu::Frame frame;
     cpu::scf::MP2 mp2(ref);
+    const auto expect_refused = [&](const char* reason) {
+        try
+        {
+            mp2.calc_forces(frame);
+            FAIL() << "Expected ROMP2 forces to reject " << reason;
+        }
+        catch (const std::invalid_argument& error)
+        {
+            EXPECT_NE(std::string(error.what()).find(reason), std::string::npos) << error.what();
+        }
+    };
+
     mp2.set_semicanonical(true);
-    EXPECT_THROW(mp2.calc_forces(frame), std::invalid_argument);
+    expect_refused("set_semicanonical(false)");
     mp2.set_semicanonical(false);
     mp2.set_frozen(1);
-    EXPECT_THROW(mp2.calc_forces(frame), std::invalid_argument);
+    expect_refused("frozen-core MP2 gradients");
     mp2.set_frozen(0);
     mp2.set_spin_scaling(1.2, 1.0 / 3);
-    EXPECT_THROW(mp2.calc_forces(frame), std::invalid_argument);
+    expect_refused("spin-component-scaled MP2 gradients");
     mp2.set_spin_scaling(1, 1);
     ref.set_density_fitting(cpu::scf::RI::JK);
-    EXPECT_THROW(mp2.calc_forces(frame), std::invalid_argument);
+    expect_refused("RI-MP2 gradients");
     ref.set_density_fitting(cpu::scf::RI::None);
     ref.set_predictor();
-    EXPECT_THROW(mp2.calc_forces(frame), std::invalid_argument);
+    expect_refused("density predictor");
 }
 
 TEST(MP2, RunPropagatesRefusalOfReferenceRun)
