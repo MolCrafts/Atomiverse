@@ -96,7 +96,7 @@ class DavidsonSolver
   private:
     struct Start
     {
-        int count; // Orthonormal starting vectors.
+        int count; // Starting vectors before the warm block rank check.
         bool warm; // They are the last Ritz block alone.
     };
     /// Fill `basis_`. Clears @p partner when a vector is not Bloch-real.

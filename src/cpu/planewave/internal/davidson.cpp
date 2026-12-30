@@ -626,14 +626,16 @@ AccReal trial_residual2(std::span<const AccReal> norms2, std::span<const AccReal
 // Check ||QᵀQ - I||_F on the packed real columns in one symmetric
 // rank-k product, instead of projecting each panel against its prefix.
 // Allow 32 ulps per unit column in RMS. Larger defects still go through QR.
-bool orthonormal_trial(const Complex* basis, int width, int bands, std::vector<double>& gram)
+bool prepare_trial(std::vector<Complex>& basis, int width, int bands, std::vector<double>& gram, bool real)
 {
+    if (!real)
+        return orthonormalize(basis, width, 0, bands, gram) == bands;
     const int rows = 2 * width;
     const auto size = static_cast<std::size_t>(bands) * bands;
     if (gram.size() < size)
         gram.resize(size);
-    linalg::internal::syrk_lower('T', bands, rows, 1., reinterpret_cast<const double*>(basis), rows, 0., gram.data(),
-                                 bands);
+    linalg::internal::syrk_lower('T', bands, rows, 1., reinterpret_cast<const double*>(basis.data()), rows, 0.,
+                                 gram.data(), bands);
     double defect2 = 0;
     for (int j = 0; j < bands; ++j)
     {
@@ -644,7 +646,9 @@ bool orthonormal_trial(const Complex* basis, int width, int bands, std::vector<d
             defect2 += 2 * column[i] * column[i];
     }
     constexpr double rounding = 32 * std::numeric_limits<double>::epsilon();
-    return defect2 <= bands * rounding * rounding;
+    if (defect2 <= bands * rounding * rounding)
+        return true;
+    return orthonormalize(basis, width, 0, bands, gram, true) == bands;
 }
 
 void normalize(Complex* v, int ng)
@@ -854,17 +858,14 @@ void DavidsonSolver::step(PWWorkspace& ws, std::vector<std::complex<AccReal>>* s
     pack_basis_(ws, partner, n_sub, projectors);
     const std::span<const AccReal> kinetic = pairs_.empty() ? ws.gvec->ekin : kinetic_;
 
-    // Bound the rank by the full sphere, even for packed columns.
     const int width = static_cast<int>(kinetic.size());
-    if (warm && (pairs_.empty() || !orthonormal_trial(basis_.data(), width, nb, panel_.overlaps)))
+    if (warm && !prepare_trial(basis_, width, nb, panel_.overlaps, !pairs_.empty()))
     {
-        if (orthonormalize(basis_, width, 0, nb, panel_.overlaps, !pairs_.empty()) != nb)
-        {
-            // The original trial is still in ws, so enrich it with independent seeds.
-            step(ws, seeds, false, panel);
-            return;
-        }
+        // The original trial is still in ws, so enrich it with independent seeds.
+        step(ws, seeds, false, panel);
+        return;
     }
+    // Bound the rank by the full sphere, even for packed columns.
     int capacity = std::min(ng, std::max(n_sub, 8 * nb));
     basis_.reserve(static_cast<std::size_t>(capacity) * width);
     applied_.resize(basis_.size());
