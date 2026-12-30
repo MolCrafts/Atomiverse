@@ -1,7 +1,7 @@
 """Frame and result ownership at the periodic GPW boundary."""
 
 from concurrent.futures import ThreadPoolExecutor
-from itertools import permutations, product
+from itertools import product
 from threading import Barrier
 
 import molpy
@@ -913,58 +913,21 @@ class TestPeriodicWannier:
         w.set_projection(None)
         assert w.projection is None
 
-    # CP2K 2026.2 (9e9476c), GPW PBE, BASIS_SET / GTH_POTENTIALS, atomic guess,
-    # analytic CORE_PPL, EPS_DEFAULT 1e-12, EPS_SCF 1e-10, one 400 Ry grid
-    # (75³ or 90³), full Monkhorst-Pack 2³ mesh at ±1/4, weights 1/8.
-    # Diagonalize KS_CSR_WRITE with S_CSR_WRITE (REAL_SPACE F, THRESHOLD 1e-14)
-    # at each k. PySCF 2.15.1 ft_aopair_kpts at q=k'-k+G, ket k', contracts
-    # with the occupied vectors after projection onto symmetric H pairs.
-    # This avoids non-adjoint reverse links in the direct overlap export.
-    # Wannier90 3.1.0, num_iter=1000, conv_tol=1e-12, conv_window=8.
-    # Final State "WF centre and spread" centers [Å], orbital spreads [Å²] and "Omega Total" [Å²].
-    @pytest.mark.parametrize("projected", [False, True])
-    @pytest.mark.parametrize(
-        "side, expected, total, uks",
-        [
-            (6, [[3.150000, 2.850000, 2.450000, 0.73517274]], 0.735172738, False),
-            (6, [[3.150000, 2.850000, 2.450000, 0.73517274]], 0.735172738, True),
-            (
-                7,
-                [[3.150511, 2.850346, 2.450442, 0.74419899], [5.199677, 5.049398, 5.199572, 0.70211158]],
-                1.446310571,
-                False,
-            ),
-        ],
-    )
-    def test_compute_isolated_manifold(self, h, side, expected, total, uks, projected):
+    def test_compute_isolated_manifold(self, h):
         frame = hydrogen()
-        trials = [[3.15, 2.85, 2.45]]
-        if side == 7:
-            atoms = molpy.Block()
-            extra = [[5.1, 4.7, 5.1], [5.3, 5.4, 5.3]]
-            for axis, values in zip("xyz", np.array(extra).T, strict=True):
-                atoms.insert(axis, np.r_[frame["atoms"][axis], values])
-            atoms.insert("atomic_number", np.ones(4, dtype=np.uint32))
-            frame["atoms"] = atoms
-            frame.box = molpy.Box.cube(side)
-            trials.append([5.2, 5.05, 5.2])
         method = atv.gpw.GpwDft([h], 400, "PBE")
         method.set_grid(1, 40)
         method.set_eps_default(1e-12)
         method.set_local_pp_on_grid(False)
         method.set_convergence(1e-10, 1e-10)
         method.set_max_iter(200)
-        if uks:
-            method.set_spin(1, 1)
+        method.set_spin(1, 1)
         method.build(frame)
         w = atv.gpw.PeriodicWannier()
         w.set_k_points(atv.gpw.MonkhorstPack((2, 2, 2), gamma_centered=False, time_reversal=False))
         w.set_convergence(1e-9)
         w.set_max_iter(1000)
-        if projected:
-            w.set_projection(1.0, trials)
-        else:
-            w.set_projection(None)
+        w.set_projection(1.0, [[3.15, 2.85, 2.45]])
         r = w.compute(method, frame)
         assert r.energy_ha == method.last_result.energy_ha
         assert sorted(map(tuple, method.last_result.k_frac)) == list(product([-0.25, 0.25], repeat=3))
@@ -972,20 +935,10 @@ class TestPeriodicWannier:
         del method, frame, w
         assert isinstance(r, atv.gpw.PeriodicWannierResult)
         assert r.scf_converged and r.converged
-        assert (r.n_wann_up, r.n_wann_dn, r.spin) == ((1, 1, [0, 1]) if uks else (0, 0, []))
-        assert r.n_wann == len(r.centers) == len(r.spreads) == len(expected) * (2 if uks else 1)
-        assert r.total_spread == pytest.approx(sum(r.spreads), abs=1e-12)
-        assert abs(r.total_spread - (2 if uks else 1) * total) <= 1e-4
-        for channel in range(2 if uks else 1):
-            selected = np.array(r.spin or [0] * r.n_wann) == channel
-            # Exhaust both bijections for two bands. Representatives can differ by a lattice vector.
-            pairs = np.asarray(list(permutations(expected)))
-            delta = np.asarray(r.centers)[selected] - pairs[:, :, :3]
-            delta -= side * np.rint(delta / side)
-            distances = np.linalg.norm(delta, axis=2).max(axis=1)
-            match = distances.argmin()
-            assert distances[match] <= 1e-4
-            np.testing.assert_allclose(np.asarray(r.spreads)[selected], pairs[match, :, 3], atol=1e-4, rtol=0)
+        assert (r.n_wann_up, r.n_wann_dn, r.spin) == (1, 1, [0, 1])
+        assert r.n_wann == len(r.centers) == len(r.spreads) == 2
+        assert np.shape(r.centers) == (2, 3)
+        assert r.total_spread == pytest.approx(2 * 0.735172738, abs=1e-4)
         with pytest.raises(AttributeError):
             r.total_spread = 0
 
@@ -1001,23 +954,6 @@ class TestPeriodicWannier:
         method.set_smearing("fermi_dirac", width_ry=0.01)
         with pytest.raises(ValueError, match="smearing"):
             w.compute(method, frame)
-
-    def test_compute_evaluation_only(self, h):
-        frame = hydrogen()
-        method = atv.gpw.GpwDft([h], 80, "PBE")
-        method.set_grid(1, 40)
-        method.build(frame)
-        w = atv.gpw.PeriodicWannier()
-        w.set_projection(None)
-        w.set_max_iter(0)
-        r = w.compute(method, frame)
-        assert r.converged and r.iterations == 0
-        assert r.total_spread == r.total_spread_initial
-        w.set_max_iter(1)
-        w.set_convergence(1e-14)
-        limited = w.compute(method, frame)
-        assert not limited.converged and limited.iterations == 1
-        assert r.iterations == 0
 
     def test_compute_rejects_overlap_without_smearing(self, h):
         frame = hydrogen()

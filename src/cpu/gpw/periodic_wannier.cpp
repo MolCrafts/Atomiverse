@@ -275,23 +275,29 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
     method.set_k_points(k_points_);
 
     const GpwResult& res = method.calc_energy(frame);
-    PeriodicWannierResult out;
-    out.scf_converged = res.converged;
-    out.energy_ha = res.energy_ha;
     internal::require_converged(res, method.max_iter());
 
     const int n_up = uks ? method.n_alpha() : method.n_occ();
-    const int n_dn = uks ? method.n_beta() : 0;
-    const int n_total = n_up + n_dn;
-    internal::require_isolated_manifold(res, n_up, uks ? std::optional{n_dn} : std::nullopt,
-                                        std::max(method.tol(), method.residual_tol()));
+    const auto n_down = uks ? std::optional{method.n_beta()} : std::nullopt;
+    internal::require_isolated_manifold(res, n_up, n_down, std::max(method.tol(), method.residual_tol()));
+    return internal::localize_occupied(*this, internal::GpwDftAccess::geometry(method), res, n_up, n_down,
+                                       method.eps_default());
+}
 
-    const auto& geometry = internal::GpwDftAccess::geometry(method);
+PeriodicWannierResult internal::localize_occupied(const PeriodicWannier& wannier, const GpwGeometry& geometry,
+                                                  const GpwResult& res, int n_up, std::optional<int> n_down,
+                                                  double screen)
+{
+    PeriodicWannierResult out;
+    out.scf_converged = res.converged;
+    out.energy_ha = res.energy_ha;
+    const bool uks = n_down.has_value();
+    const int n_dn = n_down.value_or(0);
     const double a0 = units::kBohrInAngstrom;
     Mat3 cell;
     for (int d = 0; d < 3; ++d)
         cell(d, d) = geometry.cell[d] * a0;
-    const electronic::WannierMesh mesh(res.k_frac, k_points_.mesh, cell);
+    const electronic::WannierMesh mesh(res.k_frac, wannier.k_points().mesh, cell);
     std::vector<internal::KpointLink> steps;
     steps.reserve(mesh.links.size());
     for (const auto& link : mesh.links)
@@ -299,12 +305,12 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
         const auto& b = mesh.star[link.star].b_cart;
         steps.push_back({link.from, link.to, {b[0] * a0, b[1] * a0, b[2] * a0}});
     }
-    const internal::OccupiedLinks links(geometry, res.k_frac, std::move(steps), method.eps_default());
+    const internal::OccupiedLinks links(geometry, res.k_frac, std::move(steps), screen);
 
     out.converged = true;
     out.n_wann_up = uks ? n_up : 0;
     out.n_wann_dn = uks ? n_dn : 0;
-    out.n_wann = n_total;
+    out.n_wann = n_up + n_dn;
     for (int s = 0; s < (uks ? 2 : 1); ++s)
     {
         const int n = s == 0 ? n_up : n_dn;
@@ -312,13 +318,13 @@ PeriodicWannierResult PeriodicWannier::compute(GpwDft& method, Frame& frame) con
             continue;
         const auto& orbitals = s == 0 ? res.C_k : res.C_k_beta;
         auto gauge = std::vector<CplxMatrix>(res.n_kpts, CplxMatrix(xt::eye<Cdouble>(n)));
-        if (projection_)
+        if (const auto& projection = wannier.projection())
         {
-            gauge = projection_gauge(geometry, res.k_frac, orbitals, resolve_trials(projection_->centers, n, geometry),
-                                     projection_->alpha_ang);
+            gauge = projection_gauge(geometry, res.k_frac, orbitals, resolve_trials(projection->centers, n, geometry),
+                                     projection->alpha_ang);
         }
-        const auto channel =
-            electronic::localize_wannier(mesh, links.overlaps(orbitals, n), std::move(gauge), max_iter_, tol_, step_);
+        const auto channel = electronic::localize_wannier(mesh, links.overlaps(orbitals, n), std::move(gauge),
+                                                          wannier.max_iter(), wannier.tol(), wannier.step());
         for (int w = 0; w < n; ++w)
         {
             out.centers.push_back(channel.spread.centers[w]);
