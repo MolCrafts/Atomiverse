@@ -117,7 +117,7 @@ void AngleCosineBuck6D::build(const BuildContext& ctx)
 {
     const auto capacity = static_cast<std::size_t>(ctx.frame.capacity()) * ctx.frame.meta.get(kAnglePerAtom);
     cache_.flat.reserve(4 * capacity);
-    candidate_.reserve(capacity);
+    candidate_.resize(capacity);
     list_ = nullptr;
     if (md::ChunkForces* arena = ctx.runtime.md.chunk_forces)
         arena->reserve(device::max_team(), ctx.frame.capacity());
@@ -143,7 +143,7 @@ void AngleCosineBuck6D::compute(const LaunchContext& ctx)
         if (static_cast<std::size_t>(types[i]) >= width_)
             throw std::runtime_error("AngleCosineBuck6D: supply coefficients for every atoms.type_id");
     }
-    internal::angle_loop(ctx, cache_, k_.size(), "AngleCosineBuck6D", [&]<bool Gradient>(int type, double c) {
+    const auto bend = [&]<bool Gradient>(int type, double c) {
         const int m = n_[type];
         const double s = std::sqrt(1 - c * c);
         auto [real, imag] = rotation_[type];
@@ -167,12 +167,7 @@ void AngleCosineBuck6D::compute(const LaunchContext& ctx)
         // Half the squared chord avoids cancellation at a bend minimum.
         const double energy = real < 0 ? 0.5 * ((1 + real) * (1 + real) + imag * imag) : 1 + real;
         return std::pair{k_[type] * energy, Gradient ? k_[type] * m * imag / std::max(s, 0.001) : 0.};
-    });
-
-    const int count = static_cast<int>(cache_.flat.size() / 4);
-    if (!count)
-        return;
-    candidate_.resize(count);
+    };
     const auto tags = f.span(kAtom_tag);
     // Match image rows by tag before ordinary pair exclusions. Each angle
     // keeps its own bit, even when several centres share the same endpoints.
@@ -185,59 +180,50 @@ void AngleCosineBuck6D::compute(const LaunchContext& ctx)
         }
         return false;
     };
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
-    const auto leg = [&](int i, int j) {
-        Vec3 u{static_cast<double>(x[i]) - x[j], static_cast<double>(y[i]) - y[j], static_cast<double>(z[i]) - z[j]};
-        f.box.min_image(u.x(), u.y(), u.z());
-        return u;
-    };
     std::atomic<bool> invalid{false};
-    md::ForcePass forces(ctx);
-    forces.for_each_chunk(count, [&](int chunk, int begin, int end, md::ForceRows rows) {
-        md::PairAcc sum;
-        for (int t = begin; t < end; ++t)
+    const auto endpoint = [&]<bool Force, bool Virial>(std::ptrdiff_t t, int i, int k, const double* u, const double* v,
+                                                       md::ForceRows rows, md::Voigt6& virial) {
+        if (refresh)
+            candidate_[t] = i == k || listed(i, k) || listed(k, i);
+        if (!candidate_[t])
+            return 0.;
+        const auto& e = table_[types[i] * width_ + types[k]];
+        const double dx = u[0] - v[0];
+        const double dy = u[1] - v[1];
+        const double dz = u[2] - v[2];
+        const double r2 = dx * dx + dy * dy + dz * dz;
+        if (r2 >= e.cutoff_sq || (e.a == 0 && e.c == 0))
+            return 0.;
+        if (!(r2 > 0))
         {
-            const int* tuple = cache_.flat.data() + 4ULL * t;
-            const int i = tuple[0];
-            const int j = tuple[1];
-            const int k = tuple[2];
-            if (refresh)
-                candidate_[t] = i == k || listed(i, k) || listed(k, i);
-            if (!candidate_[t])
-                continue;
-            const auto& e = table_[types[i] * width_ + types[k]];
-            const Vec3 d = leg(i, j) - leg(k, j);
-            const double r2 = d.norm_squared();
-            if (r2 >= e.cutoff_sq || (e.a == 0 && e.c == 0))
-                continue;
-            if (!(r2 > 0))
-            {
-                invalid.store(true, std::memory_order_relaxed);
-                continue;
-            }
-            const auto [u, g] = e.radial(r2);
-            sum.energy += u;
-            const Vec3 h = d * (g / r2);
-            if (ctx.forces_requested)
-            {
-                rows.fx[i] += h.x();
-                rows.fy[i] += h.y();
-                rows.fz[i] += h.z();
-                rows.fx[k] -= h.x();
-                rows.fy[k] -= h.y();
-                rows.fz[k] -= h.z();
-            }
-            if (ctx.stress_requested)
-                sum.virial.add_pair(d.x(), d.y(), d.z(), h.x(), h.y(), h.z());
+            invalid.store(true, std::memory_order_relaxed);
+            return 0.;
         }
-        forces.store(chunk, sum.energy, sum.virial);
-    });
+        const auto [energy, g] = e.radial(r2);
+        if constexpr (Force || Virial)
+        {
+            const double scale = g / r2;
+            const double hx = scale * dx;
+            const double hy = scale * dy;
+            const double hz = scale * dz;
+            if constexpr (Force)
+            {
+                rows.fx[i] += hx;
+                rows.fy[i] += hy;
+                rows.fz[i] += hz;
+                rows.fx[k] -= hx;
+                rows.fy[k] -= hy;
+                rows.fz[k] -= hz;
+            }
+            if constexpr (Virial)
+                virial.add_pair(dx, dy, dz, hx, hy, hz);
+        }
+        return energy;
+    };
+    internal::angle_loop(ctx, cache_, k_.size(), "AngleCosineBuck6D", bend, endpoint);
     if (invalid.load(std::memory_order_relaxed))
         throw std::runtime_error("AngleCosineBuck6D: coincident active endpoints");
     list_ = &list;
     version_ = list.version;
-    md::PairTotals{forces.energy(), forces.virial()}.flush_to(ctx);
 }
 } // namespace ATV::cpu

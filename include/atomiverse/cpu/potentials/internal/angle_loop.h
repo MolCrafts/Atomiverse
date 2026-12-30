@@ -19,7 +19,7 @@ namespace ATV::cpu::internal
 {
 // A chunk owns its scalar and SIMD partial sums. Laws accepting a batch of
 // cosines and a lane-wise type array can use the orthorhombic image kernel.
-template <bool Force, bool Virial, class Law>
+template <bool Force, bool Virial, class Law, class Endpoint>
 class AngleChunk
 {
     using Batch = xsimd::batch<double>;
@@ -31,6 +31,8 @@ class AngleChunk
     const StorageReal* z_ptr;
     md::ForceRows tf;
     const Law& law;
+    const Endpoint& endpoint;
+    double pair_energy = 0;
     bool invalid = false;
     double energy_total = 0;
     md::Voigt6 vir_local;
@@ -194,6 +196,13 @@ class AngleChunk
         else
         {
             energy_total += energy;
+            if constexpr (!std::is_same_v<Endpoint, std::nullptr_t>)
+            {
+                // The endpoint pair uses these same two images even at a straight bend.
+                // Scatter independently so its force never enters the centre sum.
+                pair_energy +=
+                    endpoint.template operator()<Force, Virial>(t, tup[4 * t], tup[4 * t + 2], d1, d2, tf, vir_local);
+            }
             if constexpr (Force || Virial)
             {
                 // A nonzero bend can round to ±1. Skip only exactly parallel legs.
@@ -214,16 +223,17 @@ class AngleChunk
 
   public:
     AngleChunk(const Box& cell, const int* tuples, const StorageReal* x, const StorageReal* y, const StorageReal* z,
-               md::ForceRows rows, const Law& potential)
-        : box(cell), tup(tuples), x_ptr(x), y_ptr(y), z_ptr(z), tf(rows), law(potential)
+               md::ForceRows rows, const Law& potential, const Endpoint& pair)
+        : box(cell), tup(tuples), x_ptr(x), y_ptr(y), z_ptr(z), tf(rows), law(potential), endpoint(pair)
     {
     }
 
     bool accumulate(int t_begin, int t_end, md::ForcePass& forces, int c)
     {
-        constexpr bool batched = requires(const int* types_in_batch, Batch cosine) {
-            law.template operator()<true>(types_in_batch, cosine);
-        };
+        constexpr bool batched =
+            std::is_same_v<Endpoint, std::nullptr_t> && requires(const int* types_in_batch, Batch cosine) {
+                law.template operator()<true>(types_in_batch, cosine);
+            };
         int t = t_begin;
         if constexpr (batched)
         {
@@ -248,16 +258,19 @@ class AngleChunk
         }
         for (; t < t_end; ++t)
             bend<double>(t);
-        forces.store(c, energy_total, vir_local);
+        forces.store(c, energy_total, vir_local, pair_energy);
         return !invalid;
     }
 };
 
 // Law<need_gradient>(type, cosine) returns energy and the force
 // multiplier q/sin(theta), where q is the signed angular force.
-template <class Law>
+// An optional scalar endpoint law returns pair energy and accumulates
+// its own forces and virial in the same chunk as the bend.
+template <class Law, class Endpoint = std::nullptr_t>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one parallel loop over the angles, with one law per call
-void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types, const char* style, Law law)
+void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size_t types, const char* style, Law law,
+                Endpoint endpoint = nullptr)
 {
     auto& f = ctx.frame;
     if (cache.stale(ctx))
@@ -320,7 +333,7 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
     std::atomic<bool> invalid{false};
     auto evaluate = [&]<bool Force, bool Virial> {
         forces.for_each_chunk(n_tuples, [&](int c, int t_begin, int t_end, md::ForceRows tf) {
-            AngleChunk<Force, Virial, Law> chunk(f.box, tup, x_ptr, y_ptr, z_ptr, tf, law);
+            AngleChunk<Force, Virial, Law, Endpoint> chunk(f.box, tup, x_ptr, y_ptr, z_ptr, tf, law, endpoint);
             if (!chunk.accumulate(t_begin, t_end, forces, c))
                 invalid.store(true, std::memory_order_relaxed);
         });
@@ -347,6 +360,12 @@ void angle_loop(const LaunchContext& ctx, md::BondedTupleCache& cache, std::size
 
     f.meta.get(kEnergy) += energy_total;
     f.meta.get(kEnergyAngle) += energy_total;
+    if constexpr (!std::is_same_v<Endpoint, std::nullptr_t>)
+    {
+        const double pair_energy = forces.extra();
+        f.meta.get(kEnergy) += pair_energy;
+        f.meta.get(kEnergyPair) += pair_energy;
+    }
     if (do_virial)
         forces.virial().flush_to(f.meta.get(kStress));
 }
