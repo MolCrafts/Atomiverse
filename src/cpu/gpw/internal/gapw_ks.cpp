@@ -34,6 +34,11 @@ void add_attraction(linalg::RealMatrix& core, const GpwAtom& atom, const std::ve
 {
     const double zeta = 0.5 / (atom.rloc * atom.rloc);
     constexpr double origin[3] = {};
+    // A bra image owns its triangular partial sum. Merging in image
+    // order keeps the reduction independent of the thread count.
+    const auto nb = core.shape(0);
+    std::vector<double> rows(images.size() * nb);
+#pragma omp parallel for schedule(dynamic, 8)
     for (std::size_t i = 0; i < images.size(); ++i)
     {
         const auto& a = images[i];
@@ -55,11 +60,16 @@ void add_attraction(linalg::RealMatrix& core, const GpwAtom& atom, const std::ve
                 continue;
             }
             const double v = atom.z_val * screened_attraction(p, q, origin, atom.rloc);
-            core(a.column, b.column) += v;
-            if (i != j)
-            {
-                core(b.column, a.column) += v;
-            }
+            rows[i * nb + b.column] += i == j ? v * 0.5 : v;
+        }
+    }
+    for (std::size_t i = 0; i < images.size(); ++i)
+    {
+        for (std::size_t j = 0; j < nb; ++j)
+        {
+            const double value = rows[i * nb + j];
+            core(images[i].column, j) += value;
+            core(j, images[i].column) += value;
         }
     }
 }

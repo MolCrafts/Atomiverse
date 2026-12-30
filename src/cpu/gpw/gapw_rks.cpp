@@ -1,5 +1,7 @@
 /// @file Restricted Gamma-point GAPW self consistency.
 #include "atomiverse/cpu/gpw/gapw_rks.h"
+#include "atomiverse/core/internal/environment.h"
+#include "atomiverse/core/log.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/gpw/internal/gapw_ks.h"
 #include "atomiverse/cpu/gpw/stages/density_stage.h"
@@ -54,6 +56,7 @@ class RestrictedLoop final : public cpu::Driver<Phase>
         double residual = 0;
         double change = std::numeric_limits<double>::infinity();
         bool skip = false;
+        const bool trace = ATV::detail::environment("ATV_GPW_TRACE") != nullptr;
         GpwConverged stop(previous, result.energy_ha, residual, tol, tol, false);
         on(Phase::ks_build).add(KsBuildStage([&] {
             previous = result.energy_ha;
@@ -63,6 +66,11 @@ class RestrictedLoop final : public cpu::Driver<Phase>
             for (double v : error)
             {
                 residual = std::max(residual, std::abs(v));
+            }
+            if (trace)
+            {
+                ATV_INFO_CAT("gpw", "GAPW step {} E={:.13f} N={:.12f} dP={:.3e} residual={:.3e}", result.iterations + 1,
+                             result.energy_ha, problem.population, change, residual);
             }
             skip = stop.accepts();
         }));
@@ -77,6 +85,12 @@ class RestrictedLoop final : public cpu::Driver<Phase>
                     for (std::size_t i = 0; i < p.size(); ++i)
                     {
                         change = std::max(change, std::abs(p.data()[i] - next.data()[i]));
+                    }
+                    // Under-relax a large density displacement. Retain the
+                    // unmixed displacement for the convergence criterion.
+                    if (change > 0.05)
+                    {
+                        next = 0.5 * (next + p);
                     }
                     p = std::move(next);
                 },
