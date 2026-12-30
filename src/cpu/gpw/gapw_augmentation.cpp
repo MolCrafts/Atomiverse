@@ -162,15 +162,10 @@ struct internal::GapwLocal::Channel
             result.e_s += std::inner_product(s, s + n - 2, vs, 0.);
             result.e_z += h[n - 2] * vh[n - 2];
             result.e_0 += s[n - 1] * vs[n - 1];
-            if (q.empty() || compensator == 0)
-            {
-                if (dh.empty())
-                    continue;
-            }
-            else
-            {
+            if (dh.empty())
+                continue;
+            if (compensator != 0)
                 q[mode++] = moment;
-            }
             // On a finite quadrature K is not symmetric. Differentiate x^T K x
             // with (K+K^T)x, including the dependence of s+g on both densities.
             for (int j = 0; j < n; ++j)
@@ -257,12 +252,12 @@ internal::GapwLocal::GapwLocal(const GapwKind& kind, int points, std::optional<G
         !std::isfinite(kind.core_charge))
         throw std::invalid_argument("GapwKind: supply shells, nonnegative core charge and positive exponents");
     const internal::GapwProducts products(kind.shells);
-    count = products.count;
+    count_ = products.count;
     if (kind.compensation_lmax < 0 || kind.compensation_lmax >= static_cast<int>(products.degrees.size()))
         throw std::invalid_argument("GapwKind: set compensation_lmax from zero through twice the largest shell l");
     if (!term || term == GapwTerm::pbe_xc)
     {
-        xc = std::make_unique<internal::GapwXc>(products, points);
+        xc_ = std::make_unique<internal::GapwXc>(products, points);
         if (term)
             return;
     }
@@ -279,6 +274,8 @@ internal::GapwLocal::GapwLocal(const GapwKind& kind, int points, std::optional<G
         terms.push_back({l, kind.core_exponent});
         terms.push_back({l, kind.compensation_exponent});
         channel.prepare(l, terms, kind, points);
+        if (channel.compensator != 0)
+            modes_ += channel.angular.size();
     }
 }
 
@@ -287,15 +284,14 @@ GapwCenter internal::GapwLocal::hartree(std::span<const double> h, std::span<con
                                         std::span<double> vs) const
 {
     GapwCenter result;
-    const auto size = static_cast<std::size_t>(count) * (count + 1) / 2;
-    if (h.size() != size || s.size() != size || (!q.empty() && (vh.size() != size || vs.size() != size)) ||
-        (q.empty() && (!vh.empty() || !vs.empty())))
-        throw std::invalid_argument("GAPW requires matching lower triangles");
+    const auto size = static_cast<std::size_t>(count_) * (count_ + 1) / 2;
+    const bool energy_only = q.empty() && vh.empty() && vs.empty();
+    if (h.size() != size || s.size() != size ||
+        (!energy_only && (q.size() != modes_ || vh.size() != size || vs.size() != size)))
+        throw std::invalid_argument("GAPW requires matching lower triangles and complete moments");
     for (const auto& channel : channels)
     {
-        const auto modes = !q.empty() && channel.compensator != 0 ? channel.angular.size() : 0;
-        if (q.size() < modes)
-            throw std::invalid_argument("Incomplete GAPW moment vector");
+        const auto modes = !energy_only && channel.compensator != 0 ? channel.angular.size() : 0;
         channel.accumulate(h.data(), s.data(), result, scratch, q.first(modes), vh, vs);
         q = q.subspan(modes);
     }
@@ -305,6 +301,9 @@ GapwCenter internal::GapwLocal::hartree(std::span<const double> h, std::span<con
 void internal::GapwLocal::add_grid_adjoint(std::span<const double> dual, std::span<double> vh,
                                            std::span<double> vs) const
 {
+    const auto size = static_cast<std::size_t>(count_) * (count_ + 1) / 2;
+    if (dual.size() != modes_ || vh.size() != size || vs.size() != size)
+        throw std::invalid_argument("GAPW requires matching lower triangles and complete moments");
     for (const auto& channel : channels)
     {
         if (channel.compensator == 0)
@@ -366,7 +365,7 @@ double GapwAugmentation::calc_energy(const Frame& input)
         if (it == kinds_.end())
             throw std::invalid_argument("Supply a GapwKind for every atomic_number");
         basis[i] = bases_[it - kinds_.begin()].get();
-        const int n = basis[i]->count;
+        const int n = basis[i]->count();
         offsets[i + 1] = offsets[i] + n * (n + 1) / 2;
     }
     const int rows = input.block("gapw").rows();
@@ -378,7 +377,7 @@ double GapwAugmentation::calc_energy(const Frame& input)
     for (int k = 0; k < rows; ++k)
     {
         const auto it = by_tag.find(owner[k]);
-        if (it == by_tag.end() || jj[k] < 0 || jj[k] > ii[k] || ii[k] >= basis[it->second]->count ||
+        if (it == by_tag.end() || jj[k] < 0 || jj[k] > ii[k] || ii[k] >= basis[it->second]->count() ||
             !std::isfinite(dh[k]) || !std::isfinite(ds[k]))
         {
             throw std::invalid_argument(
@@ -414,7 +413,7 @@ double GapwAugmentation::calc_energy(const Frame& input)
 #pragma omp for schedule(static)
             for (int i = 0; i < atoms; ++i)
             {
-                const auto& xc = *basis[i]->xc;
+                const auto& xc = basis[i]->xc();
                 auto& center = snapshots[i];
                 const auto n = offsets[i + 1] - offsets[i];
                 center.v_h.resize(n);

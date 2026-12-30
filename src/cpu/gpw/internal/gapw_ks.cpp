@@ -7,8 +7,6 @@
 #include <numbers>
 #include <numeric>
 
-#include "atomiverse/core/internal/environment.h"
-#include "atomiverse/core/log.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/internal/core_overlap.h"
 #include "atomiverse/cpu/gpw/internal/gamma_matrices.h"
@@ -26,6 +24,7 @@ namespace ATV::cpu::gpw::internal
 namespace
 {
 constexpr double eps = 1e-12;
+constexpr int tile = 512;
 constexpr int modes = 9; // monopole through quadrupole
 struct OrbitalImage
 {
@@ -109,7 +108,7 @@ void add_kinetic(const GpwAtom& atom, const GpwAtom& other, const GapwSpecies& l
                 std::fill_n(p.center, 3, 0.);
                 for (std::size_t y = 0; y < other.basis[b].size(); ++y)
                 {
-                    if (distance > left.radii[a][x] + right.radii[b][y])
+                    if (distance > left.orbital_radii()[a][x] + right.orbital_radii()[b][y])
                     {
                         continue;
                     }
@@ -144,7 +143,7 @@ void project_image(const GpwAtom& atom, const GpwAtom& other, const GapwSpecies&
         std::size_t k = 0;
         for (auto p : other.basis[b])
         {
-            const double radius = right.radii[b][k++];
+            const double radius = right.orbital_radii()[b][k++];
             std::copy_n(delta, 3, p.center);
             if (r2 / (1. / p.alpha + 2 * atom.rloc * atom.rloc) < 34.)
             {
@@ -152,37 +151,24 @@ void project_image(const GpwAtom& atom, const GpwAtom& other, const GapwSpecies&
             }
             if (offsite && p.alpha < limit && distance <= radius + GapwSpecies::radius(atom.z))
             {
-                // Dualization can amplify a distant primitive. Apply the
-                // individual radial supports before summing each dual.
-                for (int a = 0; a < kind.local->count; ++a)
-                {
-                    double value = 0;
-                    for (std::size_t u = 0; u < kind.projectors[a].size(); ++u)
-                    {
-                        if (distance <= radius + kind.projector_radii[a][u])
-                        {
-                            value += prim_overlap(kind.projectors[a][u], p);
-                        }
-                    }
-                    center.hard(a, nu) += value;
-                    center.soft(a, nu) += value;
-                }
+                center.add_image(kind, p, nu, distance - radius);
             }
         }
     }
 }
+} // namespace
+
 // Match the rounded PW92 fit and PBE gradient constants of the atomic
 // quadrature. Padded tiles let the same SIMD kernel handle any grid size.
-double add_smooth_xc(const UniformGrid& grid, const std::vector<double>& rho, std::vector<double>& potential)
+double GapwKs::add_smooth_xc()
 {
-    auto flux = gradient(grid, rho);
-    constexpr int tile = 512;
+    const auto& grid = grids.levels.front();
+    flux = gradient(grid, rho, std::move(flux));
     constexpr int width = xsimd::batch<double>::size;
-    const auto tiles = (rho.size() + tile - 1) / tile;
-    std::vector<double> energies(tiles);
+
     const double scale = std::sqrt(GapwXc::gradient_scale_squared);
 #pragma omp parallel for schedule(static)
-    for (std::size_t t = 0; t < tiles; ++t)
+    for (std::size_t t = 0; t < energies.size(); ++t)
     {
         const auto start = t * tile;
         const int n = static_cast<int>(std::min<std::size_t>(tile, rho.size() - start));
@@ -212,14 +198,14 @@ double add_smooth_xc(const UniformGrid& grid, const std::vector<double>& rho, st
             }
         }
     }
-    const auto div = divergence(grid, flux);
+    // The compensated charge is dead after Poisson. Reuse its grid for div.
+    total = divergence(grid, flux, std::move(total));
     for (std::size_t i = 0; i < rho.size(); ++i)
     {
-        potential[i] -= div[i];
+        potential[i] -= total[i];
     }
     return grid.weight() * std::accumulate(energies.begin(), energies.end(), 0.);
 }
-} // namespace
 
 GapwKs::GapwKs(const Frame& frame, double cutoff)
 {
@@ -260,7 +246,7 @@ GapwKs::GapwKs(const Frame& frame, double cutoff)
             throw std::invalid_argument("GapwRks requires H, C or O");
         }
         atoms.emplace_back(pos, static_cast<molrs::Element>(charge));
-        electrons += charge;
+        electrons_ += charge;
         offset.push_back(nb);
         nb += static_cast<int>(atoms.back().basis.size());
         alpha = std::max(alpha, std::ceil(10 * GapwSpecies::threshold(charge, 2, 1e-10)) / 10);
@@ -275,13 +261,13 @@ GapwKs::GapwKs(const Frame& frame, double cutoff)
             }
         }
     }
-    if (electrons % 2)
+    if (electrons_ % 2)
     {
         throw std::invalid_argument("GapwRks needs an even neutral electron count");
     }
     const GpwAoBasis ao(atoms, cell.data(), true, eps);
-    overlap_matrix = xt::zeros<double>({nb, nb});
-    core = overlap_matrix;
+    overlap_ = xt::zeros<double>({nb, nb});
+    core_ = overlap_;
     nuclear = -core_self_energy(atoms);
     std::map<int, GapwSpecies> species;
     std::vector<GridBasisFunction> soft;
@@ -291,7 +277,7 @@ GapwKs::GapwKs(const Frame& frame, double cutoff)
         const auto& atom = atoms[i];
         const auto& kind = species.try_emplace(atom.z, atom, alpha).first->second;
         centers.emplace_back(kind, nb, offset[i]);
-        for (auto orbital : kind.soft)
+        for (auto orbital : kind.soft_basis())
         {
             for (auto& p : orbital)
             {
@@ -315,6 +301,17 @@ GapwKs::GapwKs(const Frame& frame, double cutoff)
         }
     }
     assemble(frame, atoms, ao, species, offset);
+    q.resize(modes * centers.size());
+    dual.resize(q.size());
+    rows.resize(core_.size());
+    smooth.resize(core_.size());
+    const auto points = static_cast<std::size_t>(grids.levels.front().npts());
+    rho.resize(points);
+    total.resize(points);
+    potential.resize(points);
+    energies.resize((points + tile - 1) / tile);
+    for (auto& field : flux)
+        field.resize(points);
     products = build_products(grids, soft, cell.data(), 60., eps, true, true);
     compensation = build_compact_basis_grid(grids.levels.front(), profiles, true, eps);
 }
@@ -372,23 +369,23 @@ void GapwKs::assemble(const Frame& frame, const std::vector<GpwAtom>& atoms, con
             const auto& right = species.at(other.z);
             if (j <= i)
             {
-                add_kinetic(atom, other, kind, right, offset[i], offset[j], delta, std::sqrt(r2), overlap_matrix, core);
+                add_kinetic(atom, other, kind, right, offset[i], offset[j], delta, std::sqrt(r2), overlap_, core_);
             }
             project_image(atom, other, kind, right, offset[j], delta, r2, k >= 0, images, centers[i]);
         }
-        add_attraction(core, atom, images);
+        add_attraction(core_, atom, images);
     }
 }
 double GapwKs::evaluate(const linalg::RealMatrix& density, linalg::RealMatrix& hamiltonian)
 {
     const int nb = static_cast<int>(density.shape(0));
     const auto& fine = grids.levels.front();
-    auto rho = multigrid_collocate_rho(grids, products, nb, to_rows(density), eps);
-    double smooth_charge = std::inner_product(overlap_matrix.begin(), overlap_matrix.end(), density.begin(), 0.);
-    population = 0;
-    double energy = nuclear + std::inner_product(core.begin(), core.end(), density.begin(), 0.);
-    std::vector<double> q(modes * centers.size());
-    std::vector<double> dual(q.size());
+    std::copy(density.begin(), density.end(), rows.begin());
+    rho = multigrid_collocate_rho(grids, products, nb, rows, eps, std::move(rho));
+    double smooth_charge = std::inner_product(overlap_.begin(), overlap_.end(), density.begin(), 0.);
+    population_ = 0;
+    double energy = nuclear + std::inner_product(core_.begin(), core_.end(), density.begin(), 0.);
+    std::ranges::fill(dual, 0.);
 #pragma omp parallel for schedule(static)
     for (std::size_t i = 0; i < centers.size(); ++i)
     {
@@ -396,10 +393,10 @@ double GapwKs::evaluate(const linalg::RealMatrix& density, linalg::RealMatrix& h
     }
     for (const auto& site : centers)
     {
-        const auto& c = site.center;
-        population += c.hard - c.soft;
+        const auto& c = site.center();
+        population_ += c.hard - c.soft;
         smooth_charge -= c.monopole;
-        energy += c.e_h + c.e_z - c.e_s - c.e_0 + site.exc;
+        energy += c.e_h + c.e_z - c.e_s - c.e_0 + site.xc_energy();
     }
     // The finite dual expansion loses a small amount of charge in the
     // overlap of neighboring orbital tails. Impose the exact G=0 sum
@@ -415,9 +412,9 @@ double GapwKs::evaluate(const linalg::RealMatrix& density, linalg::RealMatrix& h
     {
         v *= scale;
     }
-    population += std::accumulate(rho.begin(), rho.end(), 0.) * fine.weight();
+    population_ += std::accumulate(rho.begin(), rho.end(), 0.) * fine.weight();
     // The signed compensation already includes the nuclei.
-    auto total = rho;
+    std::ranges::copy(rho, total.begin());
     for (std::size_t i = 0; i < compensation.gidx.size(); ++i)
     {
         for (auto k = compensation.off[i]; k < compensation.off[i + 1]; ++k)
@@ -425,34 +422,35 @@ double GapwKs::evaluate(const linalg::RealMatrix& density, linalg::RealMatrix& h
             total[compensation.gidx[i]] += compensation.fv[k] * q[compensation.fu[k]];
         }
     }
-    auto grid = solve_poisson(fine, total);
+    auto grid = solve_poisson(fine, total, std::move(potential));
+    potential = std::move(grid.v_r);
     for (std::size_t i = 0; i < compensation.gidx.size(); ++i)
     {
-        const double v = fine.weight() * grid.v_r[compensation.gidx[i]];
+        const double v = fine.weight() * potential[compensation.gidx[i]];
         for (auto k = compensation.off[i]; k < compensation.off[i + 1]; ++k)
         {
             dual[compensation.fu[k]] += compensation.fv[k] * v;
         }
     }
-    const double exc = add_smooth_xc(fine, rho, grid.v_r);
+    const double exc = add_smooth_xc();
     energy += grid.e_hartree + exc;
     // For n=a*r, a=(Tr(PS)-sum M_0)/integral(r), the first variation is
     // a <v-mean, dr> + mean (Tr(S dP)-sum dM_0), mean=<v,n>/integral(n).
     const double mean =
         smooth_charge == 0.
             ? 0.
-            : fine.weight() * std::inner_product(rho.begin(), rho.end(), grid.v_r.begin(), 0.) / smooth_charge;
-    for (auto& v : grid.v_r)
+            : fine.weight() * std::inner_product(rho.begin(), rho.end(), potential.begin(), 0.) / smooth_charge;
+    for (auto& v : potential)
     {
         v = scale * (v - mean);
     }
-    const auto smooth = multigrid_integrate_veff(grids, products, nb, grid.v_r, eps);
-    hamiltonian = core;
+    smooth = multigrid_integrate_veff(grids, products, nb, potential, eps, std::move(smooth));
+    hamiltonian = core_;
     for (int i = 0; i < nb; ++i)
     {
         for (int j = 0; j < nb; ++j)
         {
-            hamiltonian(i, j) += smooth[i * nb + j] + mean * overlap_matrix(i, j);
+            hamiltonian(i, j) += smooth[i * nb + j] + mean * overlap_(i, j);
         }
     }
     for (std::size_t i = 0; i < centers.size(); ++i)
@@ -462,20 +460,13 @@ double GapwKs::evaluate(const linalg::RealMatrix& density, linalg::RealMatrix& h
     }
     // The density varies in the symmetric subspace. The derivative
     // there is (F+F^T)/2 even when the two windows differ by screening.
-    double skew = 0.;
     for (int i = 0; i < nb; ++i)
     {
         for (int j = 0; j < i; ++j)
         {
-            skew = std::max(skew, std::abs(hamiltonian(i, j) - hamiltonian(j, i)));
             const double v = 0.5 * (hamiltonian(i, j) + hamiltonian(j, i));
             hamiltonian(i, j) = hamiltonian(j, i) = v;
         }
-    }
-    if (ATV::detail::environment("ATV_GPW_TRACE"))
-    {
-        ATV_INFO_CAT("gpw", "GAPW core={:.12f} grid J={:.12f} XC={:.12f} asymmetry={:.3e}",
-                     std::inner_product(core.begin(), core.end(), density.begin(), 0.), grid.e_hartree, exc, skew);
     }
     return energy;
 }

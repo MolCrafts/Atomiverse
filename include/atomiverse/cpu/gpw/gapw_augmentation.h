@@ -15,7 +15,7 @@ namespace gpw
 {
 namespace internal
 {
-struct GapwLocal;
+class GapwLocal;
 }
 /// @brief Per-species one-center basis and charge profiles in atomic units.
 struct GapwKind

@@ -3,7 +3,9 @@
 #include "atomiverse/cpu/gpw/internal/gapw_projection.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/gpw/basis_data/gapw_tables.h"
+#include "atomiverse/cpu/gpw/internal/one_electron.h"
 #include "atomiverse/cpu/gpw/internal/product_collint.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include <algorithm>
 #include <cmath>
 #include <numbers>
@@ -12,6 +14,7 @@
 namespace ATV::cpu::gpw::internal
 {
 using linalg::RealMatrix;
+using linalg::internal::gemm;
 
 double GapwSpecies::radius(int z) { return z == 1 ? 1.2 : 0.8 * units::kAngstromInBohr; }
 
@@ -146,7 +149,7 @@ void GapwSpecies::dualize(std::span<const int> offsets)
 
 GapwProjection::GapwProjection(const GapwSpecies& species, int nb, int offset) : local(species.local)
 {
-    const int n = local->count;
+    const int n = local->count();
     hard = xt::zeros<double>({n, nb});
     soft = xt::zeros<double>({n, nb});
     for (std::size_t j = 0; j < species.onsite.shape(1); ++j)
@@ -157,36 +160,58 @@ GapwProjection::GapwProjection(const GapwSpecies& species, int nb, int offset) :
             soft(i, offset + j) = species.diffuse(i, j);
         }
     }
+    product.resize({n, nb});
+    op.resize({n, n});
     h.resize(n * (n + 1) / 2);
     s.resize(h.size());
     vh.resize(h.size());
     vs.resize(h.size());
 }
 
+// Dualization amplifies some distant primitives. Screen each term
+// against its radial support before accumulating the translated map.
+void GapwProjection::add_image(const GapwSpecies& species, const GridPrimitive& primitive, int column,
+                               double separation)
+{
+    for (int a = 0; a < local->count(); ++a)
+    {
+        double value = 0;
+        for (std::size_t u = 0; u < species.projectors[a].size(); ++u)
+        {
+            if (separation <= species.projector_radii[a][u])
+                value += prim_overlap(species.projectors[a][u], primitive);
+        }
+        hard(a, column) += value;
+        soft(a, column) += value;
+    }
+}
+
 void GapwProjection::project(const RealMatrix& density, std::span<double> moments)
 {
+    const int n = local->count();
+    const int nb = static_cast<int>(hard.shape(1));
     const auto branch = [&](const RealMatrix& map, std::vector<double>& triangle, std::vector<double>& potential) {
-        const auto product = xt::linalg::dot(map, density);
-        const auto projected = xt::linalg::dot(product, xt::transpose(map));
+        gemm('N', 'N', n, nb, nb, 1., map.data(), n, density.data(), nb, 0., product.data(), n);
+        gemm('N', 'T', n, n, nb, 1., product.data(), n, map.data(), n, 0., op.data(), n);
         int k = 0;
-        for (int i = 0; i < local->count; ++i)
+        for (int i = 0; i < n; ++i)
         {
             for (int j = 0; j <= i; ++j)
             {
-                triangle[k++] = projected(i, j);
+                triangle[k++] = op(i, j);
             }
         }
-        return local->xc->evaluate(triangle, potential, scratch);
+        return local->xc().evaluate(triangle, potential, scratch);
     };
     exc = branch(hard, h, vh) - branch(soft, s, vs);
-    center = local->hartree(h, s, scratch, moments, vh, vs);
+    center_ = local->hartree(h, s, scratch, moments, vh, vs);
 }
 
 void GapwProjection::integrate(std::span<const double> dual, RealMatrix& fock)
 {
     local->add_grid_adjoint(dual, vh, vs);
-    const int n = local->count;
-    RealMatrix op = xt::zeros<double>({n, n});
+    const int n = local->count();
+    const int nb = static_cast<int>(hard.shape(1));
     const auto branch = [&](const RealMatrix& map, const std::vector<double>& triangle, double sign) {
         int k = 0;
         for (int i = 0; i < n; ++i)
@@ -196,7 +221,8 @@ void GapwProjection::integrate(std::span<const double> dual, RealMatrix& fock)
                 op(i, j) = op(j, i) = sign * triangle[k++];
             }
         }
-        fock += xt::linalg::dot(xt::transpose(map), xt::linalg::dot(op, map));
+        gemm('N', 'N', n, nb, n, 1., op.data(), n, map.data(), n, 0., product.data(), n);
+        gemm('T', 'N', nb, nb, n, 1., map.data(), n, product.data(), n, 1., fock.data(), nb);
     };
     branch(hard, vh, 1.);
     branch(soft, vs, -1.);

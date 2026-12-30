@@ -196,7 +196,7 @@ namespace
 // Forward complex DFT (F(m) = Σ_r f(r) e^{-iG·r}) of a real field laid out as
 // nx*ny*nz row-major (z fastest). Plans + scratch are cached by grid shape (see
 // fft_cache.h).
-std::vector<std::complex<double>> fwd_dft(const std::vector<double>& f, const int n[3])
+const fftw_complex* fwd_dft(const std::vector<double>& f, const int n[3])
 {
     C2cFft& fft = C2cFft::for_shape(n[0], n[1], n[2]);
     const long ntot = fft.ntot();
@@ -208,31 +208,16 @@ std::vector<std::complex<double>> fwd_dft(const std::vector<double>& f, const in
         in[i][1] = 0.0;
     }
     fft.execute_fwd();
-    std::vector<std::complex<double>> F(static_cast<std::size_t>(ntot));
-    for (long i = 0; i < ntot; ++i)
-        F[static_cast<std::size_t>(i)] = {out[i][0], out[i][1]};
-    return F;
+    return out;
 }
 
-// Inverse complex DFT (g(r) = Σ_m F(m) e^{+iG·r}). The transform does NOT
-// normalize, so this returns the UNnormalized sum (caller divides by N).
-// Returns the real part (the spectra here are Hermitian by construction).
-std::vector<double> inv_dft_real(const std::vector<std::complex<double>>& F, const int n[3])
+// Forward output and inverse input are separate even for identical shapes.
+void inv_dft_real(C2cFft& fft, std::vector<double>& g, double normalization)
 {
-    C2cFft& fft = C2cFft::for_shape(n[0], n[1], n[2]);
-    const long ntot = fft.ntot();
-    fftw_complex* in = fft.in();
-    fftw_complex* out = fft.out();
-    for (long i = 0; i < ntot; ++i)
-    {
-        in[i][0] = F[static_cast<std::size_t>(i)].real();
-        in[i][1] = F[static_cast<std::size_t>(i)].imag();
-    }
     fft.execute_bwd();
-    std::vector<double> g(static_cast<std::size_t>(ntot));
-    for (long i = 0; i < ntot; ++i)
-        g[static_cast<std::size_t>(i)] = out[i][0];
-    return g;
+    g.resize(static_cast<std::size_t>(fft.ntot()));
+    for (long i = 0; i < fft.ntot(); ++i)
+        g[static_cast<std::size_t>(i)] = fft.out()[i][0] * normalization;
 }
 
 // Per-axis mapping of a COARSE c2c frequency index `ic` (in [0,nc)) to the set of
@@ -261,7 +246,7 @@ inline int axis_coarse_to_fine(int ic, int nc, int nf, int dst[2], double wt[2])
 } // namespace
 
 std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fine, const std::vector<double>& f_coarse,
-                                bool periodic)
+                                bool periodic, std::vector<double> g)
 {
     if (!periodic)
         return prolong_trilinear(coarse, fine, f_coarse, periodic);
@@ -272,11 +257,14 @@ std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fi
     const auto Nf = static_cast<double>(ntot_f);
 
     // Forward DFT on the coarse grid.
-    const std::vector<std::complex<double>> Fc = fwd_dft(f_coarse, nc);
+    const auto* Fc = fwd_dft(f_coarse, nc);
 
     // Embed each coarse mode into the fine spectrum at the same physical
     // frequency, scaled by Nf/Nc so values (and ∫) are preserved on inversion.
-    std::vector<std::complex<double>> Ff(static_cast<std::size_t>(ntot_f), std::complex<double>(0.0, 0.0));
+    auto& inverse = C2cFft::for_shape(nf[0], nf[1], nf[2]);
+    auto* Ff = inverse.in();
+    for (long i = 0; i < ntot_f; ++i)
+        Ff[i][0] = Ff[i][1] = 0.;
     const double scale = Nf / Nc;
     for (int i0 = 0; i0 < nc[0]; ++i0)
     {
@@ -293,7 +281,7 @@ std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fi
                 int d2[2];
                 double w2[2];
                 const int c2 = axis_coarse_to_fine(i2, nc[2], nf[2], d2, w2);
-                const std::complex<double> v = scale * Fc[(static_cast<std::size_t>(i0) * nc[1] + i1) * nc[2] + i2];
+                const auto& v = Fc[(static_cast<std::size_t>(i0) * nc[1] + i1) * nc[2] + i2];
                 for (int a = 0; a < c0; ++a)
                 {
                     for (int b = 0; b < c1; ++b)
@@ -301,7 +289,9 @@ std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fi
                         for (int c = 0; c < c2; ++c)
                         {
                             const long idx = (static_cast<long>(d0[a]) * nf[1] + d1[b]) * nf[2] + d2[c];
-                            Ff[static_cast<std::size_t>(idx)] += (w0[a] * w1[b] * w2[c]) * v;
+                            const double weight = w0[a] * w1[b] * w2[c];
+                            Ff[idx][0] += weight * (scale * v[0]);
+                            Ff[idx][1] += weight * (scale * v[1]);
                         }
                     }
                 }
@@ -310,25 +300,21 @@ std::vector<double> prolong_fft(const UniformGrid& coarse, const UniformGrid& fi
     }
 
     // Inverse DFT on the fine grid (unnormalized -> divide by Nf).
-    std::vector<double> g = inv_dft_real(Ff, nf);
-    const double inv_nf = 1.0 / Nf;
-    for (auto& x : g)
-        x *= inv_nf;
+    inv_dft_real(inverse, g, 1.0 / Nf);
     return g;
 }
 
 std::vector<double> restrict_fft(const UniformGrid& fine, const UniformGrid& coarse, const std::vector<double>& f_fine,
-                                 bool periodic)
+                                 bool periodic, std::vector<double> g)
 {
     if (!periodic)
         return restrict_transpose(fine, coarse, f_fine, periodic);
     const int nc[3] = {coarse.n[0], coarse.n[1], coarse.n[2]};
     const int nf[3] = {fine.n[0], fine.n[1], fine.n[2]};
-    const long ntot_c = coarse.npts();
     const auto Nf = static_cast<double>(fine.npts());
 
     // Forward DFT on the fine grid.
-    const std::vector<std::complex<double>> Ff = fwd_dft(f_fine, nf);
+    const auto* Ff = fwd_dft(f_fine, nf);
 
     // Transpose of the prolong embedding: each coarse mode GATHERS the fine modes
     // it scattered to (same (index,weight) map). Adjointness w.r.t. the grid inner
@@ -337,7 +323,8 @@ std::vector<double> restrict_fft(const UniformGrid& fine, const UniformGrid& coa
     // is (1/Nf)·IDFT_coarse(gather(FV)) — i.e. a plain 1/Nf normalization on the
     // unnormalized inverse DFT (NO extra Nf/Nc spectral factor here; that factor
     // lives only on prolong's forward path).
-    std::vector<std::complex<double>> Fc(static_cast<std::size_t>(ntot_c), std::complex<double>(0.0, 0.0));
+    auto& inverse = C2cFft::for_shape(nc[0], nc[1], nc[2]);
+    auto* Fc = inverse.in();
     for (int i0 = 0; i0 < nc[0]; ++i0)
     {
         int d0[2];
@@ -361,21 +348,20 @@ std::vector<double> restrict_fft(const UniformGrid& fine, const UniformGrid& coa
                         for (int c = 0; c < c2; ++c)
                         {
                             const long idx = (static_cast<long>(d0[a]) * nf[1] + d1[b]) * nf[2] + d2[c];
-                            acc += (w0[a] * w1[b] * w2[c]) * Ff[static_cast<std::size_t>(idx)];
+                            acc += (w0[a] * w1[b] * w2[c]) * std::complex<double>(Ff[idx][0], Ff[idx][1]);
                         }
                     }
                 }
-                Fc[(static_cast<std::size_t>(i0) * nc[1] + i1) * nc[2] + i2] = acc;
+                auto& value = Fc[(static_cast<std::size_t>(i0) * nc[1] + i1) * nc[2] + i2];
+                value[0] = acc.real();
+                value[1] = acc.imag();
             }
         }
     }
 
     // Inverse DFT on the coarse grid; the adjoint normalization is 1/Nf (see
     // above), NOT the usual 1/Nc, because w_f/w_c = Nc/Nf cancels the 1/Nc.
-    std::vector<double> g = inv_dft_real(Fc, nc);
-    const double inv_nf = 1.0 / Nf;
-    for (auto& x : g)
-        x *= inv_nf;
+    inv_dft_real(inverse, g, 1.0 / Nf);
     return g;
 }
 
@@ -823,7 +809,7 @@ inline void collocate_task_live(const UniformGrid& grid, const std::vector<GridP
 std::vector<double> collocate_products(const UniformGrid& grid, const std::vector<GridProduct>& prods,
                                        const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
                                        const std::vector<PrimContrib>& contribs, int nb, const std::vector<double>& P,
-                                       double eps)
+                                       double eps, std::vector<double> rho)
 {
     // Drop monoms below eps*margin; size windows at eps*kProductWindowEps.
     // Applying the mass margin to the radius too inflated spheres by
@@ -831,12 +817,14 @@ std::vector<double> collocate_products(const UniformGrid& grid, const std::vecto
     const double eps_drop = eps * kProductMassMargin;
     const double eps_win = eps * kProductWindowEps;
     const auto npts = static_cast<std::size_t>(grid.npts());
-    std::vector<double> rho(npts, 0.0);
+    rho.resize(npts);
     const long np = static_cast<long>(prods.size());
     const long nt = static_cast<long>(tasks.size());
     // Shell task list (built once in build_products): density weights →
     // task-parallel collocation on contiguous monomial ranges, reduced over private grids.
-    std::vector<double> wts(static_cast<std::size_t>(np), 0.0);
+    static thread_local std::vector<double> weights;
+    auto& wts = weights;
+    wts.resize(static_cast<std::size_t>(np));
 #pragma omp parallel for schedule(dynamic, 64)
     for (long ip = 0; ip < np; ++ip)
     {
@@ -859,8 +847,8 @@ std::vector<double> collocate_products(const UniformGrid& grid, const std::vecto
     for (long c = 0; c < nc; ++c)
     {
         double* loc = g_rho_scatter.chunk(c);
-        std::vector<int> keep_i;
-        std::vector<double> keep_w;
+        static thread_local std::vector<int> keep_i;
+        static thread_local std::vector<double> keep_w;
         const long glo = range.begin(c);
         const long ghi = range.end(c);
         for (long g = glo; g < ghi; ++g)
@@ -918,12 +906,12 @@ inline double integrate_window_mag(const UniformGrid& grid, const std::vector<do
 std::vector<double> integrate_products(const UniformGrid& grid, const std::vector<GridProduct>& prods,
                                        const std::vector<CollintTask>& tasks, const std::vector<PrimRef>& prims,
                                        const std::vector<PrimContrib>& contribs, int nb,
-                                       const std::vector<double>& V_level, double eps)
+                                       const std::vector<double>& V_level, double eps, std::vector<double> V)
 {
     const double eps_drop = eps * kProductMassMargin;
     const double eps_win = eps * kProductWindowEps;
     const std::size_t nn = static_cast<std::size_t>(nb) * nb;
-    std::vector<double> V(nn, 0.0);
+    V.resize(nn);
     const double w = grid.weight();
     const long nt = static_cast<long>(tasks.size());
     // Shell tasks: |V(pc)| once per task (constant on geometry) × precomputed
@@ -942,8 +930,7 @@ std::vector<double> integrate_products(const UniformGrid& grid, const std::vecto
     for (long c = 0; c < nc; ++c)
     {
         double* Vloc = g_ks_scatter.chunk(c);
-        std::vector<double> gacc;
-        gacc.reserve(64);
+        static thread_local std::vector<double> gacc;
         const long glo = range.begin(c);
         const long ghi = range.end(c);
         for (long g = glo; g < ghi; ++g)
@@ -1148,23 +1135,20 @@ std::vector<std::vector<double>> integrate_products_cells(
 // ── Multi-level MAIN product path ─────────────────────────────────────────
 
 std::vector<double> multigrid_collocate_rho(const MultiGrid& mg, const ProductSet& products, int nb,
-                                            const std::vector<double>& P, double eps)
+                                            const std::vector<double>& P, double eps, std::vector<double> rho)
 {
     if (mg.levels.empty())
         return {};
-    std::vector<double> rho(static_cast<std::size_t>(mg.levels[0].npts()), 0.0);
+    // The bare-nucleus evaluation primes these grow-only buffers before SCF.
+    static thread_local std::vector<double> coarse, up;
     for (std::size_t l = 0; l < mg.levels.size(); ++l)
     {
-        std::vector<double> rho_l = collocate_products(mg.levels[l], products.by_level[l], products.tasks_by_level[l],
-                                                       products.prims, products.contribs, nb, P, eps);
-        if (l == 0)
+        auto& level = l == 0 ? rho : coarse;
+        level = collocate_products(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
+                                   products.contribs, nb, P, eps, std::move(level));
+        if (l != 0)
         {
-            rho = std::move(rho_l);
-        }
-        else
-        {
-            const std::vector<double> up = prolong_fft(mg.levels[l], mg.levels[0], rho_l,
-                                                       /*spectral*/ true);
+            up = prolong_fft(mg.levels[l], mg.levels[0], coarse, true, std::move(up));
             for (std::size_t g = 0; g < rho.size(); ++g)
                 rho[g] += up[g];
         }
@@ -1199,27 +1183,16 @@ std::vector<double> multigrid_collocate_rho_cells(const MultiGrid& mg, const Pro
 }
 
 std::vector<double> multigrid_integrate_veff(const MultiGrid& mg, const ProductSet& products, int nb,
-                                             const std::vector<double>& veff, double eps)
+                                             const std::vector<double>& veff, double eps, std::vector<double> V_ks)
 {
-    std::vector<double> V_ks(static_cast<std::size_t>(nb) * static_cast<std::size_t>(nb), 0.0);
-    if (mg.levels.empty())
-        return V_ks;
+    V_ks.assign(static_cast<std::size_t>(nb) * nb, 0.);
+    static thread_local std::vector<double> coarse, Vl_ks;
     for (std::size_t l = 0; l < mg.levels.size(); ++l)
     {
-        std::vector<double> V_l;
-        if (l == 0)
-        {
-            V_l = veff;
-        }
-        else
-        {
-            // Exact adjoint of the spectral prolongation used for density.
-            V_l = restrict_fft(mg.levels[0], mg.levels[l], veff,
-                               /*spectral*/ true);
-        }
-        const std::vector<double> Vl_ks =
-            integrate_products(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
-                               products.contribs, nb, V_l, eps);
+        if (l != 0)
+            coarse = restrict_fft(mg.levels[0], mg.levels[l], veff, true, std::move(coarse));
+        Vl_ks = integrate_products(mg.levels[l], products.by_level[l], products.tasks_by_level[l], products.prims,
+                                   products.contribs, nb, l == 0 ? veff : coarse, eps, std::move(Vl_ks));
         for (std::size_t kk = 0; kk < V_ks.size(); ++kk)
             V_ks[kk] += Vl_ks[kk];
     }

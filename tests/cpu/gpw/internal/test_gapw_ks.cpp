@@ -12,10 +12,10 @@ TEST(GapwKs, ConstructorAssemblesOxygenCore)
     for (auto key : {ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z})
         frame.span(key)[0] = 5;
     const ATV::cpu::gpw::internal::GapwKs problem(frame, 600);
-    EXPECT_EQ(problem.electrons, 8);
-    EXPECT_NEAR(problem.overlap_matrix(0, 1), 0.27587113791075, 1e-12);
-    EXPECT_NEAR(problem.core(0, 0), -9.01924810370832, 1e-9);
-    EXPECT_NEAR(problem.core(0, 1), -3.27546487923890, 1e-9);
+    EXPECT_EQ(problem.electrons(), 8);
+    EXPECT_NEAR(problem.overlap_matrix()(0, 1), 0.27587113791075, 1e-12);
+    EXPECT_NEAR(problem.core()(0, 0), -9.01924810370832, 1e-9);
+    EXPECT_NEAR(problem.core()(0, 1), -3.27546487923890, 1e-9);
 }
 
 TEST(GapwKs, EvaluateDifferentiatesTheChargeConservingDensity)
@@ -34,13 +34,13 @@ TEST(GapwKs, EvaluateDifferentiatesTheChargeConservingDensity)
         frame.span(kAtom_z)[i] = 1.75;
     }
     cpu::gpw::internal::GapwKs problem(frame, 600);
-    const auto& s = problem.overlap_matrix;
+    const auto& s = problem.overlap_matrix();
     cpu::linalg::RealMatrix p = xt::zeros<double>(s.shape());
     const double value = 2. / (s(0, 0) + s(5, 5) + 2 * s(0, 5));
     p(0, 0) = p(5, 5) = p(0, 5) = p(5, 0) = value;
     cpu::linalg::RealMatrix f;
     problem.evaluate(p, f);
-    EXPECT_NEAR(problem.population, 2., 1e-9);
+    EXPECT_NEAR(problem.population(), 2., 1e-9);
     const double derivative = 2 * f(0, 5);
     constexpr double step = 1e-5;
     p(0, 5) = p(5, 0) = value + step;

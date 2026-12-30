@@ -200,7 +200,7 @@ void DIISMixer::error_into(const RealMatrix& F, const RealMatrix& P, const RealM
     finite(result);
 }
 
-RealMatrix DIISMixer::working_fock(const RealMatrix& F, const RealMatrix& X)
+RealMatrix DIISMixer::working_fock(const RealMatrix& F, const RealMatrix& X, RealMatrix out)
 {
     const auto n = F.shape(0);
     const auto r = X.shape(1);
@@ -212,7 +212,7 @@ RealMatrix DIISMixer::working_fock(const RealMatrix& F, const RealMatrix& X)
     const int ni = static_cast<int>(n);
     const int ri = static_cast<int>(r);
     cdiis_product('T', 'N', ri, ni, ni, X.data(), ni, F.data(), ni, work_left_.data(), ri);
-    RealMatrix out = RealMatrix::from_shape({r, r});
+    out.resize({r, r});
     cdiis_product('N', 'N', ri, ri, ni, work_left_.data(), ri, X.data(), ni, out.data(), ri);
     finite(out);
     return out;

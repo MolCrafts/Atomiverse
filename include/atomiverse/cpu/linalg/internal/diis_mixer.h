@@ -59,8 +59,9 @@ class DIISMixer
     /// @brief Left-associated X^T F X using the same product workspace.
     /// @param F Physical or shifted AO operator [Hartree], n by n.
     /// @param X Supplied immutable transform, n by r.
+    /// @param out Reusable working matrix, resized to the working rank.
     /// @return Working operator [Hartree]; never pushes or shifts history.
-    RealMatrix working_fock(const RealMatrix& F, const RealMatrix& X);
+    RealMatrix working_fock(const RealMatrix& F, const RealMatrix& X, RealMatrix out = {});
 
     /// @brief Push both physical errors and mix both Focks with ONE coefficient vector.
     /// @param F_alpha Alpha Fock, Hartree.

@@ -5,6 +5,7 @@ import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from gapw_rks_reference import WATER_4A
 
 skip_module_unless("ATV_BUILD_GPW")
 
@@ -61,3 +62,29 @@ def test_calc_energy_counts_closed_shell_and_publishes_ev():
     assert f.meta["energy"] == pytest.approx(27.211386 * result.energy_ha, rel=1e-7)
     with pytest.raises(AttributeError):
         result.trace_ps = 0
+
+
+def test_calc_energy_matches_periodic_water():
+    # CP2K 2026.2 GAPW PBE DZVP-ALL/ALL, EPS_SCF 1e-8, four grids 600/60 Ry.
+    # See WATER_4A for quadrature, projector thresholds and the output lines.
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    frame.box = molpy.Box.cube(4.0)
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+    xyz = np.array([[2.0, 2.0, 2.0], [1.98, 2.78, 1.42], [1.89, 1.26, 1.38]])
+    for key, column in zip("xyz", xyz.T, strict=True):
+        atoms.insert(key, column.copy())
+    frame["atoms"] = atoms
+
+    method = atv.gpw.GapwRks(600, 1e-8)
+    method.build(frame)
+    result = method.calc_energy(frame)
+    energy, levels = WATER_4A
+    assert result.converged
+    assert abs(result.energy_ha - energy) <= 1e-5
+    assert len(result.occupied_ha) == len(levels)
+    # The spread of the errors is the maximum over all pairwise splittings.
+    assert np.ptp(np.asarray(result.occupied_ha) - levels) <= 1e-5
+    assert abs(result.trace_ps - 10) <= 1e-6
+    assert abs(result.electrons_grid - 10) <= 1e-6
