@@ -33,7 +33,7 @@ bool batch_torsions(const LaunchContext& ctx, const int* tuples, const StorageRe
     int indices[4][lanes];
     for (int lane = 0; lane < lanes; ++lane)
     {
-        const auto* tuple = tuples + 5 * static_cast<std::ptrdiff_t>(lane);
+        const auto* tuple = tuples + 5 * lane;
         const auto& coeff = coefficients[tuple[4]];
         if (coeff.stiffness == 0)
             return false;
@@ -112,10 +112,8 @@ bool batch_torsions(const LaunchContext& ctx, const int* tuples, const StorageRe
             (-middle - last).store_aligned(forces[2]);
             last.store_aligned(forces[3]);
             for (int lane = 0; lane < lanes; ++lane)
-            {
                 for (int j = 0; j < 4; ++j)
                     columns[axis][indices[j][lane]] += forces[j][lane];
-            }
         }
         if (ctx.stress_requested)
         {
