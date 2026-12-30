@@ -591,13 +591,13 @@ atoms.insert("y", np.array([0.0, 0.0, 0.31, 1.05]))
 atoms.insert("z", np.array([0.0, 0.0, 2.11, 2.11]))
 frame["atoms"] = atoms
 
-eda = atv.scf.AlmoEDA("STO-3G", tol=1e-11, max_iter=200)
+eda = atv.scf.EDA("STO-3G", tol=1e-11, max_iter=200)
 r = eda.calc_energy(frame)
 print(r.electrostatic, r.pauli, r.polarization, r.charge_transfer)
 print(r.frozen_interaction, r.interaction, r.iterations, r.residual)
 ```
 
-The read-only results use Hartree, including nuclear repulsion. Starting
+The read-only `atv.scf.EDAResult` reports energies in Hartree, including nuclear repulsion. Starting
 at `e0`, the sum of the two isolated energies in their own bases, each
 row gives the change from the preceding level.
 

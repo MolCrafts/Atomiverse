@@ -75,8 +75,6 @@
 ::: ATV::cpu::scf::AdiabaticPropagation::initial_amplitudes
 ::: ATV::cpu::scf::AdiabaticPropagation::run
 ::: ATV::cpu::scf::ADC3Result
-::: ATV::cpu::scf::AlmoEDA
-::: ATV::cpu::scf::AlmoEDAResult
 ::: ATV::cpu::scf::BasisSet
 ::: ATV::cpu::scf::BSE
 ::: ATV::cpu::scf::CC2
@@ -106,6 +104,8 @@
 ::: ATV::cpu::scf::DirectRPA
 ::: ATV::cpu::scf::DirectRPAResult
 ::: ATV::cpu::scf::EAADC2Result
+::: ATV::cpu::scf::EDA
+::: ATV::cpu::scf::EDAResult
 ::: ATV::cpu::scf::EOMEACCSDResult
 ::: ATV::cpu::scf::EOMIPCCSDResult
 ::: ATV::cpu::scf::FCI

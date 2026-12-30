@@ -8,7 +8,7 @@
 namespace ATV::cpu::scf
 {
 /// @brief Fixed-geometry RHF levels including nuclear repulsion and their differences [Hartree].
-struct AlmoEDAResult
+struct EDAResult
 {
     double e0;        ///< Sum of the isolated monomer energies [Hartree].
     double e_product; ///< Product without interfragment exchange [Hartree].
@@ -33,18 +33,18 @@ struct AlmoEDAResult
 };
 
 /// @brief ALMO decomposition of two neutral closed-shell molecules at fixed geometry.
-class AlmoEDA
+class EDA
 {
   public:
     /// @brief Configure all three RHF calculations and the constrained SCF.
     /// @param basis All-electron Gaussian basis.
     /// @param tol Energy change [Hartree] and residual tolerance in atomic units.
     /// @param max_iter Iteration cap per calculation.
-    explicit AlmoEDA(BasisSet basis, double tol = 1e-11, int max_iter = 200);
+    explicit EDA(BasisSet basis, double tol = 1e-11, int max_iter = 200);
     /// @brief Decompose the raw interaction without modifying the Frame.
     /// @param frame Atomic numbers and positions in Frame units, atoms.group_mask 1 or 2.
     /// @return Total levels and differences in Hartree, with constrained SCF diagnostics.
-    [[nodiscard]] AlmoEDAResult calc_energy(const Frame& frame) const;
+    [[nodiscard]] EDAResult calc_energy(const Frame& frame) const;
     /// @brief Gaussian basis.
     [[nodiscard]] BasisSet basis() const { return basis_; }
     /// @brief Convergence tolerance in atomic units.

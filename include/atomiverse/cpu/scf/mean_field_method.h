@@ -214,7 +214,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     friend struct ATV::cpu::internal::Mulliken;
     template <typename Method>
     friend class MP2;
-    friend class AlmoEDA;
+    friend class EDA;
     friend class RKS;
     template <typename Method>
     friend class NPA;

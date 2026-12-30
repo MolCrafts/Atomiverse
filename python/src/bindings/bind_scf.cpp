@@ -1109,35 +1109,35 @@ void bind_scf(nb::module_& m)
             nb::arg("name"), nb::arg("occupied_only") = false,
             "Return the AO coefficient projector C C.T S as an owned array.");
 
-    using ATV::cpu::scf::AlmoEDA;
-    using ATV::cpu::scf::AlmoEDAResult;
-    nb::class_<AlmoEDAResult>(m, "AlmoEDAResult", "ALMO levels and signed interaction terms in Hartree.")
-        .def_ro("e0", &AlmoEDAResult::e0, "Sum of isolated monomer energies.")
-        .def_ro("e_product", &AlmoEDAResult::e_product, "Product without exchange between fragments.")
-        .def_ro("e_frozen", &AlmoEDAResult::e_frozen, "Antisymmetrized frozen determinant.")
-        .def_ro("e_block", &AlmoEDAResult::e_block, "Polarized fragment-local determinant.")
-        .def_ro("e_relaxed", &AlmoEDAResult::e_relaxed, "Fully relaxed dimer.")
-        .def_prop_ro("electrostatic", &AlmoEDAResult::electrostatic)
-        .def_prop_ro("pauli", &AlmoEDAResult::pauli)
-        .def_prop_ro("polarization", &AlmoEDAResult::polarization)
-        .def_prop_ro("charge_transfer", &AlmoEDAResult::charge_transfer)
-        .def_prop_ro("frozen_interaction", &AlmoEDAResult::frozen_interaction)
-        .def_prop_ro("interaction", &AlmoEDAResult::interaction)
-        .def_ro("iterations", &AlmoEDAResult::iterations, "Constrained SCF cycles.")
-        .def_ro("residual", &AlmoEDAResult::residual, "Allowed gradient norm in atomic units.");
-    nb::class_<AlmoEDA>(m, "AlmoEDA", "Fixed-geometry ALMO decomposition for two neutral closed-shell fragments.")
+    using ATV::cpu::scf::EDA;
+    using ATV::cpu::scf::EDAResult;
+    nb::class_<EDAResult>(m, "EDAResult", "ALMO levels and signed interaction terms in Hartree.")
+        .def_ro("e0", &EDAResult::e0, "Sum of isolated monomer energies.")
+        .def_ro("e_product", &EDAResult::e_product, "Product without exchange between fragments.")
+        .def_ro("e_frozen", &EDAResult::e_frozen, "Antisymmetrized frozen determinant.")
+        .def_ro("e_block", &EDAResult::e_block, "Polarized fragment-local determinant.")
+        .def_ro("e_relaxed", &EDAResult::e_relaxed, "Fully relaxed dimer.")
+        .def_prop_ro("electrostatic", &EDAResult::electrostatic)
+        .def_prop_ro("pauli", &EDAResult::pauli)
+        .def_prop_ro("polarization", &EDAResult::polarization)
+        .def_prop_ro("charge_transfer", &EDAResult::charge_transfer)
+        .def_prop_ro("frozen_interaction", &EDAResult::frozen_interaction)
+        .def_prop_ro("interaction", &EDAResult::interaction)
+        .def_ro("iterations", &EDAResult::iterations, "Constrained SCF cycles.")
+        .def_ro("residual", &EDAResult::residual, "Allowed gradient norm in atomic units.");
+    nb::class_<EDA>(m, "EDA", "Fixed-geometry ALMO decomposition for two neutral closed-shell fragments.")
         .def(
             "__init__",
-            [](AlmoEDA* self, const std::string& basis, double tol, int max_iter) {
-                new (self) AlmoEDA(basis_from_name(basis), tol, max_iter);
+            [](EDA* self, const std::string& basis, double tol, int max_iter) {
+                new (self) EDA(basis_from_name(basis), tol, max_iter);
             },
             nb::arg("basis"), nb::arg("tol") = 1e-11, nb::arg("max_iter") = 200)
-        .def_prop_ro("basis", [](const AlmoEDA& self) { return basis_set_name(self.basis()); })
-        .def_prop_ro("tol", &AlmoEDA::tol)
-        .def_prop_ro("max_iter", &AlmoEDA::max_iter)
+        .def_prop_ro("basis", [](const EDA& self) { return basis_set_name(self.basis()); })
+        .def_prop_ro("tol", &EDA::tol)
+        .def_prop_ro("max_iter", &EDA::max_iter)
         .def(
             "calc_energy",
-            [](const AlmoEDA& self, const nb::object& frame) {
+            [](const EDA& self, const nb::object& frame) {
                 auto ref = borrow_molpy_frame(frame);
                 const auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
                 nb::gil_scoped_release release;

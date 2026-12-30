@@ -41,8 +41,8 @@ ATV_PERF_CASE(s, {"scf.almo-eda-cpu",
         frame.span(cpu::kAtomGroupMask)[i] = layer + 1;
     }
 
-    cpu::scf::AlmoEDAResult result{};
-    const auto run = [&] { result = cpu::scf::AlmoEDA(cpu::scf::BasisSet::STO3G, 1e-11, 200).calc_energy(frame); };
+    cpu::scf::EDAResult result{};
+    const auto run = [&] { result = cpu::scf::EDA(cpu::scf::BasisSet::STO3G, 1e-11, 200).calc_energy(frame); };
     s.warmup(run);
     s.measure(1, "call", run);
     s.metric("atoms", frame.nlocal(), "count");

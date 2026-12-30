@@ -2464,7 +2464,7 @@ METHODS = [
         np.ones(4, dtype=int),
         np.array([[0., 0., 0.], [.74, 0., 0.], [.25, .31, 2.11], [.25, 1.05, 2.11]]),
         columns={"group_mask": np.array([1, 1, 2, 2], dtype=np.uint64)},
-    ), energy_only(lambda f: atv.scf.AlmoEDA("STO-3G").calc_energy(f).polarization * HARTREE), frozenset({SYMMETRY}), (_HF,)),
+    ), energy_only(lambda f: atv.scf.EDA("STO-3G").calc_energy(f).polarization * HARTREE), frozenset({SYMMETRY}), (_HF,)),
     # Exchange of the two oxygens must carry the hydronium and hydroxide labels with them.
     Method("counterpoise", lambda: System(
         np.array([8, 1, 1] * 2),

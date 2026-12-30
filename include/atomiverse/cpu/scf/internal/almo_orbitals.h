@@ -2,11 +2,37 @@
 /// @brief Nonorthogonal occupied union and fragment-restricted variations.
 #pragma once
 
+#include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/scf/dense_matrix.h"
 
+#include <array>
+#include <vector>
+
 namespace ATV::cpu::scf::internal
 {
+struct IntegralView;
+
+struct AlmoMonomer
+{
+    RealMatrix occupied, x, core;
+    double energy, nuclear;
+};
+
+/// Isolated orbitals and densities embedded in the dimer AO basis.
+struct AlmoProduct
+{
+    RealMatrix occupied;
+    std::array<RealMatrix, 2> local, density;
+    std::array<std::vector<int>, 2> rows;
+};
+
+AlmoProduct almo_product(const Frame& frame, const IntegralView& ints, const std::array<AlmoMonomer, 2>& fragments);
+
+/// Classical interaction with the partner Coulomb matrix from the frozen J/K pass.
+double almo_electrostatic(const IntegralView& ints, const std::array<AlmoMonomer, 2>& fragments,
+                          const AlmoProduct& product, const RealMatrix& jb);
+
 /// Workspace for the dual orbitals D = C (C^T S C)^-1 and their density.
 class AlmoProjector
 {

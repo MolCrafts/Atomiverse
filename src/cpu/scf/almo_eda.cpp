@@ -37,12 +37,12 @@ void normalize(RealMatrix& gram, double* columns, int n, int k)
     int info = 0;
     dpotrf_("L", &k, gram.data(), &k, &info);
     if (info != 0)
-        throw std::runtime_error("AlmoEDA: singular occupied overlap");
+        throw std::runtime_error("EDA: singular occupied overlap");
     for (int i = 0; i < k; ++i)
     {
         const double pivot = gram.data()[static_cast<std::size_t>(i) * (k + 1)];
         if (!(pivot > std::sqrt(std::numeric_limits<double>::epsilon())) || !std::isfinite(pivot))
-            throw std::runtime_error("AlmoEDA: rank-deficient occupied overlap");
+            throw std::runtime_error("EDA: rank-deficient occupied overlap");
     }
     constexpr double one = 1;
     dtrsm_("R", "L", "T", "N", &n, &k, &one, gram.data(), &k, columns, &n);
@@ -57,7 +57,7 @@ AlmoProjector::AlmoProjector(std::size_t n, std::size_t occupied)
 const RealMatrix& AlmoProjector::density(const RealMatrix& c, const RealMatrix& s)
 {
     if (c.shape() != dual_.shape() || s.shape() != density_.shape())
-        throw std::invalid_argument("AlmoEDA: inconsistent occupied dimensions");
+        throw std::invalid_argument("EDA: inconsistent occupied dimensions");
     const int n = static_cast<int>(c.shape(0));
     const int k = static_cast<int>(c.shape(1));
     gemm('N', 'N', n, k, n, 1, s.data(), n, c.data(), n, 0, sc_.data(), n);
@@ -128,14 +128,79 @@ void AlmoBlock::restrict_gradient(const RealMatrix& gradient, double* out) const
          m);
 }
 
+AlmoProduct almo_product(const Frame& frame, const IntegralView& ints, const std::array<AlmoMonomer, 2>& fragments)
+{
+    const int n = ints.n_basis;
+    const int occupied = ints.n_occ();
+    const int split = static_cast<int>(fragments[0].occupied.shape(1));
+    if (split + fragments[1].occupied.shape(1) != static_cast<std::size_t>(occupied))
+        throw std::invalid_argument("EDA: inconsistent occupied ranks");
+
+    std::array<std::vector<int>, 2> rows;
+    const auto mask = frame.span(kAtomGroupMask);
+    int ao = 0;
+    for (const auto& block : blocks_from_shells(ints.shells))
+    {
+        const int atom = ints.shell_atom.at(block.ao_start);
+        auto& indices = rows.at(mask[atom] - 1);
+        const int width = ints.spherical() ? 2 * block.l + 1 : block.n_cart;
+        for (int i = 0; i < width; ++i)
+            indices.push_back(ao++);
+    }
+    if (ao != n)
+        throw std::invalid_argument("EDA: inconsistent dimer AO dimension");
+    RealMatrix c = xt::zeros<double>({n, occupied});
+    std::array<RealMatrix, 2> local;
+    std::array<RealMatrix, 2> density;
+    for (int x = 0; x < 2; ++x)
+    {
+        const auto& mon = fragments[x];
+        const auto& idx = rows[x];
+        if (idx.size() != mon.occupied.shape(0) || idx.size() != mon.x.shape(1))
+            throw std::invalid_argument("EDA: inconsistent monomer AO dimension");
+        const int first = x == 0 ? 0 : split;
+        local[x] = xt::zeros<double>({static_cast<std::size_t>(n), idx.size()});
+        for (std::size_t i = 0; i < idx.size(); ++i)
+        {
+            for (std::size_t j = 0; j < idx.size(); ++j)
+                local[x](idx[i], j) = mon.x(i, j);
+            for (std::size_t j = 0; j < mon.occupied.shape(1); ++j)
+                c(idx[i], first + j) = mon.occupied(i, j);
+        }
+        density[x].resize({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
+        const auto* block = c.data() + static_cast<std::size_t>(first) * n;
+        gemm('N', 'T', n, n, static_cast<int>(mon.occupied.shape(1)), 2, block, n, block, n, 0, density[x].data(), n);
+    }
+
+    return {std::move(c), std::move(local), std::move(density), std::move(rows)};
+}
+
+double almo_electrostatic(const IntegralView& ints, const std::array<AlmoMonomer, 2>& fragments,
+                          const AlmoProduct& product, const RealMatrix& jb)
+{
+    const auto& density = product.density;
+    // Product of isolated determinants: nuclear and core differences plus
+    // Tr[P_A J(P_B)]. No interfragment exchange before antisymmetrization.
+    EnergySum electrostatic;
+    electrostatic.add(ints.V_nuc);
+    for (int x = 0; x < 2; ++x)
+    {
+        const auto& mon = fragments[x];
+        const auto& idx = product.rows[x];
+        electrostatic.add(-mon.nuclear);
+        for (std::size_t i = 0; i < idx.size(); ++i)
+        {
+            for (std::size_t j = 0; j < idx.size(); ++j)
+                electrostatic.add(density[x](idx[i], idx[j]) * (ints.Hcore(idx[i], idx[j]) - mon.core(i, j)));
+        }
+    }
+
+    electrostatic.add_products(density[0].data(), jb.data(), jb.size());
+    return electrostatic.value();
+}
+
 namespace
 {
-struct Monomer
-{
-    RealMatrix occupied, x, core;
-    double energy, nuclear;
-};
-
 class Polarization final : public cpu::Component
 {
   public:
@@ -176,7 +241,7 @@ class Polarization final : public cpu::Component
         a_.restrict_gradient(g, error_.data());
         b_.restrict_gradient(g, error_.data() + offset_);
         if (!std::isfinite(energy_) || !std::ranges::all_of(error_, [](double v) { return std::isfinite(v); }))
-            throw std::runtime_error("AlmoEDA: nonfinite constrained energy or gradient");
+            throw std::runtime_error("EDA: nonfinite constrained energy or gradient");
     }
 
     const ExactJK& jk_;
@@ -217,36 +282,36 @@ class BlockSCF final : public cpu::Driver<ATV::scf::Phase>
                 break;
             }
         }
-        throw std::runtime_error("AlmoEDA: constrained SCF did not converge");
+        throw std::runtime_error("EDA: constrained SCF did not converge");
     }
 };
 } // namespace
 } // namespace internal
 
-AlmoEDA::AlmoEDA(BasisSet basis, double tol, int max_iter) : basis_(basis), tol_(tol), max_iter_(max_iter)
+EDA::EDA(BasisSet basis, double tol, int max_iter) : basis_(basis), tol_(tol), max_iter_(max_iter)
 {
-    internal::check_tolerance("AlmoEDA", tol);
-    internal::check_max_iter("AlmoEDA", max_iter);
+    internal::check_tolerance("EDA", tol);
+    internal::check_max_iter("EDA", max_iter);
 }
 
-AlmoEDAResult AlmoEDA::calc_energy(const Frame& frame) const
+EDAResult EDA::calc_energy(const Frame& frame) const
 {
     if (units::needs_conversion(frame, "electronic"))
         return calc_energy(units::convert(frame, "electronic"));
-    const internal::DimerFragments pair(frame, {0, 0}, "AlmoEDA");
+    const internal::DimerFragments pair(frame, {0, 0}, "EDA");
     auto solve = [&](RHF& method, const Frame& geometry, const char* leg) {
         method.set_convergence(tol_, tol_);
         method.calc_energy(geometry);
         if (!method.converged() || !std::isfinite(method.energy()))
-            throw std::runtime_error(std::string("AlmoEDA: ") + leg + " RHF did not converge to a finite energy");
+            throw std::runtime_error(std::string("EDA: ") + leg + " RHF did not converge to a finite energy");
         if (method.n_dropped_ || method.integral_view_().has_ecp)
-            throw std::invalid_argument(std::string("AlmoEDA: ") + leg + " requires a full-rank all-electron basis");
+            throw std::invalid_argument(std::string("EDA: ") + leg + " requires a full-rank all-electron basis");
     };
     auto isolate = [&](int index) {
         RHF method(basis_, 0, tol_, max_iter_);
         solve(method, pair.monomer(index), index == 0 ? "monomer A" : "monomer B");
         const auto view = method.integral_view_();
-        return internal::Monomer{
+        return internal::AlmoMonomer{
             internal::gather_occupied_columns(method.determinant(), SlaterDeterminant::Spin::alpha), method.X_,
             view.Hcore, method.energy(), view.V_nuc};
     };
@@ -254,59 +319,8 @@ AlmoEDAResult AlmoEDA::calc_energy(const Frame& frame) const
     RHF dimer(basis_, 0, tol_, max_iter_);
     solve(dimer, frame, "dimer");
     const auto ints = dimer.integral_view_();
-    const int n = ints.n_basis;
-    const int occupied = ints.n_occ();
+    auto initial = internal::almo_product(frame, ints, fragments);
     const int split = static_cast<int>(fragments[0].occupied.shape(1));
-    if (split + fragments[1].occupied.shape(1) != static_cast<std::size_t>(occupied))
-        throw std::invalid_argument("AlmoEDA: inconsistent occupied ranks");
-
-    std::array<std::vector<int>, 2> rows;
-    const auto mask = frame.span(kAtomGroupMask);
-    int ao = 0;
-    for (const auto& block : blocks_from_shells(ints.shells))
-    {
-        const int atom = ints.shell_atom.at(block.ao_start);
-        auto& indices = rows.at(mask[atom] - 1);
-        const int width = ints.spherical() ? 2 * block.l + 1 : block.n_cart;
-        for (int i = 0; i < width; ++i)
-            indices.push_back(ao++);
-    }
-    if (ao != n)
-        throw std::invalid_argument("AlmoEDA: inconsistent dimer AO dimension");
-
-    // Product of isolated determinants: nuclear and core differences plus
-    // Tr[P_A J(P_B)]. No interfragment exchange before antisymmetrization.
-    internal::EnergySum electrostatic;
-    electrostatic.add(ints.V_nuc);
-    RealMatrix c = xt::zeros<double>({n, occupied});
-    std::array<RealMatrix, 2> local;
-    std::array<RealMatrix, 2> density;
-    for (int x = 0; x < 2; ++x)
-    {
-        const auto& mon = fragments[x];
-        const auto& idx = rows[x];
-        if (idx.size() != mon.occupied.shape(0) || idx.size() != mon.x.shape(1))
-            throw std::invalid_argument("AlmoEDA: inconsistent monomer AO dimension");
-        electrostatic.add(-mon.nuclear);
-        const int first = x == 0 ? 0 : split;
-        local[x] = xt::zeros<double>({static_cast<std::size_t>(n), idx.size()});
-        for (std::size_t i = 0; i < idx.size(); ++i)
-        {
-            for (std::size_t j = 0; j < idx.size(); ++j)
-                local[x](idx[i], j) = mon.x(i, j);
-            for (std::size_t j = 0; j < mon.occupied.shape(1); ++j)
-                c(idx[i], first + j) = mon.occupied(i, j);
-        }
-        density[x].resize({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
-        const auto* block = c.data() + static_cast<std::size_t>(first) * n;
-        linalg::internal::gemm('N', 'T', n, n, static_cast<int>(mon.occupied.shape(1)), 2, block, n, block, n, 0,
-                               density[x].data(), n);
-        for (std::size_t i = 0; i < idx.size(); ++i)
-        {
-            for (std::size_t j = 0; j < idx.size(); ++j)
-                electrostatic.add(density[x](idx[i], idx[j]) * (ints.Hcore(idx[i], idx[j]) - mon.core(i, j)));
-        }
-    }
 
     // Ordinary RHF prepares ExactJK with its default 1e-13 Schwarz cutoff.
     // Reuse the same integrals at every level, including the relaxed dimer.
@@ -319,18 +333,18 @@ AlmoEDAResult AlmoEDA::calc_energy(const Frame& frame) const
     }
 
     RealMatrix jb;
-    internal::Polarization step(ints, *jk, std::move(c), std::move(local), split, density[1], jb);
-    electrostatic.add_products(density[0].data(), jb.data(), jb.size());
+    internal::Polarization step(ints, *jk, std::move(initial.occupied), std::move(initial.local), split,
+                                initial.density[1], jb);
     const double e0 = fragments[0].energy + fragments[1].energy;
-    const double product = e0 + electrostatic.value();
+    const double product = e0 + internal::almo_electrostatic(ints, fragments, initial, jb);
     const double frozen = step.energy();
     if (!std::isfinite(product))
-        throw std::runtime_error("AlmoEDA: nonfinite product energy");
+        throw std::runtime_error("EDA: nonfinite product energy");
     ScfConverged criterion(tol_, tol_, true, step.energy(), step.error(), step.error());
     Frame work(frame);
     const int iterations = internal::BlockSCF{}.solve(work, step, criterion, max_iter_);
     if (step.energy() > frozen + tol_ || dimer.energy() > step.energy() + tol_)
-        throw std::runtime_error("AlmoEDA: variational order violated for frozen, block or relaxed energy");
+        throw std::runtime_error("EDA: variational order violated for frozen, block or relaxed energy");
     return {e0, product, frozen, step.energy(), dimer.energy(), iterations, criterion.diis_error()};
 }
 } // namespace ATV::cpu::scf
