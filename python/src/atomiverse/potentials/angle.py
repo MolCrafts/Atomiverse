@@ -10,6 +10,9 @@ Harmonic = _cpp.AngleHarmonic
 #: ``cpu::AngleCosine(K [energy] per type)`` / ``cuda::AngleCosine``.
 Cosine = _cpp.AngleCosine
 
+#: Periodic bend plus one damped Buckingham interaction per angle.
+CosineBuck6D = _cpp.AngleCosineBuck6D
+
 #: Displaced cosine with per-type depth (shift) or amplitude (delta) and theta0 [rad].
 CosineShift = _cpp.AngleCosineShift
 
@@ -28,6 +31,7 @@ __all__ = [
     "SDK",
     "Charmm",
     "Cosine",
+    "CosineBuck6D",
     "CosineShift",
     "CosineSquared",
     "Fourier",

@@ -181,6 +181,46 @@ For dynamics, pass the same term to `atv.md.MD.set_evaluator` and set a
 time integrator. See the [bonded roadmap](../roadmap/force-fields.md#1-bonded)
 for backend support.
 
+### Cosine angles with damped Buckingham endpoints
+
+For a MOF-FF angle, `CosineBuck6D` adds $K[1+\cos(n\theta-\phi)]$ to
+`energy_angle` and a damped Buckingham term to `energy_pair`. Each listed
+angle contributes once, even when two angles share their endpoints.
+Use the two nonzero minimum-image legs from the central atom to locate
+the endpoints. Their separation $r$ in that image determines the interaction
+
+$$
+U(r)=A e^{-\kappa r} - \frac{C r^8}{r^{14}+D},\qquad 0<r<r_c.
+$$
+
+Index $K$, positive integer $n$ and phase $\phi$ (radians) by angle type.
+Provide every unordered pair of atom types from zero, including diagonals.
+Each row gives $A,\kappa,C,D,r_c$ in run units of energy, inverse length,
+energy times length⁶, length¹⁴ and length. Use positive $\kappa,r_c$ and
+nonnegative $D$. Register a neighbor list covering the largest cutoff.
+When adding ordinary dispersion, supply the bonds and set its 1–3 weight
+to zero to avoid double counting. The angle adds no charge term.
+
+Reuse the periodic three-atom Frame from the preceding example.
+
+```python
+term = atv.potentials.angle.CosineBuck6D([2.75], [3], [np.deg2rad(37)], {(0, 0): (1030, 3.061, 457.179, 4.521, 3.2)})
+driver = atv.Evaluate(device="cpu", units="lj")
+driver.set_neighbor(atv.neighbor.NeighborList(term.cutoff, 0.3))
+driver.set_evaluator(term)
+driver.run(frame)
+print(frame.meta["energy_angle"], frame.meta["energy_pair"])
+```
+
+At the default `smooth=1`, `energy_shift=True` subtracts $U(r_c)$ inside
+the cutoff. For $0\le\mathrm{smooth}<1$, switching replaces the shift.
+Between $r_s=\mathrm{smooth}\,r_c$ and $r_c$, set $x=(r-r_s)/(r_c-r_s)$
+and $S=1-10x^3+15x^4-6x^5$. The angle convention uses energy $US$ and
+scaled radial force $-rU'S+US'$ with derivatives taken in $r$.
+This force is nonconservative. The bend also floors only the force
+denominator at $\sin\theta=0.001$. For energy conservation studies,
+disable switching and keep angles away from collinearity.
+
 ## Gaussian-basis SCF
 
 Hartree-Fock and Kohn-Sham DFT for molecules, with analytic gradients. Basis

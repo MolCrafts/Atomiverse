@@ -27,6 +27,7 @@
 #include "atomiverse/cpu/minimize/lbfgs.h"
 #include "atomiverse/cpu/minimize/sd.h"
 #include "atomiverse/cpu/potentials/angle_charmm.h"
+#include "atomiverse/cpu/potentials/angle_cosine_buck6d.h"
 #include "atomiverse/cpu/potentials/angle_cosine_shift.h"
 #include "atomiverse/cpu/potentials/angle_cosine_squared.h"
 #include "atomiverse/cpu/potentials/angle_fourier.h"
@@ -402,6 +403,39 @@ ATV_COMPONENT("kspace.fmm", kNoGradientIonic, backend::PeriodicFMM{});
 
 using namespace atv_perf;
 using namespace atv_perf::component;
+
+namespace atv_perf::component
+{
+inline constexpr Workload kBuck6DChains{[](int side) {
+                                            auto frame = chains(side);
+                                            const double shift = 0.5 * frame.box.lengths()[0] / side;
+                                            int axis = 0;
+                                            for (const auto& key : {kAtom_x, kAtom_y, kAtom_z})
+                                            {
+                                                for (auto& q : values(frame, key))
+                                                    q = frame.box.wrap_axis(q - shift, axis);
+                                                ++axis;
+                                            }
+                                            const auto count = frame.span(kAtom_num_angle);
+                                            auto types = frame.span(kAtom_angle_type);
+                                            for (int i = 0; i < frame.nlocal(); ++i)
+                                            {
+                                                frame.span(kAtom_type)[i] = i % 2;
+                                                for (int j = 0; j < count[i]; ++j)
+                                                    types(i, j) = i / side % 2;
+                                            }
+                                            return frame;
+                                        },
+                                        36, 100, kChains.dt};
+} // namespace atv_perf::component
+
+ATV_COMPONENT("angle.cosine-buck6d", kBuck6DChains,
+              backend::AngleCosineBuck6D{{2.75, 1.5},
+                                         {3, 2},
+                                         {37 * std::numbers::pi / 180, 0.},
+                                         {{{0, 0}, {71, 2.1, 5, 2, 2.5}},
+                                          {{0, 1}, {1030, 3.061, 457.179, 4.521, 2.5}},
+                                          {{1, 1}, {71, 2.1, 5, 2, 2.5}}}});
 
 // atv_perf run --case component.angle.mwlc-cpu --size 36 --steps 200 --threads 1 --warmup 1 --repeats 1 --json -
 // 46,656 atoms at density 0.8, 23,328 alternating angles, periodic chains. LJ cutoff 2.5, skin 0.3.
