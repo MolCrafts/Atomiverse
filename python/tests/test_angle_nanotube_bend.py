@@ -5,9 +5,9 @@ from pathlib import Path
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
-skip_module_unless("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS")
+skip_module_unless("ATV_BUILD_POTENTIALS")
 
 import atomiverse as atv
 
@@ -56,7 +56,7 @@ def _frame(index, repeat=1):
 
 
 @pytest.mark.parametrize("index", range(len(_CASES)))
-@pytest.mark.parametrize("md,repeat", [(False, 1), (True, 1), (False, 17)])
+@pytest.mark.parametrize("md,repeat", [(False, 1), pytest.param(True, 1, marks=needs("ATV_BUILD_MD")), (False, 17)])
 def test_bending_matches_pin(index, md, repeat):
     frame = _frame(index, repeat)
     driver = (atv.md.MD if md else atv.Evaluate)(device="cpu", units="metal")
