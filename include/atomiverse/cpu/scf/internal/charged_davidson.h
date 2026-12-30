@@ -242,7 +242,10 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
         const auto order = charged_ritz<Hermitian>(matrix, wr, wi, right);
         // A real doublet can appear as a conjugate pair in a truncated basis.
         // Keep both columns even when the requested range ends on the first.
-        const int targets = roots + (!Hermitian && wi(order[roots - 1]) > 0 ? 1 : 0);
+        const auto complete_pairs = [&](int count) {
+            return !Hermitian && wi(order[count - 1]) > 0 ? count + 1 : count;
+        };
+        const int targets = complete_pairs(roots);
         Result result;
         std::vector<Vector> corrections;
         for (int r = 0; r < targets; ++r)
@@ -300,9 +303,7 @@ Result charged_davidson(const std::vector<double>& diagonal, int roots, Action a
             else
             {
                 // Retain neighbouring Ritz pairs together across a dense excitation band.
-                const int guesses = static_cast<int>(seeds.size());
-                const int keep = guesses + (wi(order[guesses - 1]) > 0 ? 1 : 0);
-                basis.restart(right, order, keep);
+                basis.restart(right, order, complete_pairs(static_cast<int>(seeds.size())));
             }
         }
         const int before = basis.size();
