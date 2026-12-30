@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <tuple>
@@ -94,13 +93,20 @@ void BondGaussian::compute(const LaunchContext& ctx)
         {
             const double delta = r - peak.center;
             const double slope = delta * peak.inverse_square;
-            const double g = peak.height * std::exp(-2 * delta * slope);
+            const double weight = std::exp(-2 * delta * slope);
+            const double g = peak.height * weight;
+            // Even a normal total can hide a lost peak if the height is large.
+            if (!std::isnormal(weight) || !std::isnormal(g) || !std::isnormal(peak.inverse_square))
+            {
+                sum = 0;
+                break;
+            }
             sum += g;
             if (derivative)
                 moment += g * slope;
         }
         double log_sum, ratio;
-        if (sum >= std::numeric_limits<double>::min() && std::isfinite(sum) && std::isfinite(moment / sum))
+        if (std::isnormal(sum) && std::isfinite(moment / sum))
         {
             log_sum = std::log(sum);
             ratio = moment / sum;
