@@ -1249,11 +1249,15 @@ template <bool Collocate>
 void ortho_cxyz_to_grid(const UniformGrid& grid, bool periodic, const double pc[3], double zetp, double radius,
                         const AngularMax& most, double* cxyz, double* grid_io)
 {
-    const auto contract = [&]<int Z>() {
+    const auto contract = [&]<int Z> {
         if (most.total == Z && most.axis[0] == Z && most.axis[1] == Z)
+        {
             contract_sphere<Collocate, Z, true>(grid, periodic, pc, zetp, radius, most, cxyz, grid_io);
+        }
         else
+        {
             contract_sphere<Collocate, Z, false>(grid, periodic, pc, zetp, radius, most, cxyz, grid_io);
+        }
     };
     switch (most.axis[2])
     {
