@@ -8,6 +8,8 @@ BJ 0.754 1.102 case.molden pbe, in order of the printed lines
 'moments and volumes' (M1², M2², M3², V), 'atomic polarizabilities' (alpha)
 and Z minus 'hirshfeld charges' (population), interleaved per atom,
 'coefficients and distances' (i, j, C6, C8, C10, Rvdw), 'dispersion energy' (Ha).
+The separate force table stacks the three 'dispersion forces' blocks (Fx, Fy, Fz
+in Ha/Bohr) in the same water, dimer, cluster order.
 """
 
 from pathlib import Path
@@ -22,6 +24,7 @@ skip_module_unless("ATV_BUILD_HF")
 
 # Match the archive's offset in Bohr, retaining the public Å convention.
 _A2 = 1.102 / 0.52917720859 / _ANGSTROM_IN_BOHR
+_FORCES = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/xdm_molecular_fixed_forces.npy")
 
 
 def test_constructor_parameters_are_read_only():
@@ -30,6 +33,12 @@ def test_constructor_parameters_are_read_only():
     for name, value in (("basis", "6-31G"), ("a1", 0.6), ("a2", 2.0)):
         with pytest.raises(AttributeError):
             setattr(model, name, value)
+
+
+@pytest.mark.parametrize("a1, a2", [(-0.1, _A2), (0.754, 0), (np.nan, _A2), (0.754, np.inf)])
+def test_constructor_rejects_invalid_damping(a1, a2):
+    with pytest.raises(ValueError, match="finite a1"):
+        atv.scf.XDM("STO-3G", a1, a2)
 
 
 def _decks():
@@ -75,6 +84,26 @@ def test_calc_energy_and_diagnostics(deck):
         records[0].alpha = 0
 
 
+def test_fixed_forces_are_independent_snapshots():
+    model = atv.scf.XDM("STO-3G", 0.754, _A2)
+    with pytest.raises(RuntimeError, match="calc_energy"):
+        _ = model.fixed_forces
+    snapshots = []
+    for frame, c, eps, *_ in _decks():
+        model.calc_energy(frame, c, eps)
+        forces = model.fixed_forces
+        assert forces.shape == (len(frame["atoms"]["x"]), 3)
+        assert forces.dtype == np.float64
+        np.testing.assert_allclose(forces.sum(axis=0), 0, atol=1e-16, rtol=0)
+        snapshots.append(forces)
+        with pytest.raises(AttributeError):
+            model.fixed_forces = forces
+        model.fixed_forces[:] = 0
+        np.testing.assert_array_equal(model.fixed_forces, forces)
+    del model
+    np.testing.assert_allclose(np.vstack(snapshots), _FORCES, atol=1e-9, rtol=0)
+
+
 def test_calc_energy_detects_wrong_damping():
     frame, c, eps, _, _, energy = next(_decks())
     model = atv.scf.XDM("STO-3G", 0.8, _A2)
@@ -97,16 +126,51 @@ def test_calc_energy_rejects_invalid_orbitals_and_species():
         model.calc_energy(frame, c, eps)
 
 
-def test_calc_energy_retains_rks_reference():
+@pytest.mark.parametrize("retained", [True, False], ids=["retained", "explicit"])
+def test_calc_energy_with_rks_reference(retained):
     frame, *_, energy = next(_decks())
     ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-12)
     ks.calc_energy(frame)
     scf_energy = frame.meta["energy"]
-    model = atv.scf.XDM(ks, 0.754, _A2)
-    del ks
+    for i, axis in enumerate("xyz"):
+        frame["atoms"]["f" + axis] = np.arange(3.0) + i
+    model = atv.scf.XDM(ks if retained else "STO-3G", 0.754, _A2)
+    if retained:
+        del ks
+        actual = model.calc_energy(frame)
+    else:
+        actual = model.calc_energy(frame, ks)
     assert (model.basis, model.a1, model.a2) == ("STO-3G", 0.754, _A2)
-    assert model.calc_energy(frame) == pytest.approx(energy, abs=1e-10, rel=0)
+    assert actual == pytest.approx(energy, abs=1e-10, rel=0)
+    np.testing.assert_allclose(model.fixed_forces, _FORCES[:3], atol=1e-6, rtol=0)
     assert frame.meta["energy"] == scf_energy
+    for i, axis in enumerate("xyz"):
+        np.testing.assert_array_equal(frame["atoms"]["f" + axis], np.arange(3.0) + i)
+
+
+def test_calc_energy_matches_unwrapped_rks_centers_in_order():
+    frame, *_, energy = next(_decks())
+    ks = atv.scf.RKS("STO-3G", "PBE", tol=1e-12)
+    ks.calc_energy(frame)
+    model = atv.scf.XDM(ks, 0.754, _A2)
+    atoms = frame["atoms"]
+    atoms["x"][1] += 20.0
+    for key, flags in (("ix", [0, -1, 0]), ("iy", [0, 0, 0]), ("iz", [0, 0, 0])):
+        atoms[key] = np.array(flags, dtype=np.int32)
+    assert model.calc_energy(frame) == pytest.approx(energy, abs=1e-10, rel=0)
+    previous = model.fixed_forces
+    atoms["y"][:] += 1.0
+    with pytest.raises(ValueError, match="geometry"):
+        model.calc_energy(frame)
+    np.testing.assert_array_equal(model.fixed_forces, previous)
+
+    reordered, *_ = next(_decks())
+    for axis in "xyz":
+        column = reordered["atoms"][axis]
+        column[1], column[2] = column[2], column[1]
+    with pytest.raises(ValueError, match="atom order"):
+        model.calc_energy(reordered, ks)
+    np.testing.assert_array_equal(model.fixed_forces, previous)
 
 
 def test_calc_energy_requires_matching_converged_reference():

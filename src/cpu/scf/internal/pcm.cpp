@@ -2,6 +2,7 @@
 /// @brief C-PCM / COSMO / IEF-PCM cavity + continuum solve + AO reaction field.
 
 #include "atomiverse/cpu/scf/internal/pcm.h"
+#include "rys_pair.h"
 
 #include <algorithm>
 #include <cmath>
@@ -358,19 +359,33 @@ void Pcm::prepare(const std::vector<native::Shell>& shells, const xt::xtensor<do
 {
     const auto n = c2s.size() == 0 ? shells.size() : c2s.shape(1);
     n_ao_ = static_cast<int>(n);
-    V_unit_.resize(pos_.size() * n * n);
+    V_unit_.assign(pos_.size() * n * n, 0.0);
     if (n == 0)
         return;
 
     const auto blocks = blocks_from_shells(shells);
-    const int n_blocks = static_cast<int>(blocks.size());
+    // Prepare molecular Gaussian products once for all surface points. The Coulomb
+    // norm of a normalized probe is sqrt(ξ sqrt(2/π)). By Cauchy-Schwarz, limiting
+    // the discarded product norm to ε / max_probe_norm costs at most ε per AO
+    // potential. RysPair divides this budget among the primitive products.
+    const double max_probe_norm = std::sqrt(std::ranges::max(xi_) * std::sqrt(2.0 / units::pi));
+    std::vector<RysPair> pairs;
+    for (std::size_t i = 0; i < blocks.size(); ++i)
+    {
+        for (std::size_t j = 0; j <= i; ++j)
+        {
+            pairs.emplace_back(blocks[i], blocks[j], 1.0 / max_probe_norm);
+            if (pairs.back().products.empty())
+                pairs.pop_back();
+        }
+    }
     const int nt = n_tesserae();
     // One contiguous column per surface charge for both BLAS contractions.
 #pragma omp parallel
     {
         xt::xtensor<double, 2> cart;
         if (c2s.size() != 0)
-            cart.resize({shells.size(), shells.size()});
+            cart = xt::zeros<double>({shells.size(), shells.size()});
         double buf[kMaxNCart * kMaxNCart];
 #pragma omp for schedule(static)
         for (int k = 0; k < nt; ++k)
@@ -384,26 +399,23 @@ void Pcm::prepare(const std::vector<native::Shell>& shells, const xt::xtensor<do
             const double norm = native::phys_norm(alpha);
             const auto& point = pos_[ku];
             const native::ShellBlock probe{1, &alpha, &norm, {point[0], point[1], point[2]}, 0, 1, 0};
-            for (int i = 0; i < n_blocks; ++i)
+            const RysPair charge(probe, probe, 0.0);
+            for (const auto& pair : pairs)
             {
-                for (int j = 0; j <= i; ++j)
+                const auto& A = pair.a;
+                const auto& B = pair.b;
+                std::fill_n(buf, A.n_cart * B.n_cart, 0.0);
+                pair.accumulate(charge, buf, 0.0);
+                for (int ia = 0; ia < A.n_cart; ++ia)
                 {
-                    const auto& A = blocks[static_cast<std::size_t>(i)];
-                    const auto& B = blocks[static_cast<std::size_t>(j)];
-                    const int nab = A.n_cart * B.n_cart;
-                    std::fill_n(buf, nab, 0.0);
-                    native::eri_block(A, B, probe, probe, buf);
-                    for (int ia = 0; ia < A.n_cart; ++ia)
+                    for (int ib = 0; ib < B.n_cart; ++ib)
                     {
-                        for (int ib = 0; ib < B.n_cart; ++ib)
-                        {
-                            const double v = buf[static_cast<std::size_t>(ia * B.n_cart + ib)];
-                            const int row = A.ao_start + ia;
-                            const int col = B.ao_start + ib;
-                            V[row * shells.size() + col] = -v;
-                            if (i != j)
-                                V[col * shells.size() + row] = -v;
-                        }
+                        const double v = buf[static_cast<std::size_t>(ia * B.n_cart + ib)];
+                        const int row = A.ao_start + ia;
+                        const int col = B.ao_start + ib;
+                        V[row * shells.size() + col] = -v;
+                        if (A.ao_start != B.ao_start)
+                            V[col * shells.size() + row] = -v;
                     }
                 }
             }

@@ -22,9 +22,14 @@ gradient-dependent energy density, or use the default `"rho"` for a local functi
 The [continuum solvation example](../tutorial/molecular-environment.md#continuum-solvation)
 uses `atv.scf.CPCM` for RHF energies and forces and
 `atv.scf.UHFCPCM(basis, n_alpha, n_beta, eps=78.4, charge=0, tol=1e-11, max_iter=200)`
-for UHF energies. Both correspond to `WithSolvent` with `SolventModel::CPCM`.
+for UHF energies. For Kohn–Sham energies, use
+`atv.scf.RKSCPCM(basis, xc, eps=78.4, charge=0, tol=1e-11, max_iter=200)` or
+`atv.scf.UKSCPCM(basis, n_alpha, n_beta, xc, eps=78.4, charge=0, tol=1e-11, max_iter=200)`.
+They accept the molecular `xc` names and both `set_grid` overloads of the
+corresponding gas-phase methods. Only the RHF wrapper provides forces.
+All four use `WithSolvent` with `SolventModel::CPCM`.
 Read the constructor arguments as properties, including `n_alpha` and `n_beta`
-on `UHFCPCM`. Both methods also expose `radii_scale`, `damping`, `diis_history`,
+on both unrestricted methods. All four also expose `radii_scale`, `damping`, `diis_history`,
 `diis_start` and `residual_tol`. These properties are read-only.
 Calling `set_convergence(tol)` restores `residual_tol` to `sqrt(tol)` even
 after an explicit residual threshold.
@@ -40,9 +45,14 @@ For the correlation energy and full singlet spectrum, see the
 
 The [HCl example](../tutorial/ch04-basis-sets.md#hcl-in-sto-3g) uses
 Cartesian STO-3G and reads the energy and forces from one RHF calculation.
+For [open-shell X2C](../tutorial/ch04-basis-sets.md#open-shell-x2c), call
+`uhf.set_x2c(true)` in C++ or construct `atv.scf.UHF(..., x2c=True)` in Python.
+Both spin channels share the same scalar core.
 
-The [Python RHFHessian example](../user-guide/python.md#gaussian-scf-single-point-and-forces)
-uses `Hessian<RHF>::run(frame)` to return the Cartesian energy derivatives.
+The [Python RHFHessian and UHFHessian example](../user-guide/python.md#gaussian-scf-single-point-and-forces)
+uses `Hessian<RHF>::run(frame)` and `Hessian<UHF>::run(frame)` for the
+unweighted nuclear Hessian in eV/Å². Cartesian and real spherical atomic
+orbitals give the same nuclear indexing, with three rows per atom.
 
 After `rhf.calc_energy(frame)`, use `Stability<RHF>{rhf}.run()` for real orbital
 stability. The [RHF tutorial](../tutorial/ch02-rhf.md#check-whether-a-converged-rhf-state-is-stable)
@@ -59,6 +69,14 @@ and spin-mixing minima and flags. See the [UHF example](../tutorial/ch03-open-sh
 ::: ATV::cpu::scf::Stability< UHF >
 
 ::: ATV::cpu::scf::UHFStabilityResult
+
+For a real ROHF reference, `Stability<ROHF>{rohf}.run()` in C++ and
+`atv.scf.Stability(rohf).run()` in Python return the internal minimum and
+its flag. See [ROHF orbital stability](../tutorial/methods/scf-rohf.md#internal-orbital-stability).
+
+::: ATV::cpu::scf::Stability< ROHF >
+
+::: ATV::cpu::scf::ROHFStabilityResult
 
 ## UCCSD ground-state energy
 
@@ -94,6 +112,11 @@ largest absolute component of an unmixed amplitude update. A successful
 solve writes the total energy in eV to this Frame. Failure leaves its
 previous energy intact. UCCSD correlates all electrons. See the
 [UCCSD roadmap](../roadmap/post-hf.md) for basis and backend limits.
+
+For vertical electron attachment, call `cc.eom_ea_ccsd(frame, n_states=1)`.
+The result pairs ascending signed gaps in eV with normalized right residuals
+in Hartree. The [water cation example](../tutorial/methods/scf-eom-cc.md#vertical-attachment-to-an-open-shell)
+explains how the two spin channels contribute and which energy the Frame receives.
 
 ## Coupled cluster
 

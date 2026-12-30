@@ -328,7 +328,7 @@ Hand-coded; libxc is an optional test oracle only (`ATV_BUILD_XC_ORACLE`).
 | Other RSH / screened hybrids | ○ | ○ | |
 | B2PLYP | ✓ | ○ | [scf/rks][scf-rks], `b2plyp-h2o`: hybrid KS + scaled RMP2 energy via `RKS.b2plyp(frame)`. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/scf/rks) |
 | Other double hybrids | ○ | ○ | |
-| HF-3c / PBEh-3c / … | ◐ | ○ | [HF-3c molecular energies](../../python/tests/test_hf3c.py) with MINIX, D3(BJ), gCP and SRB on S22-4 and S22-8. Spherical def2-mSVP with automatic def2-ECP is available. PBEh-3c and the other composites remain open. [evidence](../../python/tests/test_scf.py) |
+| HF-3c / PBEh-3c / … | ◐ | ○ | [HF-3c molecular energies](../../python/tests/test_hf3c.py) with MINIX, D3(BJ), gCP and SRB on S22-4 and S22-8. [Standalone molecular gCP](../../python/tests/test_gcp.py) supplies energies and analytic forces for both fits. [Spherical def2-mSVP](../../python/tests/test_scf.py) includes automatic def2-ECP. Full PBEh-3c and the other composites remain open. |
 
 ## 3. Dispersion and nonlocal correlation
 
@@ -497,7 +497,7 @@ converged state. `GPWEvaluator` wraps it for the electronic propagators.
 | Multigrid collocation | ✓ | ◐ | [gpw/rks][gpw-rks], [gpw/uks][gpw-uks]; CUDA MG energy CPU-twin slice exists |
 | Metallic smearing | ✓ | ◐ | [pw/smearing][pw-smear], [gpw/rks][gpw-rks]; CUDA PW Γ fixed/FD restricted/collinear E/F/strain-FD stress passes; broader CUDA settings and CUDA GPW smearing are open. CPU PW LSDA MP1 with an empty minority seed passes QE 7.6 energy, forces, stress and both strain checks at .025 and .04 Ry on Γ and 2×2×2. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/pw/empty-spin) CPU collinear PW MP1 with an empty spin seed matches QE 7.6 for PBE, PBEsol, RevPBE and RPBE on H at Γ (.04 Ry) and 2×2×2 (.025 and .04 Ry), plus PBE H₂ on 2×2×2 (.04 Ry). Stress remains numerical. At .002 Ry on 2×2×2 meshes, both direct SCF and final-band calculations reproduce the negative MP1 minority populations reported by QE 7.6 for PBE H, PBEsol H and PBE H₂. The signed MP1 force checks also pass on those three meshes. |
 | Bands / DOS post-process | ✓ | ○ | [PW Si₂ paths and meshes][pw-bands] (QE 7.6, fixed and FD, restricted and collinear), [gpw/bands-dos][gpw-bands] |
-| GPW bands / DOS | ✓ | ○ | Si and smeared Na₂ spectra match CP2K 2026.2. Na₂ paths and meshes use analytic local GTH at 150 and 600 Ry with EPS_DEFAULT 1e-7. Grid sampling misses the Na₂ spectral gates and is checked separately for 150 Ry energy stability. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/bands-dos) |
+| GPW bands / DOS | ✓ | ○ | Si and smeared Na₂ spectra match CP2K 2026.2. Na₂ paths and meshes use analytic local GTH at 150 and 600 Ry with EPS_DEFAULT 1e-7. Grid sampling misses the Na₂ spectral gates and is checked separately for 150 Ry energy stability. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/gpw/bands-dos) [evidence](../../python/tests/test_gpw.py) |
 
 ## 7. Validation gaps
 

@@ -109,8 +109,8 @@ Its exposure decreases smoothly inside neighbouring spheres
 ([Lange and Herbert, 2010](https://doi.org/10.1063/1.3511297)).
 Both nuclei and electrons interact with the same Gaussian.
 With \(B_{k,\mu\nu}=(\mu\nu|\rho_k)\), the potential is
-\(V=v_{\rm nuc}-B:P\). RHF already includes both spins in \(P\).
-UHF uses \(P=P_\alpha+P_\beta\) and adds the same reaction field
+\(V=v_{\rm nuc}-B:P\). RHF or RKS already includes both spins in \(P\).
+UHF or UKS uses \(P=P_\alpha+P_\beta\) and adds the same reaction field
 \(-B^Tq\) to both Fock matrices before mixing.
 
 C-PCM solves \(S q=-f V\) with \(f=(\varepsilon-1)/(\varepsilon+x)\)
@@ -195,6 +195,29 @@ if not result.converged:
     raise RuntimeError("Water cation did not converge")
 print("Cation total (Ha)", result.energy_ha)
 print("Electrostatic contribution (Ha)", ion.e_solvent())
+```
+
+For Kohn–Sham energies, use the same `frame` and choose a molecular
+functional. Here PBE treats neutral water with doubly occupied orbitals
+and the doublet cation with separate spin densities. The XC grid defaults
+to `Fine`. Select `SG0` or `SG1` by name, or use `set_grid(50, 302)`
+for 50 radial shells with 302 angular points each. This changes the XC
+quadrature only. Both methods use the same cavity limits as `CPCM` and
+provide energies only. With a partially occupied degenerate shell, UKS
+orients the initial core orbitals consistently in vacuum and in solution.
+Later iterations can relax freely. Compare the same orbital occupation
+when several open-shell solutions exist.
+
+```python
+neutral = atv.scf.RKSCPCM("6-31G*", "PBE")
+cation = atv.scf.UKSCPCM("6-31G*", 5, 4, "PBE", charge=1)
+for method in (neutral, cation):
+    method.set_grid("Fine")
+    method.set_convergence(1e-11, residual=1e-9)
+    if not method.calc_energy(frame).converged:
+        raise RuntimeError("Solvated PBE did not converge")
+    print(method.charge, method.xc, method.grid)
+    print("Total (Ha)", method.energy(), "Charging energy (Ha)", method.e_solvent())
 ```
 
 Changing a setting clears the last result. When reusing a C-PCM solver, check `converged()` after each run. Before the
@@ -349,6 +372,69 @@ Supply a list of
 With metal units distances are in Å, energies in eV and forces in eV/Å.
 The residual sums all Frame forces immediately after embedding scatter,
 before the cross LJ term. Use the coupling alone to check force balance.
+
+### Polarize the MM sites
+
+Use `QmmmPolarizable` for a finite cluster with one isotropic polarizability
+per MM atom. Here the two MM sites respond to a helium nucleus and to each
+other. The explicit nuclear evaluator places $Z$ in elementary charges on
+the private QM frame. The classical charge of the helium stays zero.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("x", np.array([0.0, 2.0, -1.0]))
+atoms.insert("y", np.array([0.0, 0.0, 2.0]))
+atoms.insert("z", np.zeros(3))
+atoms.insert("atomic_number", np.array([2, 8, 8], np.uint64))
+atoms.insert("type_id", np.ones(3, np.uint64))
+atoms.insert("qm", np.array([1, 0, 0], np.uint64))
+atoms.insert("charge", np.array([0.0, 0.23, -0.31]))
+frame["atoms"] = atoms
+
+term = atv.scf.QmmmPolarizable([], lj_cutoff=4.0, embed_cutoff=4.0)
+term.set_evaluator(atv.scf.NuclearSiteEvaluator())
+term.set_polarization(alpha=0.85, thole_a=0.39)
+term.set_convergence(1e-12)
+term.set_max_iter(100)
+driver = atv.Evaluate(units="metal").set_evaluator(term)
+driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
+driver.run(frame)
+print(frame.meta["energy"], term.last_pol_energy(), term.last_pol_iters())
+print(np.column_stack([frame["atoms"]["induced_dipole_" + k] for k in "xyz"]))
+print(frame["atoms"]["fx"])
+```
+
+The permanent field $E$ uses the nearest images of the real QM charges
+and all other MM charges, without damping or a cutoff. The neighbor list
+must cover every such pair on one rank, excluding the skin. The two
+constructor cutoffs apply only to shifted cross LJ and embedding sites.
+The MM dipole tensor and any link bonds use the supplied images.
+Link hydrogens contribute to the engine energy only as part of the capped
+region and supply no separate polarization sources.
+
+The Applequist equations are $\mu=\alpha(E+T\mu)$ with zero diagonal blocks
+of $T$. For displacement $d$ of length $r$, the Thole tensor is
+$T_{ij}=3[1-(1+t)e^{-t}]dd^T/r^5-(1-e^{-t})I/r^3$ with
+$t=(a r)^3/\alpha$. Set `thole_a=0` for the bare tensor or `alpha=0` to
+turn induction off. The iteration starts at zero and stops when every
+component changes by less than the tolerance. Exhausting the budget raises
+an error. In metal units $\alpha$ is in Å³ and both the tolerance and the
+returned moments are in e·Å. QM rows have zero moments.
+
+The total adds the embedded engine energy, cross LJ and
+$-K\mu^T E/2$ once each. Read them with `last_qm_energy()`,
+`last_mm_energy()` and `last_pol_energy()`. Polarization forces differentiate
+the stationary energy at fixed source charges. With `RHF` or `RKS` the
+sources are Mulliken charges from the embedded density. The dipoles do
+not feed back into the density and their force contribution omits the
+response of the Mulliken charges. Use the nuclear evaluator for a fixed
+prescription without electrons.
 
 ### Relax a link partner in an electrostatic field
 
@@ -525,6 +611,12 @@ images. This coupling rejects coincident endpoints.
 positive Lennard–Jones well depth if the sites coincide after minimum
 imaging. Both geometry checks report the zero-based QM and MM row numbers
 in a `std::invalid_argument` exception.
+
+With induction enabled (`alpha > 0`), each MM site in `QmmmPolarizable`
+must have a positive, finite nearest-image distance to every other atom.
+This includes uncharged sites, even with an empty LJ table. Each MM–MM
+pair must also have a positive, finite distance in the supplied images
+used for the dipole tensor.
 
 ## Relax a mechanically embedded molecule
 

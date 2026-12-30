@@ -65,7 +65,9 @@
 ::: ATV::cpu::QmmmElectrostatic
 ::: ATV::cpu::QmmmMechanical
 ::: ATV::cpu::QmmmOniom
+::: ATV::cpu::QmmmPolarizable
 ::: ATV::cpu::RESPCharges
+::: ATV::cpu::RESPCharges::fit_two_stage
 ::: ATV::cpu::scf::ADC
 ::: ATV::cpu::scf::ADC< UHF >
 ::: ATV::cpu::scf::ADC2Result
@@ -86,6 +88,8 @@
 ::: ATV::cpu::scf::CASSCF::calc_forces
 ::: ATV::cpu::scf::CASSCFResult
 ::: ATV::cpu::scf::CCSD
+::: ATV::cpu::scf::CCSD::calc_density
+::: ATV::cpu::scf::CCSDDensityResult
 ::: ATV::cpu::scf::CCSDResult
 ::: ATV::cpu::scf::ComplexGHF
 ::: ATV::cpu::scf::Counterpoise
@@ -113,6 +117,8 @@
 ::: ATV::cpu::scf::G0W0::set_contour
 ::: ATV::cpu::scf::G0W0::solve_cd
 ::: ATV::cpu::scf::G0W0Result
+::: ATV::cpu::scf::GCP
+::: ATV::cpu::scf::GCP::Method
 ::: ATV::cpu::scf::GF2
 ::: ATV::cpu::scf::GF2Result
 ::: ATV::cpu::scf::GHF

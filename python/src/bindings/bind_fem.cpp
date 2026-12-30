@@ -12,6 +12,7 @@
 #include "result_array.h"
 
 #include <nanobind/stl/array.h>
+#include <nanobind/stl/optional.h>
 #include <nanobind/stl/pair.h>
 #include <nanobind/stl/shared_ptr.h>
 #include <nanobind/stl/vector.h>
@@ -203,28 +204,51 @@ void bind_fem(nb::module_& m)
             "omega has shape (f,) in rad/s and modes has shape (f, D) in kg^(-1/2) with SI inputs. "
             "Rows follow ascending frequency, including zeros. Columns follow node then component.");
 
-    nb::class_<fem::StaticProblem>(m, "StaticProblem", "A linear static problem K u = f on the mesh of a molpy.Frame.")
+    nb::class_<fem::RigidPlane>(m, "RigidPlane", "Frictionless half-space n·x >= offset [m]. The normal is normalized.")
+        .def(
+            "__init__",
+            [](fem::RigidPlane* self, const std::array<double, 3>& normal, double offset) {
+                new (self) fem::RigidPlane({normal[0], normal[1], normal[2]}, offset);
+            },
+            nb::arg("normal"), nb::arg("offset"))
+        .def_prop_ro(
+            "normal",
+            [](const fem::RigidPlane& plane) {
+                const auto& n = plane.normal();
+                return std::array{n.x(), n.y(), n.z()};
+            },
+            "Unit direction of the force on the body.")
+        .def_prop_ro("offset", &fem::RigidPlane::offset, "Signed distance from the origin [m].");
+
+    nb::class_<fem::StaticProblem>(m, "StaticProblem",
+                                   "Static equilibrium on a molpy.Frame mesh, optionally with rigid contact.")
         .def(nb::init<double>(), nb::arg("tol") = 1e-6, "tol is the largest relative residual accepted from a solver.")
         .def("set_element", &fem::StaticProblem::set_element, nb::arg("element"))
         .def("set_weak_form", &fem::StaticProblem::set_weak_form, nb::arg("weak_form"))
         .def("set_linear_solver", &fem::StaticProblem::set_linear_solver, nb::arg("linear_solver"))
+        .def("set_contact", &fem::StaticProblem::set_contact, nb::arg("plane").none(),
+             "Constrain nodes.contact_candidate (int32, 0 or 1) against a RigidPlane. None disables contact.")
+        .def_prop_ro("contact", &fem::StaticProblem::contact, nb::rv_policy::copy, "The current RigidPlane or None.")
         .def(
             "run",
-            [](const fem::StaticProblem& self, nb::object frame_obj) {
+            // NOLINTNEXTLINE(performance-unnecessary-value-param): snapshot plane and components before releasing the GIL
+            [](fem::StaticProblem self, nb::object frame_obj) {
                 auto frame = borrow_molpy_frame(std::move(frame_obj));
                 const auto unknowns = self.unknowns();
-                auto work = fem::from_molpy(*frame, unknowns);
+                const bool contact = self.contact().has_value();
+                auto work = fem::from_molpy(*frame, unknowns, contact);
                 double residual = 0;
                 {
                     nb::gil_scoped_release release;
                     residual = self.run(work);
                 }
-                fem::to_molpy(work, *frame, unknowns);
+                fem::to_molpy(work, *frame, unknowns, contact);
                 return residual;
             },
             nb::arg("frame"),
             "Solve for every unknown that is not held and write it to the "
-            "frame. Returns the relative residual.");
+            "frame. Returns the relative residual. With contact, write contact_gap [m], contact_f{x,y,z} and "
+            "support_f{x,y,z} [N] and return the maximum scaled contact and equilibrium error.");
 }
 
 #endif // ATV_HAS_FEM

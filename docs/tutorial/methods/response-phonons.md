@@ -69,7 +69,10 @@ print(path.compute(modes, unit).frequencies_cm)
 
 Configure the driver before the first run. Repeats default to one on each
 axis. The chain uses `LJCut` (ε in eV, σ and cutoff in Å).
-Mass weighting uses IUPAC-2013 masses from `atomic_number` (Z = 1–18).
+Both the supercell and the dispersion use isotope-averaged IUPAC 2013
+weights from `atomic_number` (Z = 1–42, 44–60, 62–83 or 90–92).
+They ignore `mass`. An unsupported number raises `ValueError`. Check that
+the evaluator also has parameters for the elements in the unit cell.
 The input frame stays unchanged. Pass the same unit cell and atom order to
 `compute` each time you reuse the force constants.
 
@@ -229,7 +232,7 @@ run and leave the evaluator idle while the driver uses it. PW needs a
 periodic box and no neighbor list. If more than one potential describes
 one element, supply zero-based `pw_species` indices as a uint64 atom
 column. The driver repeats those indices with the basis. Mass weighting
-uses `atomic_number` (Z = 1–18).
+uses the same IUPAC 2013 weights as the supercell calculation above.
 
 Choose the electronic k points and FFT grid for the **expanded cell**.
 The grid above doubles along the replicated direction. Every displaced
@@ -283,8 +286,8 @@ limits = path.gamma_frequencies_cm(
 print(limits[:, 3:])  # two optical triplets in cm⁻¹
 ```
 
-Supply one Born tensor per unit atom in the original order (atomic numbers
-1–18). In elementary charges, \(Z_{\kappa,\alpha\beta}=\Omega\,\partial
+Supply one Born tensor per unit atom in the original order.
+In elementary charges, \(Z_{\kappa,\alpha\beta}=\Omega\,\partial
 P_\alpha/\partial u_{\kappa\beta}\) has polarization along rows and
 displacement along columns. Use the symmetric positive definite **relative
 electronic** permittivity \(\epsilon_\infty\). All vectors and tensors are
@@ -356,7 +359,7 @@ bands = path.compute_from_cartesian(unit, supercell, hessian, 2, 1, 1, hessian_u
 print(bands.frequencies_cm)
 ```
 
-Supply periodic frames with nonsingular cells and `atomic_number` (Z = 1–18).
+Supply periodic frames with nonsingular cells and `atomic_number`.
 The method uses IUPAC-2013 masses from these numbers. For a unit cell
 with n atoms, repeat its lattice columns by the positive integers
 `na, nb, nc`. Number the supercell atoms from zero as
@@ -415,8 +418,8 @@ print(result.hessian.shape, bands.frequencies_cm[:, -1])
 
 The interaction cutoff is 3.77118 Å. The 0.3 Å skin is additional, and
 the list is checked at every displacement. Use `threebody=False` only to
-study the pair term alone. Phonon masses come from atomic numbers 1–18,
-giving Si 28.085 u and excluding GaN.
+study the pair term alone. The mass table gives Si 28.085 u and also
+includes Ga (69.723 u) and N (14.007 u).
 
 The 64-atom Hessian has shape `(192, 192)`. Each fractional q point in
 the conventional reciprocal basis has 24 branches. The highest Γ mode
@@ -470,7 +473,7 @@ Forces on Frame remain eV/Å during the FD loop.
 | SW parameters | Stillinger & Weber, *Phys. Rev. B* **31**, 5262 (1985) |
 | FD step \(h\) | \(10^{-3}\) Å (`kHessianStepAngstrom`) |
 | Neighbor | always-rebuild (`check=false`), cutoff \(a\sigma\) |
-| Masses | IUPAC-2013 via `cpu::vib::mass_amu(Z)` (regression mass 28.0855 amu) |
+| Masses | Si lookup 28.085 u via `cpu::vib::mass_amu(Z)`. The historical input used 28.0855 u. |
 | `Phonon` factors | \(n_a=n_b=n_c=1\) on the already-built supercell (Γ of that cell) |
 
 Fractional diamond sites are tiled over \(2^3\) conventional 8-atom cells;
