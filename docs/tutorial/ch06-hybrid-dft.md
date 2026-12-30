@@ -112,6 +112,13 @@ The Fock builder adds exact exchange separately. For M06-2X it uses
 54% at all distances. The fitted semilocal exchange already includes
 its weight.
 
+In both RKS and UKS, the M06-2X same-spin correlation polynomial is
+damped near zero kinetic energy density. For each spin density \(n\)
+and its kinetic energy density \(\tau\), the multiplier is
+\(1-\exp[-(2\tau/(10^{-10} n^{5/3}))^2]\). The grid potential and
+analytic forces include the derivative of this factor. The rational
+same-spin term and the opposite-spin terms retain their original weights.
+
 ```cpp
 double a = cpu::xc::hybrid_exchange_fraction(cpu::xc::XCType::B3LYP); // 0.20
 bool   g = cpu::xc::is_gga(cpu::xc::XCType::B3LYP);                   // true

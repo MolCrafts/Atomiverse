@@ -3,11 +3,15 @@
 /// Acc. 120, 215 (2008), doi:10.1007/s00214-007-0310-x.
 #pragma once
 
+#include "atomiverse/core/unit_constants.h"
 #include <array>
+#include <cmath>
 #include <cstddef>
 
 namespace ATV::cpu::xc::internal::m062x
 {
+inline const double uniform = 0.3 * std::pow(6 * units::pi * units::pi, 2.0 / 3);
+
 // The exchange coefficients already include the semilocal weight.
 inline constexpr std::array exchange{0.46,     -0.2206052, -0.09431788, 2.164494,  -2.556466, -14.22133,
                                      15.55044, 35.98078,   -27.22754,   -39.24093, 15.22808,  15.22227};
@@ -50,13 +54,34 @@ struct Factor
     double value, dx, dz;
 };
 
-// x denotes the squared reduced gradient. Both variables are additive
-// over spins in the opposite-spin factor. The z² coefficient vanishes.
-template <bool First>
-inline Factor correlation(const Fit& fit, double x, double z)
+// x is the squared reduced gradient and y = 2 tau / n^(5/3). Both
+// add over spins in the opposite-spin factor. dz/dy is one.
+template <bool First, const Fit& fit>
+inline Factor correlation(double x, double y)
 {
+    constexpr bool same_spin = &fit == &like;
+    const double z = y - (same_spin ? 2 : 4) * uniform;
     const double q = 1 / (1 + fit.gamma * x);
-    const auto p = polynomial<First>(fit.c, fit.gamma * x * q);
+    auto p = polynomial<First>(fit.c, fit.gamma * x * q);
+    double dp_dz = 0;
+    if constexpr (same_spin)
+    {
+        // Only the same-spin polynomial is damped by 1 - exp(-(y/1e-10)^2).
+        // Use y directly, since undoing the uniform shift loses small tau.
+        // Beyond 28 widths the exponential underflows in double precision.
+        constexpr double width = 1e-10;
+        if (y < 28 * width)
+        {
+            const double u = y / width;
+            const double weight = -std::expm1(-u * u);
+            if constexpr (First)
+            {
+                dp_dz = p.value * (2 * u / width) * std::exp(-u * u);
+                p.slope *= weight;
+            }
+            p.value *= weight;
+        }
+    }
     const auto& d = fit.d;
     const double r = 1 / (1 + fit.alpha * (x + z));
     const double linear = d[1] * x + d[2] * z;
@@ -66,7 +91,7 @@ inline Factor correlation(const Fit& fit, double x, double z)
     {
         const double common = -fit.alpha * (d[0] + r * (2 * linear + 3 * r * quadratic));
         f.dx = p.slope * fit.gamma * q * q + r * r * (common + d[1] + r * (2 * d[3] * x + d[4] * z));
-        f.dz = r * r * (common + d[2] + r * d[4] * x);
+        f.dz = dp_dz + r * r * (common + d[2] + r * d[4] * x);
     }
     return f;
 }
