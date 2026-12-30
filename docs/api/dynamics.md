@@ -45,8 +45,15 @@ list from the bonds first. Each occupied type needs a diagonal row. Cross
 rows override mixing. The default `full` sums `real` (unshifted repulsion
 and screened attraction with special corrections) and `reciprocal` (mesh,
 zero mode and self energy). Each selection contributes to the energy, pair
-energy, forces and virial. Keep the mesh, topology and atom set fixed and
-all three periodic orthorhombic lengths above twice the cutoff.
+energy, forces and virial. Keep the mesh, topology and atom set fixed.
+The mesh requires three periodic directions. For an orthorhombic or
+triclinic cell, keep each perpendicular distance between opposite faces
+above twice the cutoff, including after any deformation.
+
+The mesh follows fractional coordinates. When the cell matrix $H$ changes,
+the solver updates the Cartesian wavevectors $2\pi H^{-T} h$ for integer
+modes $h$ and the six virial coefficients. A shear can change both even
+when the volume stays constant.
 
 For diffuse charges, `PairCoulSlaterCut` uses the approximation of
 González-Melchor et al. (J. Chem. Phys. **125**, 224107, 2006). With
@@ -120,11 +127,37 @@ units. See the [example and wrapping limits](../tutorial/ch12-geometry-optimizat
 Use the cell optimizers with a periodic Frame, a positive volume and
 an evaluator that supplies the extensive virial. Omit `atoms.fixed` and `fixed_axes`.
 `IsotropicCellRelax` scales all edges together. `AnisotropicCellRelax`
-requires an orthorhombic box and at least one active axis. Use the same
-axes in `StressConverged`. `JointIsotropicRelax` takes a force step
+requires an orthorhombic box and at least one active axis. With scalar
+pressure the `StressConverged` mask is independent of the relaxed axes.
+`JointIsotropicRelax` takes a force step
 normalized by the largest atomic force before scaling the displaced atoms.
 
-All three optimizers require finite coordinates, energy and virial components
+For a component objective, construct `ATV::cpu::StressTarget` with
+`StressTarget::Components` in xx, yy, zz, xy, xz, yz order. Use
+`std::nullopt` to freeze a strain. Pass it to `TriclinicCellRelax`, or
+pass `StressTarget::Diagonal` directly to `AnisotropicCellRelax`.
+The default stress criterion follows the selected pressures. An explicit
+stress criterion must match every selected component and pressure. A uniform
+diagonal criterion therefore conflicts with any active shear. To choose
+a tolerance in the run's pressure units, add
+`ATV::cpu::StressConverged{std::nullopt, stol}`. The triclinic
+`stress_residual()` is the maximum selected absolute pressure error.
+`applied_strain()` reports the largest absolute strain entry after clipping.
+
+For a component target, `Minimize::unfix("stress_converged")` restores the
+default stress check even if a mean pressure check remains. Removing another
+criterion preserves the selected components and the tolerance of a retained
+stress check. The next `run()` needs no explicit `build()`.
+
+::: ATV::cpu::StressTarget
+
+::: ATV::cpu::StressConverged
+
+::: ATV::cpu::minimizer::AnisotropicCellRelax
+
+::: ATV::cpu::minimizer::TriclinicCellRelax
+
+All four optimizers require finite coordinates, energy and virial components
 and a finite, positive volume. On CPU, a cell step throws if any of these
 checks fail, even with `StopOnNaN`. On CUDA, invalid geometry, forces or
 virial make the step fail and `run()` throws on retrieval. If only the energy
@@ -270,6 +303,27 @@ for the units, search constants and launcher restrictions.
 `ATV::cuda::minimizer::CG` takes the same arguments, defaults and
 `set_line_search(...)` policy as the CPU class.
 
+## Periodic torsion biases
+
+For a signed `atv.bias.DihedralCV`, pass the keyword `periodic=True` to
+`atv.bias.HarmonicBias(cv, k, center, periodic=True)` or
+`atv.bias.Metadynamics1D(cv, height, sigma, temperature, periodic=True)`.
+The C++ constructors take the same option as the last argument, after
+`center` or `pace`. The read-only `periodic` property reports the choice.
+
+Both biases subtract directly by default. Periodic mode uses the shortest
+signed difference in (−π, π] radians, with +π at a tie. Periodic windows
+reduce the finite center modulo 2π. For example, at a torsion of π/4,
+centers of −3π/4 and 5π/4 both give a displacement of +π and the same force.
+Specify the center and Gaussian width in radians, the
+spring constant in run energy per radian squared and the height in run
+energy. The signed measurement returned by `last_cv()` is unchanged.
+
+In single-rank MD, setup and trial calls read the old hills. Each
+deposit uses their periodic energy for tempering. Continue with the same
+driver and Frame to retain history. See the
+[example crossing trans](../tutorial/sampling.md#restrain-a-coordinate-with-a-harmonic-window).
+
 ## Adaptive biasing force
 
 Attach `atv.bias.ABF(cv, lower, upper, bins, temperature, full_samples)` once
@@ -292,6 +346,27 @@ a run for the updated energy and slope in energy per CV unit.
 See the [distance example](../tutorial/sampling.md#estimate-a-density-with-fixed-width-opes)
 for normalization, the deposition clock and continuation.
 Use `md.set_evaluator(bias)` in Python or `md.set_evaluator_ref(bias)` in C++.
+
+## Joint metadynamics
+
+Register `atv.bias.Metadynamics(cvs, height, sigma, temperature, bias_factor=10, pace=10)`
+with `md.set_evaluator(bias)` in top-level, single-rank Verlet MD without rRESPA.
+In C++ use `md.set_evaluator_ref(bias)`. The bias copies a nonempty Python
+sequence of `DistanceCV`, `AngleCV`, `DihedralCV` or `RmsdCV` objects.
+Give one positive finite width per coordinate in order, in run lengths for distances,
+radians for angles and torsions, and Å for aligned RMSD. Use whole coordinates
+and an Å run style for RMSD. Torsion differences are unwrapped.
+Use finite positive height and temperature in run units, a finite bias factor
+of at least one (one for constant heights), and positive integer pace.
+
+Python exposes read-only constructor parameters, `ndim` and `device`.
+Read `n_hills()`, `last_cv()` and `last_bias_energy()` after a run.
+The energy includes any new hill. Python returns independent snapshots from
+`centers()` (one CV vector per hill) and `heights()` (run energies), both in
+deposition order. C++ stores centers consecutively with stride `ndim()`.
+Deposits start at production call `pace + 1` and repeat every `pace` calls.
+Use `md.run(frame, 0)` on the same Frame to probe without depositing.
+A new Frame resets history. See the [joint hill example](../tutorial/sampling.md#deposit-joint-hills-on-a-distance-and-an-angle).
 
 ## Aligned RMSD biases
 
@@ -391,6 +466,10 @@ See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-
 ::: ATV::cpu::md::NoseHooverNH
 
 ::: ATV::cuda::md::NoseHooverNH
+
+## Displaced cosine angles
+
+::: ATV::cpu::AngleCosineShift
 
 ## Squared cosine angles
 
@@ -512,12 +591,13 @@ This nonempty sequence of Frames runs from the first interior image to
 the last. The total count is `len(interior_images) + 2`. Construction
 snapshots the final Frame and any supplied interiors.
 
-Append force terms with `set_evaluator`, then call `run(initial_frame, max_iter)`.
+Each `set_evaluator(evaluator)` adds a term to every image. Supply at least
+one term before `run(initial_frame, max_iter)`.
 All Frames need the same nonempty set of unique atom tags, declared units
 (including any reduced reference), cell and periodicity. Atom types and
 species must agree by tag wherever supplied, including column presence.
-Bonds are optional unless a bond evaluator requires them. When present,
-their tag pairs, types and multiplicities must match across all images.
+Bonds are optional unless a bond term is registered. Absent and empty
+bond tables are equivalent. Match bond tag pairs, types and multiplicities.
 Angles, dihedrals and impropers are unsupported.
 Rows and bond orientations may differ. The initial Frame provides the
 common state and output tag order.
@@ -533,14 +613,17 @@ images have equal energies or the weighted displacements cancel.
 
 To anchor a substrate, put the same scalar int32 `atoms.fixed` on all
 Frames, matched by tag (0 mobile, 1 locked). Locked Cartesian positions
-must be finite and bit-identical. Use one rank, a fixed cell and at least
+must be finite and bit-identical. With a neighbor list, locked positions
+must also be unchanged by wrapping into the cell.
+Use one rank, a fixed cell and at least
 one mobile atom. Per-axis locks are unsupported. Only mobile rows enter
 the tangent, spring distances, L-BFGS history and force criterion.
 Energies include every atom. Locked rows have zero projected force.
 
 - Pass a parameter object such as `atv.potentials.pair.LJCut` once for
   the whole band. Per-image lists of parameter objects are unsupported.
-  A single harmonic or Class2 bond term supplies coefficients to all images.
+  A single `atv.potentials.bond.Harmonic` or `atv.potentials.bond.Class2`
+  (with `ATV_BUILD_CLASS2`) supplies coefficients to all images.
 - For pair terms, call
   `set_neighbor(atv.neighbor.NeighborList(cutoff, skin))` once. Each
   image maintains its own list covering all pair cutoffs. The skin adds
@@ -551,18 +634,25 @@ Energies include every atom. Locked rows have zero projected force.
 - Each callback receives a fresh copy of the initial Frame with the working
   positions used for force evaluation. Write finite `meta["energy"]` and `atoms`
   columns `fx`, `fy`, `fz` in Frame units, optionally a six-component
-  `meta["stress"]`. Preserve positions, atom identities, row order and
+  extensive virial `meta["stress"]` in xx, yy, zz, xy, xz, yz order.
+  Preserve positions, atom identities, row order and
   units. Write forces on every site, including anchors and endpoints.
 
-When a neighbor list rebuilds, all terms see positions wrapped into
+By default, when a neighbor list rebuilds, callbacks see positions wrapped into
 the periodic cell. A callable can therefore see coordinates that differ
 from the continuous positions in `band.images` by a lattice vector.
 Any `ix`, `iy`, `iz` flags in the callback Frame retain their initial
 values and cannot track this wrapping.
 
+Use `band.set_evaluator(function, continuous=True)` for a shared Python
+callable that needs the continuous coordinates in `band.images`. This
+callable runs after the per-image terms. The band sums energies, forces
+and virials before projection. Callback return values are ignored.
+
 See [callable and pair examples](../user-guide/methods.md#using-a-callable-or-a-pair-potential).
 The energy is the sum of physical terms without spring work. A callable
-adds to the total. Native terms also retain their energy breakdown.
+adds only to the total. Native terms retain their energy breakdown in
+`energy_pair`, `energy_bond` and the other energy components.
 A failed run leaves the previous successful snapshots available.
 
 The spring constant has units of energy per squared length. Band L-BFGS

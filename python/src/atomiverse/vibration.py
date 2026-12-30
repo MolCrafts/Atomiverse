@@ -200,6 +200,19 @@ Supply periodic frames in image (ia, ib, ic) then basis order with xyz per atom.
 Masses follow atomic numbers 1–18. The method checks translated blocks, shares
 force constants among shortest images and keeps all signed branches in cm⁻¹.
 
+For a 3D insulator with analytic zero-field force constants, call
+``path.gamma_frequencies_cm(result, frame, directions=d, born_charges=z, dielectric=eps)``.
+Supply nonzero Cartesian vectors (Q, 3), neutral Born charges (N, 3, 3)
+in e indexed by unit atom, polarization and displacement, and symmetric
+positive definite electronic relative permittivity (3, 3). The signed
+Γ limits (Q, 3N) in cm⁻¹ leave the fractional path unchanged.
+
+For plane-wave forces, pass a configured ``atv.pw.PW`` to
+``Phonon.set_evaluator`` before the first run. The driver keeps it alive.
+Use a periodic frame and set the electronic grid and k points for the
+expanded cell. Each displaced SCF must converge. The fixed-cell result
+contains supercell Γ wavenumbers in cm⁻¹ and force constants in eV/Å².
+
 These names exist on an extension built with the ``vib`` module
 (``ATV_BUILD_VIB=ON``); on one built without it, importing this module raises
 ``MissingDomainError`` (an ``ImportError``) naming the flag.

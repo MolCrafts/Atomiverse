@@ -92,10 +92,10 @@ void matvec(const std::vector<double>& A, int n, const std::vector<double>& x, s
     }
 }
 
-double dot(const std::vector<double>& a, const std::vector<double>& b)
+double dot(const std::vector<double>& a, const std::vector<double>& b, std::size_t n)
 {
     double s = 0.0;
-    for (std::size_t i = 0; i < a.size(); ++i)
+    for (std::size_t i = 0; i < n; ++i)
         s += a[i] * b[i];
     return s;
 }
@@ -113,7 +113,7 @@ void ConstPotBO::require_finite_cell_(const char* option) const
     if (alpha_ != 0.0)
     {
         throw std::invalid_argument(
-            std::string("ConstPotBO: the slab solve is dense and neutral as a whole, it has no ") + option);
+            std::string("ConstPotBO: the slab requires global neutrality and does not support ") + option);
     }
 }
 
@@ -153,27 +153,38 @@ void ConstPotBO::set_field(double Ex, double Ey, double Ez)
 {
     if (!std::isfinite(Ex) || !std::isfinite(Ey) || !std::isfinite(Ez))
         throw std::invalid_argument("ConstPotBO: field Ex, Ey, Ez must be finite [V/Å]");
-    if (Ex != 0.0 || Ey != 0.0 || Ez != 0.0)
-        require_finite_cell_("field");
-    Ex_ = Ex;
-    Ey_ = Ey;
-    Ez_ = Ez;
+    if (Ex != 0.0 || Ey != 0.0)
+        require_finite_cell_("in-plane field (use Ex=Ey=0 for a slab)");
+    if (Ex != Ex_ || Ey != Ey_ || Ez != Ez_)
+    {
+        Ex_ = Ex;
+        Ey_ = Ey;
+        Ez_ = Ez;
+        ++force_revision_;
+    }
 }
 
 void ConstPotBO::set_solver(Solver solver)
 {
-    if (solver != Solver::Cholesky)
-        require_finite_cell_("conjugate-gradient solver");
-    // Only the dense solver keeps a factorization.
     if (solver != solver_)
+    {
+        solver_ = solver;
         matrix_ready_ = false;
-    solver_ = solver;
+        ++force_revision_;
+    }
 }
 
 void ConstPotBO::set_convergence(double tol)
 {
     if (!(tol > 0.0) || !std::isfinite(tol))
         throw std::invalid_argument("ConstPotBO: tol must be finite and > 0");
+    if (use_cg_() && tol < tol_)
+    {
+        // Only finite-cell constraint responses and their Schur factor depend on tol.
+        if (alpha_ == 0.0 && !multipliers_.empty())
+            matrix_ready_ = false;
+        ++force_revision_;
+    }
     tol_ = tol;
 }
 
@@ -331,12 +342,12 @@ void ConstPotBO::destroy(const DestroyContext& /*ctx*/)
     {
         A_.clear();
         A_.shrink_to_fit();
+        last_iters_ = 0;
     }
     slab_.reset();
     decltype(site_pairs_){}.swap(site_pairs_);
     partials_.clear();
     aspc_.reset();
-    last_iters_ = 0;
     last_used_predictor_ = false;
 }
 
@@ -648,13 +659,29 @@ int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector
     auto& r = cg_r_;
     auto& p = cg_p_;
     auto& Ap = cg_product_;
-    matvec(A, n, x, Ap);
-    for (int i = 0; i < n; ++i)
-        r[static_cast<std::size_t>(i)] = b[static_cast<std::size_t>(i)] - Ap[static_cast<std::size_t>(i)];
-    p = r;
-    double rsold = dot(r, r);
-    const double bnorm = std::sqrt(std::max(dot(b, b), 1e-300));
-    const double tol2 = (tol_ * bnorm) * (tol_ * bnorm);
+    const bool slab = alpha_ != 0.0;
+    const auto recompute_residual = [&] {
+        matvec(A, n, x, Ap);
+        for (int i = 0; i < n; ++i)
+            r[i] = b[i] - Ap[i];
+    };
+    // The slab uses only the first m-1 entries and always starts at zero.
+    if (slab)
+    {
+        std::fill_n(x.begin(), n, 0.0);
+        std::copy_n(b.begin(), n, r.begin());
+    }
+    else
+    {
+        recompute_residual();
+    }
+    std::copy_n(r.begin(), n, p.begin());
+    double rsold = dot(r, r, n);
+    const double bnorm = std::sqrt(slab ? rsold : std::max(dot(b, b, n), 1e-300));
+    double target = tol_ * bnorm;
+    if (slab)
+        target = std::min(target, kSlabPotentialTolerance);
+    const double tol2 = target * target;
 
     if (rsold <= tol2)
         return 0;
@@ -662,7 +689,9 @@ int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector
     for (int it = 0; it < max_iter_; ++it)
     {
         matvec(A, n, p, Ap);
-        const double pAp = dot(p, Ap);
+        const double pAp = dot(p, Ap, n);
+        if (slab && (!(pAp > 0.0) || !std::isfinite(pAp)))
+            throw std::runtime_error("ConstPotBO: invalid slab CG curvature");
         if (!(std::abs(pAp) > 1e-300))
             throw std::runtime_error("ConstPotBO: CG breakdown (p·Ap ≈ 0)");
         const double alpha = rsold / pAp;
@@ -671,9 +700,19 @@ int ConstPotBO::cg_solve_(const std::vector<double>& A, int n, const std::vector
             x[static_cast<std::size_t>(i)] += alpha * p[static_cast<std::size_t>(i)];
             r[static_cast<std::size_t>(i)] -= alpha * Ap[static_cast<std::size_t>(i)];
         }
-        const double rsnew = dot(r, r);
+        const double rsnew = dot(r, r, n);
         if (rsnew <= tol2)
-            return it + 1;
+        {
+            if (!slab)
+                return it + 1;
+            // Roundoff can make the recurrence underestimate the reduced residual.
+            recompute_residual();
+            rsold = dot(r, r, n);
+            if (rsold <= tol2)
+                return it + 1;
+            std::copy_n(r.begin(), n, p.begin());
+            continue;
+        }
         const double beta = rsnew / rsold;
         for (int i = 0; i < n; ++i)
             p[static_cast<std::size_t>(i)] = r[static_cast<std::size_t>(i)] + beta * p[static_cast<std::size_t>(i)];

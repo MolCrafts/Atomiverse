@@ -1,5 +1,5 @@
 #include "atomiverse/cpu/finite_element/rigid_plane.h"
-#include "atomiverse/cpu/finite_element/static_problem.h"
+#include "atomiverse/cpu/finite_element/internal/reduced_equations.h"
 
 #include <algorithm>
 #include <array>
@@ -274,7 +274,7 @@ Scale scales(const Frame& frame, const SparseMatrix& whole, std::span<const int>
 }
 
 std::vector<Constraint> constraints(const Frame& frame, const RigidPlane& plane, std::span<const int> equation,
-                                    std::span<const Unknown> fields, RealVector& full, std::vector<double>& gaps)
+                                    std::span<const Unknown> fields, const RealVector& full, std::vector<double>& gaps)
 {
     constexpr auto how_to = "set nodes.contact_candidate to one int32 0 or 1 per node";
     const auto& nodes = frame.block(kContactCandidate.block);
@@ -304,15 +304,11 @@ std::vector<Constraint> constraints(const Frame& frame, const RigidPlane& plane,
             gaps[n] += normal[d] * pos[n];
         if (static_cast<std::size_t>(d) >= fields.size())
             continue;
-        const auto value = frame.span(fields[d].value);
         for (std::size_t n = 0; n < gaps.size(); ++n)
         {
             const auto i = n * fields.size() + d;
             if (equation[i] < 0)
-            {
-                full(i) = value[n];
-                gaps[n] += normal[d] * value[n];
-            }
+                gaps[n] += normal[d] * full(i);
         }
     }
     for (auto& c : contacts)
@@ -391,16 +387,12 @@ double reactions(const Frame& frame, const Vec3& normal, std::span<const Unknown
 
 } // namespace
 
-double StaticProblem::solve_contact_(Frame& frame, const std::vector<int>& equation, const System& system) const
+double internal::ReducedEquations::solve_contact(Frame& frame, const RigidPlane& plane)
 {
-    if (!contact_ || !system.whole)
-        throw std::logic_error("StaticProblem: contact requires a plane and full stiffness");
-    const auto& plane = *contact_;
-    const auto& whole = *system.whole;
     const auto& normal = plane.normal();
-    if (dynamic_cast<const AxialBar*>(weak_form_.get()))
+    if (dynamic_cast<const AxialBar*>(problem_.weak_form_.get()))
     {
-        if (!dynamic_cast<const LinearSegment*>(element_.get()) || normal.y() != 0 || normal.z() != 0)
+        if (!dynamic_cast<const LinearSegment*>(problem_.element_.get()) || normal.y() != 0 || normal.z() != 0)
             throw std::invalid_argument("RigidPlane: AxialBar needs LinearSegment and an x-normal plane");
         const auto edges = frame.span(kElementNodes);
         for (int d = 1; d < 3; ++d)
@@ -413,28 +405,26 @@ double StaticProblem::solve_contact_(Frame& frame, const std::vector<int>& equat
             }
         }
     }
-    else if (!dynamic_cast<const Elasticity*>(weak_form_.get()) || element_->dimension() != 3)
+    else if (!dynamic_cast<const Elasticity*>(problem_.weak_form_.get()) || problem_.element_->dimension() != 3)
     {
         throw std::invalid_argument("RigidPlane requires 3D Elasticity or AxialBar");
     }
-    const auto fields = unknowns();
-    const auto scale = scales(frame, whole, equation, fields);
-    RealVector full = xt::zeros<double>({equation.size()});
-    std::vector<double> gaps(equation.size() / fields.size(), -plane.offset());
-    auto contacts = constraints(frame, plane, equation, fields, full, gaps);
-    const auto u = equilibrate(system.k, system.f, *linear_solver_, contacts, scale.length, scale.force);
-    for (std::size_t i = 0; i < equation.size(); ++i)
+    const auto scale = scales(frame, whole_, equation_, fields_);
+    std::vector<double> gaps(equation_.size() / fields_.size(), -plane.offset());
+    auto contacts = constraints(frame, plane, equation_, fields_, values_, gaps);
+    const auto u = equilibrate(reduced_, rhs_, *problem_.linear_solver_, contacts, scale.length, scale.force);
+    for (std::size_t i = 0; i < equation_.size(); ++i)
     {
-        if (equation[i] >= 0)
+        if (equation_[i] >= 0)
         {
-            full(i) = u(equation[i]);
-            gaps[i / fields.size()] += normal[static_cast<int>(i % fields.size())] * full(i);
+            values_(i) = u(equation_[i]);
+            gaps[i / fields_.size()] += normal[static_cast<int>(i % fields_.size())] * values_(i);
         }
     }
     std::vector<Result> results(gaps.size());
     const double error =
-        reactions(frame, normal, fields, equation, whole.multiply(full), contacts, gaps, scale, results);
-    if (!(error <= tol_))
+        reactions(frame, normal, fields_, equation_, internal_forces(), contacts, gaps, scale, results);
+    if (!(error <= problem_.tol_))
         throw std::runtime_error("RigidPlane: equilibrium or contact residual exceeds tolerance");
 
     auto& nodes = frame.block("nodes");
@@ -450,12 +440,6 @@ double StaticProblem::solve_contact_(Frame& frame, const std::vector<int>& equat
         const auto output = frame.span(kContactResults[j]);
         for (std::size_t n = 0; n < results.size(); ++n)
             output[n] = results[n][j];
-    }
-    for (std::size_t d = 0; d < fields.size(); ++d)
-    {
-        const auto value = frame.span(fields[d].value);
-        for (std::size_t n = 0; n < results.size(); ++n)
-            value[n] = full(n * fields.size() + d);
     }
     return error;
 }

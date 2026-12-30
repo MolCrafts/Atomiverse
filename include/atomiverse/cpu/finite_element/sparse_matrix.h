@@ -15,6 +15,11 @@ class Frame;
 namespace ATV::cpu::fem
 {
 
+namespace internal
+{
+class ReducedEquations;
+}
+
 class Element;
 class WeakForm;
 
@@ -44,7 +49,7 @@ class SparseMatrix
     [[nodiscard]] linalg::RealVector multiply(const linalg::RealVector& x) const;
 
   private:
-    friend class StaticProblem;
+    friend class internal::ReducedEquations;
     friend SparseMatrix stiffness(const Frame&, const Element&, const WeakForm&);
 
     std::vector<int> start_, column_;
