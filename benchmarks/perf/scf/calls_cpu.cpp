@@ -504,12 +504,13 @@ ATV_PERF_CASE(s, {"scf.rks-cpu", Backend::cpu, Scope::warm_e2e, "waters", {"defa
 ATV_CALL("rks-pbesol", waters, 16, { return energy(rks(XCType::PBEsol), frame); });
 ATV_CALL("rks-pbe0", waters, 16, { return energy(rks(XCType::PBE0), frame); });
 ATV_CALL("rks-pw86pbe", waters, 10, { return energy(rks(XCType::PW86PBE), frame); });
-// OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 atv_perf run --case scf.rks-m06-2x-cpu --size 16 --warmup 0 --repeats 1
-// 16 waters (48 atoms, 384 spherical def2-SVP AOs), Fine grid, fresh SCF and forces with grid response.
-// AMD EPYC 9655, eight threads each, one warm-up then best of five alternating runs.
-// Native 7.50942 s, PySCF 2.15.1 level 3 with grid_response=True 79.2981 s. Single-threaded BLAS for both.
-ATV_CALL("rks-m06-2x", waters, 16, { return m06_force_norm(RKS{BasisSet::Def2SVP, XCType::M062X}, frame); });
-ATV_CALL("uks-m06-2x", parallel_oh, 13, {
+// OMP_NUM_THREADS=8 OPENBLAS_NUM_THREADS=1 atv_perf run --case scf.rks-m06-2x-cpu --size 18 --warmup 0 --repeats 1
+// Same command for scf.uks-m06-2x-cpu --size 14. Fresh def2-SVP SCF and forces, Fine grid with grid response.
+// AMD EPYC 9655, eight threads each, single-threaded BLAS, best of five alternating runs after warm-up.
+// PySCF 2.15.1 level 3, grid_response=True. 18 waters (54 atoms, 432 AOs) took 7.80363 s here and 82.9246 s there.
+// Doublet OH + 14 waters (44 atoms, 355 AOs) took 8.72833 s here and 72.5907 s in PySCF.
+ATV_CALL("rks-m06-2x", waters, 18, { return m06_force_norm(RKS{BasisSet::Def2SVP, XCType::M062X}, frame); });
+ATV_CALL("uks-m06-2x", parallel_oh, 14, {
     const int up = 5 * ((frame.nlocal() + 1) / 3);
     return m06_force_norm(UKS{BasisSet::Def2SVP, up, up - 1, XCType::M062X}, frame);
 });

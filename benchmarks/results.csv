@@ -148,7 +148,7 @@ scf.rhf-polarizability,cpu,22 waters,,,,PySCF,,7.45,,2026-12-27
 scf.rhf-polarizability,cuda,22 waters,,,,PySCF,,14.71,,2026-12-27
 scf.ri-mp2,cpu,,,,,PySCF,,1.01,,2026-12-27
 scf.rks-b2plyp,cpu,16 waters,,,,PySCF,,3.03,,2026-12-27
-scf.rks-m06-2x,cpu,"16 waters, M06-2X/def2-SVP forces, level 3",8,AMD EPYC 9655 96-Core Processor,7.50942,PySCF 2.15.1,79.2981,10.56,ccdfe09a9,2026-12-30
+scf.rks-m06-2x,cpu,"18 waters, M06-2X/def2-SVP forces, level 3",8,AMD EPYC 9655 96-Core Processor,7.80363,PySCF 2.15.1,82.9246,10.63,84ad050a8,2026-12-30
 scf.rks-optb88,cpu,48 atoms,,,,PySCF,,7.34,,2026-12-27
 scf.rks-pbe0,cpu,48 atoms,,,,PySCF,,1.83,,2026-12-27
 scf.rks-pbesol,cpu,,,,,PySCF,,2.24,,2026-12-28
@@ -171,6 +171,7 @@ scf.tdhf,cpu,30 waters,,,,PySCF,,4.59,,2026-12-28
 scf.uhf,cpu,,,,,PySCF,,13.19,,2026-12-28
 scf.uhf,cuda,,,,,PySCF,,25.15,,2026-12-28
 scf.uhf-tda,cpu,,,,,PySCF,,9.37,,2026-12-27
+scf.uks-m06-2x,cpu,"OH + 14 waters, M06-2X/def2-SVP forces, level 3",8,AMD EPYC 9655 96-Core Processor,8.72833,PySCF 2.15.1,72.5907,8.32,84ad050a8,2026-12-30
 scf.uks-tda,cpu,,,,,PySCF,,6.06,,2026-12-27
 scf.ump2,cpu,39 atoms,2,,,PySCF 2.15.1,,1.70,,2026-12-27
 scf.ump2,cuda,39 atoms,2,,,PySCF 2.15.1,,1.83,,2026-12-27

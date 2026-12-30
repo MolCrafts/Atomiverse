@@ -130,7 +130,7 @@ scf.rhf-multipole,hartree-fock/rhf-dipole-and-traceless-quadrupole-via-python-ev
 scf.rhf-polarizability,hartree-fock/rhf-static-polarizability,PySCF,
 scf.ri-mp2,post-hf/ri-mp2,PySCF,
 scf.rks-b2plyp,dft/b2plyp,PySCF,
-scf.rks-m06-2x,dft/m06-2x-molecular-energy-and-gradient,PySCF,--size 16 --threads 8
+scf.rks-m06-2x,dft/m06-2x-molecular-energy-and-gradient,PySCF,--size 18 --threads 8
 scf.rks-optb88,dft/optb88,PySCF,
 scf.rks-pbe0,dft/pbe0,PySCF,
 scf.rks-pbesol,dft/pbesol-revpbe-rpbe,PySCF,
@@ -151,7 +151,7 @@ scf.tda-nac,excited-states/tda-nac-vectors,PySCF,
 scf.tdhf,excited-states/tdhf-rpa-rhf,PySCF,--size 30
 scf.uhf,hartree-fock/uhf-molecular-energy,PySCF,
 scf.uhf-tda,excited-states/spin-conserving-cis-tda-uhf,PySCF,--variant h32
-scf.uks-m06-2x,dft/m06-2x-molecular-energy-and-gradient,PySCF,--size 13 --threads 8
+scf.uks-m06-2x,dft/m06-2x-molecular-energy-and-gradient,PySCF,--size 14 --threads 8
 scf.uks-tda,excited-states/tda-tddft-uks,PySCF,
 scf.ump2,post-hf/ump2,PySCF,--variant warm --size 13
 semiempirical.dftb-d3-atm,semiempirical/dftb-d3-three-body-atm,DFTB+,
