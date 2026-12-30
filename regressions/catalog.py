@@ -67,6 +67,15 @@ class Case:
         return f"{_AREA.get(flag, flag.removeprefix('ATV_BUILD_').lower())}.{self.name}"
 
 
+class OrbitalTransfer(Case):
+    """Occupied neutral water orbitals in two different AO spaces."""
+
+    name = "ao-cross-overlap"
+    needs = ("ATV_BUILD_HF",)
+    source = "6-31G"
+    target = "def2-SVP"
+
+
 class AdiabaticPath(Case):
     """Tully simple avoided crossing at a prescribed speed of 0.02 Bohr per atomic time."""
 
@@ -266,7 +275,7 @@ class State:
 class Method(Case):
     name: str
     system: Callable[[], System]
-    solve: Callable[[object, set], None]  # (frame, what is wanted of FORCE, STRESS)
+    solve: Callable[[object, set], tuple[np.ndarray, float] | None]  # Optional center [Å] and spread [Å²].
     claims: frozenset
     needs: tuple[str, ...]  # ATV_BUILD_* flags
     noise: float = 1e-9  # reproducibility of the energy under a small change [eV]
@@ -834,6 +843,19 @@ def _rhf_cdiis(frame, want):
     assert method.converged() and 0 <= method.diis_error < method.residual_tol
 
 
+def _rhf_guess(frame, want, guess):
+    method = atv.scf.RHF("6-31G", max_iter=200)
+    method.set_init_guess(guess)
+    method.set_diis(8, start=1)
+    method.set_damping(0.0)
+    method.set_convergence(1e-11, residual=1e-8)
+    if FORCE in want:
+        method.calc_forces(frame)
+    else:
+        method.calc_energy(frame)
+    assert method.converged()
+
+
 def _ccsd_density(frame):
     method = atv.scf.CCSD(atv.scf.RHF("STO-3G", tol=1e-12))
     return method.calc_density(frame).e_tot * HARTREE
@@ -850,8 +872,10 @@ def _methylene():
     return System(np.array([6, 1, 1]), np.array([[0.0, 0.0, 0.0], [1.0, 0.0, 0.4], [-1.0, 0.0, 0.4]]))
 
 
-def _spin_flip(frame, solver, count):
-    mf = atv.scf.UHF("STO-3G", 5, 3, max_iter=200)
+def _spin_flip(frame, solver, count, populations=(5, 3), memory_mb=None):
+    mf = atv.scf.UHF("STO-3G", *populations, max_iter=200)
+    if memory_mb is not None:
+        mf.set_max_memory_mb(memory_mb)
     mf.set_init_guess("minao")
     mf.set_convergence(1e-11, residual=1e-10)
     mf.calc_energy(frame)
@@ -880,6 +904,17 @@ def _uhf_stability(frame):
 
 def _mp2(frame):
     return atv.scf.MP2(atv.scf.RHF("6-31G*", tol=1e-12)).calc_energy(frame).e_tot * HARTREE
+
+
+def _ip_adc2_density(frame):
+    mf = atv.scf.RHF("STO-3G", max_iter=200)
+    mf.set_convergence(1e-11, 1e-10)
+    mf.calc_energy(frame)
+    state = atv.scf.ADC(mf).ip_adc2_density()
+    dm = state.density_mo[0]
+    np.testing.assert_allclose(dm, dm.T, atol=1e-10, rtol=0)
+    np.testing.assert_allclose(dm.trace(), 9, atol=1e-10, rtol=0)
+    return state.spectrum.energy_ev[0]
 
 
 def _mp4(frame):
@@ -1047,6 +1082,13 @@ def _linearized_gap(frame):
 
 def _oxygen():
     return System(np.array([8, 8]), np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.2075]]))
+
+
+def uks_lsda():
+    ks = atv.scf.UKS("STO-3G", 9, 7, "LSDA", max_iter=200)
+    ks.set_init_guess("minao")
+    ks.set_convergence(1e-11, 1e-9)
+    return ks
 
 
 def _df_uccsd(frame):
@@ -2137,6 +2179,19 @@ def _gpw(dispersion=None):
     return method
 
 
+def _gpw_mlwf(frame, _want):
+    method = _gpw()
+    method.set_grid(1, 40)
+    method.set_local_pp_on_grid(False)
+    method.set_eps_default(1e-12)
+    method.build(frame)
+    w = atv.gpw.PeriodicWannier()
+    w.set_projection(1.0, [[np.mean(frame["atoms"][axis]) for axis in "xyz"]])
+    result = w.compute(method, frame)
+    assert result.scf_converged and result.converged and result.n_wann == 1
+    return np.array(result.centers[0]), result.total_spread
+
+
 def _gpw_u_gap(frame):
     shell = atv.gpw.GaussianBasisSet(
         1,
@@ -2566,6 +2621,7 @@ endVar
 -0.45 0.1 0 -0.8
 """
 FORCE_SYMMETRY = "force-symmetry"
+CENTER_SYMMETRY = "center-symmetry"
 # Linear channels keep the derivative stencil smooth across knots. The
 # cutoff lies between the third and fourth shells of the distorted salt.
 _CD_EAM = """Synthetic
@@ -3081,6 +3137,11 @@ METHODS = [
     Method("rhf-sto3g-hcl", lambda: System(
         np.array([17, 1]), np.array([[0.0, 0.0, 0.0], [0.27, -0.19, 1.26]])
     ).doubled([4.0, 1.0, 0.0]), evaluator(rhf_sto3g), _ISOLATED, (_HF,)),
+    Method("almo-eda", lambda: System(
+        np.ones(4, dtype=int),
+        np.array([[0., 0., 0.], [.74, 0., 0.], [.25, .31, 2.11], [.25, 1.05, 2.11]]),
+        columns={"group_mask": np.array([1, 1, 2, 2], dtype=np.uint64)},
+    ), energy_only(lambda f: atv.scf.EDA("STO-3G").calc_energy(f).polarization * HARTREE), frozenset({SYMMETRY}), (_HF,)),
     # Exchange of the two oxygens must carry the hydronium and hydroxide labels with them.
     Method("counterpoise", lambda: System(
         np.array([8, 1, 1] * 2),
@@ -3089,6 +3150,8 @@ METHODS = [
         columns={"group_mask": np.array([1, 1, 1, 2, 1, 2], dtype=np.uint64)},
     ), energy_only(_counterpoise), frozenset({SYMMETRY}), (_HF,)),
     Method("rhf-cdiis", displaced_water_chain, _rhf_cdiis, frozenset({FORCE}), (_HF,)),
+    Method("rhf-huckel", water, lambda frame, want: _rhf_guess(frame, want, "huckel"), frozenset({FORCE}), (_HF,)),
+    Method("rhf-sap", water, lambda frame, want: _rhf_guess(frame, want, "sap"), frozenset({FORCE}), (_HF,)),
     Method("wb97x", water, evaluator(_wb97x), _ISOLATED, (_HF,), grid=3e-4),
     Method("rohf-stability", _oxygen, energy_only(_rohf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),
@@ -3110,12 +3173,14 @@ METHODS = [
     Method("uks-qmmm", _embedded_water_ion, classical(5.0, lambda: _embedded_ion(atv.scf.UKS("6-31G", 5, 4, xc="PBE", charge=1))), frozenset({FORCE}), (_HF, *_PAIRS)),
     Method("rks-d4", water, evaluator(lambda: _ks_d4(0)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
     Method("rks-provider", water, evaluator(lambda: _provider_ks(False)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("uks-lsda-hessian", _oxygen, evaluator(uks_lsda), frozenset({FORCE}), (_HF,)),
     Method("uks-d4", water, evaluator(lambda: _ks_d4(1)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
     Method("uks-provider", water, evaluator(lambda: _provider_ks(True)), _ISOLATED - {SIZE}, (_HF,), grid=3e-4),
     Method("casci-roots", water, energy_only(_casci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("df-casci", water, energy_only(_df_casci), frozenset({SYMMETRY}), (_HF,)),
     Method("fci-roots", hydrogen, energy_only(_fci_root), frozenset({SYMMETRY}), (_HF,)),
     Method("mp2", water, energy_only(_mp2), frozenset({SYMMETRY, SIZE}), (_HF,)),
+    Method("ip-adc2-density", water, energy_only(_ip_adc2_density), frozenset({SYMMETRY}), (_HF,)),
     Method("mp4", water, energy_only(_mp4), frozenset({SYMMETRY, SIZE}), (_HF,)),
     # Halving the displacement twice reduces the excited-state force truncation error by two orders.
     Method("eom-ee-ccsd", water, differenced(_eom_ee_ccsd, step=0.00125), frozenset({SYMMETRY}), (_HF,)),
@@ -3138,7 +3203,9 @@ METHODS = [
     Method("romp2-gradient", water, evaluator(_romp2_gradient), frozenset({FORCE}), (_HF,)),
     Method("ueom-ea-ccsd", water, energy_only(_ueom_ea_ccsd), frozenset({SYMMETRY}), (_HF,)),
     Method("sf-tda", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDA, 3)), frozenset({SYMMETRY}), (_HF,)),
+    Method("sf-tda-direct", _oxygen, energy_only(lambda f: _spin_flip(f, atv.scf.SfTDA, 4, (9, 7), 0)), frozenset({SYMMETRY}), (_HF,)),
     Method("sf-tdhf", _methylene, energy_only(lambda frame: _spin_flip(frame, atv.scf.SfTDHF, 2)), frozenset({SYMMETRY}), (_HF,)),
+    Method("sf-tdhf-direct", _oxygen, energy_only(lambda f: _spin_flip(f, atv.scf.SfTDHF, 3, (9, 7), 0)), frozenset({SYMMETRY}), (_HF,)),
     Method("local-cc", water_pair, energy_only(_local_cc), frozenset({SYMMETRY}), (_HF,)),
     Method("wb97m", water, evaluator(lambda: atv.scf.RKS("6-31G*", "WB97M", tol=1e-11)), frozenset({SYMMETRY, SIZE}), (_HF,), grid=3e-4),
     Method("wb97m-cation", water, evaluator(lambda: atv.scf.UKS("6-31G*", 5, 4, "WB97M", charge=1, tol=1e-11)), frozenset({SYMMETRY}), (_HF,), grid=3e-4),
@@ -3174,6 +3241,7 @@ METHODS = [
     Method("gpw", hydrogen_cell, evaluator(_gpw), frozenset({FORCE, STRESS, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-xdm", hydrogen_cell, energy_only(_gpw_xdm), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-custom-kind", hydrogen_cell, evaluator(_gpw_custom_kind), frozenset({FORCE, SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
+    Method("mlwf", hydrogen_cell, _gpw_mlwf, frozenset({CENTER_SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-g0w0", hydrogen_cell, energy_only(_gpw_g0w0), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-scs-mp2", lambda: _hydrogen_cluster(4), energy_only(_gpw_scs_mp2), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-ump2", lambda: _hydrogen_cluster(3), energy_only(_gpw_ump2), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
@@ -3213,9 +3281,9 @@ def cases(argument: str, rows: Iterable[Case]):
     return pytest.mark.parametrize(argument, [pytest.param(row, id=row.id, marks=needs(*row.needs)) for row in rows])
 
 
-def claiming(principle: str):
-    """Parametrize a test over the methods that claim ``principle``."""
-    return cases("method", (m for m in METHODS if principle in m.claims))
+def claiming(*principles: str):
+    """Parametrize a test over the methods that claim any of ``principles``."""
+    return cases("method", (m for m in METHODS if not m.claims.isdisjoint(principles)))
 
 
 def rigid_nvt_samples(rotation):

@@ -226,6 +226,13 @@ TEST(ExactJK, ConstructorRefinesOmittedQuartetsWithoutChangingSource)
     refined.unpack_coulomb_cache_row(pair, row.data());
     EXPECT_NEAR(row[a * n + b], dense(a, b, a, b), 1e-24);
     EXPECT_NEAR(row[0], dense(a, b, 0, 0), 1e-18);
+    const internal::ExactJK complete(ints.view(), original, 0.);
+    EXPECT_EQ(complete.coulomb_cache_frobenius_bound(), 0.);
+    complete.unpack_coulomb_cache_row(pair, row.data());
+    EXPECT_NEAR(row[a * n + b], dense(a, b, a, b), 1e-24);
+    original.unpack_coulomb_cache_row(pair, row.data());
+    EXPECT_EQ(row[a * n + b], 0.);
+    EXPECT_THROW((internal::ExactJK{ints.view(), original, -1.}), std::invalid_argument);
     EXPECT_THROW((internal::ExactJK{ints.view(), original, 1e-10}), std::invalid_argument);
 }
 
@@ -414,9 +421,17 @@ TEST(ExactJK, ComputeRepeatsSymmetricContractionExactly)
         const int previous = omp_get_max_threads();
         omp_set_num_threads(4);
         engine.compute(p, j, k);
-        // Reusing a traversal must still refresh both density buffers.
+        // The frozen dimer requests an extra fragment J. The first polarization
+        // sweep must refresh the folded density and reuse the output buffers.
         RealMatrix zero = xt::zeros<double>({n, n});
+        RealMatrix fragment_j;
+        const internal::JKRequest frozen[] = {{&p, &repeated_j, &repeated_k}, {&zero, &fragment_j}};
+        engine.compute(frozen);
+        const auto* j_data = repeated_j.data();
+        const auto* k_data = repeated_k.data();
         engine.compute(zero, repeated_j, repeated_k);
+        EXPECT_EQ(repeated_j.data(), j_data);
+        EXPECT_EQ(repeated_k.data(), k_data);
         expect_close(repeated_j, zero, 0.);
         expect_close(repeated_k, zero, 0.);
         engine.compute(p, repeated_j, repeated_k);

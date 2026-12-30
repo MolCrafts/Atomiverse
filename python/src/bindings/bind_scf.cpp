@@ -49,6 +49,7 @@
 #include "bind_gks.h"
 #include "bind_kpoint_hf.h"
 #include "bind_mbd.h"
+#include "bind_orbital_projection.h"
 #include "bind_restricted_mp.h"
 #include "bind_rhf_polarizability.h"
 #include "bind_rt_td.h"
@@ -63,6 +64,7 @@
 #include "xc_names.h"
 #include "xc_provider.h"
 
+#include <algorithm>
 #include <cmath>
 #include <memory>
 #include <optional>
@@ -338,6 +340,12 @@ template <typename Method>
 void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
 {
     using Handle = MethodHandle<Method>;
+    using ATV::cpu::scf::InitGuess;
+    using Guess = std::pair<const char*, InitGuess>;
+    static constexpr Guess guesses[] = {{"hcore", InitGuess::Hcore},
+                                        {"minao", InitGuess::MINAO},
+                                        {"huckel", InitGuess::Hueckel},
+                                        {"sap", InitGuess::SAP}};
     cls.def("calc_energy", &Handle::run, nb::arg("frame"),
             "Iterate the SCF (self-consistent field) loop to convergence at "
             "the frame's geometry. Writes the total energy [eV] to "
@@ -441,22 +449,27 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
         .def_prop_ro(
             "init_guess",
             [](const Handle& self) {
-                return self.method.init_guess() == ATV::cpu::scf::InitGuess::Hcore ? "hcore" : "minao";
+                const auto* const entry = std::ranges::find(guesses, self.method.init_guess(), &Guess::second);
+                if (entry == std::end(guesses))
+                    throw std::logic_error("unknown initial density policy");
+                return entry->first;
             },
-            "Initial density policy, 'hcore' or 'minao'.")
+            "Cold-start density policy: hcore, minao, huckel or sap.")
         .def(
             "set_init_guess",
             [](Handle& self, const std::string& guess) {
-                if (guess != "hcore" && guess != "minao")
-                    throw std::invalid_argument("init_guess must be hcore or minao");
-                self.method.set_init_guess(guess == "hcore" ? ATV::cpu::scf::InitGuess::Hcore
-                                                            : ATV::cpu::scf::InitGuess::MINAO);
+                const auto* const entry = std::ranges::find(guesses, guess, &Guess::first);
+                if (entry == std::end(guesses))
+                    throw std::invalid_argument("init_guess must be hcore, minao, huckel or sap");
+                self.method.set_init_guess(entry->second);
             },
             nb::arg("guess"),
-            "Initial density policy ('hcore' or 'minao'). MINAO projects "
-            "neutral atomic occupations without rescaling the trace. "
-            "Unsupported target packs use Hcore. Applies when no compatible "
-            "converged density is available.")
+            "Choose a cold start when no compatible density is available. "
+            "'hcore' uses the core Hamiltonian. 'minao' projects neutral atomic "
+            "occupations without trace rescaling and uses Hcore on unsupported packs. "
+            "'huckel' uses full-AO extended Hückel (H through Ar, s/p/d). "
+            "'sap' superposes atomic potentials on the molecular grid (Z=1..86). "
+            "Both require all-electron centers. GHF requires 'hcore'.")
         .def_prop_ro(
             "damping", [](const Handle& self) { return self.method.damping(); },
             "Fraction of the previous density that is kept until DIIS starts.")
@@ -517,6 +530,16 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
     if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF> || std::is_same_v<Method, ATV::cpu::scf::UHF>)
     {
         bind_density_fitting(cls);
+        cls.def_prop_ro(
+               "ghost_atoms", [](const Handle& self) { return self.method.ghost_atoms(); },
+               "Zero-based indices of the atoms that carry only basis functions, as a copy.")
+            .def(
+                "set_ghost_atoms",
+                [](Handle& self, std::vector<int> indices) {
+                    self.completed = false;
+                    self.method.set_ghost_atoms(std::move(indices));
+                },
+                nb::arg("indices"), "Keep only the basis functions of these atoms (zero-based indices).");
         cls.def("initial_density", &Handle::initial_density, nb::arg("frame"), nb::kw_only(),
                 nb::arg("with_overlap") = false,
                 "Return the owned cold-start AO density (RHF) or (alpha, beta) densities (UHF). "
@@ -613,8 +636,10 @@ struct ScfHessian
 {
     std::variant<MethodHandle<Methods>*...> reference;
 
+    const bool grid_response;
+
     template <typename Method>
-    explicit ScfHessian(MethodHandle<Method>& ref) : reference(&ref)
+    explicit ScfHessian(MethodHandle<Method>& ref, bool moving = true) : reference(&ref), grid_response(moving)
     {
     }
 
@@ -628,7 +653,7 @@ struct ScfHessian
                 ATV::cpu::vib::HessianResult result;
                 {
                     nb::gil_scoped_release release;
-                    result = ATV::cpu::scf::Hessian<Method>{ref->method}.run(work);
+                    result = ATV::cpu::scf::Hessian<Method>{ref->method, grid_response}.run(work);
                     if (!ref->method.converged())
                         throw std::runtime_error("Hessian::run: restored SCF did not converge");
                 }
@@ -710,10 +735,10 @@ void bind_vv10(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& cls)
             "VV10 part of energy() of the converged run [Hartree]; zero without set_vv10.");
 }
 
-/// Named quadrature policy shared by the Python Kohn–Sham methods.
+/// Molecular quadrature for exchange-correlation and the SAP guess.
 /// Keep the native defaults; callers can explicitly match an oracle grid.
 template <typename Handle, typename... Bases>
-void bind_ks_grid(nb::class_<Handle, Bases...>& cls)
+void bind_molecular_grid(nb::class_<Handle, Bases...>& cls)
 {
     constexpr auto method = [](auto& self) -> auto& {
         if constexpr (requires { self.solvent.mf(); })
@@ -745,9 +770,9 @@ void bind_ks_grid(nb::class_<Handle, Bases...>& cls)
                case GridLevel::Fine:
                    return "Fine";
                }
-               throw std::logic_error("unknown Kohn-Sham grid policy");
+               throw std::logic_error("unknown molecular grid policy");
            },
-           "Name of the XC quadrature: SG0, SG1 or Fine (the default).")
+           "Name of the molecular quadrature: SG0, SG1 or Fine (the default).")
         .def(
             "set_grid",
             [set_grid](Handle& self, const std::string& level) {
@@ -769,7 +794,7 @@ void bind_ks_grid(nb::class_<Handle, Bases...>& cls)
                 }
             },
             nb::arg("level"),
-            "Atom-centered XC quadrature for the next solve: SG0, SG1 or Fine "
+            "Atom-centered XC and SAP quadrature for the next solve: SG0, SG1 or Fine "
             "(level-3 grid with angular pruning and the Treutler "
             "radial/partition policy).")
         .def(
@@ -829,7 +854,7 @@ void bind_open_shell_ks(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& 
             "Exchange-correlation functional fixed at construction "
             "(read-only).");
     bind_single_point(cls);
-    bind_ks_grid(cls);
+    bind_molecular_grid(cls);
 }
 
 void bind_kohn_sham(nb::module_& m);
@@ -1115,16 +1140,6 @@ void bind_scf(nb::module_& m)
     rhf.def_prop_ro(
         "x2c", [](const MethodHandle<RHF>& self) { return self.method.x2c(); },
         "Whether the core Hamiltonian uses spin-free X2C-1e.");
-    rhf.def_prop_ro(
-           "ghost_atoms", [](const MethodHandle<RHF>& self) { return self.method.ghost_atoms(); },
-           "Zero-based indices of the atoms that carry only basis functions, as a copy.")
-        .def(
-            "set_ghost_atoms",
-            [](MethodHandle<RHF>& self, std::vector<int> indices) {
-                self.completed = false;
-                self.method.set_ghost_atoms(std::move(indices));
-            },
-            nb::arg("indices"), "Keep only the basis functions of these atoms (zero-based indices).");
 
     auto solved_symmetry = [](const MethodHandle<RHF>& self) -> const RHF& {
         if (!self.completed)
@@ -1176,6 +1191,44 @@ void bind_scf(nb::module_& m)
             nb::arg("name"), nb::arg("occupied_only") = false,
             "Return the AO coefficient projector C C.T S as an owned array.");
 
+    using ATV::cpu::scf::EDA;
+    using ATV::cpu::scf::EDAResult;
+    nb::class_<EDAResult>(m, "EDAResult", "ALMO levels and signed interaction terms in Hartree.")
+        .def_ro("e0", &EDAResult::e0, "Sum of isolated monomer energies.")
+        .def_ro("e_product", &EDAResult::e_product, "Product without exchange between fragments.")
+        .def_ro("e_frozen", &EDAResult::e_frozen, "Antisymmetrized frozen determinant.")
+        .def_ro("e_block", &EDAResult::e_block, "Polarized fragment-local determinant.")
+        .def_ro("e_relaxed", &EDAResult::e_relaxed, "Fully relaxed dimer.")
+        .def_prop_ro("electrostatic", &EDAResult::electrostatic)
+        .def_prop_ro("pauli", &EDAResult::pauli)
+        .def_prop_ro("polarization", &EDAResult::polarization)
+        .def_prop_ro("charge_transfer", &EDAResult::charge_transfer)
+        .def_prop_ro("frozen_interaction", &EDAResult::frozen_interaction)
+        .def_prop_ro("interaction", &EDAResult::interaction)
+        .def_ro("iterations", &EDAResult::iterations, "Constrained SCF cycles.")
+        .def_ro("residual", &EDAResult::residual, "Allowed gradient norm in atomic units.");
+    nb::class_<EDA>(m, "EDA", "Fixed-geometry ALMO decomposition for two neutral closed-shell fragments.")
+        .def(
+            "__init__",
+            [](EDA* self, const std::string& basis, double tol, int max_iter) {
+                new (self) EDA(basis_from_name(basis), tol, max_iter);
+            },
+            nb::arg("basis"), nb::arg("tol") = 1e-11, nb::arg("max_iter") = 200)
+        .def_prop_ro("basis", [](const EDA& self) { return basis_set_name(self.basis()); })
+        .def_prop_ro("tol", &EDA::tol)
+        .def_prop_ro("max_iter", &EDA::max_iter)
+        .def(
+            "calc_energy",
+            [](const EDA& self, const nb::object& frame) {
+                auto ref = borrow_molpy_frame(frame);
+                const auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
+                nb::gil_scoped_release release;
+                return self.calc_energy(work);
+            },
+            nb::arg("frame"),
+            "Set atoms.group_mask to 1 for A or 2 for B. Return uncorrected RHF energies in Hartree "
+            "without changing the Frame. Requires a full-rank all-electron basis. No forces.");
+
     using ATV::cpu::scf::Counterpoise;
     using ATV::cpu::scf::CounterpoiseResult;
     nb::class_<CounterpoiseResult>(m, "CounterpoiseResult", "Fixed-geometry Boys–Bernardi energies in Hartree.")
@@ -1209,6 +1262,7 @@ void bind_scf(nb::module_& m)
             "diagnostics describe the last attempted leg.");
 
     bind_single_point(rhf);
+    bind_molecular_grid(rhf);
     bind_npa<ATV::cpu::scf::NPA>(rhf);
 #if defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
     using ATV::cpu::QmmmOniom;
@@ -1408,7 +1462,7 @@ void bind_scf(nb::module_& m)
             cls.def_prop_ro(
                 "xc", [](const CPCM& self) { return xc_name(self.solvent.mf().xc(), XCScope::CpuMolecular); },
                 "Exchange-correlation functional name.");
-            bind_ks_grid(cls);
+            bind_molecular_grid(cls);
         }
         if constexpr (std::is_same_v<Method, UHF> || std::is_same_v<Method, UKS>)
         {
@@ -1549,6 +1603,9 @@ void bind_scf(nb::module_& m)
         .def_ro("channel", &ExcitedStatesResult::channel,
                 "For unrestricted response, singlet labels spin conservation and triplet labels "
                 "dark spin flips. Neither specifies spin purity or flip direction.")
+        .def_prop_ro(
+            "residual_norm_ha", [](const ExcitedStatesResult& r) { return to_vector_array(r.residual_norm_ha); },
+            nb::rv_policy::move, "Owned full residual norms in Hartree, empty when unavailable.")
         .def_ro("tda", &ExcitedStatesResult::tda, "Whether the Tamm-Dancoff approximation was used.")
         .def_ro("alda", &ExcitedStatesResult::alda, "Whether the ALDA kernel was applied.")
         .def_prop_ro(
@@ -1801,6 +1858,32 @@ void bind_scf(nb::module_& m)
     nb::class_<IPADC2Result>(m, "IPADC2Result", "Ionization energies and all-electron MP2 correlation.")
         .def_ro("energy_ev", &IPADC2Result::energy_ev, "Ascending ionization energies in eV.")
         .def_ro("e_corr_mp2_ha", &IPADC2Result::e_corr_mp2_ha, "MP2 correlation energy in Hartree.");
+    using ATV::cpu::scf::IPADC2DensityResult;
+    nb::class_<IPADC2DensityResult>(m, "IPADC2DensityResult", "Unrelaxed ionized-state densities in IP order.")
+        .def_ro("spectrum", &IPADC2DensityResult::spectrum, "Ionizations in eV and MP2 correlation in Hartree.")
+        .def_ro("residual_norm_ha", &IPADC2DensityResult::residual_norm_ha, "Full right residual norms in Hartree.")
+        .def_prop_ro(
+            "mo_coeff",
+            [](const IPADC2DensityResult& result) {
+                const auto& c = result.mo_coeff;
+                auto array =
+                    nb::cast(to_matrix_array({c.data(), c.size()}, c.shape(0), c.shape(1)), nb::rv_policy::reference);
+                array.attr("setflags")(false);
+                return array;
+            },
+            "Canonical reference orbitals [AO, MO].")
+        .def_prop_ro(
+            "density_mo",
+            [](const IPADC2DensityResult& result) {
+                const auto& d = result.density_mo;
+                using Densities = nb::ndarray<nb::numpy, double, nb::ndim<3>>;
+                auto array = nb::cast(
+                    to_owned_array<Densities>(std::span(d.data(), d.size()), {d.shape(0), d.shape(1), d.shape(2)}),
+                    nb::rv_policy::reference);
+                array.attr("setflags")(false);
+                return array;
+            },
+            "Spin-summed one-particle densities [root, MO, MO] with trace N-1.");
     nb::class_<Adc>(m, "ADC",
                     "ADC using the latest run of a retained closed-shell "
                     "RHF reference.")
@@ -1818,6 +1901,9 @@ void bind_scf(nb::module_& m)
         .def("ip_adc2", &Adc::ip_adc2, nb::arg("n_states") = 1, nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest n_states ionizations, up to the occupied "
              "orbital count.")
+        .def("ip_adc2_density", &Adc::ip_adc2_density, nb::arg("n_states") = 1,
+             nb::call_guard<nb::gil_scoped_release>(),
+             "Return the lowest n_states IPs and unrelaxed N-1 MO densities on converged integer RHF.")
         .def("cvs_ip_adc2", &Adc::cvs_ip_adc2, nb::arg("n_core"), nb::arg("n_states") = 1,
              nb::call_guard<nb::gil_scoped_release>(),
              "Return the lowest n_states roots with a hole in the lowest "
@@ -2280,7 +2366,9 @@ void bind_scf(nb::module_& m)
         "Whether delta_scf also returns the excited-state Löwdin charge and spin "
         "(default False).");
     bind_single_point(uhf);
+    bind_orbital_projection(m, rhf, uhf);
     bind_rt_td<ATV::cpu::scf::RTTDHF, MethodHandle<RHF>, nullptr, MethodHandle<UHF>>(m, "RTTDHF");
+    bind_molecular_grid(uhf);
     bind_rhf_polarizability(uhf, [](UHF& method, ATV::cpu::Frame& work) {
         method.calc_energy(work);
         return ATV::cpu::scf::Polarizability<UHF>{method}.run();
@@ -2413,7 +2501,7 @@ void bind_scf(nb::module_& m)
             "__init__", [](SfTDA* self, const MethodHandle<UHF>& mf) { new (self) SfTDA(mf.method); }, nb::arg("mf"),
             nb::keep_alive<1, 2>())
         .def("solve", &SfTDA::solve, nb::arg("n_states"), nb::call_guard<nb::gil_scoped_release>(),
-             "Return the lowest signed energies in eV, including zero. Dense limit of 512 forward singles.");
+             "Return the lowest signed energies in eV, including zero. Above 512 forward singles use block Davidson.");
 
     using SfTDHF = ATV::cpu::scf::SfTDHF<UHF>;
     nb::class_<SfTDHF>(m, "SfTDHF",
@@ -2422,7 +2510,7 @@ void bind_scf(nb::module_& m)
             "__init__", [](SfTDHF* self, const MethodHandle<UHF>& mf) { new (self) SfTDHF(mf.method); }, nb::arg("mf"),
             nb::keep_alive<1, 2>())
         .def("solve", &SfTDHF::solve, nb::arg("n_states"), nb::call_guard<nb::gil_scoped_release>(),
-             "Return positive, real, positive-norm forward poles in eV. Dense limit of 256 forward singles.");
+             "Return positive, real, positive-norm forward poles in eV. Above 256 forward singles use block Davidson.");
 
     using ATV::cpu::scf::CCSDResult;
     using Uccsd = ATV::cpu::scf::CCSD<UHF>;
@@ -2642,6 +2730,7 @@ void bind_scf(nb::module_& m)
         .def_prop_ro("n_alpha", [](const MethodHandle<ROHF>& self) { return self.method.n_alpha(); })
         .def_prop_ro("n_beta", [](const MethodHandle<ROHF>& self) { return self.method.n_beta(); });
     bind_single_point(rohf);
+    bind_molecular_grid(rohf);
 
     using ROHFStability = ATV::cpu::scf::Stability<ROHF>;
     using ATV::cpu::scf::ROHFStabilityResult;
@@ -2957,7 +3046,7 @@ void bind_kohn_sham(nb::module_& m)
         "the sum of unscaled e_corr_os and e_corr_ss. The Frame receives "
         "e_tot in its own units. Requires xc='B2PLYP' and SCF convergence.");
     bind_single_point(rks);
-    bind_ks_grid(rks);
+    bind_molecular_grid(rks);
 
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
     using ATV::cpu::QmmmMechanical;
@@ -3150,13 +3239,19 @@ void bind_kohn_sham(nb::module_& m)
                           "Cartesian energy Hessian of an RKS or UKS "
                           "reference. Keeps the method alive.")
         .def(nb::init<MethodHandle<RKS>&>(), nb::arg("ks"), nb::keep_alive<1, 2>())
-        .def(nb::init<MethodHandle<UKS>&>(), nb::arg("ks"), nb::keep_alive<1, 2>())
+        .def(nb::init<MethodHandle<UKS>&, bool>(), nb::arg("ks"), nb::kw_only(), nb::arg("grid_response") = true,
+             nb::keep_alive<1, 2>())
+        .def_ro("grid_response", &KsHessian::grid_response,
+                "Grid response requested at construction (True by default, False for fixed UKS LSDA quadrature).")
         .def(
             "run", [](const KsHessian& self, const nb::object& frame) { return self.run(frame, false); },
             nb::arg("frame"),
             "Return the symmetric Cartesian energy Hessian as an independent "
-            "float64 (3N, 3N) array [eV/Å²], in atom-major xyz order. Central "
-            "differences of analytic forces use a step of 1e-4 Bohr. Only the "
+            "float64 (3N, 3N) array [eV/Å²], in atom-major xyz order. Pure UKS LSDA "
+            "with direct Coulomb, Cartesian all-electron functions and no external "
+            "terms uses one SCF and analytic moving-grid response. For this case "
+            "only, grid_response=False holds quadrature points and weights fixed. Other supported "
+            "references use central force differences at ±1e-4 Bohr. Only the "
             "reference energy is written to frame.meta['energy']. Raises "
             "RuntimeError if an SCF fails to converge.");
 

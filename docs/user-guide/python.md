@@ -2568,6 +2568,49 @@ write-back contract as MD. `calc_energy()` computes **no** forces: after it, a
 frame's `fx`/`fy`/`fz` are whatever they were on the way in (zeros for a
 fresh frame), so call `calc_forces()` when you want them.
 
+**Choosing an initial density.**
+
+Use `set_init_guess` on a fresh method to compare cold starts. The read-only
+`init_guess` property reports the choice. RHF defaults to `"minao"` and UHF
+to `"hcore"`. A compatible density from a converged call takes precedence.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(40.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.zeros(3))
+atoms.insert("y", np.array([0.0, 0.7572, -0.7572]))
+atoms.insert("z", np.array([0.1173, -0.4692, -0.4692]))
+frame["atoms"] = atoms
+
+for guess in ("huckel", "sap"):
+    method = atv.scf.RHF("6-31G", max_iter=200)
+    method.set_init_guess(guess)
+    method.set_convergence(1e-11, residual=1e-8)
+    method.set_diis(8, start=1)
+    method.set_damping(0.0)
+    density, overlap = method.initial_density(frame, with_overlap=True)
+    result = method.calc_energy(frame)
+    assert result.converged
+    print(method.init_guess, np.trace(density @ overlap), result.energy_ha)
+```
+
+Both starts give ten electrons and about −75.98397447 Ha for this water geometry.
+`"huckel"` uses full-basis extended Hückel parameters for H through Ar and
+s, p and d functions. `"sap"` uses the superposition of atomic potentials
+on the Fine grid by default. The molecular grid covers Z up to 86, subject
+to orbital basis availability. For a uniform SAP grid, call
+`method.set_grid(150, 770)` before inspecting the density. In Kohn–Sham
+calculations this also changes the exchange–correlation grid.
+Both guesses exclude ghosts and effective core potentials. GHF accepts
+only `"hcore"`.
+
 **Closed-shell B2PLYP energy.** Call `b2plyp(frame)` directly. It solves
 the hybrid KS reference once, then computes all-electron canonical MP2 on
 those orbitals. A different functional or an unconverged reference raises
@@ -2719,9 +2762,14 @@ explains the mass convention and interpretation.
 [RKS](../tutorial/methods/scf-rks.md#rks-hessian-h2o-sto3g) or
 [UKS](../tutorial/methods/scf-uks.md#uks-hessian-o2-sto3g) to get an
 independent symmetric float64 array in eV/Å². Index `3*a + i` selects
-atom `a` and Cartesian axis `i`, both zero-based. Each call evaluates
-analytic forces at 6N displaced geometries and restores the reference
-energy. The reference and every displaced solve use `ks.max_memory_mb`.
+atom `a` and Cartesian axis `i`, both zero-based. Pure UKS LSDA in vacuum
+with Cartesian all-electron functions and direct Coulomb uses one SCF
+and analytic orbital and grid response. For this case,
+`scf.Hessian(ks, grid_response=False).run(frame)` holds the integration
+points and weights fixed while relaxing the orbitals. Use stationary integer occupations
+and no additional Hamiltonian terms. A failed response raises an error.
+Other supported cases use analytic forces at 6N displaced geometries
+and restore the reference energy. All solves use `ks.max_memory_mb`.
 Call `ks.set_max_memory_mb(0)` to disable the ERI cache throughout the calculation.
 The frame's positions and forces stay unchanged. Use an
 exact-integral method with analytic forces. A failed SCF raises
@@ -2974,6 +3022,7 @@ starting spin on ties.
 signed = atv.scf.SfTDA(mf).solve(n_states=5)
 poles = atv.scf.SfTDHF(mf).solve(n_states=5)
 print(signed.energy_ev, poles.energy_ev)
+print(poles.residual_norm_ha)
 ```
 
 `SfTDA` keeps negative and near-zero roots. `SfTDHF` couples the reverse
@@ -2983,10 +3032,13 @@ refer to a different state. Both spectra are sorted in eV. The
 `ExcitationChannel.triplet` tag indicates zero dipoles and oscillator
 strengths. It says nothing about spin purity or the flip direction.
 
-The dense limits are 512 forward pairs for TDA and 256 for TDHF, even
-when requesting one root. Counts outside the forward space raise
-`ValueError`. An unconverged reference or too few physical poles raises
-`RuntimeError`.
+Above 512 forward pairs for TDA or 256 for TDHF, both methods use block
+Davidson. They can also iterate below those sizes when dense storage is
+unavailable. Request just the roots you need. A complete spectrum can
+require a full basis. Each `residual_norm_ha` entry must be below 1e-9
+Hartree. Counts outside the forward space raise `ValueError`. An
+unconverged reference, too few physical poles or a failed residual check
+raises `RuntimeError`.
 
 ### Spin-conserving UKS excitations
 
