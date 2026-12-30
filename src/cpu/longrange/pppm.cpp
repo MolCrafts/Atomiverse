@@ -29,6 +29,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -43,6 +44,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/longrange/pme_influence.h"
 #include "atomiverse/cpu/longrange/pme_spline.h"
+#include "atomiverse/cpu/longrange/slab_corr.h"
 
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
@@ -59,9 +61,11 @@ namespace
 // Distributed mesh bricks follow uniform fractional spatial cuts.
 // Check the replicated cut table locally before FFT setup or MPI collectives;
 // the explicit replicated mesh path has no such ownership constraint.
-void require_supported_mesh_partition(const cpu::Context& ctx)
+void require_supported_mesh_partition(const cpu::Context& ctx, bool staggered)
 {
 #ifdef ATV_HAS_MPI
+    if (staggered && cpu::multi_rank_dd(ctx))
+        throw std::invalid_argument("Staggered PPPM requires local execution");
     if (!cpu::multi_rank_dd(ctx) || ATV::detail::environment("ATV_PPPM_ALLREDUCE") != nullptr)
         return;
     const auto& dd = *ctx.md.dd;
@@ -82,6 +86,7 @@ void require_supported_mesh_partition(const cpu::Context& ctx)
     }
 #else
     (void)ctx;
+    (void)staggered;
 #endif
 }
 
@@ -99,6 +104,34 @@ inline int wrap_k(int g, int K) noexcept
         g -= K;
     }
     return g;
+}
+
+// Each y and z index recurs across a whole stencil plane. Wrap it once
+// per particle instead of testing the periodic boundary at every grid point.
+template <int Order>
+std::array<int, Order> stencil_offsets(int base, int extent, int stride)
+{
+    std::array<int, Order> offsets;
+    for (int k = 0; k < Order; ++k)
+        offsets[k] = stride * wrap_k(base + k, extent);
+    return offsets;
+}
+
+// Resolve the validated order once per mesh operation. A fixed stencil width
+// lets the compiler unroll contiguous rows and keep the wrapped indices in
+// registers. All orders retain the same atom and accumulation order.
+template <int Order = 3, typename Operation>
+void with_stencil_order(int order, const Operation& operation)
+{
+    if constexpr (Order < 12)
+    {
+        if (order != Order)
+        {
+            with_stencil_order<Order + 1>(order, operation);
+            return;
+        }
+    }
+    operation.template operator()<Order>();
 }
 
 // Sub-key convention for ATV_PROFILE_SCOPE (this file is its first consumer):
@@ -125,14 +158,16 @@ std::optional<double> internal::pppm_charge_threshold(std::optional<double> thre
 }
 
 KSpacePPPM::KSpacePPPM(double alpha, double grid_spacing, int order, std::optional<int> fft_ranks,
-                       std::optional<double> charge_threshold)
-    : alpha_(alpha), spacing_(grid_spacing), order_(order), fft_ranks_requested_(fft_ranks),
+                       std::optional<double> charge_threshold, bool staggered)
+    : alpha_(alpha), spacing_(grid_spacing), order_(order), staggered_(staggered), fft_ranks_requested_(fft_ranks),
       charge_threshold_(internal::pppm_charge_threshold(charge_threshold))
 {
     if (!(alpha > 0.0))
         throw std::invalid_argument("KSpacePPPM: alpha must be > 0");
     if (!(grid_spacing > 0.0))
         throw std::invalid_argument("KSpacePPPM: grid_spacing must be > 0");
+    if (staggered && (order < 3 || order > 7))
+        throw std::invalid_argument("Staggered PPPM: order must be in [3, 7]");
     if (order < 3 || order > 12)
         throw std::invalid_argument("KSpacePPPM: order must be in [3, 12]");
     if (fft_ranks && *fft_ranks < 1)
@@ -140,8 +175,8 @@ KSpacePPPM::KSpacePPPM(double alpha, double grid_spacing, int order, std::option
 }
 
 KSpacePPPM::KSpacePPPM(double alpha, std::array<int, 3> mesh, int order, std::optional<int> fft_ranks,
-                       std::optional<double> charge_threshold)
-    : KSpacePPPM(alpha, /*grid_spacing=*/1.0, order, fft_ranks, charge_threshold)
+                       std::optional<double> charge_threshold, bool staggered)
+    : KSpacePPPM(alpha, /*grid_spacing=*/1.0, order, fft_ranks, charge_threshold, staggered)
 {
     for (int d = 0; d < 3; ++d)
     {
@@ -151,9 +186,13 @@ KSpacePPPM::KSpacePPPM(double alpha, std::array<int, 3> mesh, int order, std::op
     }
 }
 
-KSpacePPPM::KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh, int order)
+KSpacePPPM::KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh, int order,
+                       std::optional<double> slab_factor)
     : KSpacePPPM(pair.g_, mesh, order)
 {
+    if (slab_factor && (!std::isfinite(*slab_factor) || *slab_factor <= 1))
+        throw std::invalid_argument("TIP4P PPPM: slab factor must be finite and > 1");
+    slab_factor_ = slab_factor;
     sites_ = std::make_unique<internal::Tip4pSites>();
     oxygen_ = pair.oxygen_;
     hydrogen_ = pair.hydrogen_;
@@ -164,15 +203,16 @@ KSpacePPPM::KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh, 
 KSpacePPPM::~KSpacePPPM() { release_storage(); }
 
 KSpacePPPM::KSpacePPPM(KSpacePPPM&& other) noexcept
-    : KSpace(other), sites_(std::move(other.sites_)), oxygen_(other.oxygen_), hydrogen_(other.hydrogen_),
+    : KSpace(other), sites_(std::move(other.sites_)), slab_factor_(other.slab_factor_),
+      mesh_inverse_(other.mesh_inverse_), oxygen_(other.oxygen_), hydrogen_(other.hydrogen_),
       isolated_(other.isolated_), b_(other.b_), alpha_(other.alpha_), spacing_(other.spacing_), order_(other.order_),
-      fft_ranks_requested_(other.fft_ranks_requested_), charge_threshold_(other.charge_threshold_),
-      part_skin_(other.part_skin_), box_identity_(other.box_identity_), cell_revision_(other.cell_revision_),
-      have_grid_(other.have_grid_), nxlo_in_(other.nxlo_in_), nxhi_in_(other.nxhi_in_), nylo_in_(other.nylo_in_),
-      nyhi_in_(other.nyhi_in_), nzlo_in_(other.nzlo_in_), nzhi_in_(other.nzhi_in_), nxlo_out_(other.nxlo_out_),
-      nxhi_out_(other.nxhi_out_), nylo_out_(other.nylo_out_), nyhi_out_(other.nyhi_out_), nzlo_out_(other.nzlo_out_),
-      nzhi_out_(other.nzhi_out_), nxl_(other.nxl_), nyl_(other.nyl_), nzl_(other.nzl_), brick_(std::move(other.brick_)),
-      field_brick_(std::move(other.field_brick_)),
+      staggered_(other.staggered_), fft_ranks_requested_(other.fft_ranks_requested_),
+      charge_threshold_(other.charge_threshold_), part_skin_(other.part_skin_), box_identity_(other.box_identity_),
+      cell_revision_(other.cell_revision_), have_grid_(other.have_grid_), nxlo_in_(other.nxlo_in_),
+      nxhi_in_(other.nxhi_in_), nylo_in_(other.nylo_in_), nyhi_in_(other.nyhi_in_), nzlo_in_(other.nzlo_in_),
+      nzhi_in_(other.nzhi_in_), nxlo_out_(other.nxlo_out_), nxhi_out_(other.nxhi_out_), nylo_out_(other.nylo_out_),
+      nyhi_out_(other.nyhi_out_), nzlo_out_(other.nzlo_out_), nzhi_out_(other.nzhi_out_), nxl_(other.nxl_),
+      nyl_(other.nyl_), nzl_(other.nzl_), brick_(std::move(other.brick_)), field_brick_(std::move(other.field_brick_)),
       // The serial FFT plans are bound to these two buffers; a vector move
       // keeps the storage they point at.
       dens_full_(std::move(other.dens_full_)), field_full_(std::move(other.field_full_)), work_(std::move(other.work_)),
@@ -305,30 +345,77 @@ void KSpacePPPM::partition_for_decomposition_(const int (&coords)[3], const int 
 }
 
 void KSpacePPPM::fill_stencils_(const StorageReal* x, const StorageReal* y, const StorageReal* z, int n_sites,
-                                const Mat3& inv_cell)
+                                const Mat3& inv_cell, double offset)
 {
     // Grid point and spline weights of the position wrapped into the cell (u in
     // [0, K)); the brick path image-maps the stencil back next to the owner in
     // map_stencils_. θ is the centred cardinal B-spline: θ[a] belongs to grid
     // point nx + nlower + a.
-    const int n = order_;
-    const int nlower = longrange::pppm_stencil_lower(n);
+    with_stencil_order(order_, [&]<int n> {
+        const int nlower = longrange::pppm_stencil_lower(n);
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < n_sites; ++i)
-    {
-        double dtheta[12];
-        const auto row = atom_row_(i);
-        const double r[3] = {x[row], y[row], z[row]};
-        for (int d = 0; d < 3; ++d)
+        for (int i = 0; i < n_sites; ++i)
         {
-            const double s = inv_cell(d, 0) * r[0] + inv_cell(d, 1) * r[1] + inv_cell(d, 2) * r[2];
-            const int K = K_[d];
-            double u = s * K;
-            u -= std::floor(u / K) * K; // wrap into [0, K)
-            double frac = 0.0;
-            const int nx = longrange::pppm_particle_map(u, n, frac);
-            longrange::bspline(frac, n, &theta_[(3 * std::ptrdiff_t{i} + d) * n], dtheta);
-            base_[3 * i + d] = nx + nlower;
+            double dtheta[12];
+            const auto atom = atom_row_(i);
+            const double r[3] = {x[atom], y[atom], z[atom]};
+            for (int d = 0; d < 3; ++d)
+            {
+                const double s = inv_cell(d, 0) * r[0] + inv_cell(d, 1) * r[1] + inv_cell(d, 2) * r[2];
+                const int K = K_[d];
+                double u = s * K + offset;
+                u -= std::floor(u / K) * K; // wrap into [0, K)
+                double frac = 0.0;
+                const int nx = longrange::pppm_particle_map(u, n, frac);
+                longrange::bspline(frac, n, &theta_[(3 * std::ptrdiff_t{i} + d) * n], dtheta);
+                base_[3 * i + d] = nx + nlower;
+            }
+        }
+    });
+}
+
+// Neelov & Holm, JCP 132, 234103 (2010). The diagonal half-step removes
+// odd relative alias parity. For one axis S sums sinc^(2p) over all aliases.
+// The even aliases sum to cos(theta/2)^(2p) S(theta/2), hence the alternating
+// sum T is twice this minus S. The denominator becomes ((prod S)^2 + (prod T)^2)/2.
+// Its ratio to the original is even, so the conjugate fold (including Nyquist)
+// commutes with this rescaling. No second alias sum or second set of mode tables.
+void KSpacePPPM::stagger_modes_()
+{
+    double b[12]{};
+    longrange::pppm_gf_b_fill(order_, b);
+    const auto sum = [&](double theta) {
+        const double sn = std::sin(theta);
+        return std::sqrt(longrange::pppm_gf_denom_scalar(b, order_, sn * sn, 0.0, 0.0));
+    };
+    // The as-yet unused density holds all three axes (each K >= 4).
+    double* ratio[3] = {dens_full_.data(), dens_full_.data() + K_[0], dens_full_.data() + K_[0] + K_[1]};
+    const int width[3] = {K_[0], K_[1], K_[2] / 2 + 1};
+    for (int d = 0; d < 3; ++d)
+    {
+        for (int m = 0; m < width[d]; ++m)
+        {
+            const double theta = units::pi * longrange::pppm_signed_mode(m, K_[d]) / K_[d];
+            const double even = std::pow(std::cos(theta / 2), 2 * order_) * sum(theta / 2);
+            const double t = 2 * even / sum(theta) - 1;
+            ratio[d][m] = t * t;
+        }
+    }
+    const auto n = green_.size();
+    std::size_t u = 0;
+    for (int i = 0; i < width[0]; ++i)
+    {
+        for (int j = 0; j < width[1]; ++j)
+        {
+            for (int k = 0; k < width[2]; ++k, ++u)
+            {
+                const double factor = 2 / (1 + ratio[0][i] * ratio[1][j] * ratio[2][k]);
+                green_[u] *= factor;
+                for (int a = 0; a < 3; ++a)
+                    ik_coef_[a * n + u] *= factor;
+                for (int a = 0; a < 6; ++a)
+                    virial_coef_[a * n + u] *= factor;
+            }
         }
     }
 }
@@ -336,6 +423,11 @@ void KSpacePPPM::fill_stencils_(const StorageReal* x, const StorageReal* y, cons
 void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build)
 {
     const auto& box = frame.box;
+    longrange::internal::require_periodicity(box, slab_factor_.has_value());
+    if (staggered_ && !box.is_orthorhombic())
+        throw std::invalid_argument("Staggered PPPM requires an orthorhombic box");
+    if (slab_factor_ && (!box.is_orthorhombic() || box.periodic()[2]))
+        throw std::invalid_argument("TIP4P PPPM slab requires an orthorhombic box with open z");
     if (have_grid_ && box_identity_ == &box && box.revision() == cell_revision_)
         return;
 
@@ -412,7 +504,11 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build)
     // Hockney–Eastwood G(k) on the r2c half-spectrum (not the Essmann
     // Euler factor), folded with each mode's conjugate partner.
     {
-        const auto& ic = box.inv_cell();
+        // Only the mesh sees the extended z period. The orthorhombic
+        // restriction leaves just one nonzero entry in the last row/column.
+        mesh_inverse_ = box.inv_cell();
+        if (slab_factor_)
+            mesh_inverse_(2, 2) /= *slab_factor_;
         const auto& h = box.cell();
         double inv[9];
         double cell[9];
@@ -420,12 +516,16 @@ void KSpacePPPM::ensure_grid(const cpu::Frame& frame, bool initial_build)
         {
             for (int r = 0; r < 3; ++r)
             {
-                inv[3 * d + r] = ic(d, r);
+                inv[3 * d + r] = mesh_inverse_(d, r);
                 cell[3 * d + r] = h(d, r);
             }
         }
+        if (slab_factor_)
+            cell[8] *= *slab_factor_;
         longrange::pppm_fill_half_modes(K_, cell, inv, alpha_, order_, green_.data(), ik_coef_.data(),
                                         virial_coef_.data());
+        if (staggered_)
+            stagger_modes_();
     }
 
     // Default serial brick = full mesh (overwritten under multi-rank).
@@ -721,8 +821,7 @@ void KSpacePPPM::run_grid_plan_(const GridPlan& plan, MPI_Comm comm, int tag_bas
 
 void KSpacePPPM::build(const BuildContext& ctx)
 {
-    longrange::internal::require_periodicity(ctx.frame.box);
-    require_supported_mesh_partition(ctx.runtime);
+    require_supported_mesh_partition(ctx.runtime, staggered_);
     if (sites_)
     {
 #ifdef ATV_HAS_MPI
@@ -743,53 +842,52 @@ void KSpacePPPM::spread_full_mesh_(const StorageReal* q, int n_sites)
     const int K0 = K_[0];
     const int K1 = K_[1];
     const int K2 = K_[2];
-    const int n = order_;
-    std::ranges::fill(dens_full_, 0.0);
-    // Charge spreading on the periodic full mesh: θ[a] lands on grid
-    // point base + a (base = nx + nlower), folded into [0, K).
-    // Threads own disjoint slabs of x planes and each walks every
-    // atom, so every grid point still sums its atoms in index order
-    // (bitwise the serial result) with no private grids.
-    double* __restrict dens = dens_full_.data();
+    with_stencil_order(order_, [&]<int n> {
+        std::ranges::fill(dens_full_, 0.0);
+        // Charge spreading on the periodic full mesh: θ[a] lands on grid
+        // point base + a (base = nx + nlower), folded into [0, K).
+        // Threads own disjoint slabs of x planes and each walks every
+        // atom, so every grid point still sums its atoms in index order
+        // (bitwise the serial result) with no private grids.
+        double* __restrict dens = dens_full_.data();
 #pragma omp parallel
-    {
-        int tid = 0;
-        int team = 1;
-#ifdef _OPENMP
-        tid = omp_get_thread_num();
-        team = omp_get_num_threads();
-#endif
-        const int lo = static_cast<int>(static_cast<long long>(K0) * tid / team);
-        const int hi = static_cast<int>(static_cast<long long>(K0) * (tid + 1) / team);
-        for (int i = 0; i < n_sites; ++i)
         {
-            const auto atom = atom_row_(i);
-            const double qi = q[atom];
-            if (qi == 0.0)
-                continue;
-            const double* thx = &theta_[(3 * std::ptrdiff_t{i} + 0) * n];
-            const double* thy = &theta_[(3 * std::ptrdiff_t{i} + 1) * n];
-            const double* thz = &theta_[(3 * std::ptrdiff_t{i} + 2) * n];
-            const int b0 = base_[3 * i + 0];
-            const int b1 = base_[3 * i + 1];
-            const int b2 = base_[3 * i + 2];
-            for (int a = 0; a < n; ++a)
+            int tid = 0;
+            int team = 1;
+#ifdef _OPENMP
+            tid = omp_get_thread_num();
+            team = omp_get_num_threads();
+#endif
+            const int lo = static_cast<int>(static_cast<long long>(K0) * tid / team);
+            const int hi = static_cast<int>(static_cast<long long>(K0) * (tid + 1) / team);
+            for (int i = 0; i < n_sites; ++i)
             {
-                const int g0 = wrap_k(b0 + a, K0);
-                if (g0 < lo || g0 >= hi)
+                const double qi = q[atom_row_(i)];
+                if (qi == 0.0)
                     continue;
-                const double wa = qi * thx[a];
-                for (int b = 0; b < n; ++b)
+                const double* thx = &theta_[(3 * std::ptrdiff_t{i} + 0) * n];
+                const double* thy = &theta_[(3 * std::ptrdiff_t{i} + 1) * n];
+                const double* thz = &theta_[(3 * std::ptrdiff_t{i} + 2) * n];
+                const int b0 = base_[3 * i + 0];
+                const auto row = stencil_offsets<n>(base_[3 * i + 1], K1, K2);
+                const auto column = stencil_offsets<n>(base_[3 * i + 2], K2, 1);
+                for (int a = 0; a < n; ++a)
                 {
-                    const int g1 = wrap_k(b1 + b, K1);
-                    const double wab = wa * thy[b];
-                    const int plane = K2 * (g1 + K1 * g0);
-                    for (int c = 0; c < n; ++c)
-                        dens[plane + wrap_k(b2 + c, K2)] += wab * thz[c];
+                    const int g0 = wrap_k(b0 + a, K0);
+                    if (g0 < lo || g0 >= hi)
+                        continue;
+                    const double wa = qi * thx[a];
+                    for (int b = 0; b < n; ++b)
+                    {
+                        const double wab = wa * thy[b];
+                        const int plane = row[b] + K2 * K1 * g0;
+                        for (int c = 0; c < n; ++c)
+                            dens[plane + column[c]] += wab * thz[c];
+                    }
                 }
             }
-        }
-    } // omp parallel
+        } // omp parallel
+    });
 }
 
 double KSpacePPPM::solve_full_mesh_(const LaunchContext& ctx, double vol, double (&stress)[6])
@@ -895,57 +993,57 @@ void KSpacePPPM::interpolate_full_mesh_(const StorageReal* q, int n_sites, doubl
     const int K0 = K_[0];
     const int K1 = K_[1];
     const int K2 = K_[2];
-    const int n = order_;
-    const std::size_t ntot = dens_full_.size();
-    const double* __restrict ex = field_full_.data();
-    const double* __restrict ey = ex + ntot;
-    const double* __restrict ez = ey + ntot;
+    with_stencil_order(order_, [&]<int n> {
+        const std::size_t ntot = dens_full_.size();
+        const double* __restrict ex = field_full_.data();
+        const double* __restrict ey = ex + ntot;
+        const double* __restrict ez = ey + ntot;
 #pragma omp parallel for schedule(static)
-    for (int i = 0; i < n_sites; ++i)
-    {
-        const auto atom = atom_row_(i);
-        const double qi = q[atom];
-        if (qi == 0.0)
-            continue;
-        const double* thx = &theta_[(3 * std::ptrdiff_t{i} + 0) * n];
-        const double* thy = &theta_[(3 * std::ptrdiff_t{i} + 1) * n];
-        const double* thz = &theta_[(3 * std::ptrdiff_t{i} + 2) * n];
-        const int b0 = base_[3 * i + 0];
-        const int b1 = base_[3 * i + 1];
-        const int b2 = base_[3 * i + 2];
-        double ax = 0;
-        double ay = 0;
-        double az = 0;
-        for (int a = 0; a < n; ++a)
+        for (int i = 0; i < n_sites; ++i)
         {
-            const int g0 = wrap_k(b0 + a, K0);
-            const double tx = thx[a];
-            for (int b = 0; b < n; ++b)
+            const auto atom = atom_row_(i);
+            const double qi = q[atom];
+            if (qi == 0.0)
+                continue;
+            const double* thx = &theta_[(3 * std::ptrdiff_t{i} + 0) * n];
+            const double* thy = &theta_[(3 * std::ptrdiff_t{i} + 1) * n];
+            const double* thz = &theta_[(3 * std::ptrdiff_t{i} + 2) * n];
+            const int b0 = base_[3 * i + 0];
+            const auto row = stencil_offsets<n>(base_[3 * i + 1], K1, K2);
+            const auto column = stencil_offsets<n>(base_[3 * i + 2], K2, 1);
+            double ax = 0;
+            double ay = 0;
+            double az = 0;
+            for (int a = 0; a < n; ++a)
             {
-                const int g1 = wrap_k(b1 + b, K1);
-                const int plane = K2 * (g1 + K1 * g0);
-                const double txy = tx * thy[b];
-                for (int c = 0; c < n; ++c)
+                const int g0 = wrap_k(b0 + a, K0);
+                const double tx = thx[a];
+                for (int b = 0; b < n; ++b)
                 {
-                    const int g = plane + wrap_k(b2 + c, K2);
-                    const double w = txy * thz[c];
-                    ax += ex[g] * w;
-                    ay += ey[g] * w;
-                    az += ez[g] * w;
+                    const int plane = row[b] + K2 * K1 * g0;
+                    const double txy = tx * thy[b];
+                    for (int c = 0; c < n; ++c)
+                    {
+                        const int g = plane + column[c];
+                        const double w = txy * thz[c];
+                        ax += ex[g] * w;
+                        ay += ey[g] * w;
+                        az += ez[g] * w;
+                    }
                 }
             }
+            const double scale = -coulomb * qi;
+            f[0][atom] += static_cast<AccReal>(scale * ax);
+            f[1][atom] += static_cast<AccReal>(scale * ay);
+            f[2][atom] += static_cast<AccReal>(scale * az);
         }
-        const double scale = -coulomb * qi;
-        f[0][atom] += static_cast<AccReal>(scale * ax);
-        f[1][atom] += static_cast<AccReal>(scale * ay);
-        f[2][atom] += static_cast<AccReal>(scale * az);
-    }
+    });
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the two mesh arms and the MPI steps between them, in the order they run
 void KSpacePPPM::compute(const LaunchContext& ctx)
 {
-    require_supported_mesh_partition(ctx.runtime);
+    require_supported_mesh_partition(ctx.runtime, staggered_);
     auto& f = ctx.frame;
     ensure_grid(f, false);
 
@@ -970,8 +1068,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
     AccReal* __restrict fy = f.span(kAtom_fy);
     AccReal* __restrict fz = f.span(kAtom_fz);
 
-    const auto& ic = f.box.inv_cell();
-    const double vol = f.box.volume();
+    const double vol = f.box.volume() * slab_factor_.value_or(1.0);
 
     if (sites_)
     {
@@ -992,7 +1089,27 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
     // taking the full correction moments, even at fixed positions and count.
     double q_total = 0;
     double qsq_local = 0;
+    double dipole = 0;
     int n_sites = 0;
+    if (slab_factor_)
+    {
+        // M and H coordinates are already in site order. Accumulate the
+        // neutral moment here so no second moment or extra pass is needed.
+        long double net = 0;
+        double magnitude = 0;
+        for (int i = 0; i < n_local; ++i)
+        {
+            const double charge = q[i];
+            net += charge;
+            magnitude += std::abs(charge);
+            qsq_local += charge * charge;
+            dipole += charge * z[i];
+        }
+        if (!std::isfinite(magnitude) || std::abs(net) > 16 * std::numeric_limits<StorageReal>::epsilon() * magnitude)
+            throw std::invalid_argument("TIP4P PPPM slab requires finite neutral charges");
+        n_sites = n_local;
+    }
+    else
     {
         ATV_PROFILE_SCOPE(ctx, "pppm/selection");
         for (int i = 0; i < n_local; ++i)
@@ -1006,7 +1123,7 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
         if (!charge_threshold_)
             n_sites = n_local;
     }
-    fill_stencils_(x, y, z, n_sites, ic);
+    fill_stencils_(x, y, z, n_sites, mesh_inverse_, 0.0);
 
     double e_recip = 0;
     bool recip_is_partial = false; // e_recip / stress are this rank's share
@@ -1015,7 +1132,10 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
     // factor, G enters as (G/V) ρ̂ and the energy prefactor is coulomb/(2V),
     // not the SPME coulomb/(2πV). TIP4P mode sums use a rounded 4 pi; self and
     // background terms do not.
-    const double coulomb = ctx.runtime.units.coulomb_constant() * (sites_ ? 12.5663706 / (4 * units::pi) : 1.0);
+    // Each pass contributes its own quadratic mesh sum and gathered field.
+    const int passes = staggered_ ? 2 : 1;
+    const double coulomb =
+        ctx.runtime.units.coulomb_constant() * (sites_ ? 12.5663706 / (4 * units::pi) : 1.0) / passes;
     const double energy_scale = coulomb / (2.0 * vol);
 #ifdef ATV_HAS_MPI
     bool q_total_reduced = false;
@@ -1083,33 +1203,37 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
 
     if (!use_brick_mpi)
     {
-        // ── dens_full path (serial, or multi-rank via Allreduce) ───────
+        for (int pass = 0; pass < passes; ++pass)
         {
-            ATV_PROFILE_SCOPE(ctx, "pppm/spread");
-            spread_full_mesh_(q, n_sites);
-        }
+            if (pass != 0)
+                fill_stencils_(x, y, z, n_sites, mesh_inverse_, 0.5);
+            {
+                ATV_PROFILE_SCOPE(ctx, "pppm/spread");
+                spread_full_mesh_(q, n_sites);
+            }
 #ifdef ATV_HAS_MPI
-        if (mpi)
-        {
-            // Same "pppm/halo" bucket as the brick arms' mesh halo: both are
-            // the cost of agreeing the spread density across ranks, which is
-            // the quantity the three-arm comparison is about.
-            ATV_PROFILE_SCOPE(ctx, "pppm/halo");
-            MPI_Allreduce(MPI_IN_PLACE, dens_full_.data(), static_cast<int>(dens_full_.size()), MPI_DOUBLE, MPI_SUM,
-                          dd->cart_comm);
-        }
+            if (mpi)
+            {
+                // Same "pppm/halo" bucket as the brick arms' mesh halo: both are
+                // the cost of agreeing the spread density across ranks, which is
+                // the quantity the three-arm comparison is about.
+                ATV_PROFILE_SCOPE(ctx, "pppm/halo");
+                MPI_Allreduce(MPI_IN_PLACE, dens_full_.data(), static_cast<int>(dens_full_.size()), MPI_DOUBLE, MPI_SUM,
+                              dd->cart_comm);
+            }
 #endif
-        // Every rank runs the same forward FFT and G(k) on the Allreduced
-        // grid. e_recip is identical on every rank; the caller adds it on
-        // first_rank only. Forces are three ik inverse FFTs, gathered with θ.
-        {
-            ATV_PROFILE_SCOPE(ctx, "pppm/fft");
-            e_recip = energy_scale * solve_full_mesh_(ctx, vol, stress);
-        }
-        if (ctx.forces_requested)
-        {
-            ATV_PROFILE_SCOPE(ctx, "pppm/interp");
-            interpolate_full_mesh_(q, n_sites, coulomb, {fx, fy, fz});
+            // Every rank runs the same forward FFT and G(k) on the Allreduced
+            // grid. e_recip is identical on every rank; the caller adds it on
+            // first_rank only. Forces are three ik inverse FFTs, gathered with θ.
+            {
+                ATV_PROFILE_SCOPE(ctx, "pppm/fft");
+                e_recip += energy_scale * solve_full_mesh_(ctx, vol, stress);
+            }
+            if (ctx.forces_requested)
+            {
+                ATV_PROFILE_SCOPE(ctx, "pppm/interp");
+                interpolate_full_mesh_(q, n_sites, coulomb, {fx, fy, fz});
+            }
         }
     }
 #ifdef ATV_HAS_MPI
@@ -1370,6 +1494,15 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
     }
 #endif // ATV_HAS_MPI
 
+    if (slab_factor_)
+    {
+        // Yeh–Berkowitz at the charge sites, before the single chain-rule
+        // scatter. Only the mesh contributes to the reciprocal virial.
+        const double ke = ctx.runtime.units.coulomb_constant();
+        e_recip += longrange::slab_corr_energy(dipole, 0, 0, vol, f.box.length(2) * *slab_factor_, ke);
+        if (ctx.forces_requested)
+            longrange::slab_corr_add_forces(q, z, n_local, dipole, 0, vol, ke, fz);
+    }
     if (sites_ && ctx.forces_requested)
         sites_->scatter(f, n_local, b_);
     const double e_self = longrange::self_energy_prefactor(alpha_, ctx.runtime.units.coulomb_constant()) * qsq_local;
@@ -1397,7 +1530,8 @@ void KSpacePPPM::compute(const LaunchContext& ctx)
         const double e_net = longrange::background_energy(q_total, vol, alpha_, ctx.runtime.units.coulomb_constant());
         f.meta.get(kEnergy) += e_net;
         f.meta.get(kEnergyPair) += e_net;
-        if (ctx.stress_requested)
+        // The staggered global virial excludes the uniform compensating background.
+        if (ctx.stress_requested && !staggered_)
         {
             for (int d = 0; d < 3; ++d)
                 f.meta.get(kStress)[d] += e_net;

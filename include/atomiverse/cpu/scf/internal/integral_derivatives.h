@@ -158,7 +158,7 @@ struct IntegralSecondDerivPack
     /// @brief Compute all one-electron second-derivative integrals from the
     ///        shells already resolved inside `pack`.
     /// @param pack Integral pack (atoms in Bohr + resolved Cartesian shells).
-    /// @throws std::runtime_error on a spherical-convention pack.
+    /// @details The trailing AO axes use the working basis. Nuclear axes stay Cartesian.
     explicit IntegralSecondDerivPack(const internal::IntegralView& pack);
 };
 
@@ -166,9 +166,9 @@ struct IntegralSecondDerivPack
 ///        G^{(x)}_{μν} = Σ_{λσ} P_{λσ} [(μν|λσ)^{(x)} − ½(μλ|νσ)^{(x)}]
 ///        (closed-shell RHF) into `dF` for every nuclear coordinate x.
 ///
-/// The derivative ERIs come from `native::rys_eri_block_deriv` per shell-
-/// block quartet (full ordered enumeration — Hessian-assembly scale, run
-/// once per `Hessian<RHF>::run`), never materialized as a 5-index tensor.
+/// Each canonical shell quartet supplies three center derivatives on one
+/// Rys grid. Translation gives the fourth. The Cartesian density contraction
+/// is projected to the working basis before adding it to the core derivative.
 ///
 /// @param[out] dF     Accumulator [n_atoms, 3, n_basis, n_basis]
 ///                    [Hartree/Bohr]; the caller pre-fills it with the
