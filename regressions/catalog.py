@@ -571,6 +571,13 @@ def dftb2(boundary: str):
     return method
 
 
+def _cvs_ip_adc2x(frame):
+    rhf = atv.scf.RHF("STO-3G", tol=1e-12)
+    rhf.set_convergence(rhf.tol, residual=1e-12)
+    rhf.calc_energy(frame)
+    return atv.scf.ADC(rhf).cvs_ip_adc2x(1).energy_ev[0]
+
+
 def _uhf_x2c():
     method = atv.scf.UHF("6-31G*", 5, 4, charge=1, max_iter=200, x2c=True)
     method.set_init_guess("minao")
@@ -2676,6 +2683,7 @@ METHODS = [
     Method("rohf-stability", _oxygen, energy_only(_rohf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("uhf-stability", water, energy_only(_uhf_stability), frozenset({SYMMETRY}), (_HF,)),
     Method("rks", water, evaluator(lambda: atv.scf.RKS("6-31G*", "PBE", tol=1e-11)), _ISOLATED, (_HF,), grid=3e-4),
+    Method("cvs-ip-adc2x", water, energy_only(_cvs_ip_adc2x), frozenset({SYMMETRY}), (_HF,)),
     Method("ccsd-density", water, energy_only(_ccsd_density), frozenset({SYMMETRY, SIZE}), (_HF,)),
     Method("krhf", _periodic_dimer, evaluator(_krhf), frozenset({FORCE, SYMMETRY}), (_HF,)),
     Method("kuhf", _periodic_dimer, evaluator(lambda: atv.scf.KUHF("STO-3G", 2, 0, tol=1e-11)), frozenset({FORCE, SYMMETRY}), (_HF,)),

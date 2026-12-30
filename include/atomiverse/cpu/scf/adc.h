@@ -2,7 +2,7 @@
 /// @brief Neutral ADC(3), IP-ADC(2) and IP-ADC(3) on UHF and the ADC(2) family on RHF.
 ///
 /// User path: `ADC<RHF>{mf}.adc2` / `adc2x` / `ip_adc2` /
-/// `cvs_ip_adc2` / `ea_adc2` after `mf.calc_energy` (not a member of `RHF`). EE is
+/// `cvs_ip_adc2` / `cvs_ip_adc2x` / `ea_adc2` after `mf.calc_energy` (not a member of `RHF`). EE is
 /// `method_type='ee'` (`adc(2)` or `adc(2)-x`); IP and EA are
 /// `method_type='ip'` / `'ea'`.
 ///
@@ -36,7 +36,7 @@ struct ADC2Result
     double e_corr_mp2_ha = 0.0;
 };
 
-/// @brief Strict ADC(2) ionization potentials on an RHF or UHF reference.
+/// @brief Ionization potentials from strict ADC(2) on RHF or UHF and extended ADC(2)-x on RHF.
 struct IPADC2Result
 {
     /// @brief ADC(2) ionization potentials IP [eV], ascending.
@@ -112,6 +112,14 @@ class ADC
     /// @throws std::invalid_argument for invalid counts or no virtuals.
     [[nodiscard]] IPADC2Result cvs_ip_adc2(int n_core, int n_states = 1) const;
 
+    /// @brief Core-valence separated IP-ADC(2)-x with first-order doubles interactions.
+    /// @param n_core Count c of lowest-energy occupied orbitals (1 to o).
+    /// @param n_states Lowest roots including satellites, from 1 to c + v c (2 o - c).
+    /// @return Ascending ionization energies [eV] and all-electron MP2 correlation [Ha].
+    /// @throws std::runtime_error for missing reference or unconverged roots.
+    /// @throws std::invalid_argument for invalid counts or no virtuals.
+    [[nodiscard]] IPADC2Result cvs_ip_adc2x(int n_core, int n_states = 1) const;
+
     /// @brief Strict EA-ADC(2) electron-attachment energies.
     /// @param n_states Number of lowest EA roots
     ///                 (1 ≤ n_states ≤ n_virt + n_occ·n_virt²).
@@ -122,7 +130,12 @@ class ADC
     [[nodiscard]] EAADC2Result ea_adc2(int n_states = 1) const;
 
   private:
-    [[nodiscard]] IPADC2Result solve_ip(int n_states, int n_core) const;
+    enum class IpOrder
+    {
+        Strict,
+        Extended
+    };
+    [[nodiscard]] IPADC2Result solve_ip(int n_states, int n_core, IpOrder order = IpOrder::Strict) const;
     const Method* mf_ = nullptr;
 };
 

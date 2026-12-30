@@ -325,3 +325,4 @@ potentials.lj-mixing-geometric,force-fields/geometric-and-sixth-power-mixing-for
 potentials.lj-mixing-long-geometric,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj
 potentials.lj-mixing-long-sixthpower,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj
 potentials.lj-mixing-sixthpower,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj
+scf.cvs-ip-adc2x,excited-states/cvs-ip-adc-2-x

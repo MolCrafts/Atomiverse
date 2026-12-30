@@ -1017,6 +1017,7 @@ if(ATV_BUILD_HF)
             src/cpu/scf/uadc_ip.cpp
             src/cpu/scf/internal/uadc3_ip.cpp
             src/cpu/scf/internal/ea_adc.cpp
+            src/cpu/scf/internal/ip_adc2x.cpp
             src/cpu/scf/g0w0.cpp
             src/cpu/scf/g0w0_cd.cpp
             src/cpu/scf/rpa.cpp

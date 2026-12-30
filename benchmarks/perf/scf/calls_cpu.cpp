@@ -1128,6 +1128,19 @@ ATV_PERF_CASE(s, {"scf.uks-tddft-cpu",
         s.check_oracle("strength_" + label, result.oscillator_strength.at(i), strength[i], 1e-6, 0., "", source);
     }
 }
+// atv_perf run --case scf.cvs-ip-adc2x-cpu --size 20 --threads 1 --warmup 1 --repeats 1
+// 20 waters 4 Å apart, Cartesian STO-3G, RHF (1e-11 Ha, residual 1e-9), 20 core orbitals, three roots.
+// AMD EPYC 9655, one thread, best of five alternating warm calls per program.
+// Native 48.4983 s vs PySCF 2.15.1 72.0620 s. Separate Python series 44.6387 s vs PySCF 2.15.1 72.5447 s.
+// Both series used PySCF kernel_gs, RADCIPCVS.gen_matvec in sqrt(2I-P) coordinates and davidson1
+// with 20 core guesses, max_space=512, residual 1e-9 Ha, no properties and approximate transition moments.
+ATV_CALL("cvs-ip-adc2x", waters, 20, {
+    RHF reference{BasisSet::STO3G, 0, 1e-11, 200};
+    reference.set_convergence(1e-11, 1e-9);
+    const auto hf = solved(std::move(reference), frame);
+    const auto roots = ADC{hf}.cvs_ip_adc2x(frame.nlocal() / 3, 3);
+    return roots.energy_ev.at(0) + roots.energy_ev.at(1) + roots.energy_ev.at(2);
+});
 ATV_CALL("ea-adc2", waters, 4, {
     const auto hf = solved(rhf(), frame);
     return ADC{hf}.ea_adc2().energy_ev.front();

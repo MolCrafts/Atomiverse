@@ -335,3 +335,4 @@ md.lj-mixing,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj,LAMMPS,
 md.lj-mixing-evaluate,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj,LAMMPS,--variant sixthpower --size 62 --threads 1
 md.lj-mixing-long,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj,LAMMPS,--variant sixthpower --size 36 --steps 100 --threads 1
 md.lj-mixing-long-evaluate,force-fields/geometric-and-sixth-power-mixing-for-cutoff-lj,LAMMPS,--variant sixthpower --size 44 --threads 1
+scf.cvs-ip-adc2x,excited-states/cvs-ip-adc-2-x,PySCF,--size 20 --threads 1
