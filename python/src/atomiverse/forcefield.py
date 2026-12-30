@@ -163,13 +163,14 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
     """
     import molpy
 
+    has_kspace = any(x is not None for x in (kspace_accuracy, kspace_order, kspace_alpha, kspace_mesh))
     if pairs is not None:
         if forcefield is not None and frame is not None:
             raise ForceFieldError("supply a Martini 3 Frame and pairs without a force field")
         beads = frame if frame is not None else forcefield
         if not isinstance(beads, molpy.Frame):
             raise TypeError("compile(frame, pairs=...) requires a molpy.Frame")
-        if any(x is not None for x in (kspace_accuracy, kspace_order, kspace_alpha, kspace_mesh)):
+        if has_kspace:
             raise ForceFieldError("kspace settings require a reciprocal pair style")
         return compile_martini3(
             beads, pairs=pairs, units="real" if units is None else units, reference=reference, **martini3
@@ -204,7 +205,7 @@ def compile(  # noqa: A001 - mirrors molpy's PotentialCompiler.compile
         require_domain("coul/long/pme", "kspace")
         if kspace_accuracy is None or kspace_order is None:
             raise ForceFieldError("class2 requires explicit kspace_accuracy and kspace_order")
-    elif any(x is not None for x in (kspace_accuracy, kspace_order, kspace_alpha, kspace_mesh)):
+    elif has_kspace:
         raise ForceFieldError("kspace settings require a reciprocal pair style")
     if frame.box is None:
         raise KeyError("the frame has no box; the neighbor list needs one")

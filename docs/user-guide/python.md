@@ -1671,8 +1671,8 @@ the typed frame.
 ## Martini 3 beads
 
 Use `atv.forcefield.compile(frame, pairs=..., bonds=..., angles=...)` for
-Martini 3. The `pairs` table selects `compile_martini3` and accepts the same
-keyword options. Omit the molpy force field and all `kspace_*` settings.
+Martini 3. Passing `pairs` selects `atv.forcefield.compile_martini3`, so
+both calls accept the same bead tables and keyword options. Omit the molpy force field and all `kspace_*` settings.
 Supply `bonds` and `angles` only for topology present in the Frame.
 
 The compiler translates explicit bead parameters into a
