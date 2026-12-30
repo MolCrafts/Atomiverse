@@ -133,8 +133,8 @@ scf.hf-x2c,cpu,"16, 32 atoms",8,,,PySCF 11.918,,1.63,,2026-12-27
 scf.ip-adc2,cpu,126 orbitals,,,,PySCF 2.15.1,,1.24,,2026-12-27
 scf.ks-hessian,cpu,,,,,PySCF,,6.39,,2026-12-27
 scf.lowdin,cpu,,,,,PySCF,,6.89,,2026-12-27
-scf.mbd,cpu,"420 parallel waters (1260 atoms), 4 Å spacing, fixed OHH volumes, PBE damping, 15 nodes",1,AMD EPYC 9655 96-Core Processor,5.90846,libMBD 0.16.0,46.2922,7.83,dba6684fd,2026-12-30
-scf.mbd-density,cpu,"4 methanols (24 atoms), 9 Bohr spacing, RHF/STO-3G, signed level 3, PBE damping, 15 nodes",1,AMD EPYC 9655 96-Core Processor,0.51497,PySCF 2.15.1 + Hirshfeld integration + libMBD 0.16.0,1.0574,2.05,985242682,2026-12-30
+scf.mbd,cpu,"420 parallel waters (1260 atoms), 4 Å spacing, fixed OHH volumes, PBE damping, 15 nodes",1,AMD EPYC 9655 96-Core Processor,5.15599,libMBD 0.16.0,40.7176,7.90,0b5dfda20,2026-12-30
+scf.mbd-density,cpu,"15 methanols (90 atoms), 9 Bohr spacing, RHF/STO-3G, signed level 3, PBE damping, 15 nodes",1,AMD EPYC 9655 96-Core Processor,9.03382,PySCF 2.15.1 + Hirshfeld integration + libMBD 0.16.0,66.7663,7.39,0b5dfda20,2026-12-30
 scf.mp2-frozen-core,cpu,33 atoms,,,,PySCF,,1.89,,2026-12-27
 scf.mp2-hessian,cpu,24 atoms,,,,PySCF,,3.16,,2026-12-27
 scf.mulliken,cpu,40 waters,,,,PySCF,,8.14,,2026-12-27

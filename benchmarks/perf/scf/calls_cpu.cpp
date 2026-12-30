@@ -298,6 +298,10 @@ double mbd_energy(MBD model, const Frame& frame)
     return value;
 }
 
+// atv_perf run --case scf.mbd-cpu --size 420 --threads 1 --warmup 1 --repeats 1
+// 420 waters (1260 atoms), 4 Å spacing, fixed ratios, beta=.83, a=6, 15 nodes.
+// AMD EPYC 9655, one thread each, best of five alternating measurements.
+// Atomiverse 5.15599 s, libMBD 0.16.0 cmbd_mbd_scs_energy 40.7176 s.
 ATV_CALL("mbd", waters, 420, {
     frame.box = {};
     frame.block("atoms").insert(cpu::kAtomHirshfeldRatio.key, cpu::kHirshfeldRatioColumn);
@@ -309,6 +313,10 @@ ATV_CALL("mbd", waters, 420, {
     return mbd_energy(MBD{}, frame);
 });
 
+// atv_perf run --case scf.mbd-density-cpu --size 15 --threads 1 --warmup 1 --repeats 1
+// 15 methanols (90 atoms), 9 Bohr spacing, RHF/STO-3G thresholds 1e-11 and 1e-12, beta=.83, a=6, 15 nodes.
+// AMD EPYC 9655, one thread each, best of five alternating measurements. Atomiverse 9.03382 s,
+// PySCF 2.15.1 with signed level 3, HORTON 2.3.5 neutral tables and libMBD 0.16.0 rsSCS 66.7663 s.
 ATV_PERF_CASE(
     s, {"scf.mbd-density-cpu", Backend::cpu, Scope::warm_e2e, "RHF/STO-3G density and MBD@rsSCS on methanol", {"pbe"}})
 {

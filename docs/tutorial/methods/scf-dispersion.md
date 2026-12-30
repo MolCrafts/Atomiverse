@@ -351,7 +351,8 @@ For example, to freeze the H₂ volumes from the preceding calculation,
 
 ```python
 ts = atv.scf.TkatchenkoScheffler(rhf, sr=0.94, damping=20)
-frame["atoms"].insert("hirshfeld_ratio", ts.calc_volumes(frame))
+ratios = ts.calc_volumes(frame)
+frame["atoms"].insert("hirshfeld_ratio", ratios)
 print(atv.scf.MBD().calc_energy(frame))  # Ha
 ```
 
