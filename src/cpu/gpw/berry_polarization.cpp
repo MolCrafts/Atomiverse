@@ -7,6 +7,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/electronic/berry_phase.h"
 #include "atomiverse/cpu/electronic/spectrum.h"
+#include "atomiverse/cpu/gpw/internal/berry_polarization.h"
 #include "atomiverse/cpu/gpw/internal/gpw_atom.h"
 #include "atomiverse/cpu/gpw/internal/gpw_workspace.h"
 #include "atomiverse/cpu/gpw/internal/occupied_links.h"
@@ -87,6 +88,67 @@ std::vector<std::array<double, 3>> BerryPolarization::string_kpoints(int dir) co
     return electronic::string_kpoints(dir, k_perp_, k_string_);
 }
 
+void internal::berry_ions(BerryPolarizationResult& out, const GpwParameters& method, const Frame& frame)
+{
+    out.p_ion_frac = {};
+    const auto cell = internal::cell_from_box(frame.box);
+    std::vector<double> valences;
+    for (const auto& atom : internal::GpwDftAccess::atoms_from_frame(method, frame))
+    {
+        valences.push_back(atom.z_val);
+        for (int d = 0; d < 3; ++d)
+        {
+            const double f = atom.pos[d] / cell[d];
+            if (!std::isfinite(f))
+                throw std::invalid_argument("BerryPolarization: nonfinite fractional coordinate");
+            out.p_ion_frac[d] += atom.z_val * (f - std::floor(f));
+        }
+    }
+    const int electrons = method.is_uks() ? method.n_alpha() + method.n_beta() : 2 * method.n_occ();
+    if (std::accumulate(valences.begin(), valences.end(), 0.0) != electrons)
+        throw std::invalid_argument("BerryPolarization: spin counts must give a neutral cell");
+    out.quantum = electronic::polarization_quantum(valences, !method.is_uks());
+}
+
+void internal::berry_direction(BerryPolarizationResult& out, const BerryPolarization& strings, int dir, int mesh_dir,
+                               const GpwParameters& method, const GpwGeometry& geometry, const GpwResult& res)
+{
+    const int length = strings.k_string();
+    const int perp = strings.k_perp();
+    const int n_up = method.is_uks() ? method.n_alpha() : method.n_occ();
+    const int nk = res.n_kpts;
+    const auto index = [&](int point) {
+        if (mesh_dir == dir)
+            return point;
+        std::array<int, 3> ijk{};
+        ijk[dir] = point % length;
+        ijk[(dir + 2) % 3] = point / length % perp;
+        ijk[(dir + 1) % 3] = point / length / perp;
+        return (ijk[(mesh_dir + 1) % 3] * perp + ijk[(mesh_dir + 2) % 3]) * length + ijk[mesh_dir];
+    };
+    std::array<double, 3> b{};
+    b[dir] = 2 * units::pi / (geometry.cell[dir] * length);
+    std::vector<internal::KpointLink> steps;
+    steps.reserve(res.k_frac.size());
+    for (int s = 0; s < nk; s += length)
+    {
+        for (int j = 0; j < length; ++j)
+            steps.push_back({index(s + j), index(s + (j + 1) % length), b});
+    }
+    const internal::OccupiedLinks links(geometry, res.k_frac, std::move(steps), method.eps_default());
+    const double up = channel_phase(links, res.C_k, n_up, length);
+    const double down = method.is_uks() ? channel_phase(links, res.C_k_beta, method.n_beta(), length) : up;
+    if (!std::isfinite(up) || !std::isfinite(down))
+        throw std::runtime_error("BerryPolarization: nonfinite occupied phase");
+    out.phase_alpha[dir] = up;
+    out.phase_beta[dir] = down;
+    out.phase_el[dir] = 0.5 * (up + down);
+    out.p_el_frac[dir] = (up + down) / (2 * units::pi);
+    out.computed[dir] = true;
+    out.p_frac[dir] = electronic::wrap_centered(out.p_ion_frac[dir] + out.p_el_frac[dir], out.quantum);
+    out.dipole_e_ang[dir] = out.p_frac[dir] * geometry.cell[dir] * units::kBohrInAngstrom;
+}
+
 BerryPolarizationResult BerryPolarization::compute(GpwDft& method, Frame& frame) const
 {
     if (units::needs_conversion(frame, "electronic"))
@@ -105,21 +167,7 @@ BerryPolarizationResult BerryPolarization::compute(GpwDft& method, Frame& frame)
     const int n_up = uks ? method.n_alpha() : method.n_occ();
     const int n_dn = uks ? method.n_beta() : 0;
 
-    const auto cell = internal::cell_from_box(frame.box);
-    std::vector<double> valences;
-    for (const auto& atom : internal::GpwDftAccess::atoms_from_frame(method, frame))
-    {
-        valences.push_back(atom.z_val);
-        for (int d = 0; d < 3; ++d)
-        {
-            const double f = atom.pos[d] / cell[d];
-            if (!std::isfinite(f))
-                throw std::invalid_argument("BerryPolarization: nonfinite fractional coordinate");
-            out.p_ion_frac[d] += atom.z_val * (f - std::floor(f));
-        }
-    }
-    if (std::accumulate(valences.begin(), valences.end(), 0.0) != (uks ? n_up + n_dn : 2 * n_up))
-        throw std::invalid_argument("BerryPolarization: spin counts must give a neutral cell");
+    internal::berry_ions(out, method, frame);
 
     // Equal axis counts give exactly the same uniformly weighted set. Solve
     // in the final direction's order and rotate only the integer link indices.
@@ -151,50 +199,10 @@ BerryPolarizationResult BerryPolarization::compute(GpwDft& method, Frame& frame)
             solved = mesh_dir;
         }
 
-        const auto& res = method.last_result();
-        const int nk = res.n_kpts;
-        const auto index = [&](int point) {
-            if (mesh_dir == dir)
-                return point;
-            std::array<int, 3> ijk{};
-            ijk[dir] = point % k_string_;
-            ijk[(dir + 2) % 3] = point / k_string_ % k_perp_;
-            ijk[(dir + 1) % 3] = point / k_string_ / k_perp_;
-            return (ijk[(mesh_dir + 1) % 3] * k_perp_ + ijk[(mesh_dir + 2) % 3]) * k_string_ + ijk[mesh_dir];
-        };
-        const auto& geometry = internal::GpwDftAccess::geometry(method);
-        std::array<double, 3> b{};
-        b[dir] = 2 * units::pi / (geometry.cell[dir] * k_string_);
-        std::vector<internal::KpointLink> steps;
-        steps.reserve(res.k_frac.size());
-        for (int s = 0; s < nk; s += k_string_)
-        {
-            for (int j = 0; j < k_string_; ++j)
-                steps.push_back({index(s + j), index(s + (j + 1) % k_string_), b});
-        }
-        const internal::OccupiedLinks links(geometry, res.k_frac, std::move(steps), method.eps_default());
-        const double up = channel_phase(links, res.C_k, n_up, k_string_);
-        const double down = uks ? channel_phase(links, res.C_k_beta, n_dn, k_string_) : up;
-        if (!std::isfinite(up) || !std::isfinite(down))
-            throw std::runtime_error("BerryPolarization: nonfinite occupied phase");
-        out.phase_alpha[dir] = up;
-        out.phase_beta[dir] = down;
-        out.phase_el[dir] = 0.5 * (up + down);
-        out.p_el_frac[dir] = (up + down) / (2 * units::pi);
-        out.computed[dir] = true;
+        internal::berry_direction(out, *this, dir, mesh_dir, method, internal::GpwDftAccess::geometry(method),
+                                  method.last_result());
     }
-
     out.scf_converged = true;
-    out.quantum = electronic::polarization_quantum(valences, !uks);
-    for (int d = 0; d < 3; ++d)
-    {
-        if (out.computed[d])
-        {
-            out.p_frac[d] = electronic::wrap_centered(out.p_ion_frac[d] + out.p_el_frac[d], out.quantum);
-            // Orthorhombic: a_d lies along Cartesian d.
-            out.dipole_e_ang[d] = out.p_frac[d] * cell[d] * units::kBohrInAngstrom;
-        }
-    }
     return out;
 }
 
