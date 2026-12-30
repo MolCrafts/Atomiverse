@@ -52,7 +52,8 @@ ATV_PERF_CASE(s, {"gpw.g0w0-cpu",
             frame.span(kAtom_atomic_number)[atom] = 14;
             frame.span(kAtom_x)[atom] = site[0] * edge;
             frame.span(kAtom_y)[atom] = site[1] * edge;
-            frame.span(kAtom_z)[atom] = (site[2] + atom / 4) * a;
+            const int layer = atom / 4;
+            frame.span(kAtom_z)[atom] = (site[2] + layer) * a;
         }
         constexpr auto si = molrs::Element::Si;
         const GaussianBasis basis(si, "SZV-GTH",
@@ -88,9 +89,13 @@ ATV_PERF_CASE(s, {"gpw.g0w0-cpu",
     method.set_convergence(1e-11, 1e-10);
     method.set_max_iter(200);
     if (silicon)
+    {
         method.set_k_points(ATV::electronic::KPointList{{{-0.25, 0, 0}, {0.25, 0, 0}}, {1, 1}});
+    }
     else
+    {
         method.set_k_points(ATV::electronic::KPointList{{{0, 0, 0}, {0, 1.0 / 3, 0}, {0, -1.0 / 3, 0}}, {1, 1, 1}});
+    }
     method.build(frame);
     if (!method.calc_energy(frame).converged)
         throw std::runtime_error("The PBE reference did not converge");
@@ -105,12 +110,16 @@ ATV_PERF_CASE(s, {"gpw.g0w0-cpu",
     s.measure(1, "call", call);
     s.metric("atoms", frame.nlocal(), "count");
     if (silicon)
+    {
         s.check_oracle("indirect gap", result->indirect_gap_ev, 5.005757466314, 0.01, 0.0, "eV",
                        "PySCF 2.15.1 KRKS/KRGWAC, 27x27x80 grid, exxdiv=None, fc=False, "
                        "GDF s,p,d at 0.11, 0.33, 1.0 and f at 0.33, 96 frequencies and 16 Pade points");
+    }
     else
+    {
         s.check_oracle("indirect gap", result->indirect_gap_ev, 20.954978344161, 0.01, 0.0, "eV",
                        "PySCF 2.15.1 KRKS/KRGWAC, 72x45x45 grid, exxdiv=None, fc=False, "
                        "GDF s,p at 0.32 and 0.64, 96 frequencies and 16 Pade points");
+    }
 }
 } // namespace
