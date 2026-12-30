@@ -165,3 +165,5 @@ def test_set_evaluator_rejects_incompatible_site_requests():
         sim.set_evaluator(atv.longrange.CoulLong(0.3, 10.0), per_atom=True)
     with pytest.raises(ValueError, match="per_atom"):
         sim.set_evaluator(atv.longrange.KSpaceEwald(0.3), multipoles=True, per_atom=True)
+    with pytest.raises(ValueError, match="per-atom output requires a 3D cell"):
+        sim.set_evaluator(atv.longrange.KSpaceEwald(0.3, slab_factor=3.0), per_atom=True)

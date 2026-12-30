@@ -49,6 +49,7 @@
 #include "atomiverse/cpu/potentials/pair_gauss.h"
 #include "atomiverse/cpu/potentials/pair_lj_cubic.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut_soft.h"
+#include "atomiverse/cpu/potentials/pair_lj_dipole_cut.h"
 #include "atomiverse/cpu/potentials/pair_lj_expand.h"
 #include "atomiverse/cpu/potentials/pair_lj_pirani.h"
 #include "atomiverse/cpu/potentials/pair_lj_smooth.h"
@@ -90,6 +91,24 @@ constexpr Workload kStaggeredIons{[](int side) {
                                   },
                                   36, 10, 1e-5, false};
 #endif
+constexpr Workload kDipolarLiquid{[](int side) {
+                                      auto frame = liquid(side);
+                                      for (auto key : cpu::kPointMoments)
+                                          frame.block("atoms").insert(key.key, cpu::kMomentColumn);
+                                      auto q = values(frame, kAtom_charge);
+                                      auto x = values(frame, cpu::kPointMoments[0]);
+                                      auto y = values(frame, cpu::kPointMoments[1]);
+                                      auto z = values(frame, cpu::kPointMoments[2]);
+                                      for (int i = 0; i < frame.nlocal(); ++i)
+                                      {
+                                          q[i] = i % 2 ? -.25 : .25;
+                                          x[i] = i % 2 ? -.1 : .12;
+                                          y[i] = i % 2 ? .18 : -.09;
+                                          z[i] = i % 2 ? .07 : .2;
+                                      }
+                                      return frame;
+                                  },
+                                  36, 10, 0.002};
 constexpr Workload kChargedLiquid{[](int side) {
                                       auto frame = liquid(side);
                                       for (int i = 0; i < frame.nlocal(); ++i)
@@ -288,6 +307,13 @@ ATV_COMPONENT("pair.lj-cut-soft", kSoftDimers,
                   2,
                   true,
                   {0.25, 0.35, 0.6}});
+// atv_perf run --case component.pair.lj-dipole-cut-cpu --size 36 --steps 10 --threads 1 --repeats 1
+// Best of five alternating trials on AMD EPYC 9655, one thread each, 46,656 sites at density 0.8.
+// Ten NVE steps after ten warm-up steps, dt 0.002, skin 0.3, thermo every step. Pair time was
+// 0.322463 s here and 1.0819 s in LAMMPS 22 Jul 2025 Update 4 (one-minute load 208–235).
+// On one core with the same cutoffs and a common liquid snapshot after 320 steps at dt 0.003, Python
+// Evaluate.run(frame) took 0.0972765 s and run 0 took 0.279397 s including setup (load 131).
+ATV_COMPONENT("pair.lj-dipole-cut", kDipolarLiquid, backend::PairLJDipoleCut{{{0, 0, 1, 1}}, 2.5, 3.4});
 ATV_COMPONENT("pair.lj-expand", kLattice, backend::PairLJExpand{1, 1, 0.1, 2.5});
 // atv_perf run --case component.pair.lj-pirani-cpu --size 36 --threads 1
 // AMD EPYC 9655, 46,656 sites, density 0.8, 100 Verlet steps, one thread each.

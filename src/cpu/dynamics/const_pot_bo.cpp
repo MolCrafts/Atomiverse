@@ -153,11 +153,15 @@ void ConstPotBO::set_field(double Ex, double Ey, double Ez)
 {
     if (!std::isfinite(Ex) || !std::isfinite(Ey) || !std::isfinite(Ez))
         throw std::invalid_argument("ConstPotBO: field Ex, Ey, Ez must be finite [V/Å]");
-    if (Ex != 0.0 || Ey != 0.0 || Ez != 0.0)
-        require_finite_cell_("field");
-    Ex_ = Ex;
-    Ey_ = Ey;
-    Ez_ = Ez;
+    if (Ex != 0.0 || Ey != 0.0)
+        require_finite_cell_("in-plane field (use Ex=Ey=0 for a slab)");
+    if (Ex != Ex_ || Ey != Ey_ || Ez != Ez_)
+    {
+        Ex_ = Ex;
+        Ey_ = Ey;
+        Ez_ = Ez;
+        ++force_revision_;
+    }
 }
 
 void ConstPotBO::set_solver(Solver solver)
@@ -188,7 +192,11 @@ void ConstPotBO::set_max_iter(int max_iter)
 {
     if (max_iter < 1)
         throw std::invalid_argument("ConstPotBO: max_iter must be >= 1");
-    max_iter_ = max_iter;
+    if (max_iter != max_iter_)
+    {
+        max_iter_ = max_iter;
+        ++force_revision_;
+    }
 }
 
 void ConstPotBO::set_predictor(int order)
@@ -338,13 +346,11 @@ void ConstPotBO::destroy(const DestroyContext& /*ctx*/)
     {
         A_.clear();
         A_.shrink_to_fit();
-        last_iters_ = 0;
     }
     slab_.reset();
     decltype(site_pairs_){}.swap(site_pairs_);
     partials_.clear();
     aspc_.reset();
-    last_used_predictor_ = false;
 }
 
 double ConstPotBO::total_charge(std::size_t ie) const
@@ -775,7 +781,9 @@ void ConstPotBO::solve_(bool use_history)
     }
 
     // Preserve the raw residual, including the neutrality shift.
-    residual_ = 0.0;
+    // Fixed-charge group potentials already include their multipliers.
+    const bool project = neutral_() && constrained_.empty();
+    offset_ = residual_ = projected_error_ = 0.0;
     total_Q_.assign(groups_.size(), 0.0);
     for (int i = 0; i < m; ++i)
     {
@@ -787,8 +795,13 @@ void ConstPotBO::solve_(bool use_history)
         total_Q_[g] += Q_[i];
         if (!std::isfinite(error) || !std::isfinite(total_Q_[g]))
             throw std::runtime_error("ConstPotBO: nonfinite charge solution");
+        cg_r_[i] = error;
         residual_ = std::max(residual_, std::abs(error));
+        if (project)
+            offset_ += error / m;
     }
+    for (double error : cg_r_)
+        projected_error_ = std::max(projected_error_, std::abs(error - offset_));
 }
 
 void ConstPotBO::write_charges_(cpu::Frame& frame) const

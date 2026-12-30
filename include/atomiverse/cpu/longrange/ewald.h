@@ -67,6 +67,8 @@ class KSpaceEwald : public cpu::KSpace, public cpu::CurvatureSource
 
     /// @brief Treat the cell as a slab open along z.
     ///
+    /// Use an orthorhombic box periodic in x and y only. The real-space
+    /// list keeps the physical cell. Pure 3D requires all axes periodic.
     /// Reciprocal space uses the volume \(V' = L_x L_y (f L_z)\) and the
     /// Yeh–Berkowitz correction is applied.
     /// @param factor Volume factor \(f > 1\); `std::nullopt`, the default, is pure 3D Ewald.

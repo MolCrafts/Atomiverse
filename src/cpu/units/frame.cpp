@@ -2,6 +2,7 @@
 #include "atomiverse/core/field_units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/induced_dipole.h"
+#include "atomiverse/cpu/frame/point_dipole.h"
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/longrange/ewald_columns.h"
 #endif
@@ -121,23 +122,30 @@ void scale_columns(cpu::Frame& out, const PhysicalUnits& from, const PhysicalUni
                     wire_id = kAtom_charge.wire_id;
             }
 #endif
-            const bool scalar = wire_id == kDynamicFieldId && col.dtype == ColDType::Acc && col.cols == 1;
-            const bool induced = scalar && cpu::internal::is_induced_dipole(col.key);
+            const auto matches = [&](auto key) {
+                return wire_id == kDynamicFieldId && col.key == key.key && col.dtype == key.dtype && col.cols == 1;
+            };
+            const bool moment = std::ranges::any_of(cpu::kPointMoments, matches) ||
+                                std::ranges::any_of(cpu::kAtomInducedDipole, matches);
+            const bool torque = std::ranges::any_of(cpu::kPointTorques, matches);
 #ifdef ATV_HAS_POTENTIALS
-            const bool ewald = scalar && cpu::internal::is_ewald_column(col.key);
+            const bool ewald = std::ranges::any_of(cpu::kAtomEwald, matches);
 #else
             constexpr bool ewald = false;
 #endif
-            if (block_name != "atoms" || (wire_id == kDynamicFieldId && !induced && !ewald))
+            if (block_name != "atoms" || (wire_id == kDynamicFieldId && !moment && !torque && !ewald))
             {
                 throw std::invalid_argument("Frame unit conversion: no units for floating column '" + block_name + "." +
                                             std::string(col.key) + "'");
             }
-            const auto field = static_cast<AtomFieldId>(wire_id);
-            const double ratio = ewald ? units::convert(1., from.energy(), to.energy())
-                                 : induced
-                                     ? units::convert(1., from.charge() * from.length(), to.charge() * to.length())
-                                     : units::convert(1., units::field_unit(field, from), units::field_unit(field, to));
+            const auto unit = [&](const PhysicalUnits& profile) {
+                if (moment)
+                    return profile.charge() * profile.length();
+                if (torque || ewald)
+                    return profile.energy();
+                return units::field_unit(static_cast<AtomFieldId>(wire_id), profile);
+            };
+            const double ratio = units::convert(1., unit(from), unit(to));
             const std::size_t count = static_cast<std::size_t>(std::min(block.rows(), out.n_total())) * col.cols;
             auto scale = [count, ratio]<class T>(T* values) {
                 for (std::size_t i = 0; i < count; ++i)

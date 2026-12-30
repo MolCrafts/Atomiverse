@@ -2,8 +2,8 @@
 /// @file cpu/scf/complex_ghf.cpp
 /// @brief cpu::scf::ComplexGHF — Driver<scf::Phase> over the spinor kernel.
 ///
-/// CDIIS is the mix stage. The residual is
-/// |ΔE|; two successive steps inside `tol` is the convergence requirement.
+/// Convergence requires two successive small energy changes and a small
+/// occupied–virtual residual on the current unmixed Fock.
 /// The method does not assign convergence.
 
 #include "atomiverse/cpu/scf/complex_ghf.h"
@@ -16,6 +16,7 @@
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/scf/internal/complex_ghf.h"
 
+#include <cmath>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -96,6 +97,7 @@ class Stage : public cpu::Component
             throw std::runtime_error("cpu::scf::ComplexGHF: check stage has no ConvergenceMetrics");
         const double ha = internal::complex_ghf_cycle_energy(cycle);
         const double dha = internal::complex_ghf_cycle_delta(cycle);
+        ctx.runtime.loop.metrics->residual = internal::complex_ghf_cycle_residual(cycle);
         ctx.runtime.loop.metrics->energy = ha * units::kHartreeInEv;
         ctx.runtime.loop.metrics->energy_change = dha * units::kHartreeInEv;
     }
@@ -110,7 +112,7 @@ class Stage : public cpu::Component
 class EnergyDelta : public cpu::Criterion
 {
   public:
-    explicit EnergyDelta(double tol_ha) : tol_ev_(tol_ha * units::kHartreeInEv) {}
+    EnergyDelta(double tol_ha, double residual) : tol_ev_(tol_ha * units::kHartreeInEv), residual_(residual) {}
 
     [[nodiscard]] std::string name() const override { return "complex_ghf_energy_delta"; }
 
@@ -128,7 +130,7 @@ class EnergyDelta : public cpu::Criterion
     ATV::Verdict verdict(const cpu::LoopState& s) override
     {
         const bool close = seen_ && s.metrics.energy_change < tol_ev_;
-        const bool done = close && was_close_;
+        const bool done = close && was_close_ && s.metrics.residual < residual_;
         was_close_ = close;
         seen_ = true;
         if (done)
@@ -138,6 +140,7 @@ class EnergyDelta : public cpu::Criterion
 
   private:
     double tol_ev_ = 0.0;
+    double residual_;
     bool seen_ = false;
     bool was_close_ = false;
 };
@@ -175,19 +178,22 @@ struct ComplexGHF::Loop
     Stage check;
     EnergyDelta criterion;
 
-    explicit Loop(double tol_ha)
+    Loop(double tol_ha, double residual)
         : fock(&cycle, Stage::Kind::Fock), mix(&cycle, Stage::Kind::Mix), diag(&cycle, Stage::Kind::Diag),
-          density(&cycle, Stage::Kind::Density), check(&cycle, Stage::Kind::Check), criterion(tol_ha)
+          density(&cycle, Stage::Kind::Density), check(&cycle, Stage::Kind::Check), criterion(tol_ha, residual)
     {
     }
 };
 
-ComplexGHF::ComplexGHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in, bool x2c_in)
+ComplexGHF::ComplexGHF(BasisSet basis_in, int charge_in, double tol_in, int max_iter_in, bool x2c_in,
+                       std::optional<double> residual)
     : basis_(basis_in), charge_(charge_in), tol_(tol_in), max_iter_(max_iter_in), x2c_(x2c_in),
-      loop_(std::make_unique<Loop>(tol_))
+      residual_tol_(residual.value_or(std::sqrt(tol_))), loop_(std::make_unique<Loop>(tol_, residual_tol_))
 {
     if (!(tol_ > 0) || !std::isfinite(tol_) || max_iter_ < 1)
         throw std::invalid_argument("ComplexGHF: tol must be finite and > 0, max_iter at least 1");
+    if (!(residual_tol_ > 0.) || !std::isfinite(residual_tol_))
+        throw std::invalid_argument("ComplexGHF: residual must be finite and > 0");
     this->on(ATV::scf::Phase::fock).add_ref(loop_->fock);
     this->on(ATV::scf::Phase::mix).add_ref(loop_->mix);
     this->on(ATV::scf::Phase::diagonalize).add_ref(loop_->diag);

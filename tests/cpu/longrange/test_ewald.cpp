@@ -64,7 +64,7 @@ cpu::Frame make_plate_slab()
         frame.span(kAtom_type)[i + 4] = 1;
         frame.span(kAtom_tag)[i + 4] = i + 5;
     }
-    frame.box = cpu::Box::orthorhombic(12.0, 12.0, 20.0);
+    frame.box = cpu::Box(cpu::Box::orthorhombic(12.0, 12.0, 20.0).cell(), {true, true, false});
     return frame;
 }
 
@@ -122,6 +122,7 @@ TEST(KSpaceEwald, BuildLeavesSiteColumnsAbsentByDefault)
 {
     cpu::Context runtime;
     auto frame = make_plate_slab();
+    frame.box = cpu::Box(frame.box.cell(), {true, true, true});
     cpu::KSpaceEwald solver(.3);
     EXPECT_FALSE(solver.per_atom());
     solver.build({runtime, frame});
@@ -133,6 +134,7 @@ TEST(KSpaceEwald, BuildRejectsIncompatibleSiteColumn)
 {
     cpu::Context runtime;
     auto frame = make_plate_slab();
+    frame.box = cpu::Box(frame.box.cell(), {true, true, true});
     auto spec = cpu::kEwaldColumn;
     spec.cols = 2;
     frame.block("atoms").insert(cpu::kAtomEwald.front().key, spec);
@@ -175,7 +177,7 @@ TEST(KSpaceEwald, LaunchKeepsRequestsIndependentWithSiteOutput)
 
 // ── launch: slab ─────────────────────────────────────────────────────────
 
-/// The pure 3D path (slab factor 0) gives a finite nonzero energy, and the
+/// The pure 3D path (no slab factor) gives a finite nonzero energy, and the
 /// quasi-2D correction moves the energy of a system with nonzero Mz.
 TEST(KSpaceEwald, LaunchWithSlabFactorShiftsEnergyOfPolarSlab)
 {
@@ -184,9 +186,11 @@ TEST(KSpaceEwald, LaunchWithSlabFactorShiftsEnergyOfPolarSlab)
     build_dense_halflist(frame, pairs);
     const double cutoff = 5.9;
     const double alpha = 0.5;
+    frame.box = cpu::Box(frame.box.cell(), {true, true, true});
     const double e3d = slab_energy(frame, pairs, alpha, cutoff, 1e-6, std::nullopt);
     EXPECT_TRUE(std::isfinite(e3d));
     EXPECT_NE(e3d, 0.0);
+    frame.box = cpu::Box(frame.box.cell(), {true, true, false});
     const double eslab = slab_energy(frame, pairs, alpha, cutoff, 1e-6, /*slab_factor=*/3.0);
     EXPECT_GT(std::fabs(eslab - e3d), 1.0);
     EXPECT_TRUE(std::isfinite(eslab));
@@ -239,9 +243,17 @@ TEST(KSpaceEwald, BuildAllowsOnlyOpenZInSlabMode)
     auto frame = make_plate_slab();
     cpu::Context ctx;
     cpu::BuildContext bctx{ctx, frame};
-    frame.box = cpu::Box(frame.box.cell(), {false, true, true});
+    frame.box = cpu::Box(frame.box.cell(), {true, true, true});
+    EXPECT_THROW(e.build(bctx), std::invalid_argument);
+    frame.box = cpu::Box(frame.box.cell(), {false, true, false});
+    EXPECT_THROW(e.build(bctx), std::invalid_argument);
+    frame.box = cpu::Box(frame.box.cell(), {true, false, false});
     EXPECT_THROW(e.build(bctx), std::invalid_argument);
     frame.box = cpu::Box(frame.box.cell(), {true, true, false});
+    EXPECT_NO_THROW(e.build(bctx));
+    e.set_slab_factor(std::nullopt);
+    EXPECT_THROW(e.build(bctx), std::invalid_argument);
+    frame.box = cpu::Box(frame.box.cell(), {true, true, true});
     EXPECT_NO_THROW(e.build(bctx));
 }
 
