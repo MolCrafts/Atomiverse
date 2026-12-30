@@ -144,7 +144,7 @@ namespace
 struct Molecule
 {
     std::string name;
-    double energy;
+    double energy{};
     std::vector<std::array<double, 8>> atoms; // Z, x, y, z, q, Fx, Fy, Fz
 
     void read(atv_test::Reference& in) { in(name, energy, atoms); }
@@ -184,7 +184,7 @@ TEST_P(GFN2Reference, LaunchMatchesThirdPeriodMolecules)
             }
         }
     }
-    cpu::Frame frame(molecule.atoms.size());
+    cpu::Frame frame(static_cast<LocalInt>(molecule.atoms.size()));
     frame.box = cpu::Box::cubic(60.);
     for (std::size_t i = 0; i < molecule.atoms.size(); ++i)
     {
