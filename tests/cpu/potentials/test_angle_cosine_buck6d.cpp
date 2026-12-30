@@ -262,8 +262,10 @@ TEST_F(AngleCosineBuck6D, RunPreservesEndpointsAcrossSpecialBondWeightsAndSkewCe
                 ASSERT_GE(tag, 0);
                 ASSERT_LT(tag, 3);
                 for (int axis = 0; axis < 3; ++axis)
+                {
                     check(f.span(forces[axis])[i],
                           kCombined.force[3 * tag + axis] + static_cast<double>(1 - tag) * scale * d[axis]);
+                }
             }
             constexpr int axes[][2] = {{0, 0}, {1, 1}, {2, 2}, {0, 1}, {0, 2}, {1, 2}};
             for (int i = 0; i < 6; ++i)
