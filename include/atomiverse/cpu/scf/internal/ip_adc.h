@@ -14,9 +14,16 @@ namespace internal
 class ExactJK;
 struct IntegralView;
 
-/// IP spectrum and optional state densities on a validated canonical determinant.
+enum class IpOrder
+{
+    Strict,
+    Extended
+};
+
+/// IP spectrum on a validated determinant. Only ordinary strict IP supports densities.
 IPADC2Result ip_adc_spectrum(const IntegralView& pack, const ExactJK* cache, const SlaterDeterminant& det,
-                             ATV::scf::internal::IpAdcSpace space, int n_states, IPADC2DensityResult* density);
+                             ATV::scf::internal::IpAdcSpace space, int n_states, IpOrder order,
+                             IPADC2DensityResult* density);
 
 /// Dense, signed IP operator in the exchange-closed packed space.
 xt::xtensor<double, 2> ip_adc_matrix(ATV::scf::internal::IpAdcSpace space, const xt::xtensor<double, 2>& mij,

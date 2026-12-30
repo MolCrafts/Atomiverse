@@ -12,12 +12,13 @@
 #include <string>
 #include <utility>
 
-#include <xtensor-blas/xlinalg.hpp>
 #include <xtensor/containers/xtensor.hpp>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/internal/cartesian_hessian.h"
 #include "atomiverse/cpu/electronic/spectrum.h"
+#include "atomiverse/cpu/linalg/eigensolve.h"
+#include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/vibration/atomic_masses.h"
 #include "atomiverse/cpu/vibration/internal/phonon_dimensions.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
@@ -250,46 +251,24 @@ Matrix dynamical_matrix_q(Matrix D, const std::vector<double>& mass)
     return D;
 }
 
-/// @brief Eigenvalues of a Hermitian matrix via the real 2n embedding.
-///
-/// For \(H = A + iB\) (A symmetric, B skew), the real symmetric block matrix
-/// \(\begin{bmatrix}A & -B\\ B & A\end{bmatrix}\) has each eigenvalue of H
-/// with multiplicity two. Returns the unique eigenvalues (ascending), taking
-/// the even-index of the paired spectrum after sort.
-std::vector<double> hermitian_eigenvalues(const xt::xtensor<std::complex<double>, 2>& H)
+// JOBZ=N consumes D in place. Column-major interpretation transposes
+// the Hermitian matrix, preserving eigenvalues but conjugating modes.
+// ZHEEVD needs only N+1 complex, N real and one integer work entry here.
+std::vector<double> hermitian_eigenvalues(Matrix D)
 {
-    const int n = static_cast<int>(H.shape(0));
-    if (n == 0)
-        return {};
-    if (static_cast<int>(H.shape(1)) != n)
-        throw std::invalid_argument("hermitian_eigenvalues: matrix must be square");
-
-    xt::xtensor<double, 2> R = xt::zeros<double>({2 * n, 2 * n});
-    for (int i = 0; i < n; ++i)
-    {
-        for (int j = 0; j < n; ++j)
-        {
-            const double a = H(i, j).real();
-            const double b = H(i, j).imag();
-            // [ A, -B ; B, A ]
-            R(i, j) = a;
-            R(i, j + n) = -b;
-            R(i + n, j) = b;
-            R(i + n, j + n) = a;
-        }
-    }
-
-    auto [evals, evecs] = xt::linalg::eigh(R);
-    // Paired spectrum: after ascending sort, take every other value by
-    // averaging each consecutive pair (they should match to roundoff).
-    std::vector<double> lam(static_cast<std::size_t>(n));
-    for (int k = 0; k < n; ++k)
-    {
-        const double e0 = evals(2 * k);
-        const double e1 = evals(2 * k + 1);
-        lam[static_cast<std::size_t>(k)] = 0.5 * (e0 + e1);
-    }
-    return lam;
+    const int n = static_cast<int>(D.shape(0));
+    const int lwork = n + 1;
+    const int liwork = 1;
+    std::vector<std::complex<double>> work(lwork);
+    std::vector<double> rwork(n);
+    std::vector<double> values(n);
+    int iwork = 0;
+    int info = 0;
+    zheevd_("N", "L", &n, reinterpret_cast<double*>(D.data()), &n, values.data(),
+            reinterpret_cast<double*>(work.data()), &lwork, rwork.data(), &n, &iwork, &liwork, &info);
+    if (info != 0)
+        throw std::runtime_error("PhononDispersion: zheevd failed with info=" + std::to_string(info));
+    return values;
 }
 
 std::vector<double> lambdas_to_cm(const std::vector<double>& lambdas)
@@ -308,15 +287,8 @@ std::vector<double> lambdas_to_cm(const std::vector<double>& lambdas)
             w[k] = std::sqrt(lambda) * au2cm;
         }
     }
-    std::ranges::sort(w);
+    // Signed square root preserves ascending eigenvalue and column order.
     return w;
-}
-
-std::vector<double> omega_at_q(Matrix C, const std::vector<double>& mass)
-{
-    auto D = dynamical_matrix_q(std::move(C), mass);
-    auto lam = hermitian_eigenvalues(D);
-    return lambdas_to_cm(lam);
 }
 
 void validate_inputs(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit, int na, int nb, int nc)
@@ -401,10 +373,48 @@ std::vector<double> masses_from_frame(const cpu::Frame& unit)
 {
     const int n = unit.nlocal();
     std::vector<double> mass(static_cast<std::size_t>(n));
+    if (!unit.has("atoms", kAtom_atomic_number.key))
+        throw std::invalid_argument("PhononDispersion: supply atoms.atomic_number for mass weighting");
     const auto type = unit.span(kAtom_atomic_number);
     for (int i = 0; i < n; ++i)
         mass[static_cast<std::size_t>(i)] = mass_amu(static_cast<int>(type[i]));
     return mass;
+}
+
+using Tensor = std::array<std::array<double, 3>, 3>;
+
+// Validate the full response even when the batch probes a single axis.
+std::array<double, 9> response_cholesky(const std::vector<Tensor>& born, const Tensor& dielectric)
+{
+    std::array<double, 9> eps{};
+    for (int a = 0; a < 3; ++a)
+    {
+        for (int b = 0; b < 3; ++b)
+        {
+            const double e = dielectric[a][b];
+            if (!std::isfinite(e) || std::abs(e - dielectric[b][a]) >
+                                         64 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::abs(e)))
+                throw std::invalid_argument("PhononDispersion: supply a finite symmetric dielectric tensor");
+            eps[3 * b + a] = e;
+            long double sum = 0;
+            long double scale = 0;
+            for (const auto& z : born)
+            {
+                if (!std::isfinite(z[a][b]))
+                    throw std::invalid_argument("PhononDispersion: supply finite born_charges");
+                sum += z[a][b];
+                scale += std::abs(z[a][b]);
+            }
+            if (std::abs(sum) > 1e-12L * std::max(1.0L, scale))
+                throw std::invalid_argument("PhononDispersion: born_charges must sum to zero componentwise");
+        }
+    }
+    constexpr int order = 3;
+    int info = 0;
+    dpotrf_("L", &order, eps.data(), &order, &info);
+    if (info != 0)
+        throw std::invalid_argument("PhononDispersion: supply a positive definite dielectric tensor");
+    return eps;
 }
 
 } // namespace
@@ -444,7 +454,7 @@ void PhononDispersion::set_qfrac(std::vector<std::array<double, 3>> qfrac)
 void PhononDispersion::set_diamond_path(int n_seg) { qfrac_ = electronic::fcc_band_path(n_seg); }
 
 PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit,
-                                                 int na, int nb, int nc, bool average_origins) const
+                                                 int na, int nb, int nc, bool average_origins, bool with_modes) const
 {
     validate_inputs(hessian_sc, unit, na, nb, nc);
     const int n_unit = unit.nlocal();
@@ -466,15 +476,67 @@ PhononDispersionResult PhononDispersion::compute(const xt::xtensor<double, 2>& h
     out.na = na;
     out.nb = nb;
     out.nc = nc;
-    out.frequencies_cm.reserve(out.qfrac.size());
+    const auto count = out.qfrac.size();
+    out.frequencies_cm.reserve(count);
+    if (with_modes)
+    {
+        const auto n = static_cast<std::size_t>(out.n_branches);
+        // The largest ZHEEVD workspace in eigh_hermitian is LRWORK = 2n² + 5n + 17.
+        if (n > (std::numeric_limits<int>::max() - 17) / (2 * n + 5) ||
+            count > std::numeric_limits<std::ptrdiff_t>::max() / sizeof(std::complex<double>) / n / n)
+            throw std::invalid_argument("PhononDispersion: mode arrays or eigensolver workspace exceed index range");
+        const std::array shape{count, n, n};
+        out.dynamical_matrices.emplace(shape);
+        out.normal_modes.emplace(shape);
+    }
 
     xt::xtensor<double, 2> averaged;
     const bool fold = average_origins && na * nb * nc > 1;
     if (fold)
         averaged = average_cell_origins(hessian_sc, n_unit, na, nb, nc);
     FourierSum sum{fold ? averaged : hessian_sc, unit, na, nb, nc, {}};
-    for (const auto& q : out.qfrac)
-        out.frequencies_cm.push_back(omega_at_q(sum.at(q), mass));
+    // Real force constants give D(-q) = conj(D(q)), so conjugating a whole
+    // eigenbasis preserves even degenerate subspaces. Solve once per exact
+    // pair and keep only its output index. Nearby q points remain distinct.
+    std::map<QPoint, std::size_t> solved;
+    for (std::size_t iq = 0; iq < count; ++iq)
+    {
+        const auto& q = out.qfrac[iq];
+        const QPoint opposite{-q[0], -q[1], -q[2]};
+        const auto [it, first] = solved.try_emplace(std::min(q, opposite), iq);
+        if (!first)
+        {
+            const auto source = it->second;
+            out.frequencies_cm.push_back(out.frequencies_cm[source]);
+            if (with_modes)
+            {
+                const bool reverse = q != out.qfrac[source];
+                const auto size = static_cast<std::size_t>(out.n_branches) * out.n_branches;
+                for (auto* data : {out.dynamical_matrices->data(), out.normal_modes->data()})
+                {
+                    const auto* begin = data + source * size;
+                    std::transform(begin, begin + size, data + iq * size,
+                                   [reverse](auto z) { return reverse ? std::conj(z) : z; });
+                }
+            }
+            continue;
+        }
+        auto D = dynamical_matrix_q(sum.at(q), mass);
+        std::vector<double> values;
+        if (with_modes)
+        {
+            Matrix vectors;
+            linalg::eigh_hermitian(D, values, vectors);
+            const auto offset = iq * D.size();
+            std::copy_n(D.data(), D.size(), out.dynamical_matrices->data() + offset);
+            std::copy_n(vectors.data(), vectors.size(), out.normal_modes->data() + offset);
+        }
+        else
+        {
+            values = hermitian_eigenvalues(std::move(D));
+        }
+        out.frequencies_cm.push_back(lambdas_to_cm(values));
+    }
     return out;
 }
 
@@ -495,7 +557,91 @@ std::vector<double> PhononDispersion::frequencies_at_q(const xt::xtensor<double,
     validate_inputs(hessian_sc, unit, na, nb, nc);
     const auto mass = masses_from_frame(unit);
     FourierSum sum{hessian_sc, unit, na, nb, nc, {}};
-    return omega_at_q(sum.at(q_frac), mass);
+    return lambdas_to_cm(hermitian_eigenvalues(dynamical_matrix_q(sum.at(q_frac), mass)));
+}
+
+std::vector<std::vector<double>> PhononDispersion::gamma_frequencies_cm(
+    const xt::xtensor<double, 2>& hessian_sc, const cpu::Frame& unit, int na, int nb, int nc,
+    const std::vector<std::array<double, 3>>& directions, const std::vector<Tensor>& born_charges,
+    const Tensor& dielectric, bool average_origins) const
+{
+    validate_inputs(hessian_sc, unit, na, nb, nc);
+    const int n = unit.nlocal();
+    const int dim = 3 * n;
+    const double volume = unit.box.volume() / (nist::BOHR * nist::BOHR * nist::BOHR);
+    if (!std::isfinite(volume) || volume <= 0 ||
+        std::ranges::find(unit.box.periodic(), false) != unit.box.periodic().end())
+        throw std::invalid_argument("PhononDispersion: supply a fully periodic unit cell with positive finite volume");
+    if (directions.empty())
+        throw std::invalid_argument("PhononDispersion: supply at least one Cartesian direction");
+    if (born_charges.size() != static_cast<std::size_t>(n))
+        throw std::invalid_argument("PhononDispersion: supply one Born tensor per unit atom");
+    const auto lower = response_cholesky(born_charges, dielectric);
+    ATV::internal::validate_cartesian_hessian(hessian_sc, std::size_t{3} * n * na * nb * nc);
+    const auto mass = masses_from_frame(unit);
+    std::vector<double> inv_sqrt(n);
+    for (int i = 0; i < n; ++i)
+        inv_sqrt[i] = 1.0 / std::sqrt(mass[i]);
+
+    xt::xtensor<double, 2> averaged;
+    const bool fold = average_origins && na * nb * nc > 1;
+    if (fold)
+        averaged = average_cell_origins(hessian_sc, n, na, nb, nc);
+    FourierSum sum{fold ? averaged : hessian_sc, unit, na, nb, nc, {}};
+    const auto base = dynamical_matrix_q(sum.at({0, 0, 0}), mass);
+
+    // Gonze & Lee, Phys. Rev. B 55, 10355 (1997). At Γ the analytic
+    // matrix is real symmetric. Add 4π vvᵀ/(Ω dᵀεd) to one triangle,
+    // with v = Zᵀd/√m in the same amu convention as the analytic term.
+    std::vector<double> matrix(base.size());
+    std::vector<double> v(dim);
+    std::vector<double> eigenvalues(dim);
+    const int lwork = 3 * dim - 1; // DSYEV minimum for dim >= 3
+    std::vector<double> work(lwork);
+    std::vector<std::vector<double>> rows;
+    rows.reserve(directions.size());
+    for (auto d : directions)
+    {
+        const double scale = std::max({std::abs(d[0]), std::abs(d[1]), std::abs(d[2])});
+        if (scale == 0 || !std::ranges::all_of(d, [](double x) { return std::isfinite(x); }))
+            throw std::invalid_argument("PhononDispersion: supply finite nonzero Cartesian directions");
+        for (auto& x : d)
+            x /= scale;
+
+        // dᵀεd = ‖Lᵀd‖² avoids cancellation between terms of the quadratic form.
+        double screening = 0;
+        for (int j = 0; j < 3; ++j)
+        {
+            double component = 0;
+            for (int i = j; i < 3; ++i)
+                component += lower[3 * j + i] * d[i];
+            screening += component * component;
+        }
+        const double alpha = 4 * nist::PI / volume / screening;
+        if (!(alpha > 0) || !std::isfinite(alpha))
+            throw std::invalid_argument("PhononDispersion: check the cell volume and dielectric scale");
+        for (int i = 0; i < n; ++i)
+        {
+            const auto& z = born_charges[i];
+            for (int b = 0; b < 3; ++b)
+                v[3 * i + b] = (d[0] * z[0][b] + d[1] * z[1][b] + d[2] * z[2][b]) * inv_sqrt[i];
+        }
+        for (int j = 0; j < dim; ++j)
+        {
+            const double factor = alpha * v[j];
+            auto* column = matrix.data() + static_cast<std::size_t>(j) * dim;
+            for (int i = j; i < dim; ++i)
+                column[i] = base(j, i).real() + factor * v[i];
+        }
+        int info = 0;
+        dsyev_("N", "L", &dim, matrix.data(), &dim, eigenvalues.data(), work.data(), &lwork, &info);
+        if (info != 0)
+            throw std::runtime_error("PhononDispersion: Γ eigensolve failed with info=" + std::to_string(info));
+        if (!std::ranges::all_of(eigenvalues, [](double x) { return std::isfinite(x); }))
+            throw std::invalid_argument("PhononDispersion: nonfinite Γ spectrum, check IFC and Born tensor scales");
+        rows.push_back(lambdas_to_cm(eigenvalues));
+    }
+    return rows;
 }
 
 } // namespace ATV::cpu::vib

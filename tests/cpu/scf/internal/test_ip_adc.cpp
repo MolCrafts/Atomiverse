@@ -135,7 +135,13 @@ TEST(IpAdc, IpAdcSpectrumMatchesWaterDensitiesAndIonizations)
     const SlaterDeterminant det(orbitals, eps, {1., 1., 1., 1., 1., 0., 0.}, 5);
     const internal::IntegralWorkspace ints(atv_test::scf::make_h2o(), BasisSet::STO3G, 0, true, {}, {}, false, true);
     IPADC2DensityResult result;
-    const auto spectrum = internal::ip_adc_spectrum(ints.view(), nullptr, det, {5, 2, 5}, 2, &result);
+    EXPECT_THROW(
+        internal::ip_adc_spectrum(ints.view(), nullptr, det, {5, 2, 5}, 2, internal::IpOrder::Extended, &result),
+        std::invalid_argument);
+    EXPECT_THROW(internal::ip_adc_spectrum(ints.view(), nullptr, det, {5, 2, 1}, 2, internal::IpOrder::Strict, &result),
+                 std::invalid_argument);
+    const auto spectrum =
+        internal::ip_adc_spectrum(ints.view(), nullptr, det, {5, 2, 5}, 2, internal::IpOrder::Strict, &result);
     ASSERT_EQ(spectrum.energy_ev.size(), 2u);
     ASSERT_EQ(result.residual_norm_ha.size(), 2u);
     ASSERT_EQ(result.mo_coeff.shape(), coeff.shape());

@@ -113,14 +113,6 @@ void check_hessian_preconditions(std::string_view method_name, bool converged, s
                                  "wavefunction to differentiate (" +
                                  std::string(stop_reason) + ")");
     }
-    if (pack.spherical())
-    {
-        throw std::runtime_error(std::string(method_name) + ": analytic second derivatives are not implemented "
-                                                            "for spherical-harmonic basis sets (def2 family) yet — the "
-                                                            "derivative c2s transform is a follow-up chain link. Use a "
-                                                            "Cartesian-convention basis or the finite-difference "
-                                                            "vib::Hessian driver.");
-    }
     if (pack.has_ecp)
     {
         throw std::runtime_error(std::string(method_name) +

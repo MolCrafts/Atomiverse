@@ -1,11 +1,11 @@
 /// @file src/cpu/dynamics/fix_addforce.cpp
 #include "atomiverse/cpu/dynamics/fix_addforce.h"
 
-#include <stdexcept>
 #include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/owned_range.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 
 namespace ATV::cpu::md
 {
@@ -20,16 +20,6 @@ void FixAddForce::launch(const cpu::LaunchContext& ctx)
     const double fz_add = Fz_;
     const int tid = type_id_;
 
-    // Unwrapped energy needs orthorhombic image · L.
-    if (!f.box.is_orthorhombic())
-    {
-        throw std::runtime_error("FixAddForce: triclinic boxes are not supported in this foothold "
-                                 "(need orthorhombic image unwrap)");
-    }
-    const double lx = f.box.length(0);
-    const double ly = f.box.length(1);
-    const double lz = f.box.length(2);
-
     const int* type = f.span(kAtom_type);
     const StorageReal* __restrict x = f.span(kAtom_x);
     const StorageReal* __restrict y = f.span(kAtom_y);
@@ -39,13 +29,15 @@ void FixAddForce::launch(const cpu::LaunchContext& ctx)
     AccReal* __restrict fy = f.span(kAtom_fy);
     AccReal* __restrict fz = f.span(kAtom_fz);
 
-    double u = 0.0;
+    double sx = 0.0;
+    double sy = 0.0;
+    double sz = 0.0;
     const bool want_force = ctx.forces_requested;
 
-#pragma omp parallel for reduction(+ : u) schedule(static)
+#pragma omp parallel for reduction(+ : sx, sy, sz) schedule(static)
     for (int i = 0; i < n; ++i)
     {
-        if (static_cast<int>(type[i]) != tid)
+        if (type[i] != tid)
             continue;
 
         if (want_force)
@@ -54,17 +46,26 @@ void FixAddForce::launch(const cpu::LaunchContext& ctx)
             fy[i] += fy_add;
             fz[i] += fz_add;
         }
-        const ImageInt* flags = image + 3 * static_cast<std::ptrdiff_t>(i);
-        // r^u = r + image * L  (ortho); image column is Fixed3 int8.
-        const double xu = static_cast<double>(x[i]) + static_cast<double>(flags[0]) * lx;
-        const double yu = static_cast<double>(y[i]) + static_cast<double>(flags[1]) * ly;
-        const double zu = static_cast<double>(z[i]) + static_cast<double>(flags[2]) * lz;
-        // U += -F · r^u (constant path)
-        u -= fx_add * xu + fy_add * yu + fz_add * zu;
+        const auto shift = cpu::internal::image_offset(f.box, image, i);
+        sx += x[i] + shift[0];
+        sy += y[i] + shift[1];
+        sz += z[i] + shift[2];
     }
 
-    last_u_ = u;
-    f.meta.get(kEnergy) += u;
+    // A uniform force factors out of both sums. For R -> (I + A)R,
+    // -dU/dA_ab = F_a sum_i R_ib, including the unsymmetrized shears.
+    last_u_ = -(fx_add * sx + fy_add * sy + fz_add * sz);
+    f.meta.get(kEnergy) += last_u_;
+    if (virial_ && ctx.stress_requested)
+    {
+        auto& w = f.meta.get(kStress);
+        w[0] += fx_add * sx;
+        w[1] += fy_add * sy;
+        w[2] += fz_add * sz;
+        w[3] += fx_add * sy;
+        w[4] += fx_add * sz;
+        w[5] += fy_add * sz;
+    }
 }
 
 } // namespace ATV::cpu::md
