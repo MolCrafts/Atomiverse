@@ -2,8 +2,8 @@
 /// atv_perf run --case md.ewald-per-atom-cpu --threads 1 --warmup 1 --repeats 1 (five alternating samples)
 /// LAMMPS 2025.7.22.4.0 run 0, pe/atom and stress/atom NULL kspace, metal,
 /// gewald 0.3, kmax/ewald 36 36 36, half list, skin 0.5, sorting off. One thread on AMD EPYC 9655.
-/// Best times: atv_perf 4.81312 s, Python Evaluate.run 4.12976 s, LAMMPS lepton/coul
-/// erfc(0.3*r)/r 36.4518 s, coul/long 10 with table 0 (approximate screening) 36.9351 s.
+/// Best of five warm runs including output retrieval for Python Evaluate.run (3.98564 s)
+/// and LAMMPS lepton/coul 10 ewald with qi*qj*erfc(0.3*r)/r (34.5096 s). Native atv_perf took 3.69443 s.
 #include "../core/timer.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/longrange/ewald.h"
