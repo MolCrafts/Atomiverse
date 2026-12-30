@@ -335,3 +335,5 @@ potentials.bond-gaussian,force-fields/gaussian-mixture-bond-free-energies
 scf.mp4,post-hf/rmp4-sdtq
 scf.eom-ee-ccsd,excited-states/eom-ee-ccsd
 scf.rks-def2-mtzvp,hartree-fock/def2-mtzvp-orbital-basis
+pw.dfpt-mp3,dft/dfpt
+pw.mp3,dft/plane-wave-dft

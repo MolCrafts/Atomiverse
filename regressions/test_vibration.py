@@ -17,6 +17,7 @@ from catalog import (
     energy_only,
     evaluator,
     method,
+    pw_mp3,
     silicon_pw,
     spherical_hf,
     ump2,
@@ -94,6 +95,14 @@ def _mode_properties(system):
     s = (_LJ_SIGMA / r) ** 6
     transverse = 24 * _LJ_EPSILON * s * (1 - 2 * s) / r**2 * (np.eye(3) - np.outer(bond, bond) / r**2)
     return stretch + np.block([[transverse, -transverse], [-transverse, transverse]])
+
+
+def _dfpt_mp3(system):
+    phonon = atv.pw.DfptPhonon()
+    phonon.set_mixing(0.7)
+    result = phonon.compute(pw_mp3(), system.frame())
+    assert result.scf_converged and result.response_converged
+    return result.force_constants
 
 
 def _sw_phonon(system):
@@ -209,6 +218,7 @@ ROWS = [
     # Complex-step derivatives of the Si energy give directional errors of
     # 1.72e-6 and 4.29e-7 eV/Å² at h = 0.001 and 0.0005 Å on this crystal.
     Curvature("sw-phonon", method("sw").system, _sw_phonon, method("sw"), ("ATV_BUILD_VIB",), 2e-6),
+    Curvature("dfpt-mp3", method("mp3").system, _dfpt_mp3, method("mp3"), (), 1e-3),
     ElasticVibration(),
 ]
 

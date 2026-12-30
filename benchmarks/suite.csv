@@ -251,7 +251,6 @@ scf.dmet,multiscale/fde-dmet-pbe-embedding,PySCF,--size 92 --threads 1
 scf.wb97m-point,dft/ωb97m-v-ωb97m-no-vv10,PySCF,--size 4096 --threads 1
 path.periodic-dihedral-hills,sampling/well-tempered-metad-1d,OpenMM,--threads 1
 path.periodic-dihedral-umbrella,sampling/umbrella-dihedral,OpenMM,--threads 1
-pw.dfpt,dft/dfpt,Quantum ESPRESSO,--threads 1
 md.fix-move,molecular-dynamics/constant-velocity-pull-prescribed-motion,LAMMPS,--size 36 --steps 100 --threads 1
 component.pair.coul-soft-cross,force-fields/solute-solvent-soft-core-decoupling,OpenMM,--size 36 --steps 10 --threads 1
 component.pair.lj-soft-cross,force-fields/solute-solvent-soft-core-decoupling,OpenMM,--size 36 --steps 10 --threads 1
@@ -344,3 +343,4 @@ component.pair.tersoff-mod,force-fields/modified-tersoff-bond-order,LAMMPS,--thr
 md.bond-gaussian,force-fields/gaussian-mixture-bond-free-energies,LAMMPS,--size 37 --steps 100 --threads 1
 scf.mp4,post-hf/rmp4-sdtq,PySCF,--size 14 --threads 1
 scf.eom-ee-ccsd,excited-states/eom-ee-ccsd,PySCF,
+pw.dfpt,dft/dfpt,Quantum ESPRESSO,--variant mp3 --threads 6
