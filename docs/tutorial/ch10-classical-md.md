@@ -835,6 +835,7 @@ sim.set_evaluator(spring)
 sim.run(frame, 0)
 print(spring.last_energy, spring.force)  # 16 and (-8, 0, 0)
 sim.run(frame, 1)
+frame["atoms"]["group_mask"][1] = 3  # add the second atom to A and keep it in B
 sim.run(frame, 1)  # continue to step two
 ```
 
@@ -853,9 +854,11 @@ The latest contribution `last_energy` is included in `frame.meta["energy"]`
 without a virial term.
 
 Use single-rank velocity Verlet and one spring instance per live driver.
-Repeated calls on the same frame continue the motion. The spring reads the
-current membership and masses at every force evaluation. In C++, give the
-integer mask column the `kColMigrate` flag so it follows atoms through sorting.
+Repeated calls on the same frame continue the motion. You can edit
+`group_mask` or `mass` between calls if every component accepts the change.
+Verlet recomputes the spring force before the next half-kick. In C++, supply
+a populated integer mask column with the `kColMigrate` flag so it follows
+atoms through sorting. Marking the column unset invalidates its stored bits.
 
 ## Rotate atoms about a fixed line
 

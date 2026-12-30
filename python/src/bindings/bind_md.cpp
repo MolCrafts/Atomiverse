@@ -2282,7 +2282,8 @@ void bind_md(nb::module_& m)
         "Couple unwrapped centers of mass in single-rank Verlet. Use two distinct positive bits of "
         "atoms.group_mask. Shared atoms receive both mass-weighted loads. Subtract offset from B minus A, "
         "omitting None axes. K is energy/length², offset and r0 are lengths. The radius has a floor of "
-        "1e-10. No virial is added. Attach once per live MD driver with set_evaluator.")
+        "1e-10. No virial is added. Attach once per live MD driver with set_evaluator. "
+        "If all components accept edits, Verlet refreshes membership and masses before the next half-kick.")
         .def(nb::init<double, int, int, std::array<std::optional<double>, 3>, double>(), nb::arg("K"),
              nb::arg("group_a"), nb::arg("group_b"), nb::arg("offset"), nb::arg("r0") = 0.)
         .def_prop_ro("device", [](const Couple&) { return "cpu"; })

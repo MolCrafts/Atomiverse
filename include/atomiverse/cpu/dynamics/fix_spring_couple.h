@@ -28,6 +28,8 @@ class FixSpringCouple final : public cpu::Bias
     /// @brief Identify the component.
     /// @return Diagnostic name.
     [[nodiscard]] std::string name() const override { return "fix_spring_couple"; }
+    /// @brief Recompute membership and masses from the current Frame before each force evaluation.
+    [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     /// @brief Schedule after physical forces.
     /// @return Verlet post-force binding.
     [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override

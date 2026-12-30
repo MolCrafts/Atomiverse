@@ -44,8 +44,8 @@ Moments group_moments(const Frame& f, int n, int a, int b, [[maybe_unused]] int 
         throw std::invalid_argument("FixSpringCouple: supply atoms.mass in run units");
     const auto& columns = atoms.columns();
     const auto column = columns.find(kAtomGroupMask.key);
-    if (column == columns.end() || column->second.dtype() != kAtomGroupMask.dtype ||
-        !(column->second.flags() & kColMigrate) || f.span(kAtomGroupMask).cols() != 1)
+    if (column == columns.end() || column->second.unset() || column->second.dtype() != kAtomGroupMask.dtype ||
+        column->second.cols() != 1 || !(column->second.flags() & kColMigrate))
     {
         throw std::invalid_argument(
             "FixSpringCouple: supply atoms.group_mask as one integer per atom with kColMigrate");
