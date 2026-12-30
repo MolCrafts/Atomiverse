@@ -44,6 +44,7 @@ atv_perf_cases(SOURCES md/dihedral_cosine_squared_restricted_cpu.cpp REQUIRES MD
 atv_perf_cases(SOURCES md/ewald_2d.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/fix_move_rotate_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/ewald_group_group.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
+atv_perf_cases(SOURCES md/ewald_per_atom.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/ewald_slab.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES md/fix_move_cpu.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/gaff.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR KSPACE EVALUATE)

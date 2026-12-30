@@ -317,3 +317,4 @@ scf.df-casci,cpu,"36 waters, 108 atoms, STO-3G RI-JK RHF + CAS(4e,4o), one root"
 multiscale.qmmm-mechanical-rks,cpu,"16 waters, 47 QM atoms + 1 link, 33 MM sites, PBE/STO-3G",1,AMD EPYC 9655 96-Core Processor,28.8217,PySCF 2.15.1 + OpenMM 8.6.1.dev-b399af4 Reference,82.0606,2.85,215cd3ba7,2026-12-30
 md.addforce,cpu,"50,653 tilted LJ atoms, load on alternate atoms with virial, 100 NVE steps",1,AMD EPYC 9655 96-Core Processor,0.483912,LAMMPS 22 Jul 2025 Update 4,1.78513,3.69,78a90ee41,2026-12-30
 scf.vertical-cpcm,cpu,"5 waters, 15 atoms, STO-3G to 6-31G",1,AMD EPYC 9655 96-Core Processor,0.736458,PySCF 2.15.1,45.1608,61.32,c0dab132e,2026-12-30
+md.ewald-per-atom,cpu,"50000 monovalent ions at 0.04 per cubic angstrom, direct Ewald site energy and virial",1,AMD EPYC 9655 96-Core Processor,3.69443,LAMMPS 2025.7.22.4.0 lepton/coul,34.5096,9.34,c026f018b,2026-12-30

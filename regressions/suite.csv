@@ -309,3 +309,4 @@ scf.df-casci,post-hf/df-casci
 scf.qmmm-mechanical-rks,multiscale/mechanical-embedding
 md.addforce-virial,molecular-dynamics/constant-force-pull
 scf.vertical-cpcm,multiscale/vertical-nonequilibrium-c-pcm-free-energy
+potentials.ewald-per-atom,force-fields/direct-ewald-per-atom-energy-and-virial
