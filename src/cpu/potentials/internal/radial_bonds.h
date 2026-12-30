@@ -21,9 +21,9 @@ inline void reserve_bonds(const BuildContext& ctx, md::BondedTupleCache& cache)
         arena->reserve(device::max_team(), ctx.frame.capacity());
 }
 
-// A batch-capable law may decline a batch, leaving that tuple and the
-// remainder to the scalar loop. Gather by row and type, then scatter in
-// tuple order because either endpoint can occur more than once per batch.
+// Gather by row and type, then scatter in tuple order because either
+// endpoint can occur more than once per batch. Triclinic cells and
+// incomplete batches retain the scalar walk.
 template <class Law>
 int radial_batches(const LaunchContext& ctx, const StorageReal* x, const StorageReal* y, const StorageReal* z,
                    const int* tuples, int begin, int end, md::ForceRows rows, double& energy, md::Voigt6& virial,
@@ -56,11 +56,10 @@ int radial_batches(const LaunchContext& ctx, const StorageReal* x, const Storage
         B dy = B::gather(y, i) - B::gather(y, j);
         B dz = B::gather(z, i) - B::gather(z, j);
         f.box.min_image_batch(dx, dy, dz);
-        const auto result = law(Id::load_aligned(types), dx * dx + dy * dy + dz * dz);
-        if (!result)
-            break;
-        const auto& [value, g] = *result;
+        const auto [value, g] = law(Id::load_aligned(types), dx * dx + dy * dy + dz * dz);
         sum += value;
+        if (xsimd::all(g == B(0.))) // Rejected geometry can have nonfinite displacements.
+            continue;
         const B fx = g * dx;
         const B fy = g * dy;
         const B fz = g * dz;
