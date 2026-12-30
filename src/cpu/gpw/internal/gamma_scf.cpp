@@ -33,6 +33,7 @@
 #include "atomiverse/cpu/gpw/internal/spin_densities.h"
 #include "atomiverse/cpu/gpw/internal/stage_timer.h"
 #include "atomiverse/cpu/gpw/internal/vdw_df.h"
+#include "atomiverse/cpu/gpw/internal/xdm_moments.h"
 #include "atomiverse/cpu/linalg/density.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/cdiis_product.h"
@@ -154,8 +155,8 @@ struct GammaProblem
     /// Whether the +U shells of the last density are physically filled.
     [[nodiscard]] bool has_physical_fillings() const;
 
-    /// Add the dispersion of the final density @p P.
-    void add_dispersion(const RealMatrix& P);
+    /// Add dispersion for density P and, for restricted XDM, its occupied orbitals.
+    void add_dispersion(const RealMatrix& P, const RealMatrix& C = {});
 
     [[nodiscard]] std::vector<double> density_on_grid(const RealMatrix& P) const;
 
@@ -370,7 +371,7 @@ void GammaProblem::store_state(const SpinPair& H)
     }
 }
 
-void GammaProblem::add_dispersion(const RealMatrix& P)
+void GammaProblem::add_dispersion(const RealMatrix& P, const RealMatrix& C)
 {
     if (nonlocal)
     {
@@ -378,7 +379,12 @@ void GammaProblem::add_dispersion(const RealMatrix& P)
         return;
     }
     double dispersion = ions.dispersion;
-    if (needs_volumes(cfg.dispersion()))
+    if (const auto* refs = ATV::gpw::xdm_references(cfg.dispersion()))
+    {
+        require_converged(result, cfg.max_iter());
+        dispersion = xdm_energy(geometry, C, n_occ[0], *refs, result);
+    }
+    else if (needs_volumes(cfg.dispersion()))
     {
         dispersion = hirshfeld_dispersion_energy(geometry.grid, density_on_grid(P), geometry.atoms, !cfg.nonperiodic(),
                                                  cfg.dispersion(), result.volume_ratios);
@@ -526,7 +532,7 @@ void DensityMixing::finish_closed_shell_()
     p_.result.H_ks = H_[0];
     // The published density is the one of the orbitals, not the one that built
     // the last potential.
-    p_.add_dispersion(p_.result.P);
+    p_.add_dispersion(p_.result.P, p_.result.C);
 }
 
 void DensityMixing::finish_spin_(bool converged)
@@ -649,7 +655,7 @@ void ClosedShellOt::run(const OtDrive& ot)
     p_.result.H_ks = std::move(H_[0]);
     if (converged || gave_up)
         p_.result.P = P;
-    p_.add_dispersion(P);
+    p_.add_dispersion(P, C_);
 }
 
 OtResidual ClosedShellOt::measure_(int iter)

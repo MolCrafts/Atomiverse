@@ -354,3 +354,4 @@ vibration.partial-hessian,molecular-dynamics/fixed-environment-partial-hessian-a
 scf.d3-atm,dft/molecular-d3-bj-and-d3-0-three-body-atm,simple-dftd3,--variant bj --size 10 --threads 1
 gpw.g0w0,dft/periodic-g0w0-ugw,PySCF,--variant silicon --threads 1
 component.angle.cosine-periodic,force-fields/periodic-cosine-angle-cosine-periodic,LAMMPS,--size 36 --steps 600 --threads 1
+gpw.xdm,dft/isolated-gpw-xdm-energy-from-restricted-pbe-h-o-orbitals,postg,--threads 1
