@@ -133,7 +133,7 @@ scf.hf-level-shift,cpu,30 atoms,,,,PySCF,,1.13,,2026-12-27
 scf.hf-stability,cpu,32 waters,,,,PySCF,,4.12,,2026-12-27
 scf.hf-x2c,cpu,"16, 32 atoms",8,,,PySCF 11.918,,1.63,,2026-12-27
 scf.ip-adc2,cpu,126 orbitals,,,,PySCF 2.15.1,,1.24,,2026-12-27
-scf.ip-adc2-density,cpu,"22 parallel waters 4 Angstrom apart, Cartesian STO-3G, MINAO RHF and three IP-ADC(2) densities",1,AMD EPYC 9655 96-Core Processor,15.2661,PySCF 2.15.1,79.0523,5.18,4e595404e,2026-12-30
+scf.ip-adc2-density,cpu,"22 parallel waters 4 Angstrom apart, Cartesian STO-3G, MINAO RHF and three IP-ADC(2) densities",1,AMD EPYC 9655 96-Core Processor,13.4875,PySCF 2.15.1,76.4028,5.66,48542b4b0,2026-12-30
 scf.ks-hessian,cpu,,,,,PySCF,,6.39,,2026-12-27
 scf.lowdin,cpu,,,,,PySCF,,6.89,,2026-12-27
 scf.mp2-frozen-core,cpu,33 atoms,,,,PySCF,,1.89,,2026-12-27

@@ -566,9 +566,9 @@ ATV_CALL("ee-adc2", waters, 4, {
 // atv_perf run --case scf.ip-adc2-density-cpu --size 22 --threads 1 --warmup 0 --repeats 1
 // 22 parallel waters 4 Å apart, Cartesian STO-3G, fresh MINAO RHF (1e-11 Ha, gradient 1e-10)
 // and three unrelaxed IP densities. Both runs reached full residuals <= 1e-11 Ha.
-// Best of five alternating calls on AMD EPYC 9655 with one thread each, 15.2661 s in atv_perf,
-// 16.0446 s via RHF.calc_energy and ADC.ip_adc2_density(3),
-// and 79.0523 s for PySCF 2.15.1 RADCIP.make_rdm1 (exact amplitudes, Davidson max_space=96).
+// Best of five alternating calls on AMD EPYC 9655 with one thread each, 13.4875 s in atv_perf,
+// 13.6923 s via RHF.calc_energy and ADC.ip_adc2_density(3),
+// and 76.4028 s for PySCF 2.15.1 RADCIP.make_rdm1 (exact amplitudes, Davidson max_space=96, lindep=1e-26).
 ATV_CALL("ip-adc2-density", waters, 22, {
     auto hf = rhf();
     hf.set_init_guess(InitGuess::MINAO);
