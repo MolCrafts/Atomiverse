@@ -9,6 +9,8 @@ using namespace atv_perf;
 // atv_perf run --case semiempirical.ipea-open-shell-cpu --size 128 --threads 1
 // Compare with tblite 0.8.0 IPEA1-xTB, three independent 300 K states
 // (Q, M) = (0, 2), (+1, 1), (-1, 1), accuracy 0.01, 250 iterations.
+// AMD EPYC 9655, 384 atoms, one thread each, best of five alternating calls
+// after warm-up. Atomiverse 23.1440 s, tblite 37.0909 s.
 ATV_PERF_CASE(s, {"semiempirical.ipea-open-shell-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,

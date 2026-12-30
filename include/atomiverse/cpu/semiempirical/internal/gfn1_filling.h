@@ -177,7 +177,7 @@ class Gfn1Filling
 
     std::vector<double> occ_;
     double entropy_ = 0;
-    int pairs_, unpaired_;
+    int pairs_ = 0, unpaired_ = 0;
     std::vector<double> alpha_;
     double width_;
     std::vector<double> eps_;

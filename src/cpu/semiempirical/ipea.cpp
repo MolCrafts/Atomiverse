@@ -99,7 +99,7 @@ struct IpeaSystem : internal::ShellSystem<IpeaElement>
 {
     long long n_elec = 0;
 
-    int pairs(int delta, int multiplicity) const
+    [[nodiscard]] int pairs(int delta, int multiplicity) const
     {
         const auto electrons = n_elec + delta;
         const int unpaired = multiplicity - 1;
@@ -339,7 +339,7 @@ void IPEA::build(const BuildContext& ctx)
     const auto type = ctx.frame.span(kAtom_atomic_number);
     IpeaSystem basis;
     prepare_basis(basis, type.data(), n, charge_);
-    basis.pairs(0, multiplicity_);
+    (void)basis.pairs(0, multiplicity_);
     workspace_ = std::make_unique<Workspace>(std::move(basis), type.data(), mix_beta());
 
     // The vibration driver builds at R0 before displacing any coordinate.
@@ -402,9 +402,9 @@ void IPEA::launch(const LaunchContext& ctx)
     auto& w = *workspace_;
     auto& sys = w.sys;
     if (vip_multiplicity_)
-        sys.pairs(-1, *vip_multiplicity_);
+        (void)sys.pairs(-1, *vip_multiplicity_);
     if (vea_multiplicity_)
-        sys.pairs(1, *vea_multiplicity_);
+        (void)sys.pairs(1, *vea_multiplicity_);
     update_geometry(sys, x, y, z, type);
     w.solver.factor(sys.S);
     auto* host = ctx.runtime.exec.runtime;
