@@ -29,6 +29,7 @@
 ::: ATV::cpu::CapacitanceChargeFluctuation
 ::: ATV::cpu::ChargeChargeAutocorr
 ::: ATV::cpu::ChargeSites
+::: ATV::cpu::DihedralCosineShiftExp
 ::: ATV::cpu::DihedralCosineSquaredRestricted
 ::: ATV::cpu::DihedralTable
 ::: ATV::cpu::DipolarShape

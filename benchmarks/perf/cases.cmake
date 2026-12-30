@@ -27,6 +27,7 @@ atv_perf_cases(SOURCES md/bond_mm3_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALU
 atv_perf_cases(SOURCES md/const_pot_bo.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/const_pot_bo.cu REQUIRES CUDA MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/deform_wiggle_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
+atv_perf_cases(SOURCES md/dihedral_cosine_shift_exp_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES md/dihedral_cosine_squared_restricted_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES md/ewald_2d.cpp REQUIRES POTENTIALS NEIGHBOR EVALUATE)
 atv_perf_cases(SOURCES md/fix_move_rotate_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)

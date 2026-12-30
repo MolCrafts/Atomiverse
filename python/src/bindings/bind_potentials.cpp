@@ -1295,6 +1295,16 @@ void bind_bonds_and_torsions(nb::module_& m)
                       std::vector<double>>(),
              nb::arg("K"), nb::arg("R0"), nb::arg("epsilon"), nb::arg("sigma"), nb::arg("delta"));
 
+    nb::class_<cpu::DihedralCosineShiftExp, cpu::Component>(
+        m, "DihedralCosineShiftExp",
+        "Exponential shifted-cosine torsion. Supply umin (run energy), phi0 (radians) and a (dimensionless) "
+        "per zero-based type. At a=0 the energy is -umin*(1+cos(phi-phi0))/2. Requires defined planes.")
+        .def(nb::init<std::vector<double>, std::vector<double>, std::vector<double>>(), nb::arg("umin"),
+             nb::arg("phi0"), nb::arg("a"))
+        .def_prop_ro("umin", &cpu::DihedralCosineShiftExp::umin)
+        .def_prop_ro("phi0", &cpu::DihedralCosineShiftExp::phi0)
+        .def_prop_ro("a", &cpu::DihedralCosineShiftExp::a);
+
     nb::class_<cpu::DihedralCosineSquaredRestricted, cpu::Component>(
         m, "DihedralCosineSquaredRestricted",
         "Restricted torsion K(cos(phi)-cos(phi0))²/sin²(phi). Supply K in run energy units and phi0 in radians "

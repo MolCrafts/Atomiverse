@@ -27,6 +27,7 @@
 #include "atomiverse/cpu/potentials/bond_nanotube_stretch.h"
 #include "atomiverse/cpu/potentials/bond_table.h"
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
+#include "atomiverse/cpu/potentials/dihedral_cosine_shift_exp.h"
 #include "atomiverse/cpu/potentials/dihedral_cosine_squared_restricted.h"
 #include "atomiverse/cpu/potentials/dihedral_fourier.h"
 #include "atomiverse/cpu/potentials/dihedral_multi_harmonic.h"
