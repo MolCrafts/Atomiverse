@@ -670,25 +670,38 @@ IntegralSecondDerivPack::IntegralSecondDerivPack(const internal::IntegralView& i
                                 }
                             }
                         };
+                        if (!x2c)
+                        {
+                            double pa[3], pb[3], pc[3];
+                            for (int d = 0; d < 3; ++d)
+                            {
+                                pa[d] = center[d] - A[d];
+                                pb[d] = center[d] - B[d];
+                                pc[d] = center[d] - atoms[c].pos[d];
+                            }
+                            accumulate(attraction, [&](const int* a, const int* b) {
+                                return -atoms[c].Z * cc * native::nuclear_prim(a, b, gamma, pa, pb, pc, K_AB);
+                            });
+                            continue;
+                        }
                         // One quadrature for V and all shifted pVp moments.
                         using namespace internal::nuclear;
                         const double factor = -atoms[c].Z * cc * 2 * units::pi / gamma * K_AB;
                         const int lb = shells[nu].l;
-                        integrate(lb + (x2c ? 3 : 2), shells[mu].l + lb + (x2c ? 4 : 2), gamma, center, A, B,
-                                  atoms[c].pos, factor, [&](const Recurrence& root) {
+                        integrate(lb + 3, shells[mu].l + lb + 4, gamma, center, A, B, atoms[c].pos, factor,
+                                  [&](const Recurrence& root) {
                                       accumulate(attraction, [&](const int* a, const int* b) {
                                           const auto v = root.moments(a, b);
                                           return v[0] * v[1] * v[2];
                                       });
-                                      if (x2c)
-                                          accumulate(momentum, [&](const int* a, const int* b) {
-                                              const auto v = root.moments(a, b);
-                                              double value = 0;
-                                              for (int t = 0; t < 3; ++t)
-                                                  value += didj(root.g[t], a[t], b[t], aa, ab) * v[(t + 1) % 3] *
-                                                           v[(t + 2) % 3];
-                                              return value;
-                                          });
+                                      accumulate(momentum, [&](const int* a, const int* b) {
+                                          const auto v = root.moments(a, b);
+                                          double value = 0;
+                                          for (int t = 0; t < 3; ++t)
+                                              value +=
+                                                  didj(root.g[t], a[t], b[t], aa, ab) * v[(t + 1) % 3] * v[(t + 2) % 3];
+                                          return value;
+                                      });
                                   });
                     }
                 }

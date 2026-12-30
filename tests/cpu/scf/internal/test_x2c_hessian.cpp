@@ -50,8 +50,11 @@ double compare_core(int element, const std::vector<std::array<double, 3>>& xyz, 
             {
                 for (int j = 0; j < n; ++j)
                 {
-                    const double v = h(i, j);
-                    EXPECT_NEAR(v, h(j, i), 1e-10);
+                    // The reference normalizes each contraction. S_ii is
+                    // invariant to translations of its own centre.
+                    const double norm = std::sqrt(p.S(i, i) * p.S(j, j));
+                    const double v = h(i, j) / norm;
+                    EXPECT_NEAR(v, h(j, i) / norm, 1e-10);
                     if (y < x)
                     {
                         EXPECT_NEAR(v, values.at(((y * dim + x) * n + i) * n + j), 1e-9);
@@ -73,6 +76,7 @@ double compare_core(int element, const std::vector<std::array<double, 3>>& xyz, 
         }
     }
     EXPECT_EQ(values.size(), ref.size());
+    testing::Test::RecordProperty("max_error_pico_ha_bohr2_" + name, std::to_string(error * 1e12));
     return error;
 }
 
