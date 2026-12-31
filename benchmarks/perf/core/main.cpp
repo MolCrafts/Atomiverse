@@ -45,8 +45,9 @@
 #include <mpi.h>
 #endif
 
-// POSIX defines it and leaves its declaration to the program; glibc has one, macOS has none.
-extern "C" char** environ; // NOLINT(readability-redundant-declaration)
+#ifdef __APPLE__
+extern char** environ; // its headers leave the declaration to the program
+#endif
 
 namespace
 {

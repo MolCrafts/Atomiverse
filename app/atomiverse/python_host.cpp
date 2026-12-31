@@ -21,6 +21,10 @@
 
 #include "interpreter_locator.h"
 
+#ifdef __APPLE__
+extern char** environ; // its headers leave the declaration to the program
+#endif
+
 namespace ATV::app
 {
 
