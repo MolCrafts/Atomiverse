@@ -1817,6 +1817,15 @@ def _spring_couple(frame, want):
     _start(frame, atv.md.FixSpringCouple(2.5, 1, 2, (2.0, None, -1.0), r0=0.5))
 
 
+def _respa_inner_fixes(frame, want):
+    sim = atv.md.MD(units="metal")
+    sim.set_respa([2, 3], {"bond": 1, "efield": 2})
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+    sim.set_evaluator(atv.potentials.bond.Harmonic([0.0, 10.0], [1.0, 1.1]))
+    sim.set_evaluator(atv.md.FixEfield(0.31, -0.13, 0.23))
+    sim.run(frame, 0)
+
+
 def _spring_tether(frame, want):
     tags = frame["atoms"]["tag"]
     frame["atoms"].insert("group_mask", np.where(tags % 3 == 0, 3, 1).astype(np.uint64))
@@ -3045,6 +3054,9 @@ METHODS = [
     Method("bond-gaussian", chain, classical(None, lambda: atv.potentials.bond.Gaussian([
         (300., [(1., 0.4, 1.5)]), (350., [(0.75, 0.375, 1.0), (0.3125, 0.5, 1.625)]),
     ])), _ISOLATED, (_FF,)),
+    Method("sw-angle-table", silicon, classical(3.8, lambda: atv.potentials.StillingerWeber(
+        "Si", angle_tables={("Si",) * 3: ([0, 90, 180], [10, 0.1, 6.4], [0.2, 0.02, -0.16], 129, "spline", (-0.002, -0.002))},
+    )), _CRYSTAL, _PAIRS),
     Method("bond-harmonic-restrain", lambda: replace(
         chain(), cell=np.diag([12., 13., 14.]), xyz=chain().xyz * [1.1, 0.9, 1.2] + 2,
     ), _bond_harmonic_restrain, frozenset({FORCE, STRESS}), (_FF,)),
@@ -3240,6 +3252,7 @@ METHODS = [
     Method("spring-couple", salt, _spring_couple, frozenset({FORCE}), ("ATV_BUILD_MD", _FF)),
     Method("spring-self-ramp", argon, _spring_self_ramp, frozenset({FORCE}), ("ATV_BUILD_MD", _FF)),
     Method("smd-couple", alchemical_argon, _smd_couple, frozenset({FORCE}), ("ATV_BUILD_MD",)),
+    Method("respa-inner-fixes", lambda: replace(charged_chain(), types=np.array([1, 2, 1, 2, 1])), _respa_inner_fixes, frozenset({FORCE}), ("ATV_BUILD_MD", _FF)),
     Method("spring-tether", salt, _spring_tether, frozenset({FORCE}), ("ATV_BUILD_MD", _FF)),
     Method("fix-move", lambda: replace(three_atoms(), types=np.array([1, 2, 2])), _fix_move, frozenset({SIZE}), ("ATV_BUILD_MD", *_PAIRS)),
     # Outside cutoff at rest, the first drift preserves the displaced coordinates.

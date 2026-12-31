@@ -479,6 +479,9 @@ class MD:
         ``pair`` or ``kspace`` to a level counted from 1 (innermost). Unset
         terms default to: bond innermost, angle with bond, dihedral with
         angle, improper with dihedral, pair outermost, kspace with pair.
+        The constant biases ``efield`` and ``addforce`` each default to the
+        outermost level. Their levels are independent of interaction order.
+        Levels outside 1 through N raise ValueError. Inner bias levels require CPU.
         On one rank or one GPU, Langevin acts at the outermost ``post_force``
         with the outer timestep. Use ``set_run_span`` to ramp across runs.
         The first ``run`` rejects unsupported fixes such as standalone

@@ -6,7 +6,9 @@
 
 #include "atomiverse/cpu/potentials/sw.h"
 
+#include <atomic>
 #include <cmath>
+#include <format>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -27,16 +29,45 @@ SWPotential::SWPotential(molrs::Element element, std::string_view name)
                             "' for Z=" + std::to_string(static_cast<int>(element)));
 }
 
-StillingerWeber::StillingerWeber(SWPotential /*unused*/, bool threebody)
+StillingerWeber::StillingerWeber(SWPotential /*unused*/, bool threebody, const std::optional<AngleTables>& angle_tables)
     : table_(&potentials::internal::sw_si), threebody_(threebody)
 {
+    if (angle_tables)
+        fit_angles(*angle_tables, std::array<std::string, 1>{"Si"});
 }
 
-StillingerWeber::StillingerWeber(std::string_view name, bool threebody)
+StillingerWeber::StillingerWeber(std::string_view name, bool threebody, const std::optional<AngleTables>& angle_tables)
     : table_(&potentials::internal::sw_gan), threebody_(threebody)
 {
     if (name != "GaN")
         throw std::out_of_range("StillingerWeber: expected 'GaN'");
+    if (angle_tables)
+        fit_angles(*angle_tables, std::array<std::string, 2>{"Ga", "N"});
+}
+
+void StillingerWeber::fit_angles(const AngleTables& tables, std::span<const std::string> labels)
+{
+    if (!threebody_)
+        throw std::invalid_argument("StillingerWeber: angle_tables requires threebody");
+    if (tables.size() != labels.size() * labels.size() * labels.size())
+        throw std::invalid_argument("StillingerWeber: supply every ordered triple");
+    grids_.reserve(tables.size());
+    for (const auto& i : labels)
+    {
+        for (const auto& j : labels)
+        {
+            for (const auto& k : labels)
+            {
+                const auto row = tables.find({i, j, k});
+                if (row == tables.end())
+                {
+                    throw std::invalid_argument(
+                        std::format("StillingerWeber: missing angle table for {} {} {}", i, j, k));
+                }
+                grids_.emplace_back(row->second);
+            }
+        }
+    }
 }
 
 void StillingerWeber::build(const cpu::BuildContext& ctx)
@@ -51,9 +82,23 @@ void StillingerWeber::build(const cpu::BuildContext& ctx)
         arena->reserve(threads, ctx.frame.capacity());
 }
 
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the triplet rows
 void StillingerWeber::launch(const cpu::LaunchContext& ctx)
 {
+    if (grids_.empty())
+    {
+        evaluate<false>(ctx);
+    }
+    else
+    {
+        evaluate<true>(ctx);
+    }
+}
+
+template <bool Tabulated>
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): one hot loop over the triplet rows
+void StillingerWeber::evaluate(const cpu::LaunchContext& ctx)
+{
+    std::atomic<bool> overlap{false};
     cpu::Frame& f = ctx.frame;
     const cpu::PairList* pl = ctx.runtime.md.full_pair_list;
     if (pl == nullptr)
@@ -72,6 +117,7 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx)
             }
         }
     }
+    const int width = species ? 2 : 1;
     const auto index = [species](int i) { return static_cast<int>(species && species[i] == 7); };
     struct Leg
     {
@@ -127,7 +173,6 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx)
             double fiz = 0.0;
             const int center = index(i);
             const auto& pairs = table_->pair[center];
-            const auto& angles = table_->angle[center];
 
             // Keep each image, even if the other center owns its pair.
             // Normally one batch suffices. For longer rows replay later
@@ -145,6 +190,11 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx)
                     const double r2 = dx * dx + dy * dy + dz * dz;
                     if (r2 >= pair.cutoff_sq)
                         continue;
+                    if (!(r2 > 0))
+                    {
+                        overlap.store(true, std::memory_order_relaxed);
+                        continue;
+                    }
                     const double r = std::sqrt(r2);
                     if (r >= pair.cutoff)
                         continue;
@@ -227,7 +277,20 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx)
                             const double bx = b.x;
                             const double by = b.y;
                             const double bz = b.z;
-                            const auto& angle = angles[a.type][b.type];
+                            // Order only the labels. Each radial factor and force stays with its own image.
+                            const auto& angle = [&]() -> const auto& {
+                                if constexpr (Tabulated)
+                                {
+                                    const bool reverse = tag_ptr[j] > tag_ptr[k];
+                                    const int left = reverse ? b.type : a.type;
+                                    const int right = reverse ? a.type : b.type;
+                                    return grids_[(center * width + left) * width + right];
+                                }
+                                else
+                                {
+                                    return table_->angle[center][a.type][b.type];
+                                }
+                            }();
                             potentials::internal::SWAngle::Coefficients coeff{};
                             e_total += angle.three_body(ax * bx + ay * by + az * bz, a.leg, b.leg,
                                                         derivatives ? &coeff : nullptr);
@@ -288,6 +351,8 @@ void StillingerWeber::launch(const cpu::LaunchContext& ctx)
         }
         forces.store(tid, e_total, vir);
     } // chunk-owned Newton-on force accumulation
+    if (overlap.load(std::memory_order_relaxed))
+        throw std::invalid_argument("StillingerWeber: overlapping atoms in a radial leg");
     const double e_total = forces.energy();
     f.meta.get(kEnergy) += e_total;
     f.meta.get(kEnergyPair) += e_total;

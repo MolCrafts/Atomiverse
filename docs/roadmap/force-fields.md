@@ -186,7 +186,7 @@ stack, which reduces the total only.
 | Capability | CPU | CUDA | Notes |
 | ---------- | :-: | :--: | ----- |
 | EAM | ✓ | ○ | MPI; ghost-of-ghost halo |
-| Stillinger–Weber | ✓ | ◐ | Si and GaN, with or without angular terms. MPI tested for Si. See [`forcefield/sw/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/sw/REFERENCE.md). CPU Python Evaluate supports both tables and angular settings. |
+| Stillinger–Weber | ✓ | ◐ | Si and GaN, with or without angular terms. MPI tested for Si. See [`forcefield/sw/REFERENCE.md`](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/forcefield/sw/REFERENCE.md). CPU Python Evaluate supports both tables and angular settings. [evidence](../../python/tests/test_sw.py) |
 | Angular-dependent potential (ADP) | ✓ | ○ | Tabulated alloy site energies, forces and virial in metal units. [evidence](../../python/tests/test_adp.py) |
 | One-site concentration-dependent EAM (CD-EAM) | ✓ | ○ | [evidence](../../tests/cpu/potentials/test_eam_cd.cpp) |
 | MEAM / ReaxFF / AIREBO | ○ | ○ |  |

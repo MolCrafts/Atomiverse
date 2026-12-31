@@ -395,20 +395,24 @@ void bind_manybody_and_solvent(nb::module_& m)
     nb::class_<SW>(m, "StillingerWeber",
                    "Stillinger-Weber for Evaluate, MD and Phonon in metal units. Si treats all atoms as "
                    "silicon. GaN requires atomic_number 31 (Ga) or 7 (N) on every atom. "
-                   "Set threebody=False for the pair term alone.")
+                   "Set threebody=False for the pair term alone. With threebody=True, angle_tables maps "
+                   "every (centre, lower-tag neighbour, other neighbour) label triple to (angles_deg, "
+                   "energies_eV, forces_eV_per_degree, points, interpolation, fp). Supply increasing angles "
+                   "from 0 to 180, signed -dU/dangle, linear or spline interpolation and two endpoint "
+                   "force slopes in eV/degree² or None for secants. U replaces the entire angular penalty.")
         .def(
             "__init__",
-            [](SW* self, const std::string& name, bool threebody) {
+            [](SW* self, const std::string& name, bool threebody, const std::optional<SW::AngleTables>& angle_tables) {
                 if (name == "Si")
                 {
-                    new (self) SW{cpu::SWPotential{molrs::Element::Si, "stillinger-weber"}, threebody};
+                    new (self) SW{cpu::SWPotential{molrs::Element::Si, "stillinger-weber"}, threebody, angle_tables};
                 }
                 else
                 {
-                    new (self) SW{name, threebody};
+                    new (self) SW{name, threebody, angle_tables};
                 }
             },
-            nb::arg("name"), nb::arg("threebody") = true)
+            nb::arg("name"), nb::arg("threebody") = true, nb::arg("angle_tables") = nb::none())
         .def_prop_ro("neighbor_cutoff", &SW::neighbor_cutoff,
                      "Required interaction cutoff in angstrom, excluding skin.")
         .def_prop_ro("device", [](const SW&) { return "cpu"; });

@@ -8251,6 +8251,59 @@ sim.run(frame, 100)
 The first `run` rejects a standalone `NoseHoover` thermostat under rRESPA.
 The `NoseHooverNH` integrator has its own level hooks.
 
+#### Choose a force level for a constant bias
+
+Use `efield` to set how often the integrator applies the electric field.
+In this example the field acts on each of six inner steps per 0.002 ps
+outer step. The harmonic bond also acts on the innermost level. The
+example starts with a charged dimer in a periodic 20 Å cube.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(20.0)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+for key, values in {
+    "x": [8.0, 9.2],
+    "y": [9.0, 9.3],
+    "z": [10.0, 10.2],
+    "mass": [12.0, 16.0],
+    "charge": [0.75, -0.5],
+    "vx": [0.7, -0.3],
+    "vy": [-0.4, 0.1],
+    "vz": [0.2, -0.6],
+}.items():
+    atoms.insert(key, np.array(values))
+atoms.insert("tag", np.array([1, 2], dtype=np.int32))
+atoms.insert("type_id", np.array([1, 2], dtype=np.uint32))
+frame["atoms"] = atoms
+bonds = molpy.Block()
+for key, value in {"atomi": 0, "atomj": 1, "type_id": 1}.items():
+    bonds.insert(key, np.array([value], dtype=np.uint32))
+frame["bonds"] = bonds
+
+sim = atv.md.MD(units="metal")
+sim.set_respa([2, 3], {"bond": 1, "efield": 1})
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+sim.set_evaluator(atv.potentials.bond.Harmonic([0.0, 10.0], [1.0, 1.1]))
+sim.set_evaluator(atv.md.FixEfield(0.31, -0.13, 0.23))
+sim.run(frame, 4)
+print(frame.meta["energy"])
+```
+
+You can mount the field with `sim.on("post_force").add(field)` in place of
+`sim.set_evaluator(field)`. Register each bias once. Omitting its level
+selects the outermost step. The schedule also accepts `addforce` for
+the constant type-selected load described in the
+[force tutorial](../tutorial/methods/sampling-free-energy.md).
+Both choices apply to all instances of their kind. Only levels 1 through
+the number of levels are valid. The driver rejects zero and out-of-range
+values, even where a reference input would reset or clip the request.
+
 #### Harmonic bond types and zero separation
 
 Pass equally long lists of force constants `K` and rest lengths `r0` to
