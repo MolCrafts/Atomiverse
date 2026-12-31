@@ -338,6 +338,8 @@ def tidy(tree: Path, script: str, *arguments: object, **options) -> None:
     """Run one of the two drivers that LLVM ships with clang-tidy; every finding is an error."""
     command = [PYTHON, PYTHON.with_name(script), "-clang-tidy-binary", PYTHON.with_name("clang-tidy"), "-j", jobs()]
     command += ["-quiet", "-hide-progress", "-warnings-as-errors=*"]
+    # A header has no compile command; clang borrows one, perhaps of a source without GoogleTest.
+    command += [f"-extra-arg=-isystem{path}" for path in sorted(tree.glob("_deps/googletest-src/google*/include"))]
     # Expose only omp.h. Adding GCC's entire include directory shadows Clang's own headers.
     with TemporaryDirectory(dir=WORK) as openmp:
         if header := openmp_header(tree):
