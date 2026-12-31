@@ -8,7 +8,8 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include <gtest/gtest.h>
 
-using namespace ATV;
+namespace ATV
+{
 
 TEST(FixSpringSelf, LaunchMatchesCpuAfterPermutationAndCrossing)
 {
@@ -81,3 +82,5 @@ TEST(FixSpringSelf, InvalidateInputsRejectsMissingSelectedTag)
     spring.destroy({runtime, device});
     ATV::cuda::destroy(device);
 }
+
+} // namespace ATV

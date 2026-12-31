@@ -16,7 +16,8 @@
 
 namespace
 {
-using namespace ATV;
+namespace ATV
+{
 TEST(Hessian, BuildRejectsUnsupportedForcesAndEarlyEvaluation)
 {
     ATV::cuda::vib::Hessian unsupported;
@@ -205,4 +206,6 @@ TEST(Hessian, BuildRejectsMissingOrUndersizedNeighborList)
     EXPECT_THROW(short_list.build(), std::invalid_argument);
 }
 #endif
+} // namespace ATV
+
 } // namespace

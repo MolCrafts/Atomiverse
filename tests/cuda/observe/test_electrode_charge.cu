@@ -4,7 +4,8 @@
 #include "atomiverse/cuda/observe/electrode_charge.cuh"
 #include <gtest/gtest.h>
 
-using namespace ATV;
+namespace ATV
+{
 
 TEST(ElectrodeChargeObserver, BuildRejectsMissingOwnedAtomTypes)
 {
@@ -66,3 +67,5 @@ TEST(ElectrodeChargeObserver, LaunchMatchesOwnedCpuTotalsAfterChargeChange)
     obs.destroy({ctx, frame});
     ATV::cuda::destroy(frame);
 }
+
+} // namespace ATV

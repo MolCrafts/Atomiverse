@@ -10,7 +10,8 @@
 
 namespace
 {
-using namespace ATV;
+namespace ATV
+{
 using ATV::cuda::mc::internal::Trial;
 
 struct Replay final : ATV::cuda::mc::TranslateMove
@@ -133,4 +134,6 @@ TEST(MC, BuildRequiresTranslation)
     typed.set_evaluator(ATV::cuda::PairLJCut{{{0, 0, 1, 1, 3.2}}, 3});
     EXPECT_THROW(typed.build(), std::invalid_argument);
 }
+} // namespace ATV
+
 } // namespace
