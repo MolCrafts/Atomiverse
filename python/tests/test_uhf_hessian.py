@@ -40,36 +40,41 @@ def test_rhf_spherical_hessian_run():
         np.testing.assert_array_equal(frame["atoms"]["f" + axis], [1.0, 2.0, 3.0])
 
 
-# Doublet OH from UCphfPack.HessianMatchesOpenShellMatricesWithCachedAndDirectExchange.
+# Triplet CH2 from UCphfPack.HessianMatchesOpenShellMatricesWithCachedAndDirectExchange. The state
+# is not degenerate; in a linear radical such as OH the hole turns freely and rounding decides.
 def test_uhf_hessian_run():
-    frame = h2_frame(0.97)
-    frame["atoms"]["atomic_number"][0] = 8
-    frame["atoms"]["mass"][0] = 15.999
-    forces = [np.array(frame["atoms"]["f" + axis], copy=True) for axis in "xyz"]
-    ref = atv.scf.UHF("STO-3G", 5, 4, max_iter=200)
+    frame = water_frame()
+    atoms = frame["atoms"]
+    atoms["atomic_number"][0] = 6
+    atoms["mass"][0] = 12.011
+    for axis, coord in zip("xyz", [[0.0, 1.0, -1.0], [0.0, 0.0, 0.0], [0.0, 0.4, 0.4]], strict=True):
+        np.asarray(atoms[axis])[:] = coord
+        atoms.insert("f" + axis, np.array([1.0, 2.0, 3.0]))
+    ref = atv.scf.UHF("STO-3G", 5, 3, max_iter=200)
     ref.set_init_guess("minao")
     ref.set_convergence(1e-12, 1e-10)
     ref.set_damping(0.0)
     ref.set_diis(8, 1)
     driver = atv.scf.UHFHessian(ref)
     matrix = driver.run(frame)
-    assert ref.converged() and (ref.n_alpha, ref.n_beta) == (5, 4)
-    assert ref.spin_square() == pytest.approx(0.7532619423456777, abs=1e-8, rel=0)
+    assert ref.converged() and (ref.n_alpha, ref.n_beta) == (5, 3)
+    assert ref.spin_square() == pytest.approx(2.0201757831451683, abs=1e-8, rel=0)
     del ref
     gc.collect()
     other = driver.run(frame)
     del driver
     gc.collect()
-    assert matrix.shape == (6, 6) and matrix.dtype == np.float64
+    assert matrix.shape == (9, 9) and matrix.dtype == np.float64
     assert not np.shares_memory(matrix, other)
+    expected = np.load(_DATA.with_name("uhf_cartesian_hessian.npy")).ravel()[:81].reshape(9, 9)
     for result in (matrix, other):
         assert np.isfinite(result).all()
-        curvature = result[2, 2] / (27.211386245988 * 1.8897261245650618**2)
-        assert curvature == pytest.approx(0.7545335873307311, abs=1e-6, rel=0)
+        h = result / (27.211386245988 * 1.8897261245650618**2)
+        np.testing.assert_allclose(h, expected, atol=1e-6, rtol=0)
         np.testing.assert_allclose(result, result.T, atol=1e-9, rtol=0)
-    assert frame.meta["energy"] / 27.211386245988 == pytest.approx(-74.36266919476726, abs=1e-8, rel=0)
-    for axis, initial in zip("xyz", forces, strict=True):
-        np.testing.assert_array_equal(frame["atoms"]["f" + axis], initial)
+    assert frame.meta["energy"] / 27.211386245988 == pytest.approx(-38.43389947068611, abs=1e-8, rel=0)
+    for axis in "xyz":
+        np.testing.assert_array_equal(frame["atoms"]["f" + axis], [1.0, 2.0, 3.0])
 
 
 def test_uhf_hessian_run_rejects_incomplete_scf():
