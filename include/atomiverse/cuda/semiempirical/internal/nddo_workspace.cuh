@@ -147,7 +147,6 @@ struct NddoWorkspace
     void retrieve_metrics(const cuda::Context& ctx) const;
     void record_energy(double energy);
     void stage(cudaStream_t stream);
-#ifndef ATV_GPU_HIP
     void setup_solver();
     void diagonalize_restricted(cudaStream_t stream) const;
     void setup_observers(const Plan<cuda::Component>& plan, int cap);
@@ -235,13 +234,11 @@ struct NddoWorkspace
     std::size_t eigen_bytes = 0;
     const void *x = nullptr, *y = nullptr, *z = nullptr;
 
-#endif
     void attach(NddoMethod& method, cuda::Context& ctx, cuda::Frame& frame)
     {
         auto* const stream = static_cast<cudaStream_t>(ctx.stream);
         ensure(frame, stream, ctx.exec.trial_evaluation);
         method.build_borrowed_(ctx, frame);
-#ifndef ATV_GPU_HIP
         try
         {
             setup(frame, stream, method.plan(), method.max_iter(), method.criteria_);
@@ -251,7 +248,6 @@ struct NddoWorkspace
             method.destroy_borrowed_(ctx, frame);
             throw;
         }
-#endif
         method.attached_ = &ctx;
     }
     void commit() noexcept;
@@ -259,9 +255,7 @@ struct NddoWorkspace
     {
         pending = forces_valid = result.converged = false;
         result.forces_ev_a.clear();
-#ifndef ATV_GPU_HIP
         awaiting_retrieval = false;
-#endif
     }
     void publish(cuda::Frame& frame, cudaStream_t stream, bool accumulate, unsigned long long* iterations = nullptr);
     void download(cudaStream_t stream);
@@ -276,12 +270,8 @@ struct NddoWorkspace
     bool accepted = false, results_on_host = false, forces_valid = false;
     bool pending = false;
     int unpaired = 0, beta_occupied = 0;
-#ifdef ATV_GPU_HIP
-    syevjInfo_t jacobi = nullptr;
-#else
     cusolverDnParams_t spin_params = nullptr;
     std::size_t spin_bytes = 0;
-#endif
     double* spin_history = nullptr;
     double* host_output = nullptr;
     int n_atoms = 0, n = 0, occupied = 0;
@@ -302,8 +292,5 @@ struct NddoWorkspace
     cublasHandle_t blas = nullptr;
     cusolverDnHandle_t solver = nullptr;
     double* eigen_work = nullptr;
-#ifdef ATV_GPU_HIP
-    int eigen_work_size = 0;
-#endif
 };
 } // namespace ATV::cuda::semiempirical::internal

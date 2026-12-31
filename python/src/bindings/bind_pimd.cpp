@@ -2,7 +2,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/path/pimd.h"
 #include <type_traits>
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/path/pimd.h"
 #endif
 #include "bind_modules.h"
@@ -93,7 +93,7 @@ void register_pimd(nb::module_& m, const char* name)
 void bind_pimd(nb::module_& m)
 {
     register_pimd<cpu::path::Pimd>(m, "Pimd");
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
     register_pimd<cuda::path::Pimd>(m, "_CudaPimd");
 #endif
 }

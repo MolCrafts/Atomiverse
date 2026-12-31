@@ -6,7 +6,7 @@
 
 namespace ATV::cpu::vib::internal
 {
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_MODE_HD __host__ __device__
 #else
 #define ATV_MODE_HD
@@ -25,12 +25,12 @@ struct Curvature
         double error = (hi - (sum - z)) + (b.hi - z);
         return {sum, (lo + b.lo) + error, norm + b.norm};
     }
-    ATV_MODE_HD [[nodiscard]] Curvature scaled(double x) const
+    [[nodiscard]] ATV_MODE_HD Curvature scaled(double x) const
     {
         double product = hi * x;
         return {product, std::fma(hi, x, -product) + lo * x, norm};
     }
-    ATV_MODE_HD [[nodiscard]] double value() const { return (hi + lo) / norm * nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2; }
+    [[nodiscard]] ATV_MODE_HD double value() const { return (hi + lo) / norm * nist::EV_PER_ANG2_TO_HARTREE_PER_BOHR2; }
 };
 
 // One disjoint Jacobi sweep. Pair mutual nearest neighbours only, breaking

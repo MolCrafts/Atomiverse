@@ -7,21 +7,19 @@
 #include "atomiverse/cuda/dynamics/qeq.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 
-#ifndef ATV_GPU_HIP
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/internal/minimum_image.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
-#include <cub/device/device_scan.cuh>
-#include <cusolverDn.h>
-#include <thrust/device_vector.h>
-#endif
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cub/device/device_scan.cuh>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <bit>
 #include <cmath>
 #include <numeric>
 #include <stdexcept>
+#include <thrust/device_vector.h>
 
 namespace ATV::cuda::md
 {
@@ -364,7 +362,6 @@ void QEq::set_total_charge(double qtot)
 }
 
 QEq::~QEq() = default;
-#ifndef ATV_GPU_HIP
 namespace
 {
 constexpr int B = kDefaultBlock;
@@ -472,7 +469,7 @@ template <bool fill>
 __global__ void compact(Geometry g, PairList list, Work w, Edges edges, int* dense)
 {
     auto group = warp::subgroup();
-    int lane = cooperative_groups::__v1::thread_block_tile<32, cooperative_groups::__v1::thread_block>::thread_rank();
+    int lane = warp::lane();
     int slot = (blockIdx.x * blockDim.x + threadIdx.x) / 32;
     int ci = slot / 32;
     if (ci >= list.num_clusters)
@@ -509,7 +506,7 @@ __global__ void compact(Geometry g, PairList list, Work w, Edges edges, int* den
     }
     if constexpr (!fill)
     {
-        sum = warp::reduce(group, sum, cooperative_groups::plus<double>());
+        sum = warp::reduce(group, sum, warp::Plus<double>());
         if (!lane)
         {
             edges.row[i] = cursor;
@@ -794,7 +791,6 @@ void QEq::run(cpu::Frame& frame, std::string_view style)
     energy_ = result.energy;
     iterations_ = {result.iterations[0], result.iterations[1]};
 }
-#endif
 QEq::QEq(QEq&&) noexcept = default;
 QEq& QEq::operator=(QEq&&) noexcept = default;
 

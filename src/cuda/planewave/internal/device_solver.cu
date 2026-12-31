@@ -21,12 +21,8 @@
 #include "atomiverse/cuda/planewave/internal/device_density.cuh"
 #include "atomiverse/cuda/planewave/internal/device_solver.cuh"
 #include "atomiverse/cuda/planewave/internal/ts_dispersion.cuh"
-#ifdef ATV_GPU_HIP
-#include <hip/hip_cooperative_groups.h>
-#else
-#include <cooperative_groups.h>
-#endif
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cooperative_groups.h>
 #include <cmath>
 #include <complex>
 #include <stdexcept>
@@ -1852,12 +1848,7 @@ void DeviceBandSolver::enqueue_sweep()
     int width = n_sub;
     const int blocks = std::min(resident_blocks_, ((width + 3) / 4) * ((width + 31) / 32));
     void* args[] = {&d_hs_, &width, &d_evd_work_, &d_work_, &d_ovlp_, &state};
-#ifdef ATV_GPU_HIP
-    ATV_CUDA_CHECK(hipLaunchCooperativeKernel(reinterpret_cast<const void*>(diagonalize_projection), blocks, 32, args,
-                                              0, stream_));
-#else
     ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(diagonalize_projection, blocks, 32, args, 0, stream_));
-#endif
     select_ritz<<<width, kBlock, 0, stream_>>>(d_work_, width, d_evd_work_, nb, d_hs_, d_eig_, state);
     ATV_CUDA_CHECK(cudaGetLastError());
 

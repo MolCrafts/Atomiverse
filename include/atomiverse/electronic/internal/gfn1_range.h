@@ -9,7 +9,7 @@ inline constexpr double kPairRangeBohr = 50.;
 inline constexpr double kSwitchWidthBohr = 0.05;
 
 // The Gaussian exponent threshold is dimensionless.
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
     inline bool screen_primitive(double alpha, double beta, double r2, double limit = kPrimitiveExponent)

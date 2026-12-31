@@ -14,9 +14,9 @@
 #endif
 #include <gtest/gtest.h>
 
-namespace
-{
 namespace ATV
+{
+namespace
 {
 TEST(Hessian, BuildRejectsUnsupportedForcesAndEarlyEvaluation)
 {
@@ -206,6 +206,6 @@ TEST(Hessian, BuildRejectsMissingOrUndersizedNeighborList)
     EXPECT_THROW(short_list.build(), std::invalid_argument);
 }
 #endif
-} // namespace ATV
-
 } // namespace
+
+} // namespace ATV

@@ -63,7 +63,7 @@ class LangevinRamp
         last_ = last;
     }
 
-    ATV_LANGEVIN_HD [[nodiscard]] double target(BigInt step, bool setup) const
+    [[nodiscard]] ATV_LANGEVIN_HD double target(BigInt step, bool setup) const
     {
         // Verlet and rRESPA increment ntimestep before integration. Advance
         // only the production setpoint, leaving the random stream unchanged.

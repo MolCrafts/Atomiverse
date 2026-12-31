@@ -10,11 +10,9 @@ TEST(TDA, RunRejectsMissingStandaloneReference)
 }
 } // namespace ATV::cuda::scf
 
-#ifndef ATV_GPU_HIP
 TEST(TDHF, RunRequiresConvergedReference)
 {
     using namespace ATV::cuda::scf;
     RHF mf;
     EXPECT_THROW(static_cast<void>(TDHF<RHF>{mf}.solve(1)), std::runtime_error);
 }
-#endif

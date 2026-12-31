@@ -56,7 +56,7 @@ void bind_continuum(nanobind::module_& m);
 #endif
 #ifdef ATV_HAS_PW
 void bind_pw(nanobind::module_& m);
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
 void bind_cuda_xc(nanobind::module_& m);
 #endif
 #endif

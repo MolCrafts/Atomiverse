@@ -123,7 +123,7 @@ struct PeriodicView
     const double* sin_delta;
     const char* active;
 
-    ATV_GEOM_HD [[nodiscard]] bool enabled(int t) const { return active[t] != 0; }
+    [[nodiscard]] ATV_GEOM_HD bool enabled(int t) const { return active[t] != 0; }
     ATV_GEOM_HD void evaluate(int t, const dihedral_geom::Geometry& g, double& e, double& first) const
     {
         double second = 0.0;

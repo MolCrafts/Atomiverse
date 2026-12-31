@@ -14,16 +14,16 @@
 #include <string>
 #include <string_view>
 
-#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
+#if CUDART_VERSION >= 12040
 #include "atomiverse/cuda/scf/internal/cc_diis.cuh"
 #include "atomiverse/cuda/scf/internal/cc_workspace.cuh"
-#include <cub/device/device_reduce.cuh>
-#include <cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
 #endif
 
 namespace ATV::cuda::scf
 {
-#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
+#if CUDART_VERSION >= 12040
 namespace
 {
 

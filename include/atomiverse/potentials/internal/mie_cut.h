@@ -21,7 +21,7 @@ struct MieCutTable
         // Factor out the larger power. The remaining exponential has a nonpositive
         // argument, and expm1 retains the difference even for adjacent exponents.
         // prefactor = C epsilon (n-m), so no large normalization enters the subtraction.
-        ATV_PAIR_HD [[nodiscard]] PairContribution<double> radial(double r, double weight) const
+        [[nodiscard]] ATV_PAIR_HD PairContribution<double> radial(double r, double weight) const
         {
             if (prefactor == 0)
                 return {};

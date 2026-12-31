@@ -10,8 +10,8 @@
 #include "atomiverse/cuda/scf/fci.cuh"
 #include "atomiverse/cuda/scf/internal/fci_device.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 #include <cmath>
-#include <cub/block/block_reduce.cuh>
 #include <exception>
 #include <stdexcept>
 

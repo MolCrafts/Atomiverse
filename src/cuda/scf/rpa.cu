@@ -3,10 +3,10 @@
 #include "atomiverse/cuda/scf/internal/rpa_device.cuh"
 #include "atomiverse/cuda/scf/rpa.cuh"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cmath>
-#include <cub/device/device_reduce.cuh>
-#include <cublas_v2.h>
-#include <cusolverDn.h>
 #include <stdexcept>
 #include <string>
 #include <thrust/iterator/transform_iterator.h>

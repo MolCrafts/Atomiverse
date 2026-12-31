@@ -1,6 +1,6 @@
 #pragma once
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
-#include <cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
 
 namespace ATV::cuda::scf::internal
 {

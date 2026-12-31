@@ -47,6 +47,7 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/scf/ccsd.cuh"
 #include "atomiverse/cuda/scf/device_forces.cuh"
+#include "atomiverse/cuda/scf/internal/fci_device.cuh"
 #include "atomiverse/cuda/scf/internal/ip_adc.cuh"
 #include "atomiverse/cuda/scf/internal/lowdin.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_charges.cuh"
@@ -54,10 +55,7 @@
 #include "atomiverse/cuda/scf/internal/polar_response.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
 #include "atomiverse/cuda/scf/mp2.cuh"
-#ifndef ATV_GPU_HIP
-#include "atomiverse/cuda/scf/internal/fci_device.cuh"
 #include "atomiverse/cuda/scf/selected_ci.cuh"
-#endif
 
 namespace ATV::cuda::scf
 {
@@ -567,21 +565,17 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
         assemble_forces_(ctx, frame);
     if (npa)
         npa->evaluate(loop_->slot.cycle->workspace(), nullptr);
-#ifndef ATV_GPU_HIP
     if (selected)
         selected->solve_(loop_->slot.cycle->workspace(), static_cast<cudaStream_t>(ctx.stream));
-#endif
     if (correlation)
     {
         correlation->evaluate_device_(loop_->slot.cycle->workspace(), ctx, frame, retrieve);
         if (retrieve)
             energy_ha_ = correlation->retrieve_result_(ctx);
-#ifndef ATV_GPU_HIP
     }
     else if (response)
     {
         energy_ha_ = response->retrieve(loop_->slot.cycle->workspace(), frame, static_cast<cudaStream_t>(ctx.stream));
-#endif
     }
     else if (esp)
     {
@@ -599,10 +593,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
 
         if (loop_->analyze)
             loop_->populations = analysis.result();
-#ifndef ATV_GPU_HIP
         if (!post_hf)
             loop_->slot.cycle->detach_reference(loop_->reference);
-#endif
     }
     if (npa)
         *populations = npa->result();
@@ -622,14 +614,12 @@ const SCFWorkspace& RHF::reference_() const
 template int RHF::drive_loop_<MP2>(cuda::Context&, cuda::Frame&, int, bool, bool, MP2*, bool, SelectedCI*,
                                    internal::IpRequest*, internal::EspFit*, const AfterSCF&, internal::PolarResponse*,
                                    RHF::Populations*);
-#ifndef ATV_GPU_HIP
 template int RHF::drive_loop_<CCSD<RHF>>(cuda::Context&, cuda::Frame&, int, bool, bool, CCSD<RHF>*, bool, SelectedCI*,
                                          internal::IpRequest*, internal::EspFit*, const AfterSCF&,
                                          internal::PolarResponse*, RHF::Populations*);
 template int RHF::drive_loop_<internal::FCIDevice>(cuda::Context&, cuda::Frame&, int, bool, bool, internal::FCIDevice*,
                                                    bool, SelectedCI*, internal::IpRequest*, internal::EspFit*,
                                                    const AfterSCF&, internal::PolarResponse*, RHF::Populations*);
-#endif
 
 void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame)
 {
@@ -678,7 +668,6 @@ void RHF::destroy_on(cuda::Context& ctx, cuda::Frame& frame)
     this->destroy_borrowed_(ctx, frame);
 }
 
-#ifndef ATV_GPU_HIP
 xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame)
 {
     if (units::needs_conversion(frame, "electronic"))
@@ -732,7 +721,6 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame)
     }
     return result;
 }
-#endif
 
 ATV::electronic::EnergyResult RHF::calc_energy(cpu::Frame& frame)
 {

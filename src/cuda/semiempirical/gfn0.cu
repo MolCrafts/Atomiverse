@@ -13,9 +13,9 @@
 #include "atomiverse/cuda/semiempirical/gfn0.cuh"
 #include "atomiverse/cuda/units/electronic_frame.cuh"
 #include <algorithm>
-#include <cub/warp/warp_reduce.cuh>
-#include <cublas_v2.h>
-#include <cusolverDn.h>
+#include <atomiverse/cuda/device/compat/cub/warp/warp_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <limits>
 
 namespace ATV::cuda::semiempirical

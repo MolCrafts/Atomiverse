@@ -61,10 +61,11 @@ struct D3ZeroPair
         double slope; ///< (d value/dr)/r, before the coordination derivative.
     };
 
+    [[nodiscard]]
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        [[nodiscard]] Radial radial(double r2, double s6, double s8) const
+        Radial radial(double r2, double s6, double s8) const
     {
         // Both damping factors and the radial slope use the same 1/r².
         const double inv2 = 1 / r2;

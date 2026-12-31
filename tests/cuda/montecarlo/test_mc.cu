@@ -8,9 +8,9 @@
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 
-namespace
-{
 namespace ATV
+{
+namespace
 {
 using ATV::cuda::mc::internal::Trial;
 
@@ -134,6 +134,6 @@ TEST(MC, BuildRequiresTranslation)
     typed.set_evaluator(ATV::cuda::PairLJCut{{{0, 0, 1, 1, 3.2}}, 3});
     EXPECT_THROW(typed.build(), std::invalid_argument);
 }
-} // namespace ATV
-
 } // namespace
+
+} // namespace ATV

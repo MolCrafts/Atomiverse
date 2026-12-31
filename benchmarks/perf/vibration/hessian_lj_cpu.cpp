@@ -7,7 +7,7 @@
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
@@ -89,7 +89,7 @@ ATV_PERF_CASE(s, {"vibration.hessian-lj-cpu",
     measure_lj<cpu::Evaluate, cpu::NeighborList<>, cpu::PairLJCut>(s, driver);
 }
 
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
 ATV_PERF_CASE(s, {"vibration.hessian-lj-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,

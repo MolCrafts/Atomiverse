@@ -68,3 +68,6 @@ The general rules are in skill `atomiverse-source`. The mechanisms are in
 - The device freezes its state at the step that decides to stop. The host learns of it later;
   that is not an error.
 - HIP has no conditional graph nodes: a line search launches its whole trial budget there.
+  Elsewhere `cuda/device/conditional_graph.cuh` emulates them, and cooperative kernels in a
+  graph, with one host wait for each pass of a loop.
+- HIP waves have 64 lanes: name the width of a warp reduction, `warp::kSubgroupSize`.

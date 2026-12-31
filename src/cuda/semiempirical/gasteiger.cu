@@ -1,8 +1,8 @@
+#include <atomiverse/cuda/device/compat/cooperative_groups.h>
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/device/device_radix_sort.cuh>
 #include <atomiverse/cuda/device/error.cuh>
 #include <atomiverse/cuda/semiempirical/internal/gasteiger.cuh>
-#include <cooperative_groups.h>
-#include <cub/block/block_reduce.cuh>
-#include <cub/device/device_radix_sort.cuh>
 #include <limits>
 #include <map>
 #include <stdexcept>

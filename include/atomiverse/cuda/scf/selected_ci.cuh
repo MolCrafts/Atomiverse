@@ -2,7 +2,7 @@
 
 #include "atomiverse/cpu/scf/selected_ci.h"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
-#include <cuda_runtime.h>
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace ATV::cuda::scf
 {

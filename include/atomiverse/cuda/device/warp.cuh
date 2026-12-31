@@ -34,6 +34,9 @@ __device__ __forceinline__ int subgroup_offset()
 #endif
 }
 
+/// @brief Rank of the calling lane in its subgroup.
+__device__ __forceinline__ int lane() { return static_cast<int>(threadIdx.x % kSubgroupSize); }
+
 __device__ __forceinline__ Mask subgroup_mask() { return Mask{kFullSubgroup} << subgroup_offset(); }
 
 __host__ __device__ constexpr int subgroups_per_block(int block) { return (block + kSubgroupSize - 1) / kSubgroupSize; }
@@ -76,6 +79,29 @@ __device__ __forceinline__ T shuffle_down(T value, int delta)
 #endif
 }
 
+/// @brief Shift down within groups of `width` lanes; the lanes of one group are converged.
+template <class T>
+__device__ __forceinline__ T shuffle_down(T value, int delta, int width)
+{
+#ifdef ATV_GPU_HIP
+    return __shfl_down(value, delta, width);
+#else
+    const unsigned group = threadIdx.x % kSubgroupSize / width * width;
+    return __shfl_down_sync(((1u << width) - 1) << group, value, delta, width);
+#endif
+}
+
+/// @brief Exchange with the lane at `lane ^ offset`.
+template <class T>
+__device__ __forceinline__ T shuffle_xor(T value, int offset)
+{
+#ifdef ATV_GPU_HIP
+    return __shfl_xor(value, offset, kSubgroupSize);
+#else
+    return __shfl_xor_sync(kFullSubgroup, value, offset);
+#endif
+}
+
 __device__ __forceinline__ void sync()
 {
 #ifdef ATV_GPU_HIP
@@ -101,6 +127,11 @@ __device__ __forceinline__ int first_set(SubgroupMask mask) { return __ffs(stati
 
 #ifdef ATV_GPU_HIP
 template <class T>
+struct Plus
+{
+    __device__ T operator()(T a, T b) const { return a + b; }
+};
+template <class T>
 struct Min
 {
     __device__ T operator()(T a, T b) const { return b < a ? b : a; }
@@ -116,6 +147,8 @@ struct BitOr
     __device__ T operator()(T a, T b) const { return a | b; }
 };
 #else
+template <class T>
+using Plus = cooperative_groups::plus<T>;
 template <class T>
 using Min = cooperative_groups::less<T>;
 template <class T>

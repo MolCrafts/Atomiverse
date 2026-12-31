@@ -35,7 +35,7 @@ __host__ __device__
     const double q = 1 / (a * a);
     double p = coeff[10];
     double dp = 0;
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #pragma unroll
 #endif
     for (int j = 9; j >= 0; --j)

@@ -1,6 +1,6 @@
 #pragma once
+#include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstdint>
-#include <cuda_runtime.h>
 
 namespace ATV::cuda::scf::internal
 {

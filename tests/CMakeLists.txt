@@ -286,7 +286,11 @@ target_compile_definitions(
     atv_test_data
     PRIVATE ATV_TEST_DATA_DIR="${CMAKE_CURRENT_SOURCE_DIR}/data"
 )
-target_include_directories(atv_test_data PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+# clang-tidy reads a changed header of support/ with the flags of this target.
+target_include_directories(
+    atv_test_data
+    PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${PROJECT_SOURCE_DIR}/include
+)
 # support/reference.h, which its users include, reads .npy files.
 target_link_libraries(atv_test_data PUBLIC xtensor)
 

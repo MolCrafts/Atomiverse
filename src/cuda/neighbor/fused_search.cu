@@ -246,7 +246,7 @@ __device__ __forceinline__ void publish_cluster_image(bool live, T x, T y, T z, 
         }
         image.single = single ? 1 : 0;
     }
-    if (cooperative_groups::__v1::thread_block_tile<32, cooperative_groups::__v1::thread_block>::thread_rank() == 0)
+    if (warp::lane() == 0)
         images[ci] = image;
 }
 } // namespace

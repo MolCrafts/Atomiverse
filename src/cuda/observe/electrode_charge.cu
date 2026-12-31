@@ -7,11 +7,9 @@
 #include "atomiverse/cuda/frame/frame.cuh"
 #include "atomiverse/cuda/observe/electrode_charge.cuh"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cooperative_groups.h>
+#include <atomiverse/cuda/device/compat/cooperative_groups/reduce.h>
 #include <climits>
-#ifndef ATV_GPU_HIP
-#include <cooperative_groups.h>
-#include <cooperative_groups/reduce.h>
-#endif
 
 namespace ATV::cuda
 {

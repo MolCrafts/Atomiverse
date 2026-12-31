@@ -4,7 +4,7 @@
 
 #include "atomiverse/core/unit_constants.h"
 
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_XDM_HD __host__ __device__
 #else
 #define ATV_XDM_HD

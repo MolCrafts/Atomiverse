@@ -6,10 +6,12 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/xdm.cuh"
-#include <cub/block/block_reduce.cuh>
-#include <cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <limits>
 #include <memory>
 #include <numbers>
@@ -176,7 +178,7 @@ __global__ void partition(Grid g, int n, const double* inverse)
         product *= 0.5 * (1 - u);
     }
     for (int offset = span; offset < 32; offset *= 2)
-        product *= __shfl_xor_sync(0xffffffff, product, offset);
+        product *= warp::shuffle_xor(product, offset);
     if (!group)
         g.product[i * batch + p] = product;
 }

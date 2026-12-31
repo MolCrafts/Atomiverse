@@ -62,13 +62,13 @@ struct BoxGeometry
     bool ortho = true;
 
     /// @brief Edge length along axis `d`.
-    __host__ __device__ [[nodiscard]] __forceinline__ T length(int d) const noexcept { return cell[d * 3 + d]; }
+    [[nodiscard]] __host__ __device__ __forceinline__ T length(int d) const noexcept { return cell[d * 3 + d]; }
 
     /// @brief Cell volume.
     ///
     /// Orthorhombic fast path: product of diagonal entries. Triclinic:
     /// |det(cell)|.
-    __host__ __device__ [[nodiscard]] __forceinline__ T volume() const noexcept
+    [[nodiscard]] __host__ __device__ __forceinline__ T volume() const noexcept
     {
         if (ortho)
         {
@@ -195,7 +195,7 @@ struct Box : BoxGeometry<geom_t>
     /// boxes without a resident cache.
     unsigned long long revision = 0;
 
-    __host__ __device__ [[nodiscard]] __forceinline__ Box current() const noexcept
+    [[nodiscard]] __host__ __device__ __forceinline__ Box current() const noexcept
     {
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
         return resident ? *resident : *this;

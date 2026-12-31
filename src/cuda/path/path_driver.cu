@@ -1,6 +1,6 @@
 #include "atomiverse/cuda/path/path_driver.cuh"
 
-#include <cub/device/device_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <thrust/iterator/counting_iterator.h>
 #include <thrust/iterator/transform_iterator.h>
 
