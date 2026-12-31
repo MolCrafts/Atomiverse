@@ -32,7 +32,7 @@
 #include <utility>
 #include <vector>
 
-#ifndef __CUDACC__
+#if !defined(__CUDACC__) && !defined(__HIPCC__)
 #include <xsimd/xsimd.hpp>
 #endif
 
@@ -257,7 +257,7 @@ void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, cons
                     // Harmless padding for batch tails; never read back.
                     for (int p = ns; p < ns + 16; ++p)
                         r2s[p] = 1.0;
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
                     for (int k = 0; k < ns; ++k)
                     {
                         chunk.r[k] = std::sqrt(r2s[k]);
