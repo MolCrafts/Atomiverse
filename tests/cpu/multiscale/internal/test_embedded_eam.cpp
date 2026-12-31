@@ -11,6 +11,8 @@
 
 #include <gtest/gtest.h>
 
+#include "extended_precision.h"
+
 namespace
 {
 using ATV::Vec3;
@@ -348,6 +350,7 @@ TEST(EmbeddedEAM, ProjectedResponseSumsGeometricEnergyInEitherOrder)
 
 TEST(EmbeddedEAM, ProjectedResponseKeepsTheWeakBondAfterOpposingLoadsCancel)
 {
+    ATV_REQUIRE_EXTENDED_PRECISION();
     // Each off-diagonal entry contributes twice to u^T S u.
     // After cancellation only the weakest bond remains in both row 0 and E.
     constexpr int size = 3 * 108;

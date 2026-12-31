@@ -9,6 +9,8 @@
 
 #include <gtest/gtest.h>
 
+#include "extended_precision.h"
+
 using ATV::Vec3;
 using ATV::cpu::EAMPotential;
 using ATV::cpu::multiscale::internal::EAMDifference;
@@ -433,6 +435,7 @@ TEST(EAMDifference, SlowStiffnessRejectsInvalidMapsHardCutoffsAndIsolatedSites)
 
 TEST(EAMDifference, SlowStiffnessRejectsOverflowInTheSubtractionAlone)
 {
+    ATV_REQUIRE_EXTENDED_PRECISION();
     // At r=a, V''=-0.81365 and V'/r=0.21624 eV/Angstrom^2. With this
     // jump the axial K is -1.595e308, while the slow entry is -2.019e308.
     const std::array sites{Vec3::zeros(), Vec3{a, 0, 0}};

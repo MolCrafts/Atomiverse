@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/multiscale/internal/defect_overlay.h"
+#include "extended_precision.h"
 
 namespace
 {
@@ -156,6 +157,7 @@ TEST(DefectOverlay, FaceSplitsASmallInteriorTriangleAcrossALongSide)
 
 TEST(DefectOverlay, ConstructorDistinguishesAnUnrepresentableOverlapFromZero)
 {
+    ATV_REQUIRE_EXTENDED_PRECISION();
     const Points outer{{-1, -1}, {1, -1}, {1, 1}, {-1, 1}};
     const DefectMesh target(outer, halves);
     Points points = outer;

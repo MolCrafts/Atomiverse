@@ -8,6 +8,8 @@
 
 #include <gtest/gtest.h>
 
+#include "extended_precision.h"
+
 namespace
 {
 using ATV::cpu::multiscale::internal::DefectMesh;
@@ -164,6 +166,7 @@ TEST(WhitneyLift, SolveRejectsNetCirculationHiddenByCancellation)
 
 TEST(WhitneyLift, SolveRejectsLostUnitCurlsAfterProjectionAndRemainsReusable)
 {
+    ATV_REQUIRE_EXTENDED_PRECISION();
     WhitneyLift lift{DefectMesh(square_with_center, fan)};
     std::array<double, 8> x{};
     x.fill(99);

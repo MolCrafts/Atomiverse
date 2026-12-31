@@ -8,6 +8,8 @@
 
 #include <gtest/gtest.h>
 
+#include "extended_precision.h"
+
 using ATV::Vec3;
 using ATV::cpu::multiscale::internal::fit_site_rates;
 using ATV::cpu::multiscale::internal::SiteFit;
@@ -353,6 +355,7 @@ TEST(SiteFit, FitSiteRatesRecoversSignedColumnsWithSmallNonzeroResultant)
 
 TEST(SiteFit, FitSiteRatesResolvesSmallProjectionBeforeBackTransform)
 {
+    ATV_REQUIRE_EXTENDED_PRECISION();
     // The three velocities at each vertex have mean s/3. With map s I,
     // the exact least-squares rates are I/3 and already meet all moments.
     for (double s : {0x1p-36, 0x1p-70, 0x1p-512})
@@ -381,6 +384,7 @@ TEST(SiteFit, FitSiteRatesResolvesSmallProjectionBeforeBackTransform)
 
 TEST(SiteFit, FitSiteRatesRemovesRigidRotationOnSmallMaps)
 {
+    ATV_REQUIRE_EXTENDED_PRECISION();
     // Original arms parallel to velocity give zero target torque. At the
     // restored vertices this field is a rigid rotation, entirely removed
     // by the angular momentum constraint regardless of map scale.

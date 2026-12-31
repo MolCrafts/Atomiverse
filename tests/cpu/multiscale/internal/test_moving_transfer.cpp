@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/multiscale/internal/moving_transfer.h"
+#include "extended_precision.h"
 
 namespace
 {
@@ -186,6 +187,7 @@ TEST(MovingTransfer, MovingTransferSeparatesRigidTranslationFromSlip)
 
 TEST(MovingTransfer, MovingTransferPairsReversingHeatWithTheInterpolatedTemperature)
 {
+    ATV_REQUIRE_EXTENDED_PRECISION();
     const std::vector<std::vector<int>> faces{{0, 1, 2}};
     const std::array<Vec3, 3> nodes{{{0, 0, 0}, {1, 0, 8192}, {0, 1, 0}}};
     const std::array f{Vec3{0, 0, 1e7}};
@@ -211,6 +213,7 @@ TEST(MovingTransfer, MovingTransferPairsReversingHeatWithTheInterpolatedTemperat
 
 TEST(MovingTransfer, MovingTransferCancelsReversingHeatAlongAnIsotherm)
 {
+    ATV_REQUIRE_EXTENDED_PRECISION();
     // The path follows y = 7x. The temperature 300 + 2100x - 300y is constant.
     const std::array<Vec3, 3> x{{{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}};
     const std::array p{Vec3{1. / 32, 7. / 32, 0}};
@@ -226,6 +229,7 @@ TEST(MovingTransfer, MovingTransferCancelsReversingHeatAlongAnIsotherm)
 
 TEST(MovingTransfer, MovingTransferIntegratesBilinearWeightsAlongAnIsotherm)
 {
+    ATV_REQUIRE_EXTENDED_PRECISION();
     // The temperature is 300 + 1500x - 300y on this square. Along y=5x the
     // temperature is constant while each corner weight is quadratic.
     const std::array<Vec3, 4> x{{{0, 0, 0}, {1, 0, 0}, {1, 1, 0}, {0, 1, 0}}};
@@ -355,6 +359,7 @@ TEST(MovingTransfer, PrescribedTransferAveragesOnlyWeightsUnderOppositeLoads)
 
 TEST(MovingTransfer, PrescribedTransferCancelsReversingHeatOnACurvedIsotherm)
 {
+    ATV_REQUIRE_EXTENDED_PRECISION();
     // The Q1 temperature 3000 + 1500u - 3000v is constant along u = 2v.
     auto a = prescribed_frame(0, {11. / 8, 0.5, 1. / 8});
     auto b = prescribed_frame(1, {3.5, 1, 1});

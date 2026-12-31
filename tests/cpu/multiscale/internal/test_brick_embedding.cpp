@@ -10,6 +10,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/multiscale/internal/brick_embedding.h"
+#include "extended_precision.h"
 
 namespace
 {
@@ -250,6 +251,7 @@ TEST(BrickEmbedding, InterpolateResolvesSmallSignedWeightsNearTheUpperFace)
 
 TEST(BrickEmbedding, ScatterCancelsLargeForcesWithoutOverflowingIntermediateSums)
 {
+    ATV_REQUIRE_EXTENDED_PRECISION();
     const std::array<Vec3, 4> sites{};
     BrickEmbedding map(kAxes, sites);
     const std::array loads{Vec3{kMax, kMax, 0}, Vec3{kMax, 1, 0}, Vec3{-kMax, -kMax, 0}, Vec3{-kMax, 2, 0}};

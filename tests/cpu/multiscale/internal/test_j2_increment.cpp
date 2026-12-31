@@ -8,6 +8,7 @@
 #include <stdexcept>
 
 #include "atomiverse/cpu/multiscale/internal/j2_increment.h"
+#include "extended_precision.h"
 
 namespace
 {
@@ -223,6 +224,7 @@ TEST(J2Increment, TrialRejectsFlowBelowTheResolutionOfAccumulatedStrain)
 
 TEST(J2Increment, TrialRejectsShearStressBelowTheStorageRange)
 {
+    ATV_REQUIRE_EXTENDED_PRECISION();
     // A resolved normal stress cannot mask a nonzero shear stress of 2^-1090.
     const J2Increment law(0x1p-1000, 0, 1, 1);
     const J2Tensor strain{1, 0, 0, 0x1p-90};

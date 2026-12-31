@@ -9,6 +9,7 @@
 #include <stdexcept>
 
 #include "atomiverse/cpu/multiscale/internal/j2_brick.h"
+#include "extended_precision.h"
 
 namespace
 {
@@ -181,6 +182,7 @@ TEST(J2Brick, TrialRejectsInvalidInputsEvenAtZeroWeight)
 
 TEST(J2Brick, TrialRejectsUnrepresentableCellResults)
 {
+    ATV_REQUIRE_EXTENDED_PRECISION();
     Corners u{};
     for (int a = 0; a < 8; ++a)
         u[a].x() = kUnit[a].x() / 128;

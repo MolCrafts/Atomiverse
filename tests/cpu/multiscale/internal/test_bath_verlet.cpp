@@ -7,6 +7,7 @@
 #include <stdexcept>
 
 #include "atomiverse/cpu/multiscale/internal/bath_verlet.h"
+#include "extended_precision.h"
 
 namespace
 {
@@ -83,6 +84,7 @@ TEST(BathVerlet, DriftRemovesEnergyByDragAtZeroTemperature)
 
 TEST(BathVerlet, DriftRetainsNoiseWhenDecayRoundsToOne)
 {
+    ATV_REQUIRE_EXTENDED_PRECISION();
     // 2 gamma h kBT/M = 1, with a relative correction below 2^-80.
     const auto z = Vec3::zeros();
     const Vec3 sample{1, -2, 0.5};
@@ -94,6 +96,7 @@ TEST(BathVerlet, DriftRetainsNoiseWhenDecayRoundsToOne)
 
 TEST(BathVerlet, DriftResolvesExtremeThermalScalesWhenDecayVanishes)
 {
+    ATV_REQUIRE_EXTENDED_PRECISION();
     // Full refresh: unit normal gives speed sqrt(kBT/M), heat kBT/2.
     // Both variances lie outside the positive double range.
     const auto z = Vec3::zeros();
