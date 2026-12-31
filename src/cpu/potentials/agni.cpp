@@ -1,6 +1,7 @@
 /// @file cpu/potentials/agni.cpp
 /// @brief Botu and Ramprasad, Phys. Rev. B 92, 094306 (2015) and Tran et al., J. Phys. Chem. C 123, 20715 (2019).
 #include "atomiverse/cpu/potentials/agni.h"
+#include "atomiverse/core/internal/read_finite.h"
 
 #include <algorithm>
 #include <array>
@@ -55,7 +56,7 @@ bool next_record(std::istream& input, std::istringstream& record)
 double number(std::istream& record)
 {
     double value{};
-    if (!(record >> value) || !std::isfinite(value) || (!record.eof() && !std::isspace(record.peek())))
+    if (!detail::read_finite(record, value) || (!record.eof() && !std::isspace(record.peek())))
     {
         throw std::invalid_argument("AGNI: expected a finite number");
     }

@@ -1,4 +1,5 @@
 #pragma once
+#include "atomiverse/core/random.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include <algorithm>
@@ -36,8 +37,8 @@ class DavidsonBasis
     void explore_complement(int roots, int limit)
     {
         const int first = size();
-        std::minstd_rand generator;
-        std::uniform_real_distribution<double> sample(-1., 1.);
+        std::mt19937 generator(42);
+        random::UniformReal sample(-1., 1.);
         for (int r = 0; r < roots && size() < limit; ++r)
         {
             Vector x(vectors_.front().size());

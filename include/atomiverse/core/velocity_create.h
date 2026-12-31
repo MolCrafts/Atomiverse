@@ -10,6 +10,8 @@
 #include <random>
 #include <vector>
 
+#include "atomiverse/core/random.h"
+
 namespace ATV::md
 {
 
@@ -57,11 +59,11 @@ std::vector<double> velocity_create_draws(std::mt19937& rng, VelocityDist dist, 
     };
     if (dist == VelocityDist::gaussian)
     {
-        fill(std::normal_distribution<double>(0.0, 1.0));
+        fill(random::Normal(0.0, 1.0));
     }
     else
     {
-        fill(std::uniform_real_distribution<double>(-0.5, 0.5));
+        fill(random::UniformReal(-0.5, 0.5));
     }
     return draws;
 }

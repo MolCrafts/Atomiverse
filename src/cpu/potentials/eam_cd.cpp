@@ -1,6 +1,7 @@
 /// @file cpu/potentials/eam_cd.cpp
 /// @brief One-site concentration-dependent EAM, Stukowski et al., MSMSE 17, 075005 (2009), Eq. 21.
 #ifdef ATV_HAS_MOLPY
+#include "atomiverse/core/internal/read_finite.h"
 #include "atomiverse/cpu/potentials/eam.h"
 
 #include "atomiverse/cpu/component/owned_range.h"
@@ -39,7 +40,7 @@ EAM::Alloy::Alloy(std::istringstream stream, const std::map<int, std::string>& m
     for (int k = degree; k >= 0; --k)
     {
         double value{};
-        if (!(stream >> value) || !std::isfinite(value))
+        if (!detail::read_finite(stream, value))
             throw std::invalid_argument("EAM: supply degree + 1 finite coefficients in ascending order");
         coefficients.push_back(value);
     }

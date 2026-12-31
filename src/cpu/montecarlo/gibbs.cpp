@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/montecarlo/gibbs.h"
 #include "atomiverse/core/internal/scope_exit.h"
+#include "atomiverse/core/random.h"
 #include "atomiverse/cpu/montecarlo/internal/gibbs_volume.h"
 #include "atomiverse/cpu/montecarlo/move_selector.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -24,7 +25,7 @@ class TransferMove final : public Mover
     {
         auto& rng = *ctx.runtime.mc.rng;
         auto& proposal = *ctx.runtime.mc.proposal;
-        std::uniform_real_distribution<double> unit;
+        random::UniformReal unit;
         move_.donor = unit(rng) < 0.5 ? 0 : 1;
         auto& from = move_.donor == 0 ? ctx.frame : second_;
         auto& to = move_.donor == 0 ? second_ : ctx.frame;
@@ -41,7 +42,7 @@ class TransferMove final : public Mover
         proposal.begin(Transaction::Verb::Insert, to);
         proposal.set_log_proposal_ratio(std::log(from.nlocal()) - std::log(slot + 1) +
                                         (std::log(to.box.volume()) - std::log(from.box.volume())));
-        const int victim = std::uniform_int_distribution<int>(0, tail)(rng);
+        const int victim = random::UniformInt<int>(0, tail)(rng);
         const auto point = to.box.to_cartesian({unit(rng), unit(rng), unit(rng)});
         to.copy_row_from(from, slot, victim);
         move_.tag = to.span(kAtom_tag)[slot];
@@ -90,7 +91,7 @@ class JointPolicy final : public OutcomePolicy
             throw std::logic_error("Gibbs trial requires the joint energy change");
         const double ratio = proposal.require_log_proposal_ratio() - beta_ * *move_.delta_energy;
         move_.log_ratio = ratio;
-        if (ratio >= 0 || std::log(std::uniform_real_distribution<double>{}(*s.runtime.mc.rng)) < ratio)
+        if (ratio >= 0 || std::log(random::UniformReal{}(*s.runtime.mc.rng)) < ratio)
             return Outcome::Commit;
         return Outcome::Rollback;
     }

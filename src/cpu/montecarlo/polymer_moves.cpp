@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
+#include "atomiverse/core/random.h"
 
 #include <algorithm>
 #include <array>
@@ -41,7 +42,7 @@ Vec3 rotate(const Vec3& v, const Vec3& axis, double cos_angle, double sin_angle)
 
 Vec3 gaussian_vector(std::mt19937_64& rng, double sigma)
 {
-    std::normal_distribution<double> normal(0.0, sigma);
+    random::Normal normal(0.0, sigma);
     return {normal(rng), normal(rng), normal(rng)};
 }
 
@@ -124,7 +125,7 @@ void validate_paths(const std::vector<Path>& paths, std::size_t length, bool exa
     }
 }
 
-std::size_t pick(Random& rng, std::size_t n) { return std::uniform_int_distribution<std::size_t>(0, n - 1)(rng); }
+std::size_t pick(Random& rng, std::size_t n) { return random::UniformInt<std::size_t>(0, n - 1)(rng); }
 
 bool same_image(const Box& box, const Vec3& delta)
 {
@@ -381,7 +382,7 @@ void PolymerRotationMove::launch(const LaunchContext& ctx)
                          old_positions))
         return;
 
-    const double angle = std::uniform_real_distribution<double>(-max_angle_, max_angle_)(rng);
+    const double angle = random::UniformReal(-max_angle_, max_angle_)(rng);
     const double c = std::cos(angle);
     const double s = std::sin(angle);
     std::vector<Vec3> updated = topology.points;
@@ -430,7 +431,7 @@ void ReptationMove::launch(const LaunchContext& ctx)
     auto& rng = *ctx.runtime.mc.rng;
     const Topology topology(frame);
     auto chain = topology.bonded_path(chains_[pick(rng, chains_.size())]);
-    if (std::bernoulli_distribution(0.5)(rng))
+    if (random::canonical(rng) < 0.5)
         std::ranges::reverse(chain);
 
     const ParticleIdentity identity(frame);
@@ -1425,7 +1426,7 @@ void PolymerClosureMove::launch(const LaunchContext& ctx)
     if (parallel_ && std::ranges::find(fragment, path[0]) != fragment.end())
         return;
 
-    const double angle = std::uniform_real_distribution<double>(-max_angle_, max_angle_)(rng);
+    const double angle = random::UniformReal(-max_angle_, max_angle_)(rng);
     auto rotated = original;
     ClosureProposal proposal{};
     if (all_roots_)
@@ -1621,7 +1622,7 @@ void InterphaseRotationMove::launch(const LaunchContext& ctx)
     }
 
     std::ranges::copy(original_, rotated_.begin());
-    const double angle = std::uniform_real_distribution<double>(-max_angle_, max_angle_)(rng);
+    const double angle = random::UniformReal(-max_angle_, max_angle_)(rng);
     const auto proposal = complete_closure<5>(original_, rotated_, angle, frame.box, rng);
     if (!proposal)
         return;
@@ -2072,7 +2073,7 @@ void CBMCMove::launch(const LaunchContext& ctx)
         log_weights_ = forward;
         const auto offset = (i - 1) * trials_;
         const double log_forward_sum = normalize(forward, maximum, proposal_.forward.data() + offset);
-        const auto chosen = std::discrete_distribution<int>(forward.begin(), forward.end())(rng);
+        const auto chosen = random::weighted_index(forward, rng);
         grown[i] = candidates[chosen];
         reverse[0] = old_weight;
         for (int k = 1; k < trials_; ++k)

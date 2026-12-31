@@ -11,6 +11,7 @@
 #include <random>
 #include <stdexcept>
 
+#include "atomiverse/core/random.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/context.h"
@@ -139,7 +140,7 @@ TEST(GcmcMetropolis, AfterStagesUsesGuestPopulationOnceInEachDirection)
             h.txn.set_log_proposal_ratio(std::log(insert ? 1.5 : 2.0 / 3));
             h.frame.set_nlocal(insert ? 3 : 2);
             auto reference = h.rng;
-            const double draw = std::uniform_real_distribution<double>{}(reference);
+            const double draw = random::UniformReal{}(reference);
             const double prefactor = insert ? 4.0 / 2 : 2.0 / 4;
             h.frame.meta.get(kEnergy) = std::log(prefactor / (draw * factor));
             EXPECT_EQ(policy.after_stages(h.state()), factor > 1 ? Outcome::Commit : Outcome::Rollback);

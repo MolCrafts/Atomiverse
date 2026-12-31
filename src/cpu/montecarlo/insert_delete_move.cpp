@@ -2,6 +2,7 @@
 /// @brief cpu::mc::InsertDeleteMove implementation.
 
 #include "atomiverse/cpu/montecarlo/insert_delete_move.h"
+#include "atomiverse/core/random.h"
 
 #include <cmath>
 #include <random>
@@ -80,7 +81,7 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
         ++guests;
     }
 
-    std::uniform_real_distribution<double> u01(0.0, 1.0);
+    random::UniformReal u01(0.0, 1.0);
 
     if (u01(*rng) < 0.5)
     {
@@ -131,7 +132,7 @@ void InsertDeleteMove::launch(const cpu::LaunchContext& ctx)
         return;
     }
     // Select a guest rank without allocating an index list or drawing once per row.
-    std::uniform_int_distribution<int> pick(0, guests - 1);
+    random::UniformInt<int> pick(0, guests - 1);
     int rank = pick(*rng);
     int victim = rank;
     if (guests != count)

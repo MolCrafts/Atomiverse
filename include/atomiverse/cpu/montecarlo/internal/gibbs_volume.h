@@ -1,6 +1,7 @@
 /// @file cpu/montecarlo/internal/gibbs_volume.h
 #pragma once
 
+#include "atomiverse/core/random.h"
 #include "atomiverse/cpu/component/mover.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
 
@@ -33,7 +34,7 @@ class GibbsVolumeMove final : public Mover
             return;
 
         auto& proposal = *ctx.runtime.mc.proposal;
-        const double delta = (2 * std::uniform_real_distribution<double>{}(*ctx.runtime.mc.rng) - 1) * dv_max_;
+        const double delta = (2 * random::UniformReal{}(*ctx.runtime.mc.rng) - 1) * dv_max_;
         delta_volume_ = delta;
         const double a = ctx.frame.box.volume();
         const double b = second_.box.volume();

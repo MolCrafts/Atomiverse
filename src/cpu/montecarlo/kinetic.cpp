@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/montecarlo/kinetic.h"
+#include "atomiverse/core/random.h"
 
 #include <algorithm>
 #include <cmath>
@@ -70,7 +71,7 @@ std::optional<KineticDraw> EventSelector::draw(std::span<const double> rates, st
 
 KineticDraw LinearEventSelector::draw_event(std::span<const double> rates, double total_rate, std::mt19937_64& rng)
 {
-    std::uniform_real_distribution<double> uniform(0.0, 1.0);
+    random::UniformReal uniform(0.0, 1.0);
     const double target = std::min(uniform(rng) * total_rate, std::nextafter(total_rate, 0.0));
     double waiting_draw = uniform(rng);
     while (waiting_draw <= 0.0 || waiting_draw >= 1.0)

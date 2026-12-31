@@ -12,6 +12,7 @@
 #include <random>
 #include <stdexcept>
 
+#include "atomiverse/core/random.h"
 #include "atomiverse/cpu/montecarlo/kinetic.h"
 
 using namespace ATV;
@@ -48,7 +49,7 @@ TEST(LinearEventSelector, DrawEventSkipsPlateauAtExactBoundary)
     std::mt19937_64 rng{17};
     auto probe = rng;
     // Place the first cumulative boundary exactly at the next target.
-    const double u = std::uniform_real_distribution<double>{}(probe);
+    const double u = random::UniformReal{}(probe);
     const std::array rates{u, 0.0, 1.0 - u};
     cpu::mc::LinearEventSelector solver;
     const auto event = solver.draw(rates, rng);

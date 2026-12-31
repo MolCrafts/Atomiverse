@@ -1,6 +1,7 @@
 /// @file cpu/potentials/uf3.cpp
 /// @brief Cubic tensor products following Xie, Rupp & Hennig (2023), doi:10.1038/s41524-023-01092-7.
 #include "atomiverse/cpu/potentials/uf3.h"
+#include "atomiverse/core/internal/read_finite.h"
 
 #include <algorithm>
 #include <atomic>
@@ -182,7 +183,7 @@ struct Reader
         g.knots.resize(size);
         for (double& r : g.knots)
         {
-            if (!(input >> r) || !std::isfinite(r) || r < 0)
+            if (!detail::read_finite(input, r) || r < 0)
             {
                 throw std::invalid_argument("UF3: expected finite nonnegative knots");
             }
@@ -206,7 +207,7 @@ struct Reader
         c.resize(size);
         for (double& v : c)
         {
-            if (!(input >> v) || !std::isfinite(v))
+            if (!detail::read_finite(input, v))
             {
                 throw std::invalid_argument("UF3: expected finite spline coefficients");
             }

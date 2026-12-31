@@ -14,6 +14,7 @@
 #include <string>
 #include <utility>
 
+#include "atomiverse/core/random.h"
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -99,7 +100,7 @@ TEST(MoveSelector, BuildKeepsRigidPatchAcrossChildLayoutChanges)
         {
             h.rng.seed(seed);
             auto probe = h.rng;
-            if ((std::uniform_real_distribution<double>(0, add_cbmc ? 3 : 2)(probe) < 1) == rigid_first)
+            if ((random::UniformReal(0, add_cbmc ? 3 : 2)(probe) < 1) == rigid_first)
                 break;
         }
         const auto& patch = h.txn.patch();

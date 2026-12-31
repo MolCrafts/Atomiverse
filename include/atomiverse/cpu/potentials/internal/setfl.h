@@ -12,6 +12,8 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/internal/read_finite.h"
+
 namespace ATV::cpu::internal
 {
 struct SetflGrid
@@ -45,7 +47,7 @@ class SetflTable
         for (int i = 0; i < count; ++i)
         {
             double value{};
-            if (!(stream >> value) || !std::isfinite(value))
+            if (!detail::read_finite(stream, value))
                 throw std::invalid_argument("setfl: supply the declared number of finite samples per table");
             y.push_back(value);
         }

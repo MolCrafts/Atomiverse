@@ -21,6 +21,7 @@
 #include <stdexcept>
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/random.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/criterion.h"
@@ -181,7 +182,7 @@ class Metropolis : public OutcomePolicy
     {
         if (log_ratio >= 0.0)
             return true;
-        std::uniform_real_distribution<double> u(0.0, 1.0);
+        random::UniformReal u(0.0, 1.0);
         return u(rng_) < std::exp(log_ratio);
     }
 

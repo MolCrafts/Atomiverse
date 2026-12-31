@@ -12,6 +12,7 @@
 #include <stdexcept>
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/random.h"
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -167,7 +168,7 @@ TEST(TranslateMove, LaunchProposesNothingOnEmptyFrame)
     // no atom to pick: it must stamp `Verb::None` — the same "empty proposal"
     // shape InsertDeleteMove uses for a deletion from N = 0 — so the OutcomePolicy
     // rejects the trial without a Boltzmann draw. Drawing from
-    // `std::uniform_int_distribution<int>(0, n - 1)` with n == 0 would be undefined
+    // `random::UniformInt<int>(0, n - 1)` with n == 0 would be undefined
     // behaviour (its precondition is a <= b).
     cpu::Frame frame(0);
     frame.box.set_cell(Mat3::diagonal(20.0, 20.0, 20.0));

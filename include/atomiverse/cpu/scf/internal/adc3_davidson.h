@@ -1,4 +1,5 @@
 #pragma once
+#include "atomiverse/core/random.h"
 #include "atomiverse/cpu/scf/internal/charged_davidson.h"
 #include <random>
 #include <xtensor-blas/xlinalg.hpp>
@@ -43,7 +44,7 @@ void seed(DavidsonBasis<Action>& basis, Operator& matrix, int n_states, int gues
     // directions across both spins and doubles, including that sector even
     // when its first diagonal entry is high.
     std::mt19937 generator(42);
-    std::uniform_real_distribution<double> sample(-1., 1.);
+    random::UniformReal sample(-1., 1.);
     for (int j = 0; j < n_states && basis.size() < n; ++j)
     {
         Vector x(n);

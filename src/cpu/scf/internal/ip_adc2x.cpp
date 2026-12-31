@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/scf/internal/ip_adc2x.h"
+#include "atomiverse/core/random.h"
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/scf/internal/charged_davidson.h"
@@ -210,7 +211,7 @@ IpAdc2x::Vector IpAdc2x::roots(int count) const
         // interacting doubles. Give each requested root an independent
         // mixture of all satellites, including both hole orientations.
         std::mt19937 generator(42);
-        std::uniform_real_distribution<double> sample(-1., 1.);
+        random::UniformReal sample(-1., 1.);
         for (int k = 0; k < count; ++k)
         {
             Vector x(d);

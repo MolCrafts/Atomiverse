@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/montecarlo/wang_landau.h"
+#include "atomiverse/core/random.h"
 
 #include <algorithm>
 #include <cmath>
@@ -132,7 +133,7 @@ Outcome WangLandau::after_stages(const LoopState& s)
         if (trial >= 0 && std::isfinite(correction))
         {
             const double ratio = log_dos_[current_] - log_dos_[trial] + correction;
-            if (ratio >= 0 || std::log(std::uniform_real_distribution<double>{}(*mc.rng)) < ratio)
+            if (ratio >= 0 || std::log(random::UniformReal{}(*mc.rng)) < ratio)
             {
                 current_ = trial;
                 result = Outcome::Commit;

@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/montecarlo/rigid_moves.h"
+#include "atomiverse/core/random.h"
 
 #include <algorithm>
 #include <cmath>
@@ -186,8 +187,8 @@ void RigidMove::launch(const LaunchContext& ctx)
         epoch_ = mc.proposal->connectivity_epoch();
     }
     auto& rng = *mc.rng;
-    const auto molecule = std::uniform_int_distribution<std::size_t>(0, offsets_.size() - 2)(rng);
-    std::uniform_real_distribution<double> draw(-limit_, limit_);
+    const auto molecule = random::UniformInt<std::size_t>(0, offsets_.size() - 2)(rng);
+    random::UniformReal draw(-limit_, limit_);
     if (kind_ == Kind::Translation)
     {
         propose(ctx, molecule, {draw(rng), draw(rng), draw(rng)}, 0);

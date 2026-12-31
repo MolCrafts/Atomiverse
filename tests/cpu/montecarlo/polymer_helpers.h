@@ -1,4 +1,5 @@
 #pragma once
+#include "atomiverse/core/random.h"
 #include "atomiverse/cpu/montecarlo/polymer_moves.h"
 #include "polymer_move_helpers.h"
 #include <array>
@@ -27,9 +28,9 @@ inline double limit_for_angle(std::mt19937_64& rng, double angle, std::size_t ro
     {
         rng.seed(seed);
         auto copy = rng;
-        static_cast<void>(std::uniform_int_distribution<std::size_t>(0, 0)(copy));
-        const double limit = angle / std::uniform_real_distribution<double>(-1, 1)(copy);
-        if (roots != 0 && std::uniform_int_distribution<std::size_t>(0, roots - 1)(copy) != target)
+        static_cast<void>(random::UniformInt<std::size_t>(0, 0)(copy));
+        const double limit = angle / random::UniformReal(-1, 1)(copy);
+        if (roots != 0 && random::UniformInt<std::size_t>(0, roots - 1)(copy) != target)
             continue;
         if (limit > 0 && limit <= std::numbers::pi)
             return limit;
