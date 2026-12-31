@@ -724,6 +724,7 @@ struct NphPair
         sim.set_neighbor(cpu::NeighborList<>{2.5, 0.3});
         sim.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
         sim.set_integrator_ref(nph);
+        sim.enable_profiling(ProfileLevel::off);
         if (bath)
             sim.set_thermostat(cpu::md::Berendsen{0.8, 0.04, 0.002});
     }
@@ -1351,6 +1352,7 @@ TEST(MD, RunMatchesRespaDimerWithIndependentBiasLevels)
             sim.set_evaluator(cpu::BondHarmonic{{10}, {1.1}});
             sim.set_evaluator_ref(field);
             sim.on(md::Phase::post_force).add_ref(load, 100);
+            sim.enable_profiling(ProfileLevel::off);
             sim.build();
             if (split || row.edited)
             {
@@ -1679,6 +1681,7 @@ TEST(MD, RunCarriesSllodChainThroughPendingFlip)
                 sim.set_neighbor(cpu::NeighborList<>{2.5, .3, 1, 0, reuse});
                 sim.set_evaluator(cpu::PairLJCut{1, 1, 2.5});
                 sim.set_integrator_ref(bath);
+                sim.enable_profiling(ProfileLevel::off); // 240 reports stall the test when nobody reads them
                 BigInt step = 0;
                 for (const int count : {2, 1, 0, 1, 3})
                 {

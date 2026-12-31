@@ -527,6 +527,7 @@ TEST(TaskMaterializer, RunMatchesHandBuiltMd)
         cpu::Frame direct = c.frame;
         cpu::md::MD sim;
         c.compose(sim);
+        sim.enable_profiling(ProfileLevel::off);
         sim.build();
         sim.run(direct, kNSteps);
 
