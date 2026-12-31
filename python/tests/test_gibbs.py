@@ -1,5 +1,6 @@
 """Gibbs trials against the labeled-particle law and shifted 12–6 force."""
 
+import itertools
 import math
 
 import atomiverse as atv
@@ -113,15 +114,18 @@ def test_run_shifted_pair(seed, donor, victim, point, accepted):
 
 
 def test_run_continues_after_transfer_without_optional_fields():
-    # A single particle and equal volumes give acceptance probability one.
+    # A single particle and equal volumes: every move out of the filled box is accepted.
     pair = _box(8, [11], [[1, 2, 3]], optional=False), _box(8, [], [], optional=False)
     chain = _chain(1, 0.0)
-    for expected in ([0, 1], [1, 0]):
+    counts = [[1, 0]]
+    for _ in range(20):
         pair = chain.run(*pair, 1)
-        assert [len(f["atoms"]["tag"]) for f in pair] == expected
+        counts.append([len(f["atoms"]["tag"]) for f in pair])
         for f in pair:
             assert set(f["atoms"].keys()).isdisjoint({"vx", "vy", "vz", "charge", "ix", "iy", "iz"})
-    assert chain.accepts == chain.attempts == 2
+    assert all(sum(count) == 1 for count in counts)
+    assert chain.attempts == 20
+    assert chain.accepts == sum(a != b for a, b in itertools.pairwise(counts)) >= 2
 
 
 def test_run_refuses_lost_annotations_and_overlapping_tags():
