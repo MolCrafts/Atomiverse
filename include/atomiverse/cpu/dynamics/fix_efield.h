@@ -81,8 +81,9 @@ class FixEfield : public cpu::Bias, public cpu::ExternalDrive
     [[nodiscard]] double Ez() const noexcept { return Ez_; }
 
     std::string name() const override { return "fix_efield"; }
-    /// @brief The field force is added on the outermost rRESPA level only.
-    bool supports_respa() const override { return true; }
+    /// @brief Select this bias's rRESPA level (outermost by default).
+    /// @return The force kind used by the integration schedule.
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::efield; }
 
     std::vector<DefaultBinding> default_bindings() const override
     {

@@ -332,14 +332,19 @@ class MD : public cuda::Driver<ATV::md::Phase>
 
     /// @brief Integrate with the multiple-timestep rRESPA scheme instead of
     ///        velocity Verlet (single GPU); the specification is
-    ///        `N n1 ... n(N-1) [term level ...]`. Same schedule and rules as
-    ///        `cpu::md::MD::set_respa`.
+    ///        `N n1 ... n(N-1) [term level ...]`. Only outermost placement is available
+    ///        for constant biases.
     /// @param schedule Levels, loop counts and term levels; checked here.
     void set_respa(ATV::md::Respa schedule)
     {
         if (live_)
             throw std::logic_error("run_style respa must be chosen before the first run()");
         schedule.check();
+        for (const auto term : {ATV::md::RespaTerm::efield, ATV::md::RespaTerm::addforce})
+        {
+            if (schedule.level(term) != schedule.outermost())
+                throw std::invalid_argument("CUDA rRESPA requires outermost efield and addforce levels");
+        }
         respa_.emplace(std::move(schedule));
     }
     /// @brief Inspect this driver’s integration schedule.

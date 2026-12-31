@@ -549,6 +549,20 @@ Use `set_run_span` to continue a temperature ramp across runs on the same
 Frame. The first run rejects standalone `NoseHoover`.
 See the [argon example](../user-guide/python.md#langevin-temperature-ramps-with-rrespa).
 
+For single-rank rRESPA, assign `RespaTerm::efield` and
+`RespaTerm::addforce` independently with `Respa::set_level` before
+`MD::set_respa`. Both default to the outermost level, even when pair
+and reciprocal forces run faster. Only the interaction terms from
+`bond` through `kspace` must be in nondecreasing level order.
+
+The symmetric splitting of [Tuckerman, Berne and Martyna (1992)](https://doi.org/10.1063/1.463137)
+uses the bias in the first half-kick and refreshes it once per pass
+of its level. For loop factors `{2, 3}`, levels 1, 2 and 3 update six,
+three and one times per outer step. Each contributes its final force
+and unwrapped energy once at the endpoint. `FixAddForce` adds its virial
+there if it was constructed with `virial`. The level applies to both `force` and `post_force` registration.
+See the [charged dimer example](../user-guide/python.md#choose-a-force-level-for-a-constant-bias).
+
 ::: ATV::md::Respa
 
 ::: ATV::md::RespaTerm

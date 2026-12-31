@@ -27,7 +27,9 @@ enum class RespaTerm : int
     dihedral,
     improper,
     pair,
-    kspace
+    kspace,
+    efield,  ///< Constant electric field, outermost by default.
+    addforce ///< Constant type-selected load, outermost by default.
 };
 
 /// @brief One action of a rRESPA step, in recursion order.
@@ -100,7 +102,7 @@ class Respa
     void check() const
     {
         const auto r = resolved();
-        for (int k = 1; k < 6; ++k)
+        for (int k = 1; k <= index(RespaTerm::kspace); ++k)
         {
             if (r[k] < r[k - 1])
             {
@@ -162,21 +164,29 @@ class Respa
 
     static int index(RespaTerm term) { return static_cast<int>(term); }
 
+    using Levels = std::array<int, static_cast<int>(RespaTerm::addforce) + 1>;
+
     // Respa::Respa defaults: angle follows bond, dihedral follows angle,
     // improper follows dihedral, pair goes outermost, kspace follows pair.
-    [[nodiscard]] std::array<int, 6> resolved() const
+    [[nodiscard]] Levels resolved() const
     {
         auto r = requested_;
-        for (int k = 0; k < 6; ++k)
+        for (int k = 0; k <= index(RespaTerm::kspace); ++k)
         {
             if (r[k] < 0)
                 r[k] = k == 0 ? 0 : k == index(RespaTerm::pair) ? outermost() : r[k - 1];
+        }
+        // Additive biases are independent of the interaction hierarchy.
+        for (const auto term : {RespaTerm::efield, RespaTerm::addforce})
+        {
+            if (r[index(term)] < 0)
+                r[index(term)] = outermost();
         }
         return r;
     }
 
     std::vector<int> loop_;
-    std::array<int, 6> requested_{};
+    Levels requested_{};
 };
 
 /// @brief Level of every op of an MD plan under `respa`: -1 runs on every

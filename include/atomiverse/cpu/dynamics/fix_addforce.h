@@ -34,8 +34,8 @@ namespace ATV::cpu::md
 /// accumulate first. For single-point Evaluate, register explicitly:
 /// `eval.on(evaluate::Phase::evaluate).add(FixAddForce{Fx,Fy,Fz,type})`.
 ///
-/// Not supported: forces that vary in space or time, region selection, a user-defined energy, the
-/// RESPA level or a pulling spring.
+/// Not supported: forces that vary in space or time, region selection, a user-defined energy or
+/// a pulling spring.
 class FixAddForce : public cpu::Bias
 {
   public:
@@ -76,6 +76,9 @@ class FixAddForce : public cpu::Bias
     [[nodiscard]] bool virial() const noexcept { return virial_; }
 
     std::string name() const override { return "fix_addforce"; }
+    /// @brief Select this bias's rRESPA level (outermost by default).
+    /// @return The force kind used by the integration schedule.
+    [[nodiscard]] std::optional<ATV::md::RespaTerm> respa_term() const override { return ATV::md::RespaTerm::addforce; }
 
     std::vector<DefaultBinding> default_bindings() const override
     {

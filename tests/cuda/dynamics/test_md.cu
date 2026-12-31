@@ -60,6 +60,12 @@ TEST(MD, SetRespaStoresValidatedLevelSchedule)
     invalid.set_level(ATV::md::RespaTerm::bond, 2);
     invalid.set_level(ATV::md::RespaTerm::pair, 1);
     EXPECT_THROW(driver.set_respa(invalid), std::invalid_argument);
+    for (const auto term : {ATV::md::RespaTerm::efield, ATV::md::RespaTerm::addforce})
+    {
+        ATV::md::Respa inner({2, 3});
+        inner.set_level(term, 1);
+        EXPECT_THROW(driver.set_respa(inner), std::invalid_argument);
+    }
     EXPECT_EQ(driver.respa()->loop(0), 4);
 }
 
