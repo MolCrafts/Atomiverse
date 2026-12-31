@@ -755,7 +755,8 @@ def test_prescribed_rejects_inconsistent_interior(change, error):
             atoms = molpy.Block()
             for key in ("tag", "type_id", "x", "y", "z", "mass"):
                 col = f["atoms"][key]
-                atoms.insert(key, np.append(col, 15 if key == "tag" else 1).astype(col.dtype))
+                value = np.asarray([15 if key == "tag" else 1], dtype=col.dtype)
+                atoms.insert(key, np.concatenate((col, value)))
             f["atoms"] = atoms
         if change == "partner":
             mid["bonds"]["atomj"][0] = 2
