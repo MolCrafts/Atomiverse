@@ -256,11 +256,11 @@ TEST(GpwDft, RunNestedRejectsUnconvergedEnergyUnlessBudgetIsSmaller)
     for (const int budget : {2, 1})
     {
         auto frame = stress_guard_frame();
+        ATV::cpu::Runtime runtime; // outlives the driver that is built on it
         GpwDft method{
             {{h, GaussianBasis(h, "DZV-GTH-PADE"), GthPotential(h, "GTH-PADE-q1")}}, 60.0, ATV::cpu::xc::XCType::PADE};
         method.set_max_iter(2);
         method.build(frame);
-        ATV::cpu::Runtime runtime;
         runtime.init();
         runtime.set_frame(frame);
         method.build_on(runtime);
