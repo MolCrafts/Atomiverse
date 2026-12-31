@@ -1588,6 +1588,10 @@ foreach(_atv_blas_library IN LISTS BLAS_LIBRARIES)
         list(APPEND _atv_cblas_hints "${_atv_blas_directory}/../include")
     endif()
 endforeach()
+# macOS has a cblas.h in Accelerate, and CMake looks into frameworks first. The
+# header must belong to the BLAS that is linked, so the hints come first.
+set(_atv_find_framework "${CMAKE_FIND_FRAMEWORK}")
+set(CMAKE_FIND_FRAMEWORK LAST)
 find_path(
     ATV_CBLAS_INCLUDE_DIR
     NAMES cblas.h
@@ -1595,6 +1599,7 @@ find_path(
     PATH_SUFFIXES openblas
     REQUIRED
 )
+set(CMAKE_FIND_FRAMEWORK "${_atv_find_framework}")
 
 # ── The Python extension must not use an OpenMP-flavour BLAS ────────
 # An OpenBLAS built with USE_OPENMP hangs in threaded `dgemm` once it is
