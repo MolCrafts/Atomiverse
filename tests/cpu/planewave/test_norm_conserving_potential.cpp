@@ -75,6 +75,13 @@ TEST(UpfPseudopotential, ConstructorRejectsEmptyPath)
     EXPECT_THROW((void)cpu::pw::UpfPseudopotential(""), std::invalid_argument);
 }
 
+TEST(UpfPseudopotential, ConstructorAcceptsSubnormalSamples)
+{
+    // The first projector table of this file holds 3.207666806032292E-314.
+    const cpu::pw::UpfPseudopotential potential(atv_test::data_path("pw/C.pbe-hgh.UPF").string());
+    EXPECT_EQ(potential.atomic_number(), 6);
+}
+
 TEST(UpfPseudopotential, LocalRInterpolatesTableWithMatchingDerivativeAndTail)
 {
     const auto path = atv_test::data_path("pw/Si_lda_nc.upf");

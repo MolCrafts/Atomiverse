@@ -2,6 +2,7 @@
 /// @brief Positional UPF v1 and attributed XML UPF reader.
 
 #include "atomiverse/cpu/planewave/internal/upf_reader.h"
+#include "atomiverse/core/internal/read_finite.h"
 #include "atomiverse/cpu/planewave/internal/paw_data.h"
 #include "atomiverse/cpu/planewave/paw_pseudopotential.h"
 #include "atomiverse/molpy.hpp"
@@ -187,7 +188,7 @@ std::vector<AccReal> parse_values(std::istream& in, const std::string& end_tag)
         while (!ss.eof())
         {
             double d = 0.0;
-            if (!(ss >> d) || !std::isfinite(d))
+            if (!detail::read_finite(ss, d))
                 throw std::invalid_argument("UPF: invalid numeric sample in " + end_tag);
             vals.push_back(static_cast<AccReal>(d));
             ss >> std::ws;
