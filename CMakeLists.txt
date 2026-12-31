@@ -539,11 +539,6 @@ if(ATV_BUILD_MD)
         src/cpu/electrodes/charging_work.cpp
         src/cpu/electrodes/charge_aspc.cpp
     )
-    # Host launch of cuda::md::Brownian for CPU-only builds: it throws and
-    # names the kernel. With a GPU backend the .cu defines the symbol.
-    if(NOT ATV_BUILD_GPU)
-        list(APPEND ATOMIVERSE_SRCS src/cuda/dynamics/brownian.cpp)
-    endif()
 endif()
 
 if(ATV_BUILD_VIB)
@@ -1856,6 +1851,9 @@ if(ATV_BUILD_MOLPY)
     # (md.h / minimize.h / evaluate.h compile molpy-free without it).
     target_compile_definitions(atomiverse PUBLIC ATV_HAS_MOLPY)
 endif()
+
+include(cmake/AtvModules.cmake)
+atv_split_into_modules(atomiverse)
 
 # ── Python bindings (nanobind) ──
 # When built via scikit-build-core (pip install), nanobind is installed into

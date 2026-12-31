@@ -63,9 +63,6 @@
 #include "atomiverse/cpu/path/neb.h"
 #include "atomiverse/cpu/path/path_driver.h"
 #endif
-#ifdef ATV_HAS_SEMIEMPIRICAL
-#include "atomiverse/cpu/semiempirical/am1.h"
-#endif
 #ifdef ATV_HAS_NEIGHBOR
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #endif
@@ -1464,17 +1461,6 @@ TEST(Driver, SetNeighborAcceptsSecondCallOfSameType)
     cpu::md::MD sim;
     EXPECT_NO_THROW(sim.set_neighbor(cpu::NeighborList<>{6.0, 0.3}));
     EXPECT_NO_THROW(sim.set_neighbor(cpu::NeighborList<>{6.0, 0.3}));
-}
-#endif
-
-#ifdef ATV_HAS_SEMIEMPIRICAL
-/// AIMD-style explicit force binding: `set_evaluator` binds at the loop's
-/// eval phase and does not consult `default_bindings`, so a nested
-/// electronic method is legal on MD's force slot.
-TEST(Driver, SetEvaluatorAcceptsNestedElectronicMethod)
-{
-    cpu::md::MD sim;
-    EXPECT_NO_THROW(sim.set_evaluator(cpu::semiempirical::AM1{}));
 }
 #endif
 

@@ -41,6 +41,9 @@ suite names, registration, GPU counts and MPI ranks.
 
 ## Run the smallest selection
 
+While you develop, compile and test the module you change and nothing else: skill
+`atomiverse-build`, "One module". The steps below run whole domains.
+
 1. Configure and build with the preset of the domain, then select by name. Expect tests to be
    listed; `--no-tests=error` makes an empty selection fail.
 

@@ -280,7 +280,7 @@ TEST(GpwDft, HostAssembledForcesAndStressMatchCpu)
             m.set_spin(2, 0);
         if (k_mesh)
             m.set_k_points(electronic::MonkhorstPack{{2, 1, 1}, false, false});
-        m.set_convergence(1e3, 1e3);
+        m.set_convergence(1e-11, 1e-9);
         return m;
     };
     cpu::Frame geometry = h2_frame();
@@ -297,7 +297,10 @@ TEST(GpwDft, HostAssembledForcesAndStressMatchCpu)
         device.build(on_device);
         host.calc_forces(on_cpu);
         device.calc_forces(on_device);
-        EXPECT_EQ(device.last_result().iterations, host.last_result().iterations);
+        // The two start from different densities at k points, so they are
+        // compared where both have converged.
+        ASSERT_TRUE(host.last_result().converged);
+        ASSERT_TRUE(device.last_result().converged);
         EXPECT_NEAR(on_device.meta.get(kEnergy), on_cpu.meta.get(kEnergy), 1e-9);
         for (int i = 0; i < 2; ++i)
         {

@@ -570,7 +570,9 @@ cpu::scf::CCSDResult CCSD<UHF>::calc_energy(cpu::Frame& frame)
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) { return calc_energy(native); });
     cpu::Frame work(frame);
-    mf_.ground_state_(work, *this);
+    mf_.ground_state_(work, [this](cuda::Context& ctx, cuda::Frame& device, internal::UhfScfCycle& reference) {
+        solve(ctx, device, reference);
+    });
     frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) = result_.e_tot * units::kHartreeInEv;
     return result_;
 }

@@ -27,7 +27,7 @@ import time
 import tomllib
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
-from functools import cache, lru_cache
+from functools import cache, lru_cache, partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -543,9 +543,13 @@ def cpp_build(kind: str, target: str = "all", **extra: str) -> Path:
 
 def sharded(tree: Path) -> None:
     """Every unit test, many in one process: a sanitized program needs a second to start, ctest starts it per test."""
-    programs = [path for path in sorted((tree / "tests").glob("test_*")) if path.is_file() and os.access(path, os.X_OK)]
-    count = 8 * jobs()
-    shards = [(tree / "tests/atv_tests", index, count) for index in range(count)] + [(path, 0, 1) for path in programs]
+    found = [path for name in ("atv_tests_*", "test_*") for path in sorted((tree / "tests").glob(name))]
+    programs = [path for path in found if path.is_file() and os.access(path, os.X_OK)]
+
+    def split(program: Path) -> list[tuple[Path, int, int]]:
+        listed = subprocess.check_output([program, "--gtest_list_tests"], cwd=tree / "tests", text=True)
+        count = 1 + listed.count("\n  ") // 50
+        return [(program, index, count) for index in range(count)]
 
     def test(shard: tuple[Path, int, int]) -> int:
         program, index, total = shard
@@ -567,6 +571,7 @@ def sharded(tree: Path) -> None:
         return int(passed[1])
 
     with ThreadPoolExecutor(jobs()) as pool:
+        shards = itertools.chain.from_iterable(pool.map(split, programs))
         print(f"{sum(pool.map(test, shards))} tests passed", flush=True)
 
 
@@ -585,7 +590,7 @@ def check_mpi() -> None:
     os.environ["OMPI_MCA_rmaps_base_oversubscribe"] = "1"  # noqa: SIM112 -- its name
     os.environ["PRTE_MCA_rmaps_default_mapping_policy"] = ":oversubscribe"  # noqa: SIM112 -- its name
     tree = cpp_build("mpi", "atv_tests_mpi", ATV_USE_MPI="ON", ATV_TEST_TIMEOUT_SECONDS="120")
-    ctest(tree, "-L", "mpi", timeout="120")
+    ctest(tree, "-L", "^mpi$", timeout="120")
 
 
 def build_extensions(tree: Path) -> None:
@@ -609,13 +614,69 @@ def check_cpp() -> None:
     if skipped := examples - compiled(tree):
         sys.exit(f"the build leaves out {', '.join(sorted(skipped))}")
     build_extensions(tree)
-    ctest(tree, "-LE", "mpi|cuda")
+    ctest(tree, "-LE", "^(mpi|cuda)$")
 
 
 def native_pytest(directory: str) -> None:
     native()
     run(PYTHON, "-I", "-c", "from atomiverse._binding import require_cpp; require_cpp()")
     run(PYTHON, "-m", "pytest", directory, "-q", "-n", test_jobs(), "--dist", "worksteal", "--durations=10")
+
+
+def changed_files() -> list[Path]:
+    """The C++ and CUDA files that this branch and the working tree change."""
+    git = partial(subprocess.check_output, cwd=ROOT, text=True)
+    base = os.environ.get("TACK_BASE") or git(["git", "merge-base", "HEAD", "origin/dev"]).strip()
+    names = git(["git", "diff", "--name-only", base]) + git(["git", "ls-files", "--others", "--exclude-standard"])
+    pattern = r"(src|include|tests)/.*\.(cpp|h|inc|inl|cu|cuh)$"
+    return [Path(name) for name in names.splitlines() if re.match(pattern, name)]
+
+
+def modules_of(files: list[Path], tree: Path) -> set[str]:
+    """The modules (cmake/AtvModules.cmake) that ``files`` belong to; those of files of src/cuda/ begin with cuda_."""
+    owners: dict[str, set[str]] = {}
+    for entry in json.loads((tree / "compile_commands.json").read_text(encoding="utf-8")):
+        if module := re.search(r"/atv_(?:tests_)?(\w+)\.dir/", entry["output"]):
+            file = Path(entry["file"]).relative_to(ROOT)
+            # The hybrid tests compile nearly everything: only for a change of their own.
+            keys = (file,) if module[1].endswith("hybrid") else (tested(file), tested(file).parent)
+            for key in keys:
+                owners.setdefault(str(key), set()).add(module[1])
+    # A header without a source of its name may belong to every module of its directory.
+    keys = {file: (file, tested(file), tested(file).parent) for file in files}
+    found = {file: next((owners[str(key)] for key in keys[file] if str(key) in owners), set()) for file in files}
+    if alone := [str(file) for file, modules in found.items() if not modules]:
+        print("In no module, so not checked here:", *alone, flush=True)
+    return set().union(*found.values())
+
+
+def tested(file: Path) -> Path:
+    """src/cpu/scf/rhf.cpp, include/atomiverse/cpu/scf/rhf.h and tests/cpu/scf/test_rhf.cpp are all cpu/scf/rhf."""
+    return Path(re.sub(r"^(src|tests|include/atomiverse)/", "", str(file.with_name(file.stem.removeprefix("test_")))))
+
+
+def check_changed() -> None:
+    """While developing: compile the modules that the branch changes, and run their unit tests. Nothing else is built."""
+    files = {"cpu": [], "cuda": []}
+    for file in changed_files():
+        files["cuda" if "cuda" in file.parts else "cpu"].append(file)
+    if files["cuda"] and not shutil.which("nvcc"):
+        print("CUDA code changed, and there is no nvcc here: run this check on a machine with a GPU too.", flush=True)
+        del files["cuda"]
+    environment = tool_path(dict(os.environ))
+    for kind, changed in files.items():
+        if not changed:
+            continue
+        # The tree and the settings of the complete checks, which go on from here.
+        tree = share_rust(WORK / kind / "cmake")
+        if not (tree / "build.ninja").exists():  # later on, Ninja runs CMake where a list has changed
+            defines = configuration(kind) | {"Python_EXECUTABLE": str(PYTHON)}
+            options = [f"-D{name}={value}" for name, value in defines.items()]
+            run("cmake", "-S", ROOT, "-B", tree, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", *options, env=environment)
+        if modules := sorted(modules_of(changed, tree)):
+            programs = [f"atv_tests_{module}" for module in modules]
+            run("cmake", "--build", tree, "--parallel", jobs(), "--target", *programs, env=environment)
+            ctest(tree, "-L", f"^({'|'.join(modules)})$")
 
 
 def check_python() -> None:
@@ -663,7 +724,7 @@ def check_package() -> None:
 
 def check_cuda() -> None:
     """Needs a CUDA toolkit and a GPU; GitHub has neither."""
-    ctest(native("cuda"), "-L", "cuda")
+    ctest(native("cuda"), "-L", "^cuda$")
 
 
 CHECKS = {

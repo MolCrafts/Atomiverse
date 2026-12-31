@@ -19,11 +19,12 @@ Python package on top and a Rust toolchain for the bridge to molpy.
 |---|---|
 | `include/atomiverse/`, `src/` | mirrored headers and sources: `cpu/`, `cuda/`, and what both read (`core/`, `electronic/`, `potentials/`, `semiempirical/`, `portable/`) |
 | `app/`, `python/` | the `atomiverse` CLI; the bindings, the Python package and its tests |
-| `tests/` | unit tests only |
+| `tests/` | unit tests only: a program per module, `atv_tests_<module>` and `atv_tests_cuda_<module>` |
 | `regressions/` | end-to-end checks of physical principles, one file per principle |
 | `benchmarks/` | `atv_perf`, the timing of Atomiverse itself, and `results.csv`, the only results in git |
 | `examples/` | API examples in C++, Python and for the CLI; checks compile the C++ ones and run none |
 | `docs/` | the manual; `docs/roadmap/` is the only place that says what works on which backend |
+| `cmake/AtvModules.cmake` | the modules of the library and what each may use |
 | `cmake/`, `CMakePresets.json` | the `ATV_BUILD_<DOMAIN>` options and their dependencies |
 | `.github/` | what a commit, a push and `master` check |
 
@@ -33,6 +34,7 @@ molpy analyzes and stores, and never imports Atomiverse.
 ## Build and Test
 
 ```bash
+python3 .github/check.py changed                       # while you work: the modules that the branch changes, nothing else
 cmake --workflow --preset cpu-unit                     # configure, build, run the classical unit tests
 ctest --preset cpu-unit -R '^ForceConverged\.'         # a subset by name
 python3 .github/check.py cpp python regressions        # the complete CPU tests as CI runs them
@@ -40,7 +42,8 @@ python3 .github/check.py cuda                          # the CUDA tests, on a ma
 ```
 
 - A checkout of molpy must be at `../molpy` or in `ATV_MOLPY_PATH`. `check.py` fetches its own.
-- While you work, run only the tests that your change can affect. The push runs the rest.
+- While you work, compile and test only the modules you change: `check.py changed`. Never build
+  `all`, `atomiverse`, `atv_tests` or `atv_tests_cuda` for that. The push runs the rest.
 - A unit test takes at most 10 seconds. `tests/` holds no complete solve, no timing, no
   source scan and no call of another program.
 - Prove a number once, in a C++ unit test. Tests of an interface (Python, CLI) check that

@@ -49,7 +49,8 @@ The general rules are in skill `atomiverse-source`. The mechanisms are in
 
 1. Name the GPU when you build for another machine: `ATV_CUDA_ARCHITECTURES` is 80 for A100,
    90 for GH200, 120 for RTX 5090. Without it the build takes the GPU that it finds.
-2. Run `python3 .github/check.py cuda` on a GPU host, or a job (skill `atomiverse-cluster`).
+2. On a GPU host run `python3 .github/check.py changed` while you work and `check.py cuda` at
+   the end, or a job (skill `atomiverse-cluster`).
    One job at a time on a card.
 3. For a change of numerics, repeat in separate builds with `-DATV_CUDA_PREC_MODE=mixed` and
    `-DATV_CUDA_PREC_MODE=single`, the Python tests included.

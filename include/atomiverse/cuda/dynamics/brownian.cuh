@@ -6,7 +6,6 @@
 /// Sibling of `cpu::md::Brownian`. The move runs at `initial_integrate`;
 /// `final_integrate` is a no-op (overdamped, no half-kick). The device
 /// kernel is `brownian_integrate` (`src/cuda/dynamics/brownian.cu`).
-/// A CPU-only build has no kernel and `launch` throws that name.
 #pragma once
 
 #include "atomiverse/cuda/component/integrator.cuh"
@@ -29,7 +28,6 @@ namespace ATV::cuda::md
 /// Positions advance by the Einstein drift plus a tag-keyed Gaussian.
 /// Velocities are left untouched. Orthorhombic cells with `length(0)`
 /// below 1e5 Å are wrapped; a free sandbox is not.
-// NOLINTNEXTLINE(misc-use-internal-linkage): the public class; only the host build defines it in one file
 class Brownian : public cuda::Integrator, public cuda::TimestepProvider
 {
   public:
@@ -79,8 +77,7 @@ class Brownian : public cuda::Integrator, public cuda::TimestepProvider
     /// @brief The noise counter reads the device step: replayable.
     [[nodiscard]] bool graph_capturable() const override { return true; }
 
-    /// @brief Advance positions on the device, or throw if the kernel
-    ///        is not in this build.
+    /// @brief Advance positions on the device.
     /// @param ctx Launch context. Only `initial_integrate` does work.
     void launch(const LaunchContext& ctx) override;
 

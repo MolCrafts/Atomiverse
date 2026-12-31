@@ -28,6 +28,26 @@ The options, compiler examples and container images are in
 - After a change of a class layout, rebuild everything that includes it. A binary with mixed
   layouts gives numbers that mean nothing.
 
+## One module
+
+`cmake/AtvModules.cmake` splits the library into modules and says what each may use.
+`atv_tests_<module>` compiles its module, what that uses and its tests;
+`atv_tests_cuda_<module>` does the same for its CUDA code.
+
+```bash
+python3 .github/check.py changed             # configures build/check once, then every module the branch changes
+cmake --build <tree> --target atv_tests_scf  # one module in a configured tree
+ctest --test-dir <tree> -L '^scf$'           # its tests; -R '^RKS\.' one suite
+```
+
+- **A use that `USES` does not name fails to link.** Move the shared code to the lower module.
+  Add the name only where the use belongs, and never make a cycle.
+- A test that needs several modules together goes into `test_<class>_hybrid.cpp`, module
+  `classical` or `hybrid`, so that the module's own tests stay small.
+- Do not switch `ATV_BUILD_<DOMAIN>` to save time: another set of options compiles everything
+  again.
+- `changed` tests the changed modules, not those that use them. The push does that.
+
 ## Toolchains
 
 On Linux use **GCC 15.2** or **Clang 23.1.8**, with **clang-format** and **clang-tidy 23.1.8**
@@ -51,6 +71,7 @@ with both. Apple Clang is another compiler: name it separately.
 
 | `check.py` | What it does |
 |---|---|
+| `changed` | while you work: compiles and tests the modules that the branch changes |
 | `cpp`, `python`, `regressions` | build in `build/check`, unit tests and examples, Python tests, physics |
 | `tidy` | clang-tidy on every C++ file that git shows as changed since it last passed, and on all that include one; on a push the changed lines only |
 | `tidy-cuda` | clang-tidy on the `.cu` files; by hand, needs the CUDA toolkit |

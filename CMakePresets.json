@@ -141,7 +141,7 @@
     {
       "name": "hip-unit-all",
       "configurePreset": "hip-unit-all",
-      "targets": ["_atomiverse", "atv_hip_tests"],
+      "targets": ["_atomiverse", "atv_tests_cuda"],
       "jobs": 16
     },
     {
