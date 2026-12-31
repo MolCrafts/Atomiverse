@@ -1739,8 +1739,9 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
         if (build_on)
             compile_physical_contract_();
         PlanBuilder<cpu::Component> builder;
+        // nvcc 13.0 rejects the braces alone here.
         for (const auto& pb : this->pending_)
-            builder.add({pb.phase, pb.order, pb.component});
+            builder.add(PlanBuilder<cpu::Component>::Entry{pb.phase, pb.order, pb.component});
         auto next = builder.build(ATV::slot_count<PhaseEnum>());
         next.lifecycle_only.assign(criteria_.begin(), criteria_.end());
         next.requires_full_frame = requires_full_frame();
