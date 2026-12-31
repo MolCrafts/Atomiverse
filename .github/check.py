@@ -16,6 +16,7 @@ import fcntl
 import hashlib
 import itertools
 import json
+import math
 import os
 import platform
 import re
@@ -23,6 +24,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
@@ -189,7 +191,8 @@ def configuration(kind: str) -> dict[str, str]:
             "ATV_BUILD_KOKKOS": "OFF",
             "ATV_BUILD_LAUNCHER": "OFF",
             "ATV_BUILD_XC_ORACLE": "OFF",
-            "ATV_BUILD_TESTS": "ON",
+            # Nothing runs a test in single precision: its tolerances are for double.
+            "ATV_BUILD_TESTS": "OFF" if kind == "float" else "ON",
             "ATV_BUILD_EXAMPLES": "ON",
             "ATV_BUILD_BENCHMARKS": "ON",
             "ATV_TEST_TIMEOUT_SECONDS": TIMEOUT,
@@ -246,9 +249,12 @@ def native(kind: str = "cpu") -> Path:
     return tree
 
 
+def test_jobs() -> int:
+    """Every test runs one thread. Leave cores free, so that a loaded machine does not slow a test past its limit."""
+    return max(1, jobs() // 2 if jobs() > 8 else jobs())
+
+
 def ctest(tree: Path, *selection: str, timeout: str = TIMEOUT) -> None:
-    # Every test runs one thread. Leave cores free, so that a loaded machine does
-    # not turn the time limit of a test into a failure.
     run(
         "ctest",
         "--test-dir",
@@ -258,7 +264,7 @@ def ctest(tree: Path, *selection: str, timeout: str = TIMEOUT) -> None:
         "--timeout",
         timeout,
         "-j",
-        max(1, jobs() // 2 if jobs() > 8 else jobs()),
+        test_jobs(),
         *selection,
     )
 
@@ -529,23 +535,52 @@ def check_tidy_diff() -> None:
         tidy(tree, "clang-tidy-diff.py", "-p1", "-path", tree, input=diff, text=True)
 
 
-def cpp_build(kind: str, **extra: str) -> Path:
+def cpp_build(kind: str, target: str = "all", **extra: str) -> Path:
     """Compile the C++ library and its unit tests, without the Python package."""
     tree = share_rust(WORK / kind / "cmake")
     off = dict.fromkeys(("ATV_BUILD_PYTHON", "ATV_BUILD_EXAMPLES", "ATV_BUILD_BENCHMARKS"), "OFF")
     defines = configuration(kind) | off | extra
     options = [f"-D{name}={value}" for name, value in defines.items()]
     run("cmake", "-S", ROOT, "-B", tree, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", *options)
-    run("cmake", "--build", tree, "--parallel", jobs())
+    run("cmake", "--build", tree, "--parallel", jobs(), "--target", target)
     return tree
+
+
+def sharded(tree: Path) -> None:
+    """Every unit test, many in one process: a sanitized program needs a second to start, ctest starts it per test."""
+    programs = [path for path in sorted((tree / "tests").glob("test_*")) if path.is_file() and os.access(path, os.X_OK)]
+    count = 8 * jobs()
+    shards = [(tree / "tests/atv_tests", index, count) for index in range(count)] + [(path, 0, 1) for path in programs]
+
+    def test(shard: tuple[Path, int, int]) -> int:
+        program, index, total = shard
+        env = os.environ | {"GTEST_SHARD_INDEX": str(index), "GTEST_TOTAL_SHARDS": str(total)}
+        done = subprocess.run(
+            [program],
+            check=False,
+            cwd=tree / "tests",
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=1800,
+        )
+        output = done.stdout.decode(errors="replace")
+        passed = re.search(r"^\[  PASSED  \] (\d+) tests?\.$", output, re.MULTILINE)
+        if done.returncode or not passed:
+            # The end names what failed; after an abort the last test that started is the culprit.
+            sys.exit(f"{output[-20000:]}\n{program.name}, shard {index} of {total}: exit code {done.returncode}")
+        return int(passed[1])
+
+    with ThreadPoolExecutor(jobs()) as pool:
+        print(f"{sum(pool.map(test, shards))} tests passed", flush=True)
 
 
 def check_sanitize() -> None:
     """The unit tests with AddressSanitizer and UndefinedBehaviorSanitizer."""
-    tree = cpp_build("sanitize", ATV_SANITIZE="address,undefined", ATV_TEST_TIMEOUT_SECONDS="120")
+    tree = cpp_build("sanitize", ATV_SANITIZE="address,undefined")
     # A test asks for more memory than there is; like malloc, AddressSanitizer must answer with a null pointer.
     os.environ["ASAN_OPTIONS"] = "allocator_may_return_null=1"
-    ctest(tree, "-LE", "mpi|cuda", timeout="120")
+    sharded(tree)
 
 
 def check_mpi() -> None:
@@ -554,7 +589,8 @@ def check_mpi() -> None:
     # Open MPI 4 reads the first name, Open MPI 5 only the second.
     os.environ["OMPI_MCA_rmaps_base_oversubscribe"] = "1"  # noqa: SIM112 -- its name
     os.environ["PRTE_MCA_rmaps_default_mapping_policy"] = ":oversubscribe"  # noqa: SIM112 -- its name
-    ctest(cpp_build("mpi", ATV_USE_MPI="ON", ATV_TEST_TIMEOUT_SECONDS="120"), "-L", "mpi", timeout="120")
+    tree = cpp_build("mpi", "atv_tests_mpi", ATV_USE_MPI="ON", ATV_TEST_TIMEOUT_SECONDS="120")
+    ctest(tree, "-L", "mpi", timeout="120")
 
 
 def build_extensions(tree: Path) -> None:
@@ -584,7 +620,7 @@ def check_cpp() -> None:
 def native_pytest(directory: str) -> None:
     native()
     run(PYTHON, "-I", "-c", "from atomiverse._binding import require_cpp; require_cpp()")
-    run(PYTHON, "-m", "pytest", directory, "-q")
+    run(PYTHON, "-m", "pytest", directory, "-q", "-n", test_jobs(), "--dist", "worksteal", "--durations=10")
 
 
 def check_python() -> None:
@@ -597,7 +633,7 @@ def check_regressions() -> None:
 
 
 def check_float() -> None:
-    """Everything compiles with single-precision atom columns; the tests have tolerances for double."""
+    """The library, module and examples compile with single-precision atom columns."""
     native("float")
 
 
@@ -647,8 +683,12 @@ def main(names: list[str]) -> None:
         sys.exit(f"usage: .github/check.py {{{','.join(CHECKS)}}}...")
     os.environ.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
     os.environ.setdefault("CCACHE_BASEDIR", str(ROOT))
+    start = time.monotonic()
     for name in names:
         CHECKS[name]()
+    if os.environ.get("GITHUB_ACTIONS") and shutil.which("ccache"):
+        # GitHub keeps 10 GB for all caches of a repository. Save what this run used, not every older build.
+        run("ccache", f"--evict-older-than={math.ceil(time.monotonic() - start)}s")
 
 
 if __name__ == "__main__":

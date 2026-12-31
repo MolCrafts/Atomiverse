@@ -178,7 +178,7 @@ def _silicon_pair():
 
 # Grid translation affects PBE curvature. Use the same dense charge grid for
 # the responses and the two displaced force calculations.
-_dfpt_pw = partial(silicon_pw, density_factor=8)
+_dfpt_pw = partial(silicon_pw, ecut_ry=12, density_factor=8)
 
 
 def _dfpt(system):

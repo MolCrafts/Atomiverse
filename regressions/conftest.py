@@ -11,7 +11,7 @@ from catalog import FORCE, Method, State
 from suite import SCHEMA
 
 _CHECKS = pytest.StashKey[list]()
-_RESULTS = pytest.StashKey[list]()
+_RESULTS = pytest.StashKey["_Results"]()
 
 
 @pytest.fixture(scope="session")
@@ -58,7 +58,8 @@ def pytest_addoption(parser):
 
 
 def pytest_configure(config):
-    config.stash[_RESULTS] = []
+    config.stash[_RESULTS] = _Results()
+    config.pluginmanager.register(config.stash[_RESULTS])
 
 
 @pytest.hookimpl(wrapper=True)
@@ -67,23 +68,33 @@ def pytest_runtest_makereport(item, call):
     # A skipped case ends in its setup, and so does one whose shared start fails.
     if hasattr(item, "callspec") and (report.when == "call" or (report.when == "setup" and not report.passed)):
         failed = "wrong_answer" if call.excinfo and call.excinfo.errisinstance(AssertionError) else "error"
-        item.config.stash[_RESULTS].append(
-            {
-                "case": item.callspec.id,
-                "principle": item.path.stem.removeprefix("test_"),
-                "status": "ok" if report.passed else "skipped" if report.skipped else failed,
-                "reason": None if report.passed else str(call.excinfo.value),
-                "seconds": report.duration,
-                "checks": item.stash.get(_CHECKS, []),
-            }
-        )
+        # The report travels to the process that writes the results when pytest runs in several.
+        report.regression = {
+            "case": item.callspec.id,
+            "principle": item.path.stem.removeprefix("test_"),
+            "status": "ok" if report.passed else "skipped" if report.skipped else failed,
+            "reason": None if report.passed else str(call.excinfo.value),
+            "seconds": report.duration,
+            "checks": item.stash.get(_CHECKS, []),
+        }
     return report
+
+
+class _Results:
+    """Collect the reports of this process, or of all its workers."""
+
+    def __init__(self):
+        self.rows = []
+
+    def pytest_runtest_logreport(self, report):
+        if hasattr(report, "regression"):
+            self.rows.append(report.regression)
 
 
 def pytest_sessionfinish(session):
     path = session.config.getoption("--results")
-    if path:
-        document = {"schema": SCHEMA, "end_unix_s": time.time(), "results": session.config.stash[_RESULTS]}
+    if path and not hasattr(session.config, "workerinput"):  # the workers of pytest-xdist send their reports
+        document = {"schema": SCHEMA, "end_unix_s": time.time(), "results": session.config.stash[_RESULTS].rows}
         with open(path, "w", encoding="utf-8") as file:
             json.dump(document, file, indent=1, allow_nan=False)
             file.write("\n")

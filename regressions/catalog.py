@@ -2231,9 +2231,9 @@ def pw_mp3():
     return method
 
 
-def silicon_pw(volume, nx=2, *, density_factor=None, xc="PBE", offsets=None):
+def silicon_pw(volume, nx=2, *, ecut_ry=20, density_factor=None, xc="PBE", offsets=None):
     """Scale the cutoff with volume so uniform strain leaves the plane-wave basis unchanged."""
-    cutoff = 20 * (silicon_cell().volume / volume) ** (2 / 3)
+    cutoff = ecut_ry * (silicon_cell().volume / volume) ** (2 / 3)
     pw = atv.pw.PW(
         potentials=[atv.pw.GthPseudopotential(14, "GTH-PBE-q4")],
         ecut_ry=cutoff,
@@ -3497,7 +3497,7 @@ METHODS = [
     Method("gpw-d2", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.pw.D2())), frozenset({FORCE, STRESS}), ("ATV_BUILD_GPW",), grid=1e-4, strain="axes"),
     Method("gpw-u-bands", hydrogen_cell, energy_only(_gpw_u_gap), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
     Method("gpw-dispersion-bands", hydrogen_cell, energy_only(_gpw_dispersion_bands), frozenset({SYMMETRY}), ("ATV_BUILD_GPW",), grid=1e-4),
-    Method("gpw-vv10", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.gpw.NonlocalCorrelation.vv10)), frozenset({FORCE}), ("ATV_BUILD_GPW",)),
+    Method("gpw-vv10", hydrogen_cell, evaluator(lambda: _gpw(dispersion=atv.gpw.NonlocalCorrelation.vv10, cutoff_ry=100)), frozenset({FORCE}), ("ATV_BUILD_GPW",)),
 ]
 # fmt: on
 
