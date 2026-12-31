@@ -4,6 +4,7 @@
 #include <gtest/gtest.h>
 
 #include <sstream>
+#include <string>
 #include <vector>
 
 #include "atomiverse/core/internal/read_finite.h"
@@ -31,7 +32,7 @@ TEST(ReadFinite, ReadsNumbersBelowTheNormalRange)
 
 TEST(ReadFinite, RefusesWhatIsNoFiniteNumber)
 {
-    for (const char* text : {"", "  ", "x", "nan", "inf", "1e400", "-1e400", "-", "3e-314x"})
+    for (const char* text : {"", "  ", "x", "nan", "inf", "1e400", "-1e400", "-"})
     {
         std::istringstream in(text);
         double value = kUntouched;
@@ -42,8 +43,13 @@ TEST(ReadFinite, RefusesWhatIsNoFiniteNumber)
 
 TEST(ReadFinite, StopsBehindTheNumber)
 {
-    std::istringstream in("3e-314 word");
-    double value = kUntouched;
-    ASSERT_TRUE(read_finite(in, value));
-    EXPECT_EQ(in.peek(), ' ');
+    for (const char* text : {"3e-314 word", "3e-314word", " 1.5word"})
+    {
+        std::istringstream in(text);
+        double value = kUntouched;
+        ASSERT_TRUE(read_finite(in, value)) << text;
+        std::string rest;
+        in >> rest;
+        EXPECT_EQ(rest, "word") << text;
+    }
 }

@@ -18,6 +18,7 @@ namespace ATV::detail
 /// @return Whether @p value is a finite number; the stream has failed otherwise.
 inline bool read_finite(std::istream& in, double& value)
 {
+    in >> std::ws;
     const auto start = in.tellg();
     if (in >> value)
     {
@@ -32,8 +33,14 @@ inline bool read_finite(std::istream& in, double& value)
         return false;
     char* end = nullptr;
     value = std::strtod(word.c_str(), &end);
-    if (end != word.c_str() && *end == '\0' && std::abs(value) < std::numeric_limits<double>::min())
+    const auto length = end - word.c_str();
+    if (length != 0 && std::abs(value) < std::numeric_limits<double>::min())
+    {
+        // Stop behind the number, as extraction does.
+        if (*end != '\0')
+            in.seekg(start + static_cast<std::streamoff>(length));
         return true;
+    }
     in.setstate(std::ios::failbit);
     return false;
 }

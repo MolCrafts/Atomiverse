@@ -2080,7 +2080,7 @@ void CBMCMove::launch(const LaunchContext& ctx)
             reverse[k] = weight(old, i, reverse_mean + gaussian_vector(rng, width));
         const double reverse_max = *std::ranges::max_element(reverse);
         const double log_reverse_sum = normalize(reverse, reverse_max, proposal_.reverse.data() + offset);
-        proposal_.chosen[i - 1] = chosen;
+        proposal_.chosen[i - 1] = static_cast<int>(chosen);
         proposal_.log_forward[i - 1] = maximum + log_forward_sum;
         proposal_.log_reverse[i - 1] = reverse_max + log_reverse_sum;
         const double log_reference_ratio = 0.5 * (((grown[i] - forward_mean) / width).norm_squared() -
