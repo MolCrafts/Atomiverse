@@ -1,16 +1,13 @@
 #pragma once
 #include "atomiverse/cuda/device/compat/cuda_runtime.h"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
-#ifndef ATV_GPU_HIP
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <condition_variable>
-#include <cublas_v2.h>
 #include <mutex>
 #include <thrust/device_vector.h>
-#endif
 namespace ATV::cuda::scf::internal
 {
 void ts_skeleton(const SCFWorkspace& /*w*/, const double* D, const double* W, double* grad, cudaStream_t /*s*/);
-#ifndef ATV_GPU_HIP
 class TsResponse
 {
   public:
@@ -39,5 +36,4 @@ class TsResponse
     int outstanding{};
     bool terminal{};
 };
-#endif
 } // namespace ATV::cuda::scf::internal

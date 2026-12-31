@@ -6,6 +6,7 @@
 #include "atomiverse/cuda/semiempirical/internal/nddo_forces.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
 #include <algorithm>
+#include <climits>
 #include <cmath>
 #include <stdexcept>
 #include <utility>
@@ -57,8 +58,12 @@ __global__ void add_vote(NddoMetrics* m, std::size_t index, bool required, bool 
 }
 
 // CUDA 13.0 XsyevBatched synchronizes its stream above this order,
-// even when the reported host workspace is empty.
+// even when the reported host workspace is empty. rocSOLVER never does.
+#ifdef ATV_GPU_HIP
+constexpr int capture_limit = INT_MAX;
+#else
 constexpr int capture_limit = 512;
+#endif
 constexpr int width = 32; // two equal block columns per Jacobi pivot
 constexpr int half_width = width / 2;
 

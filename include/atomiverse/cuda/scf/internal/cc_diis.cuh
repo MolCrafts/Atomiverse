@@ -5,8 +5,8 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/error.cuh>
 #include <cmath>
-#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
-#include <cub/block/block_reduce.cuh>
+#if CUDART_VERSION >= 12040
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 
 namespace ATV::cuda::scf::internal
 {

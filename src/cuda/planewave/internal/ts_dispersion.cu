@@ -2,6 +2,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/compat/cub/cub.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/planewave/internal/ts_dispersion.cuh"
 
 namespace ATV::cuda::pw::internal
@@ -155,7 +156,7 @@ __device__ void accumulate(const int* keys, Offset i, Offset size, double value,
     double v = Warp(temp[threadIdx.x / 32]).HeadSegmentedSum(value, head);
     if (head && i < size)
         atomicAdd(out + keys[i], v);
-    __syncwarp();
+    warp::sync();
 }
 __global__ void contributions(Mesh m)
 {
@@ -175,7 +176,7 @@ __global__ void scale(Mesh m)
     m.ratio[i] = v / m.free_volume[i];
     m.radius[i] = m.radius0[i] * cbrt(m.ratio[i]);
 }
-#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
+#if CUDART_VERSION >= 12040
 __global__ void start(Mesh m, cudaGraphConditionalHandle handle)
 {
     *m.shell = 0;
@@ -593,7 +594,7 @@ TsDispersion::TsDispersion(const cpu::Frame& frame, const cpu::pw::internal::PWS
 }
 double* TsDispersion::evaluate(double* valence)
 {
-#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
+#if CUDART_VERSION >= 12040
     auto& d = *data_;
     auto m = d.m;
     auto* stream = d.stream;

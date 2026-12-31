@@ -19,6 +19,8 @@ cmake --build "$BUILD" --target atv_perf
 "$BUILD/bin/atv_perf" run --case 'md.*' --variant lj-nve --threads 1 --json out.json
 ```
 
+The cases named `-cuda` run on the GPU backend of the build, CUDA or HIP.
+
 `run` options: `--case GLOB` (required), `--variant V` (default: each case's
 first), `--size N`, `--steps N`, `--repeats N=5`, `--warmup N=1`,
 `--threads N` (sets `OMP_NUM_THREADS` and `OPENBLAS_NUM_THREADS`), `--device K`,
@@ -27,7 +29,7 @@ below; a key the case does not read is an error),
 `--timing off|components|scopes|trace` (attaches the engine's
 `atomiverse.profile/1` to the result), `--profile` (opens
 `cudaProfilerStart/Stop` around the samples and an NVTX range
-`atv_perf/sample/<k>` around each, for Nsight; not combinable with `--timing`),
+`atv_perf/sample/<k>` around each, for Nsight; not combinable with `--timing`, an error in a HIP build),
 `--json PATH|-` and `--artifacts DIR` (artifact files are named
 `<case>--<variant>.<name>`). Exit code 0 when every case is `ok`, 1 when a
 check failed (`wrong_answer`), 2 on an error or a usage error. Under
@@ -197,7 +199,7 @@ Python `sim.run(frame, 100)` took 0.497696 s versus 1.06051 s for `run 100`.
 | `md.nacl-ewald-cpu` | `md/nacl_ewald.cpp` | as above | `liquid|fluid-paper|accuracy`, `liquid-paper|accuracy-config` | `--steps` (200) steps of 512-ion molten NaCl (Petravic & Delhommelle 2003): `PairBorn` (Tosi–Fumi) + `CoulLong` + `KSpaceEwald`, `GearPC` with the Gauss isokinetic or configurational thermostat. With `--timing scopes` the per-component ms/step are metrics. Checks: the initial lattice's Coulomb energy against the NaCl Madelung constant; kinetic energy held (Gauss). Artifacts `data`, `lammps`. |
 | `md.lj-cluster-cuda` | `md/lj_cuda.cu` | CUDA, MD, POTENTIALS, NEIGHBOR, EVALUATE | `lj-nve` | `--steps` (100) single-GPU LJ NVE steps on the cluster/tile engine, reduced units, ρ = 0.8, `--size`³ atoms (22). Checks: initial energy against `cpu::Evaluate`, NVE energy change. |
 | `md.multi-gpu-force-cuda` | `md/multi_gpu.cu` | as above | `lj-bonded` | `--steps` (100) iterations of forward halo + combined LJ/bonded forces (`MultiGpu`) on a bonded 4³ grid; `--param gpus=N` (2; fewer visible GPUs is a usage error). Check: gathered forces against `cpu::Evaluate`. |
-| `md.multi-gpu-nve-cuda` | `md/multi_gpu_md.cu` | as above | `drifting-chains` | `--steps` (200) two-GPU `run_nve_pe` steps of a bonded LJ lattice (`--size`³, 32) drifting across the subdomain split, so every reneighbor migrates atoms; `--param reneigh=K` (10). The sample's step loop is the `multi_gpu/run` NVTX range, the window of the iron-law-10 nsys check. Check: atoms conserved. Needs 2 visible GPUs. |
+| `md.multi-gpu-nve-cuda` | `md/multi_gpu_md.cu` | as above | `drifting-chains` | `--steps` (200) `run_nve_pe` steps of a bonded LJ lattice (`--size`³, 32) drifting across the subdomain split, so every reneighbor migrates atoms; `--param reneigh=K` (10), `gpus=N` (2; fewer visible GPUs is a usage error). The sample's step loop is the `multi_gpu/run` NVTX range, the window of the iron-law-10 nsys check. Check: atoms conserved. |
 | `md.gaff-pme-cuda` | `md/gaff.cu` | CUDA, MD, POTENTIALS, NEIGHBOR, KSPACE, EVALUATE | `all nonbonded bond angle dihedral` (force terms) | `--steps` (100) GAFF + PME NVE steps on a prepared input: `--param input=PATH` (`md/gaff_fragment.input`, the two-chain fragment), `drift_every=K` / `drift_steps=N` (an untimed NVE energy series), `twin=0` (skip the CPU twin). Checks: initial energy and forces against `cpu::Evaluate`, the OpenMM values in `md/gaff_fragment.reference.txt` (default input, `all`), NVE energy change. Artifacts `forces`, `final`, `drift`. |
 | `md.residency-cuda` | `md/residency.cu` | CUDA, MD, KSPACE, EVALUATE, MINIMIZER | `lj-nve` … `ethane-rattle` (11) | `--steps` (400) steady CUDA MD steps of a `--size`³ (16) melting liquid; checks: initial energy against `cpu::Evaluate`, NVE drift for `lj-nve`; artifact `final_state` (hex floats) |
 | `minimize.lbfgs-cuda` | `md/residency.cu` | as above | `lbfgs`, `lbfgs-ls` | CUDA L-BFGS: a 200+`--steps` iteration run minus a 200 iteration run. Checks: the committed energy against `cpu::Evaluate` at the final positions, energy decrease, largest force below half its start. |

@@ -10,8 +10,8 @@
 #include "atomiverse/cuda/scf/fci.cuh"
 #include "atomiverse/cuda/scf/internal/fci_device.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 #include <cmath>
-#include <cub/block/block_reduce.cuh>
 #include <exception>
 #include <stdexcept>
 
@@ -167,7 +167,8 @@ FCIDevice::~FCIDevice()
         cudaFreeHost(host_);
 }
 
-void FCIDevice::prepare_device_(const SCFWorkspace& ws, cuda::Context& /*unused*/, cuda::Frame& frame, bool /*unused*/)
+void FCIDevice::prepare(const SCFWorkspace& ws, const UhfBeta* /*beta*/, cuda::Context& /*ctx*/, cuda::Frame& frame,
+                        bool /*nested*/)
 {
     orbitals_ = ws.n;
     occupied_ = ws.n_occ;
@@ -209,8 +210,7 @@ void FCIDevice::prepare_device_(const SCFWorkspace& ws, cuda::Context& /*unused*
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
 }
 
-void FCIDevice::evaluate_device_(const SCFWorkspace& ws, cuda::Context& /*unused*/, cuda::Frame& /*frame*/,
-                                 bool /*unused*/)
+void FCIDevice::evaluate(const SCFWorkspace& ws, cuda::Context& /*ctx*/, cuda::Frame& /*frame*/)
 {
     auto* stream = static_cast<cudaStream_t>(ctx_.stream);
     int m = orbitals_;
@@ -233,7 +233,7 @@ void FCIDevice::evaluate_device_(const SCFWorkspace& ws, cuda::Context& /*unused
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-double FCIDevice::retrieve_result_(cuda::Context& /*unused*/)
+std::optional<double> FCIDevice::retrieve(cuda::Context& /*ctx*/)
 {
     auto* stream = static_cast<cudaStream_t>(ctx_.stream);
     const int d = ci_.n;

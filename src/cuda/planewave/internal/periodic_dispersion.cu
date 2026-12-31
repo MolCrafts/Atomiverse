@@ -27,8 +27,8 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/planewave/internal/periodic_dispersion.cuh"
 
-#include <cub/block/block_reduce.cuh>
-#include <cub/block/block_scan.cuh>
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/block/block_scan.cuh>
 
 #include <cmath>
 #include <cstring>

@@ -12,7 +12,7 @@ inline constexpr double kGpwPbeDensityFloor = 1.0e4 * std::numeric_limits<double
 /// density cutoff.
 /// @param alpha Alpha spin density [Bohr^-3], replaced by its functional input.
 /// @param beta Beta spin density [Bohr^-3], replaced by its functional input.
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
     inline void prepare_gpw_pbe_spin_density(double& alpha, double& beta)

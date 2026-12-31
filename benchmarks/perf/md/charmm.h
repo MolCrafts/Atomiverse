@@ -55,7 +55,7 @@ ATV_PERF_CASE(s, {chain_backend == Backend::cpu ? "md.charmm-cpu" : "md.charmm-c
     scaled2.set_special_bonds(0, 0, 0);
     sim.set_evaluator(std::move(scaled2));
     sim.set_evaluator(backend::DihedralCharmm({.1}, {3}, {.2}, {1}, {{0, 0, .5, 1}}));
-#ifndef __CUDACC__
+#if !defined(__CUDACC__) && !defined(__HIPCC__)
     if (s.threads() > 0)
         sim.set_threads(s.threads());
 #endif

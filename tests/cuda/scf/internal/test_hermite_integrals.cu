@@ -8,7 +8,8 @@
 #include <thrust/device_vector.h>
 #include <thrust/host_vector.h>
 
-using namespace ATV;
+namespace ATV
+{
 
 namespace
 {
@@ -187,3 +188,5 @@ TEST_F(HermiteIntegrals, ForcesDifferentiatesContractedGKinetic)
         EXPECT_NEAR(odd[d] / (4 * units::kHartreePerBohrInEvPerAngstrom), ipkin[d], 1e-12);
 }
 } // namespace
+
+} // namespace ATV

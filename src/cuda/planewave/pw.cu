@@ -447,7 +447,7 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
                                  " requires a converged SCF: raise max_iter, lower mix_beta, "
                                  "increase pulay_depth or use smearing for a metal.");
     };
-#if defined(ATV_GPU_HIP) || CUDART_VERSION < 12040
+#if CUDART_VERSION < 12040
     constexpr bool resident = false;
 #else
     const bool resident = (smearing() == electronic::Smearing::fermi_dirac || !use_smear) && limit > 0 &&

@@ -879,7 +879,7 @@ NB_MODULE(_atomiverse, m)
 #endif
 #ifdef ATV_HAS_PW
     bind_pw(m);
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
     bind_cuda_xc(m);
 #endif
 #endif

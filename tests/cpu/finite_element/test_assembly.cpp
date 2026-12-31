@@ -170,6 +170,98 @@ TEST(Assembly, LumpedMassIsPositiveAndComplete)
     }
 }
 
+TEST(Assembly, LumpedMassPreservesTaperedBrickFirstMoments)
+{
+    // x = (1+w)u, y = (1+w)v, z = w on the unit cube. With det J = (1+w)^2,
+    // each bottom corner integrates (1-w)(1+w)^2 / 4, each top corner w(1+w)^2 / 4.
+    for (const auto strain : {HexahedronStrain::Standard, HexahedronStrain::Enhanced})
+    {
+        const LinearHexahedron element(strain);
+        auto frame = unit_brick(element);
+        for (int a = 4; a < 8; ++a)
+        {
+            frame.span(kNodePosition[0])[a] *= 2;
+            frame.span(kNodePosition[1])[a] *= 2;
+        }
+        const auto mass = lumped_mass(frame, element, 3);
+        std::array<double, 3> moment{};
+        for (int a = 0; a < 8; ++a)
+        {
+            EXPECT_NEAR(mass[a], a < 4 ? 11.0 / 16 : 17.0 / 16, 2e-14);
+            for (int d = 0; d < 3; ++d)
+                moment[d] += mass[a] * frame.span(kNodePosition[d])[a];
+        }
+        EXPECT_NEAR(std::accumulate(mass.begin(), mass.end(), 0.0), 7.0, 2e-14);
+        EXPECT_NEAR(moment[0], 45.0 / 8, 2e-14);
+        EXPECT_NEAR(moment[1], 45.0 / 8, 2e-14);
+        EXPECT_NEAR(moment[2], 17.0 / 4, 2e-14);
+    }
+}
+
+TEST(Assembly, LumpedMassSharesAWedgeGivenAsABrickWithRepeatedNodes)
+{
+    // Corner (1,1) moves onto (0,1), so det J = 1 - v. Each corner of the triangle
+    // then integrates N det J to 1/6, and each of the two layers takes half.
+    const LinearHexahedron element;
+    auto frame = unit_brick(element);
+    frame.span(kElementNodes)(0, 2) = 3;
+    frame.span(kElementNodes)(0, 6) = 7;
+    const auto mass = lumped_mass(frame, element, 1);
+    for (int a = 0; a < 8; ++a)
+        EXPECT_NEAR(mass[a], a % 4 == 2 ? 0 : 1.0 / 12, 1e-15);
+}
+
+TEST(Assembly, LumpedMassIsInvariantUnderLargeBrickTranslations)
+{
+    const LinearHexahedron element;
+    auto frame = unit_brick(element);
+    frame.span(kNodePosition[0])[6] += 0.25;
+    const auto reference = lumped_mass(frame, element, 1);
+    for (int a = 0; a < 8; ++a)
+    {
+        for (const auto& axis : kNodePosition)
+            frame.span(axis)[a] += 0x1p32;
+    }
+    EXPECT_EQ(lumped_mass(frame, element, 1), reference);
+}
+
+TEST(Assembly, LumpedMassRejectsBrickInvertedOnlyNearACorner)
+{
+    // det J = 1 - 9uv/8 is positive at every two-point Gauss sample.
+    const LinearHexahedron element;
+    auto frame = unit_brick(element);
+    frame.span(kNodePosition[2])[6] = -0.125;
+    EXPECT_THROW(lumped_mass(frame, element, 1), std::invalid_argument);
+}
+
+TEST(Assembly, LumpedMassRejectsFoldBetweenCornerAndStiffnessPoints)
+{
+    // det J = (w - 1/16)(w - 5/32). Only the lower plane of the
+    // three-point rule falls inside the reversed interval.
+    const LinearHexahedron element;
+    auto frame = unit_brick(element);
+    for (int a = 0; a < 8; ++a)
+    {
+        const double w = element.nodes()[a][2];
+        frame.span(kNodePosition[0])[a] *= w - 1.0 / 16;
+        frame.span(kNodePosition[1])[a] *= w - 5.0 / 32;
+    }
+    EXPECT_THROW(lumped_mass(frame, element, 1), std::invalid_argument);
+}
+
+TEST(Assembly, LumpedMassRejectsUnrepresentableBrickShares)
+{
+    const LinearHexahedron element;
+    auto frame = unit_brick(element);
+    for (int a = 0; a < 8; ++a)
+    {
+        frame.span(kNodePosition[0])[a] *= 0x1p-357;
+        frame.span(kNodePosition[1])[a] *= 0x1p-357;
+        frame.span(kNodePosition[2])[a] *= 0x1p-358;
+    }
+    EXPECT_THROW(lumped_mass(frame, element, 1), std::invalid_argument);
+}
+
 TEST(Assembly, LumpedMassRejectsNonPositiveDensity)
 {
     const auto frame = fem_test::cube(LinearTetrahedron{}, Elasticity::kUnknowns);

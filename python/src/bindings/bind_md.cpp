@@ -276,6 +276,7 @@ class MdHandle
     std::unique_ptr<cpu::Frame> work_;
     std::vector<TagInt> import_tags_;      ///< molpy row order, by tag
     cpu::FrameInputSnapshot written_back_; ///< the molpy.Frame as run() left it
+    bool writeback_pending_ = false;       ///< engine state may differ after a failed continuation
 #ifdef ATV_HAS_FEM
     bool has_solid_ = false;                ///< the frame carries a solid too
     cpu::FrameInputSnapshot solid_written_; ///< that solid as run() left it
@@ -565,6 +566,13 @@ class MdHandle
         {
             attach_exclusive_(observer, "FixMove");
         }
+#ifdef ATV_HAS_FEM
+        else if constexpr (std::is_same_v<Observer, cpu::ElasticSolid>)
+        {
+            if (observer.coupling() == cpu::SolidCoupling::MassProjection)
+                attach_exclusive_(observer, "MassProjection");
+        }
+#endif
         unmirrored_.push_back(observer.name());
         driver_.set_observer_ref(observer);
         if constexpr (std::is_same_v<Observer, cpu::md::FixWallReflect>)
@@ -594,6 +602,32 @@ class MdHandle
                                         std::string(driver_.units().name()));
         }
         return cpu::solid_from_molpy(frame);
+    }
+
+    void check_solid_edit_(const cpu::Frame& solid)
+    {
+        // A projected trajectory owns a fixed map. Reject an edit
+        // before tearing down the live clock and its initializers.
+        if (std::ranges::any_of(driver_.plan().components(), [](const auto* c) {
+                const auto* body = dynamic_cast<const cpu::ElasticSolid*>(c);
+                return body && body->coupling() == cpu::SolidCoupling::MassProjection;
+            }))
+        {
+            for (const auto& axis : cpu::fem::Elasticity::kUnknowns)
+            {
+                if (!solid.has("nodes", axis.value.key))
+                    continue;
+                const auto u = solid.span(axis.value);
+                for (int i = 0; i < solid.block("nodes").rows(); ++i)
+                {
+                    if (!std::isfinite(u[i]))
+                    {
+                        throw std::invalid_argument(std::string("ElasticSolid: nonfinite nodes.") + axis.value.key);
+                    }
+                }
+            }
+            throw std::invalid_argument("MassProjection: use a fresh Frame to change the mesh, ties or displacements");
+        }
     }
 
     /// Columns whose edit means another solid. Loads, holds and velocities may
@@ -940,7 +974,11 @@ class MdHandle
         if (has_solid_)
         {
             solid = read_solid_(*frame);
-            continued = continued && solid_written_.changes(solid, solid_shape_) == InputChange::None;
+            if (continued && solid_written_.changes(solid, solid_shape_) != InputChange::None)
+            {
+                check_solid_edit_(solid);
+                continued = false;
+            }
         }
 #endif
         cpu::Frame incoming = read_atoms_(*frame, frame_obj);
@@ -976,6 +1014,9 @@ class MdHandle
         else
         {
             apply_edits_(incoming, bo);
+            // Even edits to the solid alone can change the atoms during setup.
+            // Until write-back succeeds, a retry must re-import the caller's state.
+            writeback_pending_ = true;
         }
         cpu::Frame& target = fresh ? *fresh : *work_;
         if (fresh)
@@ -1013,6 +1054,7 @@ class MdHandle
 #endif
         // As the next call will read it (converted to the run units).
         written_back_.capture(read_atoms_(*frame, frame_obj), cpu::FrameInputSnapshot::state_input);
+        writeback_pending_ = false;
 #ifdef ATV_HAS_IO
         for (auto& rec : mrec_owned_)
             rec->flush();
@@ -1026,7 +1068,9 @@ class MdHandle
         if (has_input_change(changes, InputChange::Identity) &&
             incoming.restore_import_order(import_tags_.data(), static_cast<int>(import_tags_.size())))
             changes = written_back_.changes(incoming, cpu::FrameInputSnapshot::state_input);
-        if (changes == InputChange::None)
+        // After a rejected edit the caller may restore exactly the last
+        // written values while the engine still holds the rejected ones.
+        if (changes == InputChange::None && !writeback_pending_)
             return;
         if (!driver_.supports_input_changes(changes))
             throw std::runtime_error("MD: cannot refresh changed inputs. Restore them or use a fresh Frame.");

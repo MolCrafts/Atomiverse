@@ -9,6 +9,7 @@
 #include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cooperative_groups.h>
+#include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <cfloat>
 #ifndef ATV_GPU_HIP
 #include <cuda/barrier>

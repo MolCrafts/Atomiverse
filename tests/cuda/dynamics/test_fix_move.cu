@@ -8,7 +8,8 @@
 #include "atomiverse/cuda/dynamics/fix_move.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 
-using namespace ATV;
+namespace ATV
+{
 
 TEST(FixMove, BuildRejectsDuplicateOrAbsentSelection)
 {
@@ -152,3 +153,5 @@ TEST(FixMove, LaunchReplaysDeviceStepAcrossPermutationAndBothFaces)
     ATV::cuda::destroy(device);
     ATV_CUDA_CHECK(cudaStreamDestroy(stream));
 }
+
+} // namespace ATV

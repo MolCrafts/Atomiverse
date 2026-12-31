@@ -27,6 +27,30 @@ constexpr std::array<std::array<int, 2>, 6> kVoigt{{{0, 0}, {1, 1}, {2, 2}, {0, 
 /// Every rank carries the whole solid; the first one counts its energy.
 bool counts_here(const Context& runtime) { return !multi_rank_dd(runtime) || runtime.mpi_rank == 0; }
 
+// Every site enters the energy, including those outside the projection.
+// Reject invalid input before changing either side or rebuilding neighbors.
+void check_projected_state(const Frame& frame)
+{
+    const auto check = [&frame](const auto& key, int count) {
+        const auto field = frame.span(key);
+        for (int i = 0; i < count; ++i)
+        {
+            if (!std::isfinite(field[i]))
+                throw std::invalid_argument(std::string("ElasticSolid: nonfinite ") + key.block + "." + key.key);
+        }
+    };
+    const int atoms = frame.nlocal();
+    const int nodes = frame.block("nodes").rows();
+    for (const auto& key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+        check(key, atoms);
+    for (int d = 0; d < 3; ++d)
+    {
+        check(kNodeVelocity[d], nodes);
+        check(fem::Elasticity::kUnknowns[d].value, nodes);
+        check(fem::Elasticity::kUnknowns[d].load, nodes);
+    }
+}
+
 /// Direction of a displacement unknown.
 int displacement_axis(const fem::Unknown& unknown)
 {
@@ -42,16 +66,20 @@ int displacement_axis(const fem::Unknown& unknown)
 
 } // namespace
 
-ElasticSolid::ElasticSolid(double density) : density_(density)
+ElasticSolid::ElasticSolid(double density, SolidCoupling coupling) : density_(density), coupling_(coupling)
 {
     if (!(density > 0) || !std::isfinite(density))
         throw std::invalid_argument("ElasticSolid needs a positive density");
+    if (coupling != SolidCoupling::ExternalForces && coupling != SolidCoupling::MassProjection)
+        throw std::invalid_argument("ElasticSolid: unknown coupling");
 }
 
 void ElasticSolid::set_element(std::shared_ptr<const fem::Element> element)
 {
     if (!element)
         throw std::invalid_argument("ElasticSolid::set_element requires an element");
+    if (projection_)
+        throw std::logic_error("ElasticSolid: cannot replace the element of an active projection");
     element_ = std::move(element);
 }
 
@@ -59,30 +87,46 @@ void ElasticSolid::set_weak_form(std::shared_ptr<const fem::WeakForm> weak_form)
 {
     if (!weak_form)
         throw std::invalid_argument("ElasticSolid::set_weak_form requires a weak form");
+    if (projection_)
+        throw std::logic_error("ElasticSolid: cannot replace the weak form of an active projection");
     weak_form_ = std::move(weak_form);
 }
 
 std::vector<DefaultBinding> ElasticSolid::default_bindings() const
 {
-    return {ATV::make_binding(ATV::md::Phase::initial_integrate, 10), ATV::make_binding(ATV::md::Phase::force, -10),
-            ATV::make_binding(ATV::md::Phase::final_integrate), ATV::make_binding(ATV::md::Phase::end_of_step, -30)};
+    using ATV::md::Phase;
+    std::vector<DefaultBinding> bindings{
+        ATV::make_binding(Phase::initial_integrate, 10), ATV::make_binding(Phase::force, -10),
+        ATV::make_binding(Phase::final_integrate), ATV::make_binding(Phase::end_of_step, -30)};
+    if (coupling_ == SolidCoupling::MassProjection)
+    {
+        bindings.push_back(ATV::make_binding(Phase::pre_force));
+        bindings.push_back(ATV::make_binding(Phase::post_force));
+    }
+    return bindings;
 }
 
 void ElasticSolid::set_timestep(double timestep)
 {
     if (!(timestep > 0) || !std::isfinite(timestep))
         throw std::invalid_argument("ElasticSolid: the timestep must be positive");
+    if (projection_ && timestep != dt_)
+        throw std::logic_error("ElasticSolid: cannot change the timestep of an active projection");
     dt_ = timestep;
 }
 
 void ElasticSolid::build(const BuildContext& ctx)
 {
+    if (projection_)
+        throw std::logic_error("ElasticSolid: an active projection cannot be shared by multiple drivers");
     if (!element_ || !weak_form_)
         throw std::logic_error("ElasticSolid: call set_element and set_weak_form before run");
     if (!(dt_ > 0))
         throw std::logic_error("ElasticSolid: add an integrator that sets the timestep");
     if (ctx.runtime.md.respa)
         throw std::invalid_argument("ElasticSolid takes one step for all forces; run without rRESPA");
+    if (coupling_ == SolidCoupling::MassProjection && !dynamic_cast<const fem::Elasticity*>(weak_form_.get()))
+        throw std::invalid_argument("ElasticSolid: MassProjection needs three-dimensional Elasticity");
     const Frame& frame = ctx.frame;
     axis_.clear();
     for (const fem::Unknown& unknown : weak_form_->unknowns())
@@ -100,11 +144,24 @@ void ElasticSolid::build(const BuildContext& ctx)
     u_.assign(k_->size(), 0.0);
     force_.assign(k_->size(), 0.0);
     check_timestep_(ctx.runtime.units);
+    if (coupling_ == SolidCoupling::MassProjection)
+    {
+        check_projected_state(frame);
+        projection_.emplace(frame, mass_);
+        project_velocity_ = true;
+    }
     remember_box_(frame.box);
 }
 
-void ElasticSolid::invalidate_inputs(InputChange /*unused*/, const BuildContext& ctx)
+void ElasticSolid::invalidate_inputs(InputChange changes, const BuildContext& ctx)
 {
+    if (projection_)
+    {
+        check_projected_state(ctx.frame);
+        if (has_input_change(changes, InputChange::Geometry))
+            projection_->check_positions(ctx.frame);
+        project_velocity_ |= has_input_change(changes, InputChange::Velocity);
+    }
     // An edit from outside gives the box and the nodes as they shall be.
     remember_box_(ctx.frame.box);
 }
@@ -136,6 +193,39 @@ void ElasticSolid::check_timestep_(const units::UnitSystem& units) const
     }
 }
 
+void ElasticSolid::initialize_forces(const LaunchContext& ctx)
+{
+    if (!projection_)
+        return;
+    if (ctx.at(ATV::md::Phase::pre_force))
+    {
+        // Before the initial kinetic energy and stress are measured. Rebuilding
+        // forces alone must not dissipate energy by projecting velocities again.
+        if (project_velocity_)
+        {
+            projection_->project_velocities(ctx.frame);
+            project_velocity_ = false;
+        }
+        double twice = 0;
+        for (const int d : axis_)
+        {
+            const auto v = ctx.frame.span(kNodeVelocity[d]);
+            const auto held = ctx.frame.span(fem::Elasticity::kUnknowns[d].held);
+            for (std::size_t n = 0; n < mass_.size(); ++n)
+            {
+                if (held[n])
+                    v[n] = 0;
+                twice += mass_[n] * v[n] * v[n];
+            }
+        }
+        kinetic_ = ctx.runtime.units.kinetic_energy(0.5 * twice);
+    }
+    else if (ctx.at(ATV::md::Phase::post_force))
+    {
+        projection_->project_forces(ctx.frame, force_);
+    }
+}
+
 void ElasticSolid::launch(const LaunchContext& ctx)
 {
     if (ctx.at(ATV::md::Phase::initial_integrate))
@@ -156,6 +246,13 @@ void ElasticSolid::launch(const LaunchContext& ctx)
             drift_(ctx.frame);
         }
     }
+    else if (projection_ && ctx.at(ATV::md::Phase::pre_force))
+    {
+        // Projected velocities preserve the mean gap only within an image.
+        // Wrapping a coordinate is harmless unless the relative image changes.
+        if (ctx.frame.box.periodic() != std::array{false, false, false})
+            projection_->check_positions(ctx.frame);
+    }
     else if (ctx.at(ATV::md::Phase::force))
     {
         if (box_moved_(ctx.frame.box))
@@ -163,6 +260,11 @@ void ElasticSolid::launch(const LaunchContext& ctx)
         compute_forces_(ctx);
         if (ctx.runtime.exec.initializing_forces)
             add_momentum_flux_(ctx);
+    }
+    else if (projection_ && ctx.at(ATV::md::Phase::post_force))
+    {
+        // Both half-kicks will read these forces and apply the run's unit conversion.
+        projection_->project_forces(ctx.frame, force_);
     }
     else if (ctx.at(ATV::md::Phase::final_integrate))
     {

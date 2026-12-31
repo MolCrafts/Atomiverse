@@ -61,7 +61,6 @@ class PairLJCutTip4pLong final : public Potential, public NeighborConsumer, publ
     void launch(const LaunchContext& /*ctx*/) override;
 
   private:
-    friend class KSpacePPPM;
     AccReal reach_;
     double lj_energy_ = 0, coul_energy_ = 0;
     bool isolated_;

@@ -1001,21 +1001,28 @@ TEST(FrozenOperatorVirial, AddProjectedNonlocalDerivativesIncludeLastBandBeyondG
 // shared scratch contract) equal the sum of independent per-spin launches,
 // the CPU raw full-D reference and finite differences; beta-only and
 // coherent-sum counterfactuals are distinguishable.
-TEST(FrozenOperatorVirial, ProjectFrozenNonlocalPackedSpinsMatchIndependentSpinSum)
+static void expect_packed_spins_match(bool shifted)
 {
     using packed::packing_case;
-    for (bool shifted : {false, true})
+    for (double gauge : {1., std::ldexp(1., 30), std::ldexp(1., -30)})
     {
-        for (double gauge : {1., std::ldexp(1., 30), std::ldexp(1., -30)})
-        {
-            for (int kind : {0, 1})
-                packing_case(shifted, gauge, kind);
-        }
-        packing_case(shifted, 1., 2);
-        packing_case(shifted, 1., 3);
+        for (int kind : {0, 1})
+            packing_case(shifted, gauge, kind);
     }
-    packing_case(false, 1., 0, true);
-    packing_case(false, 1., 4);
+    packing_case(shifted, 1., 2);
+    packing_case(shifted, 1., 3);
+}
+
+TEST(FrozenOperatorVirial, ProjectFrozenNonlocalPackedSpinsMatchIndependentSpinSum)
+{
+    expect_packed_spins_match(false);
+    packed::packing_case(false, 1., 0, true);
+    packed::packing_case(false, 1., 4);
+}
+
+TEST(FrozenOperatorVirial, ProjectFrozenNonlocalPackedSpinsMatchIndependentSpinSumAtShiftedK)
+{
+    expect_packed_spins_match(true);
 }
 
 TEST(FrozenOperatorVirial, KineticFrozenVirialAcceptsEmptyInputWithoutDeviceWork)

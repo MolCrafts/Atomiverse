@@ -15,6 +15,7 @@ import contextlib
 import fcntl
 import itertools
 import json
+import math
 import os
 import platform
 import re
@@ -22,11 +23,12 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
 import zipfile
-from functools import cache, lru_cache
+from concurrent.futures import ThreadPoolExecutor
+from functools import cache, lru_cache, partial
 from pathlib import Path
-from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "build/check"
@@ -60,10 +62,13 @@ def rust() -> str:
     return toml("rust-toolchain.toml")["toolchain"]["channel"]
 
 
+def host_cache() -> Path:
+    return Path(os.environ.get("ATV_CHECK_CACHE") or Path.home() / ".cache/atomiverse-check")
+
+
 def molpy_cache() -> Path:
     """One place per host, molpy commit and Rust: molpy's source and wheel, for every worktree."""
-    root = os.environ.get("ATV_CHECK_CACHE") or Path.home() / ".cache/atomiverse-check"
-    return Path(root) / f"{molpy_commit()[:12]}-rust-{rust()}"
+    return host_cache() / f"{molpy_commit()[:12]}-rust-{rust()}"
 
 
 @contextlib.contextmanager
@@ -184,7 +189,8 @@ def configuration(kind: str) -> dict[str, str]:
             "ATV_BUILD_KOKKOS": "OFF",
             "ATV_BUILD_LAUNCHER": "OFF",
             "ATV_BUILD_XC_ORACLE": "OFF",
-            "ATV_BUILD_TESTS": "ON",
+            # Nothing runs a test in single precision: its tolerances are for double.
+            "ATV_BUILD_TESTS": "OFF" if kind == "float" else "ON",
             "ATV_BUILD_EXAMPLES": "ON",
             "ATV_BUILD_BENCHMARKS": "ON",
             "ATV_TEST_TIMEOUT_SECONDS": TIMEOUT,
@@ -202,7 +208,11 @@ def configuration(kind: str) -> dict[str, str]:
     )
     # Validate both checkouts without changing the user's active CLI build.
     source = resolve_source(str(ROOT))
-    return resolve_defines(config) | {"ATV_MOLPY_PATH": str(molpy_source_root(source.root))}
+    defines = resolve_defines(config) | {"ATV_MOLPY_PATH": str(molpy_source_root(source.root))}
+    if platform.machine() == "x86_64":
+        # With "native", ccache compiles the library again on every other CPU model.
+        defines["ATV_CPU_ARCH"] = "x86-64-v3"
+    return defines
 
 
 def ships(wheel: Path, *names: str) -> None:
@@ -237,9 +247,12 @@ def native(kind: str = "cpu") -> Path:
     return tree
 
 
+def test_jobs() -> int:
+    """Every test runs one thread. Leave cores free, so that a loaded machine does not slow a test past its limit."""
+    return max(1, jobs() // 2 if jobs() > 8 else jobs())
+
+
 def ctest(tree: Path, *selection: str, timeout: str = TIMEOUT) -> None:
-    # Every test runs one thread. Leave cores free, so that a loaded machine does
-    # not turn the time limit of a test into a failure.
     run(
         "ctest",
         "--test-dir",
@@ -249,7 +262,7 @@ def ctest(tree: Path, *selection: str, timeout: str = TIMEOUT) -> None:
         "--timeout",
         timeout,
         "-j",
-        max(1, jobs() // 2 if jobs() > 8 else jobs()),
+        test_jobs(),
         *selection,
     )
 
@@ -334,32 +347,122 @@ def openmp_header(tree: Path) -> Path | None:
     return header if header.is_absolute() and header.is_file() else None
 
 
-def tidy(tree: Path, script: str, *arguments: object, **options) -> None:
-    """Run one of the two drivers that LLVM ships with clang-tidy; every finding is an error."""
-    command = [PYTHON, PYTHON.with_name(script), "-clang-tidy-binary", PYTHON.with_name("clang-tidy"), "-j", jobs()]
-    command += ["-quiet", "-hide-progress", "-warnings-as-errors=*"]
+def tidy_command(tree: Path) -> list[object]:
+    """clang-tidy with the arguments that every run shares; every finding is an error."""
+    command = [PYTHON.with_name("clang-tidy"), "-quiet", "-warnings-as-errors=*"]
     # A header has no compile command; clang borrows one, perhaps of a source without GoogleTest.
     command += [f"-extra-arg=-isystem{path}" for path in sorted(tree.glob("_deps/googletest-src/google*/include"))]
-    # Expose only omp.h. Adding GCC's entire include directory shadows Clang's own headers.
-    with TemporaryDirectory(dir=WORK) as openmp:
-        if header := openmp_header(tree):
-            (Path(openmp) / "omp.h").symlink_to(header)
-            command.append(f"-extra-arg=-isystem{openmp}")
-            # Keep clang-tidy's C++ library selection aligned with a GCC toolchain.
-            gcc_install = header.parents[1]
-            if "gcc" in gcc_install.parts:
-                command.append(f"-extra-arg=--gcc-install-dir={gcc_install}")
-        run(*command, *arguments, **options)
+    if header := openmp_header(tree):
+        # Expose only omp.h. Adding GCC's entire include directory shadows Clang's own headers.
+        link = tree / "openmp/omp.h"
+        link.parent.mkdir(exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(header)
+        command.append(f"-extra-arg=-isystem{link.parent}")
+        # Keep clang-tidy's C++ library selection aligned with a GCC toolchain.
+        gcc_install = header.parents[1]
+        if "gcc" in gcc_install.parts:
+            command.append(f"-extra-arg=--gcc-install-dir={gcc_install}")
+    return command
+
+
+def tidy(tree: Path, script: str, *arguments: object, **options) -> None:
+    """Run one of the two drivers that LLVM ships with clang-tidy."""
+    binary, *shared = tidy_command(tree)
+    driver = [PYTHON, PYTHON.with_name(script), "-clang-tidy-binary", binary, "-j", jobs(), "-hide-progress"]
+    run(*driver, *shared, *arguments, **options)
+
+
+def tidy_tree() -> Path:
+    """The compile commands and the generated headers. clang-tidy needs no compiled library."""
+    defines = configuration("cpu") | {"Python_EXECUTABLE": str(PYTHON)}
+    tree = share_rust(WORK / "tidy")
+    options = [f"-D{name}={value}" for name, value in defines.items()]
+    environment = tool_path(dict(os.environ))
+    run("cmake", "-S", ROOT, "-B", tree, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", *options, env=environment)
+    # The first one is Ninja's name for the generated headers of molpy_cxx.
+    generated = ("cmake_object_order_depends_target_molpy_cxx", "atv_source_stamp")
+    run("cmake", "--build", tree, "--parallel", jobs(), "--target", *generated, env=environment)
+    return tree
+
+
+def tidy_base() -> str | None:
+    """The commit that clang-tidy has passed already. Without one it reads every file."""
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return subprocess.check_output(["git", "merge-base", "HEAD", "origin/master"], cwd=ROOT, text=True).strip()
+    base = os.environ.get("GITHUB_BASE_REF")  # the branch that a pull request goes into
+    if not base:
+        # On master the last commit that passed: GitHub does not store the cache of a run that failed.
+        marker = host_cache() / "tidy-passed"
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+        base = marker.read_text(encoding="utf-8") if marker.exists() else event.get("before")
+    if not base or not base.strip("0"):
+        return None
+    run("git", "fetch", "--quiet", "--depth=1", "origin", base)
+    return subprocess.check_output(["git", "rev-parse", "FETCH_HEAD"], cwd=ROOT, text=True).strip()
+
+
+def changed_sources(base: str) -> set[str] | None:
+    """The files that differ from ``base`` and all that include them, or None if clang-tidy itself changed."""
+
+    def git(*arguments: str) -> list[str]:
+        return subprocess.check_output(["git", *arguments], cwd=ROOT, text=True).splitlines()
+
+    changed = git("diff", "--name-only", "--no-renames", base)
+    if any(Path(name).name == ".clang-tidy" for name in changed):
+        return None
+    for name in {"python/pyproject.toml", ".github/ci.toml"} & set(changed):
+        old, new = ("\n".join(git("show", f"{base}:{name}")), (ROOT / name).read_text(encoding="utf-8"))
+        pin = r"clang-tidy==[\d.]+|MOLPY_COMMIT = \S+"
+        if re.findall(pin, old) != re.findall(pin, new):
+            return None
+    names = set(git("ls-files"))
+    endings: dict[str, set[str]] = {}
+    for name in names:
+        for k in range(name.count("/") + 1):
+            endings.setdefault("/".join(name.split("/")[k:]), set()).add(name)
+    users: dict[str, set[str]] = {}
+    for line in git("grep", "-IE", r'^\s*#\s*include\s*[<"]'):
+        name, _, text = line.partition(":")
+        path = re.split(r'[<">]', text)[1]
+        beside = os.path.normpath(os.path.join(os.path.dirname(name), path))
+        # Not beside the file: any header with that ending. That may be too many files, never too few.
+        for header in [beside] if beside in names else endings.get(re.sub(r"^(\.\.?/)+", "", path), ()):
+            users.setdefault(header, set()).add(name)
+    found = new = set(changed)
+    while new:
+        new = {name for header in new for name in users.get(header, ())} - found
+        found = found | new
+    return found
 
 
 def check_tidy() -> None:
-    """clang-tidy on every C++ file; in a push, on the lines that it changes."""
+    """clang-tidy on every C++ file that git says is new since it passed; in a push, on the lines that it changes."""
     if "PRE_COMMIT_FROM_REF" in os.environ:
         check_tidy_diff()
         return
-    own = f"^{re.escape(str(ROOT))}/(?!build/).*\\.cpp$"
-    tree = native()
-    tidy(tree, "run-clang-tidy.py", "-p", tree, own)
+    base = tidy_base()
+    sources = changed_sources(base) if base else None
+    tree = tidy_tree()
+    ours = {Path(file).relative_to(ROOT).as_posix() for file in compiled(tree) if Path(file).is_relative_to(ROOT)}
+    ours = {name for name in ours if name.endswith(".cpp") and not name.startswith("build/")}
+    files = sorted(ours if sources is None else ours & sources)
+    print(f"clang-tidy: {len(files)} of {len(ours)} files, against {base or 'nothing'}", flush=True)
+    command = [*tidy_command(tree), "-p", tree]
+
+    def clean(name: str) -> bool:
+        result = subprocess.run([*command, name], cwd=ROOT, text=True, capture_output=True, check=False)
+        if result.returncode:
+            print(result.stdout, result.stderr, sep="", flush=True)
+        return not result.returncode
+
+    with ThreadPoolExecutor(jobs()) as pool:
+        failed = [name for name, passed in zip(files, pool.map(clean, files), strict=True) if not passed]
+    if failed:
+        sys.exit("clang-tidy: " + " ".join(failed))
+    if os.environ.get("GITHUB_ACTIONS"):
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True)
+        (host_cache() / "tidy-passed").write_text(head.strip(), encoding="utf-8")
 
 
 def host_side(tree: Path) -> Path:
@@ -417,7 +520,7 @@ def check_tidy_diff() -> None:
     names = subprocess.check_output([*changed, "--name-only", "--", "*.cpp", "*.h", *skipped], cwd=ROOT, text=True)
     if not names:
         return
-    tree = native()
+    tree = tidy_tree()
     built = compiled(tree)
     files = [name for name in names.splitlines() if name.endswith(".h") or str(ROOT / name) in built]
     if files:
@@ -427,23 +530,57 @@ def check_tidy_diff() -> None:
         tidy(tree, "clang-tidy-diff.py", "-p1", "-path", tree, input=diff, text=True)
 
 
-def cpp_build(kind: str, **extra: str) -> Path:
+def cpp_build(kind: str, target: str = "all", **extra: str) -> Path:
     """Compile the C++ library and its unit tests, without the Python package."""
     tree = share_rust(WORK / kind / "cmake")
     off = dict.fromkeys(("ATV_BUILD_PYTHON", "ATV_BUILD_EXAMPLES", "ATV_BUILD_BENCHMARKS"), "OFF")
     defines = configuration(kind) | off | extra
     options = [f"-D{name}={value}" for name, value in defines.items()]
     run("cmake", "-S", ROOT, "-B", tree, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", *options)
-    run("cmake", "--build", tree, "--parallel", jobs())
+    run("cmake", "--build", tree, "--parallel", jobs(), "--target", target)
     return tree
+
+
+def sharded(tree: Path) -> None:
+    """Every unit test, many in one process: a sanitized program needs a second to start, ctest starts it per test."""
+    found = [path for name in ("atv_tests_*", "test_*") for path in sorted((tree / "tests").glob(name))]
+    programs = [path for path in found if path.is_file() and os.access(path, os.X_OK)]
+
+    def split(program: Path) -> list[tuple[Path, int, int]]:
+        listed = subprocess.check_output([program, "--gtest_list_tests"], cwd=tree / "tests", text=True)
+        count = 1 + listed.count("\n  ") // 50
+        return [(program, index, count) for index in range(count)]
+
+    def test(shard: tuple[Path, int, int]) -> int:
+        program, index, total = shard
+        env = os.environ | {"GTEST_SHARD_INDEX": str(index), "GTEST_TOTAL_SHARDS": str(total)}
+        done = subprocess.run(
+            [program],
+            check=False,
+            cwd=tree / "tests",
+            env=env,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            timeout=1800,
+        )
+        output = done.stdout.decode(errors="replace")
+        passed = re.search(r"^\[  PASSED  \] (\d+) tests?\.$", output, re.MULTILINE)
+        if done.returncode or not passed:
+            # The end names what failed; after an abort the last test that started is the culprit.
+            sys.exit(f"{output[-20000:]}\n{program.name}, shard {index} of {total}: exit code {done.returncode}")
+        return int(passed[1])
+
+    with ThreadPoolExecutor(jobs()) as pool:
+        shards = itertools.chain.from_iterable(pool.map(split, programs))
+        print(f"{sum(pool.map(test, shards))} tests passed", flush=True)
 
 
 def check_sanitize() -> None:
     """The unit tests with AddressSanitizer and UndefinedBehaviorSanitizer."""
-    tree = cpp_build("sanitize", ATV_SANITIZE="address,undefined", ATV_TEST_TIMEOUT_SECONDS="120")
+    tree = cpp_build("sanitize", ATV_SANITIZE="address,undefined")
     # A test asks for more memory than there is; like malloc, AddressSanitizer must answer with a null pointer.
     os.environ["ASAN_OPTIONS"] = "allocator_may_return_null=1"
-    ctest(tree, "-LE", "mpi|cuda", timeout="120")
+    sharded(tree)
 
 
 def check_mpi() -> None:
@@ -452,7 +589,8 @@ def check_mpi() -> None:
     # Open MPI 4 reads the first name, Open MPI 5 only the second.
     os.environ["OMPI_MCA_rmaps_base_oversubscribe"] = "1"  # noqa: SIM112 -- its name
     os.environ["PRTE_MCA_rmaps_default_mapping_policy"] = ":oversubscribe"  # noqa: SIM112 -- its name
-    ctest(cpp_build("mpi", ATV_USE_MPI="ON", ATV_TEST_TIMEOUT_SECONDS="120"), "-L", "mpi", timeout="120")
+    tree = cpp_build("mpi", "atv_tests_mpi", ATV_USE_MPI="ON", ATV_TEST_TIMEOUT_SECONDS="120")
+    ctest(tree, "-L", "^mpi$", timeout="120")
 
 
 def build_extensions(tree: Path) -> None:
@@ -476,13 +614,69 @@ def check_cpp() -> None:
     if skipped := examples - compiled(tree):
         sys.exit(f"the build leaves out {', '.join(sorted(skipped))}")
     build_extensions(tree)
-    ctest(tree, "-LE", "mpi|cuda")
+    ctest(tree, "-LE", "^(mpi|cuda)$")
 
 
 def native_pytest(directory: str) -> None:
     native()
     run(PYTHON, "-I", "-c", "from atomiverse._binding import require_cpp; require_cpp()")
-    run(PYTHON, "-m", "pytest", directory, "-q")
+    run(PYTHON, "-m", "pytest", directory, "-q", "-n", test_jobs(), "--dist", "worksteal", "--durations=10")
+
+
+def changed_files() -> list[Path]:
+    """The C++ and CUDA files that this branch and the working tree change."""
+    git = partial(subprocess.check_output, cwd=ROOT, text=True)
+    base = os.environ.get("TACK_BASE") or git(["git", "merge-base", "HEAD", "origin/dev"]).strip()
+    names = git(["git", "diff", "--name-only", base]) + git(["git", "ls-files", "--others", "--exclude-standard"])
+    pattern = r"(src|include|tests)/.*\.(cpp|h|inc|inl|cu|cuh)$"
+    return [Path(name) for name in names.splitlines() if re.match(pattern, name)]
+
+
+def modules_of(files: list[Path], tree: Path) -> set[str]:
+    """The modules (cmake/AtvModules.cmake) that ``files`` belong to; those of files of src/cuda/ begin with cuda_."""
+    owners: dict[str, set[str]] = {}
+    for entry in json.loads((tree / "compile_commands.json").read_text(encoding="utf-8")):
+        if module := re.search(r"/atv_(?:tests_)?(\w+)\.dir/", entry["output"]):
+            file = Path(entry["file"]).relative_to(ROOT)
+            # The hybrid tests compile nearly everything: only for a change of their own.
+            keys = (file,) if module[1].endswith("hybrid") else (tested(file), tested(file).parent)
+            for key in keys:
+                owners.setdefault(str(key), set()).add(module[1])
+    # A header without a source of its name may belong to every module of its directory.
+    keys = {file: (file, tested(file), tested(file).parent) for file in files}
+    found = {file: next((owners[str(key)] for key in keys[file] if str(key) in owners), set()) for file in files}
+    if alone := [str(file) for file, modules in found.items() if not modules]:
+        print("In no module, so not checked here:", *alone, flush=True)
+    return set().union(*found.values())
+
+
+def tested(file: Path) -> Path:
+    """src/cpu/scf/rhf.cpp, include/atomiverse/cpu/scf/rhf.h and tests/cpu/scf/test_rhf.cpp are all cpu/scf/rhf."""
+    return Path(re.sub(r"^(src|tests|include/atomiverse)/", "", str(file.with_name(file.stem.removeprefix("test_")))))
+
+
+def check_changed() -> None:
+    """While developing: compile the modules that the branch changes, and run their unit tests. Nothing else is built."""
+    files = {"cpu": [], "cuda": []}
+    for file in changed_files():
+        files["cuda" if "cuda" in file.parts else "cpu"].append(file)
+    if files["cuda"] and not shutil.which("nvcc"):
+        print("CUDA code changed, and there is no nvcc here: run this check on a machine with a GPU too.", flush=True)
+        del files["cuda"]
+    environment = tool_path(dict(os.environ))
+    for kind, changed in files.items():
+        if not changed:
+            continue
+        # The tree and the settings of the complete checks, which go on from here.
+        tree = share_rust(WORK / kind / "cmake")
+        if not (tree / "build.ninja").exists():  # later on, Ninja runs CMake where a list has changed
+            defines = configuration(kind) | {"Python_EXECUTABLE": str(PYTHON)}
+            options = [f"-D{name}={value}" for name, value in defines.items()]
+            run("cmake", "-S", ROOT, "-B", tree, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", *options, env=environment)
+        if modules := sorted(modules_of(changed, tree)):
+            programs = [f"atv_tests_{module}" for module in modules]
+            run("cmake", "--build", tree, "--parallel", jobs(), "--target", *programs, env=environment)
+            ctest(tree, "-L", f"^({'|'.join(modules)})$")
 
 
 def check_python() -> None:
@@ -495,7 +689,7 @@ def check_regressions() -> None:
 
 
 def check_float() -> None:
-    """Everything compiles with single-precision atom columns; the tests have tolerances for double."""
+    """The library, module and examples compile with single-precision atom columns."""
     native("float")
 
 
@@ -530,7 +724,7 @@ def check_package() -> None:
 
 def check_cuda() -> None:
     """Needs a CUDA toolkit and a GPU; GitHub has neither."""
-    ctest(native("cuda"), "-L", "cuda")
+    ctest(native("cuda"), "-L", "^cuda$")
 
 
 CHECKS = {
@@ -545,8 +739,12 @@ def main(names: list[str]) -> None:
         sys.exit(f"usage: .github/check.py {{{','.join(CHECKS)}}}...")
     os.environ.update(OMP_NUM_THREADS="1", OPENBLAS_NUM_THREADS="1")
     os.environ.setdefault("CCACHE_BASEDIR", str(ROOT))
+    start = time.monotonic()
     for name in names:
         CHECKS[name]()
+    if os.environ.get("GITHUB_ACTIONS") and shutil.which("ccache"):
+        # GitHub keeps 10 GB for all caches of a repository. Save what this run used, not every older build.
+        run("ccache", f"--evict-older-than={math.ceil(time.monotonic() - start)}s")
 
 
 if __name__ == "__main__":

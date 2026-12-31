@@ -57,10 +57,11 @@ struct WallLJ
     };
 
     // Caller checks the open interval (0, cutoff). Return U and -dU/dd.
+    [[nodiscard]]
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        [[nodiscard]] Point evaluate(double d) const
+        Point evaluate(double d) const
     {
         const double t = 1 / d;
         const double t2 = t * t;

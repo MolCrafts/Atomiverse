@@ -3,7 +3,7 @@
 #include <gtest/gtest.h>
 #include <limits>
 
-#if !defined(ATV_GPU_HIP) && CUDART_VERSION >= 12040
+#if CUDART_VERSION >= 12040
 namespace
 {
 using namespace ATV::cuda::scf::internal;

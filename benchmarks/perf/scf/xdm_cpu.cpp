@@ -1,7 +1,7 @@
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
 #include "atomiverse/cpu/scf/xdm.h"
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/scf/xdm.cuh"
 #endif
 #include "water_chain.h"
@@ -83,7 +83,7 @@ ATV_PERF_CASE(
 {
     measure_xdm<XDM>(s);
 }
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
 ATV_PERF_CASE(s, {"scf.xdm-cuda",
                   Backend::cuda,
                   Scope::warm_e2e,

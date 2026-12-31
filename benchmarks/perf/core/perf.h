@@ -163,13 +163,13 @@ struct Registrar
     Registrar(CaseInfo info, CaseFn fn);
 };
 
-/// @brief Device hooks; CUDA builds link device_cuda.cu, others
-///        device_none.cpp (null fingerprint, no-ops).
+/// @brief Device hooks; CUDA builds link device_cuda.cu, HIP builds
+///        device_hip.cu, others device_none.cpp (null fingerprint, no-ops).
 namespace device
 {
 /// @brief JSON object describing visible device 0, or "null".
 /// @param index The --device index the process was started for.
-/// @param cuda_architectures CMAKE_CUDA_ARCHITECTURES of the build.
+/// @param cuda_architectures CMAKE_CUDA_ARCHITECTURES (HIP: CMAKE_HIP_ARCHITECTURES) of the build.
 std::string fingerprint_json(int index, std::string_view cuda_architectures);
 void synchronize();
 void profiler_start();

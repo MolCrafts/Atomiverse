@@ -19,9 +19,10 @@ precision. A force outside the fixed-point range (|F| ≥ 2.2·10⁶ eV/Å, or
 NaN) stops integration and is reported with atom tag and step.
 
 The full single-GPU CUDA unit gate passes in `double`, `mixed` and
-`single` on NVIDIA GH200 and A100; tests that need multiple GPUs or a peer
-device are skipped on one GPU. The AMD MI250X audit at `6ca23535d` recorded
-failures in both reduced modes. Verification of the fixes on HIP remains open.
+`single` on NVIDIA GH200 and A100; tests that need multiple GPUs are
+registered only where `ATV_TEST_GPUS` covers them. The single-GPU gate also passes in all three
+modes on one AMD MI250X GCD with ROCm 6.3.4, and the multi-GPU tests on
+four GCDs.
 
 ## 1. Integrators and thermostats
 

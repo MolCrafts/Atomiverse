@@ -12,6 +12,7 @@ md.csvr-group-constraints,molecular-dynamics/bussi-csvr
 md.electronic-structure,molecular-dynamics/dftb-xtb-md
 md.force-field,molecular-dynamics/velocity-verlet
 md.langevin,molecular-dynamics/langevin-schneider-stoll
+md.mass-projection,multiscale/atoms-tied-to-an-elastic-solid
 md.multiple-steps,molecular-dynamics/rrespa-lammps-run_style-respa
 md.nose-hoover,molecular-dynamics/nosé-hoover-chain-m-chain
 md.replica-exchange,sampling/t-remd

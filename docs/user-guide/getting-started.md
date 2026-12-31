@@ -67,8 +67,22 @@ cmake -B build-hip -DCMAKE_BUILD_TYPE=Release -DATV_BUILD_HIP=ON \
 cmake --build build-hip -j
 ```
 
-HIP MD uses eager submission by default. Start the process with
-`ATV_HIP_MD_GRAPHS=1` to opt in to step-graph replay.
+The HIP build also needs rocSOLVER, which the ROCm installation contains. HIP MD
+uses eager submission by default. Start the process with `ATV_HIP_MD_GRAPHS=1` to
+opt in to step-graph replay.
+
+rocFFT compiles its kernels at first use and keeps them in an SQLite file in the
+home directory. On a network file system the locks of that file delay each start.
+Set `ROCFFT_RTC_CACHE_PATH` to a file on a local disk of the node.
+
+With ROCm 6.3.4 a process can abort with `double free or corruption` after `main`
+returned, when the results are complete. The fault is in the ROCm runtime, which
+frees its cache of kernel stack memory twice. `HSA_SCRATCH_SINGLE_LIMIT=0` turns
+that cache off.
+
+Each start of a HIP test program takes 5 to 12 s when four GPUs are visible, close to
+or above the limit of 10 s that `ctest` gives a test. Run the programs themselves, which
+start once for all their tests: `build-hip/tests/atv_tests_cuda_multigpu`, for example.
 
 > **molpy source:** configure against the local MolCrafts/molpy checkout
 > with `ATV_MOLPY_PATH` (environment variable or CMake option).

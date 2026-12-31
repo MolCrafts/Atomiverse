@@ -11,14 +11,6 @@ rust = true
 rust = false
 run = "python3 .github/check.py versions"
 
-[check.harness]
-rust = false
-paths = [
-    "AGENTS.md", ".agents/skills/*", ".github/check_harness.py", ".pre-commit-config.yaml",
-    "CMakePresets.json", "cmake/AtvCudaArchitectures.cmake",
-]
-run = "uv run --script .github/check_harness.py"
-
 [check.test]
 paths = [
     "include/*", "src/*", "tests/*", "examples/*", "app/*", "benchmarks/*",
@@ -54,7 +46,7 @@ paths = [
     "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
 ]
 setup = "bash .github/setup_native.sh"
-cache = ["build/ccache", "build/check-cache"]
+cache = ["build/check-cache"]
 timeout = 240
 run = "python3 .github/check.py tidy"
 

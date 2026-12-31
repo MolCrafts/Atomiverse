@@ -39,6 +39,15 @@ namespace fem = ATV::cpu::fem;
 namespace
 {
 
+std::vector<ATV::Vec3> tie_points(const std::vector<std::array<double, 3>>& points)
+{
+    std::vector<ATV::Vec3> result;
+    result.reserve(points.size());
+    for (const auto& [x, y, z] : points)
+        result.emplace_back(x, y, z);
+    return result;
+}
+
 /// Write the ties of `mesh` to a new block of a molpy.Frame. The block is made
 /// in Python because the C++ bridge writes one value per row only.
 void write_ties(const cpu::Frame& mesh, nb::object& frame)
@@ -149,10 +158,16 @@ void bind_continuum(nb::module_& m)
         "point (add_ties).")
         .def(nb::init<double>(), nb::arg("stiffness"), "stiffness k [energy/length^2] of each spring.")
         .def_prop_ro("last_energy", &cpu::ContinuumTie::last_energy, "U [energy] at the last force evaluation.");
+    nb::enum_<cpu::SolidCoupling>(m, "SolidCoupling")
+        .value("ExternalForces", cpu::SolidCoupling::ExternalForces)
+        .value("MassProjection", cpu::SolidCoupling::MassProjection);
     nb::class_<cpu::ElasticSolid, cpu::Component>(m, "ElasticSolid",
                                                   "An elastic solid of finite elements that moves with the atoms tied "
                                                   "to it, by the timestep of the integrator.")
-        .def(nb::init<double>(), nb::arg("density"), "density [mass/volume], or the mass per length for segments.")
+        .def(nb::init<double, cpu::SolidCoupling>(), nb::arg("density"),
+             nb::arg("coupling") = cpu::SolidCoupling::ExternalForces,
+             "Density [mass/volume], or mass per length for segments. MassProjection uses ties directly.")
+        .def_prop_ro("coupling", &cpu::ElasticSolid::coupling, "How the solid exchanges momentum with atoms.")
         .def("set_element", &cpu::ElasticSolid::set_element, nb::arg("element"))
         .def("set_weak_form", &cpu::ElasticSolid::set_weak_form, nb::arg("weak_form"))
         .def_prop_ro("last_energy", &cpu::ElasticSolid::last_energy,
@@ -168,17 +183,30 @@ void bind_continuum(nb::module_& m)
             auto mesh = fem::from_molpy(*borrow_molpy_frame(frame), {});
             if (nb::cast<bool>(frame.attr("__contains__")("ties")))
                 throw std::invalid_argument("add_ties: the frame already has ties");
-            std::vector<ATV::Vec3> at;
-            at.reserve(points.size());
-            for (const auto& [x, y, z] : points)
-                at.emplace_back(x, y, z);
-            cpu::add_ties(mesh, element, atoms, at);
+            cpu::add_ties(mesh, element, atoms, tie_points(points));
             write_ties(mesh, frame);
         },
         nb::arg("frame"), nb::arg("element"), nb::arg("atoms"), nb::arg("points"),
         "Tie atoms, by tag, to points of the undeformed mesh: write the block "
         "'ties' with the shape functions around each point as weights. Rows "
         "count as tags where the atoms carry no column 'tag'.");
+    m.def(
+        "add_surface_ties",
+        [](nb::object frame, const std::vector<std::vector<int>>& faces, const std::vector<std::int32_t>& atoms,
+           const std::vector<std::array<double, 3>>& points) {
+            const auto src = borrow_molpy_frame(frame);
+            if (molrs::frame_has_block(*src, "ties"))
+                throw std::invalid_argument("add_surface_ties: the frame already has ties");
+            auto mesh = molrs::frame_has_block(*src, "atoms") ? cpu::from_molpy(*src, cpu::kSolidBlocks) : cpu::Frame{};
+            fem::internal::read_node_positions(*src, mesh);
+            const std::vector<ATV::TagInt> tags(atoms.begin(), atoms.end());
+            cpu::add_surface_ties(mesh, faces, tags, tie_points(points));
+            write_ties(mesh, frame);
+        },
+        nb::arg("frame"), nb::arg("faces"), nb::arg("atoms"), nb::arg("points"),
+        "Tie atom tags to reference points on triangles and bilinear quadrilaterals. "
+        "Supply node rows around each face in cyclic order. A shared edge must "
+        "give the same nodal weights from either face.");
 }
 
 #endif // ATV_HAS_FEM && ATV_HAS_MD

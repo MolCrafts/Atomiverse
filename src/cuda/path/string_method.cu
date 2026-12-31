@@ -11,10 +11,10 @@
 #include "atomiverse/cuda/path/internal/static_evaluation.cuh"
 #include "atomiverse/cuda/path/string_method.cuh"
 #include <array>
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/device/device_scan.cuh>
 #include <climits>
-#include <cub/block/block_reduce.cuh>
-#include <cub/device/device_reduce.cuh>
-#include <cub/device/device_scan.cuh>
 
 namespace ATV::cuda::path
 {

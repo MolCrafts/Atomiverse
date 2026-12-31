@@ -539,7 +539,7 @@ void bind_vib(nb::module_& m)
              "returned as an independent copy. Raises RuntimeError before the "
              "first successful analysis: there is no zero-filled placeholder "
              "result.");
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP) && defined(ATV_HAS_POTENTIALS)
+#if defined(ATV_HAS_CUDA) && defined(ATV_HAS_POTENTIALS)
     bind_cuda_vib(m);
 #endif
 }

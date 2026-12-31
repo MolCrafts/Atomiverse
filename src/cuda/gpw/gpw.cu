@@ -1279,21 +1279,25 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& wor
     kdiis.build(stream, nk, nb, max_m, cfg.diis_history(), occ_alpha, occupation, weights);
     if (uks)
         kdiis_beta.build(stream, nk, nb, max_m, cfg.diis_history(), occ_beta, occupation, weights);
+    // The start of the CPU method: atoms, or the core orbitals where these do not fit the basis.
+    const auto shares = cpu::gpw::internal::atomic_shares(atoms, orth);
+    const auto start = [&](std::size_t k, int occupied) {
+        if (!shares.empty())
+            return cpu::gpw::internal::atomic_density_k(shares, occupation * occupied, S_k[k]);
+        const CplxMatrix core = T_k[k] + Vnl_k[k];
+        return density_from_fixed_k(cpu::gpw::internal::diagonalize_k(core, orth[k]).second, occupied, occupation);
+    };
     for (int ik = 0; ik < nk; ++ik)
     {
         const int mk = static_cast<int>(orth[static_cast<std::size_t>(ik)].X.shape(1));
         kdiis.upload_SX_k(ik, S_k[static_cast<std::size_t>(ik)].data(), orth[static_cast<std::size_t>(ik)].X.data(),
                           mk);
         const auto k = static_cast<std::size_t>(ik);
-        const CplxMatrix H0k = T_k[k] + Vnl_k[k];
-        const auto C0k = std::get<1>(cpu::gpw::internal::diagonalize_k(H0k, orth[k]));
-        const auto initial_density = density_from_fixed_k(C0k, occ_alpha, occupation);
-        kdiis.upload_P_k(ik, initial_density.data());
+        kdiis.upload_P_k(ik, start(k, occ_alpha).data());
         if (uks)
         {
             kdiis_beta.upload_SX_k(ik, S_k[k].data(), orth[k].X.data(), mk);
-            const auto beta_density = density_from_fixed_k(C0k, occ_beta, occupation);
-            kdiis_beta.upload_P_k(ik, beta_density.data());
+            kdiis_beta.upload_P_k(ik, start(k, occ_beta).data());
         }
     }
 

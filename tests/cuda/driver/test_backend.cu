@@ -9,6 +9,7 @@
 ///        step graphs kept across a reload (`load`), and the allocation and
 ///        transfer counters of the profile.
 
+#include <cstdlib>
 #include <gtest/gtest.h>
 
 #include <algorithm>
@@ -521,8 +522,18 @@ TEST(Backend, StepRunsBlockingAndDeferrableComponents)
     backend.shutdown();
 }
 
+// Graph replay of MD steps is a choice on HIP and always on for CUDA.
+struct GraphReplay
+{
+    GraphReplay() { setenv("ATV_HIP_MD_GRAPHS", "1", 1); }
+    ~GraphReplay() { unsetenv("ATV_HIP_MD_GRAPHS"); }
+    GraphReplay(const GraphReplay&) = delete;
+    GraphReplay& operator=(const GraphReplay&) = delete;
+};
+
 TEST(Backend, StepRecordsComponentSitesOfGraphedSteps)
 {
+    const GraphReplay replay;
     cpu::Frame frame(32);
     {
         auto mass = frame.span(kAtom_mass);
@@ -571,6 +582,7 @@ TEST(Backend, StepRecordsComponentSitesOfGraphedSteps)
 
 TEST(Backend, LoadKeepsStepGraphsOfUnchangedBindings)
 {
+    const GraphReplay replay;
     cpu::Frame frame(32);
     {
         auto mass = frame.span(kAtom_mass);

@@ -14,6 +14,11 @@
 namespace ATV::cpu::fem
 {
 
+namespace internal
+{
+struct PointLocation;
+}
+
 /// @brief A point of a quadrature rule on the reference element.
 struct QuadraturePoint
 {
@@ -103,6 +108,7 @@ class Element
     void gradients(const Vec3& at, std::span<Vec3> out) const;
 
   private:
+    friend struct internal::PointLocation;
     ElementTable table_;
     /// Coefficient of monomial m in shape function a, at `m * nodes + a`.
     std::vector<double> coefficient_;

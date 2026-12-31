@@ -101,7 +101,8 @@ TEST(XcCam, ExchangeMatchesStandaloneItyh)
     for (size_t i = 0; i < n; ++i)
     {
         SCOPED_TRACE(i);
-        const auto [rho, sigma] = inputs[i];
+        const double rho = inputs[i].x;
+        const double sigma = inputs[i].y;
         const auto& value = host[i];
         const std::array<double, 3> actual{value.energy, value.rho, value.sigma};
         std::array<double, 3> cpu;

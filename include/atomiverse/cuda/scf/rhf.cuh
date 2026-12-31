@@ -66,7 +66,7 @@ class ADC;
 namespace internal
 {
 class EspFit;
-struct IpRequest;
+class PostHF;
 } // namespace internal
 template <class Method>
 class TDA;
@@ -183,12 +183,10 @@ class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     /// @return Total energy [Hartree] and iterations of the converged SCF.
     ATV::electronic::EnergyResult calc_energy(const cpu::Frame& frame);
 
-#ifndef ATV_GPU_HIP
     /// @brief Run energy-only RHF and solve static singlet CPHF.
     /// @param frame Geometry in run units. Receives the RHF energy.
     /// @return Symmetric 3 × 3 dipole polarizability in atomic units.
     xt::xtensor<double, 2> polarizability(cpu::Frame& frame);
-#endif
 
     /// @brief Analytic nuclear forces after a device SCF.
     /// @param frame Geometry [Å, Z]; forces [eV/Å] and energy [eV] written.
@@ -246,7 +244,7 @@ class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     friend class internal::EspFit;
     friend class SelectedCI;
     friend class ADC;
-    void run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip, internal::EspFit* esp = nullptr);
+    void run_readonly_(const cpu::Frame& frame, internal::PostHF* post, internal::EspFit* esp = nullptr);
     friend class TDA<RHF>;
     friend class DirectRPA<RHF>;
     friend class TDHF<RHF>;
@@ -263,11 +261,10 @@ class RHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     ///        loop. `calc_energy(Frame&)` and the nested mount pass
     ///        `compute_force()`. `calc_energy(const Frame&)` passes false.
     /// @param host_current Nuclear Z was read at this call's host Frame boundary.
+    /// @param post Correlation method that continues from the converged reference.
     /// @return Iterations executed.
-    template <class Correlation = MP2>
     int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nuclear_forces, bool host_current = false,
-                    Correlation* correlation = nullptr, bool accumulate = false, SelectedCI* selected = nullptr,
-                    internal::IpRequest* ip = nullptr, internal::EspFit* esp = nullptr, const AfterSCF& after = {},
+                    internal::PostHF* post = nullptr, internal::EspFit* esp = nullptr, const AfterSCF& after = {},
                     internal::PolarResponse* response = nullptr, Populations* populations = nullptr);
 
     /// @brief Walk this Driver's Plan once (one SCF iteration).

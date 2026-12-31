@@ -2,6 +2,7 @@
 /// @brief Device reduction and publication of optimizer metrics.
 
 #include "atomiverse/cuda/device/allocation.cuh"
+#include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <cmath>
 
 #include "atomiverse/cuda/device/error.cuh"

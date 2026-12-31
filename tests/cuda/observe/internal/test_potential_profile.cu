@@ -6,7 +6,8 @@
 #include "atomiverse/cuda/observe/internal/potential_profile.cuh"
 #include <gtest/gtest.h>
 
-using namespace ATV;
+namespace ATV
+{
 
 TEST(PotentialProfile, LaunchIntegratesHalfOpenSlabsAcrossScanBlocks)
 {
@@ -101,3 +102,5 @@ TEST(PotentialProfile, OnRetrieveRemembersInvalidResidentAreaUntilRetrieval)
     sampler.destroy({runtime, frame});
     ATV::cuda::destroy(frame);
 }
+
+} // namespace ATV

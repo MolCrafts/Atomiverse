@@ -259,11 +259,11 @@ __global__ void interact(Tiles t, Work w, Frame::Atoms atoms, ForceFault* fault,
         if (forces)
         {
             const auto group = warp::subgroup();
-            const cooperative_groups::plus<double> sum{};
+            const warp::Plus<double> sum{};
             center.x = warp::reduce(group, center.x, sum);
             center.y = warp::reduce(group, center.y, sum);
             center.z = warp::reduce(group, center.z, sum);
-            if (!cooperative_groups::__v1::thread_block_tile<32, cooperative_groups::__v1::thread_block>::thread_rank())
+            if (!warp::lane())
                 deposit(atoms, fault, i, center);
         }
     }

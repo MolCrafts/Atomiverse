@@ -5,9 +5,9 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/path/internal/pimd_modes.cuh"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <atomiverse/cuda/device/compat/curand_kernel.h>
 #include <cmath>
-#include <cub/device/device_reduce.cuh>
 #include <limits>
 #include <utility>
 

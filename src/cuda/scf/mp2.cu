@@ -417,7 +417,7 @@ void MP2::build_on(cuda::Context& ctx, cuda::Frame& frame)
     if (!mf_)
         throw std::logic_error("cuda::scf::MP2: moved-from reference");
     mf_->build_on(ctx, frame);
-    prepare_device_(mf_->workspace(), ctx, frame, true);
+    prepare(mf_->workspace(), nullptr, ctx, frame, true);
 }
 
 void MP2::destroy_on(cuda::Context& ctx, cuda::Frame& frame)
@@ -439,7 +439,7 @@ BigInt MP2::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt bud
     }
     try
     {
-        return mf_->drive_loop_(ctx, frame, ATV::detail::iteration_cap(budget), false, false, this, true);
+        return mf_->drive_loop_(ctx, frame, ATV::detail::iteration_cap(budget), false, false, this);
     }
     catch (...)
     {
@@ -448,20 +448,21 @@ BigInt MP2::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, BigInt bud
     }
 }
 
-void MP2::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool accumulate)
+void MP2::prepare(const SCFWorkspace& ws, const internal::UhfBeta* beta, cuda::Context& ctx, cuda::Frame& frame,
+                  bool nested)
 {
     auto* const stream = static_cast<cudaStream_t>(ctx.stream);
     // A nested solve keeps the scratch next to the workspace of its RHF.
     if (!device_)
     {
         auto device = std::make_unique<internal::MP2Device>();
-        device->build(ws, frozen_, os_scale_, ss_scale_, workspace_budget_bytes_, frame, stream);
+        device->build(ws, frozen_, os_scale_, ss_scale_, workspace_budget_bytes_, frame, stream, beta);
         device_ = std::move(device);
     }
-    device_->begin(frame, accumulate, stream);
+    device_->begin(frame, nested, stream);
 }
 
-void MP2::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool /*unused*/)
+void MP2::evaluate(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame)
 {
     // A nested evaluator publishes only to the parent's device Frame, and
     // `retrieve_nested` reports an invalid result at the end of the run.
@@ -474,14 +475,15 @@ void MP2::retrieve_nested(cuda::Context& ctx)
         device_->validate(static_cast<cudaStream_t>(ctx.stream));
 }
 
-double MP2::retrieve_result_(cuda::Context& ctx)
+std::optional<double> MP2::retrieve(cuda::Context& ctx)
 {
     double reference = 0.0;
     const auto candidate = device_->result(static_cast<cudaStream_t>(ctx.stream), reference);
     result_ = candidate;
-    device_.reset();
     return reference;
 }
+
+void MP2::release() noexcept { device_.reset(); }
 
 cpu::scf::MP2Result MP2::solve_(cpu::Frame& frame, bool write, const cpu::scf::SCFInitialGuess* guess)
 {
@@ -508,7 +510,7 @@ cpu::scf::MP2Result MP2::solve_(cpu::Frame& frame, bool write, const cpu::scf::S
         auto& ctx = mf_->backend_->context();
         ctx.exec.forces_requested = false;
         ctx.exec.stress_requested = false;
-        mf_->drive_loop_(ctx, mf_->backend_->frame(), mf_->max_iter(), false, true, this, false);
+        mf_->drive_loop_(ctx, mf_->backend_->frame(), mf_->max_iter(), false, true, this);
         if (write)
         {
             mf_->teardown_pass(frame, false);
@@ -522,7 +524,6 @@ cpu::scf::MP2Result MP2::solve_(cpu::Frame& frame, bool write, const cpu::scf::S
     {
         const auto failure = std::current_exception();
         mf_->energy_available_ = false;
-        device_.reset();
         ATV::detail::cleanup("cuda::scf::MP2", [&] { mf_->release_backend_(); });
         std::rethrow_exception(failure);
     }

@@ -61,11 +61,7 @@ class StatusWindow
         // The stream orders this copy before its callback and the next copy,
         // so one pinned record is enough.
         ATV_CUDA_CHECK(cudaMemcpyAsync(host_, status, sizeof(Status), cudaMemcpyDeviceToHost, stream_));
-#ifdef ATV_GPU_HIP
-        ATV_CUDA_CHECK(hipLaunchHostFunc(stream_, deliver_, this));
-#else
         ATV_CUDA_CHECK(cudaLaunchHostFunc(stream_, deliver_, this));
-#endif
     }
 
     /// @brief Wait for every enqueued copy.
@@ -94,11 +90,7 @@ class StatusWindow
         // late, to report that error instead of waiting forever.
         while (!ready_.wait_for(lock, std::chrono::seconds(1), [&] { return pending_ <= unread; }))
         {
-#ifdef ATV_GPU_HIP
-            const auto status = hipStreamQuery(stream_);
-#else
             const auto status = cudaStreamQuery(stream_);
-#endif
             if (status != cudaErrorNotReady)
                 ATV_CUDA_CHECK(status);
         }

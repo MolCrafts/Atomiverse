@@ -4,6 +4,7 @@
 
 #include "atomiverse/cpu/scf/ccsd.h"
 #include "atomiverse/cpu/scf/internal/correlation_controls.h"
+#include "atomiverse/cuda/scf/internal/post_hf.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
 
@@ -12,7 +13,7 @@ namespace ATV::cuda::scf
 
 /// @brief All-electron closed-shell CCSD energy with device amplitude iteration.
 template <>
-class CCSD<RHF> : public cpu::scf::internal::AmplitudeIteration
+class CCSD<RHF> : public cpu::scf::internal::AmplitudeIteration, private internal::PostHF
 {
   public:
     /// @brief Bind the canonical reference.
@@ -32,12 +33,13 @@ class CCSD<RHF> : public cpu::scf::internal::AmplitudeIteration
     [[nodiscard]] bool converged() const { return result_.converged; }
 
   private:
-    friend class RHF;
     struct Storage;
     std::shared_ptr<Storage> storage_;
-    void prepare_device_(const SCFWorkspace& /*ws*/, cuda::Context& /*ctx*/, cuda::Frame& /*frame*/, bool /*unused*/);
-    void evaluate_device_(const SCFWorkspace& /*ws*/, cuda::Context& /*ctx*/, cuda::Frame& /*frame*/, bool /*unused*/);
-    double retrieve_result_(cuda::Context& /*ctx*/);
+    void prepare(const SCFWorkspace& ws, const internal::UhfBeta* beta, cuda::Context& ctx, cuda::Frame& frame,
+                 bool nested) override;
+    void evaluate(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame) override;
+    std::optional<double> retrieve(cuda::Context& ctx) override;
+    void release() noexcept override;
     RHF& mf_;
     cpu::scf::CCSDResult result_{};
 };
@@ -74,7 +76,6 @@ class CCSD<UHF> : public cpu::scf::internal::AmplitudeIteration
     [[nodiscard]] double residual_max() const { return maximum_; }
 
   private:
-    friend class UHF;
     void solve(cuda::Context& /*ctx*/, cuda::Frame& /*frame*/, internal::UhfScfCycle& reference);
     UHF& mf_;
     cpu::scf::CCSDResult result_{};

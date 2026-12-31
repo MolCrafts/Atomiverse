@@ -201,7 +201,13 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::add_ties
 
+::: ATV::cpu::add_surface_ties
+
+::: ATV::cpu::SolidCoupling
+
 ::: ATV::cpu::ElasticSolid
+
+::: ATV::cpu::ElasticSolid::coupling
 
 ::: ATV::cpu::ElasticSolid::set_element
 

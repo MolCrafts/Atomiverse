@@ -86,9 +86,7 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
   private:
     friend struct internal::NddoWorkspace;
     explicit NddoMethod(const ATV::semiempirical::NddoControls& controls);
-#ifndef ATV_GPU_HIP
     void retrieve_nested(cuda::Context& ctx) override;
-#endif
     bool has_result_() const noexcept;
     void start_();
     void standalone_(const cpu::Frame& frame);

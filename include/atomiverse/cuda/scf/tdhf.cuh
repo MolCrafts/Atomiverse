@@ -30,7 +30,6 @@ class TDA<UHF>
     std::array<xt::xtensor<double, 3>, 2> x_;
 };
 
-#ifndef ATV_GPU_HIP
 /// @brief Cartesian TDHF on a standalone closed-shell RHF reference.
 template <>
 class TDHF<RHF>
@@ -49,5 +48,4 @@ class TDHF<RHF>
   private:
     const RHF& mf_;
 };
-#endif
 } // namespace ATV::cuda::scf

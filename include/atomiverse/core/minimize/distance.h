@@ -20,10 +20,11 @@ struct DistanceThresholds
             throw std::invalid_argument("Use positive force and fractional distance thresholds");
     }
 
+    [[nodiscard]]
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        [[nodiscard]] Verdict verdict(const ConvergenceMetrics& metrics) const
+        Verdict verdict(const ConvergenceMetrics& metrics) const
     {
         return metrics.max_force <= force && metrics.residual <= tolerance ? Verdict::Converged : Verdict::Continue;
     }

@@ -61,7 +61,7 @@ inline constexpr double kSpinExchangeDensityFloor = 0.5e-12;
 // CPU can reuse the cube root from correlation. Differentiate in t = s²,
 // never in |∇ρ|. Molecular batches retain the analytic PW86 derivative.
 template <bool small_gradient_mask = true>
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
     inline void gga_exchange_spin(double rho, double rho13, double sigma, double& energy, double& vrho, double& vsigma,

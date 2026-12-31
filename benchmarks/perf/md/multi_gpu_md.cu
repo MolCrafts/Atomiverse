@@ -1,12 +1,12 @@
 /// @file benchmarks/perf/md/multi_gpu_md.cu
-/// @brief md.multi-gpu-nve-cuda: two-GPU `MultiGpu::run_nve_pe` on a bonded LJ
+/// @brief md.multi-gpu-nve-cuda: `MultiGpu::run_nve_pe` on a bonded LJ
 ///        lattice whose atoms drift across the subdomain boundary, so every
 ///        reneighbor migrates atoms. A sample is --steps (default 200) NVE
 ///        steps of a --size³ lattice (default 32); --param reneigh=K
-///        (default 10). Each sample's step loop is the `multi_gpu/run` NVTX
+///        (default 10), --param gpus=N (default 2). Each sample's step loop is the `multi_gpu/run` NVTX
 ///        range, the window of the nsys check (no host
 ///        synchronization, no blocking copy). Check: atoms are conserved
-///        across the migrations. Needs 2 visible GPUs.
+///        across the migrations. Fewer than N visible GPUs is a usage error.
 #include <algorithm>
 #include <cmath>
 #include <string>
@@ -70,7 +70,7 @@ cpu::Frame make_drifting_chains(int side)
 ATV_PERF_CASE(s, {"md.multi-gpu-nve-cuda",
                   Backend::cuda,
                   Scope::steady_loop,
-                  "two-GPU NVE with migration every reneighbor (sync-free loop)",
+                  "multi-GPU NVE with migration every reneighbor (sync-free loop)",
                   {"drifting-chains"},
                   0.03,
                   1e-5})
@@ -78,28 +78,45 @@ ATV_PERF_CASE(s, {"md.multi-gpu-nve-cuda",
     const int side = s.size(32);
     const BigInt steps = s.steps(200);
     const int reneigh = static_cast<int>(s.param_number("reneigh", 10));
-    if (side < 8 || steps < 1 || reneigh < 1)
+    const int gpus = static_cast<int>(s.param_number("gpus", 2));
+    if (side < 8 || steps < 1 || reneigh < 1 || gpus < 1)
     {
-        throw UsageError("md.multi-gpu-nve-cuda: --size >= 8, --steps >= 1 and "
-                         "--param reneigh >= 1 required");
+        throw UsageError("md.multi-gpu-nve-cuda: --size >= 8, --steps >= 1, "
+                         "--param reneigh >= 1 and --param gpus >= 1 required");
     }
     int visible = 0;
     ATV_CUDA_CHECK(cudaGetDeviceCount(&visible));
-    if (visible < 2)
-        throw UsageError("md.multi-gpu-nve-cuda needs 2 visible GPUs, found " + std::to_string(visible));
+    if (visible < gpus)
+    {
+        throw UsageError("md.multi-gpu-nve-cuda: --param gpus=" + std::to_string(gpus) +
+                         " needs that many visible GPUs, found " + std::to_string(visible));
+    }
 
-    cuda::md::MultiGpu mg(2);
+    cuda::md::MultiGpu mg(gpus);
     const cpu::Frame g = make_drifting_chains(side);
     // The lattice drifts along x as a whole, so its x-layers (side^2 atoms,
-    // spacing 1.2) cross the subdomain faces one whole layer at a time; a
-    // subdomain owns side^3/2 atoms, one layer is 2/side of them. The ghost
-    // band of cutoff + skin = 2.8 holds 2 to 3 layers per face. A halo
-    // transfer reserves (1 + ghost_headroom) x the rows it first carried (2
-    // layers per face, so >= 0.5), and a subdomain's rows past its owned ones
-    // hold 2 faces x 3 layers of ghosts plus a layer and a half of migrants;
-    // a migration channel carries a layer and a half.
-    const double layer = 2.0 / side;
-    mg.partition(g, std::max(0.5, 7.5 * layer), 1.5 * layer);
+    // spacing 1.2) cross the subdomain faces one whole layer at a time. With d
+    // subdomains along an axis one layer is d/side of the rows a subdomain
+    // owns. The ghost band of cutoff + skin = 2.8 holds 2 to 3 layers per face.
+    // A halo transfer reserves (1 + ghost_headroom) x the rows it first carried
+    // (2 layers per face, so >= 0.5). A subdomain's rows past its owned ones
+    // hold 2 faces x 3 layers of ghosts plus a layer and a half of migrants on
+    // each split axis, and the edges and corners between them; a migration
+    // channel carries a layer and a half. The chains condense from step 500 on
+    // and one half of the box gathers a third more atoms (32^3 atoms, 1400
+    // steps): every reserve holds half as much again.
+    constexpr double condensed = 1.5;
+    const double extent = side * 1.2;
+    double rows = 1.0, layer = 0.0;
+    for (const int d : cuda::SpatialGrid(gpus, extent, extent, extent).dims())
+    {
+        if (d == 1)
+            continue;
+        const double share = static_cast<double>(d) / side;
+        rows *= 1.0 + 7.5 * share;
+        layer = std::max(layer, share);
+    }
+    mg.partition(g, std::max(0.5, condensed * rows - 1.0), condensed * 1.5 * layer);
     mg.setup_force_engine(2.5, 1.0, 1.0, 0.3);
     mg.setup_bonded({100.0}, {1.2});
     mg.enable_special_bonds();
@@ -112,8 +129,9 @@ ATV_PERF_CASE(s, {"md.multi-gpu-nve-cuda",
     s.check_invariant("atoms_lost", owned - g.nlocal(), 0.0, "atoms",
                       "migration moves atoms between subdomains, never "
                       "creates or drops them");
-    s.metric("owned_gpu0", mg.n_local(0), "atoms");
-    s.metric("owned_gpu1", mg.n_local(1), "atoms");
+    s.metric("gpus", mg.count(), "count");
+    for (int d = 0; d < mg.count(); ++d)
+        s.metric("owned_gpu" + std::to_string(d), mg.n_local(d), "atoms");
 }
 
 } // namespace

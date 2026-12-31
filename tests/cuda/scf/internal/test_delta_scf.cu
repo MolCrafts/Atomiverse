@@ -3,9 +3,10 @@
 #include <cmath>
 #include <gtest/gtest.h>
 
+namespace ATV
+{
 namespace
 {
-using namespace ATV;
 using namespace ATV::cuda::scf::internal;
 
 TEST(DeltaScf, SelectBreaksTiesByOriginalIndexAndRefreshesOnlyMom)
@@ -44,3 +45,5 @@ TEST(DeltaScf, SelectBreaksTiesByOriginalIndexAndRefreshesOnlyMom)
     EXPECT_EQ(cublasDestroy(handle), CUBLAS_STATUS_SUCCESS);
 }
 } // namespace
+
+} // namespace ATV

@@ -52,9 +52,9 @@ TEST(FCIDevice, EvaluateDeviceMatchesDenseCiAcrossSolverRoutes)
         upload(&ws.d_V_nuc, &nuclear, 1);
         upload(&frame.scalars, &scalars, 1);
         cuda::scf::internal::FCIDevice device({ctx.stream, frame, 0});
-        device.prepare_device_(ws, ctx, frame, false);
-        device.evaluate_device_(ws, ctx, frame, true);
-        EXPECT_NEAR(device.retrieve_result_(ctx), -9, 1e-13);
+        device.prepare(ws, nullptr, ctx, frame, false);
+        device.evaluate(ws, ctx, frame);
+        EXPECT_NEAR(device.retrieve(ctx).value(), -9, 1e-13);
         EXPECT_NEAR(device.result().e_fci, expected, 1e-10);
         EXPECT_NEAR(device.result().e_corr, expected + 9, 1e-10);
         cudaFree(ws.C);
@@ -73,6 +73,6 @@ TEST(FCIDevice, PrepareDeviceRejectsOversizedSector)
     ws.n = 8;
     ws.n_occ = 4;
     cuda::scf::internal::FCIDevice device({ctx.stream, frame, 0});
-    EXPECT_THROW(device.prepare_device_(ws, ctx, frame, false), std::invalid_argument);
+    EXPECT_THROW(device.prepare(ws, nullptr, ctx, frame, false), std::invalid_argument);
 }
 } // namespace

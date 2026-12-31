@@ -7,6 +7,7 @@
 
 #include "atomiverse/cpu/scf/mp2.h"
 #include "atomiverse/cuda/driver/driver_node.h"
+#include "atomiverse/cuda/scf/internal/post_hf.cuh"
 
 namespace ATV::cpu::scf
 {
@@ -36,7 +37,7 @@ class MP2Device;
 /// energies and AO integrals remain on device through correlation. Only the
 /// final scalar result and requested Frame output are retrieved. Nuclear
 /// forces are unavailable; mounting in a force-requesting phase throws.
-class MP2 : public cuda::DriverNode
+class MP2 : public cuda::DriverNode, private internal::PostHF
 {
   public:
     [[nodiscard]] bool uses_electronic_frame() const override { return true; }
@@ -115,11 +116,11 @@ class MP2 : public cuda::DriverNode
     void destroy_on(cuda::Context& ctx, cuda::Frame& frame) override;
 
   private:
-    friend class RHF;
-    friend class UHF;
-    void prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool accumulate);
-    void evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool retrieve);
-    double retrieve_result_(cuda::Context& ctx);
+    void prepare(const SCFWorkspace& ws, const internal::UhfBeta* beta, cuda::Context& ctx, cuda::Frame& frame,
+                 bool nested) override;
+    void evaluate(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame) override;
+    std::optional<double> retrieve(cuda::Context& ctx) override;
+    void release() noexcept override;
     cpu::scf::MP2Result solve_(cpu::Frame& frame, bool write, const cpu::scf::SCFInitialGuess* guess = nullptr);
 
     int frozen_ = 0;

@@ -3,6 +3,7 @@
 #include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/internal/ip_adc.cuh"
+#include "atomiverse/cuda/scf/internal/post_hf.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
@@ -10,24 +11,48 @@
 #include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <cmath>
 #include <numbers>
+#include <optional>
 #include <stdexcept>
+#include <utility>
 
 namespace ATV::cuda::scf
 {
+namespace
+{
+/// @brief One IP-ADC request on the converged orbitals of an RHF run.
+struct IpAdc final : internal::PostHF
+{
+    explicit IpAdc(internal::IpRequest wanted) : request(std::move(wanted)) {}
+    void prepare(const SCFWorkspace& ws, const internal::UhfBeta* /*beta*/, cuda::Context& ctx, cuda::Frame& frame,
+                 bool /*nested*/) override
+    {
+        device.emplace(ws, request, internal::SolverContext{ctx.stream, frame, 0});
+    }
+    void evaluate(const SCFWorkspace& ws, cuda::Context& /*ctx*/, cuda::Frame& /*frame*/) override
+    {
+        device->evaluate(ws);
+    }
+    void release() noexcept override { device.reset(); }
+
+    internal::IpRequest request;
+    std::optional<internal::IpAdcDevice> device;
+};
+} // namespace
+
 cpu::scf::IPADC2Result ADC::ip_adc2(const cpu::Frame& frame, int n_states) const
 {
-    internal::IpRequest request{0, n_states, {}};
-    hf_.run_readonly_(frame, &request);
-    return std::move(request.result);
+    IpAdc method({0, n_states, {}});
+    hf_.run_readonly_(frame, &method);
+    return std::move(method.request.result);
 }
 
 cpu::scf::IPADC2Result ADC::cvs_ip_adc2(const cpu::Frame& frame, int n_core, int n_states) const
 {
     if (n_core < 1)
         throw std::invalid_argument("ADC requires positive n_core");
-    internal::IpRequest request{n_core, n_states, {}};
-    hf_.run_readonly_(frame, &request);
-    return std::move(request.result);
+    IpAdc method({n_core, n_states, {}});
+    hf_.run_readonly_(frame, &method);
+    return std::move(method.request.result);
 }
 
 namespace internal
@@ -326,10 +351,8 @@ IpAdcDevice::IpAdcDevice(const SCFWorkspace& ws, IpRequest& request, SolverConte
     {
         check_blas(cublasCreate(&blas_));
         check_blas(cublasSetStream(blas_, stream));
-#ifndef ATV_GPU_HIP
         constexpr size_t work = 4 * 1024 * 1024;
         check_blas(cublasSetWorkspace(blas_, allocate(work / sizeof(double)), work));
-#endif
         first_ = allocate(n * n * n);
         second_ = allocate(v * n * n);
         int terms = o * v * o * v;

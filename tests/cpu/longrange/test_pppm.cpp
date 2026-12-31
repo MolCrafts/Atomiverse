@@ -535,6 +535,12 @@ TEST(KSpacePPPM, ConstructorRejectsInvalidSlabFactors)
         EXPECT_THROW(cpu::KSpacePPPM(pair, {16, 16, 48}, 5, factor), std::invalid_argument);
 }
 
+TEST(KSpacePPPM, ConstructorRejectsAnEvaluatorWithoutChargeSites)
+{
+    const cpu::KSpacePPPM atoms(.4, std::array{16, 16, 16});
+    EXPECT_THROW(cpu::KSpacePPPM(atoms, {16, 16, 16}), std::invalid_argument);
+}
+
 TEST(KSpacePPPM, BuildRequiresPeriodicPlaneAndOpenNormalForSlab)
 {
     const cpu::PairLJCutTip4pLong pair{1, 2, .15, .9572, 1.8, 1, 3, 5, 6, .4};

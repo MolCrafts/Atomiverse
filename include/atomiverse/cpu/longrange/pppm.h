@@ -90,7 +90,7 @@
 
 namespace ATV::cpu
 {
-class PairLJCutTip4pLong;
+class LongRangeParticipant;
 namespace internal
 {
 struct Tip4pSites;
@@ -200,12 +200,13 @@ class KSpacePPPM : public cpu::KSpace
     KSpacePPPM(double alpha, std::array<int, 3> mesh, int order = 6, std::optional<int> fft_ranks = std::nullopt,
                std::optional<double> charge_threshold = std::nullopt, bool staggered = false);
     /// @brief Assign and gather charges at implicit TIP4P sites.
-    /// @param pair Real evaluator supplying geometry and inverse splitting length by value.
+    /// @param real Real-space evaluator; its contract supplies the sites and the inverse splitting length by value.
     /// @param mesh Grid dimensions in points, including any z padding.
     /// @param order Assignment order.
     /// @param slab_factor Dimensionless z period multiplier (>1) for neutral, orthorhombic
     ///        films periodic in xy and open in z. Omit for three-dimensional periodicity.
-    KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh, int order = 5,
+    /// @throws std::invalid_argument if @p real keeps its charges at the atoms.
+    KSpacePPPM(const LongRangeParticipant& real, std::array<int, 3> mesh, int order = 5,
                std::optional<double> slab_factor = std::nullopt);
     /// @brief Reciprocal z padding of an implicit water film.
     /// @return Dimensionless period multiplier, absent for a periodic cell.

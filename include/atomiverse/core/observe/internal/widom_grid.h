@@ -46,18 +46,18 @@ struct WidomGrid
         double length, inverse;
         int cells;
 
-        ATV_WIDOM_HD [[nodiscard]] int bin(double coordinate) const
+        [[nodiscard]] ATV_WIDOM_HD int bin(double coordinate) const
         {
             const double f = coordinate * inverse;
             const int i = static_cast<int>((f - std::floor(f)) * cells);
             return i < cells ? i : cells - 1;
         }
-        ATV_WIDOM_HD [[nodiscard]] int neighbor(int i, int offset) const
+        [[nodiscard]] ATV_WIDOM_HD int neighbor(int i, int offset) const
         {
             const int j = i + offset - 1;
             return j < 0 ? cells - 1 : (j == cells ? 0 : j);
         }
-        ATV_WIDOM_HD [[nodiscard]] double image(double d) const { return d - length * std::nearbyint(d * inverse); }
+        [[nodiscard]] ATV_WIDOM_HD double image(double d) const { return d - length * std::nearbyint(d * inverse); }
     };
 
     WidomGrid() = default;
@@ -76,7 +76,7 @@ struct WidomGrid
     }
 
     Axis x{}, y{}, z{};
-    ATV_WIDOM_HD [[nodiscard]] int index(int i, int j, int k) const { return (k * y.cells + j) * x.cells + i; }
+    [[nodiscard]] ATV_WIDOM_HD int index(int i, int j, int k) const { return (k * y.cells + j) * x.cells + i; }
 };
 
 } // namespace ATV::observe::internal

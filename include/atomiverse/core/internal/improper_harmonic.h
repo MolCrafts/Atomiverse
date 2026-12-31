@@ -32,7 +32,7 @@ struct HarmonicImproperView
     const double* K;
     const double* chi0;
 
-    ATV_GEOM_HD [[nodiscard]] bool enabled(int t) const { return K[t] != 0.0; }
+    [[nodiscard]] ATV_GEOM_HD bool enabled(int t) const { return K[t] != 0.0; }
 
     // Use the principal signed angle. The displacement itself is not wrapped.
     ATV_GEOM_HD void evaluate(int t, const dihedral_geom::Geometry& g, double& energy, double& first) const

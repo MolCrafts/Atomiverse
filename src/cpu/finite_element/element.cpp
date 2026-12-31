@@ -1,11 +1,13 @@
 #include "atomiverse/cpu/finite_element/element.h"
 
 #include "atomiverse/cpu/finite_element/internal/enhanced_strain.h"
+#include "atomiverse/cpu/finite_element/internal/point_location.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 #include <vector>
@@ -397,7 +399,8 @@ bool internal::integrate_enhanced(const LinearHexahedron& element, std::span<con
     });
 }
 
-std::optional<Vec3> locate(const Element& element, std::span<const Vec3> position, const Vec3& point)
+std::optional<internal::PointLocation> internal::PointLocation::find(const Element& element,
+                                                                     std::span<const Vec3> position, const Vec3& point)
 {
     constexpr int kSteps = 30; // one is enough where the edges are straight
     constexpr double kConverged = 1e-13;
@@ -424,14 +427,47 @@ std::optional<Vec3> locate(const Element& element, std::span<const Vec3> positio
         // Convergence of the tangential step alone also accepts points off the element.
         if (element.dimension() == 1 && gap.norm() > kEdgeSlack * measure)
             return std::nullopt;
-        if (element.dimension() == 2 &&
-            std::abs(gap.dot(dual[0].cross(dual[1]))) * measure > kEdgeSlack * std::sqrt(measure))
+        const Vec3 normal = dual[0].cross(dual[1]);
+        if (element.dimension() == 2 && std::abs(gap.dot(normal)) * measure > kEdgeSlack * std::sqrt(measure))
             return std::nullopt;
         if (!element.contains(at))
             return std::nullopt;
-        return at;
+
+        // A thin element can amplify roundoff in its reference coordinates.
+        // Propagate the physical coordinate scales through each side gradient.
+        // In particular, tangential length alone gives no slack normal to a flat face.
+        constexpr double kRoundoff = 32 * std::numeric_limits<double>::epsilon();
+        Vec3 extent;
+        for (const auto& node : position)
+        {
+            for (int d = 0; d < 3; ++d)
+                extent[d] = std::max(extent[d], std::abs(node[d] - position[0][d]));
+        }
+        const auto tolerance = [&](const Vec3& gradient) {
+            double scale = 0;
+            for (int d = 0; d < 3; ++d)
+                scale += extent[d] * std::abs(gradient[d]);
+            return kRoundoff * scale;
+        };
+        const bool on_surface = element.dimension() != 2 || std::abs(gap.dot(normal)) <= tolerance(normal);
+        const bool on_line = element.dimension() != 1 || gap.cross(dual[0]).norm() <= kRoundoff;
+        const bool within = std::ranges::all_of(element.table_.sides, [&](const Side& side) {
+            Vec3 gradient;
+            for (int d = 0; d < element.dimension(); ++d)
+                gradient = gradient + dual[d] * side.normal[d];
+            return side.normal.dot(at) + side.offset >= -std::max(kRoundoff, tolerance(gradient));
+        });
+        return PointLocation{at, on_line && on_surface && within};
     }
     return std::nullopt;
+}
+
+std::optional<Vec3> locate(const Element& element, std::span<const Vec3> position, const Vec3& point)
+{
+    const auto location = internal::PointLocation::find(element, position, point);
+    if (!location)
+        return std::nullopt;
+    return location->at;
 }
 
 } // namespace ATV::cpu::fem

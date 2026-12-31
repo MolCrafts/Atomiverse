@@ -14,7 +14,7 @@
 
 #include "atomiverse/core/planewave/dispersion.h"
 
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_D3_HD __host__ __device__
 #else
 #define ATV_D3_HD

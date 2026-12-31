@@ -5,9 +5,11 @@
 #include "atomiverse/cuda/semiempirical/gasteiger.cuh"
 #include <numeric>
 
+// Inside ATV: with `using namespace ATV` nvcc 13.2 cannot tell ATV::cuda from ::cuda.
+namespace ATV
+{
 namespace
 {
-using namespace ATV;
 using namespace atv_perf;
 
 template <class Driver, class Method>
@@ -77,3 +79,4 @@ ATV_PERF_CASE(s, {"semiempirical.gasteiger-cuda",
     fluorinated_alkane<ATV::cuda::Evaluate, ATV::cuda::semiempirical::GasteigerCharges>(s);
 }
 } // namespace
+} // namespace ATV

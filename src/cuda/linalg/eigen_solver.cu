@@ -369,12 +369,7 @@ void EigenSolver::launch(int n, const double* matrix, double* vectors, double* v
     else
     {
         void* args[] = {&matrix, &d_work_, &vectors, &values, &n, &status};
-#ifdef ATV_GPU_HIP
-        ATV_CUDA_CHECK(hipLaunchCooperativeKernel(reinterpret_cast<void*>(large_jacobi_kernel), blocks_, kThreads, args,
-                                                  0, stream));
-#else
         ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(large_jacobi_kernel, blocks_, kThreads, args, 0, stream));
-#endif
     }
     if (first_error)
     {

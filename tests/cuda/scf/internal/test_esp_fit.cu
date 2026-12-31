@@ -5,7 +5,8 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include <gtest/gtest.h>
 
-using namespace ATV;
+namespace ATV
+{
 
 TEST(EspFit, ElectronicPotentialIntegratesCartesianGPair)
 {
@@ -40,3 +41,5 @@ TEST(EspFit, ElectronicPotentialIntegratesCartesianGPair)
     // Integral of x^8 exp(-r^2)/r: angular factor 4π/9, radial Γ(5)/2.
     EXPECT_NEAR(value, 16 * units::pi / 3, 1e-12);
 }
+
+} // namespace ATV

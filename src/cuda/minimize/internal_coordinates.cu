@@ -360,13 +360,8 @@ struct WilsonTrials::Storage
         if (blocks)
         {
             void* args[] = {&view, &small, &end, &box, &cap, static_cast<void*>(&gradient)};
-#ifdef ATV_GPU_HIP
-            ATV_CUDA_CHECK(hipLaunchCooperativeKernel(reinterpret_cast<void*>(process<stage, true>), blocks,
-                                                      WilsonBlock<>::threads, args, 0, stream));
-#else
             ATV_CUDA_CHECK(
                 cudaLaunchCooperativeKernel(process<stage, true>, blocks, WilsonBlock<>::threads, args, 0, stream));
-#endif
         }
     }
 

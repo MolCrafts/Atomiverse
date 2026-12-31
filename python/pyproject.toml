@@ -20,7 +20,7 @@ requires-python = ">=3.12"
 dependencies = ["numpy", "molcrafts-molpy", "typer>=0.12"]
 
 [project.optional-dependencies]
-dev      = ["pytest", "pytest-cov", "numpy"]
+dev      = ["pytest", "pytest-cov", "pytest-xdist", "numpy"]
 # Native extension build (`python -m atomiverse compile`): scikit-build-core
 # and nanobind for the extension, maturin for molpy from the local checkout. Not
 # required for the pure wheel; the build runs without isolation, so all three

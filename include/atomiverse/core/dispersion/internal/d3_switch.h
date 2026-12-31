@@ -5,7 +5,7 @@ namespace ATV::dispersion::internal
 {
 // Smooth cutoff of the pair energy. Apply before the C6 contraction so
 // its coordination derivative also sees the switched energy.
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
 __host__ __device__
 #endif
     inline void switch_d3_pair(double r2, double cutoff, double width, double& energy, double& derivative_over_r)

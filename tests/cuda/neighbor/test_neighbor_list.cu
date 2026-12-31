@@ -834,5 +834,5 @@ TEST(NeighborList, LaunchWithClearGatePreservesListAndSetGateRebuildsInSameEvalu
 
 TEST(NeighborList, ProfileCategoryIsNeigh)
 {
-    EXPECT_EQ(cuda::NeighborList(2.5).profile_category(), ProfileCategory::neigh);
+    EXPECT_EQ(ATV::cuda::NeighborList(2.5).profile_category(), ProfileCategory::neigh);
 }

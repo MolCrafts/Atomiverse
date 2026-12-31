@@ -131,11 +131,7 @@ void Gfn1Filling::fill(const double* spectrum, double* occ, double* entropy, cud
     double width = width_;
     auto* stats = moments_;
     void* args[] = {&n, &pairs, &width, &spectrum, &occ, &entropy, &stats};
-#ifdef ATV_GPU_HIP
-    ATV_CUDA_CHECK(hipLaunchCooperativeKernel(reinterpret_cast<void*>(occupations), blocks_, threads, args, 0, stream));
-#else
     ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(occupations, blocks_, threads, args, 0, stream));
-#endif
 }
 
 void Gfn1Filling::excess(int shells, const int* offsets, const double* neutral, const double* density,

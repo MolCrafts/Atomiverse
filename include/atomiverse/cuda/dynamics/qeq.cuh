@@ -25,12 +25,10 @@ class QEq : public Component, public NeighborConsumer
     /// @param cutoff Inclusive coupling radius [length].
     /// @param qtot Constrained total [charge].
     explicit QEq(double cutoff, double qtot = 0.);
-#ifndef ATV_GPU_HIP
     /// @brief Equilibrate fixed sites on one GPU and replace only Frame charges.
     /// @param frame Full geometry and force-field types in Frame units.
     /// @param style Run units for parameters and diagnostics.
     void run(cpu::Frame& frame, std::string_view style);
-#endif
     /// @brief Count paired PCG updates.
     /// @return Updates for -chi and -1, zero for a direct solve.
     [[nodiscard]] std::array<int, 2> pcg_iterations() const { return iterations_; }

@@ -9,12 +9,11 @@
 #include "atomiverse/cuda/scf/kuhf.cuh"
 
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cub/device/device_radix_sort.cuh>
+#include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cufft.h>
 #include <climits>
-#include <cub/device/device_radix_sort.cuh>
-#include <cub/device/device_reduce.cuh>
-#include <cublas_v2.h>
-#include <cufft.h>
-#include <math_constants.h>
 #include <thrust/complex.h>
 #include <utility>
 
@@ -200,7 +199,7 @@ __global__ void check_energy(Arrays a, double tol)
         return;
     r.electronic = *a.sum;
     double e = r.electronic + a.enuc;
-    r.delta = r.iteration ? fabs(e - r.energy) : CUDART_INF;
+    r.delta = r.iteration ? fabs(e - r.energy) : HUGE_VAL;
     r.energy = e;
     ++r.iteration;
     if (!isfinite(e))

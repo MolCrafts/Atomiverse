@@ -11,9 +11,8 @@ compatibility: >-
 
 # Build and test Atomiverse on a cluster
 
-Start at the checkout root. Read the [build options](../../../docs/developer/project-contract.md)
-and [build rules](../../../AGENTS.md#build-and-gates). For test design and selection
-see [atomiverse-test](../atomiverse-test/SKILL.md).
+Start at the checkout root. Presets, options and compilers are in skill `atomiverse-build`,
+test design and selection in skill `atomiverse-test`. Submit a job only when asked.
 
 ## Prepare the node
 
@@ -22,7 +21,7 @@ see [atomiverse-test](../atomiverse-test/SKILL.md).
    uncertain, inspect the scheduler before trying again. Use one job per GPU.
 2. Keep site settings in a trusted shell file outside the repository. Set
    `ATV_ENV_FILE` to its absolute path. Both templates source it in a login shell.
-   Load the [development toolchain](../../../AGENTS.md#development-toolchains),
+   Load the toolchain of skill `atomiverse-build`,
    CMake, BLAS, FFTW and any MPI and CUDA modules there. Use matching
    `CC` and `CXX` or a CMake toolchain file. Verify the compiler version on
    the compute node. Give each toolchain a distinct `ATV_BUILD_DIR` if retaining builds.
@@ -73,8 +72,7 @@ cmake --preset cuda-unit -DATV_TEST_GPUS=2 &&
   ctest --test-dir build-cuda-unit --no-tests=error -L multigpu --output-on-failure
 ```
 
-For CUDA numerics also test `mixed` and `single` values of `ATV_CUDA_PREC_MODE`
-in separate builds.
+The precision modes to repeat are in skill `atomiverse-cuda`.
 
 ## Reuse a build or profile a run
 
@@ -87,7 +85,7 @@ in separate builds.
   It can use `$BUILD`. Never interpolate untrusted input. For benchmarks request
   the node exclusively, set `ATV_CMAKE_FLAGS=-DATV_BUILD_BENCHMARKS=ON`,
   `ATV_TARGETS=atv_perf`, `ATV_CTEST_RE='^$'` and `ATV_RUN='"$BUILD/bin/atv_perf" list'`.
-  Follow [the profiling workflow](../../../docs/developer/profiling.md#workflow)
+  Follow `docs/developer/profiling.md`, "Workflow",
   for measurements and Nsight. Leave `OMP_PROC_BIND` and `OMP_PLACES` unset
   when timing BLAS-bound paths.
 
@@ -95,9 +93,13 @@ in separate builds.
 
 Report the job reference, revision, hardware, compiler and version, configuration, selected tests,
 counts and exit status. For a test job require a nonempty selection and
-`status=0`. A staged copy may carry a [source stamp](../../../cmake/AtvSourceStamp.cmake).
+`status=0`. A staged copy may carry a source stamp (`cmake/AtvSourceStamp.cmake`).
 If the revision is unknown, avoid attributing results to a commit.
 
-After changing the templates run [the offline check](scripts/check_jobs.sh)
-with Bash and CMake 3.25+. It uses real CTest in a temporary project and
-requires no scheduler or GPU.
+## Gotchas
+
+- `module load` in a pipe runs in a subshell and loads nothing.
+- A test that asks for two GPUs or for more ranks than the job has must fail, not skip. Set
+  `ATV_TEST_GPUS` to what the scheduler gave.
+- A login node often has another CPU than the compute node. The code is built with
+  `-march=native`: build inside the job.

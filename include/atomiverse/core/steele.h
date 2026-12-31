@@ -65,10 +65,11 @@ struct Steele
         double force, energy;
     };
     // Caller has checked 0 < delta <= cutoff.
+    [[nodiscard]]
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        [[nodiscard]] Point evaluate(double delta, int sgn, double cutoff) const
+        Point evaluate(double delta, int sgn, double cutoff) const
     {
         const double rinv = 1.0 / delta;
         const double r2inv = rinv * rinv;

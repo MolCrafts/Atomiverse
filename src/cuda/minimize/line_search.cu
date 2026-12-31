@@ -10,6 +10,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include "atomiverse/cuda/minimize/internal/line_search.cuh"
+#include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <limits>
 #include <stdexcept>

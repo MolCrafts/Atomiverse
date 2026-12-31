@@ -570,7 +570,9 @@ cpu::scf::CCSDResult CCSD<UHF>::calc_energy(cpu::Frame& frame)
     if (units::needs_conversion(frame, "electronic"))
         return units::evaluate_in(frame, "electronic", [&](cpu::Frame& native) { return calc_energy(native); });
     cpu::Frame work(frame);
-    mf_.ground_state_(work, *this);
+    mf_.ground_state_(work, [this](cuda::Context& ctx, cuda::Frame& device, internal::UhfScfCycle& reference) {
+        solve(ctx, device, reference);
+    });
     frame.meta.get(kEnergy) = frame.meta.get(kEnergyElectronic) = result_.e_tot * units::kHartreeInEv;
     return result_;
 }
@@ -661,9 +663,7 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame, internal::UhfScfCy
     ATV_CUDA_CHECK(cudaMallocHost(&res.host, sizeof(Result)));
     check(cublasCreate(&res.handle));
     check(cublasSetStream(res.handle, stream));
-#ifndef ATV_GPU_HIP
     check(cublasSetWorkspace(res.handle, blas.data().get(), workspace));
-#endif
     // Row-major products. Reversing operands gives cuBLAS column-major views.
     auto gemm = [&](int m, int p, int k, const double* a, const double* b, double* out, bool ta = false,
                     bool tb = false, double alpha = 1, double beta = 0, int lda = 0, int ldb = 0, int ldc = 0) {

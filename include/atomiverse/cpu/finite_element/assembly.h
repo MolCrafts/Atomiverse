@@ -33,9 +33,10 @@ void for_each_element(const Frame& frame, const Element& element,
 ///         the node.
 SparseMatrix stiffness(const Frame& frame, const Element& element, const WeakForm& weak_form);
 
-/// @brief The mass of each node: the mass of an element is divided in
-///        proportion to ∫ N² of its nodes. Unlike row sums, this stays
-///        positive at the corners of quadratic elements. Hinton, Rock and
+/// @brief The mass of each node. Linear bricks use the row sums ∫ ρ N dV
+///        on the physical element, preserving its mass and first moments.
+///        Other elements use reference shares proportional to ∫ N², which
+///        stay positive at quadratic corners. Hinton, Rock and
 ///        Zienkiewicz, Earthq. Eng. Struct. Dyn. 4, 245 (1976).
 /// @param frame   The mesh.
 /// @param element The element it is made of.

@@ -109,10 +109,8 @@ void NddoMethod::start_()
 }
 void NddoMethod::release_backend_()
 {
-#ifndef ATV_GPU_HIP
     if (workspace_)
         workspace_->invalidate_graph();
-#endif
     std::exception_ptr failure;
     auto cleanup = [&](auto&& operation) {
         try
@@ -220,13 +218,11 @@ void NddoMethod::standalone_(const cpu::Frame& frame)
     ctx.exec.stress_requested = false;
     workspace_->ensure(this->backend_->frame(), static_cast<cudaStream_t>(ctx.stream));
     this->build_borrowed_(ctx, this->backend_->frame());
-#ifndef ATV_GPU_HIP
     if (multiplicity() == 1)
     {
         workspace_->setup(this->backend_->frame(), static_cast<cudaStream_t>(ctx.stream), this->plan(), max_iter(),
                           this->criteria_);
     }
-#endif
     last_stream_ = ctx.stream;
 }
 void NddoMethod::build(const cpu::Frame& frame)
@@ -261,10 +257,8 @@ int NddoMethod::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool 
     ctx.loop.metrics = &this->metrics_;
     last_stream_ = ctx.stream;
     workspace_->criterion.set_tolerances(density_tol(), energy_tol());
-#ifndef ATV_GPU_HIP
     if (multiplicity() == 1)
         return workspace_->solve(*this, ctx, frame, cap, accumulate);
-#endif
     auto* const stream = static_cast<cudaStream_t>(ctx.stream);
     if (accumulate)
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
@@ -528,11 +522,9 @@ void NddoMethod::invalidate_inputs(InputChange changes, cuda::Context& ctx, cuda
 {
     workspace_->accepted = false;
     workspace_->discard();
-#ifndef ATV_GPU_HIP
     auto* const stream = static_cast<cudaStream_t>(ctx.stream);
     workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
     workspace_->setup(frame, stream, this->plan(), max_iter(), this->criteria_);
-#endif
     for (auto* component : this->plan_.components())
         component->invalidate_inputs(changes, {ctx, frame});
 }
@@ -551,9 +543,7 @@ void NddoMethod::build_on(cuda::Context& ctx, cuda::Frame& frame)
     release_backend_();
     workspace_->attach(*this, ctx, frame);
 }
-#ifndef ATV_GPU_HIP
 void NddoMethod::retrieve_nested(cuda::Context& ctx) { workspace_->retrieve(*this, ctx, true); }
-#endif
 void NddoMethod::destroy_on(cuda::Context& ctx, cuda::Frame& frame)
 {
     if (!attached_)
@@ -564,16 +554,12 @@ void NddoMethod::destroy_on(cuda::Context& ctx, cuda::Frame& frame)
         attached_ = nullptr;
         last_stream_ = nullptr;
     });
-#ifndef ATV_GPU_HIP
     workspace_->invalidate_graph();
-#endif
     std::exception_ptr failure;
     try
     {
         ATV_CUDA_CHECK(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream)));
-#ifndef ATV_GPU_HIP
         workspace_->retrieve(*this, ctx, false);
-#endif
     }
     catch (...)
     {
@@ -600,15 +586,6 @@ BigInt NddoMethod::run_nested_erased(cuda::Context& ctx, cuda::Frame& frame, Big
     try
     {
         const int iterations = solve_(ctx, frame, ATV::detail::iteration_cap(budget), true);
-#ifdef ATV_GPU_HIP
-        if (!ctx.exec.initializing_forces && !ctx.exec.trial_evaluation)
-        {
-            if (!ctx.exec.evaluation_transaction)
-                throw std::logic_error("CUDA NDDO requires its parent's evaluation transaction");
-            ctx.exec.evaluation_transaction->enlist(*this);
-            workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
-        }
-#endif
         return iterations;
     }
     catch (...)

@@ -3,7 +3,7 @@
 namespace ATV::path::internal
 {
 
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_ARC_HD __host__ __device__
 #else
 #define ATV_ARC_HD

@@ -111,6 +111,11 @@ class Contact(Case):
     needs: tuple[str, ...] = ("ATV_BUILD_MD", "ATV_BUILD_FEM", "ATV_BUILD_POTENTIALS")
 
 
+class ProjectedSolid(Case):
+    name = "mass-projection"
+    needs = ("ATV_BUILD_MD", "ATV_BUILD_FEM", "ATV_BUILD_POTENTIALS")
+
+
 class DrivenNph(Case):
     name = "nph-bath"
     needs = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
@@ -120,6 +125,7 @@ ROWS = [
     AdiabaticPath(),
     HeatFlux(),
     Contact("continuum-contact", 0.001),
+    ProjectedSolid(),
     Dynamics("adaptive-timestep", lambda: _with_velocities(argon(), 94.4), _adaptive, 0.010, 400, 1e-4),
     Bath("berendsen", lambda: atv.md.thermostat.Berendsen(2.0, 0.02, 0.002, T_stop=0.25)),
     Bath("temp-rescale", lambda: atv.md.thermostat.TempRescale(2, 2.0, 0.25, 0.01, 0.5)),
@@ -305,6 +311,80 @@ def test_atom_and_free_solid_conserve_momentum(row, check):
         else:
             check("release_energy", abs(contact.last_energy), 0, "lj")
             check("release_force", np.abs([nodes["f" + k] for k in "xyz"]), 0, "lj")
+
+
+@cases("row", (row for row in ROWS if isinstance(row, ProjectedSolid)))
+def test_projected_solid_exchanges_no_net_work(row, check):
+    """Four unequal-mass sites on a loaded tetrahedron share three face modes."""
+    vertices = np.array([[0, 0, 0], [4, 0, 0], [0, 4, 0], [0, 0, -4]], dtype=float) + 10
+    h = np.array([[6, 1, 1], [4, 3, 1], [2, 3, 3], [4, 1, 3]]) / 8
+    xyz = np.vstack((h @ vertices[:3], [10.5, 10.5, 11]))
+    mass = np.array([1, 2, 1, 1, 0.5])[:, None]
+    initial = np.zeros((5, 3))
+    initial[0], initial[4] = [0.01, -0.02, 0.03], [0.04, 0.05, -0.08]
+    bonds = np.array([[0, 1], [1, 2], [2, 3], [3, 0], [0, 4]])
+    system = System(
+        np.full(5, 18),
+        xyz,
+        30 * np.eye(3),
+        "lj",
+        columns={"mass": mass[:, 0], **{"v" + k: v for k, v in zip("xyz", initial.T, strict=True)}},
+        topology={"bonds": bonds},
+    )
+    drift = []
+    for dt, stride in ((0.02, 5), (0.01, 10)):
+        frame = system.frame()
+        nodes, elements = molpy.Block(), molpy.Block()
+        load = np.zeros((4, 3))
+        load[1, 2] = 0.04
+        for k, axis in enumerate("xyz"):
+            nodes[axis] = vertices[:, k].copy()
+            nodes["u" + axis] = np.zeros(4)
+            nodes["u" + axis + "_load"] = load[:, k].copy()
+            nodes["u" + axis + "_held"] = np.array([0, 0, 0, 1], dtype=np.int32)
+        elements["nodes"] = np.array([[0, 2, 1, 3]], dtype=np.uint64)
+        frame["nodes"], frame["elements"] = nodes, elements
+        atv.multiscale.add_surface_ties(frame, [[0, 1, 2]], [4, 1, 3, 2], xyz[[3, 0, 2, 1]])
+        solid = atv.multiscale.ElasticSolid(density=1.0, coupling=atv.multiscale.SolidCoupling.MassProjection)
+        solid.set_element(atv.finite_element.LinearTetrahedron())
+        solid.set_weak_form(atv.finite_element.Elasticity(2.5, 0.25))
+        driver = atv.md.MD(units="lj")
+        driver.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+        driver.enable_profiling("off")
+        driver.set_evaluator(atv.potentials.bond.Harmonic([0.0, 0.5], [0.0, 1.0]))
+        driver.set_observer(solid)
+
+        energies, gaps, rates, reactions, powers = [], [], [], [], []
+        for steps in [0] + [stride] * 10:
+            driver.run(frame, steps)
+            atoms, nodes = frame["atoms"], frame["nodes"]
+            order = np.argsort(atoms["tag"])
+            x, v, f = (np.column_stack([atoms[p + k] for k in "xyz"])[order] for p in ("", "v", "f"))
+            u, w, g = (np.column_stack([nodes[p + k] for k in "xyz"])[:3] for p in ("u", "v", "f"))
+            mismatch = v[:4] - h @ w
+            if steps == 0:
+                # The unresolved mode has squared mass norm 7/2.
+                mode = np.array([1, -0.5, 1, -1])[:, None]
+                check("unresolved_mode", abs(mismatch - mode * initial[0] / 3.5), 1e-13, "lj")
+                # Initially the bonds and solid are unstrained, each corner has mass V / 4.
+                acceleration = (g + load[:3]) / (8 / 3)
+                check("initial_acceleration", abs(h.T @ (f[:4] - mass[:4] * (h @ acceleration))), 1e-13, "lj")
+            gaps.append(h.T @ (mass[:4] * (x[:4] - xyz[:4] - h @ u)))
+            rates.append(h.T @ (mass[:4] * mismatch))
+            reactions.append(f.sum(axis=0) + g.sum(axis=0))
+            # Internal bond forces sum to zero. Remove their power by adding dV_bond/dt.
+            i, j = bonds.T
+            r = x[i] - x[j]
+            stretch = 1 - 1 / np.linalg.norm(r, axis=1)
+            powers.append(np.sum(f * v) + np.sum(g * w) + stretch @ np.sum(r * (v[i] - v[j]), axis=1))
+            energies.append(frame.meta["energy"] + 0.5 * np.sum(mass * v**2) + solid.last_kinetic_energy)
+        check("position_moment", np.abs(gaps), 1e-12, "lj")
+        check("velocity_moment", np.abs(rates), 1e-12, "lj")
+        check("reaction_balance", np.abs(reactions), 1e-12, "lj")
+        check("interface_power", np.abs(powers), 1e-12, "lj")
+        drift.append(np.max(abs(np.array(energies) - energies[0])) / energies[0])
+        check("relative_energy_drift", drift[-1], 2 * dt**2, "1")
+    check("error_at_half_the_step", drift[1] / drift[0], 0.4, "1")
 
 
 @cases("row", ROTATIONS)

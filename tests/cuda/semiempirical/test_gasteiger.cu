@@ -6,7 +6,8 @@
 #include <cmath>
 #include <gtest/gtest.h>
 
-using namespace ATV;
+namespace ATV
+{
 
 TEST(GasteigerCharges, LaunchTransfersChargeToFluorine)
 {
@@ -77,3 +78,5 @@ TEST(GasteigerCharges, LaunchResolvesReorderedAtomsAfterBondChange)
 {
     atv_test::check_gasteiger_reorder<ATV::cuda::Evaluate, ATV::cuda::semiempirical::GasteigerCharges>();
 }
+
+} // namespace ATV

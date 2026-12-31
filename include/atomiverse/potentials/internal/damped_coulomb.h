@@ -64,7 +64,7 @@ struct DampedCoulomb
     // Per unit K qi qj for a survivor. Subtract the excluded bare share
     // separately, even for a completely excluded pair.
     template <class T>
-    ATV_PAIR_HD [[nodiscard]] PairContribution<T> factors(T r2, T r, T inv, T screened, T gaussian) const
+    [[nodiscard]] ATV_PAIR_HD PairContribution<T> factors(T r2, T r, T inv, T screened, T gaussian) const
     {
         const T shift = r2 * T(force_shift);
         T energy = screened - r * T(energy_shift);

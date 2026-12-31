@@ -281,7 +281,6 @@ cpu::scf::ExcitedStatesResult TDA<UHF>::solve(int n_states)
 }
 } // namespace ATV::cuda::scf
 
-#ifndef ATV_GPU_HIP
 #include "atomiverse/cpu/scf/internal/cartesian_shell_pack.h"
 #include "atomiverse/cpu/scf/internal/tdhf_pack.h"
 #include "atomiverse/cuda/scf/internal/tdhf_integrals.cuh"
@@ -490,4 +489,3 @@ cpu::scf::ExcitedStatesResult TDHF<RHF>::solve(int n_states, cpu::scf::Excitatio
     return result;
 }
 } // namespace ATV::cuda::scf
-#endif

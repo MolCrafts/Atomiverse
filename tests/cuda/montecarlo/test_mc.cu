@@ -8,9 +8,10 @@
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut.cuh"
 
+namespace ATV
+{
 namespace
 {
-using namespace ATV;
 using ATV::cuda::mc::internal::Trial;
 
 struct Replay final : ATV::cuda::mc::TranslateMove
@@ -134,3 +135,5 @@ TEST(MC, BuildRequiresTranslation)
     EXPECT_THROW(typed.build(), std::invalid_argument);
 }
 } // namespace
+
+} // namespace ATV
