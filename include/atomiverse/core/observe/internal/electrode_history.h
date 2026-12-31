@@ -1,8 +1,8 @@
 #pragma once
 #include "atomiverse/core/precision.h"
 #include <algorithm>
+#include <cstddef>
 #include <stdexcept>
-#include <utility>
 #include <vector>
 
 namespace ATV::internal
@@ -17,8 +17,8 @@ inline std::size_t reserve_electrode_history(std::vector<BigInt>& labels, std::v
         throw std::invalid_argument("negative MD step budget");
     const auto retained = continued ? labels.size() : 0;
     const auto limit = std::min(labels.max_size(), data.max_size() / groups);
-    const auto extra = steps / stride + static_cast<BigInt>(steps % stride != 0);
-    if (std::cmp_greater(extra, limit - retained))
+    const auto extra = static_cast<std::size_t>(steps / stride + static_cast<BigInt>(steps % stride != 0));
+    if (extra > limit - retained)
         throw std::length_error("electrode history exceeds storage limit");
     const auto rows = retained + extra;
     if (rows > labels.capacity() || rows > data.capacity() / groups)
