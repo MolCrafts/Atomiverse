@@ -16,7 +16,7 @@ struct TractionMesh
     std::vector<Vec3> nodes;             ///< Local reference positions in the xy plane [1].
     std::vector<std::vector<int>> faces; ///< P1 triangles in local rows.
     std::vector<Vec3> points;            ///< Reference sites in the same plane and order [1].
-    double length;                       ///< Filter length in the same coordinates [1].
+    double length = 0;                   ///< Filter length in the same coordinates [1].
     // Narrow triangles also retain the 3D geometry, scaled by a power of
     // two, to locate sites without rotating an exact edge off its line.
     std::vector<Vec3> trace_nodes{}, trace_points{};

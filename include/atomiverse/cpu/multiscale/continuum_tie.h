@@ -48,8 +48,8 @@ void add_ties(Frame& frame, const fem::Element& element, std::span<const TagInt>
 /// @param faces Cyclic lists of three or four distinct zero-based node rows.
 /// @param atom  Distinct nonnegative atom tags, in the desired tie order.
 /// @param point One reference position per tag [length], on the surface to
-///              1e-12 per coordinate or, when larger, 32 times double precision
-///              machine epsilon times the face extent along that axis.
+///              1e-12 per coordinate or, when larger, 32 machine epsilons times
+///              the face extent or 8 times the coordinate along that axis.
 /// @throws std::invalid_argument for invalid geometry or tags, ambiguous or
 ///         uncovered points, or existing ties. Failure leaves the frame unchanged.
 void add_surface_ties(Frame& frame, std::span<const std::vector<int>> faces, std::span<const TagInt> atom,

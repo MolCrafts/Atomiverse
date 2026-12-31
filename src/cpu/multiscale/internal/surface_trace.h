@@ -27,17 +27,19 @@ using SurfaceRow = std::map<int, double>;
 class NodalWeightRanges
 {
   public:
-    bool include(int point, int node, double first, double weight)
+    static constexpr double kTolerance = 1e-12;
+
+    /// @param tolerance Largest spread that the coordinates of the point can cause.
+    bool include(int point, int node, double first, double weight, double tolerance = kTolerance)
     {
-        constexpr double kTolerance = 1e-12;
-        if (!(std::abs(first - weight) <= kTolerance))
+        if (!(std::abs(first - weight) <= tolerance))
             return false;
         if (first == weight)
             return true;
         auto& [low, high] = ranges_[point].try_emplace(node, first, first).first->second;
         low = std::min(low, weight);
         high = std::max(high, weight);
-        return high - low <= kTolerance;
+        return high - low <= tolerance;
     }
 
     void reset(int point) { ranges_.erase(point); }
@@ -53,6 +55,8 @@ class SurfaceFace
   public:
     static constexpr double kTolerance = 1e-12;
     static constexpr double kRoundoff = 32 * std::numeric_limits<double>::epsilon();
+    /// A point computed from the corners is off by a few units in the last place of its coordinates.
+    static constexpr double kCoordinate = 8 * std::numeric_limits<double>::epsilon();
 
     SurfaceFace(std::span<const Vec3> position, std::span<const int> face) : face_(face), position_(position)
     {
@@ -61,7 +65,9 @@ class SurfaceFace
             const auto [lo, hi] = std::ranges::minmax(face, {}, [&](int n) { return position[n][d]; });
             const double extent = position[hi][d] - position[lo][d];
             // A long in-plane edge gives no extra slack in a constant coordinate.
-            tolerance_[d] = std::max(kTolerance, kRoundoff * extent);
+            // Far from the origin the coordinates themselves are coarser than that.
+            coordinate_[d] = kCoordinate * std::max(std::abs(position[lo][d]), std::abs(position[hi][d]));
+            tolerance_[d] = std::max({kTolerance, kRoundoff * extent, coordinate_[d]});
             bounds_[d] = {position[lo][d] - tolerance_[d], position[hi][d] + tolerance_[d]};
         }
         const Vec3& origin = position[face[0]];
@@ -104,7 +110,17 @@ class SurfaceFace
             normal_ = cross_term;
             a_ = b_ = 0;
         }
+        // How far the coordinates can move a weight: |dx| and |dy| below, for a point off by coordinate_.
+        const Vec3 along_x = second_.cross(normal_) / (determinant_ * scale_);
+        const Vec3 along_y = normal_.cross(first_) / (determinant_ * scale_);
+        double shift = 0;
+        for (int d = 0; d < 3; ++d)
+            shift += coordinate_[d] * (std::abs(along_x[d]) + std::abs(along_y[d]));
+        // On a face as thin as the spacing of the coordinates no weight is meaningful.
+        weight_tolerance_ = std::clamp(2 * shift, kTolerance, 1e-6);
     }
+
+    [[nodiscard]] double weight_tolerance() const { return weight_tolerance_; }
 
     [[nodiscard]] auto bounds(int d) const { return bounds_[d]; }
 
@@ -178,7 +194,7 @@ class SurfaceFace
 
         for (double value : w)
         {
-            if (!(value >= -kTolerance) || !std::isfinite(value))
+            if (!(value >= -weight_tolerance_) || !std::isfinite(value))
                 return {};
         }
 
@@ -257,9 +273,9 @@ class SurfaceFace
 
     std::span<const int> face_;
     std::span<const Vec3> position_;
-    Vec3 center_, first_, second_, normal_, tolerance_;
+    Vec3 center_, first_, second_, normal_, tolerance_, coordinate_;
     std::array<std::pair<double, double>, 3> bounds_{};
-    double a_, b_, scale_, determinant_;
+    double a_, b_, scale_, determinant_, weight_tolerance_;
 };
 
 inline std::vector<SurfaceRow> surface_trace(std::span<const Vec3> nodes, std::span<const std::vector<int>> faces,
@@ -293,6 +309,7 @@ inline std::vector<SurfaceRow> surface_trace(std::span<const Vec3> nodes, std::s
         std::ranges::sort(sorted[d], {}, [&](int i) { return points[i][d]; });
     }
     std::vector<SurfaceRow> rows(points.size());
+    std::vector<double> tolerance(points.size(), 0.);
     NodalWeightRanges ranges;
     for (const auto& face : order)
     {
@@ -312,6 +329,7 @@ inline std::vector<SurfaceRow> surface_trace(std::span<const Vec3> nodes, std::s
             auto hit = patch.locate(points[i]);
             if (hit.empty())
                 continue;
+            tolerance[i] = std::max(tolerance[i], patch.weight_tolerance());
             if (rows[i].empty())
             {
                 rows[i] = std::move(hit);
@@ -320,7 +338,7 @@ inline std::vector<SurfaceRow> surface_trace(std::span<const Vec3> nodes, std::s
             if (rows[i] == hit)
                 continue;
             const auto compare = [&](int node, double first, double weight) {
-                if (!ranges.include(i, node, first, weight))
+                if (!ranges.include(i, node, first, weight, tolerance[i]))
                 {
                     throw std::invalid_argument("add_surface_ties: conflicting nodal weights at point " +
                                                 std::to_string(i));

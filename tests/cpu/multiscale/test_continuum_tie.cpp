@@ -451,6 +451,21 @@ TEST(AddTies, KeepsAnUnambiguousHitWithinTheMeshTolerance)
     EXPECT_NEAR(frame.span(cpu::kTieWeights)(0, 1), -5e-10, 1e-14);
 }
 
+TEST(AddTies, AcceptsAPointJustOffACornerThatElementsShare)
+{
+    // All six tetrahedra meet at (1,1,1) and each extrapolates to the point in its own way.
+    const cpu::fem::LinearTetrahedron element;
+    for (double off : {1e-12, 1e-11, 1e-10, 5e-10})
+    {
+        auto frame = fem_test::cube(element, cpu::fem::Elasticity::kUnknowns, 1);
+        cpu::add_ties(frame, element, std::array<TagInt, 1>{7}, std::array{Vec3(1, 1, 1 + off)});
+        double corner = 0;
+        for (int a = 0; a < 4; ++a)
+            corner += frame.span(cpu::kTieNodes)(0, a) == 7 ? frame.span(cpu::kTieWeights)(0, a) : 0;
+        EXPECT_NEAR(corner, 1, 2 * off);
+    }
+}
+
 TEST(AddTies, RejectsCoincidentThinFacesWithReversedOrder)
 {
     // The point lies exactly 3/4 of the way along the first edge. The
@@ -466,7 +481,7 @@ TEST(AddTies, RejectsConflictingTracesInAnyOrder) { expect_conflicting_traces(ad
 
 TEST(AddTies, AcceptsTracesWithinToleranceNearASharedEdge) { expect_compatible_traces(add_triangle_ties); }
 
-TEST(AddTies, PrefersAnExactHitOverConflictingExtrapolations)
+TEST(AddTies, PrefersAnExactHitOverExtrapolations)
 {
     // Two extrapolations assign -y to distinct apices. Both triangles below
     // the base assign +y to node 4 on their shared edge, irrespective of order.
@@ -476,8 +491,7 @@ TEST(AddTies, PrefersAnExactHitOverConflictingExtrapolations)
     const std::array<TagInt, 1> tag{1};
     std::vector<std::vector<int>> faces{{0, 1, 2}, {0, 1, 3}, {0, 5, 4}, {5, 1, 4}};
     auto outside = nodes_only(nodes);
-    EXPECT_THROW(add_triangle_ties(outside, std::span(faces).first(2), tag, sites), std::invalid_argument);
-    EXPECT_FALSE(outside.blocks.contains("ties"));
+    EXPECT_NO_THROW(add_triangle_ties(outside, std::span(faces).first(2), tag, sites));
     for (int i = 0; i < 4; ++i)
     {
         auto frame = nodes_only(nodes);
@@ -583,6 +597,33 @@ TEST(ContinuumTie, AddSurfaceTiesResolvesSmallAndTranslatedFaces)
         ASSERT_EQ(frame.span(cpu::kTieWeights).cols(), 4);
         EXPECT_NEAR(frame.span(cpu::kTieWeights)(0, 3), 9. / 16, 1e-14);
         EXPECT_NEAR(frame.span(cpu::kTieWeights)(1, 3), 3. / 8, 1e-14);
+    }
+}
+
+TEST(ContinuumTie, AddSurfaceTiesFindsRoundedPointsFarFromTheOrigin)
+{
+    // The points are computed in double precision, so they lie off the tilted faces
+    // by the spacing of the coordinates. Those with i = 0 are on the shared edge.
+    for (const double origin : {1e4, 1e5, 1e6})
+    {
+        const std::array corners{Vec3(origin + 0.1, origin, origin + 0.3), Vec3(origin + 1.7, origin + 2.3, origin),
+                                 Vec3(origin - 1.1, origin + 1.9, origin + 0.7),
+                                 Vec3(origin + 2.9, origin + 0.7, origin + 1.3)};
+        const std::vector<std::vector<int>> faces{{0, 1, 2}, {0, 1, 3}};
+        for (int i = 0; i < 7; ++i)
+        {
+            for (int j = 0; i + j <= 7; ++j)
+            {
+                const Vec3 site = corners[2] * (i / 7.) + corners[1] * (j / 7.) + corners[0] * ((7 - i - j) / 7.);
+                auto frame = nodes_only(corners);
+                cpu::add_surface_ties(frame, faces, std::array<TagInt, 1>{0}, std::array{site});
+                std::array<double, 4> weight{};
+                for (int a = 0; a < frame.span(cpu::kTieNodes).cols(); ++a)
+                    weight[frame.span(cpu::kTieNodes)(0, a)] += frame.span(cpu::kTieWeights)(0, a);
+                EXPECT_NEAR(weight[1], j / 7., 1e-14 * origin);
+                EXPECT_NEAR(weight[2], i / 7., 1e-14 * origin);
+            }
+        }
     }
 }
 

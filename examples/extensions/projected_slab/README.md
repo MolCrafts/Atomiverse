@@ -5,6 +5,7 @@ installation from the same checkout with MD and FEM enabled, a C++20
 compiler and Python 3.10 or newer. The example links the installed
 `Atomiverse::atomiverse` target. Its internal `ProjectedSlab` interface may
 change between builds. The comparison uses only the Python standard library.
+It is not built on Apple silicon, where `long double` has no more digits than `double`.
 
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/install

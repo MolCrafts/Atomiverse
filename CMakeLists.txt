@@ -591,59 +591,78 @@ if(ATV_BUILD_FEM)
             src/cpu/multiscale/continuum_contact.cpp
             src/cpu/multiscale/continuum_tie.cpp
             src/cpu/multiscale/elastic_solid.cpp
-            src/cpu/multiscale/internal/bath_verlet.cpp
             src/cpu/multiscale/internal/bond_path.cpp
-            src/cpu/multiscale/internal/brick_embedding.cpp
-            src/cpu/multiscale/internal/clamped_balance.cpp
-            src/cpu/multiscale/internal/defect_mesh.cpp
-            src/cpu/multiscale/internal/defect_overlay.cpp
-            src/cpu/multiscale/internal/defect_radius.cpp
-            src/cpu/multiscale/internal/defect_transfer.cpp
             src/cpu/multiscale/internal/group_projection.cpp
-            src/cpu/multiscale/internal/j2_brick.cpp
-            src/cpu/multiscale/internal/j2_increment.cpp
-            src/cpu/multiscale/internal/j2_origin.cpp
             src/cpu/multiscale/internal/midpoint_correction.cpp
-            src/cpu/multiscale/internal/modal_projection.cpp
             src/cpu/multiscale/internal/moving_crossings.cpp
-            src/cpu/multiscale/internal/moving_moments.cpp
-            src/cpu/multiscale/internal/moving_transfer.cpp
             src/cpu/multiscale/internal/overlap_weights.cpp
-            src/cpu/multiscale/internal/prescribed_path.cpp
-            src/cpu/multiscale/internal/projected_slab.cpp
             src/cpu/multiscale/internal/projected_ties.cpp
-            src/cpu/multiscale/internal/site_fit.cpp
             src/cpu/multiscale/internal/site_pairs.cpp
-            src/cpu/multiscale/internal/slab_elasticity.cpp
-            src/cpu/multiscale/internal/sliding_transfer.cpp
-            src/cpu/multiscale/internal/thermal_assembly.cpp
-            src/cpu/multiscale/internal/thermal_contact.cpp
-            src/cpu/multiscale/internal/thermal_diffusion.cpp
-            src/cpu/multiscale/internal/thermal_mode.cpp
             src/cpu/multiscale/internal/thermal_patch.cpp
-            src/cpu/multiscale/internal/thermal_star.cpp
-            src/cpu/multiscale/internal/thermal_step.cpp
             src/cpu/multiscale/internal/thermal_surface.cpp
-            src/cpu/multiscale/internal/thermal_window.cpp
-            src/cpu/multiscale/internal/traction_filter.cpp
             src/cpu/multiscale/internal/traction_mesh.cpp
-            src/cpu/multiscale/internal/traction_ties.cpp
-            src/cpu/multiscale/internal/whitney_lift.cpp
-            src/cpu/multiscale/internal/whitney_patch.cpp
             src/cpu/multiscale/static_continuum_tie.cpp
         )
+        # These operators rest on a long double with more digits than double.
+        # On Apple silicon the two are the same type.
+        include(CheckCXXSourceCompiles)
+        check_cxx_source_compiles(
+            "#include <cfloat>
+            static_assert(LDBL_MANT_DIG > DBL_MANT_DIG);
+            int main() {}"
+            ATV_BUILD_EXTENDED_PRECISION
+        )
+        if(ATV_BUILD_EXTENDED_PRECISION)
+            list(
+                APPEND ATOMIVERSE_SRCS
+                src/cpu/multiscale/internal/bath_verlet.cpp
+                src/cpu/multiscale/internal/brick_embedding.cpp
+                src/cpu/multiscale/internal/clamped_balance.cpp
+                src/cpu/multiscale/internal/defect_mesh.cpp
+                src/cpu/multiscale/internal/defect_overlay.cpp
+                src/cpu/multiscale/internal/defect_radius.cpp
+                src/cpu/multiscale/internal/defect_transfer.cpp
+                src/cpu/multiscale/internal/j2_brick.cpp
+                src/cpu/multiscale/internal/j2_increment.cpp
+                src/cpu/multiscale/internal/j2_origin.cpp
+                src/cpu/multiscale/internal/modal_projection.cpp
+                src/cpu/multiscale/internal/moving_moments.cpp
+                src/cpu/multiscale/internal/moving_transfer.cpp
+                src/cpu/multiscale/internal/prescribed_path.cpp
+                src/cpu/multiscale/internal/projected_slab.cpp
+                src/cpu/multiscale/internal/site_fit.cpp
+                src/cpu/multiscale/internal/slab_elasticity.cpp
+                src/cpu/multiscale/internal/sliding_transfer.cpp
+                src/cpu/multiscale/internal/thermal_assembly.cpp
+                src/cpu/multiscale/internal/thermal_contact.cpp
+                src/cpu/multiscale/internal/thermal_diffusion.cpp
+                src/cpu/multiscale/internal/thermal_mode.cpp
+                src/cpu/multiscale/internal/thermal_star.cpp
+                src/cpu/multiscale/internal/thermal_step.cpp
+                src/cpu/multiscale/internal/thermal_window.cpp
+                src/cpu/multiscale/internal/traction_filter.cpp
+                src/cpu/multiscale/internal/traction_ties.cpp
+                src/cpu/multiscale/internal/whitney_lift.cpp
+                src/cpu/multiscale/internal/whitney_patch.cpp
+            )
+        endif()
     endif()
     if(ATV_BUILD_MOLPY)
         list(APPEND ATOMIVERSE_SRCS src/cpu/finite_element/molpy_exchange.cpp)
     endif()
     if(ATV_BUILD_MD AND ATV_BUILD_MOLPY)
-        list(APPEND ATOMIVERSE_SRCS src/cpu/multiscale/internal/eam_difference.cpp)
         list(APPEND ATOMIVERSE_SRCS src/cpu/multiscale/internal/eam_work.cpp)
-        list(APPEND ATOMIVERSE_SRCS src/cpu/multiscale/internal/embedded_eam.cpp)
-        list(APPEND ATOMIVERSE_SRCS src/cpu/multiscale/internal/embedded_fields.cpp)
-        list(APPEND ATOMIVERSE_SRCS src/cpu/multiscale/internal/embedded_step.cpp)
-        list(APPEND ATOMIVERSE_SRCS src/cpu/multiscale/internal/weighted_eam.cpp)
         list(APPEND ATOMIVERSE_SRCS src/cpu/multiscale/molpy_exchange.cpp)
+        if(ATV_BUILD_EXTENDED_PRECISION)
+            list(
+                APPEND ATOMIVERSE_SRCS
+                src/cpu/multiscale/internal/eam_difference.cpp
+                src/cpu/multiscale/internal/embedded_eam.cpp
+                src/cpu/multiscale/internal/embedded_fields.cpp
+                src/cpu/multiscale/internal/embedded_step.cpp
+                src/cpu/multiscale/internal/weighted_eam.cpp
+            )
+        endif()
     endif()
 endif()
 

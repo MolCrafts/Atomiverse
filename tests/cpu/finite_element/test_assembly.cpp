@@ -198,6 +198,19 @@ TEST(Assembly, LumpedMassPreservesTaperedBrickFirstMoments)
     }
 }
 
+TEST(Assembly, LumpedMassSharesAWedgeGivenAsABrickWithRepeatedNodes)
+{
+    // Corner (1,1) moves onto (0,1), so det J = 1 - v. Each corner of the triangle
+    // then integrates N det J to 1/6, and each of the two layers takes half.
+    const LinearHexahedron element;
+    auto frame = unit_brick(element);
+    frame.span(kElementNodes)(0, 2) = 3;
+    frame.span(kElementNodes)(0, 6) = 7;
+    const auto mass = lumped_mass(frame, element, 1);
+    for (int a = 0; a < 8; ++a)
+        EXPECT_NEAR(mass[a], a % 4 == 2 ? 0 : 1.0 / 12, 1e-15);
+}
+
 TEST(Assembly, LumpedMassIsInvariantUnderLargeBrickTranslations)
 {
     const LinearHexahedron element;

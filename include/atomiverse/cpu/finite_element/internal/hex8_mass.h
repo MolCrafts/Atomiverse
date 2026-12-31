@@ -4,6 +4,7 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
 #include <optional>
 
 namespace ATV::cpu::fem::internal
@@ -54,15 +55,21 @@ inline std::optional<std::array<double, 8>> hex8_nodal_volumes(const std::array<
         const auto& [p, q, r] = jacobian;
         const double det = p[0] * (q[1] * r[2] - q[2] * r[1]) + p[1] * (q[2] * r[0] - q[0] * r[2]) +
                            p[2] * (q[0] * r[1] - q[1] * r[0]);
+        if (weight == 0)
+        {
+            // A wedge or a pyramid is a brick with repeated corners, where the determinant vanishes.
+            // Only a reversed corner is wrong.
+            double lengths = 1;
+            for (const auto& row : jacobian)
+                lengths *= std::hypot(row[0], row[1], row[2]);
+            return det >= -64 * std::numeric_limits<double>::epsilon() * lengths;
+        }
         if (!(det > 0) || !std::isfinite(det))
             return false;
-        if (weight > 0)
+        for (int a = 0; a < 8; ++a)
         {
-            for (int a = 0; a < 8; ++a)
-            {
-                const auto [i, j, k] = corner[a];
-                volume[a] += weight * det * x[i] * y[j] * z[k];
-            }
+            const auto [i, j, k] = corner[a];
+            volume[a] += weight * det * x[i] * y[j] * z[k];
         }
         return true;
     };

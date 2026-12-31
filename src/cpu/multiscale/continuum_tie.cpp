@@ -93,6 +93,9 @@ void add_ties(Frame& frame, const fem::Element& element, std::span<const TagInt>
     };
     std::vector<Match> matches(atom.size());
     internal::NodalWeightRanges ranges;
+    // Neighbors extrapolate differently to a point just off their shared face. The locator
+    // accepts 1e-9 of an element, which a skew or quadratic one amplifies.
+    constexpr double kExtrapolated = 1e-7;
     std::vector<Vec3> relative(size);
     std::vector<double> value(size);
     fem::for_each_element(frame, element, [&](int, std::span<const int> node, std::span<const Vec3> position) {
@@ -121,7 +124,8 @@ void add_ties(Frame& frame, const fem::Element& element, std::span<const TagInt>
                 }
                 for (const auto& [n, load] : loads)
                 {
-                    if (!ranges.include(row, n, load.first, load.second))
+                    if (!ranges.include(row, n, load.first, load.second,
+                                        match.precise ? internal::NodalWeightRanges::kTolerance : kExtrapolated))
                         match.conflict = true;
                 }
                 continue;

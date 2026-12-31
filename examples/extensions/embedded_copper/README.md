@@ -5,6 +5,7 @@ with double precision, MD, FEM and IO. It uses the internal CPU
 `EmbeddedStep` interface, which may change across builds. The commands below
 assume little-endian Linux, Python 3.11 or later and a local filesystem with
 directory locks, atomic rename and directory synchronization.
+It is not built on Apple silicon, where `long double` has no more digits than `double`.
 
 ```sh
 cmake -S . -B build -DCMAKE_PREFIX_PATH=/path/to/install
