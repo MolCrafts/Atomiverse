@@ -33,46 +33,56 @@ timeout = 120
 run = "python3 .github/check.py cpp python regressions"
 
 [check.package]
-stage = "master"
-os = ["linux", "windows"]
+paths = ["python/*", "include/*", "src/*", "*CMakeLists.txt", "cmake/*", ".github/check.py"]
 timeout = 60
 run = "python3 .github/check.py package"
 
 [check.docs]
-stage = "master"
+paths = ["docs/*", "*.md", "include/*", "python/*", "zensical.toml", ".github/check.py"]
 rust = false
 setup = "sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends doxygen"
 timeout = 60
 run = "python3 .github/check.py docs"
 
 [check.lint]
-stage = "master"
 rust = false
 run = "uvx pre-commit run --all-files --show-diff-on-failure"
 
 [check.tidy]
-stage = "master"
+paths = [
+    "*.cpp", "*.h", "*CMakeLists.txt", "cmake/*", "CMakePresets.json", ".clang-tidy",
+    "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
+]
 setup = "bash .github/setup_native.sh"
 cache = ["build/ccache", "build/check-cache"]
 timeout = 240
 run = "python3 .github/check.py tidy"
 
 [check.sanitize]
-stage = "master"
+paths = [
+    "*.cpp", "*.h", "*CMakeLists.txt", "cmake/*", "CMakePresets.json", "tests/*",
+    "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
+]
 setup = "bash .github/setup_native.sh"
 cache = ["build/ccache", "build/check-cache"]
 timeout = 180
 run = "python3 .github/check.py sanitize"
 
 [check.float]
-stage = "master"
+paths = [
+    "*.cpp", "*.h", "*CMakeLists.txt", "cmake/*", "CMakePresets.json", "tests/*",
+    "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
+]
 setup = "bash .github/setup_native.sh"
 cache = ["build/ccache", "build/check-cache"]
 timeout = 120
 run = "python3 .github/check.py float"
 
 [check.mpi]
-stage = "master"
+paths = [
+    "*.cpp", "*.h", "*CMakeLists.txt", "cmake/*", "CMakePresets.json", "tests/*",
+    "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
+]
 setup = "bash .github/setup_native.sh libopenmpi-dev openmpi-bin"
 cache = ["build/ccache", "build/check-cache"]
 timeout = 120

@@ -108,9 +108,17 @@ repos:
         pass_filenames: false
         files: '^(AGENTS\.md$|\.agents/skills/|\.github/check_harness\.py$)'
         stages: [pre-commit, pre-merge-commit]
+      - id: tidy-diff
+        name: clang-tidy on changed lines
+        entry: python3 .github/check.py tidy-diff
+        language: system
+        pass_filenames: false
+        always_run: true
+        verbose: true
+        stages: [pre-push]
       - id: molci
-        name: clang-tidy on changed lines and molci push
-        entry: python3 .github/check.py push
+        name: molci push
+        entry: molci push
         language: system
         pass_filenames: false
         always_run: true
