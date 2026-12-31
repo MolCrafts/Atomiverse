@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/montecarlo/transmutation_move.h"
+#include "atomiverse/core/random.h"
 
 #include <cmath>
 #include <random>
@@ -52,7 +53,7 @@ void TransmutationMove::launch(const cpu::LaunchContext& ctx)
     auto& mc = ctx.runtime.mc;
     if (sites_.empty() || !mc.rng || !mc.proposal)
         throw std::logic_error("TransmutationMove requires a built MC chain");
-    std::uniform_int_distribution<std::size_t> pick(0, sites_.size() - 1);
+    random::UniformInt<std::size_t> pick(0, sites_.size() - 1);
     const LocalInt row = sites_[pick(*mc.rng)];
     auto types = ctx.frame.span(kAtom_type);
     const bool forward = types[row] == type_a_;

@@ -5,6 +5,7 @@
 #include <random>
 #include <stdexcept>
 
+#include "atomiverse/core/random.h"
 #include "atomiverse/cpu/montecarlo/transmutation_move.h"
 #include "mc_test_helpers.h"
 
@@ -73,7 +74,7 @@ TEST(TransmutationMove, LaunchDrawsUniformlyFromOwnedUnionAndRecordsOneRow)
     TransmutationMove move(0, 1);
     move.build({h.ctx, frame});
     auto replay = h.rng;
-    std::uniform_int_distribution<std::size_t> pick(0, eligible.size() - 1);
+    random::UniformInt<std::size_t> pick(0, eligible.size() - 1);
     for (int step = 0; step < 32; ++step)
     {
         const int row = eligible[pick(replay)];

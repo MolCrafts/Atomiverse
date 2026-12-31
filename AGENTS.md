@@ -268,13 +268,11 @@ dependencies pin the tools independently of the compiler on `PATH`.
 
 Install `molci` with `uv tool install git+https://github.com/MolCrafts/molcrafts-ci@v1`
 and run `uvx pre-commit install` once per clone. Commits and merges check their
-own files. On push, `python3 .github/check.py push` checks changed C++ lines
-with clang-tidy before calling `molci push`. The [affected checks](.github/ci.toml)
-reuse the CPU build if clang-tidy prepared one for that push.
+own files. On push, `molci push` runs every [check](.github/ci.toml) that the push can
+break, to the end, with clang-tidy on the changed C++ lines. What passed is not repeated.
 C++, Python and physics regressions run together with
 `python3 .github/check.py cpp python regressions` in `build/check`.
-Read the push summary for checks deferred by the local time limit.
-`master` runs every check on its configured platforms. Do not run the same
+GitHub repeats them for `master`, on Linux and then macOS. Do not run the same
 tests by hand before a push. Never bypass the hooks with `--no-verify`.
 
 For CUDA, run `python3 .github/check.py cuda` on a GPU host or follow
@@ -286,13 +284,13 @@ A change to CUDA numerics also runs with `-DATV_CUDA_PREC_MODE=mixed` and
 |---|---|---|
 | clang-format, ruff, gersemi, shellcheck, typos | C++/CUDA, Python, CMake, shell, all text | every commit |
 | Agent Skills and local links | guides and their supporting files | commit and merge, with batch selection checks on push and `master` |
-| clang-tidy | C++; the changed lines, on `master` every file | push (`check.py tidy-diff`), `master` (`check.py tidy`) |
+| clang-tidy | C++; the changed lines, on `master` every file | push and `master` (`check.py tidy`) |
 | clang-tidy on CUDA | every `.cu` file, read as clang reads the host side | by hand (`check.py tidy-cuda`; needs the CUDA toolkit, no GPU) |
 | compiler warnings as errors | C++ | native `check.py` builds, except [GCC with sanitizers](cmake/AtvWarnings.cmake) |
-| AddressSanitizer, UndefinedBehaviorSanitizer | the unit tests | `master` (`check.py sanitize`, `-DATV_SANITIZE=address,undefined`) |
+| AddressSanitizer, UndefinedBehaviorSanitizer | the unit tests | push and `master` (`check.py sanitize`, `-DATV_SANITIZE=address,undefined`) |
 
-`master` also builds with MPI and runs the multi-rank tests (`check.py mpi`). A build without MPI
-does not see that code: a parameter that looks unused there may be needed. It also compiles
+Both also build with MPI and run the multi-rank tests (`check.py mpi`). A build without MPI
+does not see that code: a parameter that looks unused there may be needed. They also compile
 single-precision atom columns (`check.py float`): spell a column type `StorageReal`, never `double`.
 `check.py versions` keeps the pins of `python/pyproject.toml` and the hooks together.
 Worktrees share compiled objects through `ccache` and link with `lld`, when these are

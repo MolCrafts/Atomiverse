@@ -11,6 +11,7 @@
 #include <stdexcept>
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/random.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/montecarlo/insert_delete_move.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
@@ -190,8 +191,8 @@ TEST(InsertDeleteMove, LaunchSelectsUniformGuestRankAndRestoresHostAfterCompacti
     const cpu::Frame before = h.frame;
     cpu::mc::InsertDeleteMove move{1, 18, 39.948, true};
     auto reference = h.rng;
-    std::uniform_real_distribution<double> coin;
-    std::uniform_int_distribution<int> rank(0, 1);
+    random::UniformReal coin;
+    random::UniformInt<int> rank(0, 1);
     int deleted[2]{};
     for (int trial = 0; trial < 64; ++trial)
     {

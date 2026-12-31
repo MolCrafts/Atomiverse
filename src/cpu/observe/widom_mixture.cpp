@@ -1,6 +1,7 @@
 /// @file cpu/observe/widom_mixture.cpp
 /// @brief Widom insertions of one probe species in a typed LJ host.
 
+#include "atomiverse/core/random.h"
 #include "atomiverse/cpu/observe/widom.h"
 
 #include <algorithm>
@@ -128,7 +129,7 @@ void Widom::sample_mixture_(Mixture& model, const Frame& host, const Frame* site
     batch.weights.resize(count);
     batch.forces.resize(count);
     auto rng = rng_;
-    std::uniform_real_distribution<double> uniform;
+    random::UniformReal uniform;
     // Bound the extra list rows and trial-trial neighbors. One full list per
     // batch, then one traversal per site, with no host energy subtraction.
     // In small boxes a large cloud of sites would put quadratic numbers of

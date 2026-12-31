@@ -2,6 +2,7 @@
 /// @brief cpu::mc::TranslateMove implementation.
 
 #include "atomiverse/cpu/montecarlo/translate_move.h"
+#include "atomiverse/core/random.h"
 
 #include <cstddef>
 #include <random>
@@ -59,8 +60,8 @@ void TranslateMove::launch(const cpu::LaunchContext& ctx)
     StorageReal* __restrict sp_z = ctx.frame.span(kAtom_z);
     ImageInt* __restrict sp_image = ctx.frame.span(kAtom_image).data();
 
-    std::uniform_int_distribution<int> pick(0, n - 1);
-    std::uniform_real_distribution<double> disp(-delta_, delta_);
+    random::UniformInt<int> pick(0, n - 1);
+    random::UniformReal disp(-delta_, delta_);
 
     const int i = pick(*rng);
     // Snapshot the row into the patch BEFORE mutating it.

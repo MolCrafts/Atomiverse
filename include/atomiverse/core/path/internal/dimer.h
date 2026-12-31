@@ -6,6 +6,8 @@
 #include <span>
 #include <stdexcept>
 
+#include "atomiverse/core/random.h"
+
 namespace ATV::path::internal
 {
 inline void validate_tolerances(double f_tol, double rot_tol)
@@ -46,7 +48,7 @@ inline void initial_mode(std::span<double> mode, std::uint64_t seed, bool planar
     else
     {
         std::mt19937_64 rng(seed);
-        std::normal_distribution<double> gaussian;
+        random::Normal gaussian;
         for (auto& v : mode)
             v = gaussian(rng);
     }

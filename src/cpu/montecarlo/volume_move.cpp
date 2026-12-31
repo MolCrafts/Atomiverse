@@ -2,6 +2,7 @@
 /// @brief cpu::mc::VolumeMove implementation.
 
 #include "atomiverse/cpu/montecarlo/volume_move.h"
+#include "atomiverse/core/random.h"
 
 #include <cmath>
 #include <random>
@@ -36,7 +37,7 @@ void VolumeMove::launch(const cpu::LaunchContext& ctx)
     }
 
     const double v_old = ctx.frame.box.volume();
-    std::uniform_real_distribution<double> dv(-dv_max_, dv_max_);
+    random::UniformReal dv(-dv_max_, dv_max_);
     const double v_new = v_old + dv(*rng);
     if (!(v_new > 0.0))
     {

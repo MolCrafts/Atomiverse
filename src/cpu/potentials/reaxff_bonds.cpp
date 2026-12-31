@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/potentials/reaxff_bonds.h"
+#include "atomiverse/core/internal/read_finite.h"
 #include "atomiverse/core/physical_units.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
@@ -51,7 +52,7 @@ class ReaxFFBonds::Records
     {
         for (auto& v : fields)
         {
-            if (!(row >> v) || !std::isfinite(v))
+            if (!detail::read_finite(row, v))
                 throw std::invalid_argument("ReaxFFBonds: expected finite numeric parameters");
         }
         if (!(row >> std::ws).eof())

@@ -77,7 +77,10 @@ struct ObcModel
         std::vector<ObcType> types(radii.size());
         for (size_t i = 0; i < types.size(); ++i)
         {
-            const double a = radii[i] - 0.009 * nm;
+            // A product of its own: fused into the difference, it would leave a
+            // rounding residue at the limit, which must be refused.
+            const double shift = 0.009 * nm;
+            const double a = radii[i] - shift;
             const double surface = radii[i] + 0.14 * nm;
             if (!(a > 0))
                 throw std::invalid_argument(std::string(name) + ": radius must exceed 0.009 nm");

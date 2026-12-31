@@ -2,6 +2,7 @@
 /// @brief Widom test-particle insertion μ_ex estimator.
 
 #include "atomiverse/cpu/observe/widom.h"
+#include "atomiverse/core/random.h"
 
 #include <algorithm>
 #include <cmath>
@@ -175,7 +176,7 @@ void Widom::accumulate_frame_(const Frame& frame, bool snapshot)
         throw std::invalid_argument("Widom: box edges must be > 0");
 
     const observe::internal::MergeWidomWeights merge{boltz_ * temperature_};
-    std::uniform_real_distribution<double> U01(0.0, 1.0);
+    random::UniformReal U01(0.0, 1.0);
 
     const int n = frame.nlocal();
     const auto x = frame.span(kAtom_x);

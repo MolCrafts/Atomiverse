@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/minimize/minima_hopping.h"
+#include "atomiverse/core/random.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/minimize/internal/escape_minimum.h"
@@ -333,7 +334,7 @@ BigInt MinimaHopping::run(Frame& frame, BigInt attempts, std::span<const Frame> 
     Context context{};
     context.units = units::for_frame(local_.units(), frame);
     std::mt19937_64 rng(seed_);
-    std::normal_distribution<double> gaussian;
+    random::Normal gaussian;
     const double mass = total_mass(frame);
     for (const auto& direction : directions)
     {
