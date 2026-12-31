@@ -15,7 +15,8 @@
 /// transform and real part.
 #include "atomiverse/cpu/longrange/pppm.h"
 #include "atomiverse/core/internal/environment.h"
-#include "atomiverse/cpu/potentials/pair_lj_cut_tip4p_long.h"
+#include "atomiverse/cpu/component/long_range_protocol.h"
+#include "atomiverse/cpu/potentials/internal/tip4p_sites.h"
 #include "internal/periodicity.h"
 
 #include "atomiverse/cpu/device/chunked_range.h"
@@ -186,18 +187,21 @@ KSpacePPPM::KSpacePPPM(double alpha, std::array<int, 3> mesh, int order, std::op
     }
 }
 
-KSpacePPPM::KSpacePPPM(const PairLJCutTip4pLong& pair, std::array<int, 3> mesh, int order,
+KSpacePPPM::KSpacePPPM(const LongRangeParticipant& real, std::array<int, 3> mesh, int order,
                        std::optional<double> slab_factor)
-    : KSpacePPPM(pair.g_, mesh, order)
+    : KSpacePPPM(real.long_range_contract().alpha, mesh, order)
 {
     if (slab_factor && (!std::isfinite(*slab_factor) || *slab_factor <= 1))
         throw std::invalid_argument("TIP4P PPPM: slab factor must be finite and > 1");
+    const LongRangeContract contract = real.long_range_contract();
+    if (contract.sites.oxygen == contract.sites.hydrogen)
+        throw std::invalid_argument("TIP4P PPPM: the real-space evaluator has no charge sites");
     slab_factor_ = slab_factor;
     sites_ = std::make_unique<internal::Tip4pSites>();
-    oxygen_ = pair.oxygen_;
-    hydrogen_ = pair.hydrogen_;
-    isolated_ = pair.isolated_;
-    b_ = pair.b_;
+    oxygen_ = contract.sites.oxygen;
+    hydrogen_ = contract.sites.hydrogen;
+    isolated_ = contract.isolated;
+    b_ = contract.sites.bisector;
 }
 
 KSpacePPPM::~KSpacePPPM() { release_storage(); }
