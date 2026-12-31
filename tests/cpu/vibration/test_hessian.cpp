@@ -37,12 +37,6 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 #endif
-#ifdef ATV_HAS_SEMIEMPIRICAL
-#include "atomiverse/cpu/semiempirical/gfn0.h"
-#include "atomiverse/cpu/semiempirical/gfn1.h"
-#include "atomiverse/cpu/semiempirical/gfn2.h"
-#include "atomiverse/cpu/semiempirical/ipea.h"
-#endif
 
 #include "cpu/driver/driver_test_helpers.h"
 #include "cpu/record/mrec_helpers.h"
@@ -127,20 +121,6 @@ std::vector<std::string> slot_names(const ATV::Plan<ATV::cpu::Component>& plan, 
     return names;
 }
 
-#ifdef ATV_HAS_SEMIEMPIRICAL
-/// @brief `build()` of a Hessian whose only force source is `method` must
-///        succeed.
-template <typename Method>
-void expect_build_accepts_force_method(const char* label)
-{
-    SCOPED_TRACE(label);
-    Method method;
-    ATV::cpu::vib::Hessian hess(298.15, 1.01325, 1, 1, "", "");
-    hess.on(ATV::vib::Phase::force).add(std::move(method));
-    EXPECT_NO_THROW(hess.build());
-}
-#endif
-
 } // namespace
 
 // ─── build(): Plan of both constructors ─────────────────────────────────
@@ -191,18 +171,6 @@ TEST(Hessian, ConstructorWithoutAccumulatorBindsZeroForcesAndZeroEnergy)
         << "Hessian(WithoutAccumulator) must carry the same Zero bindings "
            "as the full chain";
 }
-
-#ifdef ATV_HAS_SEMIEMPIRICAL
-/// Every xTB method is accepted as the
-/// `vib::Phase::force` source (`validate_components` -> `require_force`).
-TEST(Hessian, BuildAcceptsSemiempiricalForceSource)
-{
-    expect_build_accepts_force_method<ATV::cpu::semiempirical::GFN0>("GFN0");
-    expect_build_accepts_force_method<ATV::cpu::semiempirical::GFN1>("GFN1");
-    expect_build_accepts_force_method<ATV::cpu::semiempirical::GFN2>("GFN2");
-    expect_build_accepts_force_method<ATV::cpu::semiempirical::IPEA>("IPEA");
-}
-#endif
 
 // ─── run() ──────────────────────────────────────────────────────────────
 

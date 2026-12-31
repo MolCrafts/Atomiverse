@@ -1,0 +1,41 @@
+/// @file tests/cpu/vibration/test_hessian_hybrid.cpp
+/// @brief Unit test of `cpu::vib::Hessian` (cpu/vibration/hessian.h) with
+///        electronic methods: `build()` accepts each as the force source.
+
+#include <gtest/gtest.h>
+
+#include <utility>
+
+#include "atomiverse/core/stage.h"
+#include "atomiverse/cpu/semiempirical/gfn0.h"
+#include "atomiverse/cpu/semiempirical/gfn1.h"
+#include "atomiverse/cpu/semiempirical/gfn2.h"
+#include "atomiverse/cpu/semiempirical/ipea.h"
+#include "atomiverse/cpu/vibration/hessian.h"
+
+namespace
+{
+
+/// @brief `build()` of a Hessian whose only force source is `method` must
+///        succeed.
+template <typename Method>
+void expect_build_accepts_force_method(const char* label)
+{
+    SCOPED_TRACE(label);
+    Method method;
+    ATV::cpu::vib::Hessian hess(298.15, 1.01325, 1, 1, "", "");
+    hess.on(ATV::vib::Phase::force).add(std::move(method));
+    EXPECT_NO_THROW(hess.build());
+}
+
+} // namespace
+
+/// Every xTB method is accepted as the
+/// `vib::Phase::force` source (`validate_components` -> `require_force`).
+TEST(Hessian, BuildAcceptsSemiempiricalForceSource)
+{
+    expect_build_accepts_force_method<ATV::cpu::semiempirical::GFN0>("GFN0");
+    expect_build_accepts_force_method<ATV::cpu::semiempirical::GFN1>("GFN1");
+    expect_build_accepts_force_method<ATV::cpu::semiempirical::GFN2>("GFN2");
+    expect_build_accepts_force_method<ATV::cpu::semiempirical::IPEA>("IPEA");
+}

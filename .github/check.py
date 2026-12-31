@@ -592,15 +592,18 @@ def changed_modules(tree: Path) -> set[str]:
     owners: dict[str, set[str]] = {}
     for entry in json.loads((tree / "compile_commands.json").read_text(encoding="utf-8")):
         if module := re.search(r"/atv_(?:tests_)?(\w+)\.dir/", entry["output"]):
-            name = tested(Path(entry["file"]).relative_to(ROOT))
-            for key in (name, name.parent):
+            file = Path(entry["file"]).relative_to(ROOT)
+            # The hybrid tests compile nearly everything: only for a change of their own.
+            keys = (file,) if module[1] == "hybrid" else (tested(file), tested(file).parent)
+            for key in keys:
                 owners.setdefault(str(key), set()).add(module[1])
     git = partial(subprocess.check_output, cwd=ROOT, text=True)
     base = os.environ.get("TACK_BASE") or git(["git", "merge-base", "HEAD", "origin/dev"]).strip()
     names = git(["git", "diff", "--name-only", base]) + git(["git", "ls-files", "--others", "--exclude-standard"])
     files = [Path(name) for name in names.splitlines() if re.match(r"(src|include|tests)/.*\.(cpp|h|inc|inl)$", name)]
     # A header without a source of its name may belong to every module of its directory.
-    found = {file: owners.get(str(tested(file))) or owners.get(str(tested(file).parent), set()) for file in files}
+    keys = {file: (file, tested(file), tested(file).parent) for file in files}
+    found = {file: next((owners[str(key)] for key in keys[file] if str(key) in owners), set()) for file in files}
     if alone := [str(file) for file, modules in found.items() if not modules]:
         print("In no module, so not checked here:", *alone, flush=True)
     return set().union(*found.values())
@@ -613,12 +616,13 @@ def tested(file: Path) -> Path:
 
 def check_changed() -> None:
     """While developing: compile the modules that the branch changes, and run their unit tests. Nothing else is built."""
-    defines = configuration("cpu") | {"Python_EXECUTABLE": str(PYTHON)}
     # The tree and the settings of the complete checks, which go on from here.
     tree = share_rust(WORK / "cpu/cmake")
-    options = [f"-D{name}={value}" for name, value in defines.items()]
     environment = tool_path(dict(os.environ))
-    run("cmake", "-S", ROOT, "-B", tree, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", *options, env=environment)
+    if not (tree / "build.ninja").exists():  # later on, Ninja runs CMake where a list has changed
+        defines = configuration("cpu") | {"Python_EXECUTABLE": str(PYTHON)}
+        options = [f"-D{name}={value}" for name, value in defines.items()]
+        run("cmake", "-S", ROOT, "-B", tree, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", *options, env=environment)
     if modules := sorted(changed_modules(tree)):
         programs = [f"atv_tests_{module}" for module in modules]
         run("cmake", "--build", tree, "--parallel", jobs(), "--target", *programs, env=environment)

@@ -263,8 +263,10 @@ atv_module(
         semiempirical
 )
 
-# Without sources: the programs of tests that use several modules together.
-atv_module(classical TESTS_USE montecarlo path vibration)
+# Without sources: the programs of tests that use several modules together. What a
+# class does with another domain is tested apart, in test_<class>_hybrid.cpp, so that
+# its own tests do not compile that domain.
+atv_module(classical TESTS_USE io montecarlo path vibration)
 atv_module(hybrid TESTS_USE correlation gpw io montecarlo observe path qmmm task vibration)
 
 # The module of a file below src/ (or of the test of one), empty when it has none.
