@@ -184,4 +184,10 @@ class Timer
     std::function<void()> reset_;
 };
 
+// nvcc 13.2 does not deduce D when the default of Advance depends on it.
+template <AnyDriver D>
+Timer(Session&, D&, ATV::cpu::Frame&, BigInt) -> Timer<D>;
+template <AnyDriver D, AnyComponent C>
+Timer(Session&, D&, const C&, ATV::cpu::Frame&, BigInt) -> Timer<D>;
+
 } // namespace atv_perf
