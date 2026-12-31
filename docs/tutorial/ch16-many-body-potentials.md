@@ -446,6 +446,53 @@ sim.run(frame, 1000);
 The cutoff comes from the potential (`pot.cutoff()` = $a\sigma$) rather than from you,
 because for SW it is not a convergence knob — it is a defined property of the model.
 
+### Tabulated angular energies and torques
+
+Use `angle_tables` to give the complete angular penalty $U$ in eV
+(Scherer and Andrienko, *PCCP* **20**, 22387–22394, 2018).
+The pair term stays unchanged and $\phi_3 = g_{ij}(r_{ij}) g_{ik}(r_{ik}) U(\theta)$,
+where each $g$ is the radial exponential above. Include any strength factor in $U$.
+This example uses $U(t)=0.001(t-100)^2$ for the angle $t$ in degrees.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.box = molpy.Box.cube(12)
+frame.meta["units_style"] = "metal"
+atoms = molpy.Block()
+atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+atoms.insert("type_id", np.zeros(3, dtype=np.uint64))
+atoms.insert("x", np.array([4.0, 6.3, 4.0]))
+atoms.insert("y", np.array([4.0, 4.0, 6.3]))
+atoms.insert("z", np.full(3, 4.0))
+frame["atoms"] = atoms
+
+row = ([0, 90, 180], [10, 0.1, 6.4], [0.2, 0.02, -0.16], 129, "spline", (-0.002, -0.002))
+sw = atv.potentials.StillingerWeber("Si", angle_tables={("Si",) * 3: row})
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(sw.neighbor_cutoff, 0.3))
+driver.set_evaluator(sw).run(frame)
+print(frame.meta["energy_pair"])
+```
+
+Each row supplies strictly increasing angles from 0 to 180 degrees inclusive,
+energies, signed torques $Q=-dU/dt$ in eV/degree, the number of uniform points
+(at least two), the lookup mode, and the two end slopes of $Q$ in eV/degree².
+Use `None` for end secants. Both `"linear"` and `"spline"` first resample clamped
+cubics onto the uniform grid. They interpolate energy and torque independently,
+so check that the samples agree and use sufficient resolution for dynamics.
+At exactly 0 and 180 degrees only radial forces remain.
+
+Supply all ordered triples for the chosen parameter set. For `"GaN"` the keys
+use `"Ga"` and `"N"` and the Frame needs atomic numbers 31 and 7. The centre
+comes first, then the neighbour with lower atom tag, then the other neighbour.
+Give both neighbour orders identical data for a tag-independent potential.
+Use a covering neighbour list and distinct positions. The tables require
+`threebody=True` (the default) and work with both `Evaluate` and `md.MD`.
+
 ### Building a diamond-cubic frame
 
 The eight-atom conventional cell, which you will need for silicon and for any other

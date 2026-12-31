@@ -11,6 +11,7 @@
 #include <charconv>
 #include <cmath>
 #include <cstdint>
+#include <cstdlib>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -176,21 +177,17 @@ std::vector<AccReal> parse_values(std::istream& in, const std::string& end_tag)
         reject_unsupported(line);
         if (tag_close(line, end_tag))
             return vals;
-        // trim
-        auto s = line;
-        while (!s.empty() && (s[0] == ' ' || s[0] == '\t'))
-            s.erase(0, 1);
-        if (s.empty())
-            continue;
-        std::istringstream ss(s);
-        ss >> std::ws;
-        while (!ss.eof())
+        // strtod keeps the subnormal tails of the tables. Extraction from a stream refuses them with libc++.
+        constexpr const char* blank = " \t\r";
+        const char* at = line.c_str();
+        while (*(at += std::strspn(at, blank)) != '\0')
         {
-            double d = 0.0;
-            if (!(ss >> d) || !std::isfinite(d))
+            char* end = nullptr;
+            const double d = std::strtod(at, &end);
+            if (end == at || !std::isfinite(d))
                 throw std::invalid_argument("UPF: invalid numeric sample in " + end_tag);
             vals.push_back(static_cast<AccReal>(d));
-            ss >> std::ws;
+            at = end;
         }
     }
     throw std::invalid_argument("UPF: missing closing tag for " + end_tag);

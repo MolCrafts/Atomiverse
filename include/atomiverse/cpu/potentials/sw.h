@@ -7,13 +7,18 @@
 
 #include <array>
 #include <cmath>
+#include <map>
+#include <optional>
 #include <string_view>
+#include <tuple>
+#include <vector>
 
 #include "atomiverse/core/binding.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
+#include "atomiverse/cpu/potentials/internal/sw_angle_table.h"
 #include "atomiverse/molpy.hpp"
 #include "atomiverse/potentials/internal/sw_tables.h"
 
@@ -89,15 +94,23 @@ class SWPotential
 class StillingerWeber : public cpu::Potential, public cpu::NeighborConsumer
 {
   public:
+    /// @brief Ordered (centre, lower-tag neighbour, other neighbour) rows. Each holds
+    /// degrees, eV, signed eV/degree, grid size, mode and optional end slopes [eV/degree²].
+    using AngleTables = std::map<std::tuple<std::string, std::string, std::string>, internal::SWAngleTable::Samples>;
+
     /// @brief Evaluate the single-element silicon potential.
     /// @param threebody Include angular interactions.
     /// @param potential Parameterization (constructed by lookup).
-    explicit StillingerWeber(SWPotential potential, bool threebody = true);
+    /// @param angle_tables Optional Si,Si,Si table replacing the angular penalty. Requires threebody.
+    explicit StillingerWeber(SWPotential potential, bool threebody = true,
+                             const std::optional<AngleTables>& angle_tables = std::nullopt);
 
     /// @brief Select the binary Bere–Serra potential by name.
     /// @param name "GaN" requires kAtom_atomic_number = 31 or 7 on each atom.
     /// @param threebody Include angular interactions.
-    explicit StillingerWeber(std::string_view name, bool threebody = true);
+    /// @param angle_tables Optional complete ordered Ga,N tables replacing the angular penalties. Requires threebody.
+    explicit StillingerWeber(std::string_view name, bool threebody = true,
+                             const std::optional<AngleTables>& angle_tables = std::nullopt);
 
     [[nodiscard]] std::string name() const override { return "sw"; }
     /* role via Potential/kind base */
@@ -122,6 +135,10 @@ class StillingerWeber : public cpu::Potential, public cpu::NeighborConsumer
   private:
     const potentials::internal::SWTable* table_;
     bool threebody_;
+    std::vector<internal::SWAngleTable> grids_;
+    void fit_angles(const AngleTables& tables, std::span<const std::string> labels);
+    template <bool Tabulated>
+    void evaluate(const cpu::LaunchContext& ctx);
 };
 
 } // namespace ATV::cpu

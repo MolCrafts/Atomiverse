@@ -31,7 +31,6 @@ else:
 _PURE_TEST_FILES = frozenset(
     {
         "test_benchmark_suite.py",
-        "test_check_gpw_bands.py",
         "test_pure_import.py",
         "test_install_cli.py",
     }

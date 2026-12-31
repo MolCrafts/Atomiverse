@@ -45,6 +45,10 @@
 #include <mpi.h>
 #endif
 
+#ifdef __APPLE__
+extern char** environ; // its headers leave the declaration to the program
+#endif
+
 namespace
 {
 using namespace atv_perf;
