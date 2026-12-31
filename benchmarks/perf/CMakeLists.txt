@@ -33,8 +33,9 @@ endif()
 
 # ── atv_perf ────────────────────────────────────────────────────────────────
 # atv_perf_cases(SOURCES <file>... [REQUIRES <gate>...]) adds case sources
-# when every gate holds. A gate is an ATV_BUILD_<gate> option (CUDA, MD,
-# KSPACE, ...) or FP64 (double storage, work and CUDA precision). Case
+# when every gate holds. A gate is an ATV_BUILD_<gate> option (MD, KSPACE,
+# ...), CUDA (a GPU backend, CUDA or HIP) or FP64 (double storage, work and
+# CUDA precision). Case
 # objects are linked straight into atv_perf, never through a static library,
 # so their static registrars are not dropped by the linker.
 function(atv_perf_cases)
@@ -51,8 +52,12 @@ function(atv_perf_cases)
             if(
                 NOT ATV_REAL_STORAGE STREQUAL "double"
                 OR NOT ATV_REAL_WORK STREQUAL "double"
-                OR (ATV_BUILD_CUDA AND NOT ATV_CUDA_PREC_MODE STREQUAL "double")
+                OR (ATV_BUILD_GPU AND NOT ATV_CUDA_PREC_MODE STREQUAL "double")
             )
+                return()
+            endif()
+        elseif(gate STREQUAL "CUDA")
+            if(NOT ATV_BUILD_GPU)
                 return()
             endif()
         elseif(NOT ATV_BUILD_${gate})
@@ -63,11 +68,14 @@ function(atv_perf_cases)
         set(_atv_perf_embed_python ON PARENT_SCOPE)
     endif()
     list(TRANSFORM ARG_SOURCES PREPEND "${CMAKE_CURRENT_SOURCE_DIR}/")
+    atv_mark_hip_sources(${ARG_SOURCES})
     set_property(GLOBAL APPEND PROPERTY ATV_PERF_CASE_SOURCES ${ARG_SOURCES})
 endfunction()
 
 if(ATV_BUILD_CUDA)
     set_source_files_properties(vibration/rrho.cpp PROPERTIES LANGUAGE CUDA)
+elseif(ATV_BUILD_HIP)
+    set_source_files_properties(vibration/rrho.cpp PROPERTIES LANGUAGE HIP)
 endif()
 include(cases.cmake)
 
@@ -115,6 +123,12 @@ if(ATV_BUILD_CUDA)
     set(ATV_PERF_CUDA_PREC_MODE "${ATV_CUDA_PREC_MODE}")
     set(ATV_PERF_NVCC "${CMAKE_CUDA_COMPILER_VERSION}")
     set(_atv_perf_device core/device_cuda.cu)
+elseif(ATV_BUILD_HIP)
+    set(ATV_PERF_CUDA_ARCHITECTURES "${CMAKE_HIP_ARCHITECTURES}")
+    set(ATV_PERF_CUDA_PREC_MODE "${ATV_CUDA_PREC_MODE}")
+    set(ATV_PERF_NVCC "")
+    set(_atv_perf_device core/device_hip.cu)
+    atv_mark_hip_sources(core/device_hip.cu)
 else()
     set(ATV_PERF_CUDA_ARCHITECTURES "")
     set(ATV_PERF_CUDA_PREC_MODE "")
