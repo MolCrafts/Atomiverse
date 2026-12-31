@@ -58,8 +58,9 @@ set(ATV_TEST_THREAD_PROPERTIES
 #
 # .cpp files are compiled into atv_tests_<module>, a program per module of the
 # library that compiles only what the module uses (ctest -L <module> runs it);
-# the target atv_tests builds them all. .cu files are compiled into atv_tests_cuda (only
-# with ATV_BUILD_CUDA) and files under mpi/ into atv_tests_mpi (only with MPI).
+# the target atv_tests builds them all. In a GPU build the files under cuda/ are
+# compiled into atv_tests_cuda_<module> in the same way (labels cuda and cuda_<module>);
+# atv_tests_cuda builds them all. Files under mpi/ go into atv_tests_mpi (only with MPI).
 function(atv_unit_test file)
     get_property(listed GLOBAL PROPERTY ATV_UNIT_TESTS_LISTED)
     if(file IN_LIST listed)
@@ -246,20 +247,32 @@ function(atv_unit_test file)
         return()
     endif()
 
+    set(module ${T_MODULE})
+    if(NOT module)
+        string(REPLACE "/test_" "/" tested ${file})
+        atv_module_of(module ${tested})
+    endif()
+    set(library atomiverse)
+    if(labels STREQUAL "cuda")
+        string(PREPEND module cuda_)
+        set(library atv_${module})
+        set(labels "cuda\\;${module}")
+    endif()
+
     if(T_OWN_EXE)
-        if(ATV_BUILD_HIP AND labels STREQUAL "cuda")
-            set_property(GLOBAL APPEND PROPERTY ATV_HIP_TEST_TARGETS test_${name})
+        if(module MATCHES "^cuda_")
+            set_property(GLOBAL APPEND PROPERTY ATV_UNIT_PROGRAMS_${module} test_${name})
         endif()
         add_executable(test_${name} ${file} ${T_SOURCES})
         target_link_libraries(
             test_${name}
-            PRIVATE atomiverse atv_test_data GTest::gtest_main ${T_LINK}
+            PRIVATE ${library} atv_test_data GTest::gtest_main ${T_LINK}
         )
         set_target_properties(test_${name} PROPERTIES CXX_STANDARD 20 CUDA_SEPARABLE_COMPILATION ON)
         target_include_directories(test_${name} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR} ${T_INCLUDES})
         target_compile_definitions(test_${name} PRIVATE ${T_DEFINES})
         set(prefix ${ATV_CPU_TEST_PREFIX})
-        if(labels STREQUAL "cuda")
+        if(module MATCHES "^cuda_")
             set(prefix)
         endif()
         gtest_discover_tests(
@@ -268,27 +281,19 @@ function(atv_unit_test file)
             DISCOVERY_MODE PRE_TEST
             PROPERTIES
                 TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
-                LABELS ${labels}
+                LABELS "${labels}"
                 ${ATV_TEST_THREAD_PROPERTIES}
         )
         return()
     endif()
 
-    if(labels STREQUAL "cuda")
-        set_property(GLOBAL APPEND PROPERTY ATV_UNIT_CUDA_SOURCES ${path})
-    else()
-        set(module ${T_MODULE})
-        if(NOT module)
-            string(REPLACE "/test_" "/" tested ${file})
-            atv_module_of(module ${tested})
-        endif()
-        if(NOT module IN_LIST ATV_MODULES)
-            message(FATAL_ERROR "atv_unit_test(${file}): name its MODULE, one of ${ATV_MODULES}")
-        endif()
-        set_property(GLOBAL APPEND PROPERTY ATV_UNIT_SOURCES_${module} ${path})
-        if(T_SERIAL)
-            set_property(GLOBAL APPEND PROPERTY ATV_UNIT_SERIAL_SUITES_${module} ${suites})
-        endif()
+    string(REGEX REPLACE "^cuda_" "" declared "${module}")
+    if(NOT declared IN_LIST ATV_MODULES)
+        message(FATAL_ERROR "atv_unit_test(${file}): name its MODULE, one of ${ATV_MODULES}")
+    endif()
+    set_property(GLOBAL APPEND PROPERTY ATV_UNIT_SOURCES_${module} ${path})
+    if(T_SERIAL)
+        set_property(GLOBAL APPEND PROPERTY ATV_UNIT_SERIAL_SUITES_${module} ${suites})
     endif()
 endfunction()
 
@@ -356,31 +361,7 @@ foreach(module IN LISTS ATV_MODULES)
     endif()
 endforeach()
 
-get_property(_atv_unit_cuda_sources GLOBAL PROPERTY ATV_UNIT_CUDA_SOURCES)
-if(_atv_unit_cuda_sources)
-    if(ATV_BUILD_HIP)
-        get_property(_atv_hip_tests GLOBAL PROPERTY ATV_HIP_TEST_TARGETS)
-        add_custom_target(atv_hip_tests DEPENDS atv_tests_cuda ${_atv_hip_tests})
-    endif()
-    # cuda/main.cu replaces gtest_main: one actionable failure without a GPU.
-    if(ATV_BUILD_HIP)
-        set_source_files_properties(cuda/main.cu PROPERTIES LANGUAGE HIP)
-    endif()
-    add_executable(atv_tests_cuda cuda/main.cu ${_atv_unit_cuda_sources})
-    if(ATV_BUILD_HIP)
-        target_link_options(
-            atv_tests_cuda
-            PRIVATE
-                "LINKER:--wrap=hipStreamSynchronize"
-                "LINKER:--wrap=hipEventSynchronize"
-                "LINKER:--wrap=hipDeviceSynchronize"
-                "LINKER:--wrap=hipMemcpy"
-        )
-    endif()
-    target_link_libraries(atv_tests_cuda PRIVATE atomiverse atv_test_data GTest::gtest)
-    target_include_directories(atv_tests_cuda PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    target_compile_definitions(atv_tests_cuda PRIVATE ATV_TEST_GPUS=${ATV_TEST_GPUS})
-    set_target_properties(atv_tests_cuda PROPERTIES CXX_STANDARD 20 CUDA_SEPARABLE_COMPILATION ON)
+if(ATV_BUILD_GPU)
     # Multi-GPU tests carry their device count in the name. Those the test
     # hosts cover are registered with label multigpu; the others are not
     # registered at all (ATV_TEST_GPUS above).
@@ -399,25 +380,60 @@ if(_atv_unit_cuda_sources)
     endforeach()
     set(_atv_all_multigpu ${_atv_multigpu_tests} ${_atv_uncovered_tests})
     list(JOIN _atv_all_multigpu ":" _atv_multigpu_filter)
-    gtest_discover_tests(
-        atv_tests_cuda
-        DISCOVERY_MODE PRE_TEST
-        TEST_FILTER "*-${_atv_multigpu_filter}"
-        PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} LABELS cuda ${ATV_TEST_THREAD_PROPERTIES}
-    )
-    if(_atv_multigpu_tests)
-        list(JOIN _atv_multigpu_tests ":" _atv_covered_filter)
-        gtest_discover_tests(
-            atv_tests_cuda
-            DISCOVERY_MODE PRE_TEST
-            TEST_FILTER "${_atv_covered_filter}"
-            PROPERTIES
-                TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
-                LABELS "cuda\;multigpu"
-                ${ATV_TEST_THREAD_PROPERTIES}
+    list(JOIN _atv_multigpu_tests ":" _atv_covered_filter)
+    # cuda/main.cu replaces gtest_main: one actionable failure without a GPU.
+    if(ATV_BUILD_HIP)
+        set_source_files_properties(cuda/main.cu PROPERTIES LANGUAGE HIP)
+    endif()
+    add_custom_target(atv_tests_cuda)
+endif()
+foreach(module IN LISTS ATV_MODULES)
+    get_property(sources GLOBAL PROPERTY ATV_UNIT_SOURCES_cuda_${module})
+    get_property(others GLOBAL PROPERTY ATV_UNIT_PROGRAMS_cuda_${module})
+    if(NOT sources AND NOT others)
+        continue()
+    endif()
+    set(program atv_tests_cuda_${module})
+    add_dependencies(atv_tests_cuda ${program})
+    if(NOT sources) # every file has an executable of its own
+        add_custom_target(${program} DEPENDS ${others})
+        continue()
+    endif()
+    add_executable(${program} cuda/main.cu ${sources})
+    if(others)
+        add_dependencies(${program} ${others})
+    endif()
+    if(ATV_BUILD_HIP)
+        target_link_options(
+            ${program}
+            PRIVATE
+                "LINKER:--wrap=hipStreamSynchronize"
+                "LINKER:--wrap=hipEventSynchronize"
+                "LINKER:--wrap=hipDeviceSynchronize"
+                "LINKER:--wrap=hipMemcpy"
         )
     endif()
-endif()
+    list(TRANSFORM ATV_MODULE_${module}_TESTS_USE PREPEND atv_cuda_ OUTPUT_VARIABLE used)
+    target_link_libraries(${program} PRIVATE atv_cuda_${module} ${used} atv_test_data GTest::gtest)
+    target_include_directories(${program} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    target_compile_definitions(${program} PRIVATE ATV_TEST_GPUS=${ATV_TEST_GPUS})
+    set_target_properties(${program} PROPERTIES CXX_STANDARD 20 CUDA_SEPARABLE_COMPILATION ON)
+    set(options TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} ${ATV_TEST_THREAD_PROPERTIES})
+    gtest_discover_tests(
+        ${program}
+        DISCOVERY_MODE PRE_TEST
+        TEST_FILTER "*-${_atv_multigpu_filter}"
+        PROPERTIES LABELS "cuda\;cuda_${module}" ${options}
+    )
+    if(_atv_multigpu_tests)
+        gtest_discover_tests(
+            ${program}
+            DISCOVERY_MODE PRE_TEST
+            TEST_FILTER "${_atv_covered_filter}"
+            PROPERTIES LABELS "cuda\;cuda_${module}\;multigpu" ${options}
+        )
+    endif()
+endforeach()
 
 get_property(_atv_unit_mpi_sources GLOBAL PROPERTY ATV_UNIT_MPI_SOURCES)
 if(_atv_unit_mpi_sources)

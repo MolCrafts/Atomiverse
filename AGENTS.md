@@ -34,7 +34,7 @@ Two backends, CPU and CUDA, sit behind one Driver/Component/Frame API.
 | Path | What |
 |---|---|
 | `include/atomiverse/`, `src/` | mirrored header / implementation trees: `cpu/`, `cuda/`, and what both read: `core/`, `electronic/`, `potentials/`, `semiempirical/`, `portable/` |
-| `tests/` | unit tests only (gtest `atv_tests_<module>`, plus `atv_tests_cuda` / `atv_tests_mpi`) |
+| `tests/` | unit tests only (gtest `atv_tests_<module>`, `atv_tests_cuda_<module>`, `atv_tests_mpi`) |
 | `regressions/` | end-to-end checks with `pytest regressions`, one file per principle; `suite.csv` names every case and its roadmap row, as described in [the regression guide](regressions/README.md) |
 | `benchmarks/` | timing of Atomiverse itself: one program, `atv_perf`, with one case per driver or component (`ATV_PERF_CASE`); no other program runs here; never registered with ctest; `suite.csv` says what is timed next to other programs and `results.csv`, the only results in git, how fast it was: work that was timed against one renews its row with `suite.py add` in the same commit ([the unit of a case](benchmarks/README.md#the-unit-one-case)) |
 | `examples/` | API examples by audience: `cpp/` (numbered), `python/`, `cli/`, `extensions/`; compiled by the unit gate, never run by it |
@@ -299,7 +299,8 @@ installed.
 
 **Compile and test only the module you work on.** The library is split into
 [modules](cmake/AtvModules.cmake); `atv_tests_<module>` compiles its module, what that
-uses, and its tests. Never build `all`, `atomiverse` or `atv_tests` during development:
+uses, and its tests, and `atv_tests_cuda_<module>` does the same for its CUDA code.
+Never build `all`, `atomiverse`, `atv_tests` or `atv_tests_cuda` during development:
 the push does. In a configured tree:
 
 ```bash

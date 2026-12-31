@@ -75,8 +75,10 @@ show how to verify the compiler in each tree.
      ctest --test-dir build-pw -j 8 --no-tests=error --output-on-failure -R '^PW\.'
    ```
 
-5. Run `atv_tests_cuda` on a host with a GPU. Use `cmake --workflow --preset cuda-unit`
-   or `python3 .github/check.py cuda` there. For batch jobs, multi-GPU or MPI
+5. Run the CUDA tests on a host with a GPU. During development build
+   `atv_tests_cuda_<module>` and run `ctest -L cuda_<module>`; `check.py changed` does it
+   where `nvcc` is installed. `atv_tests_cuda` builds them all. For the complete suite use
+   `cmake --workflow --preset cuda-unit` or `python3 .github/check.py cuda` there. For batch jobs, multi-GPU or MPI
    follow [atomiverse-cluster](../atomiverse-cluster/SKILL.md).
    In a mixed build, CTest prefixes CPU GoogleTest names with `cpu.` to avoid
    collisions. GPU names and native GoogleTest filters stay unchanged.
