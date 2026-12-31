@@ -13,6 +13,7 @@ from __future__ import annotations
 import ast
 import contextlib
 import fcntl
+import hashlib
 import itertools
 import json
 import os
@@ -24,9 +25,10 @@ import subprocess
 import sys
 import tomllib
 import zipfile
+from concurrent.futures import ThreadPoolExecutor
 from functools import cache, lru_cache
 from pathlib import Path
-from tempfile import TemporaryDirectory
+from tempfile import NamedTemporaryFile
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "build/check"
@@ -60,10 +62,13 @@ def rust() -> str:
     return toml("rust-toolchain.toml")["toolchain"]["channel"]
 
 
+def host_cache() -> Path:
+    return Path(os.environ.get("ATV_CHECK_CACHE") or Path.home() / ".cache/atomiverse-check")
+
+
 def molpy_cache() -> Path:
     """One place per host, molpy commit and Rust: molpy's source and wheel, for every worktree."""
-    root = os.environ.get("ATV_CHECK_CACHE") or Path.home() / ".cache/atomiverse-check"
-    return Path(root) / f"{molpy_commit()[:12]}-rust-{rust()}"
+    return host_cache() / f"{molpy_commit()[:12]}-rust-{rust()}"
 
 
 @contextlib.contextmanager
@@ -202,7 +207,11 @@ def configuration(kind: str) -> dict[str, str]:
     )
     # Validate both checkouts without changing the user's active CLI build.
     source = resolve_source(str(ROOT))
-    return resolve_defines(config) | {"ATV_MOLPY_PATH": str(molpy_source_root(source.root))}
+    defines = resolve_defines(config) | {"ATV_MOLPY_PATH": str(molpy_source_root(source.root))}
+    if platform.machine() == "x86_64":
+        # With "native", ccache compiles the library again on every other CPU model.
+        defines["ATV_CPU_ARCH"] = "x86-64-v3"
+    return defines
 
 
 def ships(wheel: Path, *names: str) -> None:
@@ -334,32 +343,125 @@ def openmp_header(tree: Path) -> Path | None:
     return header if header.is_absolute() and header.is_file() else None
 
 
-def tidy(tree: Path, script: str, *arguments: object, **options) -> None:
-    """Run one of the two drivers that LLVM ships with clang-tidy; every finding is an error."""
-    command = [PYTHON, PYTHON.with_name(script), "-clang-tidy-binary", PYTHON.with_name("clang-tidy"), "-j", jobs()]
-    command += ["-quiet", "-hide-progress", "-warnings-as-errors=*"]
+def tidy_command(tree: Path) -> list[object]:
+    """clang-tidy with the arguments that every run shares; every finding is an error."""
+    command = [PYTHON.with_name("clang-tidy"), "-quiet", "-warnings-as-errors=*"]
     # A header has no compile command; clang borrows one, perhaps of a source without GoogleTest.
     command += [f"-extra-arg=-isystem{path}" for path in sorted(tree.glob("_deps/googletest-src/google*/include"))]
-    # Expose only omp.h. Adding GCC's entire include directory shadows Clang's own headers.
-    with TemporaryDirectory(dir=WORK) as openmp:
-        if header := openmp_header(tree):
-            (Path(openmp) / "omp.h").symlink_to(header)
-            command.append(f"-extra-arg=-isystem{openmp}")
-            # Keep clang-tidy's C++ library selection aligned with a GCC toolchain.
-            gcc_install = header.parents[1]
-            if "gcc" in gcc_install.parts:
-                command.append(f"-extra-arg=--gcc-install-dir={gcc_install}")
-        run(*command, *arguments, **options)
+    if header := openmp_header(tree):
+        # Expose only omp.h. Adding GCC's entire include directory shadows Clang's own headers.
+        link = tree / "openmp/omp.h"
+        link.parent.mkdir(exist_ok=True)
+        link.unlink(missing_ok=True)
+        link.symlink_to(header)
+        command.append(f"-extra-arg=-isystem{link.parent}")
+        # Keep clang-tidy's C++ library selection aligned with a GCC toolchain.
+        gcc_install = header.parents[1]
+        if "gcc" in gcc_install.parts:
+            command.append(f"-extra-arg=--gcc-install-dir={gcc_install}")
+    return command
+
+
+def tidy(tree: Path, script: str, *arguments: object, **options) -> None:
+    """Run one of the two drivers that LLVM ships with clang-tidy."""
+    binary, *shared = tidy_command(tree)
+    driver = [PYTHON, PYTHON.with_name(script), "-clang-tidy-binary", binary, "-j", jobs(), "-hide-progress"]
+    run(*driver, *shared, *arguments, **options)
+
+
+def tidy_tree() -> Path:
+    """The compile commands and the generated headers. clang-tidy needs no compiled library."""
+    defines = configuration("cpu") | {"Python_EXECUTABLE": str(PYTHON)}
+    tree = share_rust(WORK / "tidy")
+    options = [f"-D{name}={value}" for name, value in defines.items()]
+    environment = tool_path(dict(os.environ))
+    run("cmake", "-S", ROOT, "-B", tree, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", *options, env=environment)
+    # The first one is Ninja's name for the generated headers of molpy_cxx.
+    generated = ("cmake_object_order_depends_target_molpy_cxx", "atv_source_stamp")
+    run("cmake", "--build", tree, "--parallel", jobs(), "--target", *generated, env=environment)
+    return tree
+
+
+@cache
+def digest(path: Path) -> str:
+    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
+
+
+class TidyResults:
+    """The files that clang-tidy passed, so that a run reads only what changed since.
+
+    A file is still clean when its commands, the configuration, itself and all its headers are the same.
+    One record per file, for every worktree of this host.
+    """
+
+    def __init__(self, tree: Path) -> None:
+        self.command = [str(word) for word in tidy_command(tree)]
+        self.store = host_cache() / "tidy"
+        self.store.mkdir(parents=True, exist_ok=True)
+        self.version = subprocess.check_output([self.command[0], "--version"], text=True)
+        self.entries: dict[Path, list[dict]] = {}
+        for entry in json.loads((tree / "compile_commands.json").read_text(encoding="utf-8")):
+            file = Path(entry["file"])
+            if file.suffix == ".cpp" and file.is_relative_to(ROOT) and WORK not in file.parents:
+                self.entries.setdefault(file, []).append(entry)
+        self.command += ["-p", str(tree)]
+
+    def record(self, file: Path) -> Path:
+        return self.store / f"{hashlib.sha256(str(file.relative_to(ROOT)).encode()).hexdigest()}.json"
+
+    def signature(self, file: Path) -> str:
+        configs = [digest(parent / ".clang-tidy") for parent in file.parents if parent.is_relative_to(ROOT)]
+        commands = [entry["command"] for entry in self.entries[file]]
+        text = json.dumps([self.version, self.command, commands, configs])
+        return hashlib.sha256(text.replace(str(ROOT), "").encode()).hexdigest()
+
+    def passed(self, file: Path) -> bool:
+        try:
+            record = json.loads(self.record(file).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return False
+        return record["signature"] == self.signature(file) and all(
+            digest(ROOT / name) == value for name, value in record["reads"].items()
+        )
+
+    def reads(self, file: Path) -> dict[str, str]:
+        """The file and every header that it includes, with their contents."""
+        names = set()
+        for entry in self.entries[file]:
+            words = shlex.split(entry["command"])
+            if Path(words[0]).name == "ccache":
+                del words[0]
+            output = words.index("-o")
+            del words[output : output + 2]
+            rule = subprocess.check_output([*words, "-M"], cwd=entry["directory"], text=True)
+            names |= {Path(entry["directory"], name) for name in shlex.split(rule.partition(":")[2])}
+        inside = {name: name.relative_to(ROOT) if name.is_relative_to(ROOT) else name for name in names}
+        return {str(short): digest(name) for name, short in inside.items()}
+
+    def check(self, file: Path) -> bool:
+        reads = self.reads(file)  # before the check: an edit during it must not pass
+        result = subprocess.run([*self.command, file], cwd=ROOT, text=True, capture_output=True, check=False)
+        if result.returncode:
+            print(result.stdout, result.stderr, sep="", flush=True)
+            return False
+        with NamedTemporaryFile("w", dir=self.store, delete=False, encoding="utf-8") as record:
+            json.dump({"signature": self.signature(file), "reads": reads}, record)
+        os.replace(record.name, self.record(file))
+        return True
 
 
 def check_tidy() -> None:
-    """clang-tidy on every C++ file; in a push, on the lines that it changes."""
+    """clang-tidy on every C++ file that changed since it passed; in a push, on the lines that it changes."""
     if "PRE_COMMIT_FROM_REF" in os.environ:
         check_tidy_diff()
         return
-    own = f"^{re.escape(str(ROOT))}/(?!build/).*\\.cpp$"
-    tree = native()
-    tidy(tree, "run-clang-tidy.py", "-p", tree, own)
+    results = TidyResults(tidy_tree())
+    files = [file for file in results.entries if not results.passed(file)]
+    print(f"clang-tidy: {len(files)} of {len(results.entries)} files changed since they passed", flush=True)
+    with ThreadPoolExecutor(jobs()) as pool:
+        failed = [file for file, clean in zip(files, pool.map(results.check, files), strict=True) if not clean]
+    if failed:
+        sys.exit("clang-tidy: " + " ".join(str(file.relative_to(ROOT)) for file in failed))
 
 
 def host_side(tree: Path) -> Path:
@@ -417,7 +519,7 @@ def check_tidy_diff() -> None:
     names = subprocess.check_output([*changed, "--name-only", "--", "*.cpp", "*.h", *skipped], cwd=ROOT, text=True)
     if not names:
         return
-    tree = native()
+    tree = tidy_tree()
     built = compiled(tree)
     files = [name for name in names.splitlines() if name.endswith(".h") or str(ROOT / name) in built]
     if files:

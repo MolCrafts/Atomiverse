@@ -54,7 +54,7 @@ paths = [
     "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
 ]
 setup = "bash .github/setup_native.sh"
-cache = ["build/ccache", "build/check-cache"]
+cache = ["build/check-cache"]
 timeout = 240
 run = "python3 .github/check.py tidy"
 
