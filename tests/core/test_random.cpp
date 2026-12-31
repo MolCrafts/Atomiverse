@@ -86,7 +86,8 @@ TEST(Random, UniformIntRejectsBiasedWords)
 
 TEST(Random, UniformIntReachesTheWholeWord)
 {
-    std::mt19937_64 rng(3), words(3);
+    std::mt19937_64 rng(3);
+    std::mt19937_64 words(3);
     EXPECT_EQ(UniformInt<std::uint64_t>(0, UINT64_MAX)(rng), words());
 }
 

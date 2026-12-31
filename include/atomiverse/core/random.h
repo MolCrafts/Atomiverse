@@ -32,7 +32,7 @@ concept WordGenerator =
 template <WordGenerator G>
 double canonical(G& rng)
 {
-    double value;
+    double value = 0;
     if constexpr (G::max() == std::numeric_limits<std::uint64_t>::max())
     {
         value = static_cast<double>(rng()) * 0x1p-64;
@@ -78,11 +78,17 @@ class UniformInt
     Int operator()(G& rng) const
     {
         if (span_ == G::max())
+        {
             return shifted(rng());
+        }
         if constexpr (G::max() == std::numeric_limits<std::uint64_t>::max())
+        {
             return shifted(scaled<std::uint64_t, unsigned __int128>(rng));
+        }
         else
+        {
             return shifted(scaled<std::uint32_t, std::uint64_t>(rng));
+        }
     }
 
   private:
@@ -125,7 +131,9 @@ class Normal
             has_spare_ = false;
             return spare_ * deviation_ + mean_;
         }
-        double x, y, square;
+        double x = 0;
+        double y = 0;
+        double square = 0;
         do
         {
             x = 2 * canonical(rng) - 1;
