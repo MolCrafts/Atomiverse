@@ -184,7 +184,7 @@ The contract is:
    or derived from `frame.box`.
 2. **`launch` runs once per iteration.** No allocation. Re-use only —
    everything a component needs is allocated in `build`. This is a review
-   rule (`AGENTS.md`), not an automated check.
+   rule (skill `atomiverse-source`), not an automated check.
 3. **`destroy` runs once, after the last iteration.** RAII handles most
    cleanup automatically (xtensor destructors, `std::vector` going out
    of scope), but if the component opens files, holds GPU handles in a

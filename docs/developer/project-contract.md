@@ -1,9 +1,8 @@
 # Atomiverse project contract
 
-How the architecture works, for the people and agents who change it. The rules themselves
-(iron laws, defaults, conventions, tests, commit and push checks) are in
-[`AGENTS.md`](https://github.com/MolCrafts/Atomiverse/blob/dev/AGENTS.md); this page does
-not repeat them. What runs on which backend is in the [roadmap](../roadmap/index.md).
+How the architecture works, for the people and agents who change it. The rules themselves are
+in [`AGENTS.md`](https://github.com/MolCrafts/Atomiverse/blob/dev/AGENTS.md) and the skills it
+lists; this page does not repeat them. What runs on which backend is in the [roadmap](../roadmap/index.md).
 
 ## Build & test
 
@@ -13,7 +12,7 @@ checkout of molpy. The example below enables HF and PW and needs OpenMP and FFTW
 
 ### Compiler selection
 
-Choose one of the [development toolchains](https://github.com/MolCrafts/Atomiverse/blob/dev/AGENTS.md#development-toolchains)
+Choose one of the [development toolchains](https://github.com/MolCrafts/Atomiverse/blob/dev/.agents/skills/atomiverse-build/SKILL.md#toolchains)
 before configuring on Linux. Adjust executable names to the installation.
 Verify the full versions, since a major-version suffix alone does not identify a release.
 
@@ -459,7 +458,7 @@ ghost: `read_stable` / `read_each_step`) or **data flow** (ghost → owner:
 
 ### CUDA execution
 
-The mechanism behind iron law 10, for every CUDA loop:
+The mechanism behind the rule that a CUDA loop stays on the device:
 
 - **Decisions.** Neighbor rebuild, capacity overflow, fault and stop are decided on the
   device for the current step. The device state freezes at the deciding step, so a host
@@ -494,14 +493,14 @@ energy path needs a fresh check of the forces; check virials with the flags that
   production `memset` all-ones masks.
 - PME (cuFFT) and Ewald stay in `longrange/` and follow a changing cell (mesh /
   mode set fixed at build, cell tables refreshed on `Box::revision`).
-- NVIDIA libraries do the generic algorithms (AGENTS.md, Architecture).
+- NVIDIA libraries do the generic algorithms (skill `atomiverse-cuda`).
   Physics, spatial predicates, fused topology/force packing stay domain kernels.
   Reserve hot-path scratch in build, keep stream order, key noise by seed,
   global tag, step and component domain.
 
 ## Electronic structure on CUDA
 
-The order of work is in AGENTS.md, Architecture. Each method slice:
+The order of work is in the skill `atomiverse-cuda`. Each method slice:
 
 - keeps the whole scientific computation on the device after setup, the handoff from SCF
   to a post-SCF method included;

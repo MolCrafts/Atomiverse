@@ -231,7 +231,7 @@ class TestRHF:
     def rhf_h2o() -> tuple[molpy.Frame, RHF]:
         """One RHF/STO-3G water single point, shared read-only below.
 
-        Constructor arguments only (iron law 3): ``RHF(basis="STO-3G")``
+        Constructor arguments only (skill atomiverse-source): ``RHF(basis="STO-3G")``
         carries the documented defaults — charge 0, tol 1e-9 Ha, 100
         iterations.
         """

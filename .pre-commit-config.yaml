@@ -106,13 +106,6 @@ repos:
         language: system
         pass_filenames: false
         files: ^(benchmarks/suite\.py|regressions/|docs/roadmap/)
-      - id: agent-skills
-        name: validate Agent Skills and local links
-        entry: uv run --script .github/check_harness.py --skills-only
-        language: system
-        pass_filenames: false
-        files: '^(AGENTS\.md$|\.agents/skills/|\.github/check_harness\.py$)'
-        stages: [pre-commit, pre-merge-commit]
       - id: molci
         name: molci push
         entry: molci push

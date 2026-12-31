@@ -1,8 +1,9 @@
 ---
 name: atomiverse-test
 description: >-
-  Write, select and debug Atomiverse GoogleTest, CTest and pytest cases. Use for unit tests, failing
-  CMake presets, Python bindings or end-to-end physics checks in regressions/.
+  Write, select and debug Atomiverse GoogleTest, CTest and pytest cases. Use for files in tests/,
+  python/tests/ or regressions/, reference numbers and tolerances, failing CMake presets, and
+  end-to-end physics checks.
 compatibility: >-
   Run in an Atomiverse checkout. Presets need CMake 3.25+, a C++20 toolchain, Rust and local molpy.
   Python tests use Python 3.12+, pytest, molpy and the installed Atomiverse package. CI uses uv.
@@ -10,41 +11,38 @@ compatibility: >-
 
 # Test Atomiverse
 
-Start with the changed function, the expected behaviour and the backend.
-Check [Testing](../../../AGENTS.md#testing) and run commands at the repository root.
+## Choose the place
 
-## Choose the check
+| Question | Where | What |
+|---|---|---|
+| Is one function or method right? | `tests/` | one GoogleTest per function and direction |
+| Does the Python interface work? | `python/tests/` | pytest on the smallest input; no number that C++ has proven |
+| Does a whole calculation obey physics? | `regressions/` | a row in `catalog.py` or in `ROWS` of the principle, and one in `suite.csv`; rules in `regressions/README.md` |
+| How fast is it? | `benchmarks/perf/` | an `atv_perf` case; rules in `benchmarks/README.md` |
 
-| Question | Where to work | What to check |
-| --- | --- | --- |
-| Does one method behave correctly? | `tests/` | One GoogleTest per function and direction |
-| Does the Python surface behave correctly? | `python/tests/` | pytest against the matching installed build |
-| Does a complete calculation obey a physical principle? | [Regression rules](../../../regressions/README.md) | Add a row to `catalog.py` or the principle's `ROWS`, and one to `suite.csv` |
-| How fast is it? | `benchmarks/perf/` | Use `atv_perf` separately from CTest |
+Before writing a unit test, read [the authoring rules](references/writing-tests.md): file and
+suite names, registration, GPU counts and MPI ranks.
 
-For new unit tests, follow [the authoring rules](references/writing-tests.md).
-Never register source scans, full solves, timing or other engines with CTest.
+## Hard rules
 
-## Run the smallest relevant selection
+- **`tests/` holds unit tests only:** no complete solve, convergence loop, trajectory, timing,
+  source scan or style check. A test takes at most 10 seconds with one OpenMP thread.
+- **Reference numbers are independent.** Use an analytic value, a cited paper, another program
+  (name, version, input and output line) or a CPU twin with the same Hamiltonian and
+  settings. Not independent: earlier output of Atomiverse, a finite difference of Atomiverse
+  alone, a NumPy copy of the formula.
+- **Nothing here installs or runs another program.** Its numbers are constants. Large tables
+  are in `tests/data/reference/*.npy`, read through `tests/support/reference.h`.
+- **No skip at run time and no opt-in switch.** Register only what the build supports.
+- **One file per principle in `regressions/`,** one row per method. Numbers of other programs
+  belong to the unit tests.
+- **A tolerance follows from the numerical method:** step, threshold, grid or statistics.
+  Never widen it until a test passes.
 
-Select the [development toolchain](../../../AGENTS.md#development-toolchains)
-before configuring. When comparing compilers, use a separate `-B` directory
-for each and pass it to both `cmake --build` and `ctest --test-dir`.
-The [build examples](../../../docs/developer/project-contract.md#compiler-selection)
-show how to verify the compiler in each tree.
+## Run the smallest selection
 
-1. Check `cmake --list-presets=all` against [the preset definitions](../../../CMakePresets.json).
-   Use the domain's dependency closure. Presets use `../molpy`. For a different checkout,
-   pass `-DATV_MOLPY_PATH="$ATV_MOLPY_PATH"` at configure time and build the molpy
-   wheel and CXX bridge from that same tree. Use separate configure, build and test
-   commands for overrides. Rebuild all consumers after a layout change.
-2. For the classical suite run `cmake --workflow --preset cpu-unit`. The
-   `cpu-unit-hf` workflow filters test names. Use `cpu-unit-all` to enable HF,
-   PW, GPW and KSpace together. These workflows share `build/`, so run
-   them sequentially. Use a separate build tree for concurrent configurations.
-3. To reproduce a single failure, list the discovered tests after building.
-   For example, to check the force convergence criterion, expect a nonempty
-   selection in `ForceConverged` and a successful exit.
+1. Configure and build with the preset of the domain, then select by name. Expect tests to be
+   listed; `--no-tests=error` makes an empty selection fail.
 
    ```bash
    cmake --preset cpu-unit &&
@@ -53,8 +51,8 @@ show how to verify the compiler in each tree.
      ctest --preset cpu-unit --no-tests=error -R '^ForceConverged\.'
    ```
 
-   For HF, check the exact suite name. The preset's case-sensitive filter
-   omits suites such as `KRHF`. Target those directly in the configured tree.
+2. The preset `cpu-unit-hf` filters names and omits suites such as `KRHF`. Name those in the
+   configured tree:
 
    ```bash
    cmake --preset cpu-unit-hf &&
@@ -62,9 +60,8 @@ show how to verify the compiler in each tree.
      ctest --test-dir build --no-tests=error --output-on-failure -R '^KRHF\.'
    ```
 
-4. `cpu-unit-pw`, `cpu-unit-gpw` and `cpu-unit-kspace` are configure-only.
-   Build and test the resulting directory directly. For example, to run PW tests
-   with FFTW3 available, use the following commands.
+3. `cpu-unit-pw`, `cpu-unit-gpw` and `cpu-unit-kspace` only configure. Build and test their
+   directory yourself:
 
    ```bash
    cmake --preset cpu-unit-pw -B build-pw &&
@@ -72,36 +69,36 @@ show how to verify the compiler in each tree.
      ctest --test-dir build-pw -j 8 --no-tests=error --output-on-failure -R '^PW\.'
    ```
 
-5. Run `atv_tests_cuda` on a host with a GPU. Use `cmake --workflow --preset cuda-unit`
-   or `python3 .github/check.py cuda` there. For batch jobs, multi-GPU or MPI
-   follow [atomiverse-cluster](../atomiverse-cluster/SKILL.md).
-   In a mixed build, CTest prefixes CPU GoogleTest names with `cpu.` to avoid
-   collisions. GPU names and native GoogleTest filters stay unchanged.
-   For HIP, `hip-unit` and `hip-unit-all` have configure and build presets only.
-   Use a separate ROCm tree with CUDA disabled. Check which targets the preset
-   built before running CTest there.
-6. Install the matching wheel and dependencies first. Even pure-import tests
-   load [pytest fixtures](../../../python/tests/conftest.py) that import molpy.
-   Run `python -m pytest -q -rs python/tests/test_pure_import.py`
-   for pure imports, or select the relevant compute file in `python/tests/`.
-   For compute tests first verify `python -I -c 'from atomiverse._binding import require_cpp; require_cpp()'`.
-   A missing extension can skip all compute cases. For physics regressions run
-   `python -m pytest -q -rs regressions` with the native package installed.
-   To reproduce CI with its own dependencies use `python3 .github/check.py python`
-   or `python3 .github/check.py regressions`.
+4. Python tests need the native package. Check it first; without it pytest skips every
+   compute test and still succeeds:
 
-7. Use `python3 .github/check.py float` to check that single-precision atom
-   columns compile. Run numerical tests in the double-precision build that
-   their tolerances assume.
+   ```bash
+   python -I -c 'from atomiverse._binding import require_cpp; require_cpp()' &&
+     python -m pytest -q -rs python/tests/test_scf.py
+   ```
+
+   `python -m pytest -q -rs regressions` runs the physics. `python3 .github/check.py python` and
+   `regressions` build everything themselves, as CI does.
+5. CUDA tests: skill `atomiverse-cuda`. MPI, several GPUs and batch jobs: skill
+   `atomiverse-cluster`. `hip-unit` has no test preset; check what it built first.
 
 ## Check the evidence
 
-- For a bug fix, show the new case fails on the faulty behaviour and passes on
-  the fix. Use a pre-fix run or an isolated copy for a negative control. Preserve
-  the user's edits and remove any deliberate fault from the copy.
-- If nothing ran, inspect the build flags, CTest filters, available devices and
-  pytest skip reasons. Never count an empty selection as a pass. Reduce
-  parallelism on a busy host before investigating a 10-second unit timeout.
-- Report the backend, compiler and version, configuration, command, selected and passed counts, skips
-  and first failure. State which suites remain unverified. Keep assertions and
-  physically justified tolerances intact.
+- For a bug, show that the new test fails with the bug and passes with the fix. Put the bug
+  into a copy, not into the user's tree.
+- An empty selection or a skip is not a pass. Look at the build options, the filter, the
+  devices and the reasons that pytest prints.
+- Report the backend, compiler with version, configuration, command, the numbers of selected
+  and passed tests, skips and the first failure. Say what was not run.
+
+## Gotchas
+
+- A test that times out only under `ctest` may be blocked by its own output: `ctest` reads
+  slowly and a full pipe stops the process. Turn the report off with
+  `enable_profiling(ProfileLevel::off)`.
+- On a busy machine lower the number of parallel tests before you look for a slow test.
+- In a build with CPU and CUDA, `ctest` puts `cpu.` before the names of the CPU tests. The names
+  inside GoogleTest stay the same.
+- The tolerances are for the double-precision build. `check.py float` only compiles.
+- Start a force check away from a minimum and from symmetry. There a wrong force is zero too.
+- Leave `OMP_PROC_BIND` and `OMP_PLACES` unset for paths that spend their time in BLAS.

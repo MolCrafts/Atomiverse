@@ -14,7 +14,8 @@ way it is, not to assume domain knowledge.
   layer in `core/`, two execution backends, a host-side `cpu::Frame` throughout.
 - **[Project contract](project-contract.md)** — the mechanisms in detail, the build
   options and the known debt. The rules are in
-  [`AGENTS.md`](https://github.com/MolCrafts/Atomiverse/blob/dev/AGENTS.md).
+  [`AGENTS.md`](https://github.com/MolCrafts/Atomiverse/blob/dev/AGENTS.md)
+  and the skills it lists.
 - **[CPU Backend Internals](cpu-internals.md)** — *why* the CPU side has one
   loop node and a handful of presets rather than a driver-category hierarchy,
   why termination is a policy object rather than something an algorithm decides
@@ -93,7 +94,7 @@ Ask in order:
 
 ## Maintaining these docs
 
-The rules are in `AGENTS.md`, "Documentation". The site is built with
+The rules are in the skill `atomiverse-docs`. The site is built with
 [Zensical](https://zensical.org) and the shared
 [MolCrafts theme](https://github.com/MolCrafts/molcrafts-zensical-theme); configuration and
 navigation live in `zensical.toml`.

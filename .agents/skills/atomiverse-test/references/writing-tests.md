@@ -19,16 +19,10 @@
 
 ## Hardware and input data
 
-- Register only cases the build supports. Gate OpenMP and ID width at compile
-  time. Never add a runtime skip, opt-in test switch or conditional success.
+- Gate OpenMP and ID width at compile time. No conditional success.
 - End multi-GPU names with `OnTwoGpus`, `OnFourGpus` or `OnEightGpus`. Configure
   `ATV_TEST_GPUS` for all hosts that will run the build and assert the count.
 - For MPI, use `OnOneRank` or e.g. `OnTwoOrFourRanks` when a test only applies to
   some of its file's `RANKS`. Assert the size with `atv_test::world_size_is`.
-- Use in-tree inputs. Pin an analytic value, cited literature result, external
-  result with program, version or SHA, input and output line, or a CPU twin
-  with identical Hamiltonian and settings. Keep large tables in
-  `tests/data/reference/*.npy` and read them through `tests/support/reference.h`.
-- Never install or run another engine from repository scripts. Prior Atomiverse
-  output, a NumPy rewrite, an unmatched CPU twin and an Atomiverse-only finite
-  difference are insufficient as independent oracles.
+- Read input only from the repository. Which reference numbers count is in the hard rules of
+  the skill.

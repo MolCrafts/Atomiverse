@@ -10,8 +10,8 @@ compatibility: >-
 
 # Release Atomiverse
 
-Use the repository root. Check [the branch rules](../../../AGENTS.md#workflow)
-and [the package contract](../../../docs/developer/release.md). PyPI ships a pure
+Run from the repository root. The branch rules are in `AGENTS.md`, "Development Workflow",
+the contents of the packages in `docs/developer/release.md`. PyPI ships a pure
 `py3-none-any` wheel and an sdist. The native extension builds locally from the
 tag matching the installed version.
 
@@ -32,9 +32,9 @@ changing that target.
 
 1. Check `git status --short --branch` and the intended commit. Prepare the bump
    on `dev` or open a PR against `dev` if you lack write access. Edit `__version__` in
-   [the package](../../../python/src/atomiverse/__init__.py), match the project
-   version in [CMake](../../../CMakeLists.txt), and check the exact version
-   asserted by [the pure import test](../../../python/tests/test_pure_import.py).
+   `python/src/atomiverse/__init__.py`, match the project
+   version in `CMakeLists.txt`, and check the exact version
+   asserted by `python/tests/test_pure_import.py`.
    Leave unrelated fixture versions and dynamic version discovery intact.
 2. Run `python3 .github/check.py versions`. To check a proposed tag without
    creating it, substitute the intended version in
@@ -63,9 +63,9 @@ changing that target.
 ## Publish only when requested
 
 1. Run `cmake --workflow --preset cpu-unit-all` for the CPU checks. Verify CUDA
-   with `python3 .github/check.py cuda` on a GPU host or use the GPU job in
-   [atomiverse-cluster](../atomiverse-cluster/SKILL.md).
-   Record the revision, [compiler and version](../../../AGENTS.md#development-toolchains),
+   with `python3 .github/check.py cuda` on a GPU host or use the GPU job of
+   skill `atomiverse-cluster`.
+   Record the revision, compiler and version,
    configuration and results. Verify both fetch and push
    destinations of the chosen remote point to `MolCrafts/Atomiverse`. Check
    the local and remote tags and the PyPI version. If any already exists or
@@ -103,3 +103,10 @@ changing that target.
    on both branches. Report the tag, commit, checks and verified URLs.
    On a partial or uncertain upload, check the registry before any further
    write and report what is still missing.
+
+## Gotchas
+
+- Never move or reuse a release tag, and PyPI never accepts the same version twice. A mistake
+  after the upload needs a new version.
+- The CLI refuses a checkout whose `__version__` differs from the installed package, so the
+  tag, `CMakeLists.txt` and `__version__` must agree before anything is built.

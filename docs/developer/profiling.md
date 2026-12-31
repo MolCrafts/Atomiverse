@@ -328,7 +328,7 @@ spans every device. The step loop of a run is the NVTX range
 `multi_gpu/run` and its end-of-run wait `multi_gpu/retrieve`: the loop
 keeps every count on the device, so an `nsys profile --trace=cuda,nvtx` of
 the `md.multi-gpu-nve-cuda` case of `atv_perf` shows no synchronize and no blocking `cudaMemcpy`
-inside `multi_gpu/run` (iron law 10).
+inside `multi_gpu/run`: a CUDA loop stays on the device.
 
 ## Workflow
 
@@ -391,7 +391,7 @@ nsys profile --capture-range=cudaProfilerApi --capture-range-end=stop \
   --threads 1 --repeats 1 --profile
 ```
 
-The sample is the NVTX range `atv_perf/sample/0`. Iron law 10 holds when the
+The sample is the NVTX range `atv_perf/sample/0`. The loop stays on the device when the
 stepping thread neither synchronizes, allocates nor copies device data to
 pageable memory before its last launch of the sample. Drop the two
 `--capture-range` options to record the whole process, with
