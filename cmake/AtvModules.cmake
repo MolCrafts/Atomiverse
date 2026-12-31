@@ -43,7 +43,8 @@ endfunction()
 
 atv_module(core DIRECTORIES core device)
 atv_module(frame DIRECTORIES frame units)
-atv_module(linalg DIRECTORIES linalg)
+# With HIP a cooperative kernel in a graph goes through cuda/device/conditional_graph.
+atv_module(linalg DIRECTORIES linalg CUDA_USES core)
 atv_module(xc DIRECTORIES xc)
 atv_module(component DIRECTORIES component USES frame TESTS_USE driver)
 atv_module(io DIRECTORIES io USES frame)
@@ -391,7 +392,11 @@ function(atv_split_into_modules target)
             endforeach()
             list(APPEND rest $<TARGET_OBJECTS:${library}>)
         endif()
-        foreach(what IN ITEMS COMPILE_DEFINITIONS INCLUDE_DIRECTORIES COMPILE_FEATURES)
+        foreach(
+            what
+            IN
+            ITEMS COMPILE_DEFINITIONS COMPILE_OPTIONS INCLUDE_DIRECTORIES COMPILE_FEATURES
+        )
             set_property(
                 TARGET ${library}
                 PROPERTY INTERFACE_${what} "$<TARGET_PROPERTY:${target},INTERFACE_${what}>"

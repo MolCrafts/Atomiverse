@@ -407,7 +407,8 @@ foreach(module IN LISTS ATV_MODULES)
     if(others)
         add_dependencies(${program} ${others})
     endif()
-    if(ATV_BUILD_HIP)
+    if(ATV_BUILD_HIP AND module STREQUAL "neighbor")
+        # test_neighbor_list.cu defines the wrappers: it counts the waits of the host.
         target_link_options(
             ${program}
             PRIVATE

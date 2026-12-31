@@ -80,6 +80,10 @@ returned, when the results are complete. The fault is in the ROCm runtime, which
 frees its cache of kernel stack memory twice. `HSA_SCRATCH_SINGLE_LIMIT=0` turns
 that cache off.
 
+Each start of a HIP test program takes 5 to 12 s when four GPUs are visible, close to
+or above the limit of 10 s that `ctest` gives a test. Run the programs themselves, which
+start once for all their tests: `build-hip/tests/atv_tests_cuda_multigpu`, for example.
+
 > **molpy source:** configure against the local MolCrafts/molpy checkout
 > with `ATV_MOLPY_PATH` (environment variable or CMake option).
 > The default is the sibling `../molpy` directory.
