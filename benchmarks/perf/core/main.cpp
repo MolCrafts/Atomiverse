@@ -45,6 +45,9 @@
 #include <mpi.h>
 #endif
 
+// POSIX defines it and leaves its declaration to the program; glibc has one, macOS has none.
+extern "C" char** environ; // NOLINT(readability-redundant-declaration)
+
 namespace
 {
 using namespace atv_perf;
