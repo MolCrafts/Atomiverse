@@ -693,7 +693,7 @@ if(ATV_BUILD_MINIMIZER AND ATV_BUILD_IO)
 endif()
 
 if(ATV_BUILD_PATH)
-    if(ATV_BUILD_CUDA)
+    if(ATV_BUILD_GPU)
         list(APPEND ATOMIVERSE_SRCS src/cuda/path/path_driver.cu)
         if(ATV_BUILD_MD)
             list(APPEND ATOMIVERSE_SRCS src/cuda/path/pimd.cu src/cuda/path/internal/pimd_modes.cu)
@@ -818,6 +818,9 @@ if(ATV_BUILD_GPU)
         src/cuda/component/zero.cu
         src/cuda/observe/classical_polarization.cu
     )
+    if(ATV_BUILD_HIP)
+        list(APPEND ATOMIVERSE_SRCS src/cuda/device/conditional_graph.cu)
+    endif()
     list(
         APPEND ATOMIVERSE_SRCS
         src/cuda/linalg/eigen_solver.cu
@@ -826,29 +829,22 @@ if(ATV_BUILD_GPU)
     list(APPEND ATOMIVERSE_SRCS src/cuda/longrange/ewald.cu)
     if(ATV_BUILD_MC)
         list(APPEND ATOMIVERSE_SRCS src/cuda/montecarlo/mc.cu)
-        if(ATV_BUILD_CUDA)
-            list(APPEND ATOMIVERSE_SRCS src/cuda/montecarlo/kmc.cu)
-            list(APPEND ATOMIVERSE_SRCS src/cuda/observe/widom.cu)
-        endif()
+        list(APPEND ATOMIVERSE_SRCS src/cuda/montecarlo/kmc.cu src/cuda/observe/widom.cu)
     endif()
     if(ATV_BUILD_PATH)
         list(APPEND ATOMIVERSE_SRCS src/cuda/bias/harmonic_bias.cu)
-        if(ATV_BUILD_CUDA)
-            list(APPEND ATOMIVERSE_SRCS src/cuda/path/dimer.cu)
-            list(APPEND ATOMIVERSE_SRCS src/cuda/path/string_method.cu)
-        endif()
+        list(APPEND ATOMIVERSE_SRCS src/cuda/path/dimer.cu)
+        list(APPEND ATOMIVERSE_SRCS src/cuda/path/string_method.cu)
     endif()
     if(ATV_BUILD_MOLPY)
         list(APPEND ATOMIVERSE_SRCS src/cuda/frame/molpy_exchange.cu)
     endif()
     if(ATV_BUILD_MD)
-        if(ATV_BUILD_CUDA)
-            list(
-                APPEND ATOMIVERSE_SRCS
-                src/cuda/dynamics/const_pot_bo.cu
-                src/cuda/electrodes/charging_work.cu
-            )
-        endif()
+        list(
+            APPEND ATOMIVERSE_SRCS
+            src/cuda/dynamics/const_pot_bo.cu
+            src/cuda/electrodes/charging_work.cu
+        )
         # multi_gpu_run.cu links launch_nve_limit_* of nve_limit.cu: keep both under MD.
         list(
             APPEND ATOMIVERSE_SRCS
@@ -906,14 +902,15 @@ if(ATV_BUILD_GPU)
         )
     endif()
     if(ATV_BUILD_SEMIEMPIRICAL)
-        if(ATV_BUILD_CUDA)
-            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/gasteiger.cu)
-        endif()
+        list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/gasteiger.cu)
         list(
             APPEND ATOMIVERSE_SRCS
-            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/gfn0.cu>
-            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/gfn1.cu>
-            $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/semiempirical/semiempirical.cu>
+            src/cuda/semiempirical/gfn0.cu
+            src/cuda/semiempirical/gfn1.cu
+            src/cuda/semiempirical/semiempirical.cu
+            src/cuda/semiempirical/dftb0.cu
+            src/cuda/semiempirical/nddo_graph.cu
+            src/cuda/semiempirical/am1_bcc_charges.cu
             src/cuda/semiempirical/nddo_fock.cu
             src/cuda/semiempirical/nddo_hcore.cu
             src/cuda/semiempirical/nddo_forces.cu
@@ -924,11 +921,6 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/nddo_workspace.cu
             src/cuda/semiempirical/nddo_method.cu
         )
-        if(ATV_BUILD_CUDA)
-            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/nddo_graph.cu)
-            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/am1_bcc_charges.cu)
-            list(APPEND ATOMIVERSE_SRCS src/cuda/semiempirical/dftb0.cu)
-        endif()
     endif()
     if(ATV_BUILD_MINIMIZER)
         list(
@@ -1205,20 +1197,20 @@ if(ATV_BUILD_HF)
                 src/cuda/scf/lowdin.cu
                 src/cuda/scf/d3_zero.cu
                 src/cuda/scf/internal/ts_pairs.cu
-                $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/ts_grid.cu>
-                $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/ts_response.cu>
-                $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tkatchenko_scheffler.cu>
+                src/cuda/scf/internal/ts_grid.cu
+                src/cuda/scf/internal/ts_response.cu
+                src/cuda/scf/tkatchenko_scheffler.cu
                 src/cuda/scf/mp2.cu
                 src/cuda/scf/npa.cu
-                $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/polar_response.cu>
-                $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/ccsd.cu>
-                $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/uccsd.cu>
-                $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/dftd4.cu>
-                $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/selected_ci.cu>
+                src/cuda/scf/polar_response.cu
+                src/cuda/scf/ccsd.cu
+                src/cuda/scf/uccsd.cu
+                src/cuda/scf/dftd4.cu
+                src/cuda/scf/selected_ci.cu
                 src/cuda/scf/adc.cu
-                $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/tda.cu>
-                $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/rpa.cu>
-                $<$<BOOL:${ATV_BUILD_CUDA}>:src/cuda/scf/internal/tdhf_integrals.cu>
+                src/cuda/scf/tda.cu
+                src/cuda/scf/rpa.cu
+                src/cuda/scf/internal/tdhf_integrals.cu
                 src/cuda/scf/eigen_solver.cu
                 src/cuda/scf/convergence_check.cu
                 src/cuda/scf/hf_control.cu
@@ -1240,12 +1232,12 @@ if(ATV_BUILD_HF)
                 src/cuda/scf/uhf_fock.cu
                 src/cuda/scf/uhf_density.cu
                 src/cuda/scf/krhf.cu
+                src/cuda/scf/kuhf.cu
+                src/cuda/scf/xdm.cu
+                src/cuda/scf/fci.cu
                 src/cuda/scf/internal/krhf_fermi.cu
         )
         if(ATV_BUILD_CUDA)
-            target_sources(atomiverse PRIVATE src/cuda/scf/kuhf.cu)
-            target_sources(atomiverse PRIVATE src/cuda/scf/xdm.cu)
-            target_sources(atomiverse PRIVATE src/cuda/scf/fci.cu)
             target_link_libraries(atomiverse PUBLIC CUDA::cufft)
         endif()
     endif()
@@ -1627,6 +1619,9 @@ function(atv_mark_hip_sources)
         endforeach()
     endif()
 endfunction()
+if(ATV_BUILD_GPU AND ATV_BUILD_VIB AND ATV_BUILD_POTENTIALS)
+    target_sources(atomiverse PRIVATE src/cuda/vibration/hessian.cu)
+endif()
 get_target_property(_atv_sources atomiverse SOURCES)
 atv_mark_hip_sources(${_atv_sources})
 
@@ -1734,14 +1729,21 @@ target_compile_options(atomiverse PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-march=${ATV
 # Never opt in an integrator or a thermostat: reordered sums break the time
 # reversibility of velocity Verlet and the conserved quantity of Nosé–Hoover.
 
+# clang contracts products and sums across statements in device code. Near a planar
+# improper, and for a force that cancels, the CPU's value then differs beyond 1e-9.
+if(ATV_BUILD_HIP)
+    set_source_files_properties(
+        src/cuda/potentials/periodic_torsion.cu
+        src/cuda/semiempirical/dftb0.cu
+        PROPERTIES COMPILE_OPTIONS -ffp-contract=off
+    )
+endif()
+
 # Export the same fmt mode for consumers of the public logging headers.
 if(APPLE AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     target_compile_definitions(atomiverse PUBLIC FMT_USE_CONSTEVAL=0)
 endif()
 if(ATV_BUILD_CUDA)
-    if(ATV_BUILD_VIB AND ATV_BUILD_POTENTIALS)
-        target_sources(atomiverse PRIVATE src/cuda/vibration/hessian.cu)
-    endif()
     # NVTX v3 (cuda/device/nvtx.cuh) is header-only from the toolkit include
     # directory and loads its tool with dlopen.
     target_link_libraries(
@@ -1759,6 +1761,7 @@ elseif(ATV_BUILD_HIP)
     find_package(hip REQUIRED)
     find_package(hipblas REQUIRED)
     find_package(hipsolver REQUIRED)
+    find_package(rocsolver REQUIRED)
     find_package(hipfft REQUIRED)
     find_package(hipcub REQUIRED)
     find_package(rocprim REQUIRED)
@@ -1767,7 +1770,24 @@ elseif(ATV_BUILD_HIP)
     # CMake HIP language supplies the device runtime for HIP translation units.
     target_link_libraries(
         atomiverse
-        PUBLIC hip::host roc::hipblas roc::hipsolver hip::hipfft roc::rocprim hip::hiprand
+        PUBLIC
+            hip::host
+            roc::hipblas
+            roc::hipsolver
+            roc::rocsolver
+            hip::hipfft
+            roc::rocprim
+            hip::hiprand
+    )
+    # GCC before 14 leaves the constraints of a template out of its symbol; clang 18 does not.
+    if(CMAKE_CXX_COMPILER_ID STREQUAL "GNU" AND CMAKE_CXX_COMPILER_VERSION VERSION_LESS 14)
+        target_compile_options(atomiverse PUBLIC "$<$<COMPILE_LANGUAGE:HIP>:-fclang-abi-compat=17>")
+    endif()
+    # nvcc includes its runtime header in every CUDA source; do the same here.
+    target_compile_options(
+        atomiverse
+        PUBLIC
+            "$<$<COMPILE_LANGUAGE:HIP>:SHELL:-include atomiverse/cuda/device/compat/cuda_runtime.h>"
     )
     # These libraries are header-only. Their ROCm 6.3 targets otherwise
     # propagate hip::device's -x hip to ordinary C++ translation units.
@@ -1905,7 +1925,7 @@ if(ATV_BUILD_PYTHON)
     endif()
     if(ATV_BUILD_PATH)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_path.cpp)
-        if(ATV_BUILD_CUDA AND ATV_BUILD_POTENTIALS)
+        if(ATV_BUILD_GPU AND ATV_BUILD_POTENTIALS)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_cuda_string.cu)
         endif()
     endif()
@@ -1915,7 +1935,7 @@ if(ATV_BUILD_PYTHON)
             python/src/bindings/bind_vib.cpp
             python/src/bindings/bind_phonon.cpp
         )
-        if(ATV_BUILD_CUDA AND ATV_BUILD_POTENTIALS)
+        if(ATV_BUILD_GPU AND ATV_BUILD_POTENTIALS)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_cuda_vib.cu)
         endif()
     endif()
@@ -1930,7 +1950,7 @@ if(ATV_BUILD_PYTHON)
     endif()
     if(ATV_BUILD_PW)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_pw.cpp)
-        if(ATV_BUILD_CUDA)
+        if(ATV_BUILD_GPU)
             list(APPEND _ATV_NB_SRCS python/src/bindings/bind_cuda_xc.cu)
         endif()
     endif()

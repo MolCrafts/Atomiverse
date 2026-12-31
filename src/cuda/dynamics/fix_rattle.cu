@@ -9,6 +9,7 @@
 
 #include "atomiverse/cuda/device/compat/cooperative_groups.h"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 #include <limits>
@@ -150,7 +151,8 @@ __device__ __forceinline__ void add_position(pos_t* primary, pos_t* correction, 
 
 __device__ Direction bond_vector(Positions p, int2 ij, const cuda::Box& box)
 {
-    const auto [i, j] = ij;
+    const int i = ij.x;
+    const int j = ij.y;
     Direction r{load_position(p.x, p.xc, i) - load_position(p.x, p.xc, j),
                 load_position(p.y, p.yc, i) - load_position(p.y, p.yc, j),
                 load_position(p.z, p.zc, i) - load_position(p.z, p.zc, j)};
@@ -494,7 +496,8 @@ __global__ void lincs_project(Positions p, mixed_t* vx, mixed_t* vy, mixed_t* vz
             }
             else
             {
-                const auto [i, j] = pair[k];
+                const int i = pair[k].x;
+                const int j = pair[k].y;
                 error = b.velocity_error({vx[i] - vx[j], vy[i] - vy[j], vz[i] - vz[j]}, lambda[k], d2, residual);
             }
             if (!isfinite(residual))
@@ -1520,22 +1523,12 @@ void DistanceConstraints::State::project(const LaunchContext& ctx, Projection st
     {
         auto plan = colors;
         void* params[] = {&args, &plan};
-#ifdef ATV_GPU_HIP
-        ATV_CUDA_CHECK(hipLaunchCooperativeKernel(reinterpret_cast<void*>(colored_project), colors.blocks,
-                                                  kDefaultBlock, params, 0, stream));
-#else
         ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(colored_project, colors.blocks, kDefaultBlock, params, 0, stream));
-#endif
         return;
     }
     auto enqueue = [&](cudaStream_t target, LoopHandle handle, bool captured, bool first) {
         void* params[] = {&args, &handle, &captured, &first};
-#ifdef ATV_GPU_HIP
-        ATV_CUDA_CHECK(hipLaunchCooperativeKernel(reinterpret_cast<void*>(project_grid), lincs.blocks, kDefaultBlock,
-                                                  params, 0, target));
-#else
         ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(project_grid, lincs.blocks, kDefaultBlock, params, 0, target));
-#endif
     };
 #ifndef ATV_GPU_HIP
     if (graph_capture::active(stream))

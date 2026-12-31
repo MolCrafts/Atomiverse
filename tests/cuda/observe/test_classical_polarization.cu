@@ -9,7 +9,8 @@
 #include <gtest/gtest.h>
 #include <utility>
 
-using namespace ATV;
+namespace ATV
+{
 
 namespace
 {
@@ -171,3 +172,5 @@ TEST_F(ClassicalPolarization, LaunchUsesLatestTiltForSignedImages)
         EXPECT_DOUBLE_EQ(observer.P()[d], 129 * position[d] / 1536);
     }
 }
+
+} // namespace ATV

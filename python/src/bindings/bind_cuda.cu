@@ -44,12 +44,10 @@
 // The NDDO solvers are one client of the CUDA drivers, not their gate: a
 // classical-MD build without ATV_BUILD_SEMIEMPIRICAL still binds _CudaMD.
 #ifdef ATV_HAS_SEMIEMPIRICAL
-#ifndef ATV_GPU_HIP
+#include "atomiverse/cuda/semiempirical/am1.cuh"
 #include "atomiverse/cuda/semiempirical/gasteiger.cuh"
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gasteiger.cuh"
-#endif
-#include "atomiverse/cuda/semiempirical/am1.cuh"
 #include "atomiverse/cuda/semiempirical/mndo.cuh"
 #include "atomiverse/cuda/semiempirical/pm3.cuh"
 #include "atomiverse/cuda/semiempirical/rm1.cuh"
@@ -93,12 +91,10 @@
 #include "atomiverse/cuda/dynamics/nose_hoover.cuh"
 #include "atomiverse/cuda/dynamics/nose_hoover_nh.cuh"
 #include "atomiverse/cuda/dynamics/nvt_sllod.cuh"
-#ifndef ATV_GPU_HIP
 #include "atomiverse/cuda/dynamics/qeq.cuh"
-#include "qeq.h"
-#endif
 #include "atomiverse/cuda/dynamics/velocity_verlet.cuh"
 #include "atomiverse/cuda/dynamics/virtual_sites.cuh"
+#include "atomiverse/cuda/electrodes/charging_work.cuh"
 #include "atomiverse/cuda/longrange/ewald.cuh"
 #include "atomiverse/cuda/observe/classical_polarization.cuh"
 #include "atomiverse/cuda/observe/electrode_charge.cuh"
@@ -107,12 +103,10 @@
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine_squared.cuh"
 #include "atomiverse/cuda/potentials/angle_fourier.cuh"
-#ifndef ATV_GPU_HIP
-#include "atomiverse/cuda/electrodes/charging_work.cuh"
 #include "charging_work.h"
-#endif
 #include "cuda_perturbation.cuh"
 #include "dfield.h"
+#include "qeq.h"
 #include "virtual_sites.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
@@ -305,9 +299,7 @@ void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls)
     bind_cuda_evaluator<Handle, python::CudaHfHandle<cuda::scf::UHF>>(cls);
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
-#ifndef ATV_GPU_HIP
     bind_cuda_evaluator<Handle, cuda::semiempirical::GFN1>(cls);
-#endif
     bind_cuda_evaluator<Handle, cuda::semiempirical::AM1>(cls);
     bind_cuda_evaluator<Handle, cuda::semiempirical::RM1>(cls);
     bind_cuda_evaluator<Handle, cuda::semiempirical::MNDO>(cls);
@@ -350,7 +342,6 @@ template <class Handle>
 void bind_cuda_classical(nb::class_<Handle>& cls)
 {
     cls.def("set_evaluator", &python::FeneExpandBinding::install<Handle>, nb::arg("evaluator"));
-#ifndef ATV_GPU_HIP
     cls.def(
         "set_evaluator",
         [](Handle& self, cuda::electrodes::ChargingWork& work) {
@@ -359,7 +350,6 @@ void bind_cuda_classical(nb::class_<Handle>& cls)
             self.charging_work = self.requires_charge = true;
         },
         nb::arg("component"), nb::keep_alive<1, 2>());
-#endif
     auto install = [](Handle& self, auto potential) {
         self.require_configurable();
         self.driver.set_evaluator(std::move(potential));
@@ -922,9 +912,7 @@ void bind_cuda(nb::module_& m)
                                                                                      : "single";
     nb::class_<cuda::Component>(m, "_CudaComponent");
 #ifdef ATV_HAS_SEMIEMPIRICAL
-#ifndef ATV_GPU_HIP
     m.def("_cuda_gasteiger", &cuda::semiempirical::internal::equalize);
-#endif
     bind_nddo_method<cuda::semiempirical::AM1>(m, "_CudaAM1", "cuda");
     bind_nddo_method<cuda::semiempirical::RM1>(m, "_CudaRM1", "cuda");
     bind_nddo_method<cuda::semiempirical::MNDO>(m, "_CudaMNDO", "cuda");
@@ -932,9 +920,7 @@ void bind_cuda(nb::module_& m)
 #endif
     nb::class_<CudaEvaluateHandle> eval(m, "_CudaEvaluate");
 #ifdef ATV_HAS_MD
-#ifndef ATV_GPU_HIP
     ATV::python::bind_charging_work<cuda::electrodes::ChargingWork>(m, "_CudaChargingWork", "cuda");
-#endif
     ATV::python::bind_endpoint_energies<cuda::internal::HarmonicEndpointWork>(m, eval, "_HarmonicEndpointWork");
 #endif
     ATV::python::bind_units(
@@ -977,7 +963,7 @@ void bind_cuda(nb::module_& m)
     bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc1, RequiredColumns::ChargeAndType>(eval);
     bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc2, RequiredColumns::ChargeAndType>(eval);
 #endif
-#if defined(ATV_HAS_SEMIEMPIRICAL) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_SEMIEMPIRICAL
     eval.def("set_gasteiger", [](CudaEvaluateHandle& self) {
         self.require_configurable();
         self.driver.set_evaluator(cuda::semiempirical::GasteigerCharges{});
@@ -1065,9 +1051,7 @@ void bind_cuda(nb::module_& m)
         nb::arg("evaluator"));
     bind_cuda_nemd(m);
     ATV::python::bind_dfield<cuda::md::FixDfield>(m, "_CudaFixDfield", "cuda");
-#ifndef ATV_GPU_HIP
     ATV::python::bind_qeq<cuda::md::QEq>(m, "_CudaQEq");
-#endif
     nb::class_<CudaMdHandle> md(m, "_CudaMD");
     using Spring = CudaMdHandle::Spring;
     nb::class_<Spring>(m, "_CudaFixSpringSelf", "Harmonic restraints to initial unwrapped positions.")

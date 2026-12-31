@@ -117,8 +117,7 @@ __global__ void interpolate(Mesh m, Frame::Atoms atoms, int n, const Stencil* si
     const auto& s = sites[i];
     const int p = m.order;
     double f[3] = {};
-    for (int t = cooperative_groups::__v1::thread_block_tile<32, cooperative_groups::__v1::thread_block>::thread_rank();
-         t < p * p * p; t += warp::kSubgroupSize)
+    for (int t = warp::lane(); t < p * p * p; t += warp::kSubgroupSize)
     {
         const int x = t / p / p;
         const int y = t / p % p;
@@ -145,7 +144,7 @@ __global__ void interpolate(Mesh m, Frame::Atoms atoms, int n, const Stencil* si
     {
         for (double& component : f)
             component = warp::reduce(group, component, [](double x, double y) { return x + y; });
-        if (cooperative_groups::__v1::thread_block_tile<32, cooperative_groups::__v1::thread_block>::thread_rank() == 0)
+        if (warp::lane() == 0)
         {
             add_force_owned(atoms.fx, i, static_cast<force_t>(f[0]), fault);
             add_force_owned(atoms.fy, i, static_cast<force_t>(f[1]), fault);

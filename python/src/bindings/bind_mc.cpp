@@ -48,7 +48,7 @@
 #include "atomiverse/cpu/montecarlo/wang_landau.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/observe/widom.h"
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/montecarlo/kmc.h"
 #include "atomiverse/cuda/observe/widom.h"
 #endif
@@ -505,7 +505,7 @@ class McHandle
     bool materialized_ = false; ///< Does `work_` hold a live chain?
 };
 
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
 struct CudaKmcHandle
 {
     ATV::cuda::mc::KMC driver;
@@ -739,7 +739,7 @@ void bind_mc(nb::module_& m)
         .value("hard_sphere", cpu::WidomPotential::hard_sphere);
 
     bind_widom<cpu::Widom>(m, "Widom");
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
     bind_widom<ATV::cuda::Widom>(m, "_CudaWidom");
 #endif
 
@@ -1059,7 +1059,7 @@ void bind_mc(nb::module_& m)
     bind_mc_methods(mc);
     bind_evaluator_setters<true>(mc, "Append a plane-wave evaluator for equilibrium trial energies.");
 
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
     nb::class_<CudaKmcHandle>(m, "_CudaKMC", "CUDA kinetic Monte Carlo for fixed transition tables.")
         .def(nb::init<std::uint64_t, const std::optional<std::string>&>(), nb::arg("seed") = 0,
              nb::arg("units") = nb::none())

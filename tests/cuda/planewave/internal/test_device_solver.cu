@@ -768,7 +768,7 @@ TEST(DeviceBandSolver, BuildKpointsKeepsTablesOfEqualLayout)
     EXPECT_THROW(static_cast<void>(c.solver.cached_ritz(0, 0)), std::logic_error);
 }
 
-#if CUDART_VERSION >= 12040 && !defined(ATV_GPU_HIP)
+#if CUDART_VERSION >= 12040
 // Two sweeps of a used solver on moved atoms repeat a fresh solver.
 TEST(DeviceBandSolver, EnqueueScfRepeatsFreshRunAfterBuildKpoints)
 {

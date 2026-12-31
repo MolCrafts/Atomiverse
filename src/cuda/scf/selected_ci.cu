@@ -5,17 +5,18 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/scf/internal/selected_ci.cuh"
 #include "atomiverse/cuda/scf/rhf.cuh"
 #include "atomiverse/cuda/scf/selected_ci.cuh"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/device/device_radix_sort.cuh>
+#include <atomiverse/cuda/device/compat/cub/device/device_scan.cuh>
+#include <atomiverse/cuda/device/compat/cub/device/device_select.cuh>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cmath>
-#include <cub/block/block_reduce.cuh>
-#include <cub/device/device_radix_sort.cuh>
-#include <cub/device/device_scan.cuh>
-#include <cub/device/device_select.cuh>
-#include <cublas_v2.h>
-#include <cusolverDn.h>
 
 namespace ATV::cuda::scf
 {
@@ -248,7 +249,7 @@ __global__ void connect(Space d)
             Mask holes = s & ~t;
             Mask parts = t & ~s;
             bool match = __popcll(holes) == rank;
-            unsigned bits = __ballot_sync(~0u, static_cast<int>(match));
+            unsigned bits = warp::ballot(match);
             if (match)
             {
                 int i = first(holes);
@@ -372,7 +373,7 @@ __global__ void action(Space d)
             sum += a.sign * b.sign * d.g[a.pair * d.n * d.n + b.pair] * d.direction[a.target * cols + b.target];
         }
         for (int step = 16; step; step /= 2)
-            sum += __shfl_down_sync(~0u, sum, step);
+            sum += warp::shuffle_down(sum, step);
     }
     if (!lane)
     {
@@ -398,7 +399,7 @@ __global__ void project(Space d)
         bound += fabs(v);
     }
     for (int step = 16; step; step /= 2)
-        bound = fmax(bound, __shfl_xor_sync(~0u, bound, step));
+        bound = fmax(bound, warp::shuffle_xor(bound, step));
     if (i >= m && i < d.width)
         d.ritz[i + i * d.width] = bound + fmax(1., bound);
 }

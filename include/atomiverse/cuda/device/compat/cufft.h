@@ -12,6 +12,7 @@
 #define CUFFT_Z2D HIPFFT_Z2D
 #define CUFFT_Z2Z HIPFFT_Z2Z
 #define cufftComplex hipfftComplex
+#define cufftCreate hipfftCreate
 #define cufftDestroy hipfftDestroy
 #define cufftDoubleComplex hipfftDoubleComplex
 #define cufftExecC2R hipfftExecC2R
@@ -20,10 +21,13 @@
 #define cufftExecZ2D hipfftExecZ2D
 #define cufftExecZ2Z hipfftExecZ2Z
 #define cufftHandle hipfftHandle
+#define cufftMakePlanMany hipfftMakePlanMany
 #define cufftPlan3d hipfftPlan3d
 #define cufftPlanMany hipfftPlanMany
 #define cufftResult hipfftResult
+#define cufftSetAutoAllocation hipfftSetAutoAllocation
 #define cufftSetStream hipfftSetStream
+#define cufftSetWorkArea hipfftSetWorkArea
 #define cufftType hipfftType
 #else
 #include <cufft.h>

@@ -170,7 +170,7 @@ struct YukawaKernel
     }
 
     template <class T>
-    ATV_PAIR_HD [[nodiscard]] PairContribution<T> raw(T r2) const
+    [[nodiscard]] ATV_PAIR_HD PairContribution<T> raw(T r2) const
     {
         const T r = av_sqrt(r2);
         const T kr = T(kappa) * r;
@@ -201,7 +201,7 @@ struct BuckKernel
     }
 
     template <class T>
-    ATV_PAIR_HD [[nodiscard]] PairContribution<T> raw(T r2) const
+    [[nodiscard]] ATV_PAIR_HD PairContribution<T> raw(T r2) const
     {
         const T u = av_sqrt(r2) * T(inv_rho);
         const T b = T(amplitude) * av_exp(-u);
@@ -228,7 +228,7 @@ struct MorseKernel
     }
 
     template <class T>
-    ATV_PAIR_HD [[nodiscard]] PairContribution<T> raw(T r2) const
+    [[nodiscard]] ATV_PAIR_HD PairContribution<T> raw(T r2) const
     {
         const T r = av_sqrt(r2);
         const T x = av_exp(-T(alpha) * (r - T(r0)));
@@ -316,7 +316,7 @@ struct BeutlerKernel
     }
 
     template <class T>
-    ATV_PAIR_HD [[nodiscard]] SoftContribution<T> lj(T r2, T sigma6, T eps4, T shift) const
+    [[nodiscard]] ATV_PAIR_HD SoftContribution<T> lj(T r2, T sigma6, T eps4, T shift) const
     {
         const T r4 = r2 * r2;
         const T inv_s = T(1) / (r4 * r2 + T(offset));
@@ -326,7 +326,7 @@ struct BeutlerKernel
     }
 
     template <class T>
-    ATV_PAIR_HD [[nodiscard]] SoftContribution<T> coulomb(T r2, T qq, T inv_rc) const
+    [[nodiscard]] ATV_PAIR_HD SoftContribution<T> coulomb(T r2, T qq, T inv_rc) const
     {
         const T r4 = r2 * r2;
         const T s = r4 * r2 + T(offset);
@@ -337,7 +337,7 @@ struct BeutlerKernel
   private:
     // S = r^6 + offset. Differentiate lambda * v(S) in both variables.
     template <class T>
-    ATV_PAIR_HD [[nodiscard]] SoftContribution<T> apply(T r4, T v, T dv_ds) const
+    [[nodiscard]] ATV_PAIR_HD SoftContribution<T> apply(T r4, T v, T dv_ds) const
     {
         const T scaled = T(lambda) * dv_ds;
         return {-T(6) * r4 * scaled, T(lambda) * v, v + scaled * T(slope)};
@@ -360,13 +360,13 @@ struct LJKernel
     static constexpr bool needs_charge = false;
 
     /// Outer cutoff² for the launcher's pre-skip.
-    ATV_PAIR_HD [[nodiscard]] double cutoff() const { return cutoff_sq; }
+    [[nodiscard]] ATV_PAIR_HD double cutoff() const { return cutoff_sq; }
 
     /// Unmasked evaluation — the caller (single-kernel launcher) guarantees
     /// `r2 < cutoff()`, so no per-pair mask is computed (perf-parity with the
     /// hand-written kernel).
     template <class T>
-    ATV_PAIR_HD [[nodiscard]] PairContribution<T> raw(T r2, T /*qi*/, T /*qj*/) const
+    [[nodiscard]] ATV_PAIR_HD PairContribution<T> raw(T r2, T /*qi*/, T /*qj*/) const
     {
         const T inv_r2 = T(1.0) / r2;
         const T sr2 = T(sigma_sq) * inv_r2;
@@ -411,10 +411,10 @@ struct CoulKernel
 
     static constexpr bool needs_charge = true;
 
-    ATV_PAIR_HD [[nodiscard]] double cutoff() const { return cutoff_sq; }
+    [[nodiscard]] ATV_PAIR_HD double cutoff() const { return cutoff_sq; }
 
     template <class T>
-    ATV_PAIR_HD [[nodiscard]] PairContribution<T> raw(T r2, T qi, T qj, T excluded = static_cast<T>(0)) const
+    [[nodiscard]] ATV_PAIR_HD PairContribution<T> raw(T r2, T qi, T qj, T excluded = static_cast<T>(0)) const
     {
 #if defined(__CUDA_ARCH__) || defined(__HIP_DEVICE_COMPILE__)
         // One reciprocal square root instead of a square root and two

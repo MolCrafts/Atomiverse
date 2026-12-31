@@ -351,10 +351,8 @@ IpAdcDevice::IpAdcDevice(const SCFWorkspace& ws, IpRequest& request, SolverConte
     {
         check_blas(cublasCreate(&blas_));
         check_blas(cublasSetStream(blas_, stream));
-#ifndef ATV_GPU_HIP
         constexpr size_t work = 4 * 1024 * 1024;
         check_blas(cublasSetWorkspace(blas_, allocate(work / sizeof(double)), work));
-#endif
         first_ = allocate(n * n * n);
         second_ = allocate(v * n * n);
         int terms = o * v * o * v;

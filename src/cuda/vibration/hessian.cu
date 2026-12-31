@@ -26,9 +26,9 @@
 
 #include <algorithm>
 #include <array>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cfloat>
 #include <cmath>
-#include <cusolverDn.h>
 #include <numeric>
 #include <typeinfo>
 
@@ -518,8 +518,9 @@ cpu::vib::HessianResult Hessian::run_from_cartesian(cpu::Frame& frame, xt::xtens
     Workspace ws;
     ws.output.hessian = std::move(hessian_ev_ang2);
     ws.prepare(frame, cudaStreamPerThread, nullptr, temperature_, pressure_, multiplicity_, symmetry_number_);
-    ATV_CUDA_CHECK(cudaMemcpyAsync(ws.matrix, ws.output.hessian.data(), sizeof(double) * ws.n * ws.n,
-                                   cudaMemcpyHostToDevice, ws.stream));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(ws.matrix, ws.output.hessian.data(),
+                                   static_cast<size_t>(ws.n) * ws.n * sizeof(double), cudaMemcpyHostToDevice,
+                                   ws.stream));
     ws.finish();
     ATV_CUDA_CHECK(cudaStreamSynchronize(ws.stream));
     ws.unpack();

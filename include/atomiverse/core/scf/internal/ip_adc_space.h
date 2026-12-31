@@ -37,16 +37,16 @@ class IpAdcSpace
     // Allow numerical noise near zero in real ADC eigenvalues [Ha].
     ATV_IP_HD static constexpr bool eligible_root(double energy) { return energy > -1e-6; }
 
-    ATV_IP_HD [[nodiscard]] int core() const { return core_; }
-    ATV_IP_HD [[nodiscard]] int occupied() const { return occupied_; }
-    ATV_IP_HD [[nodiscard]] int dimension() const { return dimension_; }
+    [[nodiscard]] ATV_IP_HD int core() const { return core_; }
+    [[nodiscard]] ATV_IP_HD int occupied() const { return occupied_; }
+    [[nodiscard]] ATV_IP_HD int dimension() const { return dimension_; }
 
-    ATV_IP_HD [[nodiscard]] int index(int a, int j, int k) const
+    [[nodiscard]] ATV_IP_HD int index(int a, int j, int k) const
     {
         return core_ + a * pairs_ + (j < core_ ? j * occupied_ : (occupied_ + (j - core_)) * core_) + k;
     }
 
-    ATV_IP_HD [[nodiscard]] Double unpack(int row) const
+    [[nodiscard]] ATV_IP_HD Double unpack(int row) const
     {
         const int a = (row - core_) / pairs_;
         const int p = (row - core_) % pairs_;

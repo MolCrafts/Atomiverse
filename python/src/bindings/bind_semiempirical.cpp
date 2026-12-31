@@ -50,7 +50,7 @@
 #include "atomiverse/cpu/semiempirical/stda_xtb.h"
 #include "atomiverse/cpu/task/task_spec.h"
 
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/semiempirical/am1_bcc_charges.h"
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
 #endif
@@ -289,7 +289,7 @@ void bind_semiempirical(nb::module_& m)
 
     bind_energy_result(m);
     bind_gfn1<cpu::semiempirical::GFN1, cpu::Component>(m, "GFN1", "cpu");
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
     bind_gfn1<cuda::semiempirical::GFN1>(m, "_CudaGFN1", "cuda");
 #endif
     bind_nddo_method<AM1>(m, "AM1", "cpu", true, &run_am1);
@@ -326,7 +326,7 @@ void bind_semiempirical(nb::module_& m)
     m.attr("PM3Result") = m.attr("AM1Result");
 
     bind_bcc<AM1BCCCharges>(m, "AM1BCCCharges");
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
     bind_bcc<cuda::semiempirical::AM1BCCCharges>(m, "_CudaAM1BCCCharges");
 #endif
 

@@ -7,18 +7,20 @@ namespace ATV::dispersion::internal
 struct TsAtom
 {
     double alpha, c6, radius;
+    [[nodiscard]]
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        [[nodiscard]] TsAtom scaled(double v) const
+        TsAtom scaled(double v) const
     {
         return {alpha * v, c6 * v * v, radius * std::cbrt(v)};
     }
 
+    [[nodiscard]]
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        [[nodiscard]] constexpr double combine(TsAtom b) const
+        constexpr double combine(TsAtom b) const
     {
         return 2 * c6 * b.c6 / (c6 * b.alpha / alpha + b.c6 * alpha / b.alpha);
     }
@@ -32,10 +34,11 @@ struct TsPair
         double energy, dr, dva, dvb;
     };
     // va and vb are volume ratios, ra and rb are already scaled radii.
+    [[nodiscard]]
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        [[nodiscard]] Term evaluate(double r, double va, double vb, double ra, double rb) const
+        Term evaluate(double r, double va, double vb, double ra, double rb) const
     {
         const double sum = ra + rb;
         const double t = r / (sr * sum);

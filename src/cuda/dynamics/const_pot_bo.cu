@@ -6,9 +6,9 @@
 #include "atomiverse/cuda/frame/precision.cuh"
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cub/warp/warp_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cfloat>
-#include <cublas_v2.h>
-#include <cusolverDn.h>
 #include <numbers>
 #include <numeric>
 #include <stdexcept>

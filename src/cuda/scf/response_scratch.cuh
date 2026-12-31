@@ -3,9 +3,9 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/scf/device_integrals.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cmath>
-#include <cublas_v2.h>
-#include <cusolverDn.h>
 #include <numbers>
 #include <stdexcept>
 #include <string>

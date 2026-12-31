@@ -21,7 +21,7 @@ static inline real_t xc_powi(real_t x, int n) {
 static inline double system_cbrt(double x) {
 #if defined(__GLIBC_PREREQ) && defined(_GNU_SOURCE)
 #if __GLIBC_PREREQ(2, 27)
-  return ::cbrtf64(x);
+  return std::cbrt(x);
 #endif
 #endif
   return std::cbrt(x);

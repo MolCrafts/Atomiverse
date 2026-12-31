@@ -139,11 +139,7 @@ void internal::Batch::publish(cudaStream_t stream)
     submissions.add();
     try
     {
-#ifdef ATV_GPU_HIP
-        ATV_CUDA_CHECK(hipLaunchHostFunc(stream, deliver, this));
-#else
         ATV_CUDA_CHECK(cudaLaunchHostFunc(stream, deliver, this));
-#endif
     }
     catch (...)
     {

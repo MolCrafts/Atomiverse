@@ -8,6 +8,7 @@
 #include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 #include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <atomiverse/cuda/device/compat/cub/warp/warp_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <atomiverse/cuda/device/compat/thrust/iterator/counting_iterator.h>
 #include <atomiverse/cuda/device/compat/thrust/iterator/transform_iterator.h>
 #include <cmath>
@@ -106,7 +107,6 @@ __global__ void safe_planes(int n, const double* src, double* dst, const NddoMet
 constexpr int purification_steps = 40;
 constexpr int trace_slots = 2 * (purification_steps + 1);
 
-#ifndef ATV_GPU_HIP
 // Bound both spectra by the maximum absolute column sum. The spectrum
 // buffer holds one trace pair per polynomial step.
 __global__ void spectral_radius_bound(int n, const double* f, double* bounds, double* traces)
@@ -115,7 +115,7 @@ __global__ void spectral_radius_bound(int n, const double* f, double* bounds, do
     for (int i = blockIdx.x * blockDim.x + threadIdx.x; i < trace_slots; i += gridDim.x * blockDim.x)
         traces[i] = 0.;
     const int lane = threadIdx.x;
-    using Reduce = cub::WarpReduce<double>;
+    using Reduce = cub::WarpReduce<double, warp::kSubgroupSize>;
     __shared__ Reduce::TempStorage temp;
     const double sum = Reduce(temp).Sum(lane < n ? fabs(f[blockIdx.x * n + lane]) : 0.);
     if (!lane)
@@ -148,7 +148,7 @@ __global__ void purify(int n, int alpha, int beta, const double* x, double* out,
     const int offset = spin * n * n;
     const double* plane = x + offset;
     const int i = offset + row * n + col;
-    using Reduce = cub::WarpReduce<double>;
+    using Reduce = cub::WarpReduce<double, warp::kSubgroupSize>;
     __shared__ Reduce::TempStorage dot[4];
     const double square = Reduce(dot[threadIdx.y]).Sum(lane < n ? plane[col * n + lane] * plane[row * n + lane] : 0.);
     const double count = traces[spin];
@@ -186,7 +186,6 @@ __global__ void select_retry(cudaGraphConditionalHandle handle, NddoMetrics* m)
     cudaGraphSetConditional(handle, static_cast<unsigned int>(m->spin_info[0] != 0 || m->failed != 0));
     m->spin_info[0] = m->spin_info[1] = 0;
 }
-#endif
 
 __global__ void update_projectors(int nn, double* p, const double* next, NddoMetrics* m)
 {
@@ -460,11 +459,7 @@ __global__ void publish_result(int count, const double* charges, const NddoMetri
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i == 0 && iterations)
         atomicAdd(iterations, static_cast<unsigned long long>(metrics->iterations));
-    if (metrics->pair_error || metrics->rotation_error
-#ifndef ATV_GPU_HIP
-        || (!unrestricted && metrics->verdict != Verdict::Converged)
-#endif
-    )
+    if (metrics->pair_error || metrics->rotation_error || (!unrestricted && metrics->verdict != Verdict::Converged))
     {
         if (accumulate && i == 0)
             raise_force_fault(frame.force_fault, ForceFault::kNddoForce, -1);
@@ -545,7 +540,6 @@ NddoWorkspace::NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod identity, i
 NddoWorkspace::~NddoWorkspace() { release(); }
 void NddoWorkspace::release(bool keep_observers) noexcept
 {
-#ifndef ATV_GPU_HIP
     invalidate_graph();
     if (!keep_observers && checks)
     {
@@ -563,11 +557,6 @@ void NddoWorkspace::release(bool keep_observers) noexcept
         cusolverDnDestroyParams(spin_params);
     spin_params = nullptr;
     spin_bytes = 0;
-#else
-    if (jacobi)
-        cusolverDnDestroySyevjInfo(jacobi);
-    jacobi = nullptr;
-#endif
     host_output = nullptr;
     if (solver)
         cusolverDnDestroy(solver);
@@ -736,14 +725,6 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream, bool t
             check_solver(cusolverDnSetStream(solver, stream));
             if (unpaired)
             {
-#ifdef ATV_GPU_HIP
-                check_solver(cusolverDnCreateSyevjInfo(&jacobi));
-                check_solver(cusolverDnXsyevjSetSortEig(jacobi, 1));
-                check_solver(cusolverDnXsyevjSetMaxSweeps(jacobi, 100));
-                check_solver(cusolverDnDsyevjBatched_bufferSize(solver, CUSOLVER_EIG_MODE_VECTOR,
-                                                                CUBLAS_FILL_MODE_LOWER, n, c, n, eigenvalues,
-                                                                &eigen_work_size, jacobi, 2));
-#else
                 check_solver(cusolverDnCreateParams(&spin_params));
                 std::size_t host_bytes = 0;
                 check_solver(cusolverDnXsyevBatched_bufferSize(solver, spin_params, CUSOLVER_EIG_MODE_VECTOR,
@@ -751,23 +732,12 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream, bool t
                                                                eigenvalues, CUDA_R_64F, &spin_bytes, &host_bytes, 2));
                 if (host_bytes)
                     throw std::runtime_error("CUDA AM1 UHF requires a device-only eigensolver");
-#endif
-#ifdef ATV_GPU_HIP
-                auto bytes = std::max(1, eigen_work_size) * sizeof(double);
-#else
                 auto bytes = std::max(sizeof(double), spin_bytes);
-#endif
                 ATV_CUDA_CHECK(ATV::cuda::device_malloc(&eigen_work, bytes));
             }
             else
             {
-#ifndef ATV_GPU_HIP
                 setup_solver();
-#else
-                check_solver(cusolverDnDsyevd_bufferSize(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, c,
-                                                         n, eigenvalues, &eigen_work_size));
-                ATV_CUDA_CHECK(ATV::cuda::device_malloc(&eigen_work, std::max(1, eigen_work_size) * sizeof(double)));
-#endif
             }
             scratch_bytes = std::max(electronic_energy_workspace_bytes(n), density_residual_workspace_bytes(n));
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scratch, scratch_bytes));
@@ -806,16 +776,6 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream, int c
     hcore(n_atoms, n, atoms, reinterpret_cast<const double*>(frame.atoms.x),
           reinterpret_cast<const double*>(frame.atoms.y), reinterpret_cast<const double*>(frame.atoms.z), h,
           &metrics->nuclear_energy, &metrics->pair_error, stream);
-#ifdef ATV_GPU_HIP
-    if (!unpaired)
-    {
-        // Hcore validation precedes Fock, whose primitive resets its own status.
-        ATV_CUDA_CHECK(cudaMemcpyAsync(host_metrics, metrics, sizeof(NddoMetrics), cudaMemcpyDeviceToHost, stream));
-        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-        if (host_metrics->pair_error || !std::isfinite(host_metrics->nuclear_energy))
-            throw std::invalid_argument("CUDA NDDO invalid geometry or core Hamiltonian");
-    }
-#endif
     const std::size_t bytes = static_cast<std::size_t>(n) * n * (unpaired ? 3 : 1) * sizeof(double);
     if (pending || accepted)
     {
@@ -829,9 +789,7 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream, int c
         ATV_CUDA_CHECK(cudaGetLastError());
     }
     bool external = false;
-#ifndef ATV_GPU_HIP
     external = !policies.empty();
-#endif
     prepare_metrics<<<1, 1, 0, stream>>>(metrics, cap, criterion.density_tol(), criterion.energy_tol(), external);
     ATV_CUDA_CHECK(cudaGetLastError());
     // Positions stay fixed across SCF iterations, including warm starts
@@ -843,22 +801,12 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream, int c
                              reinterpret_cast<const double*>(frame.atoms.z), pair_tiles, &metrics->pair_error, stream);
     }
     fock(frame, stream);
-#ifdef ATV_GPU_HIP
-    if (unpaired)
-        return;
-    // Do not enter a library eigen solve with failed pair data.
-    ATV_CUDA_CHECK(cudaMemcpyAsync(host_metrics, metrics, sizeof(NddoMetrics), cudaMemcpyDeviceToHost, stream));
-    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-    if (host_metrics->pair_error)
-        throw std::runtime_error("CUDA NDDO initial Fock assembly failed");
-#endif
 }
 void NddoWorkspace::diagonalize(cudaStream_t stream)
 {
     if (unpaired)
     {
         inspect_planes<<<grid_size(2 * n * n), kDefaultBlock, 0, stream>>>(2 * n * n, f, metrics, false);
-#ifndef ATV_GPU_HIP
         cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
         cudaGraph_t spin_body = nullptr;
         cudaGraphNode_t fallback = nullptr;
@@ -916,13 +864,8 @@ void NddoWorkspace::diagonalize(cudaStream_t stream)
                                                          cudaStreamCaptureModeThreadLocal));
             fallback = begin_retry();
         }
-#endif
         safe_planes<<<grid_size(2 * n * n), kDefaultBlock, 0, stream>>>(n, f, c, metrics);
         ATV_CUDA_CHECK(cudaGetLastError());
-#ifdef ATV_GPU_HIP
-        check_solver(cusolverDnDsyevjBatched(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, c, n,
-                                             eigenvalues, eigen_work, eigen_work_size, metrics->spin_info, jacobi, 2));
-#else
         check_solver(cusolverDnXsyevBatched(solver, spin_params, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n,
                                             CUDA_R_64F, c, n, CUDA_R_64F, eigenvalues, CUDA_R_64F, eigen_work,
                                             spin_bytes, nullptr, 0, metrics->spin_info, 2));
@@ -934,17 +877,9 @@ void NddoWorkspace::diagonalize(cudaStream_t stream)
             ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, spin_body, &fallback, nullptr, 1,
                                                          cudaStreamCaptureModeThreadLocal));
         }
-#endif
         return;
     }
-#ifndef ATV_GPU_HIP
     diagonalize_restricted(stream);
-#else
-    ATV_CUDA_CHECK(
-        cudaMemcpyAsync(c, f, static_cast<std::size_t>(n) * n * sizeof(double), cudaMemcpyDeviceToDevice, stream));
-    check_solver(cusolverDnDsyevd(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, c, n, eigenvalues,
-                                  eigen_work, eigen_work_size, &metrics->eigen_info));
-#endif
 }
 void NddoWorkspace::form_spin_projectors(cudaStream_t stream)
 {
@@ -986,12 +921,8 @@ void NddoWorkspace::density(cudaStream_t stream)
     }
     check_blas(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_T, n, n, occupied, &two, c, n, c, n, &zero, next, n));
     density_residual(n, p, next, &metrics->density_delta, scratch, scratch_bytes, stream);
-#ifdef ATV_GPU_HIP
-    std::swap(p, next);
-#else
     // Graph nodes bind both addresses once, including the next residual.
     ATV_CUDA_CHECK(cudaMemcpyAsync(p, next, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
-#endif
 }
 namespace
 {
@@ -1092,7 +1023,6 @@ void NddoWorkspace::commit() noexcept
         pending = false;
     }
 }
-#ifndef ATV_GPU_HIP
 namespace
 {
 __global__ void orbital_response(int occupied, int virtuals, const double* energies, double* mixing)
@@ -1149,13 +1079,11 @@ void NddoWorkspace::rotate(const cuda::Frame& frame, cudaStream_t stream, cudaGr
     select_projector<<<grid_size(n * n), kDefaultBlock, 0, stream>>>(n * n, force_p, f, p, metrics);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
-#endif
 void NddoWorkspace::compute_forces(const cuda::Frame& frame, cudaStream_t stream)
 {
     forces_valid = false;
     if (!frame.atoms.fx || !frame.atoms.fy || !frame.atoms.fz || !frame.force_fault)
         throw std::invalid_argument("CUDA NDDO forces require Frame force storage");
-#ifndef ATV_GPU_HIP
     if (!unpaired)
     {
         if (occupied < n)
@@ -1166,7 +1094,6 @@ void NddoWorkspace::compute_forces(const cuda::Frame& frame, cudaStream_t stream
         forces_valid = true;
         return;
     }
-#endif
     pair_forces(n_atoms, n, atoms, reinterpret_cast<const double*>(frame.atoms.x),
                 reinterpret_cast<const double*>(frame.atoms.y), reinterpret_cast<const double*>(frame.atoms.z), p,
                 forces, &metrics->pair_error, stream, unpaired ? p + n * n : nullptr);
@@ -1252,7 +1179,6 @@ std::string NddoStep::name() const
 }
 void NddoStep::launch(const cuda::LaunchContext& ctx)
 {
-#ifndef ATV_GPU_HIP
     // The graph already ran the physical stages. Expose the corresponding
     // check to later components in this slot without recomputing the SCF.
     if (work_.checks)
@@ -1261,7 +1187,6 @@ void NddoStep::launch(const cuda::LaunchContext& ctx)
             work_.checks[ctx.step].publish(*ctx.runtime.loop.metrics);
         return;
     }
-#endif
     auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     switch (phase_)
     {
@@ -1298,18 +1223,11 @@ void NddoWorkspace::retrieve_metrics(const cuda::Context& ctx) const
 }
 Verdict NddoConverged::verdict(const cuda::LoopState& state)
 {
-#ifndef ATV_GPU_HIP
+    // The step graph already published the metrics of a closed-shell solve.
     if (work_.unpaired)
-    {
-#endif
         work_.retrieve_metrics(state.runtime);
-    }
     const auto& m = *work_.host_metrics;
-#ifdef ATV_GPU_HIP
-    work_.result.iterations = work_.unpaired ? m.iterations : static_cast<int>(state.iteration) + 1;
-#else
-work_.result.iterations = m.iterations;
-#endif
+    work_.result.iterations = m.iterations;
     if (state.runtime.loop.metrics)
         m.publish(*state.runtime.loop.metrics);
     if (work_.unpaired && (!m.converged || m.failed))

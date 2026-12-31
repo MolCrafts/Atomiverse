@@ -285,6 +285,23 @@ struct KOrth
     KOrth(const CplxMatrix& S_k, double tau);
 };
 
+/// @brief Share of the electrons in each basis function of a superposition of neutral atoms.
+///
+/// The first radial contraction of each angular momentum is filled before
+/// additional contractions, with equal electrons in the magnetic sublevels.
+/// @param atoms Atoms in the order of the basis.
+/// @param orth Orthonormal directions of every k point.
+/// @return One share per basis function, with a sum of 1. Empty when a diagonal
+///         density would fill a dropped direction, when a basis has no shell
+///         labels, or when it cannot hold the valence electrons.
+std::vector<double> atomic_shares(const std::vector<GpwAtom>& atoms, const std::vector<KOrth>& orth);
+
+/// @brief Diagonal density at one k point with Tr(P S) equal to `electrons`.
+/// @param shares Result of `atomic_shares`, not empty.
+/// @param electrons Number of electrons of the spin channel.
+/// @param S_k Overlap at k.
+CplxMatrix atomic_density_k(const std::vector<double>& shares, double electrons, const CplxMatrix& S_k);
+
 /// @brief Diagonalize H_k in the canonical-orthogonal basis:
 ///        (X† H X) C' = C' ε, C = X C'. Returns ascending ε and C (nb × m).
 std::pair<std::vector<double>, CplxMatrix> diagonalize_k(const CplxMatrix& H_k, const KOrth& orth);

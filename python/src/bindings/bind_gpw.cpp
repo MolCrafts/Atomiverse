@@ -38,7 +38,7 @@
 #include "atomiverse/cpu/gpw/periodic_wannier.h"
 #include "atomiverse/cpu/scf/basis_data/xdm_neutral.h"
 
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
 #include "atomiverse/cuda/gpw/gpw.cuh"
 #endif
 
@@ -857,7 +857,7 @@ void bind_gpw(nb::module_& m)
         .def_ro("omega_ha", &RpaResult::omega_ha);
 
     bind_method<GpwDft>(m, "GpwDft");
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
     bind_method<ATV::cuda::gpw::GpwDft>(m, "CudaGpwDft");
 #endif
     nb::class_<BerryPolarizationResult>(

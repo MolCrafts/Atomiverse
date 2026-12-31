@@ -31,10 +31,11 @@ struct DisplacementField
         }
     }
 
+    [[nodiscard]]
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        [[nodiscard]] DfieldSample evaluate(double mx, double my, double mz, double volume) const
+        DfieldSample evaluate(double mx, double my, double mz, double volume) const
     {
         const double pz = volume > 0 ? mz / volume : 0;
         const double ez = require_volume ? z - four_pi_k * pz : z;

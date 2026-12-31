@@ -511,7 +511,7 @@ void bind_path(nb::module_& m)
     python::bind_path_evaluators(string);
     auto growing = python::bind_string<cpu::path::GrowingString>(m, "GrowingString");
     python::bind_path_evaluators(growing);
-#if defined(ATV_HAS_CUDA) && !defined(ATV_GPU_HIP)
+#ifdef ATV_HAS_CUDA
     bind_cuda_string(m);
 #endif
     nb::class_<PythonIrc> irc(m, "Irc", nb::type_slots(python::path_gc_slots<PythonIrc>()),

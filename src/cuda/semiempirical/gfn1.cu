@@ -22,7 +22,8 @@
 #include "atomiverse/electronic/internal/gfn1_range.h"
 
 #include <algorithm>
-#include <cub/device/device_scan.cuh>
+#include <atomiverse/cuda/device/compat/cub/device/device_scan.cuh>
+#include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <limits>
 #include <optional>
 #include <stdexcept>

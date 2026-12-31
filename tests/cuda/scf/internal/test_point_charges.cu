@@ -5,6 +5,7 @@
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/point_charges.h"
+#include "atomiverse/cuda/device/compat/cuda_runtime.h"
 #include "atomiverse/cuda/device/compat/thrust/device_vector.h"
 #include "atomiverse/cuda/scf/internal/point_charges.cuh"
 

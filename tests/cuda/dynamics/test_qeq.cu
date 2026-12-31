@@ -57,7 +57,6 @@ class QEq : public testing::Test
     }
 };
 
-#ifndef ATV_GPU_HIP
 TEST_F(QEq, RunMatchesCpuAcrossPeriodicTilesAndDenseFallback)
 {
     cpu::md::QEq reference(2, .5);
@@ -126,7 +125,6 @@ TEST_F(QEq, RunRejectsIndefiniteUnexcitedModeBeforePublishing)
     for (int i = 0; i < 2; ++i)
         EXPECT_EQ(pair.span(kAtom_charge)[i], .25);
 }
-#endif
 
 TEST_F(QEq, LaunchMatchesCpuAcrossClustersAndInclusiveCutoff)
 {

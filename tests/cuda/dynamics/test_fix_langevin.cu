@@ -30,7 +30,8 @@
 #include "cuda/dynamics/noise_helpers.h"
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 
-using namespace ATV;
+namespace ATV
+{
 using atv_test::dynamics::StreamDeviceInput;
 
 TEST(FixLangevin, LaunchNoiseFollowsFullWidthTagNotRowOrder)
@@ -320,3 +321,5 @@ TEST(FixLangevin, LaunchRespaSelectsEachTaggedDrawFromDeviceStep)
         EXPECT_TRUE(draws.insert(draw).second) << "repeated tagged draw";
     }
 }
+
+} // namespace ATV

@@ -2,14 +2,15 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_sk_tables.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/linalg/eigen_solver.cuh"
 #include "atomiverse/cuda/semiempirical/dftb0.cuh"
 #include "atomiverse/semiempirical/internal/dftb0_density.h"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cub/cub.cuh>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cmath>
-#include <cub/cub.cuh>
-#include <cusolverDn.h>
 #include <stdexcept>
 #include <thrust/device_vector.h>
 
@@ -175,7 +176,7 @@ __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
                 scale * ((radial(row, grid, r + step) - radial(row, grid, fmax(r - step, 1e-8))) / (2 * step));
         }
     }
-    __syncwarp();
+    warp::sync();
     int i = lane % 4;
     int j = lane / 4;
     double f[3] = {};
@@ -210,14 +211,14 @@ __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
     }
     if (Gradient)
     {
-        using Reduce = cub::WarpReduce<double>;
+        using Reduce = cub::WarpReduce<double, warp::kSubgroupSize>;
         __shared__ Reduce::TempStorage temp[4];
         for (int l = 0; l < 3; l++)
         {
             double sum = Reduce(temp[warp]).Sum(f[l]);
             if (!lane)
                 bonds[id].f[l] = sum + rep * u[l];
-            __syncwarp();
+            warp::sync();
         }
     }
 }

@@ -787,6 +787,39 @@ TEST(KOrth, ConstructorRejectsEmptyRetainedSubspace)
     EXPECT_THROW(KOrth(overlap, 1e-10), std::runtime_error);
 }
 
+/// Carbon-like shells s, p, s: 2 electrons fill s, 2 are shared by three p.
+TEST(Kpoints, AtomicSharesFillFirstContractionsAndSpreadOverSublevels)
+{
+    namespace gpw = ATV::cpu::gpw::internal;
+    gpw::GpwAtom atom;
+    atom.z_val = 4;
+    atom.basis_l = {0, 0, 1, 1, 1};
+    atom.basis.resize(5);
+    ATV::cpu::gpw::internal::CplxMatrix overlap = xt::eye<std::complex<double>>(5);
+    const std::vector<KOrth> orth{KOrth(overlap, 1e-10)};
+    const auto shares = gpw::atomic_shares({atom}, orth);
+    const std::vector<double> expected{0.5, 0, 1. / 6, 1. / 6, 1. / 6};
+    ASSERT_EQ(shares.size(), expected.size());
+    for (std::size_t i = 0; i < expected.size(); ++i)
+        EXPECT_NEAR(shares[i], expected[i], 1e-15) << i;
+
+    atom.z_val = 11; // more than the ten electrons of the shells
+    EXPECT_TRUE(gpw::atomic_shares({atom}, orth).empty());
+    atom.basis_l.clear();
+    EXPECT_TRUE(gpw::atomic_shares({atom}, orth).empty());
+}
+
+TEST(Kpoints, AtomicDensityKHoldsElectronsInScaledBasis)
+{
+    ATV::cpu::gpw::internal::CplxMatrix overlap = xt::eye<std::complex<double>>(2);
+    overlap(0, 0) = 4;
+    overlap(0, 1) = overlap(1, 0) = 0.5;
+    const auto density = ATV::cpu::gpw::internal::atomic_density_k({0.25, 0.75}, 8, overlap);
+    EXPECT_EQ(density(0, 0), 0.5);
+    EXPECT_EQ(density(1, 1), 6.);
+    EXPECT_EQ(density(0, 1), 0.);
+}
+
 TEST(Kpoints, DiagonalizeKBackTransformsRealSpectrumAfterRankTruncation)
 {
     // X = diag(1, 1/2) on the retained space. The reduced matrix

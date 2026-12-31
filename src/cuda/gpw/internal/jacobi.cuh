@@ -2,7 +2,7 @@
 #ifndef ATV_GPU_HIP
 #include "atomiverse/cuda/device/error.cuh"
 #include "scf_control.cuh"
-#include <cooperative_groups.h>
+#include <atomiverse/cuda/device/compat/cooperative_groups.h>
 #include <thrust/complex.h>
 
 namespace ATV::cuda::gpw::internal

@@ -1684,6 +1684,54 @@ KOrth::KOrth(const CplxMatrix& S_k, double tau)
     }
 }
 
+std::vector<double> atomic_shares(const std::vector<GpwAtom>& atoms, const std::vector<KOrth>& orth)
+{
+    if (std::ranges::any_of(orth, [](const KOrth& k) { return k.n_dropped != 0 || k.s_min <= 0.0; }))
+        return {};
+    std::vector<double> shares;
+    double total = 0.0;
+    for (const auto& atom : atoms)
+    {
+        if (atom.basis_l.size() != atom.basis.size())
+            return {};
+        std::map<int, int> counts;
+        std::map<std::pair<int, int>, std::vector<std::size_t>> shells;
+        for (const int l : atom.basis_l)
+        {
+            const int radial = counts[l]++ / (2 * l + 1);
+            shells[{radial, l}].push_back(shares.size());
+            shares.push_back(0.0);
+        }
+        double left = atom.z_val;
+        for (const auto& [label, shell] : shells)
+        {
+            const auto count = static_cast<double>(shell.size());
+            const double electrons = std::min(left, 2.0 * count);
+            for (const auto mu : shell)
+                shares[mu] = electrons / count;
+            left -= electrons;
+            if (left == 0.0)
+                break;
+        }
+        if (left > 0.0)
+            return {};
+        total += atom.z_val;
+    }
+    if (!(total > 0.0))
+        return {};
+    for (double& share : shares)
+        share /= total;
+    return shares;
+}
+
+CplxMatrix atomic_density_k(const std::vector<double>& shares, double electrons, const CplxMatrix& S_k)
+{
+    CplxMatrix density = xt::zeros<Cplx>(S_k.shape());
+    for (std::size_t mu = 0; mu < shares.size(); ++mu)
+        density(mu, mu) = electrons * shares[mu] / S_k(mu, mu).real();
+    return density;
+}
+
 std::pair<std::vector<double>, CplxMatrix> diagonalize_k(const CplxMatrix& H_k, const KOrth& orth)
 {
     if (is_real(H_k) && is_real(orth.X))

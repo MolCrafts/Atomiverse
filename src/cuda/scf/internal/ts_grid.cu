@@ -1,10 +1,11 @@
 #include "atomiverse/core/dispersion/internal/ts_tables.h"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/scf/internal/ts_grid.cuh"
 #include "atomiverse/cuda/scf/tkatchenko_scheffler.cuh"
 
 #include <algorithm>
-#include <cub/block/block_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 namespace ATV::cuda::scf::internal
 {
 namespace
@@ -174,9 +175,8 @@ __global__ void integrate(SCFWorkspace w, const GridPoint* points, int count, co
             double sa = switch_value((dist[hi] - dist[lo]) * pair.inverse, pair.adjustment, ds);
             value *= a == hi ? sa : 1 - sa;
         }
-        unsigned mask = 0xffu << ((lane % 32) / group * group);
         for (int step = group / 2; step; step /= 2)
-            value *= __shfl_down_sync(mask, value, step, group);
+            value *= warp::shuffle_down(value, step, group);
         if (lane % group == 0)
             raw[a] = value;
     }

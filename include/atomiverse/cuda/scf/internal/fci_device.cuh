@@ -5,9 +5,9 @@
 #include "atomiverse/cpu/scf/fci.h"
 #include "atomiverse/cuda/scf/internal/eigen_solver.cuh"
 #include "atomiverse/cuda/scf/internal/post_hf.cuh"
+#include <atomiverse/cuda/device/compat/cublas_v2.h>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cstdint>
-#include <cublas_v2.h>
-#include <cusolverDn.h>
 
 namespace ATV::cuda::scf::internal
 {

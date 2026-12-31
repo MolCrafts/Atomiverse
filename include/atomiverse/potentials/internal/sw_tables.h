@@ -31,10 +31,11 @@ struct SWPair
     }
 
     // Called only inside the leg cutoff. radial = -g'(r)/(r g(r)).
+    [[nodiscard]]
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        [[nodiscard]] SWLeg leg(double r) const
+        SWLeg leg(double r) const
     {
         const double h = 1 / (r - cutoff);
         return {1 / r, std::exp(gamma_sigma * h), gamma_sigma * h * h / r};

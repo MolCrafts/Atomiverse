@@ -14,9 +14,10 @@
 #endif
 #include <gtest/gtest.h>
 
+namespace ATV
+{
 namespace
 {
-using namespace ATV;
 TEST(Hessian, BuildRejectsUnsupportedForcesAndEarlyEvaluation)
 {
     ATV::cuda::vib::Hessian unsupported;
@@ -206,3 +207,5 @@ TEST(Hessian, BuildRejectsMissingOrUndersizedNeighborList)
 }
 #endif
 } // namespace
+
+} // namespace ATV

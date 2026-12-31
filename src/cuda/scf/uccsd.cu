@@ -663,9 +663,7 @@ void CCSD<UHF>::solve(cuda::Context& ctx, cuda::Frame& frame, internal::UhfScfCy
     ATV_CUDA_CHECK(cudaMallocHost(&res.host, sizeof(Result)));
     check(cublasCreate(&res.handle));
     check(cublasSetStream(res.handle, stream));
-#ifndef ATV_GPU_HIP
     check(cublasSetWorkspace(res.handle, blas.data().get(), workspace));
-#endif
     // Row-major products. Reversing operands gives cuBLAS column-major views.
     auto gemm = [&](int m, int p, int k, const double* a, const double* b, double* out, bool ta = false,
                     bool tb = false, double alpha = 1, double beta = 0, int lda = 0, int ldb = 0, int ldc = 0) {

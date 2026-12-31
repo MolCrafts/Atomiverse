@@ -289,12 +289,7 @@ void EigenSolver::launch_jacobi(int n, const double* matrix, double* vectors, do
                                 int blocks, double* work, int* status, bool sorted)
 {
     void* args[] = {&matrix, &work, &vectors, &values, &n, &status, &sorted};
-#ifdef ATV_GPU_HIP
-    ATV_CUDA_CHECK(
-        hipLaunchCooperativeKernel(reinterpret_cast<void*>(cyclic_jacobi_kernel), blocks, kThreads, args, 0, stream));
-#else
     ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(cyclic_jacobi_kernel, blocks, kThreads, args, 0, stream));
-#endif
 }
 
 } // namespace ATV::cuda::linalg

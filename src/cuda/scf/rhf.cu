@@ -561,12 +561,10 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
     if (reference)
     {
         energy_ha_ = *reference;
-#ifndef ATV_GPU_HIP
     }
     else if (response)
     {
         energy_ha_ = response->retrieve(loop_->slot.cycle->workspace(), frame, static_cast<cudaStream_t>(ctx.stream));
-#endif
     }
     else if (esp)
     {
@@ -584,10 +582,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
 
         if (loop_->analyze)
             loop_->populations = analysis.result();
-#ifndef ATV_GPU_HIP
         if (!post)
             loop_->slot.cycle->detach_reference(loop_->reference);
-#endif
     }
     if (npa)
         *populations = npa->result();
@@ -651,7 +647,6 @@ void RHF::destroy_on(cuda::Context& ctx, cuda::Frame& frame)
     this->destroy_borrowed_(ctx, frame);
 }
 
-#ifndef ATV_GPU_HIP
 xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame)
 {
     if (units::needs_conversion(frame, "electronic"))
@@ -704,7 +699,6 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame)
     }
     return result;
 }
-#endif
 
 ATV::electronic::EnergyResult RHF::calc_energy(cpu::Frame& frame)
 {

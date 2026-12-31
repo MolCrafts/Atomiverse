@@ -540,8 +540,13 @@ The order of work is in the skill `atomiverse-cuda`. Each method slice:
 - **CUDA minimizer host waits.** `Minimize` waits for the device at every iteration when a
   criterion runs on the host or a component does not support the device predicate
   (`src/cuda/minimize/minimize.cu`). On that path an evaluator that cannot be captured in a
-  graph, such as an SCF method, also makes the line search read one word per trial. HIP has
-  no conditional graph nodes and launches the whole trial budget behind the predicate.
+  graph, such as an SCF method, also makes the line search read one word per trial. On HIP
+  the line search launches the whole trial budget behind the predicate.
+- **Conditional graphs on HIP.** ROCm has no conditional graph nodes and leaves cooperative
+  kernels out of a graph. `cuda/device/conditional_graph.cuh` cuts such a graph into plain
+  ones. The host then waits, on a condition variable, for the flag of each pass of a loop.
+  This is the one exception to "A CUDA loop stays on the device"; the stream is not
+  synchronized. Replace it when ROCm records these nodes.
 - **CUDA multi-GPU.** `cuda::md::MultiGpu` (`cuda/communication/multi_gpu.cuh`: partition,
   halo, `run_nve_pe`) is a second MD stack outside the Plan.
 - **Nested electronic methods.** QM/MM drives its QM method on a private Context

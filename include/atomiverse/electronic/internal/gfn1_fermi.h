@@ -21,7 +21,7 @@ struct Gfn1Fermi
 
     double ref, lo, hi, mu;
 
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
     Gfn1Fermi(const double* eps, int n, int pairs, double kt)
@@ -30,7 +30,7 @@ struct Gfn1Fermi
     {
     }
 
-#ifdef __CUDACC__
+#if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
         void advance(double residual, double slope)

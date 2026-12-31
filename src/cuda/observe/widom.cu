@@ -3,9 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
-#include <cub/device/device_radix_sort.cuh>
-#include <cub/device/device_reduce.cuh>
-#include <math_constants.h>
+#include <atomiverse/cuda/device/compat/cub/device/device_radix_sort.cuh>
+#include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <thrust/device_vector.h>
 
 #include "atomiverse/core/frame_schema.h"
@@ -101,7 +100,7 @@ __global__ void insert(WidomGrid grid, Coordinates r, const int2* ranges, const 
         {
             excluded = warp::any(excluded);
             if constexpr (!hard)
-                du = warp::reduce(group, du, cooperative_groups::plus<double>());
+                du = warp::reduce(group, du, warp::Plus<double>());
         }
     }
     if constexpr (hard)

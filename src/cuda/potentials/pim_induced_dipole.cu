@@ -8,9 +8,10 @@
 #include "atomiverse/potentials/internal/pim.h"
 #include "nlist_data.cuh"
 #ifdef ATV_GPU_HIP
+#include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <hip/hip_cooperative_groups.h>
 #else
-#include <cooperative_groups.h>
+#include <atomiverse/cuda/device/compat/cooperative_groups.h>
 #endif
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 
@@ -278,7 +279,7 @@ __global__ void solve(Tiles t, Work w, int budget, double tol)
         if (!threadIdx.x)
             atomic_max_nonneg(&status.maximum, maximum);
         grid.sync();
-        if (cooperative_groups::__v1::grid_group::thread_rank() == 0)
+        if (blockIdx.x == 0 && threadIdx.x == 0)
         {
             ++status.iterations;
             if (!isfinite(status.maximum))
@@ -403,12 +404,7 @@ void PimInducedDipole::launch(const LaunchContext& ctx)
     gather<<<blocks, threads, 0, stream>>>(t, w, f.atoms, s.types.data().get(), s.types.size(), s.seed.data().get());
     evaluate<Pass::Permanent><<<blocks, threads, 0, stream>>>(t, w, f.atoms, nullptr, false);
     void* args[] = {&t, &w, &max_iter_, &tol_};
-#ifdef ATV_GPU_HIP
-    ATV_CUDA_CHECK(
-        hipLaunchCooperativeKernel(reinterpret_cast<const void*>(solve), s.resident_blocks, threads, args, 0, stream));
-#else
     ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(solve, s.resident_blocks, threads, args, 0, stream));
-#endif
     evaluate<Pass::Force><<<blocks, threads, 0, stream>>>(t, w, f.atoms, f.force_fault, ctx.forces_requested);
     publish<<<1, 1, 0, stream>>>(w.status, energy_term(f.scalars, EnergyKind::Pair, ctx.energy_requested),
                                  ctx.stress_requested ? &f.scalars->stress[0] : nullptr);

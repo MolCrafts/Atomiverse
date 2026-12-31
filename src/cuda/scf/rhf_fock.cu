@@ -318,14 +318,12 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws, PolarRespo
     require_dense_eri_index_range(n_cart);
     if (n_occ_ < 0 || n_occ_ > n)
         throw std::invalid_argument("CUDA RHF: occupied orbital count must be between zero and nAO");
-#ifndef ATV_GPU_HIP
     if (response)
     {
         if (scf.max_l > 3)
             throw std::invalid_argument("CUDA polarizability supports shells through f");
         response->build(n, n_occ_, n_cart, stream);
     }
-#endif
     int nn = n * n;
     int n4 = nn * nn;
 
@@ -458,7 +456,6 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws, PolarRespo
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_overlap_info_, 2 * sizeof(int)));
     overlap_solver_.build(n, scf.X, d_overlap_values_, stream);
 
-#ifndef ATV_GPU_HIP
     response_ = response;
     if (response)
     {
@@ -468,7 +465,6 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws, PolarRespo
         offsets.back() = static_cast<int>(nflat);
         response->set_offsets(std::move(offsets));
     }
-#endif
     // The uploads above read host vectors of this scope.
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
 }
@@ -484,10 +480,8 @@ void RHFFockDevice::refresh(const SolverContext& ctx, const Box& box, SCFWorkspa
     const int natm = scf.natm;
     const int block = cuda::kDefaultBlock;
 
-#ifndef ATV_GPU_HIP
     if (response_)
         positions_bohr = response_->positions_bohr().data();
-#endif
     if (positions_bohr)
     {
         ATV_CUDA_CHECK(
@@ -529,10 +523,8 @@ void RHFFockDevice::refresh(const SolverContext& ctx, const Box& box, SCFWorkspa
                                           n_prim_, stream);
         }
     }
-#ifndef ATV_GPU_HIP
     if (response_)
         response_->prepare_moments(scf, stream);
-#endif
 
     // Hcore = T + V
     ATV_CUDA_CHECK(cudaMemcpyAsync(scf.Hcore, d_T_, nn * sizeof(prec_t), cudaMemcpyDeviceToDevice, stream));

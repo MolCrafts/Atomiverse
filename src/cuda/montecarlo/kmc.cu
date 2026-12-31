@@ -2,10 +2,10 @@
 #include "atomiverse/cuda/montecarlo/kmc.h"
 #include "atomiverse/cuda/montecarlo/mc.cuh"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/curand_kernel.h>
 #include <climits>
 #include <cmath>
 #include <condition_variable>
-#include <curand_kernel.h>
 #include <mutex>
 #include <thrust/device_vector.h>
 #include <thrust/scan.h>

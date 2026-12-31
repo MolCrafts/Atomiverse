@@ -7,11 +7,10 @@
 #include "atomiverse/cuda/scf/dftd4.cuh"
 
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cub/block/block_scan.cuh>
+#include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cusolverDn.h>
 #include <cmath>
-#include <cub/block/block_scan.cuh>
-#include <cub/device/device_reduce.cuh>
-#include <cusolverDn.h>
-#include <math_constants.h>
 
 namespace ATV::cuda::scf
 {
@@ -379,7 +378,7 @@ __global__ void validate(View v, bool forces)
             bad = bad || !isfinite(v.out[1 + k * v.n + i]);
     }
     if (bad)
-        v.energies[i] = CUDART_NAN; // Propagate solver failure through the energy reduction.
+        v.energies[i] = nan(""); // Propagate solver failure through the energy reduction.
 }
 
 void solver_check(cusolverStatus_t status)

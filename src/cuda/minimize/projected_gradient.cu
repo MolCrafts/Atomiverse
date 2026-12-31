@@ -7,6 +7,7 @@
 #include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include "atomiverse/cuda/minimize/projected_gradient.cuh"
 #include <atomiverse/cuda/device/compat/cooperative_groups.h>
+#include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <limits>
 #include <numeric>
 #include <set>
@@ -549,13 +550,7 @@ struct ProjectedGradient::State
         if (resident_blocks)
         {
             void* args[]{&w, &trees, &groups, &box, &tangent};
-#ifdef ATV_GPU_HIP
-            ATV_CUDA_CHECK(hipLaunchCooperativeKernel(reinterpret_cast<const void*>(large_trees), resident_blocks,
-                                                      block, args, 0, stream));
-#else
-            ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(reinterpret_cast<const void*>(large_trees), resident_blocks,
-                                                       block, args, 0, stream));
-#endif
+            ATV_CUDA_CHECK(cudaLaunchCooperativeKernel(large_trees, resident_blocks, block, args, 0, stream));
         }
     }
 };

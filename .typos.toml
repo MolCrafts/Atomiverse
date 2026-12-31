@@ -34,6 +34,7 @@ arange = "arange"
 countr = "countr"
 
 [default.extend-identifiers]
+HSA_SCRATCH_SINGLE_LIMIT = "HSA_SCRATCH_SINGLE_LIMIT"
 ANDed = "ANDed"
 GTOint2c = "GTOint2c"
 Uscaled = "Uscaled"

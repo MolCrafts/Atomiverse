@@ -36,10 +36,11 @@ namespace internal
 struct RTSnapshots
 {
     BigInt steps, stride;
+    [[nodiscard]]
 #if defined(__CUDACC__) || defined(__HIPCC__)
     __host__ __device__
 #endif
-        [[nodiscard]] constexpr BigInt slot(BigInt sample) const
+        constexpr BigInt slot(BigInt sample) const
     {
         if (sample == 0)
             return 0;

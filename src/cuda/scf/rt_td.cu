@@ -12,7 +12,7 @@
 
 namespace ATV::cuda::scf
 {
-#if CUDART_VERSION >= 12040 && !defined(ATV_GPU_HIP)
+#if CUDART_VERSION >= 12040
 namespace
 {
 using Z = cuDoubleComplex;
@@ -274,11 +274,9 @@ struct Propagator final : cuda::Component
         Z* square = d + nn;
         check_blas(cublasCreate(&handle));
         check_blas(cublasSetStream(handle, stream));
-#ifndef ATV_GPU_HIP
         constexpr size_t capacity = 4 * 1024 * 1024;
         ATV_CUDA_CHECK(device_malloc(&workspace, capacity));
         check_blas(cublasSetWorkspace(handle, workspace, capacity));
-#endif
         moments.launch(ws, handle, stream);
         auto transform = [&] {
             product(work, f, c, n, n);
@@ -457,7 +455,7 @@ ATV::scf::RTTrajectory RTTDHF::run(cpu::Frame& frame) const
         return units::evaluate_in(frame, "electronic", [this](cpu::Frame& native) { return run(native); });
     if (reference_.level_shift() != 0 || !reference_.point_charges().empty())
         throw std::invalid_argument("RTTDHF requires unshifted canonical orbitals in vacuum");
-#if CUDART_VERSION >= 12040 && !defined(ATV_GPU_HIP)
+#if CUDART_VERSION >= 12040
     ATV::scf::RTTrajectory result;
     reference_.run_(frame, [&](const SCFWorkspace& ws) {
         Propagator step{ws, impulse_};

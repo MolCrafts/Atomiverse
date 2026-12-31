@@ -177,23 +177,19 @@ TEST(DeviceIntegrals, LaunchEriSpMatchesCpuThroughHermiteOrderFour)
         // A missing symmetry image must not inherit another quartet's value.
         ATV_CUDA_CHECK(
             cudaMemsetAsync(input.d_eri, 0xff, input.n * input.n * input.n * input.n * sizeof(double), input.stream));
-#ifndef ATV_GPU_HIP
         // The pair reorder and quartet launch must use only reserved storage.
         cudaGraph_t graph = nullptr;
         cudaGraphExec_t exec = nullptr;
         ATV_CUDA_CHECK(cudaStreamBeginCapture(input.stream, cudaStreamCaptureModeThreadLocal));
-#endif
         cuda::scf::launch_eri_sp(order, input.d_eri, input.d_alpha, input.d_coefficient, input.d_center,
                                  input.d_angular, input.d_start, input.d_ao_shell, input.d_ao_cart, 4, input.n, 1,
                                  input.stream);
         ATV_CUDA_CHECK(cudaGetLastError());
-#ifndef ATV_GPU_HIP
         ATV_CUDA_CHECK(cudaStreamEndCapture(input.stream, &graph));
         ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
         ATV_CUDA_CHECK(cudaGraphLaunch(exec, input.stream));
         ATV_CUDA_CHECK(cudaGraphExecDestroy(exec));
         ATV_CUDA_CHECK(cudaGraphDestroy(graph));
-#endif
         std::vector<double> got(input.n * input.n * input.n * input.n);
         ATV_CUDA_CHECK(cudaMemcpyAsync(got.data(), input.d_eri, got.size() * sizeof(double), cudaMemcpyDeviceToHost,
                                        input.stream));

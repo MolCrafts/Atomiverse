@@ -9,8 +9,9 @@
 #include "atomiverse/cuda/minimize/internal/batch.cuh"
 #include "atomiverse/cuda/path/dimer.cuh"
 #include "atomiverse/cuda/path/internal/static_evaluation.cuh"
-#include <cub/block/block_reduce.cuh>
-#include <cub/device/device_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
+#include <atomiverse/cuda/device/compat/cuda/functional.h>
 #include <thrust/iterator/counting_iterator.h>
 #include <thrust/iterator/transform_iterator.h>
 

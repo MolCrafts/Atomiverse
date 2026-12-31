@@ -54,11 +54,7 @@ class ScfWindow
             if (ready_.wait_for(lock, std::chrono::seconds(1)) == std::cv_status::timeout)
             {
                 lock.unlock();
-#ifdef ATV_GPU_HIP
-                auto status = hipStreamQuery(stream_);
-#else
                 auto status = cudaStreamQuery(stream_);
-#endif
                 if (status != cudaErrorNotReady)
                     ATV_CUDA_CHECK(status);
                 lock.lock();
@@ -82,11 +78,7 @@ class ScfWindow
                 cudaMemcpyAsync(&slot.count, &state->trace_count, sizeof(slot.count), cudaMemcpyDeviceToHost, stream_));
             ATV_CUDA_CHECK(cudaMemcpyAsync(slot.rows, trace, sizeof(slot.rows), cudaMemcpyDeviceToHost, stream_));
         }
-#ifdef ATV_GPU_HIP
-        ATV_CUDA_CHECK(hipLaunchHostFunc(stream_, publish, this));
-#else
         ATV_CUDA_CHECK(cudaLaunchHostFunc(stream_, publish, this));
-#endif
         ++submitted_;
     }
 

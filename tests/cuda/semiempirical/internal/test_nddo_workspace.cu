@@ -157,7 +157,6 @@ TEST_F(NddoWorkspace, PublishRejectsForceErrorsBeforeWritingFrame)
         work.forces_valid = true;
         EXPECT_THROW(work.publish(frame, stream, false), std::runtime_error);
         EXPECT_FALSE(work.forces_valid);
-#ifndef ATV_GPU_HIP
         // A nested publication must be capturable, even on failure.
         ForceFault fault{};
         ASSERT_EQ(cudaMemcpyAsync(frame.force_fault, &fault, sizeof(fault), cudaMemcpyHostToDevice, stream),
@@ -177,12 +176,10 @@ TEST_F(NddoWorkspace, PublishRejectsForceErrorsBeforeWritingFrame)
         EXPECT_EQ(fault.kinds, ForceFault::kNddoForce);
         EXPECT_THROW(ATV::cuda::throw_if_force_fault(frame), std::runtime_error);
         EXPECT_EQ(cudaGraphExecDestroy(exec), cudaSuccess);
-#endif
     }
     EXPECT_EQ(cudaFree(frame.force_fault), cudaSuccess);
 }
 
-#ifndef ATV_GPU_HIP
 TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix)
 {
     for (const int n : {513, 768})
@@ -398,7 +395,6 @@ TEST(NddoStep, LaunchPublishesOnlyTheRequestedCheckFromTheGraph)
     EXPECT_DOUBLE_EQ(metrics.energy_change, .125);
     EXPECT_DOUBLE_EQ(metrics.residual, .25);
 }
-#endif
 
 TEST_F(NddoWorkspace, ConstructorRecordsExplicitMethod)
 {
@@ -455,7 +451,6 @@ TEST_F(NddoWorkspace, DiagonalizeRejectsNonfiniteBetaAndMasksBothPlanes)
     }
 }
 
-#ifndef ATV_GPU_HIP
 TEST_F(NddoWorkspace, DiagonalizeCapturesOccupiedProjectorsAcrossGapChanges)
 {
     prepare_trimer();
@@ -508,7 +503,6 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesOccupiedProjectorsAcrossGapChanges)
     cudaGraphExecDestroy(exec);
     cudaGraphDestroy(graph);
 }
-#endif
 
 TEST_F(NddoWorkspace, DensityClearsReusedEmptyBetaPlane)
 {
