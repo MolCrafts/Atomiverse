@@ -13,7 +13,6 @@ from __future__ import annotations
 import ast
 import contextlib
 import fcntl
-import hashlib
 import itertools
 import json
 import math
@@ -30,7 +29,6 @@ import zipfile
 from concurrent.futures import ThreadPoolExecutor
 from functools import cache, lru_cache
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "build/check"
@@ -388,86 +386,83 @@ def tidy_tree() -> Path:
     return tree
 
 
-@cache
-def digest(path: Path) -> str:
-    return hashlib.sha256(path.read_bytes()).hexdigest() if path.is_file() else ""
+def tidy_base() -> str | None:
+    """The commit that clang-tidy has passed already. Without one it reads every file."""
+    if not os.environ.get("GITHUB_ACTIONS"):
+        return subprocess.check_output(["git", "merge-base", "HEAD", "origin/master"], cwd=ROOT, text=True).strip()
+    base = os.environ.get("GITHUB_BASE_REF")  # the branch that a pull request goes into
+    if not base:
+        # On master the last commit that passed: GitHub does not store the cache of a run that failed.
+        marker = host_cache() / "tidy-passed"
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+        base = marker.read_text(encoding="utf-8") if marker.exists() else event.get("before")
+    if not base or not base.strip("0"):
+        return None
+    run("git", "fetch", "--quiet", "--depth=1", "origin", base)
+    return subprocess.check_output(["git", "rev-parse", "FETCH_HEAD"], cwd=ROOT, text=True).strip()
 
 
-class TidyResults:
-    """The files that clang-tidy passed, so that a run reads only what changed since.
+def changed_sources(base: str) -> set[str] | None:
+    """The files that differ from ``base`` and all that include them, or None if clang-tidy itself changed."""
 
-    A file is still clean when its commands, the configuration, itself and all its headers are the same.
-    One record per file, for every worktree of this host.
-    """
+    def git(*arguments: str) -> list[str]:
+        return subprocess.check_output(["git", *arguments], cwd=ROOT, text=True).splitlines()
 
-    def __init__(self, tree: Path) -> None:
-        self.command = [str(word) for word in tidy_command(tree)]
-        self.store = host_cache() / "tidy"
-        self.store.mkdir(parents=True, exist_ok=True)
-        self.version = subprocess.check_output([self.command[0], "--version"], text=True)
-        self.entries: dict[Path, list[dict]] = {}
-        for entry in json.loads((tree / "compile_commands.json").read_text(encoding="utf-8")):
-            file = Path(entry["file"])
-            if file.suffix == ".cpp" and file.is_relative_to(ROOT) and WORK not in file.parents:
-                self.entries.setdefault(file, []).append(entry)
-        self.command += ["-p", str(tree)]
-
-    def record(self, file: Path) -> Path:
-        return self.store / f"{hashlib.sha256(str(file.relative_to(ROOT)).encode()).hexdigest()}.json"
-
-    def signature(self, file: Path) -> str:
-        configs = [digest(parent / ".clang-tidy") for parent in file.parents if parent.is_relative_to(ROOT)]
-        commands = [entry["command"] for entry in self.entries[file]]
-        text = json.dumps([self.version, self.command, commands, configs])
-        return hashlib.sha256(text.replace(str(ROOT), "").encode()).hexdigest()
-
-    def passed(self, file: Path) -> bool:
-        try:
-            record = json.loads(self.record(file).read_text(encoding="utf-8"))
-        except (OSError, ValueError):
-            return False
-        return record["signature"] == self.signature(file) and all(
-            digest(ROOT / name) == value for name, value in record["reads"].items()
-        )
-
-    def reads(self, file: Path) -> dict[str, str]:
-        """The file and every header that it includes, with their contents."""
-        names = set()
-        for entry in self.entries[file]:
-            words = shlex.split(entry["command"])
-            if Path(words[0]).name == "ccache":
-                del words[0]
-            output = words.index("-o")
-            del words[output : output + 2]
-            rule = subprocess.check_output([*words, "-M"], cwd=entry["directory"], text=True)
-            names |= {Path(entry["directory"], name) for name in shlex.split(rule.partition(":")[2])}
-        inside = {name: name.relative_to(ROOT) if name.is_relative_to(ROOT) else name for name in names}
-        return {str(short): digest(name) for name, short in inside.items()}
-
-    def check(self, file: Path) -> bool:
-        reads = self.reads(file)  # before the check: an edit during it must not pass
-        result = subprocess.run([*self.command, file], cwd=ROOT, text=True, capture_output=True, check=False)
-        if result.returncode:
-            print(result.stdout, result.stderr, sep="", flush=True)
-            return False
-        with NamedTemporaryFile("w", dir=self.store, delete=False, encoding="utf-8") as record:
-            json.dump({"signature": self.signature(file), "reads": reads}, record)
-        os.replace(record.name, self.record(file))
-        return True
+    changed = git("diff", "--name-only", "--no-renames", base)
+    if any(Path(name).name == ".clang-tidy" for name in changed):
+        return None
+    for name in {"python/pyproject.toml", ".github/ci.toml"} & set(changed):
+        old, new = ("\n".join(git("show", f"{base}:{name}")), (ROOT / name).read_text(encoding="utf-8"))
+        pin = r"clang-tidy==[\d.]+|MOLPY_COMMIT = \S+"
+        if re.findall(pin, old) != re.findall(pin, new):
+            return None
+    names = set(git("ls-files"))
+    endings: dict[str, set[str]] = {}
+    for name in names:
+        for k in range(name.count("/") + 1):
+            endings.setdefault("/".join(name.split("/")[k:]), set()).add(name)
+    users: dict[str, set[str]] = {}
+    for line in git("grep", "-IE", r'^\s*#\s*include\s*[<"]'):
+        name, _, text = line.partition(":")
+        path = re.split(r'[<">]', text)[1]
+        beside = os.path.normpath(os.path.join(os.path.dirname(name), path))
+        # Not beside the file: any header with that ending. That may be too many files, never too few.
+        for header in [beside] if beside in names else endings.get(re.sub(r"^(\.\.?/)+", "", path), ()):
+            users.setdefault(header, set()).add(name)
+    found = new = set(changed)
+    while new:
+        new = {name for header in new for name in users.get(header, ())} - found
+        found = found | new
+    return found
 
 
 def check_tidy() -> None:
-    """clang-tidy on every C++ file that changed since it passed; in a push, on the lines that it changes."""
+    """clang-tidy on every C++ file that git says is new since it passed; in a push, on the lines that it changes."""
     if "PRE_COMMIT_FROM_REF" in os.environ:
         check_tidy_diff()
         return
-    results = TidyResults(tidy_tree())
-    files = [file for file in results.entries if not results.passed(file)]
-    print(f"clang-tidy: {len(files)} of {len(results.entries)} files changed since they passed", flush=True)
+    base = tidy_base()
+    sources = changed_sources(base) if base else None
+    tree = tidy_tree()
+    ours = {Path(file).relative_to(ROOT).as_posix() for file in compiled(tree) if Path(file).is_relative_to(ROOT)}
+    ours = {name for name in ours if name.endswith(".cpp") and not name.startswith("build/")}
+    files = sorted(ours if sources is None else ours & sources)
+    print(f"clang-tidy: {len(files)} of {len(ours)} files, against {base or 'nothing'}", flush=True)
+    command = [*tidy_command(tree), "-p", tree]
+
+    def clean(name: str) -> bool:
+        result = subprocess.run([*command, name], cwd=ROOT, text=True, capture_output=True, check=False)
+        if result.returncode:
+            print(result.stdout, result.stderr, sep="", flush=True)
+        return not result.returncode
+
     with ThreadPoolExecutor(jobs()) as pool:
-        failed = [file for file, clean in zip(files, pool.map(results.check, files), strict=True) if not clean]
+        failed = [name for name, passed in zip(files, pool.map(clean, files), strict=True) if not passed]
     if failed:
-        sys.exit("clang-tidy: " + " ".join(str(file.relative_to(ROOT)) for file in failed))
+        sys.exit("clang-tidy: " + " ".join(failed))
+    if os.environ.get("GITHUB_ACTIONS"):
+        head = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True)
+        (host_cache() / "tidy-passed").write_text(head.strip(), encoding="utf-8")
 
 
 def host_side(tree: Path) -> Path:
