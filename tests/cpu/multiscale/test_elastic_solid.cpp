@@ -236,6 +236,44 @@ TEST(ElasticSolid, BuildRequiresEveryPart)
     expect_rejects<std::logic_error>("integrator", bare, bar_with_atom());
 }
 
+TEST(ElasticSolid, BuildKeepsTheProjectionExclusiveUntilDestroy)
+{
+    constexpr double dt = 0.01;
+    const auto element = std::make_shared<cpu::fem::LinearTetrahedron>();
+    auto frame = fem_test::cube(*element, cpu::fem::Elasticity::kUnknowns, 1);
+    add_tied_atoms(frame, *element, {{0, 0, 0}});
+    frame.span(kAtom_vx)[0] = 0.75;
+    auto other = frame;
+    other.span(kAtom_mass)[0] = 2;
+    cpu::Context context;
+    cpu::Context other_context;
+    ElasticSolid solid(kDensity, cpu::SolidCoupling::MassProjection);
+    solid.set_element(element);
+    solid.set_weak_form(std::make_shared<cpu::fem::Elasticity>(10, 0.25));
+    solid.set_timestep(dt);
+    solid.build({context, frame});
+
+    const auto stiffer = std::make_shared<cpu::fem::Elasticity>(20, 0.25);
+    EXPECT_THROW(solid.build({other_context, other}), std::logic_error);
+    EXPECT_THROW(solid.set_timestep(2 * dt), std::logic_error);
+    EXPECT_NO_THROW(solid.set_timestep(dt));
+    EXPECT_THROW(solid.set_weak_form(stiffer), std::logic_error);
+    EXPECT_THROW(solid.set_element(std::make_shared<cpu::fem::LinearSegment>()), std::logic_error);
+
+    // All six tetrahedra meet at the origin. Its mass is ρ / 4 = 0.5,
+    // so the unit-mass atom and the corner share a speed of 0.75 / 1.5.
+    solid.initialize_forces({context, frame, slot_of(Phase::pre_force), 0});
+    EXPECT_NEAR(frame.span(kAtom_vx)[0], 0.5, 1e-14);
+    launch(solid, context, frame, Phase::initial_integrate);
+    EXPECT_NEAR(frame.span(cpu::fem::Elasticity::kUnknowns[0].value)[0], 0.5 * dt, 1e-14);
+
+    solid.destroy({context, frame});
+    solid.set_timestep(2 * dt);
+    solid.set_weak_form(stiffer);
+    solid.set_element(element);
+    EXPECT_NO_THROW(solid.build({other_context, other}));
+}
+
 TEST(ElasticSolid, BuildRejectsUnstableTimestep)
 {
     // The free node oscillates with ω² = 4 / 2, so the limit is 2 / ω.

@@ -51,6 +51,10 @@ example with `cmake --build build --target 01_rhf` and run
   pseudopotential plugged into plane-wave DFT.
 - [`continuum_coupling/`](extensions/continuum_coupling/README.md): atoms tied
   to a solid that another program solves.
+- [`embedded_copper/`](extensions/embedded_copper/README.md): advance a copper
+  cluster on a thermoplastic solid and resume from a joint checkpoint.
+- [`projected_slab/`](extensions/projected_slab/README.md) compares wave
+  propagation through a periodic overlap with full molecular dynamics.
 
 Copy one outside the checkout and build it against an installed Atomiverse.
 `.github/check.py cpp` builds all of them against an installation of the checked

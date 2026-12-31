@@ -41,6 +41,10 @@
 #include "atomiverse/cpu/bias/opes_1d.h"
 #endif
 
+#if defined(ATV_HAS_FEM) && defined(ATV_HAS_MD)
+#include "atomiverse/cpu/multiscale/internal/nodal_force.h"
+#endif
+
 #ifdef ATV_HAS_POTENTIALS
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
 #include "atomiverse/cpu/potentials/pair_coul_cut.h"
@@ -158,9 +162,33 @@ int linear_force_slot(PhaseKind kind)
 struct RunInputs
 {
     const std::vector<std::string>& level_forces;
+    bool projected;
+
+    static bool projects_solid(const Plan<cpu::Component>& plan)
+    {
+#if defined(ATV_HAS_FEM) && defined(ATV_HAS_MD)
+        if (plan.kind == PhaseKind::MD)
+        {
+            return std::ranges::any_of(plan.slots[slot_of(ATV::md::Phase::post_force)].ops,
+                                       multiscale::internal::projects_nodes, &Operation<cpu::Component>::component);
+        }
+#else
+        (void)plan;
+#endif
+        return false;
+    }
 
     bool operator()(std::string_view block, const ColumnRef& column) const
     {
+        // The first half-kick depends on both sides of a projected interface.
+        // Node loads and velocities do not migrate with the atoms.
+        if (projected)
+        {
+            if (block == "nodes" || block == "elements" || block == "ties")
+                return true;
+            if (block == "atoms" && (column.key == "fx" || column.key == "fy" || column.key == "fz"))
+                return true;
+        }
         return FrameInputSnapshot::state_input(block, column) &&
                (block != "atoms" || std::ranges::find(level_forces, column.key) == level_forces.end());
     }
@@ -278,7 +306,8 @@ InputChange Runtime::refresh_external_inputs()
     };
     try
     {
-        flags[0] |= static_cast<unsigned>(input_snapshot_.changes(*frame_, RunInputs{respa_force_keys_}));
+        flags[0] |= static_cast<unsigned>(
+            input_snapshot_.changes(*frame_, RunInputs{respa_force_keys_, RunInputs::projects_solid(*plan_)}));
     }
     catch (...)
     {
@@ -354,7 +383,7 @@ InputChange Runtime::refresh_external_inputs()
 
 void Runtime::checkpoint_inputs()
 {
-    input_snapshot_.capture(*frame_, RunInputs{respa_force_keys_});
+    input_snapshot_.capture(*frame_, RunInputs{respa_force_keys_, RunInputs::projects_solid(*plan_)});
     input_changes_pending_ = InputChange::None;
 }
 

@@ -47,6 +47,9 @@ void to_molpy(const Frame& src, molrs::FrameRef& dst, std::span<const Unknown> u
 
 namespace internal
 {
+/// Read just the reference positions, also for a surface without a volume mesh.
+void read_node_positions(const molrs::FrameRef& src, Frame& mesh);
+
 /// Add committed integration point data to a mesh read by from_molpy.
 void read_j2_history(const molrs::FrameRef& src, Frame& mesh);
 } // namespace internal

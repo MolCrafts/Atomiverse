@@ -1,8 +1,10 @@
 #include "atomiverse/cpu/finite_element/assembly.h"
 
 #include "atomiverse/cpu/finite_element/internal/enhanced_strain.h"
+#include "atomiverse/cpu/finite_element/internal/hex8_mass.h"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <map>
@@ -208,6 +210,33 @@ std::vector<double> lumped_mass(const Frame& frame, const Element& element, doub
 {
     if (!(density > 0) || !std::isfinite(density))
         throw std::invalid_argument("finite elements: the density must be positive");
+    std::vector<double> mass(frame.block("nodes").rows(), 0.0);
+    if (dynamic_cast<const LinearHexahedron*>(&element))
+    {
+        for_each_element(frame, element, [&](int e, std::span<const int> node, std::span<const Vec3> position) {
+            std::array<std::array<double, 3>, 8> coordinates{};
+            for (int a = 0; a < 8; ++a)
+            {
+                for (int d = 0; d < 3; ++d)
+                    coordinates[a][d] = position[a][d];
+            }
+            const auto volume = internal::hex8_nodal_volumes(coordinates);
+            if (!volume)
+                reject_shape(e);
+            for (int a = 0; a < 8; ++a)
+            {
+                const double part = density * (*volume)[a];
+                mass[node[a]] += part;
+                if (!(part > 0) || !std::isfinite(mass[node[a]]))
+                {
+                    throw std::invalid_argument("finite elements: unrepresentable brick mass at element " +
+                                                std::to_string(e));
+                }
+            }
+        });
+        return mass;
+    }
+
     const std::size_t size = element.nodes().size();
     // ∫ N² on the reference element; its map is taken as uniform here.
     std::vector<double> value(size);
@@ -222,7 +251,6 @@ std::vector<double> lumped_mass(const Frame& frame, const Element& element, doub
             total += weight * value[a] * value[a];
         }
     }
-    std::vector<double> mass(frame.block("nodes").rows(), 0.0);
     for_each_element(frame, element, [&](int e, std::span<const int> node, std::span<const Vec3> position) {
         double volume = 0;
         if (!integrate(element, position, [&](std::span<const Vec3>, double part) { volume += part; }))
