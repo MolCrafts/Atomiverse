@@ -34,13 +34,14 @@ Two backends, CPU and CUDA, sit behind one Driver/Component/Frame API.
 | Path | What |
 |---|---|
 | `include/atomiverse/`, `src/` | mirrored header / implementation trees: `cpu/`, `cuda/`, and what both read: `core/`, `electronic/`, `potentials/`, `semiempirical/`, `portable/` |
-| `tests/` | unit tests only (gtest `atv_tests`, plus `atv_tests_cuda` / `atv_tests_mpi`) |
+| `tests/` | unit tests only (gtest `atv_tests_<module>`, plus `atv_tests_cuda` / `atv_tests_mpi`) |
 | `regressions/` | end-to-end checks with `pytest regressions`, one file per principle; `suite.csv` names every case and its roadmap row, as described in [the regression guide](regressions/README.md) |
 | `benchmarks/` | timing of Atomiverse itself: one program, `atv_perf`, with one case per driver or component (`ATV_PERF_CASE`); no other program runs here; never registered with ctest; `suite.csv` says what is timed next to other programs and `results.csv`, the only results in git, how fast it was: work that was timed against one renews its row with `suite.py add` in the same commit ([the unit of a case](benchmarks/README.md#the-unit-one-case)) |
 | `examples/` | API examples by audience: `cpp/` (numbered), `python/`, `cli/`, `extensions/`; compiled by the unit gate, never run by it |
 | `docs/` + `zensical.toml` | the manual (Zensical); `docs/roadmap/` is the **only** place that states what is implemented on which backend |
 | `app/`, `python/` | the `atomiverse` CLI and the nanobind wheel (`python/tests/` for Python tests) |
 | `.github/`, `.agents/skills/` | what a commit, a push and `master` check; task guides and batch-job templates |
+| `cmake/AtvModules.cmake` | the modules of the library and what each may use: a build of one compiles nothing of the others |
 | `cmake/AtvProductModules.cmake` | the `ATV_BUILD_<DOMAIN>` flags and module DAG |
 
 **molpy** (MolCrafts/molpy) supplies the Frame, I/O and analysis. The engine
@@ -296,8 +297,20 @@ single-precision atom columns (`check.py float`): spell a column type `StorageRe
 Worktrees share compiled objects through `ccache` and link with `lld`, when these are
 installed.
 
-Use the smallest domain and its dependency closure in
-[the module DAG](cmake/AtvProductModules.cmake). Check the
+**Compile and test only the module you work on.** The library is split into
+[modules](cmake/AtvModules.cmake); `atv_tests_<module>` compiles its module, what that
+uses, and its tests. Never build `all`, `atomiverse` or `atv_tests` during development:
+the push does. In a configured tree:
+
+```bash
+cmake --build <tree> --target atv_tests_scf
+ctest --test-dir <tree> -R '^RKS\.'          # the suites you touched; -L scf: the module
+python3 .github/check.py changed             # configures build/check, then does it for every module the branch changes
+```
+
+A new use between modules fails to link. Move the shared code to the lower module;
+widen `USES` only when that is where it belongs. Do not switch `ATV_BUILD_<DOMAIN>` to
+save time: every other set of options compiles everything again. Check the
 [presets](CMakePresets.json) and [build options](docs/developer/project-contract.md#build-options).
 C++ defaults to `-march=native`. Build on the kind of CPU that runs the program
 or set `ATV_CPU_ARCH` for the target machines.

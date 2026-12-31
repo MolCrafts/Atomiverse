@@ -38,7 +38,10 @@ show how to verify the compiler in each tree.
    pass `-DATV_MOLPY_PATH="$ATV_MOLPY_PATH"` at configure time and build the molpy
    wheel and CXX bridge from that same tree. Use separate configure, build and test
    commands for overrides. Rebuild all consumers after a layout change.
-2. For the classical suite run `cmake --workflow --preset cpu-unit`. The
+2. During development build and run the module you change, nothing else:
+   `python3 .github/check.py changed`, or in a configured tree
+   `cmake --build <tree> --target atv_tests_<module>` and `ctest --test-dir <tree> -L <module>`
+   ([modules](../../../cmake/AtvModules.cmake)). For the complete classical suite run `cmake --workflow --preset cpu-unit`. The
    `cpu-unit-hf` workflow filters test names. Use `cpu-unit-all` to enable HF,
    PW, GPW and KSpace together. These workflows share `build/`, so run
    them sequentially. Use a separate build tree for concurrent configurations.

@@ -19,9 +19,9 @@ fi
 
 backend=${1:-}
 case "$backend" in
-    cpu) selection=(-LE 'cuda|mpi|regression') ;;
+    cpu) selection=(-LE '^(cuda|mpi|regression)$') ;;
     gpu)
-        selection=(-L cuda -LE regression)
+        selection=(-L '^cuda$' -LE regression)
         : "${ATV_TEST_GPUS:=1}"
         if [[ ! $ATV_TEST_GPUS =~ ^[1-9][0-9]*$ ]]; then
             echo "ATV_TEST_GPUS must be a positive integer." >&2

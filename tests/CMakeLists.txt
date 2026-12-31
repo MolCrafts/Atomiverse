@@ -51,10 +51,14 @@ set(ATV_TEST_THREAD_PROPERTIES
 #                                a test named *On<Two>[Or<Four>...]Rank(s)
 #                                runs at the counts its name lists only
 #       [SERIAL]                 ctest runs the suites of this file alone
+#       [MODULE <module>]        the program it goes to, when it uses more than the
+#                                module it tests (cmake/AtvModules.cmake)
 #       [OWN_EXE                 own executable instead of the shared one, with
 #        [SOURCES <file>...] [INCLUDES <dir>...] [LINK <lib>...] [DEFINES <def>...]])
 #
-# .cpp files are compiled into atv_tests, .cu files into atv_tests_cuda (only
+# .cpp files are compiled into atv_tests_<module>, a program per module of the
+# library that compiles only what the module uses (ctest -L <module> runs it);
+# the target atv_tests builds them all. .cu files are compiled into atv_tests_cuda (only
 # with ATV_BUILD_CUDA) and files under mpi/ into atv_tests_mpi (only with MPI).
 function(atv_unit_test file)
     get_property(listed GLOBAL PROPERTY ATV_UNIT_TESTS_LISTED)
@@ -65,7 +69,7 @@ function(atv_unit_test file)
     cmake_parse_arguments(
         T
         "SERIAL;OWN_EXE"
-        ""
+        "MODULE"
         "REQUIRES;RANKS;SOURCES;INCLUDES;LINK;DEFINES"
         ${ARGN}
     )
@@ -273,10 +277,18 @@ function(atv_unit_test file)
     if(labels STREQUAL "cuda")
         set_property(GLOBAL APPEND PROPERTY ATV_UNIT_CUDA_SOURCES ${path})
     else()
-        set_property(GLOBAL APPEND PROPERTY ATV_UNIT_SOURCES ${path})
-    endif()
-    if(T_SERIAL)
-        set_property(GLOBAL APPEND PROPERTY ATV_UNIT_SERIAL_SUITES ${suites})
+        set(module ${T_MODULE})
+        if(NOT module)
+            string(REPLACE "/test_" "/" tested ${file})
+            atv_module_of(module ${tested})
+        endif()
+        if(NOT module IN_LIST ATV_MODULES)
+            message(FATAL_ERROR "atv_unit_test(${file}): name its MODULE, one of ${ATV_MODULES}")
+        endif()
+        set_property(GLOBAL APPEND PROPERTY ATV_UNIT_SOURCES_${module} ${path})
+        if(T_SERIAL)
+            set_property(GLOBAL APPEND PROPERTY ATV_UNIT_SERIAL_SUITES_${module} ${suites})
+        endif()
     endif()
 endfunction()
 
@@ -308,38 +320,41 @@ endif()
 
 # ── executables ───────────────────────────────────────────────────────
 
-get_property(_atv_unit_sources GLOBAL PROPERTY ATV_UNIT_SOURCES)
-add_executable(atv_tests ${_atv_unit_sources})
-target_link_libraries(atv_tests PRIVATE atomiverse atv_test_data GTest::gtest_main)
-target_include_directories(atv_tests PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-set_target_properties(atv_tests PROPERTIES CXX_STANDARD 20)
-get_property(_atv_serial_suites GLOBAL PROPERTY ATV_UNIT_SERIAL_SUITES)
-if(_atv_serial_suites)
+add_custom_target(atv_tests)
+foreach(module IN LISTS ATV_MODULES)
+    get_property(sources GLOBAL PROPERTY ATV_UNIT_SOURCES_${module})
+    if(NOT sources)
+        continue()
+    endif()
+    set(program atv_tests_${module})
+    add_executable(${program} ${sources})
+    add_dependencies(atv_tests ${program})
+    list(TRANSFORM ATV_MODULE_${module}_TESTS_USE PREPEND atv_ OUTPUT_VARIABLE used)
+    target_link_libraries(${program} PRIVATE atv_${module} ${used} atv_test_data GTest::gtest_main)
+    target_include_directories(${program} PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    set_target_properties(${program} PROPERTIES CXX_STANDARD 20)
     # SERIAL suites fit the timeout on their own; concurrent tests otherwise
     # consume their wall-time budget.
-    list(JOIN _atv_serial_suites ":" _atv_serial_filter)
-    gtest_discover_tests(
-        atv_tests
+    get_property(serial GLOBAL PROPERTY ATV_UNIT_SERIAL_SUITES_${module})
+    list(JOIN serial ":" serial)
+    set(options
         ${ATV_CPU_TEST_PREFIX}
-        DISCOVERY_MODE PRE_TEST
-        TEST_FILTER "*-${_atv_serial_filter}"
-        PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} ${ATV_TEST_THREAD_PROPERTIES}
+        DISCOVERY_MODE
+        PRE_TEST
+        PROPERTIES
+        LABELS
+        ${module}
+        TIMEOUT
+        ${ATV_TEST_TIMEOUT_SECONDS}
+        ${ATV_TEST_THREAD_PROPERTIES}
     )
-    gtest_discover_tests(
-        atv_tests
-        ${ATV_CPU_TEST_PREFIX}
-        DISCOVERY_MODE PRE_TEST
-        TEST_FILTER "${_atv_serial_filter}"
-        PROPERTIES RUN_SERIAL TRUE TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} ${ATV_TEST_THREAD_PROPERTIES}
-    )
-else()
-    gtest_discover_tests(
-        atv_tests
-        ${ATV_CPU_TEST_PREFIX}
-        DISCOVERY_MODE PRE_TEST
-        PROPERTIES TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} ${ATV_TEST_THREAD_PROPERTIES}
-    )
-endif()
+    if(serial)
+        gtest_discover_tests(${program} TEST_FILTER "*-${serial}" ${options})
+        gtest_discover_tests(${program} TEST_FILTER "${serial}" ${options} RUN_SERIAL TRUE)
+    else()
+        gtest_discover_tests(${program} ${options})
+    endif()
+endforeach()
 
 get_property(_atv_unit_cuda_sources GLOBAL PROPERTY ATV_UNIT_CUDA_SOURCES)
 if(_atv_unit_cuda_sources)

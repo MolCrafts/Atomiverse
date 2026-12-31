@@ -26,7 +26,7 @@ import sys
 import tomllib
 import zipfile
 from concurrent.futures import ThreadPoolExecutor
-from functools import cache, lru_cache
+from functools import cache, lru_cache, partial
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
@@ -545,7 +545,7 @@ def check_sanitize() -> None:
     tree = cpp_build("sanitize", ATV_SANITIZE="address,undefined", ATV_TEST_TIMEOUT_SECONDS="120")
     # A test asks for more memory than there is; like malloc, AddressSanitizer must answer with a null pointer.
     os.environ["ASAN_OPTIONS"] = "allocator_may_return_null=1"
-    ctest(tree, "-LE", "mpi|cuda", timeout="120")
+    ctest(tree, "-LE", "^(mpi|cuda)$", timeout="120")
 
 
 def check_mpi() -> None:
@@ -554,7 +554,7 @@ def check_mpi() -> None:
     # Open MPI 4 reads the first name, Open MPI 5 only the second.
     os.environ["OMPI_MCA_rmaps_base_oversubscribe"] = "1"  # noqa: SIM112 -- its name
     os.environ["PRTE_MCA_rmaps_default_mapping_policy"] = ":oversubscribe"  # noqa: SIM112 -- its name
-    ctest(cpp_build("mpi", ATV_USE_MPI="ON", ATV_TEST_TIMEOUT_SECONDS="120"), "-L", "mpi", timeout="120")
+    ctest(cpp_build("mpi", ATV_USE_MPI="ON", ATV_TEST_TIMEOUT_SECONDS="120"), "-L", "^mpi$", timeout="120")
 
 
 def build_extensions(tree: Path) -> None:
@@ -578,13 +578,51 @@ def check_cpp() -> None:
     if skipped := examples - compiled(tree):
         sys.exit(f"the build leaves out {', '.join(sorted(skipped))}")
     build_extensions(tree)
-    ctest(tree, "-LE", "mpi|cuda")
+    ctest(tree, "-LE", "^(mpi|cuda)$")
 
 
 def native_pytest(directory: str) -> None:
     native()
     run(PYTHON, "-I", "-c", "from atomiverse._binding import require_cpp; require_cpp()")
     run(PYTHON, "-m", "pytest", directory, "-q")
+
+
+def changed_modules(tree: Path) -> set[str]:
+    """The modules (cmake/AtvModules.cmake) of what this branch and the working tree change in C++, and of its tests."""
+    owners: dict[str, set[str]] = {}
+    for entry in json.loads((tree / "compile_commands.json").read_text(encoding="utf-8")):
+        if module := re.search(r"/atv_(?:tests_)?(\w+)\.dir/", entry["output"]):
+            name = tested(Path(entry["file"]).relative_to(ROOT))
+            for key in (name, name.parent):
+                owners.setdefault(str(key), set()).add(module[1])
+    git = partial(subprocess.check_output, cwd=ROOT, text=True)
+    base = os.environ.get("TACK_BASE") or git(["git", "merge-base", "HEAD", "origin/dev"]).strip()
+    names = git(["git", "diff", "--name-only", base]) + git(["git", "ls-files", "--others", "--exclude-standard"])
+    files = [Path(name) for name in names.splitlines() if re.match(r"(src|include|tests)/.*\.(cpp|h|inc|inl)$", name)]
+    # A header without a source of its name may belong to every module of its directory.
+    found = {file: owners.get(str(tested(file))) or owners.get(str(tested(file).parent), set()) for file in files}
+    if alone := [str(file) for file, modules in found.items() if not modules]:
+        print("In no module, so not checked here:", *alone, flush=True)
+    return set().union(*found.values())
+
+
+def tested(file: Path) -> Path:
+    """src/cpu/scf/rhf.cpp, include/atomiverse/cpu/scf/rhf.h and tests/cpu/scf/test_rhf.cpp are all cpu/scf/rhf."""
+    return Path(re.sub(r"^(src|tests|include/atomiverse)/", "", str(file.with_name(file.stem.removeprefix("test_")))))
+
+
+def check_changed() -> None:
+    """While developing: compile the modules that the branch changes, and run their unit tests. Nothing else is built."""
+    defines = configuration("cpu") | {"Python_EXECUTABLE": str(PYTHON)}
+    # The tree and the settings of the complete checks, which go on from here.
+    tree = share_rust(WORK / "cpu/cmake")
+    options = [f"-D{name}={value}" for name, value in defines.items()]
+    environment = tool_path(dict(os.environ))
+    run("cmake", "-S", ROOT, "-B", tree, "-G", "Ninja", "-DCMAKE_BUILD_TYPE=Release", *options, env=environment)
+    if modules := sorted(changed_modules(tree)):
+        programs = [f"atv_tests_{module}" for module in modules]
+        run("cmake", "--build", tree, "--parallel", jobs(), "--target", *programs, env=environment)
+        ctest(tree, "-L", f"^({'|'.join(modules)})$")
 
 
 def check_python() -> None:
@@ -632,7 +670,7 @@ def check_package() -> None:
 
 def check_cuda() -> None:
     """Needs a CUDA toolkit and a GPU; GitHub has neither."""
-    ctest(native("cuda"), "-L", "cuda")
+    ctest(native("cuda"), "-L", "^cuda$")
 
 
 CHECKS = {

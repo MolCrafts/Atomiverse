@@ -1857,6 +1857,9 @@ if(ATV_BUILD_MOLPY)
     target_compile_definitions(atomiverse PUBLIC ATV_HAS_MOLPY)
 endif()
 
+include(cmake/AtvModules.cmake)
+atv_split_into_modules(atomiverse)
+
 # ── Python bindings (nanobind) ──
 # When built via scikit-build-core (pip install), nanobind is installed into
 # the build venv before CMake runs, so find_package(nanobind) resolves via
