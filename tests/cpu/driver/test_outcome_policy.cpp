@@ -21,6 +21,7 @@
 #include <stdexcept>
 #include <string>
 
+#include "atomiverse/core/random.h"
 #include "atomiverse/core/verdict.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/driver/outcome_policy.h"
@@ -129,7 +130,7 @@ TEST(Metropolis, AfterStagesUsesLastAcceptedEnergyForUphillTrials)
     for (int i = 0; i < 16; ++i)
     {
         h.frame.meta.set(kEnergy, current + 1);
-        const bool commit = std::uniform_real_distribution<double>{}(replay) < std::exp(-1.0);
+        const bool commit = random::UniformReal{}(replay) < std::exp(-1.0);
         EXPECT_EQ(policy.after_stages(h.state(i)), commit ? Outcome::Commit : Outcome::Rollback);
         if (commit)
         {
@@ -207,7 +208,7 @@ TEST(Metropolis, AfterStagesUsesSignedChemicalWorkAndKeepsPhysicalEnergy)
             const bool to_b = previous == a;
             h.stamp(to_b ? Verb::AtoB : Verb::BtoA);
             energy = to_b ? b : a;
-            const bool accept = to_b == forward || std::uniform_real_distribution<double>{}(replay) < 0.25;
+            const bool accept = to_b == forward || random::UniformReal{}(replay) < 0.25;
             EXPECT_EQ(p.after_stages(h.state()), accept ? Outcome::Commit : Outcome::Rollback);
             EXPECT_DOUBLE_EQ(p.current_energy(), accept ? energy : previous);
         }

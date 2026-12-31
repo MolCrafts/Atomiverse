@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/path/internal/pimd_modes.h"
+#include "atomiverse/core/random.h"
 
 #include <algorithm>
 #include <cmath>
@@ -22,7 +23,7 @@ PimdModes::PimdModes(const Frame& initial, int beads, double mass, double therma
     v_.resize(q_.size());
     frequency_.resize(beads);
     std::mt19937_64 rng(seed);
-    std::normal_distribution<double> normal;
+    random::Normal normal;
     const double root = std::sqrt(static_cast<double>(beads));
     const double sigma_v = std::sqrt(thermal_energy / mass);
     const auto n = initial.nlocal();

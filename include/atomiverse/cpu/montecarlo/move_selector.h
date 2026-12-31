@@ -17,6 +17,7 @@
 #include <vector>
 
 #include "atomiverse/core/binding.h"
+#include "atomiverse/core/random.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/mover.h"
 #include "atomiverse/cpu/montecarlo/transaction.h"
@@ -159,7 +160,7 @@ class MoveSelector : public cpu::Mover
             throw std::runtime_error("MoveSelector::launch: ctx.mc.rng not published — "
                                      "MoveSelector must run under an MC preset");
         }
-        std::uniform_real_distribution<double> u(0.0, total_weight_);
+        random::UniformReal u(0.0, total_weight_);
         const double draw = u(*rng);
         for (auto& [cumulative, child] : children_)
         {

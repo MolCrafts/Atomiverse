@@ -1,5 +1,6 @@
 /// @file src/cpu/path/remd.cpp
 #include "atomiverse/cpu/path/remd.h"
+#include "atomiverse/core/random.h"
 
 #include "atomiverse/cpu/path/internal/hremd_exchange.h"
 #include "atomiverse/cpu/path/internal/remd_exchange.h"
@@ -244,7 +245,7 @@ void collapse_cold(ReplicaSet& band, const IdentityReplication& expansion, Frame
 
 void Remd::exchange_round_()
 {
-    std::uniform_real_distribution<double> u01(0.0, 1.0);
+    random::UniformReal u01(0.0, 1.0);
     internal::exchange_round(
         *band_, units_.boltzmann_constant(), even_edges_, [&](int) { return u01(exchange_rng_); }, attempts_, accepts_,
         assignment_);

@@ -1,4 +1,5 @@
 #include "atomiverse/cpu/minimize/basin_hopping.h"
+#include "atomiverse/core/random.h"
 #include "atomiverse/cpu/minimize/internal/fixed_atoms.h"
 #include "atomiverse/cpu/minimize/minimize.h"
 #ifdef ATV_HAS_MPI
@@ -32,7 +33,7 @@ Outcome internal::BasinAcceptance::after_stages(const LoopState& state)
     if (!std::isfinite(trial))
         throw std::runtime_error("BasinHopping requires finite trial energy");
     probability = trial <= energy ? 1 : std::exp((energy - trial) / thermal);
-    if (trial > energy && std::uniform_real_distribution<double>{}(rng) >= probability)
+    if (trial > energy && random::UniformReal{}(rng) >= probability)
         return Outcome::Rollback;
     ++accepted;
     last_accepted = true;
@@ -111,7 +112,7 @@ BigInt BasinHopping::run(Frame& frame, BigInt hops)
     acceptance_.converged = local_.converged();
     start_outcome_(initial, context);
     internal::BasinSnapshots snapshots{std::move(initial)};
-    std::uniform_real_distribution<double> move(-displacement_, displacement_);
+    random::UniformReal move(-displacement_, displacement_);
     for (BigInt i = 0; i < hops; ++i)
     {
         Frame trial(snapshots.current);

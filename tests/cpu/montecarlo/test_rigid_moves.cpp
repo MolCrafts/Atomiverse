@@ -5,6 +5,7 @@
 #include <numbers>
 #include <random>
 
+#include "atomiverse/core/random.h"
 #include "atomiverse/cpu/montecarlo/rigid_moves.h"
 #include "mc_test_helpers.h"
 #include "polymer_move_helpers.h"
@@ -221,7 +222,7 @@ TEST(RigidRotateMove, LaunchSamplesComponentsUniformlyIncludingBranchedRings)
     for (int i = 0; i < 24; ++i)
     {
         auto copy = h.rng;
-        const auto component = std::uniform_int_distribution<std::size_t>(0, 1)(copy);
+        const auto component = random::UniformInt<std::size_t>(0, 1)(copy);
         move.launch(h.launch());
         ASSERT_EQ(h.txn.size(), component == 0 ? 4U : 2U);
         for (std::size_t j = 0; j < h.txn.size(); ++j)
@@ -272,7 +273,7 @@ TEST(RigidMove, ProposeGivesTheMetropolisProbabilityForTheAnalyticDimer)
         dimers(h.frame);
         h.rng.seed(seed);
         auto copy = h.rng;
-        const bool accept = std::uniform_real_distribution<double>(0, 1)(copy) < 0.875864690164739;
+        const bool accept = random::UniformReal(0, 1)(copy) < 0.875864690164739;
         cpu::Metropolis policy(1, h.rng);
         h.frame.meta.get(kEnergy) = -0.33554567796824275;
         policy.on_start(h.state());

@@ -9,6 +9,7 @@
 #include <stdexcept>
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/core/random.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/driver/outcome_policy.h"
@@ -144,7 +145,7 @@ class GcmcMetropolis : public OutcomePolicy
     {
         if (arg <= 0.0)
             return true;
-        std::uniform_real_distribution<double> u(0.0, 1.0);
+        random::UniformReal u(0.0, 1.0);
         return u(rng_) < std::exp(-arg);
     }
 

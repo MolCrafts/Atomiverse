@@ -1,5 +1,6 @@
 /// @file src/cpu/path/hremd.cpp
 #include "atomiverse/cpu/path/hremd.h"
+#include "atomiverse/core/random.h"
 
 #include "atomiverse/cpu/path/internal/hremd_exchange.h"
 #include "atomiverse/cpu/path/internal/replica_snapshot.h"
@@ -347,7 +348,7 @@ void HRemd::run(cpu::Frame& frame, BigInt n_exchanges)
         internal::ordered_output(*band_, frame);
     ensure_built_(frame);
     const double beta = 1.0 / (units_.boltzmann_constant() * temperature_);
-    std::uniform_real_distribution<double> u01(0.0, 1.0);
+    random::UniformReal u01(0.0, 1.0);
     const auto propose = [&](int i, const Frame& x, const Frame& y) -> internal::Proposal {
 #if defined(ATV_HAS_MD) && defined(ATV_HAS_EVALUATE)
         if (soft_)
