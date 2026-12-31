@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import ast
 import contextlib
+import fcntl
 import itertools
 import json
 import os
@@ -30,7 +31,7 @@ from tempfile import TemporaryDirectory
 ROOT = Path(__file__).resolve().parents[1]
 WORK = ROOT / "build/check"
 VENV = WORK / "venv"
-PYTHON = VENV / ("Scripts/python.exe" if platform.system() == "Windows" else "bin/python")
+PYTHON = VENV / "bin/python"
 TIMEOUT = "10"  # seconds of one unit test (AGENTS.md, Testing)
 
 
@@ -70,10 +71,7 @@ def only_one(directory: Path):
     """Two worktrees that need the same molpy build it once: the second one waits."""
     directory.mkdir(parents=True, exist_ok=True)
     with (directory / "lock").open("w") as handle:
-        if platform.system() != "Windows":
-            import fcntl
-
-            fcntl.flock(handle, fcntl.LOCK_EX)
+        fcntl.flock(handle, fcntl.LOCK_EX)
         yield
 
 
@@ -155,7 +153,7 @@ def tool_path(env: dict[str, str]) -> dict[str, str]:
 def share_rust(tree: Path) -> Path:
     """Compile the Rust side of molpy once for all build trees: its sources are the same (molpy_cache)."""
     tree.mkdir(parents=True, exist_ok=True)
-    if os.name == "posix" and not (tree / "cargo").exists():
+    if not (tree / "cargo").exists():
         shared = molpy_cache() / "cargo"
         shared.mkdir(parents=True, exist_ok=True)
         (tree / "cargo").symlink_to(shared)
@@ -235,11 +233,7 @@ def native_wheel(kind: str) -> Path:
 def native(kind: str = "cpu") -> Path:
     """Only one wheel can be active in the check environment at a time."""
     tree = WORK / kind / "cmake"
-    # The pre-push parent just installed this wheel for clang-tidy. Consume
-    # its hint once, scoped to this checkout. Never infer freshness from disk.
-    pushed = os.environ.pop("ATV_PUSH_BUILD", None)
-    if pushed != str(tree) or not (tree / "compile_commands.json").is_file():
-        install(native_wheel(kind))
+    install(native_wheel(kind))
     return tree
 
 
@@ -278,9 +272,7 @@ def check_versions() -> None:
 
 def same_tool_versions() -> None:
     """One version of each linter: the commit hooks and the checks."""
-    hooks = dict(
-        re.findall(r"repo: \S*/(\S+)\n\s+rev: \w+\s+# v?(\S+)", (ROOT / ".pre-commit-config.yaml").read_text())
-    )
+    hooks = dict(re.findall(r"repo: \S*/(\S+)\n\s+rev: v?(\S+)", (ROOT / ".pre-commit-config.yaml").read_text()))
     names = {"mirrors-clang-format": "clang-format", "ruff-pre-commit": "ruff", "gersemi-pre-commit": "gersemi"}
     wanted = {names.get(name, name): version for name, version in hooks.items() if name != "pre-commit-hooks"}
     if "clang-format" not in wanted:
@@ -359,7 +351,10 @@ def tidy(tree: Path, script: str, *arguments: object, **options) -> None:
 
 
 def check_tidy() -> None:
-    """clang-tidy on every C++ file."""
+    """clang-tidy on every C++ file; in a push, on the lines that it changes."""
+    if "PRE_COMMIT_FROM_REF" in os.environ:
+        check_tidy_diff()
+        return
     own = f"^{re.escape(str(ROOT))}/(?!build/).*\\.cpp$"
     tree = native()
     tidy(tree, "run-clang-tidy.py", "-p", tree, own)
@@ -403,7 +398,7 @@ def compiled(tree: Path) -> set[str]:
     return {entry["file"] for entry in commands}
 
 
-def check_tidy_diff() -> Path | None:
+def check_tidy_diff() -> None:
     """clang-tidy on the lines that the push (or this branch, outside a push) changes."""
     base = (
         os.environ.get("PRE_COMMIT_FROM_REF")
@@ -419,7 +414,7 @@ def check_tidy_diff() -> Path | None:
     skipped += [":!*basis_data/*", ":!*lebedev_data.h", ":!src/cpu/xc/wb97m/*"]
     names = subprocess.check_output([*changed, "--name-only", "--", "*.cpp", "*.h", *skipped], cwd=ROOT, text=True)
     if not names:
-        return None
+        return
     tree = native()
     built = compiled(tree)
     files = [name for name in names.splitlines() if name.endswith(".h") or str(ROOT / name) in built]
@@ -428,16 +423,6 @@ def check_tidy_diff() -> Path | None:
         # The driver takes the last "+N" of a hunk header, so cut the code that git appends to it.
         diff = re.sub(r"(?m)^(@@ [^@]* @@).*", r"\1", diff)
         tidy(tree, "clang-tidy-diff.py", "-p1", "-path", tree, input=diff, text=True)
-    return tree
-
-
-def check_push() -> None:
-    """Keep clang-tidy mandatory, outside the time budget of molci push."""
-    tree = check_tidy_diff()
-    env = os.environ.copy()
-    if tree is not None:
-        env["ATV_PUSH_BUILD"] = str(tree)
-    run("molci", "push", env=env)
 
 
 def cpp_build(kind: str, **extra: str) -> Path:

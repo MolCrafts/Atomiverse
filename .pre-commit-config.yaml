@@ -1,11 +1,11 @@
-# On commit and on merge: the staged files. On push: the pushed files, then the checks of
-# .github/ci.toml that the push affects. master tests everything.
+# On commit and on merge: the staged files. On push: the pushed files, then every check of
+# .github/ci.toml that the push can break. GitHub repeats them.
 default_install_hook_types: [pre-commit, pre-merge-commit, pre-push]
 default_stages: [pre-commit, pre-merge-commit, pre-push]
 
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: 3e8a8703264a2f4a69428a0aa4dcb512790b2c8c
+    rev: v6.0.0
     hooks:
       - id: trailing-whitespace
         args: [--markdown-linebreak-ext=md]
@@ -29,34 +29,39 @@ repos:
         exclude: *data
 
   - repo: https://github.com/pre-commit/mirrors-clang-format
-    rev: 83fd2c08b5d8d02b304bb024983c775927ca13b3  # v23.1.8
+    rev: v23.1.8
     hooks:
       - id: clang-format
         types_or: [c, c++, cuda]
         exclude: 'basis_data/.*tables\.h$'
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: 580f4ecf88124e8226fb96231fe92f115d14b339  # v0.17.8
+    rev: v0.17.8
     hooks:
       - id: ruff-check
         args: [--fix]
       - id: ruff-format
 
   - repo: https://github.com/BlankSpruce/gersemi-pre-commit
-    rev: e74e5d577a68ce7c68a01cdfa4ef78c1eae55073  # 0.30.0
+    rev: 0.30.3
     hooks:
       - id: gersemi
 
   - repo: https://github.com/shellcheck-py/shellcheck-py
-    rev: 8dc88d495a00d8777322d609d3bbeb32fe16bfda  # v0.12.0.1
+    rev: v0.12.0.1
     hooks:
       - id: shellcheck
 
   - repo: https://github.com/crate-ci/typos
-    rev: 530a344fe896d73d3051f14d9985d10463c95fba  # v1.53.0
+    rev: v1.53.0
     hooks:
       - id: typos
         args: [--force-exclude]
+
+  - repo: https://github.com/rhysd/actionlint
+    rev: v1.7.12
+    hooks:
+      - id: actionlint
 
   - repo: local
     hooks:
@@ -109,8 +114,8 @@ repos:
         files: '^(AGENTS\.md$|\.agents/skills/|\.github/check_harness\.py$)'
         stages: [pre-commit, pre-merge-commit]
       - id: molci
-        name: clang-tidy on changed lines and molci push
-        entry: python3 .github/check.py push
+        name: molci push
+        entry: molci push
         language: system
         pass_filenames: false
         always_run: true

@@ -33,46 +33,65 @@ timeout = 120
 run = "python3 .github/check.py cpp python regressions"
 
 [check.package]
-stage = "master"
-os = ["linux", "windows"]
+paths = ["python/*", ".github/check.py", "rust-toolchain.toml", "README.md", "LICENSE"]
 timeout = 60
 run = "python3 .github/check.py package"
 
 [check.docs]
-stage = "master"
+paths = ["docs/*", "include/*", "python/*", "zensical.toml", "Doxyfile", "*.md", ".agents/*", ".github/check.py"]
 rust = false
 setup = "sudo apt-get update -qq && sudo apt-get install -y -qq --no-install-recommends doxygen"
 timeout = 60
 run = "python3 .github/check.py docs"
 
 [check.lint]
-stage = "master"
 rust = false
 run = "uvx pre-commit run --all-files --show-diff-on-failure"
 
+# In a push, the lines that it changes; on GitHub, every file.
 [check.tidy]
-stage = "master"
+paths = [
+    "include/*", "src/*", "tests/*", "examples/*", "app/*", "benchmarks/*",
+    "cmake/*", "CMakeLists.txt", "CMakePresets.json", "python/*", "regressions/*",
+    "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
+    ".github/workflows/test.yml", ".pre-commit-config.yaml",
+]
 setup = "bash .github/setup_native.sh"
 cache = ["build/ccache", "build/check-cache"]
 timeout = 240
 run = "python3 .github/check.py tidy"
 
 [check.sanitize]
-stage = "master"
+paths = [
+    "include/*", "src/*", "tests/*", "examples/*", "app/*", "benchmarks/*",
+    "cmake/*", "CMakeLists.txt", "CMakePresets.json", "python/*", "regressions/*",
+    "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
+    ".github/workflows/test.yml", ".pre-commit-config.yaml",
+]
 setup = "bash .github/setup_native.sh"
 cache = ["build/ccache", "build/check-cache"]
 timeout = 180
 run = "python3 .github/check.py sanitize"
 
 [check.float]
-stage = "master"
+paths = [
+    "include/*", "src/*", "tests/*", "examples/*", "app/*", "benchmarks/*",
+    "cmake/*", "CMakeLists.txt", "CMakePresets.json", "python/*", "regressions/*",
+    "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
+    ".github/workflows/test.yml", ".pre-commit-config.yaml",
+]
 setup = "bash .github/setup_native.sh"
 cache = ["build/ccache", "build/check-cache"]
 timeout = 120
 run = "python3 .github/check.py float"
 
 [check.mpi]
-stage = "master"
+paths = [
+    "include/*", "src/*", "tests/*", "examples/*", "app/*", "benchmarks/*",
+    "cmake/*", "CMakeLists.txt", "CMakePresets.json", "python/*", "regressions/*",
+    "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
+    ".github/workflows/test.yml", ".pre-commit-config.yaml",
+]
 setup = "bash .github/setup_native.sh libopenmpi-dev openmpi-bin"
 cache = ["build/ccache", "build/check-cache"]
 timeout = 120
