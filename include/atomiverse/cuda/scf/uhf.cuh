@@ -28,6 +28,7 @@
 #pragma once
 
 #include <array>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -61,8 +62,9 @@ template <class Method>
 class CCSD;
 namespace internal
 {
+class PostHF;
 class UhfScfCycle;
-}
+} // namespace internal
 template <class Method>
 class TDA;
 class MP2;
@@ -184,16 +186,19 @@ class UHF : public cuda::Driver<ATV::scf::Phase>, public cuda::DriverNode, publi
     using Populations = std::vector<std::array<double, 2>>;
     void run_(cpu::Frame& frame, Populations* populations);
     friend class CCSD<UHF>;
-    void ground_state_(cpu::Frame& /*frame*/, CCSD<UHF>& /*correlation*/);
+    /// @brief A method that alternates its own iterations with those of the SCF.
+    using Solve = std::function<void(cuda::Context&, cuda::Frame&, internal::UhfScfCycle&)>;
+    void ground_state_(cpu::Frame& frame, Solve solve);
     friend class TDA<UHF>;
     const internal::UhfScfCycle& reference_(void*& stream) const;
     friend class MP2;
-    void solve_(cpu::Frame& frame, MP2* mp2, const cpu::scf::SCFInitialGuess* guess,
+    void solve_(cpu::Frame& frame, internal::PostHF* post, const cpu::scf::SCFInitialGuess* guess,
                 Populations* populations = nullptr);
     void cache_host_types(const cpu::Frame& frame);
     void wire_stages_();
-    int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool host_current = false, MP2* mp2 = nullptr,
-                    const cpu::scf::SCFInitialGuess* guess = nullptr, Populations* populations = nullptr);
+    int drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool host_current = false,
+                    internal::PostHF* post = nullptr, const cpu::scf::SCFInitialGuess* guess = nullptr,
+                    Populations* populations = nullptr);
     void step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step);
     /// @brief Allocate the private workspace for the nuclei in `host_Z_`.
     void assemble_(cuda::Context& ctx, cuda::Frame& frame);

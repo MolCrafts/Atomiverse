@@ -375,7 +375,8 @@ struct CCSD<RHF>::Storage
 {
 };
 #endif
-void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool /*unused*/)
+void CCSD<RHF>::prepare(const SCFWorkspace& ws, const internal::UhfBeta* /*beta*/, cuda::Context& ctx,
+                        cuda::Frame& frame, bool /*nested*/)
 {
 #if CUDART_VERSION >= 12040
     storage_ = std::make_shared<Storage>();
@@ -425,7 +426,7 @@ void CCSD<RHF>::prepare_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda
 #endif
 }
 
-void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame, bool /*unused*/)
+void CCSD<RHF>::evaluate(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame)
 {
 #if CUDART_VERSION >= 12040
     auto& store = *storage_;
@@ -510,7 +511,7 @@ void CCSD<RHF>::evaluate_device_(const SCFWorkspace& ws, cuda::Context& ctx, cud
 #endif
 }
 
-double CCSD<RHF>::retrieve_result_(cuda::Context& ctx)
+std::optional<double> CCSD<RHF>::retrieve(cuda::Context& ctx)
 {
 #if CUDART_VERSION >= 12040
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
@@ -526,6 +527,8 @@ double CCSD<RHF>::retrieve_result_(cuda::Context& ctx)
     throw std::runtime_error("CCSD requires CUDA 12.4 conditional graphs");
 #endif
 }
+
+void CCSD<RHF>::release() noexcept { storage_.reset(); }
 
 CCSD<RHF>::CCSD(RHF& mf) : AmplitudeIteration("CCSD"), mf_(mf)
 {
@@ -547,7 +550,6 @@ cpu::scf::CCSDResult CCSD<RHF>::calc_energy(cpu::Frame& frame)
         ctx.exec.forces_requested = false;
         ctx.exec.stress_requested = false;
         mf_.drive_loop_(ctx, mf_.backend_->frame(), mf_.max_iter(), false, true, this);
-        storage_.reset();
         if (!result_.converged)
             throw std::invalid_argument("CCSD: amplitudes did not converge within the iteration cap");
         // The packet already contains the only requested observable. A
@@ -560,7 +562,6 @@ cpu::scf::CCSDResult CCSD<RHF>::calc_energy(cpu::Frame& frame)
     }
     catch (...)
     {
-        storage_.reset();
         result_.converged = false;
         ATV::detail::cleanup("cuda::scf::CCSD", [&] { mf_.release_backend_(); });
         throw;

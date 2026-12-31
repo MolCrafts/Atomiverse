@@ -9,7 +9,6 @@
 
 #ifdef ATV_HAS_HF
 
-#include "atomiverse/cuda/scf/ccsd.cuh"
 #include "atomiverse/cuda/scf/internal/npa_device.cuh"
 #include "atomiverse/cuda/scf/uhf.cuh"
 
@@ -37,10 +36,9 @@
 #include "atomiverse/cuda/scf/device_forces.cuh"
 #include "atomiverse/cuda/scf/internal/delta_scf.cuh"
 #include "atomiverse/cuda/scf/internal/lowdin.cuh"
-#include "atomiverse/cuda/scf/internal/mp2_device.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_charges.cuh"
+#include "atomiverse/cuda/scf/internal/post_hf.cuh"
 #include "atomiverse/cuda/scf/internal/uhf_scf_cycle.cuh"
-#include "atomiverse/cuda/scf/mp2.cuh"
 
 namespace ATV::cuda::scf
 {
@@ -170,7 +168,7 @@ class UhfStage : public cuda::Component
 struct UhfLoopState
 {
     UhfEngineSlot slot;
-    CCSD<UHF>* correlation = nullptr;
+    std::function<void(cuda::Context&, cuda::Frame&, internal::UhfScfCycle&)> correlation;
     cpu::scf::MomStyle promotion = cpu::scf::MomStyle::Off;
     int from = 0, to = 0;
     cpu::scf::DeltaScfResult result;
@@ -384,12 +382,14 @@ void UHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step)
     }
 }
 
-int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool host_current, MP2* mp2,
+int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool host_current, internal::PostHF* post,
                      const cpu::scf::SCFInitialGuess* guess, Populations* populations)
 {
     bool complete = false;
-    const ATV::detail::ScopeExit guard([this, &ctx, &complete, parent_loop = ctx.loop] {
+    const ATV::detail::ScopeExit guard([this, &ctx, &complete, post, parent_loop = ctx.loop] {
         ctx.loop = parent_loop;
+        if (post)
+            post->release();
         // A nested solve keeps its workspace for the next geometry.
         if (!complete)
         {
@@ -432,12 +432,8 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
     const auto& ws = loop_->slot.cycle->workspace();
     const auto& beta = loop_->slot.cycle->beta();
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
-    std::optional<internal::MP2Device> correlation;
-    if (mp2)
-    {
-        correlation.emplace().build(ws, mp2->frozen(), mp2->os_scale(), mp2->ss_scale(), mp2->workspace_budget_bytes(),
-                                    frame, stream, &beta);
-    }
+    if (post)
+        post->prepare(ws, &beta, ctx, frame, /*nested=*/false);
     internal::Lowdin analysis;
     if (loop_->analyze)
         analysis.build(stream, ws, &beta);
@@ -448,7 +444,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
         const std::array<std::size_t, 2> shape{n, n};
         if (!guess->has_alpha || !guess->has_beta || guess->P_alpha.shape() != shape || guess->P_beta.shape() != shape)
         {
-            throw std::invalid_argument("cuda::scf::MP2: provide both UHF "
+            throw std::invalid_argument("cuda::scf::UHF: provide both spin "
                                         "densities with shape [n_AO,n_AO]");
         }
         // AO densities are symmetric, so row and column major layouts coincide.
@@ -472,7 +468,7 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
         cycle.set_delta(&delta);
         if (loop_->correlation)
         {
-            loop_->correlation->solve(ctx, frame, cycle);
+            loop_->correlation(ctx, frame, cycle);
         }
         else
         {
@@ -502,11 +498,11 @@ int UHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool ho
         npa->evaluate(loop_->slot.cycle->workspace(), &loop_->slot.cycle->beta());
     if (retrieve && loop_->analyze)
         analysis.enqueue();
-    if (mp2 && correlation)
+    if (post)
+        post->evaluate(ws, ctx, frame);
+    if (const auto reference = post ? post->retrieve(ctx) : std::nullopt)
     {
-        correlation->begin(frame, false, stream);
-        correlation->evaluate(ws, frame, stream);
-        mp2->result_ = correlation->result(stream, energy_ha_);
+        energy_ha_ = *reference;
     }
     else if (retrieve)
     {
@@ -575,13 +571,13 @@ cpu::scf::DeltaScfResult UHF::delta_scf(cpu::Frame& frame, int from, int to, cpu
     return loop_->result;
 }
 
-void UHF::ground_state_(cpu::Frame& frame, CCSD<UHF>& correlation)
+void UHF::ground_state_(cpu::Frame& frame, Solve solve)
 {
     const ATV::detail::ScopeExit reset([&state = *loop_] {
         state.correlation = nullptr;
         state.positions_bohr.clear();
     });
-    loop_->correlation = &correlation;
+    loop_->correlation = std::move(solve);
     calc_energy(frame);
 }
 
@@ -608,7 +604,8 @@ void UHF::run_(cpu::Frame& frame, Populations* populations)
     solve_(frame, nullptr, nullptr, populations);
 }
 
-void UHF::solve_(cpu::Frame& frame, MP2* mp2, const cpu::scf::SCFInitialGuess* guess, Populations* populations)
+void UHF::solve_(cpu::Frame& frame, internal::PostHF* post, const cpu::scf::SCFInitialGuess* guess,
+                 Populations* populations)
 {
     energy_available_ = false;
     release_reference_();
@@ -638,9 +635,9 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2, const cpu::scf::SCFInitialGuess* g
     try
     {
         this->setup_pass(frame);
-        if (mp2)
+        if (post)
             this->backend_->context().exec.forces_requested = false;
-        drive_loop_(this->backend_->context(), this->backend_->frame(), max_iter_, /*host_current=*/true, mp2, guess,
+        drive_loop_(this->backend_->context(), this->backend_->frame(), max_iter_, /*host_current=*/true, post, guess,
                     populations);
         if (loop_->correlation)
         {
@@ -652,7 +649,7 @@ void UHF::solve_(cpu::Frame& frame, MP2* mp2, const cpu::scf::SCFInitialGuess* g
             return;
         }
         const bool promoted = loop_->promotion != cpu::scf::MomStyle::Off;
-        if (promoted || mp2 || populations)
+        if (promoted || post || populations)
         {
             release_engine_();
             this->teardown_pass(frame, false);

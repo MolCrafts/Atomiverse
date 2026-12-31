@@ -4,32 +4,27 @@
 
 #include "atomiverse/cpu/scf/fci.h"
 #include "atomiverse/cuda/scf/internal/eigen_solver.cuh"
+#include "atomiverse/cuda/scf/internal/post_hf.cuh"
 #include <cstdint>
 #include <cublas_v2.h>
 #include <cusolverDn.h>
-
-namespace ATV::cuda
-{
-struct Context;
-}
 
 namespace ATV::cuda::scf::internal
 {
 struct FciPacket;
 
-class FCIDevice
+class FCIDevice : public PostHF
 {
   public:
     explicit FCIDevice(SolverContext ctx) : ctx_(ctx) {}
-    ~FCIDevice();
+    ~FCIDevice() override;
     FCIDevice(const FCIDevice&) = delete;
     FCIDevice& operator=(const FCIDevice&) = delete;
 
-    void prepare_device_(const SCFWorkspace& /*ws*/, cuda::Context& /*unused*/, cuda::Frame& /*frame*/,
-                         bool /*unused*/);
-    void evaluate_device_(const SCFWorkspace& /*ws*/, cuda::Context& /*unused*/, cuda::Frame& /*frame*/,
-                          bool /*unused*/);
-    double retrieve_result_(cuda::Context& /*unused*/);
+    void prepare(const SCFWorkspace& ws, const UhfBeta* beta, cuda::Context& ctx, cuda::Frame& frame,
+                 bool nested) override;
+    void evaluate(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame) override;
+    std::optional<double> retrieve(cuda::Context& ctx) override;
     [[nodiscard]] const cpu::scf::FCIResult& result() const { return result_; }
 
   private:

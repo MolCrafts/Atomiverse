@@ -548,8 +548,9 @@ cudaGraph_t while_body(cudaGraph_t graph, cudaGraphConditionalHandle handle, cud
 }
 } // namespace
 
-void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
+void SelectedCI::evaluate(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& /*frame*/)
 {
+    auto* const stream = static_cast<cudaStream_t>(ctx.stream);
     int n = ws.n;
     int occ = ws.n_occ;
     if (n < 1 || n > cpu::scf::internal::selected_ci_max_orbitals || occ < 1 || occ > n || !ws.C || !ws.ERI ||
@@ -749,7 +750,7 @@ void SelectedCI::solve_(const SCFWorkspace& ws, cudaStream_t stream)
     result_.workspace_bytes = w.bytes;
 }
 #else
-void SelectedCI::solve_(const SCFWorkspace&, cudaStream_t)
+void SelectedCI::evaluate(const SCFWorkspace&, cuda::Context&, cuda::Frame&)
 {
     throw std::runtime_error("SelectedCI requires CUDA 12.4 conditional graphs");
 }
@@ -768,7 +769,7 @@ cpu::scf::SelectedCIResult SelectedCI::calc_energy(cpu::Frame& frame)
         auto& ctx = rhf_.backend_->context();
         ctx.exec.forces_requested = false;
         ctx.exec.stress_requested = false;
-        rhf_.drive_loop_<MP2>(ctx, rhf_.backend_->frame(), rhf_.max_iter(), false, true, nullptr, false, this);
+        rhf_.drive_loop_(ctx, rhf_.backend_->frame(), rhf_.max_iter(), false, true, this);
         rhf_.release_backend_();
     }
     catch (...)

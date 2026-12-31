@@ -45,19 +45,13 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
-#include "atomiverse/cuda/scf/ccsd.cuh"
 #include "atomiverse/cuda/scf/device_forces.cuh"
-#include "atomiverse/cuda/scf/internal/ip_adc.cuh"
 #include "atomiverse/cuda/scf/internal/lowdin.cuh"
 #include "atomiverse/cuda/scf/internal/nuclear_charges.cuh"
 #include "atomiverse/cuda/scf/internal/point_charges.cuh"
 #include "atomiverse/cuda/scf/internal/polar_response.cuh"
+#include "atomiverse/cuda/scf/internal/post_hf.cuh"
 #include "atomiverse/cuda/scf/internal/rhf_scf_cycle.cuh"
-#include "atomiverse/cuda/scf/mp2.cuh"
-#ifndef ATV_GPU_HIP
-#include "atomiverse/cuda/scf/internal/fci_device.cuh"
-#include "atomiverse/cuda/scf/selected_ci.cuh"
-#endif
 
 namespace ATV::cuda::scf
 {
@@ -453,16 +447,16 @@ void RHF::step_stages_(cuda::Context& ctx, cuda::Frame& frame, int step)
     this->backend_->execute_phases(this->plan(), step, 0, static_cast<int>(this->plan().slots.size()));
 }
 
-template <class Correlation>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): the steps in the order they run; they share the buffers set up first
 int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nuclear_forces, bool host_current,
-                     Correlation* correlation, bool accumulate, SelectedCI* selected, internal::IpRequest* ip,
-                     internal::EspFit* esp, const AfterSCF& after, internal::PolarResponse* response,
-                     Populations* populations)
+                     internal::PostHF* post, internal::EspFit* esp, const AfterSCF& after,
+                     internal::PolarResponse* response, Populations* populations)
 {
     bool complete = false;
-    const ATV::detail::ScopeExit guard([this, &ctx, &complete, parent_loop = ctx.loop, nested = !host_current] {
+    const ATV::detail::ScopeExit guard([this, &ctx, &complete, post, parent_loop = ctx.loop, nested = !host_current] {
         ctx.loop = parent_loop;
+        if (post && !nested)
+            post->release();
         // A nested solve keeps its workspace for the next geometry.
         if (!nested || !complete)
             release_engine_();
@@ -486,14 +480,13 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
     loop_->bare.reset();
     loop_->populations.reset();
     site_forces_.clear();
-    const bool post_hf = correlation || selected || ip;
-    if (loop_->analyze && (!retrieve || post_hf || !frame.scalars))
+    if (loop_->analyze && (!retrieve || post || !frame.scalars))
         throw std::invalid_argument("lowdin: requires standalone HF retrieval");
-    if (!point_charges_.empty() && (!host_current || post_hf))
+    if (!point_charges_.empty() && (!host_current || post))
         throw std::invalid_argument("Point charges require standalone CUDA RHF");
     if (loop_->reference.C)
         internal::free_workspace_device(loop_->reference);
-    if (response && (post_hf || after || esp || nuclear_forces || loop_->analyze || !point_charges_.empty()))
+    if (response && (post || after || esp || nuclear_forces || loop_->analyze || !point_charges_.empty()))
         throw std::invalid_argument("Polarizability requires standalone unembedded RHF");
     if (host_current)
     {
@@ -515,8 +508,8 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
     // Correlation scratch is sized and allocated during setup, before the
     // first HF iteration. The live device orbitals/integrals never leave this
     // execution owner before the post-HF operation consumes them.
-    if (correlation)
-        correlation->prepare_device_(loop_->slot.cycle->workspace(), ctx, frame, accumulate);
+    if (post)
+        post->prepare(loop_->slot.cycle->workspace(), nullptr, ctx, frame, /*nested=*/!host_current);
     std::optional<internal::NpaDevice> npa;
     if (populations)
     {
@@ -528,9 +521,6 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
     internal::Lowdin analysis;
     if (loop_->analyze)
         analysis.build(static_cast<cudaStream_t>(ctx.stream), loop_->slot.cycle->workspace(), nullptr);
-    std::optional<internal::IpAdcDevice> adc;
-    if (ip)
-        adc.emplace(loop_->slot.cycle->workspace(), *ip, internal::SolverContext{ctx.stream, frame, 0});
     // The through-g benchmark bounds the full commutator, whereas
     // begin() takes the occupied-virtual orbital gradient norm.
     const bool through_g =
@@ -561,21 +551,16 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
     const int cap = budget > 0 ? budget : max_iter_;
     this->iterations_ = loop_->slot.cycle->iterate(frame, cap, [&](int i) { step_stages_(ctx, frame, i); }).iterations;
     this->status_.converged = true;
-    if (adc)
-        adc->evaluate(loop_->slot.cycle->workspace());
     if (nuclear_forces)
         assemble_forces_(ctx, frame);
     if (npa)
         npa->evaluate(loop_->slot.cycle->workspace(), nullptr);
-#ifndef ATV_GPU_HIP
-    if (selected)
-        selected->solve_(loop_->slot.cycle->workspace(), static_cast<cudaStream_t>(ctx.stream));
-#endif
-    if (correlation)
+    if (post)
+        post->evaluate(loop_->slot.cycle->workspace(), ctx, frame);
+    const auto reference = post && retrieve ? post->retrieve(ctx) : std::nullopt;
+    if (reference)
     {
-        correlation->evaluate_device_(loop_->slot.cycle->workspace(), ctx, frame, retrieve);
-        if (retrieve)
-            energy_ha_ = correlation->retrieve_result_(ctx);
+        energy_ha_ = *reference;
 #ifndef ATV_GPU_HIP
     }
     else if (response)
@@ -600,7 +585,7 @@ int RHF::drive_loop_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool nu
         if (loop_->analyze)
             loop_->populations = analysis.result();
 #ifndef ATV_GPU_HIP
-        if (!post_hf)
+        if (!post)
             loop_->slot.cycle->detach_reference(loop_->reference);
 #endif
     }
@@ -618,18 +603,6 @@ const SCFWorkspace& RHF::reference_() const
         throw std::runtime_error("CUDA response requires a converged standalone RHF run");
     return loop_->reference;
 }
-
-template int RHF::drive_loop_<MP2>(cuda::Context&, cuda::Frame&, int, bool, bool, MP2*, bool, SelectedCI*,
-                                   internal::IpRequest*, internal::EspFit*, const AfterSCF&, internal::PolarResponse*,
-                                   RHF::Populations*);
-#ifndef ATV_GPU_HIP
-template int RHF::drive_loop_<CCSD<RHF>>(cuda::Context&, cuda::Frame&, int, bool, bool, CCSD<RHF>*, bool, SelectedCI*,
-                                         internal::IpRequest*, internal::EspFit*, const AfterSCF&,
-                                         internal::PolarResponse*, RHF::Populations*);
-template int RHF::drive_loop_<internal::FCIDevice>(cuda::Context&, cuda::Frame&, int, bool, bool, internal::FCIDevice*,
-                                                   bool, SelectedCI*, internal::IpRequest*, internal::EspFit*,
-                                                   const AfterSCF&, internal::PolarResponse*, RHF::Populations*);
-#endif
 
 void RHF::build_on(cuda::Context& ctx, cuda::Frame& frame)
 {
@@ -716,8 +689,7 @@ xt::xtensor<double, 2> RHF::polarizability(cpu::Frame& frame)
         auto& ctx = backend_->context();
         ctx.exec.forces_requested = false;
         ctx.exec.stress_requested = false;
-        drive_loop_<MP2>(ctx, backend_->frame(), max_iter_, false, true, nullptr, false, nullptr, nullptr, nullptr, {},
-                         &response);
+        drive_loop_(ctx, backend_->frame(), max_iter_, false, true, nullptr, nullptr, {}, &response);
         std::copy_n(response.tensor(), 9, result.data());
         // The validated packet already contains the energy. Retrieving the
         // classical Frame would round the caller's coordinates in single mode.
@@ -752,9 +724,9 @@ void RHF::run_(cpu::Frame& frame, const AfterSCF& after, Populations* population
     try
     {
         this->setup_pass(frame);
-        drive_loop_<MP2>(this->backend_->context(), this->backend_->frame(), max_iter_,
-                         compute_force_ && (populations == nullptr),
-                         /*host_current=*/true, nullptr, false, nullptr, nullptr, nullptr, after, nullptr, populations);
+        drive_loop_(this->backend_->context(), this->backend_->frame(), max_iter_,
+                    compute_force_ && (populations == nullptr),
+                    /*host_current=*/true, nullptr, nullptr, after, nullptr, populations);
         this->teardown_pass(frame, (populations == nullptr) && compute_force_);
     }
     catch (...)
@@ -771,13 +743,13 @@ ATV::electronic::EnergyResult RHF::calc_energy(const cpu::Frame& frame)
     return {energy(), converged(), iterations_};
 }
 
-void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip, internal::EspFit* esp)
+void RHF::run_readonly_(const cpu::Frame& frame, internal::PostHF* post, internal::EspFit* esp)
 {
     energy_available_ = false;
     if (ATV::units::needs_conversion(frame, "electronic"))
     {
         auto native = ATV::units::convert(frame, "electronic");
-        run_readonly_(native, ip, esp);
+        run_readonly_(native, post, esp);
         return;
     }
     // Scratch so setup cannot touch the caller's columns. No retrieve:
@@ -787,8 +759,8 @@ void RHF::run_readonly_(const cpu::Frame& frame, internal::IpRequest* ip, intern
     try
     {
         this->setup_pass(scratch);
-        drive_loop_<MP2>(this->backend_->context(), this->backend_->frame(), max_iter_, /*nuclear_forces=*/false,
-                         /*host_current=*/true, nullptr, false, nullptr, ip, esp);
+        drive_loop_(this->backend_->context(), this->backend_->frame(), max_iter_, /*nuclear_forces=*/false,
+                    /*host_current=*/true, post, esp);
         release_backend_();
     }
     catch (...)

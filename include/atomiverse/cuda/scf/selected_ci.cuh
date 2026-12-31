@@ -1,6 +1,7 @@
 #pragma once
 
 #include "atomiverse/cpu/scf/selected_ci.h"
+#include "atomiverse/cuda/scf/internal/post_hf.cuh"
 #include "atomiverse/cuda/scf/scf_workspace.cuh"
 #include <cuda_runtime.h>
 
@@ -10,7 +11,7 @@ class RHF;
 
 /// @brief Device-resident variational selected CI for closed-shell RHF.
 /// Requires CUDA 12.4 or newer. The Jacobi projection supports up to 32 columns.
-class SelectedCI : public cpu::scf::internal::AdaptiveSelection<32>
+class SelectedCI : public cpu::scf::internal::AdaptiveSelection<32>, private internal::PostHF
 {
   public:
     /// @brief Borrow the reference for the lifetime of this method.
@@ -26,8 +27,11 @@ class SelectedCI : public cpu::scf::internal::AdaptiveSelection<32>
     [[nodiscard]] std::span<const double> orbitals() const { return orbitals_; }
 
   private:
-    friend class RHF;
-    void solve_(const SCFWorkspace& ws, cudaStream_t stream);
+    void prepare(const SCFWorkspace& /*ws*/, const internal::UhfBeta* /*beta*/, cuda::Context& /*ctx*/,
+                 cuda::Frame& /*frame*/, bool /*nested*/) override
+    {
+    }
+    void evaluate(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame) override;
     RHF& rhf_;
     cpu::scf::SelectedCIResult result_{};
     std::vector<double> orbitals_;
