@@ -46,6 +46,25 @@ TEST(Respa, SetLevelMakesUnsetTermsFollowTheTermBefore)
     EXPECT_NO_THROW(r.check());
 }
 
+TEST(Respa, SetLevelPlacesConstantBiasesIndependently)
+{
+    Respa r({2, 3});
+    r.set_level(T::pair, 1);
+    EXPECT_EQ(r.level(T::kspace), 0);
+    EXPECT_EQ(r.level(T::efield), 2);
+    EXPECT_EQ(r.level(T::addforce), 2);
+    r.set_level(T::efield, 2);
+    EXPECT_EQ(r.level(T::addforce), 2);
+    r.set_level(T::addforce, 1);
+    r.set_level(T::kspace, 3);
+    EXPECT_NO_THROW(r.check());
+    EXPECT_EQ(r.level(T::efield), 1);
+    EXPECT_EQ(r.level(T::addforce), 0);
+    r.set_level(T::pair, 3);
+    r.set_level(T::kspace, 2);
+    EXPECT_THROW(r.check(), std::invalid_argument);
+}
+
 TEST(Respa, StepDividesTheRunStep)
 {
     // run_style respa 3 2 4 with timestep 2.0: 2.0, 1.0, 0.25.
@@ -115,6 +134,11 @@ TEST(Respa, ConstructorRejectsMalformedSchedules)
     Respa r({4});
     EXPECT_THROW(r.set_level(T::pair, 0), std::invalid_argument);
     EXPECT_THROW(r.set_level(T::pair, 3), std::invalid_argument);
+    for (const auto term : {T::efield, T::addforce})
+    {
+        EXPECT_THROW(r.set_level(term, 0), std::invalid_argument);
+        EXPECT_THROW(r.set_level(term, 3), std::invalid_argument);
+    }
 }
 
 struct UnsupportedComponent

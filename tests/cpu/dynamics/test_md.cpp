@@ -35,7 +35,9 @@
 #include "atomiverse/cpu/component/criterion.h"
 #include "atomiverse/cpu/dynamics/berendsen.h"
 #include "atomiverse/cpu/dynamics/fix_addforce.h"
+#include "atomiverse/cpu/dynamics/fix_efield.h"
 #include "atomiverse/cpu/dynamics/fix_move.h"
+#include "atomiverse/cpu/dynamics/fix_oscillating_efield.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/dynamics/nose_hoover.h"
 #include "atomiverse/cpu/dynamics/nose_hoover_nh.h"
@@ -44,6 +46,7 @@
 #include "atomiverse/cpu/dynamics/velocity_verlet.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut.h"
 
 #ifdef ATV_HAS_HF
@@ -53,7 +56,6 @@
 #include "atomiverse/cpu/io/lammps_coeffs.h"
 #include "atomiverse/cpu/io/lammps_data.h"
 #include "atomiverse/cpu/potentials/angle_harmonic.h"
-#include "atomiverse/cpu/potentials/bond_harmonic.h"
 #include "atomiverse/cpu/potentials/dihedral_charmm.h"
 #include "atomiverse/cpu/potentials/improper_cvff.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut_coul_long.h"
@@ -1024,7 +1026,91 @@ struct RespaForce : ATV::cpu::Potential
         ctx.frame.span(ATV::kAtom_fx)[0] += term == ATV::md::RespaTerm::pair ? 0.5 : -ctx.frame.span(ATV::kAtom_x)[0];
     }
 };
+
+template <typename Bias>
+struct CountedBias : Bias
+{
+    using Bias::Bias;
+    int calls = 0;
+    void launch(const ATV::cpu::LaunchContext& ctx) override
+    {
+        ++calls;
+        Bias::launch(ctx);
+    }
+};
+
+struct EndpointCSVR : ATV::cpu::md::FixCSVR
+{
+    using FixCSVR::FixCSVR;
+    int calls = 0;
+    void launch(const ATV::cpu::LaunchContext& ctx) override
+    {
+        ++calls;
+        EXPECT_EQ(ctx.runtime.md.respa_level, -1);
+        EXPECT_DOUBLE_EQ(ctx.frame.span(ATV::kAtom_fx)[0], 1.5);
+        FixCSVR::launch(ctx);
+    }
+};
 } // namespace
+
+TEST(MD, RunRefreshesOnlyTheSelectedRespaBiasLevels)
+{
+    using namespace ATV;
+    for (bool post_field : {false, true})
+    {
+        CountedBias<cpu::md::FixEfield> field{0.5, 0, 0};
+        CountedBias<cpu::md::FixAddForce> load{1, 0, 0, 1, true};
+        EndpointCSVR bath{1, 1, 0.001, 42};
+        md::Respa schedule({2, 3});
+        schedule.set_level(md::RespaTerm::efield, 1);
+        schedule.set_level(md::RespaTerm::addforce, 2);
+        cpu::md::MD sim;
+        sim.set_units("lj");
+        sim.set_respa(schedule);
+        sim.set_integrator(cpu::md::VelocityVerlet{0.001});
+        sim.set_thermostat_ref(bath);
+        if (post_field)
+        {
+            sim.on(md::Phase::post_force).add_ref(field, 100);
+            sim.set_evaluator_ref(load);
+        }
+        else
+        {
+            sim.set_evaluator_ref(field);
+            sim.on(md::Phase::post_force).add_ref(load, 100);
+        }
+        sim.build();
+        auto frame = make_trivial_frame(2);
+        frame.span(kAtom_type)[0] = 1;
+        frame.span(kAtom_type)[1] = 2;
+        frame.span(kAtom_charge)[0] = 1;
+        frame.span(kAtom_charge)[1] = -1;
+        frame.span(kAtom_x)[0] = 2;
+        frame.span(kAtom_x)[1] = 4;
+        frame.span(kAtom_vx)[0] = 1;
+        frame.span(kAtom_vx)[1] = -1;
+        sim.run(frame, 0);
+        EXPECT_EQ(field.calls, 1);
+        EXPECT_EQ(load.calls, 1);
+        EXPECT_EQ(bath.calls, 0);
+        sim.run(frame, 1);
+        sim.run(frame, 3);
+        EXPECT_EQ(field.calls, 1 + 6 * 4);
+        EXPECT_EQ(load.calls, 1 + 3 * 4);
+        EXPECT_EQ(bath.calls, 4);
+        load.set_force(2, 0, 0);
+        sim.run(frame, 0);
+        EXPECT_EQ(field.calls, 2 + 6 * 4);
+        EXPECT_EQ(load.calls, 2 + 3 * 4);
+        EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 2.5);
+        EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], -0.5);
+        EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), -2.5 * frame.span(kAtom_x)[0] + 0.5 * frame.span(kAtom_x)[1]);
+        // The load adds its virial F (x) R once, from the endpoint.
+        EXPECT_DOUBLE_EQ(frame.meta.get(kStress)[0], 2 * frame.span(kAtom_x)[0]);
+        for (int k = 1; k < 6; ++k)
+            EXPECT_DOUBLE_EQ(frame.meta.get(kStress)[k], 0);
+    }
+}
 
 TEST(MD, RunRefusesComponentsWithoutRespaHooks)
 {
@@ -1055,15 +1141,132 @@ TEST(MD, RunRefusesComponentsWithoutRespaHooks)
              d.set_integrator(cpu::md::VelocityVerlet{0.01});
              d.set_thermostat(cpu::md::NoseHoover{1.0, 1.0, 0.01});
          })},
-        {"fix_addforce", refusal([](MD& d) {
+        {"fix_oscillating_efield", refusal([](MD& d) {
              d.set_integrator(cpu::md::VelocityVerlet{0.01});
-             d.on(md::Phase::post_force).add(cpu::md::FixAddForce{1, 0, 0, 1});
+             d.on(md::Phase::post_force).add(cpu::md::FixOscillatingEfield{1, 0, 0, 1, 0.01});
          })},
     };
     for (const auto& [name, message] : cases)
     {
         EXPECT_NE(message.find(name), std::string::npos) << message;
         EXPECT_NE(message.find("run_style respa"), std::string::npos) << name << ": " << message;
+    }
+}
+
+namespace
+{
+// LAMMPS 22 Jul 2025 Update 4 (2025.7.22.4.0), metal, full, periodic.
+// Same atoms, pair_style zero 3, bond_coeff 1 10 1.1, timestep 0.002,
+// run_style respa 3 2 3 bond 1 pair 3, fix nve, efield and addforce below.
+// fix_modify energy yes and respa as recorded (0 means omitted). Verlet
+// run 0 for setup, run 4 and run 1 + run 3. Edited rows unfix the load
+// and redefine it with the new vector before run 3.
+struct RespaDimer
+{
+    int field, load, step, edited;
+    double energy, bond, field_energy, load_energy;
+    std::array<double, 6> x, v, f;
+
+    void read(atv_test::Reference& in)
+    {
+        // thermo pe ebond f_E f_A and gather_atoms x, v, f in tag order.
+        in(field, load, step, edited, energy, bond, field_energy, load_energy, x, v, f);
+    }
+};
+} // namespace
+
+TEST(MD, RunMatchesRespaDimerWithIndependentBiasLevels)
+{
+    using namespace ATV;
+    const auto rows = atv_test::Reference::load<std::vector<RespaDimer>>("respa_inner_fixes");
+    ASSERT_FALSE(rows.empty());
+    for (const auto& row : rows)
+    {
+        SCOPED_TRACE(::testing::Message()
+                     << row.field << "/" << row.load << " step " << row.step << " edit " << row.edited);
+        for (bool split : {false, true})
+        {
+            if (split && (row.step != 4 || row.edited))
+                continue;
+            auto frame = make_trivial_frame(2);
+            frame.box = cpu::Box::cubic(20);
+            frame.span(kAtom_x)[0] = 8;
+            frame.span(kAtom_y)[0] = 9;
+            frame.span(kAtom_z)[0] = 10;
+            frame.span(kAtom_x)[1] = 9.2;
+            frame.span(kAtom_y)[1] = 9.3;
+            frame.span(kAtom_z)[1] = 10.2;
+            frame.span(kAtom_vx)[0] = 0.7;
+            frame.span(kAtom_vy)[0] = -0.4;
+            frame.span(kAtom_vz)[0] = 0.2;
+            frame.span(kAtom_vx)[1] = -0.3;
+            frame.span(kAtom_vy)[1] = 0.1;
+            frame.span(kAtom_vz)[1] = -0.6;
+            frame.span(kAtom_charge)[0] = 0.75;
+            frame.span(kAtom_charge)[1] = -0.5;
+            // Match the rounded metal mvv2e from Update::set_units.
+            const double scale = 1.0364269e-4 / units::from_style("metal").kinetic_energy(1);
+            for (int i = 0; i < 2; ++i)
+            {
+                frame.span(kAtom_type)[i] = i + 1;
+                frame.span(kAtom_mass)[i] = (12 + 4 * i) * scale;
+                frame.span(kAtom_image)(i, 0) = 1;
+                frame.span(kAtom_image)(i, 1) = -1;
+            }
+            frame.rebuild_tag_index(0, 2);
+            frame.add_bond(1, 2, 0);
+            cpu::md::FixEfield field{0.31, -0.13, 0.23};
+            cpu::md::FixAddForce load{-0.19, 0.27, 0.08, 2};
+            md::Respa schedule({2, 3});
+            if (row.field)
+                schedule.set_level(md::RespaTerm::efield, row.field);
+            if (row.load)
+                schedule.set_level(md::RespaTerm::addforce, row.load);
+            cpu::md::MD sim;
+            sim.set_units("metal");
+            sim.set_respa(schedule);
+            sim.set_integrator(cpu::md::VelocityVerlet{0.002});
+            sim.set_evaluator(cpu::BondHarmonic{{10}, {1.1}});
+            sim.set_evaluator_ref(field);
+            sim.on(md::Phase::post_force).add_ref(load, 100);
+            sim.build();
+            if (split || row.edited)
+            {
+                sim.run(frame, 1);
+                if (row.edited)
+                    load.set_force(0.12, -0.07, 0.04);
+                sim.run(frame, 3);
+            }
+            else
+            {
+                sim.run(frame, row.step);
+            }
+            EXPECT_NEAR(frame.meta.get(kEnergy), row.energy, 1e-8 * std::abs(row.energy));
+            EXPECT_NEAR(frame.meta.get(kEnergyBond), row.bond, 1e-8);
+            EXPECT_NEAR(field.last_energy(), row.field_energy, 1e-8);
+            EXPECT_NEAR(load.last_energy(), row.load_energy, 1e-8);
+            for (int i = 0; i < 2; ++i)
+            {
+                int k = 3 * i;
+                for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+                {
+                    EXPECT_NEAR(frame.span(key)[i], row.x[k], 1e-8);
+                    ++k;
+                }
+                k = 3 * i;
+                for (const auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+                {
+                    EXPECT_NEAR(frame.span(key)[i], row.v[k], 1e-8);
+                    ++k;
+                }
+                k = 3 * i;
+                for (const auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                {
+                    EXPECT_NEAR(frame.span(key)[i], row.f[k], 1e-8 * std::abs(row.f[k]));
+                    ++k;
+                }
+            }
+        }
     }
 }
 

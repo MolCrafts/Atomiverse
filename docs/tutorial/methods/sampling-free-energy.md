@@ -138,6 +138,17 @@ sim.build();
 sim.run(f, /*n_steps=*/100);
 ```
 
+To update the load three times per outer step, add the following before
+`sim.build()` in the MD example. The field, if present, can run at a
+different level. Omit a bias assignment to keep that bias outermost.
+
+```cpp
+ATV::md::Respa schedule({2, 3});
+schedule.set_level(ATV::md::RespaTerm::addforce, 2);
+schedule.set_level(ATV::md::RespaTerm::efield, 1);
+sim.set_respa(schedule);
+```
+
 Public header `fix_addforce.h`; implementation `src/cpu/dynamics/fix_addforce.cpp`
 (`launch`: constant path + bias energy).
 
@@ -170,7 +181,7 @@ the type-1 group, `pair_style zero`, Gate A `run 0` + Gate B NVE 100 steps at
 ### Limitations
 
 The load is uniform within one atom type. Variable force expressions,
-region selection, RESPA levels and a custom energy are unsupported.
+region selection and a custom energy are unsupported.
 For a moving spring use `atv.md.FixSMD`.
 
 ### References

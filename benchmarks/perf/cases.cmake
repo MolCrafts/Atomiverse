@@ -105,6 +105,7 @@ atv_perf_cases(SOURCES md/pressure_series_cpu.cpp REQUIRES MD MINIMIZER POTENTIA
 atv_perf_cases(SOURCES md/qeq_shielded_cpu.cpp REQUIRES MD NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/recenter_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/residency.cu REQUIRES CUDA MD KSPACE EVALUATE MINIMIZER)
+atv_perf_cases(SOURCES md/respa_inner_fixes_cpu.cpp REQUIRES MD MINIMIZER POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/rigid_nvt_cpu.cpp REQUIRES MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/rmsd_metadynamics_cpu.cpp REQUIRES PATH MD POTENTIALS NEIGHBOR FP64)
 atv_perf_cases(SOURCES md/rpmd_cpu.cpp REQUIRES MD NEIGHBOR PATH POTENTIALS FP64)

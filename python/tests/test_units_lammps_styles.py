@@ -412,6 +412,38 @@ def _molecular_md(device: str, style: str, kind: str) -> MD:
     return sim
 
 
+@pytest.mark.parametrize("term", ["efield", "addforce"])
+@pytest.mark.parametrize("level", [0, 4])
+def test_respa_rejects_out_of_range_bias_level(term, level):
+    with pytest.raises(ValueError, match="between 1 and 3"):
+        atv.md.MD(units="metal").set_respa([2, 3], {term: level})
+
+
+def test_respa_level_of_a_bias_reaches_the_driver():
+    # The numbers of the levels are pinned in tests/cpu/dynamics/test_md.cpp.
+    def positions(levels):
+        frame = _atoms_frame(
+            [[8, 9, 10], [9.2, 9.3, 10.2]], np.array([12.0, 16.0]), 20, style="metal", charge=[0.75, -0.5], types=[1, 2]
+        )
+        frame["atoms"].insert("tag", np.array([1, 2], dtype=np.int32))
+        frame["bonds"] = _block({k: np.array([v], dtype=np.uint32) for k, v in {"atomi": 0, "atomj": 1, "type_id": 1}.items()})
+        sim = atv.md.MD(units="metal")
+        sim.set_respa([2, 3], levels)
+        sim.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+        sim.set_evaluator(atv.md.FixEfield(0.31, -0.13, 0.23))
+        sim.set_evaluator(atv.md.FixAddForce(-0.19, 0.27, 0.08, type_id=2))
+        sim.set_evaluator(atv.potentials.bond.Harmonic([0.0, 10.0], [1.0, 1.1]))
+        sim.run(frame, 4)
+        return _cols(frame, ["x", "y", "z"])
+
+    outer = positions({})
+    np.testing.assert_array_equal(positions({"efield": 3, "addforce": 3}), outer)
+    for inner in ({"efield": 1}, {"addforce": 2}):
+        moved = positions(inner)
+        assert np.isfinite(moved).all()
+        assert not np.array_equal(moved, outer)
+
+
 def test_respa_rejects_an_unknown_term() -> None:
     with pytest.raises(ValueError, match="unknown term"):
         MD(units="real").set_respa([4], {"coul": 2})
