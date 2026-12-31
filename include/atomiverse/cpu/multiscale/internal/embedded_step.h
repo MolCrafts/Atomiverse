@@ -124,7 +124,7 @@ class EmbeddedStep
     /// at the macro step before publishing the fitted fields. This does not guarantee dynamic stability.
     /// The resulting endpoint has no plastic cells or dissipation and cannot be checkpointed.
     EmbeddedStep(Frame& frame, std::span<const EmbeddedSite> sites, std::span<const double> free_mass,
-                 std::string_view potential, double cutoff, double width, int capacity, ProjectedElasticity,
+                 std::string_view potential, double cutoff, double width, int capacity, ProjectedElasticity elasticity,
                  double volumetric_capacity, double conductivity, double conductance, double dt);
 
     /// @brief Resume a committed endpoint without fitting or advancing it.

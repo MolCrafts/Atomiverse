@@ -48,7 +48,7 @@ class MidpointCorrection
     };
     struct Stencil
     {
-        int step;
+        int step = 0;
         std::vector<Term> terms;
     };
 
