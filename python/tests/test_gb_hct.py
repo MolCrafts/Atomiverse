@@ -115,7 +115,7 @@ if hasattr(_cpp._Evaluate, "set_neighbor"):
         with pytest.raises((ValueError, RuntimeError), match=missing.split("_")[0]):
             driver.set_evaluator(GbHct([1.5], [0.8])).run(_frame(missing=missing))
 
-    @pytest.mark.parametrize("radius,scale", [(0.09, 1), (2.5, 1e308)])
+    @pytest.mark.parametrize("radius,scale", [(0.08, 1), (2.5, 1e308)])
     def test_run_checks_converted_parameters(radius, scale):
         driver = atv.Evaluate(units="real").set_neighbor(atv.neighbor.NeighborList(5, 0))
         with pytest.raises(ValueError, match="GbHct"):

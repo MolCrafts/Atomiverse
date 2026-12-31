@@ -1,7 +1,5 @@
 """Temperature replica exchange on public molpy frames."""
 
-from pathlib import Path
-
 import atomiverse as atv
 import molpy
 import numpy as np
@@ -104,42 +102,27 @@ def _dimer(bonded):
     return frame
 
 
-def test_run_matches_canonical_dimer():
-    # Independent scalar Verlet solution in LJ units, Sugita & Okamoto (1999),
-    # doi:10.1016/S0009-2614(99)01123-9. mt19937(7 ^ (slot+1)) draws two
-    # Gaussian triples. Normalize their difference to |v|=sqrt(3T/2).
-    # mt19937_64(7) draws once per edge. exp(-dt/tau) rounds to one.
-    # For d=x0-x1, q=|d|^-6, c=2.5^-6, U=4w(q²-q-c²+c)+K(|d|-1)².
-    # Rows hold counts, d, v0, -grad U, energies and d⊗F, 2v⊗v.
-    reference = np.load(Path(__file__).resolve().parents[2] / "tests/data/reference/remd.npy")[1]
+def test_replica_returns_the_state_of_each_slot():
+    # The motion and the exchanges are pinned in tests/cpu/path/test_remd.cpp.
     frame = _dimer(True)
     driver = atv.md.Remd([1, 2, 4, 8], 0.02, 1, 7, 1e30, "lj")
     driver.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5, s12=0.5))
     driver.set_evaluator(atv.potentials.bond.Harmonic([2.5], [1.0]))
     driver.set_neighbor(atv.neighbor.NeighborList(2.5, 0.01))
-    for step, slots in enumerate(reference):
+    for step in range(3):
         driver.run(frame, 1, continue_run=step > 0)
-        assert (driver.exchange_attempts, driver.exchange_accepts) == tuple(slots[0, :2])
-        for index, row in enumerate(slots):
-            slot = driver.replica(index)
-            atoms = slot["atoms"]
-            np.testing.assert_array_equal(atoms["tag"], [1, 2])
-            for prefix, values, center in (("", row[2:5], 6), ("v", row[5:8], 0), ("f", row[8:11], 0)):
-                for axis, value in zip("xyz", values, strict=True):
-                    expected = value * (0.5 if not prefix else 1)
-                    np.testing.assert_allclose(
-                        np.asarray(atoms[prefix + axis]) - center, [expected, -expected], rtol=1e-8, atol=0
-                    )
-                    if index == 0 and not prefix:
-                        np.testing.assert_array_equal(frame["atoms"][axis], atoms[axis])
-            for meta in (slot.meta, frame.meta) if index == 0 else (slot.meta,):
-                for key, value in zip(
-                    ("energy_pair", "energy_bond", "energy", "kinetic", "conserved"), row[11:16], strict=True
-                ):
-                    assert meta[key] == pytest.approx(value, rel=1e-8, abs=0 if value else 1e-10)
-                assert abs(meta["thermostat_energy"]) <= 1e-10
-                np.testing.assert_allclose(meta["stress"], row[16:22], rtol=1e-8, atol=0)
-                np.testing.assert_allclose(meta["stress_kinetic"], row[22:], rtol=1e-8, atol=0)
+        assert 0 <= driver.exchange_accepts <= driver.exchange_attempts
+    slots = [driver.replica(i) for i in range(4)]
+    for axis in "xyz":
+        np.testing.assert_array_equal(slots[0]["atoms"][axis], frame["atoms"][axis])
+    for slot in slots:
+        assert list(slot["atoms"]["tag"]) == [1, 2]
+        for key in (prefix + axis for prefix in ("", "v", "f") for axis in "xyz"):
+            assert np.isfinite(slot["atoms"][key]).all()
+        for key in ("energy_pair", "energy_bond", "energy", "kinetic", "conserved", "thermostat_energy"):
+            assert np.isfinite(slot.meta[key])
+        assert np.shape(slot.meta["stress"]) == np.shape(slot.meta["stress_kinetic"]) == (6,)
+    assert len({slot.meta["energy"] for slot in slots}) == 4
 
 
 def test_run_continues_thermostats_streams_and_schedule():
