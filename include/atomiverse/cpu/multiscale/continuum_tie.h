@@ -10,9 +10,9 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/vec3.h"
-#include "atomiverse/cpu/component/bias.h"
 #include "atomiverse/cpu/finite_element/element.h"
 #include "atomiverse/cpu/finite_element/mesh.h"
+#include "atomiverse/cpu/multiscale/internal/nodal_force.h"
 
 namespace ATV::cpu
 {
@@ -38,8 +38,22 @@ inline constexpr ColKey<AccReal> kTieWeights{"ties", "weights", kDynamicFieldId,
 /// @param atom    Tag of each tied atom.
 /// @param point   Its point in the undeformed solid.
 /// @throws std::invalid_argument if the two differ in length, a point lies
-///         outside the mesh, or the frame already has ties.
+///         outside the mesh, overlapping elements give it conflicting nodal
+///         weights, or the frame already has ties. A failed call leaves the frame unchanged.
 void add_ties(Frame& frame, const fem::Element& element, std::span<const TagInt> atom, std::span<const Vec3> point);
+
+/// @brief Write fixed surface ties using linear triangles and bilinear quadrilaterals.
+/// @param frame Reference nodes, with or without a volume mesh. If atoms are
+///              present, give the complete atom list before spatial decomposition.
+/// @param faces Cyclic lists of three or four distinct zero-based node rows.
+/// @param atom  Distinct nonnegative atom tags, in the desired tie order.
+/// @param point One reference position per tag [length], on the surface to
+///              1e-12 per coordinate or, when larger, 32 times double precision
+///              machine epsilon times the face extent along that axis.
+/// @throws std::invalid_argument for invalid geometry or tags, ambiguous or
+///         uncovered points, or existing ties. Failure leaves the frame unchanged.
+void add_surface_ties(Frame& frame, std::span<const std::vector<int>> faces, std::span<const TagInt> atom,
+                      std::span<const Vec3> point);
 
 /// @brief Springs between atoms and points of a solid.
 ///
@@ -63,7 +77,7 @@ void add_ties(Frame& frame, const fem::Element& element, std::span<const TagInt>
 /// ContinuumTie tie{stiffness};
 /// sim.set_observer_ref(tie);
 /// @endcode
-class ContinuumTie : public Bias
+class ContinuumTie : public multiscale::internal::NodalForce
 {
   public:
     /// @param stiffness Spring constant k [energy/length²], positive.

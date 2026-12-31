@@ -6,19 +6,28 @@
 #include <array>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
-#include "atomiverse/cpu/component/bias.h"
 #include "atomiverse/cpu/component/timestep_protocol.h"
 #include "atomiverse/cpu/finite_element/element.h"
 #include "atomiverse/cpu/finite_element/mesh.h"
 #include "atomiverse/cpu/finite_element/sparse_matrix.h"
 #include "atomiverse/cpu/finite_element/weak_form.h"
 #include "atomiverse/cpu/frame/box.h"
+#include "atomiverse/cpu/multiscale/internal/nodal_force.h"
+#include "atomiverse/cpu/multiscale/internal/projected_ties.h"
 
 namespace ATV::cpu
 {
+
+/// @brief How a moving solid exchanges momentum with atoms.
+enum class SolidCoupling
+{
+    ExternalForces, ///< Use forces supplied by separate springs or contact.
+    MassProjection, ///< Constrain the mass-weighted motion of a fixed group of atoms.
+};
 
 /// Node velocity, in the run's velocity unit.
 inline constexpr std::array kNodeVelocity{fem::node_column<AccReal>("vx"), fem::node_column<AccReal>("vy"),
@@ -27,16 +36,17 @@ inline constexpr std::array kNodeVelocity{fem::node_column<AccReal>("vx"), fem::
 /// @brief Moves an elastic mesh with the velocity Verlet step of the atoms.
 ///
 /// The nodes carry lumped masses and feel their loads f, the elastic forces and
-/// `kNodeTieForce`, which a `ContinuumTie` writes. The energy
+/// `kNodeTieForce`, from springs, contact or the group constraint. The energy
 /// uᵀ K u / 2 − f · u enters `kEnergy`. The kinetic energy of the solid does
 /// not enter `kKinetic`, which measures the temperature of the atoms.
 /// Everything is in the units of the run, moduli in energy per volume.
 ///
-/// When a barostat or a deformation changes the box, all nodes, held ones
-/// included, follow it affinely as the atoms do. The elastic forces and the
+/// With ExternalForces, all nodes, including held ones, follow barostat or
+/// deformation changes of the box affinely, as the atoms do. The elastic forces and the
 /// momentum of the nodes both enter `kStress`, since `kStressKinetic` belongs
-/// to the atoms; the loads do not. Under spatial decomposition every rank
-/// carries the whole solid through the same motion.
+/// to the atoms. The loads do not contribute. With ExternalForces, spatial
+/// decomposition replicates the solid on every rank. MassProjection requires
+/// a fixed box and a full frame.
 ///
 /// @code
 /// ElasticSolid solid{density};
@@ -44,18 +54,35 @@ inline constexpr std::array kNodeVelocity{fem::node_column<AccReal>("vx"), fem::
 /// solid.set_weak_form(std::make_shared<fem::Elasticity>(youngs, poisson));
 /// sim.set_observer_ref(solid);
 /// @endcode
-class ElasticSolid : public Bias, public TimestepConsumer
+class ElasticSolid : public multiscale::internal::NodalForce, public TimestepConsumer
 {
   public:
+    /// @brief Create a solid with lumped nodal masses.
     /// @param density Density of the solid [mass/volume], or its mass per length
     ///                for segments; positive.
-    /// @throws std::invalid_argument if it is not.
-    explicit ElasticSolid(double density);
+    /// @param coupling MassProjection uses the Frame ties directly with three
+    ///        free displacement axes at every participating node. Use ordinary
+    ///        velocity Verlet, a fixed cell and a full frame on each rank.
+    /// @throws std::invalid_argument for an invalid density or coupling.
+    explicit ElasticSolid(double density, SolidCoupling coupling = SolidCoupling::ExternalForces);
+
+    /// @brief Report the selected coupling mode.
+    /// @return How the solid exchanges momentum with atoms.
+    [[nodiscard]] SolidCoupling coupling() const { return coupling_; }
+    [[nodiscard]] bool requires_full_frame() const override { return coupling_ == SolidCoupling::MassProjection; }
+    [[nodiscard]] bool supports_input_changes(InputChange changes) const override
+    {
+        return Bias::supports_input_changes(changes) &&
+               (coupling_ != SolidCoupling::MassProjection || !has_input_change(changes, InputChange::Cell));
+    }
+    [[nodiscard]] bool requires_tag_index() const override { return coupling_ == SolidCoupling::MassProjection; }
 
     /// @param element The shape functions; not null.
+    /// @throws std::logic_error If a mass projection is active.
     void set_element(std::shared_ptr<const fem::Element> element);
     /// @param weak_form The elastic law; not null. Its unknowns must be
     ///                  displacements.
+    /// @throws std::logic_error If a mass projection is active.
     void set_weak_form(std::shared_ptr<const fem::WeakForm> weak_form);
 
     [[nodiscard]] std::string name() const override { return "elastic_solid"; }
@@ -68,15 +95,18 @@ class ElasticSolid : public Bias, public TimestepConsumer
     TimestepConsumer* as_timestep_consumer() override { return this; }
     [[nodiscard]] bool supports_adaptive_timestep() const override { return false; }
     [[nodiscard]] bool timestep_required() const override { return true; }
+    /// @throws std::logic_error If the timestep changes during a mass projection.
     void set_timestep(double timestep) override;
 
     /// @throws std::logic_error if the element, the weak form or the timestep
-    ///         is missing.
+    ///         is missing or a mass projection is already active.
     /// @throws std::invalid_argument for an unusable mesh, a timestep at
     ///         which the solid is certain to be unstable, or an rRESPA run.
     void build(const BuildContext& ctx) override;
+    void initialize_forces(const LaunchContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
     void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
+    void destroy(const DestroyContext& /*ctx*/) override { projection_.reset(); }
 
     /// @return Elastic energy less the work of the loads, at the last force
     ///         evaluation [energy].
@@ -85,6 +115,7 @@ class ElasticSolid : public Bias, public TimestepConsumer
     [[nodiscard]] double last_kinetic_energy() const { return kinetic_; }
 
   private:
+    [[nodiscard]] bool projects_nodes_() const final { return coupling_ == SolidCoupling::MassProjection; }
     void check_timestep_(const units::UnitSystem& units) const;
     void remember_box_(const Box& box);
     /// Whether the cell changed since the last call.
@@ -97,6 +128,9 @@ class ElasticSolid : public Bias, public TimestepConsumer
     void drift_(Frame& frame) const;
 
     double density_, dt_ = 0;
+    SolidCoupling coupling_;
+    std::optional<multiscale::internal::ProjectedTies> projection_;
+    bool project_velocity_ = false;
     std::shared_ptr<const fem::Element> element_;
     std::shared_ptr<const fem::WeakForm> weak_form_;
 

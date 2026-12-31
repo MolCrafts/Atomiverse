@@ -760,8 +760,28 @@ The Frame of the atoms also holds the mesh and the ties:
 | | `nodes`, `weights` | nodes that carry its point, and their weights |
 
 `add_ties` writes the block `ties` from the shape functions of the element around
-each point. Write it yourself for any other interpolation. The weights of a tie
-must add up to one; fill short rows with a node of weight zero.
+each point. For points on a specified surface, use `add_surface_ties` instead.
+List the node rows around each face in either cyclic direction. A triangle
+uses linear interpolation and a four-corner face uses bilinear interpolation
+even when its corners are out of plane.
+
+```python
+from atomiverse.multiscale import add_surface_ties
+
+faces = [[0, 1, 2, 3], [1, 4, 2]]
+add_surface_ties(frame, faces, atom_tags, points)
+```
+
+Supply one reference point on the surface per distinct atom tag. Python
+uses nonnegative 32-bit signed tags. If you supply atoms, give each one an explicit tag. A quadrilateral needs a regular
+projection along the center normal or the bilinear cross term. You can
+prepare the table from `nodes` alone before loading the atoms. With atoms
+present, build the table before domain decomposition. Where faces meet, the
+weights must agree on every global node. A point off the surface or a
+conflicting match leaves the frame unchanged. Both static and moving solids
+read the same table. For a different interpolation, write the table by hand.
+The weights of each tie must add up to one. Pad short rows with a node of
+weight zero.
 
 - Everything is in the units of the run. Moduli are energies per volume: in
   `metal` units 1 GPa is 0.00624 eV/Å³.
@@ -786,6 +806,60 @@ must add up to one; fill short rows with a node of weight zero.
 follows an exact vibration through the junction of a chain and a bar;
 [`13_continuum_3d.cpp`](https://github.com/MolCrafts/Atomiverse/blob/dev/examples/cpp/13_continuum_3d.cpp)
 strikes a crystal that stands on a block.
+
+### Constrain the mean motion of a group of atoms
+
+To let atoms vibrate relative to a moving surface while keeping their
+mass-weighted motion consistent with the mesh, use the same `ties` table
+and register just the solid. The default `SolidCoupling.ExternalForces`
+retains the spring and contact interfaces.
+
+```python
+from atomiverse.multiscale import ElasticSolid, SolidCoupling
+
+solid = ElasticSolid(density=1.0, coupling=SolidCoupling.MassProjection)
+solid.set_element(atv.finite_element.LinearTetrahedron())
+solid.set_weak_form(atv.finite_element.Elasticity(2.5, 0.25))
+sim.set_integrator(atv.md.integrator.VelocityVerlet(0.01))
+sim.set_observer(solid)
+sim.run(frame, 0)  # project the initial state before measuring its energy
+sim.run(frame, 100)
+```
+
+In C++, construct `cpu::ElasticSolid solid{1.0, cpu::SolidCoupling::MassProjection}`.
+Use a fixed cell and a complete frame on each rank. Use ordinary velocity
+Verlet with a single time step. Omit contact, springs, thermostats and
+additional updates to the forces after projection.
+
+Let $H$ interpolate the positions of the participating nodes to the tied
+atoms, and let $A$ be the diagonal matrix of atom masses. Supply positions
+that satisfy $H^T A [x-H(X+u)]=0$ in the nearest periodic image. Individual
+gaps can be nonzero. The nearest-image condition must also hold after
+each drift. Atoms can wrap across the box. If a relative image changes
+and violates the mean constraint, the run stops before evaluating forces.
+In long runs, accumulated roundoff can also exceed the position tolerance
+and stop the run even when the relative image stays the same.
+Restart from a valid state on a fresh frame. Choose the element and weak
+form before the first run and keep them fixed while the projection is active.
+Give each live driver its own projected solid. You can reuse an instance
+after releasing the driver.
+
+All participating nodes must move freely in all three
+directions. A zero padding weight leaves a node out. Use small groups with
+at least as many atoms as participating nodes and independent columns of
+$H$. A mass-scaled constraint with a smallest-to-largest singular value
+ratio of $10^{-5}$ or less, including a roundoff allowance, is rejected.
+
+The initial velocity correction minimizes the sum of mass times squared
+velocity change subject to the same equation for velocities. It can remove
+kinetic energy. Each force evaluation then projects accelerations, including
+the applied loads, and writes the node reactions to `fx`, `fy`, `fz`. Their
+power cancels the power of the atom reactions. A change of load between
+runs refreshes the forces before the next half step. Editing velocities
+also requests a new velocity projection. To change the mesh, the ties or
+the prescribed displacements, start a new trajectory on a fresh Frame.
+Editing these fields on a live projected Frame raises an error and leaves
+the simulation clock unchanged.
 
 ### Hold the atoms fixed and equilibrate the solid
 

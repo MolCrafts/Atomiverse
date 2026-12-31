@@ -3,20 +3,24 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
+#include <map>
 #include <span>
 #include <stdexcept>
 #include <type_traits>
 #include <unordered_set>
+#include <utility>
 
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
-#include <utility>
 #endif
 
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/owned_range.h"
 #include "atomiverse/cpu/finite_element/assembly.h"
+#include "atomiverse/cpu/finite_element/internal/point_location.h"
 #include "atomiverse/cpu/finite_element/weak_form.h"
+#include "internal/surface_trace.h"
 #include "internal/tie_geometry.h"
 
 namespace ATV::cpu
@@ -79,37 +83,158 @@ void add_ties(Frame& frame, const fem::Element& element, std::span<const TagInt>
     ties.insert(kTieAtom.key, {.dtype = ColDType::Tag});
     ties.insert(kTieNodes.key, {.dtype = ColDType::Int, .cols = size});
     ties.insert(kTieWeights.key, {.dtype = ColDType::Acc, .cols = size});
-    frame.blocks.emplace("ties", std::move(ties));
-    const auto nodes = frame.span(kTieNodes);
-    const auto weights = frame.span(kTieWeights);
-    std::vector<bool> found(atom.size(), false);
+    const auto nodes = ties.span(kTieNodes);
+    const auto weights = ties.span(kTieWeights);
+    struct Match
+    {
+        bool found = false;
+        bool precise = false;
+        bool conflict = false;
+    };
+    std::vector<Match> matches(atom.size());
+    internal::NodalWeightRanges ranges;
+    std::vector<Vec3> relative(size);
     std::vector<double> value(size);
     fem::for_each_element(frame, element, [&](int, std::span<const int> node, std::span<const Vec3> position) {
+        // Keep precision when a small cell sits far from the origin.
+        for (int a = 0; a < size; ++a)
+            relative[a] = position[a] - position[0];
         for (std::size_t t = 0; t < atom.size(); ++t)
         {
-            if (found[t] || !near(position, point[t]))
+            if (!near(position, point[t]))
                 continue;
-            const auto at = fem::locate(element, position, point[t]);
-            if (!at)
+            const auto hit = fem::internal::PointLocation::find(element, relative, point[t] - position[0]);
+            auto& match = matches[t];
+            if (!hit || (match.precise && !hit->precise))
                 continue;
-            element.values(*at, value);
+            element.values(hit->at, value);
             const int row = static_cast<int>(t);
+            if (match.found && match.precise == hit->precise)
+            {
+                // Sum each hit separately, including repeated global nodes.
+                // Absent nodes have zero weight on that side of the comparison.
+                std::map<int, std::pair<double, double>> loads;
+                for (int a = 0; a < size; ++a)
+                {
+                    loads[nodes(row, a)].first += weights(row, a);
+                    loads[node[a]].second += value[a];
+                }
+                for (const auto& [n, load] : loads)
+                {
+                    if (!ranges.include(row, n, load.first, load.second))
+                        match.conflict = true;
+                }
+                continue;
+            }
+            // A precise hit supersedes all extrapolations, even conflicting ones.
+            if (match.found)
+                ranges.reset(row);
             for (int a = 0; a < size; ++a)
             {
                 nodes(row, a) = node[a];
                 weights(row, a) = value[a];
             }
-            found[t] = true;
+            match = {.found = true, .precise = hit->precise};
         }
     });
-    std::ranges::copy(atom, frame.span(kTieAtom).data());
-    const auto missing = std::ranges::find(found, false);
-    if (missing != found.end())
+    for (std::size_t t = 0; t < matches.size(); ++t)
     {
-        frame.blocks.erase("ties");
-        throw std::invalid_argument("add_ties: point " + std::to_string(missing - found.begin()) +
-                                    " lies outside the mesh; move it onto the solid");
+        if (!matches[t].found)
+        {
+            throw std::invalid_argument("add_ties: point " + std::to_string(t) +
+                                        " lies outside the mesh; move it onto the solid");
+        }
+        if (matches[t].conflict)
+            throw std::invalid_argument("add_ties: point " + std::to_string(t) + " has conflicting nodal weights");
     }
+    std::ranges::copy(atom, ties.span(kTieAtom).data());
+    frame.blocks.emplace("ties", std::move(ties));
+}
+
+void add_surface_ties(Frame& frame, std::span<const std::vector<int>> faces, std::span<const TagInt> atom,
+                      std::span<const Vec3> point)
+{
+    if (frame.blocks.contains("ties"))
+        throw std::invalid_argument("add_surface_ties: the frame already has ties");
+    if (atom.empty() || atom.size() != point.size() || atom.size() > std::numeric_limits<int>::max())
+        throw std::invalid_argument("add_surface_ties: give one reference point per atom and at least one atom");
+    if (faces.empty() || !frame.blocks.contains("nodes") || frame.block("nodes").rows() <= 0)
+        throw std::invalid_argument("add_surface_ties: supply reference nodes and faces");
+
+    const auto scalar = [&](const auto& key) {
+        try
+        {
+            const auto column = std::as_const(frame).span(key);
+            if (column.cols() != 1 || frame.block(key.block).unset(key.key))
+                throw std::invalid_argument("add_surface_ties: supply one value per row of " + std::string(key.key));
+            return column;
+        }
+        catch (const column_error& e)
+        {
+            throw std::invalid_argument("add_surface_ties: " + std::string(e.what()));
+        }
+    };
+    std::unordered_set<TagInt> tags;
+    for (const TagInt tag : atom)
+    {
+        if (tag < 0 || !tags.insert(tag).second)
+            throw std::invalid_argument("add_surface_ties: give distinct nonnegative atom tags");
+    }
+    // A mesh-only frame may be prepared before the atoms are loaded.
+    if (frame.nlocal() > 0)
+    {
+        const auto owned = scalar(kAtom_tag);
+        if (frame.block("atoms").rows() < frame.nlocal())
+            throw std::invalid_argument("add_surface_ties: supply one tag per atom");
+        std::unordered_set<TagInt> available;
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            if (owned[i] < 0 || !available.insert(owned[i]).second)
+                throw std::invalid_argument("add_surface_ties: the frame needs unique nonnegative atom tags");
+        }
+        for (const TagInt tag : atom)
+        {
+            if (!available.contains(tag))
+                throw std::invalid_argument("add_surface_ties: unknown atom tag " + std::to_string(tag));
+        }
+    }
+    std::vector<Vec3> position(frame.block("nodes").rows());
+    for (int d = 0; d < 3; ++d)
+    {
+        const auto axis = scalar(fem::kNodePosition[d]);
+        for (std::size_t i = 0; i < position.size(); ++i)
+        {
+            if (!std::isfinite(axis[i]))
+                throw std::invalid_argument("add_surface_ties: supply finite node positions");
+            position[i][d] = axis[i];
+        }
+        for (const Vec3& site : point)
+        {
+            if (!std::isfinite(site[d]))
+                throw std::invalid_argument("add_surface_ties: supply finite reference points");
+        }
+    }
+
+    const auto rows = internal::surface_trace(position, faces, point);
+    const int width = static_cast<int>(std::ranges::max_element(rows, {}, &internal::SurfaceRow::size)->size());
+    Block ties(static_cast<int>(atom.size()));
+    ties.insert(kTieAtom.key, {.dtype = ColDType::Tag});
+    ties.insert(kTieNodes.key, {.dtype = ColDType::Int, .cols = width});
+    ties.insert(kTieWeights.key, {.dtype = ColDType::Acc, .cols = width});
+    std::ranges::copy(atom, ties.span(kTieAtom).data());
+    const auto nodes = ties.span(kTieNodes);
+    const auto weights = ties.span(kTieWeights);
+    for (int t = 0; t < ties.rows(); ++t)
+    {
+        int a = 0;
+        for (const auto& [node, weight] : rows[t])
+        {
+            nodes(t, a) = node;
+            weights(t, a) = weight;
+            ++a;
+        }
+    }
+    frame.blocks.emplace("ties", std::move(ties));
 }
 
 ContinuumTie::ContinuumTie(double stiffness) : stiffness_(stiffness)

@@ -28,6 +28,9 @@ gives its columns), and both components are added to an ``MD`` run::
 ``add_ties`` writes the block ``ties``: the tag of each atom (``atom``) and the
 nodes (``nodes``) and weights (``weights``) of the point it is tied to. Any
 weights that add up to 1 are accepted, so the block may also be written by hand.
+For a surface mesh, use ``add_surface_ties(frame, faces, atoms, points)`` with
+three or four node rows per face, in cyclic order. Both calls write the same
+block for dynamic and static coupling.
 
 ``run`` updates ``ux``, ``uy`` and ``uz`` of the nodes, their velocities ``vx``,
 ``vy`` and ``vz``, and the combined forces of ties and contact ``fx``, ``fy`` and ``fz``. Between
@@ -38,6 +41,15 @@ Everything is in the units of the run. With a barostat the solid follows the
 box and enters the pressure. The energies are ``solid.last_energy``,
 ``solid.last_kinetic_energy`` and ``tie.last_energy``; the temperature is that
 of the atoms alone.
+
+For a mass-weighted constraint on a small group, register only
+``ElasticSolid(density, coupling=SolidCoupling.MassProjection)``. Supply a full
+frame, a fixed box, ordinary velocity Verlet and a three-dimensional elastic
+mesh with free participating nodes. Initial positions must match in the
+mass-weighted mean. Call ``sim.run(frame, 0)`` before measuring the initial
+energy because the velocity projection can remove kinetic energy. Changes
+to loads refresh reactions and changes to velocities request a new projection.
+Use a fresh Frame to change the mesh, ties or displacements in this mode.
 
 For unilateral contact use a LinearTetrahedron mesh with ux, uy and uz and
 register ``sim.set_observer(ContinuumContact(stiffness=20))``. Interior atoms
@@ -65,10 +77,24 @@ ContinuumTie = _cpp.ContinuumTie
 #: The solid — ``cpu::ElasticSolid``.
 ElasticSolid = _cpp.ElasticSolid
 
+#: Use external forces or a mass-orthogonal constraint on the tied group.
+SolidCoupling = _cpp.SolidCoupling
+
 #: Equilibrium at prescribed atom positions.
 StaticContinuumTie = _cpp.StaticContinuumTie
 
 #: Tie atoms to points of a mesh — ``cpu::add_ties``.
 add_ties = _cpp.add_ties
 
-__all__ = ["ContinuumContact", "ContinuumTie", "ElasticSolid", "StaticContinuumTie", "add_ties"]
+#: Tie atoms to points on triangular and quadrilateral faces.
+add_surface_ties = _cpp.add_surface_ties
+
+__all__ = [
+    "ContinuumContact",
+    "ContinuumTie",
+    "ElasticSolid",
+    "SolidCoupling",
+    "StaticContinuumTie",
+    "add_surface_ties",
+    "add_ties",
+]

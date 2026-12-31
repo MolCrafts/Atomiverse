@@ -111,6 +111,12 @@ function(atv_install_headers target)
         list(
             APPEND excluded
             "^cpu/multiscale/(continuum_contact|continuum_tie|elastic_solid|molpy_exchange|static_continuum_tie)\\.h$"
+            "^cpu/multiscale/internal/(defect_mesh|defect_overlay|defect_radius|defect_transfer|whitney_lift|whitney_patch)\\.h$"
+            "^cpu/multiscale/internal/(group_projection|j2_brick|j2_increment|j2_origin|midpoint_correction|modal_projection|overlap_weights|remap_energy|site_fit|slab_elasticity)\\.h$"
+            "^cpu/multiscale/internal/(moving_crossings|moving_moments|moving_transfer|nodal_force|prescribed_path)\\.h$"
+            "^cpu/multiscale/internal/(bath_verlet|bond_path|brick_embedding|clamped_balance|eam_difference|eam_work|embedded_eam|embedded_fields|embedded_step|site_pairs|weighted_eam)\\.h$"
+            "^cpu/multiscale/internal/(projected_slab|projected_ties|sliding_transfer|traction_filter|traction_mesh|traction_ties)\\.h$"
+            "^cpu/multiscale/internal/(thermal_(assembly|contact|diffusion|mode|patch|star|step|surface|window))\\.h$"
         )
     endif()
     if(NOT ATV_BUILD_ANALYSIS)
@@ -136,6 +142,7 @@ function(atv_install_headers target)
             "^(cpu|cuda)/(frame|finite_element|multiscale)/molpy_exchange\\.(h|cuh)$"
             "^cpu/task/"
             "^cpu/multiscale/internal/classical_nonbonded\\.h$"
+            "^cpu/multiscale/internal/(eam_difference|eam_work|embedded_eam|embedded_fields|embedded_step|weighted_eam)\\.h$"
             "^cpu/potentials/(eam|eam_potential|sw)\\.h$"
             "^molpy\\.hpp$"
         )

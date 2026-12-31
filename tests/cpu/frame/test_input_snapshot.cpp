@@ -123,3 +123,30 @@ TEST(FrameInputSnapshot, ChangesHonoursColumnSelection)
     frame.span(kAtom_x)[0] += .1;
     EXPECT_EQ(snapshot.changes(frame, positions), InputChange::Geometry);
 }
+
+TEST(FrameInputSnapshot, ChangesSeparatesSelectedKickInputsFromFixedGeometry)
+{
+    auto frame = inputs();
+    constexpr ColKey<AccReal> load{"nodes", "uz_load", kDynamicFieldId, ColDType::Acc};
+    constexpr ColKey<AccReal> speed{"nodes", "vx", kDynamicFieldId, ColDType::Acc};
+    constexpr ColKey<AccReal> reference{"nodes", "x", kDynamicFieldId, ColDType::Acc};
+    frame.blocks.emplace("nodes", cpu::Block(1));
+    for (const auto& key : {load, speed, reference})
+        frame.block("nodes").insert(key.key, {.dtype = key.dtype});
+    const auto selected = [](std::string_view block, const cpu::ColumnRef& column) {
+        return block == "nodes" || (block == "atoms" && column.key == "fx");
+    };
+    cpu::FrameInputSnapshot snapshot;
+    snapshot.capture(frame, selected);
+    frame.span(load)[0] = 1;
+    EXPECT_EQ(snapshot.changes(frame, selected), InputChange::Geometry);
+    snapshot.capture(frame, selected);
+    frame.span(kAtom_fx)[0] = 2;
+    EXPECT_EQ(snapshot.changes(frame, selected), InputChange::Geometry);
+    snapshot.capture(frame, selected);
+    frame.span(speed)[0] = 3;
+    EXPECT_EQ(snapshot.changes(frame, selected), InputChange::Velocity);
+    snapshot.capture(frame, selected);
+    frame.span(reference)[0] = 4;
+    EXPECT_EQ(snapshot.changes(frame, selected), InputChange::Identity);
+}

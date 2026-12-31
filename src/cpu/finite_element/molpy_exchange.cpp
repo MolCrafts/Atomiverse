@@ -50,6 +50,12 @@ void insert_column(Frame& dst, const ColKey<T>& key, const Values& values)
     std::copy(values.begin(), values.end(), dst.span(key).data());
 }
 
+void copy_node_positions(const molrs::FrameRef& src, Frame& mesh)
+{
+    for (const auto& axis : kNodePosition)
+        insert_column(mesh, axis, molrs::frame_column_f64(src, axis.block, axis.key));
+}
+
 } // namespace
 
 void internal::read_j2_history(const molrs::FrameRef& src, Frame& mesh)
@@ -69,16 +75,21 @@ void internal::read_j2_history(const molrs::FrameRef& src, Frame& mesh)
     }
 }
 
+void internal::read_node_positions(const molrs::FrameRef& src, Frame& mesh)
+{
+    mesh.blocks.emplace("nodes", Block(row_count(src, "nodes")));
+    copy_node_positions(src, mesh);
+}
+
 Frame from_molpy(const molrs::FrameRef& src, std::span<const Unknown> unknowns, bool contact)
 {
     Frame dst;
     dst.blocks.emplace("nodes", Block(row_count(src, "nodes")));
     dst.blocks.emplace("elements", Block(row_count(src, "elements")));
+    copy_node_positions(src, dst);
     const auto real = [&](const ColKey<AccReal>& key) {
         insert_column(dst, key, molrs::frame_column_f64(src, key.block, key.key));
     };
-    for (const auto& axis : kNodePosition)
-        real(axis);
     for (const auto& [value, load, held] : unknowns)
     {
         real(value);

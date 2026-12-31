@@ -19,7 +19,7 @@
 namespace ATV::cpu
 {
 
-/// Stores selected physical input columns, never a complete Frame or results.
+/// Stores selected physical inputs, including any forces the next kick must reuse.
 /// Capture only after a successful run/write-back; compare before continuation.
 /// CPU selects state columns; CUDA selects only fields its transfer supports.
 /// Predicate signature: bool(std::string_view block, const ColumnRef& column).
@@ -143,6 +143,17 @@ class FrameInputSnapshot
   private:
     static InputChange kind_(std::string_view block, std::string_view key)
     {
+        // Only a selector that depends on cached forces includes them.
+        // Refresh both sides at the current positions after a force edit.
+        if ((block == "nodes" || block == "atoms") && (key == "fx" || key == "fy" || key == "fz"))
+            return InputChange::Geometry;
+        if (block == "nodes")
+        {
+            if (key == "vx" || key == "vy" || key == "vz")
+                return InputChange::Velocity;
+            if (key.ends_with("_load") || key.ends_with("_held"))
+                return InputChange::Geometry;
+        }
         if (block == "atoms")
         {
             if (key == "x" || key == "y" || key == "z" || key == "image")

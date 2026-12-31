@@ -6,7 +6,7 @@
 #include <string>
 #include <vector>
 
-#include "atomiverse/cpu/component/bias.h"
+#include "atomiverse/cpu/multiscale/internal/nodal_force.h"
 
 namespace ATV::cpu
 {
@@ -20,7 +20,7 @@ namespace ATV::cpu
 /// shares. The nodal fx, fy, fz columns hold the sum with any ContinuumTie
 /// forces. Coordinates must lie in the same image. Use one rank and one
 /// Verlet timestep, with all three nodal displacements present.
-class ContinuumContact : public Bias
+class ContinuumContact : public multiscale::internal::NodalForce
 {
   public:
     /// @brief Apply the same contact penalty to every atom.
