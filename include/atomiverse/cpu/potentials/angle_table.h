@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/component/potential.h"
 #include "atomiverse/cpu/potentials/bonded_cache.h"
 #include "atomiverse/cpu/potentials/force_scratch.h"
+#include "atomiverse/cpu/potentials/internal/angle_grid.h"
 #include <array>
 #include <optional>
 #include <string>
@@ -49,14 +50,7 @@ class AngleTable final : public Potential
     [[nodiscard]] bool trial_invariant() const override { return true; }
 
   private:
-    struct alignas(64) Interval
-    {
-        std::array<double, 4> energy, force;
-    };
-    std::vector<Interval> intervals_;
-    std::vector<double> knots_;
-    double step_;
-    bool spline_;
+    internal::AngleGrid grid_;
     md::BondedTupleCache cache_;
 };
 } // namespace ATV::cpu

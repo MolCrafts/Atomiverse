@@ -438,3 +438,4 @@ pw.pw-blyp,dft/pw-blyp-rks-and-uks-fixed-gaussian-and-mp1-stress
 scf.ueom-ip-ccsd,excited-states/unrestricted-eom-ip-ccsd
 gpw.gpw-charged,dft/charged-periodic-gpw-cells
 md.respa-inner-fixes,molecular-dynamics/rrespa-lammps-run_style-respa
+potentials.sw-angle-table,force-fields/stillinger-weber

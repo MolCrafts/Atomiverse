@@ -3054,6 +3054,9 @@ METHODS = [
     Method("bond-gaussian", chain, classical(None, lambda: atv.potentials.bond.Gaussian([
         (300., [(1., 0.4, 1.5)]), (350., [(0.75, 0.375, 1.0), (0.3125, 0.5, 1.625)]),
     ])), _ISOLATED, (_FF,)),
+    Method("sw-angle-table", silicon, classical(3.8, lambda: atv.potentials.StillingerWeber(
+        "Si", angle_tables={("Si",) * 3: ([0, 90, 180], [10, 0.1, 6.4], [0.2, 0.02, -0.16], 129, "spline", (-0.002, -0.002))},
+    )), _CRYSTAL, _PAIRS),
     Method("bond-harmonic-restrain", lambda: replace(
         chain(), cell=np.diag([12., 13., 14.]), xyz=chain().xyz * [1.1, 0.9, 1.2] + 2,
     ), _bond_harmonic_restrain, frozenset({FORCE, STRESS}), (_FF,)),

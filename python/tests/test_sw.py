@@ -1,6 +1,7 @@
 """Stillinger-Weber construction and public Evaluate contracts."""
 
 import gc
+from itertools import product
 
 import molpy
 import numpy as np
@@ -116,3 +117,49 @@ def test_md_set_evaluator_runs_the_same_potential_as_evaluate():
     assert frame.meta["energy"] == pytest.approx(reference.meta["energy"])
     for key in ("fx", "fy", "fz"):
         np.testing.assert_allclose(frame["atoms"][key], reference["atoms"][key], atol=1e-12)
+
+
+def _tables():
+    row = ([0, 31, 88, 134, 180], [1.7, 0.91, 0.18, 0.44, 1.31], [0, 0.023, 0.004, -0.012, 0], 12, "linear", None)
+    return dict.fromkeys(product(("Ga", "N"), repeat=3), row)
+
+
+@pytest.mark.parametrize("mode", ["linear", "spline"])
+def test_angle_tables_reach_the_potential(mode):
+    # The numbers are pinned in tests/cpu/potentials/test_sw.cpp.
+    row = ([0, 90, 180], [10, 0.1, 6.4], [0.2, 0.02, -0.16], 129, mode, (-0.002, -0.002))
+    energies = []
+    for tables in (None, {("Si",) * 3: row}):
+        frame = _trimer()
+        sw = StillingerWeber("Si", angle_tables=tables)
+        driver = atv.Evaluate(units="metal").set_evaluator(sw)
+        driver.set_neighbor(atv.neighbor.NeighborList(sw.neighbor_cutoff, 0.3))
+        driver.run(frame)
+        energies.append(frame.meta["energy_pair"])
+    assert np.isfinite(energies).all()
+    assert energies[0] != energies[1]
+
+
+def test_constructor_requires_complete_angle_tables():
+    tables = _tables()
+    with pytest.raises(ValueError, match="threebody"):
+        StillingerWeber("GaN", threebody=False, angle_tables=tables)
+    row = tables.pop(("Ga", "N", "Ga"))
+    with pytest.raises(ValueError, match="ordered triple"):
+        StillingerWeber("GaN", angle_tables=tables)
+    tables["Si", "N", "Ga"] = row
+    with pytest.raises(ValueError, match="missing angle table"):
+        StillingerWeber("GaN", angle_tables=tables)
+
+
+def test_run_rejects_overlapping_atoms():
+    frame = _trimer()
+    for axis in "xyz":
+        col = np.array(frame["atoms"][axis])
+        col[1] = col[0]
+        frame["atoms"].insert(axis, col)
+    sw = StillingerWeber("Si")
+    driver = atv.Evaluate(units="metal").set_evaluator(sw)
+    driver.set_neighbor(atv.neighbor.NeighborList(sw.neighbor_cutoff, 0.3))
+    with pytest.raises(ValueError, match="overlap"):
+        driver.run(frame)

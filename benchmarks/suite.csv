@@ -437,3 +437,4 @@ pw.blyp-occupation-stress,dft/pw-blyp-rks-and-uks-fixed-gaussian-and-mp1-stress,
 scf.ueom-ip-ccsd,excited-states/unrestricted-eom-ip-ccsd,PySCF,--size 8 --threads 1
 gpw.charged,dft/charged-periodic-gpw-cells,CP2K,--threads 16
 md.respa-inner-fixes,molecular-dynamics/rrespa-lammps-run_style-respa,LAMMPS,--size 36 --steps 100 --threads 1
+md.sw-angle-table,force-fields/stillinger-weber,LAMMPS,--threads 1

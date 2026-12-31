@@ -46,75 +46,81 @@ AngleTable::AngleTable(const std::vector<std::vector<double>>& angles_deg,
                        const std::vector<std::vector<double>>& energies,
                        const std::vector<std::vector<double>>& forces_per_degree, int points,
                        const std::string& interpolation, const std::vector<std::optional<std::array<double, 2>>>& fp)
-    : spline_(interpolation == "spline")
+    : grid_(angles_deg.size(), points, interpolation)
 {
     const auto types = angles_deg.size();
-    if (!types || energies.size() != types || forces_per_degree.size() != types || (!fp.empty() && fp.size() != types))
+    if (energies.size() != types || forces_per_degree.size() != types || (!fp.empty() && fp.size() != types))
+        throw std::invalid_argument("AngleTable: supply matching rows per angle type");
+    for (std::size_t t = 0; t < types; ++t)
+        grid_.fit(t, angles_deg[t], energies[t], forces_per_degree[t], fp.empty() ? std::nullopt : fp[t]);
+}
+
+internal::AngleGrid::AngleGrid(std::size_t types, int points, const std::string& interpolation)
+    : spline_(interpolation == "spline")
+{
+    if (!types)
         throw std::invalid_argument("AngleTable: supply matching rows per angle type");
     if (points < 2 || (!spline_ && interpolation != "linear"))
         throw std::invalid_argument("AngleTable: use linear or spline and at least two lookup points");
-    const double step = units::pi / (points - 1);
-    step_ = step;
-    // Form the fraction first to preserve the exact midpoint on odd grids.
-    knots_.resize(points);
-    // Each type occupies one contiguous run of cache-line-sized polynomials.
     if (types > intervals_.max_size() / points)
         throw std::length_error("AngleTable: lookup grid too large");
+    inv_step_ = 1 / (units::pi / (points - 1));
     intervals_.resize(types * points);
+    knots_.resize(points);
+    // Form the fraction first to preserve the exact midpoint on odd grids.
     for (int k = 0; k < points; ++k)
         knots_[k] = (static_cast<double>(k) / (points - 1)) * units::pi;
-    for (std::size_t t = 0; t < types; ++t)
+}
+
+void internal::AngleGrid::fit(std::size_t t, std::vector<double> x, const std::vector<double>& e, std::vector<double> q,
+                              std::optional<std::array<double, 2>> ends)
+{
+    const int points = static_cast<int>(knots_.size());
+    const double step = units::pi / (points - 1);
+    use_radians(x, e, q);
+    const auto n = x.size();
+    const auto slopes = ends ? std::array{(*ends)[0] * degrees * degrees, (*ends)[1] * degrees * degrees}
+                             : std::array{(q[1] - q[0]) / (x[1] - x[0]), (q.back() - q[n - 2]) / (x.back() - x[n - 2])};
+    for (std::size_t end = 0; end < slopes.size(); ++end)
     {
-        auto x = angles_deg[t];
-        auto q = forces_per_degree[t];
-        const auto& e = energies[t];
-        use_radians(x, e, q);
-        const auto n = x.size();
-        const auto ends = fp.empty() ? std::nullopt : fp[t];
-        const auto slopes =
-            ends ? std::array{(*ends)[0] * degrees * degrees, (*ends)[1] * degrees * degrees}
-                 : std::array{(q[1] - q[0]) / (x[1] - x[0]), (q.back() - q[n - 2]) / (x.back() - x[n - 2])};
-        for (std::size_t end = 0; end < slopes.size(); ++end)
+        if (!std::isfinite(slopes[end]))
         {
-            if (!std::isfinite(slopes[end]))
+            throw std::invalid_argument("AngleTable: nonfinite force slope for angle type " + std::to_string(t) +
+                                        (end == 0 ? " at 0 degrees" : " at 180 degrees"));
+        }
+    }
+    auto de = internal::curvature(x, e, -q.front(), -q.back());
+    auto dq = internal::curvature(x, q, slopes[0], slopes[1]);
+    std::vector<double> energy(points);
+    std::vector<double> force(points);
+    std::size_t i = 0;
+    for (int k = 0; k < points; ++k)
+    {
+        std::tie(energy[k], force[k]) = internal::sample_spline(x, e, q, de, dq, knots_[k], i);
+    }
+    if (spline_)
+    {
+        de = internal::curvature(knots_, energy, -force.front(), -force.back());
+        dq = internal::curvature(knots_, force, slopes[0], slopes[1]);
+    }
+    auto* grid = intervals_.data() + t * points;
+    // A constant final entry avoids cancellation at the straight angle.
+    grid[points - 1] = {{e.back()}, {q.back()}};
+    for (int k = 0; k < points - 1; ++k)
+    {
+        // Expand the clamped cubic in the fractional interval coordinate.
+        auto coefficients = [&](const auto& y, const auto& d) {
+            const double l = spline_ ? d[k] * step * step / 6 : 0;
+            const double r = spline_ ? d[k + 1] * step * step / 6 : 0;
+            std::array c{y[k], y[k + 1] - y[k] - 2 * l - r, 3 * l, r - l};
+            for (double v : c)
             {
-                throw std::invalid_argument("AngleTable: nonfinite force slope for angle type " + std::to_string(t) +
-                                            (end == 0 ? " at 0 degrees" : " at 180 degrees"));
+                if (!std::isfinite(v))
+                    throw std::invalid_argument("AngleTable: nonfinite spline coefficients");
             }
-        }
-        auto de = internal::curvature(x, e, -q.front(), -q.back());
-        auto dq = internal::curvature(x, q, slopes[0], slopes[1]);
-        std::vector<double> energy(points);
-        std::vector<double> force(points);
-        std::size_t i = 0;
-        for (int k = 0; k < points; ++k)
-        {
-            std::tie(energy[k], force[k]) = internal::sample_spline(x, e, q, de, dq, knots_[k], i);
-        }
-        if (spline_)
-        {
-            de = internal::curvature(knots_, energy, -force.front(), -force.back());
-            dq = internal::curvature(knots_, force, slopes[0], slopes[1]);
-        }
-        auto* grid = intervals_.data() + t * points;
-        // A constant final entry avoids cancellation at the straight angle.
-        grid[points - 1] = {{e.back()}, {q.back()}};
-        for (int k = 0; k < points - 1; ++k)
-        {
-            // Expand the clamped cubic in the fractional interval coordinate.
-            auto coefficients = [&](const auto& y, const auto& d) {
-                const double l = spline_ ? d[k] * step * step / 6 : 0;
-                const double r = spline_ ? d[k + 1] * step * step / 6 : 0;
-                std::array c{y[k], y[k + 1] - y[k] - 2 * l - r, 3 * l, r - l};
-                for (double v : c)
-                {
-                    if (!std::isfinite(v))
-                        throw std::invalid_argument("AngleTable: nonfinite spline coefficients");
-                }
-                return c;
-            };
-            grid[k] = {coefficients(energy, de), coefficients(force, dq)};
-        }
+            return c;
+        };
+        grid[k] = {coefficients(energy, de), coefficients(force, dq)};
     }
 }
 
@@ -127,36 +133,15 @@ void AngleTable::build(const BuildContext& ctx)
 
 void AngleTable::launch(const LaunchContext& ctx)
 {
-    const double inv_step = 1 / step_;
     auto evaluate = [&]<bool Spline> {
-        internal::angle_loop(ctx, cache_, intervals_.size() / knots_.size(), "AngleTable",
-                             [&]<bool Gradient>(int type, double cosine) {
-                                 const auto* grid = intervals_.data() + type * knots_.size();
-                                 const double theta = std::acos(cosine);
-                                 // Measure from the nearest knot in radians. Scaling theta
-                                 // directly can round a nearby angle onto the knot.
-                                 // acos is nonnegative, so truncation rounds the shifted
-                                 // coordinate down. Select the interval while scaling the
-                                 // residual, without a data-dependent branch at its midpoint.
-                                 // NOLINTNEXTLINE(bugprone-incorrect-roundings): theta >= 0, and lround would call libm
-                                 const int nearest = static_cast<int>(theta * inv_step + 0.5);
-                                 const double delta = theta - knots_[nearest];
-                                 const int left = delta < 0;
-                                 const int i = nearest - left;
-                                 const double offset = delta * inv_step;
-                                 const double b = offset + left;
-                                 auto value = [&](const auto& c) {
-                                     if constexpr (Spline)
-                                         return c[0] + b * (c[1] + b * (c[2] + b * c[3]));
-                                     return c[0] + b * c[1];
-                                 };
-                                 double a = 0;
-                                 if constexpr (Gradient)
-                                     a = value(grid[i].force) / std::max(0.001, std::sqrt(1 - cosine * cosine));
-                                 return std::pair{value(grid[i].energy), a};
-                             });
+        internal::angle_loop(ctx, cache_, grid_.types(), "AngleTable", [&]<bool Gradient>(int type, double cosine) {
+            auto [energy, torque] = grid_.sample<Spline, Gradient>(type, std::acos(cosine));
+            if constexpr (Gradient)
+                torque /= std::max(0.001, std::sqrt(1 - cosine * cosine));
+            return std::pair{energy, torque};
+        });
     };
-    if (spline_)
+    if (grid_.spline())
     {
         evaluate.operator()<true>();
     }

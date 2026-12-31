@@ -426,7 +426,9 @@ def test_respa_level_of_a_bias_reaches_the_driver():
             [[8, 9, 10], [9.2, 9.3, 10.2]], np.array([12.0, 16.0]), 20, style="metal", charge=[0.75, -0.5], types=[1, 2]
         )
         frame["atoms"].insert("tag", np.array([1, 2], dtype=np.int32))
-        frame["bonds"] = _block({k: np.array([v], dtype=np.uint32) for k, v in {"atomi": 0, "atomj": 1, "type_id": 1}.items()})
+        frame["bonds"] = _block(
+            {k: np.array([v], dtype=np.uint32) for k, v in {"atomi": 0, "atomj": 1, "type_id": 1}.items()}
+        )
         sim = atv.md.MD(units="metal")
         sim.set_respa([2, 3], levels)
         sim.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
