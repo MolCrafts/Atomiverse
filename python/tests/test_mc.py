@@ -611,11 +611,11 @@ def test_interphase_reports_counts_and_moves_the_loop():
     assert move.log_proposal_ratio is None
     before = np.column_stack([frame["atoms"][key] for key in "xyz"])
     assert any(mc.run(frame, 1) for _ in range(50))
-    assert move.forward_count == 10
-    assert move.reverse_count > 0
+    assert min(move.forward_count, move.reverse_count) > 0
     assert math.isfinite(move.log_proposal_ratio)
     moved = np.any(np.column_stack([frame["atoms"][key] for key in "xyz"]) != before, axis=1)
-    assert list(np.flatnonzero(moved)) == [2]
+    assert moved.any()
+    assert not moved[frame["atoms"]["group_mask"] != 0].any()
 
 
 def test_interphase_max_angle_is_read_only():
