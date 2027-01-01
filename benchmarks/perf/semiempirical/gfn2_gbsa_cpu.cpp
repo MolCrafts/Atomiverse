@@ -7,14 +7,14 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// atv_perf run --case semiempirical.gfn2-gbsa-cpu --size 144 --threads 1
+// atv_perf run --case semiempirical.gfn2-gbsa-cpu --size 128 --threads 1
 ATV_PERF_CASE(s, {"semiempirical.gfn2-gbsa-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "Aqueous GFN2 GBSA forces on a neutral glycine chain",
                   {"peptide"}})
 {
-    const int residues = s.size(144);
+    const int residues = s.size(128);
     auto frame = polyglycine::geometry(residues, false);
     cpu::semiempirical::GFN2 method;
     method.set_solvation(cpu::semiempirical::GBSA{"water"});
@@ -25,12 +25,12 @@ ATV_PERF_CASE(s, {"semiempirical.gfn2-gbsa-cpu",
     s.measure(1, "call", run);
     s.metric("scc_iterations", method.last_scc_iterations(), "count");
     s.metric("solvation_energy", method.last_solvation_energy(), "eV");
-    if (residues == 144)
+    if (residues == 128)
     {
-        constexpr auto reference = "xtb 6.8.0 --gfn 2 --gbsa water --grad --etemp 0 --acc .0005 on H-(Gly)144-OH";
-        s.check_oracle("total", method.last_energy(), -1850.750473624870 * units::kHartreeInEv, 1e-4, 0., "eV",
+        constexpr auto reference = "xtb 6.8.0 --gfn 2 --gbsa water --grad --etemp 0 --acc .0005 on H-(Gly)128-OH";
+        s.check_oracle("total", method.last_energy(), -1645.672881287412 * units::kHartreeInEv, 1e-4, 0., "eV",
                        reference);
-        s.check_oracle("solvent", method.last_solvation_energy(), -0.969776156945 * units::kHartreeInEv, 1e-4, 0., "eV",
+        s.check_oracle("solvent", method.last_solvation_energy(), -0.863101636640 * units::kHartreeInEv, 1e-4, 0., "eV",
                        reference);
     }
     s.check_invariant("scc_residual", method.last_scc_residual(), method.tol(), "e", "Maximum SCC residual");

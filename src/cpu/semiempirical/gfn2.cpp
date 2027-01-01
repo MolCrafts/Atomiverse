@@ -2695,7 +2695,11 @@ void GFN2::build(const BuildContext& ctx)
     evaluation_ = std::make_shared<Evaluation>(*this, ctx.frame);
     evaluation_->prepare(ctx, shells, nbf);
     if (solvation_)
+    {
+        if (!solvation_->solvent)
+            throw std::logic_error("GFN2: a fitted GBSA solvent name is required");
         evaluation_->solvent.emplace(*solvation_->solvent, n);
+    }
 }
 
 void GFN2::invalidate_inputs(InputChange changes, const BuildContext& ctx)
