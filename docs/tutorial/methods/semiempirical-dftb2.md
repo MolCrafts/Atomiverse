@@ -18,8 +18,7 @@ stress [eV/Å³] and writes
 the extensive virial on `kStress` [eV, Voigt `(xx,yy,zz,xy,xz,yz)`]. Other
 unit styles use their own pressure and energy units, and the `last_*()`
 results follow the same units. When mounted in Evaluate, the method accumulates the requested energy, force and
-supported stress contributions. +U has no cell-stress implementation; direct
-`calc_stress(frame)` rejects it. Mulliken data are also read back
+supported stress contributions. Mulliken data are also read back
 through `last_charges()` / `last_mulliken_spin()`. Linear-response
 excitations on the same object are on [TD-DFTB](semiempirical-td-dftb.md#td-dftb-h2);
 the third-order extension is [DFTB3](semiempirical-dftb3.md#dftb3-water-mio).
@@ -96,6 +95,30 @@ The BJ defaults are `s6 = 1`, `s8 = 0.5883`, `a1 = 0.5719`
 and `a2 = 3.6017` Bohr. Changing them leaves the ATM scale at one.
 Subtract `last_e_disp()` from a two-body solve at the same geometry and
 cutoff from the combined result to isolate the ATM energy.
+
+## Equal-filling +U stress
+
+For the same periodic water frame, use mio at Γ and 0 K. The array index
+is the atomic number. A zero value turns off the correction for that element.
+
+```python
+d = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.lattice)
+d.set_convergence(1e-11)  # e
+u = [0.0] * 96
+u[1], u[8] = 1.0, 4.0  # eV for H and O
+d.set_spin(u_eff=u)
+stress = d.calc_stress(frame)  # eV/Å³, including tensor shear
+```
+
+The energy adds \(E_U=\sum_A U_A n_A(1-n_A/N_A)/2\) after SCC, where
+\(n_A\) is the valence count minus the reported charge and \(N_A\) is twice
+the number of atomic orbitals. Strain changes these populations. To include
+that response, hold \(v_A=U_A(1/2-n_A/N_A)\) fixed and add
+\(\lambda\sum_A v_A n_A\) to the SCC functional. Its derivative with respect
+to \(\lambda\) at stationarity is \(\sum_A v_A n_A\). Differentiating the
+stress with respect to \(\lambda\) therefore gives the +U stress correction.
+Two opposite shifts of at most 1 meV give the central difference. The
+reported charges and energy belong to the unshifted system.
 
 ## Molecular on-site correction
 

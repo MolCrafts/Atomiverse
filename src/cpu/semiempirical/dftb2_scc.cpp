@@ -84,7 +84,8 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
                                                   const std::vector<int>& ao0, const int* type, const StorageReal* x,
                                                   const StorageReal* y, const StorageReal* z, const cpu::Box& box,
                                                   const internal::GammaLattice& gam, double tol, int max_iter,
-                                                  double mix_beta, const double* dq_guess, Runtime* host)
+                                                  double mix_beta, const double* dq_guess, Runtime* host,
+                                                  const double* field)
 {
     if (n_occ > n_ao)
         throw std::runtime_error("DFTB2: n_occ exceeds basis size");
@@ -114,7 +115,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
         [&] {
             for (int a = 0; a < n_at; ++a)
             {
-                const double shift = gam.potential(dq, a);
+                const double shift = gam.potential(dq, a) + (field ? field[a] : 0.);
                 std::fill(shift_a.begin() + ao0[a], shift_a.begin() + ao0[a + 1], shift);
             }
             apply_shift(H0, S, shift_a, H);
@@ -216,7 +217,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
                                                     const StorageReal* y, const StorageReal* z, const cpu::Box& box,
                                                     const internal::GammaLattice& gam, double tol, int max_iter,
                                                     double mix_beta, const double* dq_guess, const double* spin_guess,
-                                                    const std::vector<double>& spin_w_ev, Runtime* host)
+                                                    const std::vector<double>& spin_w_ev, Runtime* host,
+                                                    const double* field)
 {
     if (n_alpha > n_ao || n_beta > n_ao)
         throw std::runtime_error("DFTB2: n_alpha/n_beta exceeds basis size");
@@ -264,7 +266,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
                 shells->contract(mspin);
             for (int a = 0; a < n_at; ++a)
             {
-                const double charge_shift = gam.potential(dq, a);
+                const double charge_shift = gam.potential(dq, a) + (field ? field[a] : 0.);
                 for (int i = ao0[a]; i < ao0[a + 1]; ++i)
                 {
                     const double spin_shift = shells ? shells->shift[shells->ao_shell[i]] : spin_w_ev[a] * mspin[a];
@@ -376,7 +378,7 @@ SccResult DFTB2::Workspace::scc_total(int n_at, int n_ao, const Occupancy& occ,
                                       const cpu::Box& box, const internal::GammaLattice& gam, double tol, int max_iter,
                                       double mix_beta, const double* dq_guess, const double* spin_guess,
                                       const ATV::electronic::MonkhorstPack& k_points,
-                                      const std::vector<double>& spin_w_ev, Runtime* host)
+                                      const std::vector<double>& spin_w_ev, Runtime* host, const double* field)
 {
     const bool multi_k = !k_points.is_gamma_only();
     if (multi_k)
@@ -393,10 +395,10 @@ SccResult DFTB2::Workspace::scc_total(int n_at, int n_ao, const Occupancy& occ,
     if (!occ.unrestricted)
     {
         return scc_energy_restricted(n_at, n_ao, occ.n_alpha, el, ao0, type, x, y, z, box, gam, tol, max_iter, mix_beta,
-                                     dq_guess, host);
+                                     dq_guess, host, field);
     }
     return scc_energy_unrestricted(n_at, n_ao, occ.n_alpha, occ.n_beta, el, ao0, type, x, y, z, box, gam, tol, max_iter,
-                                   mix_beta, dq_guess, spin_guess, spin_w_ev, host);
+                                   mix_beta, dq_guess, spin_guess, spin_w_ev, host, field);
 }
 
 double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
@@ -409,7 +411,7 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
                                     const std::array<std::vector<StorageReal>, 3>* positions)
 {
     const int n_at = f.nlocal();
-    const int* type = f.span(kAtom_atomic_number).data();
+    const int* type = spin_species.data();
     // The SK and Ewald image bounds assume central-cell positions. Direct
     // calls can start many cells away. Keep the caller's image flags intact.
     if (periodic && !host && !positions)
@@ -485,38 +487,60 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
     if (!((with_forces || with_stress) && have_orbitals))
         return energy;
 
-    // The gradient uses pair derivatives and the converged densities only.
-    // Reuse H0 and S after their last read in the SCC energy.
-    auto& Wa = H0;
-    auto& Wb = S;
-    if (occ.unrestricted)
-    {
-        weighted_density(*res.Ca, *res.eps_a, n_ao, res.n_alpha, 1., Wa, scaled);
-        weighted_density(*res.Cb, *res.eps_b, n_ao, res.n_beta, 1., Wb, scaled);
-        analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, res.dq, out_spin, spin_w_ev, Wa, Wb, fx, fy,
-                               fz, with_forces, stress, P, Pb, shells ? &*shells : nullptr);
-    }
-    else
-    {
-        // Both spin channels share half of the restricted P and W.
-        if (filling)
+    auto gradient = [&](const SccResult& solution, double* tensor, const double* field) {
+        // The gradient uses pair derivatives and the converged densities only.
+        // Reuse H0 and S after their last read in the SCC energy.
+        auto& Wa = H0;
+        auto& Wb = S;
+        if (occ.unrestricted)
         {
-            filling->density(*res.C, Wa, true);
-            Wa *= 0.5 * units::kHartreeInEv;
+            weighted_density(*solution.Ca, *solution.eps_a, n_ao, solution.n_alpha, 1., Wa, scaled);
+            weighted_density(*solution.Cb, *solution.eps_b, n_ao, solution.n_beta, 1., Wb, scaled);
+            analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, solution.dq, solution.spin, spin_w_ev, Wa,
+                                   Wb, fx, fy, fz, with_forces, tensor, P, Pb, shells ? &*shells : nullptr, field);
         }
         else
         {
-            const int active = periodic_filling ? periodic_filling->active_columns(0) : res.n_occ;
-            weighted_density(*res.C, *res.eps, n_ao, active, 1., Wa, scaled);
+            // Both spin channels share half of the restricted P and W.
+            if (filling)
+            {
+                filling->density(*solution.C, Wa, true);
+                Wa *= 0.5 * units::kHartreeInEv;
+            }
+            else
+            {
+                const int active = periodic_filling ? periodic_filling->active_columns(0) : solution.n_occ;
+                weighted_density(*solution.C, *solution.eps, n_ao, active, 1., Wa, scaled);
+            }
+            // dE_on/dS = (TP + PT)/2. The gradient subtracts Wa once per spin.
+            if (onsite)
+                onsite->add_shift(P, ao0, -0.25, Wa);
+            const auto half_density = 0.5 * P;
+            analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, solution.dq, solution.spin, spin_w_ev, Wa,
+                                   Wa, fx, fy, fz, with_forces, tensor, half_density, half_density, nullptr, field);
         }
-        // dE_on/dS = (TP + PT)/2. The gradient subtracts Wa once per spin.
-        if (onsite)
-            onsite->add_shift(P, ao0, -0.25, Wa);
-        const auto half_density = 0.5 * P;
-        analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, res.dq, res.spin, spin_w_ev, Wa, Wa, fx, fy,
-                               fz, with_forces, stress, half_density, half_density);
+    };
+    gradient(res, stress, nullptr);
+    if (with_stress && owner->has_hubbard_u())
+    {
+        // For the stationary SCC energy with an extra λ v·n, dE/dλ = v·n.
+        // Interchange strain and λ derivatives, holding v = dE_U/dn fixed.
+        // Two field solves give all six components including charge relaxation.
+        const double step = hubbard_field(f, out_dq);
+        auto probe = [&] {
+            const auto shifted = scc_total(n_at, n_ao, occ, el, ao0, type, x, y, z, f.box, gam, tol, max_iter, mix_beta,
+                                           out_dq.data(), out_spin.data(), k_points, spin_w_ev, host, dV.data());
+            std::array<double, 6> tensor{};
+            gradient(shifted, tensor.data(), dV.data());
+            return tensor;
+        };
+        const auto plus = probe();
+        for (double& v : dV)
+            v = -v;
+        const auto minus = probe();
+        for (std::size_t i = 0; i < out_stress.size(); ++i)
+            out_stress[i] += (plus[i] - minus[i]) / (2. * step);
     }
-
     return energy;
 }
 

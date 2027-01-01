@@ -672,6 +672,8 @@ void bind_semiempirical(nb::module_& m)
              "uses the diagonal of the highest occupied shell (H W_ss, C/N/O "
              "W_pp); shell_resolved uses the full matrices, for open-shell mio "
              "clusters. u_eff is the DFTB+U parameter per atomic number [eV], for "
+             "mio at 0 K. For calc_stress with u_eff use a lattice at Gamma. "
+             "The stress includes the response of the SCC charges. For clusters use "
              "mio at Gamma without stress. An omitted argument is off.")
         .def_prop_ro("spin_w_ha", &DFTB2::spin_w_ha, "Spin constants per element [Hartree].")
         .def_prop_ro("shell_resolved_spin", &DFTB2::shell_resolved_spin,
