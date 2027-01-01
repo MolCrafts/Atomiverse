@@ -315,3 +315,54 @@ TEST(DFTB2, SetHubbardCorrectionRejectsConflictingModelsInEitherOrder)
     method.set_onsite_correction(rows);
     EXPECT_THROW(method.set_hubbard_correction(p), std::invalid_argument);
 }
+
+TEST(DFTB2, CalcForcesRecoversDegenerateMoleculeWithInactiveHubbardBlocks)
+{
+    // DFTB+ 26.1, neutral restricted O2 along x at 1.21 angstrom, mio-1-1 O=p,
+    // Fermi 0 K, SCC 1e-10 e. Without OrbitalPotential the two pi* levels
+    // coincide. Rotating their orbitals must not prevent charge convergence.
+    // Controls use FLL Shells={2} or {1 2}, UJ=2 eV. results.tag Mermin
+    // energy [eV], first x force [eV/angstrom], detailed.out s population [e].
+    struct Pin
+    {
+        double energy, fx, s;
+    };
+    constexpr Pin plain[] = {{-176.2425831120, -0.436135312, 1.79452451}, {-176.2414010127, -0.443717255, 1.79458872}};
+    constexpr Pin p[] = {{-174.2852807421, -0.179756514, 1.79219336}, {-174.2840716765, -0.187509026, 1.79225968}};
+    constexpr Pin sp[] = {{-174.2622880075, -0.410746534, 1.79545815}, {-174.2611166263, -0.418268619, 1.79552209}};
+    auto frame = qm::make_o2(1.21);
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    method.set_convergence(1e-10);
+    method.set_max_iter(300);
+    for (bool shell : {false, true})
+    {
+        method.set_shell_resolved_scc(shell);
+        auto check = [&](int z, const char* block, double u, const Pin& pin) {
+            SCOPED_TRACE(::testing::Message() << "shell SCC=" << shell << " Z=" << z << " " << block << " U-J=" << u);
+            method.set_hubbard_correction({{z, {block, u}}});
+            ASSERT_NO_THROW(method.calc_forces(frame));
+            EXPECT_LE(method.last_scc_residual(), method.tol());
+            EXPECT_NEAR(method.last_energy(), pin.energy, 1e-5);
+            if (u == 0. || z != 8)
+            {
+                EXPECT_DOUBLE_EQ(method.last_e_u(), 0.);
+            }
+            const auto& populations = method.last_shell_populations();
+            ASSERT_EQ(populations.size(), 4u);
+            for (int a = 0; a < 2; ++a)
+            {
+                EXPECT_NEAR(populations[2 * a], pin.s, 1e-5);
+                EXPECT_NEAR(populations[2 * a + 1], 6. - pin.s, 1e-5);
+                EXPECT_NEAR(frame.span(kAtom_charge)[a], 0., 1e-5);
+                EXPECT_NEAR(frame.span(kAtom_fx)[a], a == 0 ? pin.fx : -pin.fx, 1e-4);
+                EXPECT_NEAR(frame.span(kAtom_fy)[a], 0., 1e-4);
+                EXPECT_NEAR(frame.span(kAtom_fz)[a], 0., 1e-4);
+            }
+        };
+        check(8, "p", 2., p[shell]);
+        check(8, "sp", 2., sp[shell]);
+        for (const char* block : {"s", "p", "sp"})
+            check(8, block, 0., plain[shell]);
+        check(7, "p", 2., plain[shell]); // No nitrogen in this frame.
+    }
+}
