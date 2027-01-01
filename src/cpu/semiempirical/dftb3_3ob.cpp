@@ -181,14 +181,14 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
     {
         if (method.spin_w_ha().empty())
             throw std::invalid_argument("DFTB3: supply spin constants with set_spin before evaluating an open shell");
-        spin.emplace();
-        bind_spin(method);
-        spin->charge.resize(n);
-        spin->diag.resize(m);
-        spin->magnetic.resize(m);
-        spin->eps.resize({count});
-        spin->h.resize({count, count});
-        spin->p.resize({count, count});
+        auto& channel = spin.emplace();
+        bind_spin(channel.layout, method);
+        channel.charge.resize(n);
+        channel.diag.resize(m);
+        channel.magnetic.resize(m);
+        channel.eps.resize({count});
+        channel.h.resize({count, count});
+        channel.p.resize({count, count});
     }
     if (!mesh)
     {
@@ -199,9 +199,8 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
 
 // Atomic spin is a one-site block per atom. Both resolutions then use
 // the same contraction, Mulliken differences and overlap derivative.
-void Dftb3Density::bind_spin(const DFTB3& method)
+void Dftb3Density::bind_spin(ShellSpin& layout, const DFTB3& method) const
 {
-    auto& layout = spin->layout;
     layout.offset.assign(1, 0);
     layout.ao_shell.clear();
     layout.w_ev.clear();
@@ -230,14 +229,6 @@ void Dftb3Density::initialize(std::vector<double>& q) const
     }
 }
 
-const std::vector<double>& Dftb3Density::charges(const std::vector<double>& q)
-{
-    if (!spin)
-        return q;
-    std::copy_n(q.begin(), n, spin->charge.begin());
-    return spin->charge;
-}
-
 double Dftb3Density::prepare_geometry(Frame& f, const DFTB3& method, const std::array<double, 96>& derivatives,
                                       const DftbImages* images, const PairList* molecule)
 {
@@ -248,7 +239,7 @@ double Dftb3Density::prepare_geometry(Frame& f, const DFTB3& method, const std::
     {
         if (!molecule || molecule->inum != n)
             throw std::runtime_error("DFTB3: register a full NeighborList covering the entire molecule");
-        bind_spin(method);
+        bind_spin(spin->layout, method);
     }
     h0.fill(0.);
     s.fill(0.);
@@ -311,24 +302,30 @@ double Dftb3Density::prepare_geometry(Frame& f, const DFTB3& method, const std::
     return rep;
 }
 
-void Dftb3Density::magnetic_shift(const std::vector<double>& q)
+// Split the joint SCC iterate at the atom count. The charge kernel only
+// sees electron excess, while W acts on the remaining magnetic populations.
+void Dftb3Density::update_spin(Spin& channel, const std::vector<double>& populations)
 {
-    auto& layout = spin->layout;
-    layout.contract(std::span(q).subspan(n));
-    for (int i = 0; i < m; ++i)
-        spin->magnetic[i] = layout.shift[layout.ao_shell[i]] * units::kEvInHartree;
+    auto& layout = channel.layout;
+    auto& charge = channel.charge;
+    auto& magnetic = channel.magnetic;
+    std::copy_n(populations.begin(), charge.size(), charge.begin());
+    layout.contract(std::span(populations).subspan(charge.size()));
+    for (std::size_t i = 0; i < magnetic.size(); ++i)
+        magnetic[i] = layout.shift[layout.ao_shell[i]] * units::kEvInHartree;
 }
 
 void Dftb3Density::shift(const std::vector<double>& q)
 {
-    kernel.molecular_potential(charges(q), v);
+    if (spin)
+        update_spin(*spin, q);
+    kernel.molecular_potential(spin ? spin->charge : q, v);
     for (int a = 0; a < n; ++a)
         std::fill(ao_shift.begin() + offset[a], ao_shift.begin() + offset[a + 1], mesh ? 0.5 * v[a] : v[a]);
     if (mesh)
         return;
     if (spin)
     {
-        magnetic_shift(q);
         for (int i = 0; i < m; ++i)
         {
             spin->diag[i] = ao_shift[i] - spin->magnetic[i];
@@ -392,12 +389,11 @@ double Dftb3Density::populations(const std::vector<double>& q, std::vector<doubl
 }
 
 // E_spin = m^T W m / 2 in eV. Retain Wm in Hartree for the Pulay term.
-double Dftb3Density::spin_energy(const std::vector<double>& q, std::vector<double>& moments)
+double Dftb3Density::spin_energy(const std::vector<double>& q, std::vector<double>& moments) const
 {
     moments.assign(n, 0.);
     if (!spin)
         return 0.;
-    magnetic_shift(q);
     const auto& layout = spin->layout;
     const auto first = q.begin() + n;
     for (int a = 0; a < n; ++a)
@@ -591,11 +587,14 @@ double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, boo
     mutable_scc_iterations_() = iterations;
     scc_residual_ = w.residual;
     w.require_convergence();
-    const auto& charge = w.density.charges(w.q);
+    if (w.density.spin)
+        internal::Dftb3Density::update_spin(*w.density.spin, w.q);
+    const double magnetic_ev = w.density.spin_energy(w.q, last_spin_);
+    const auto& charge = w.density.spin ? w.density.spin->charge : w.q;
     const auto energy = w.density.energy_ev(charge, rep);
     e2_ = energy.second;
     e3_ = energy.third;
-    set_energy_ev_(energy.total + w.density.spin_energy(w.q, last_spin_));
+    set_energy_ev_(energy.total + magnetic_ev);
     mutable_charges_().resize(charge.size());
     std::ranges::transform(charge, mutable_charges_().begin(), std::negate{});
     w.density.publish(f, charge, want_forces, launch_ctx != nullptr, images, stress, molecule);

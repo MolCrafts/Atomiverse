@@ -31,7 +31,6 @@ class Dftb3Density
     // Mix electron excesses [e] followed by alpha minus beta populations [e].
     [[nodiscard]] std::size_t population_count() const { return n + (spin ? spin->layout.shift.size() : 0); }
     void initialize(std::vector<double>& q) const;
-    const std::vector<double>& charges(const std::vector<double>& q);
     void shift(const std::vector<double>& q);
     void diagonalize();
     double populations(const std::vector<double>& q, std::vector<double>& next);
@@ -57,9 +56,9 @@ class Dftb3Density
     std::optional<Spin> spin;
     int unpaired;
     int bind_atoms(Frame& frame);
-    void bind_spin(const DFTB3& method);
-    void magnetic_shift(const std::vector<double>& q);
-    double spin_energy(const std::vector<double>& q, std::vector<double>& moments);
+    void bind_spin(ShellSpin& layout, const DFTB3& method) const;
+    static void update_spin(Spin& channel, const std::vector<double>& populations);
+    double spin_energy(const std::vector<double>& q, std::vector<double>& moments) const;
     int n, m;
     std::vector<int> species, offset;
     std::vector<const basis_data::Dftb3obElement*> el;
