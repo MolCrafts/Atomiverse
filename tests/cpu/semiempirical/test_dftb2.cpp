@@ -282,6 +282,47 @@ TEST(DFTB2, RunRejectsOpenShellWithoutSpinConstants)
                                                 {"spin constants", "set_spin(basis_data::kDftbSpinConstantsPbeHa)"});
 }
 
+TEST(DFTB2, LastElectronCountSurvivesSuccessfulPreparationWithoutEvaluation)
+{
+    // Preparing the same H2 frame does not replace the converged Gamma density.
+    // DFTB+ 26.1, mio-1-1 and 3ob-3-1, 0 K, 0.74 A, dftbp_get_ref_charges: 1 e per H.
+    auto frame = qm::make_h2();
+    cpu::Context context;
+    Plan<cpu::Component> outer;
+    cpu::Runtime runtime;
+    runtime.init();
+    runtime.load(outer);
+    runtime.set_frame(frame);
+    runtime.build_components();
+    for (auto sk : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        SCOPED_TRACE(sk == DftbSkSet::MioSketch ? "mio" : "3ob");
+        auto method = qm::one_cycle(DFTB2{sk});
+        auto check_density = [&](const char* stage) {
+            SCOPED_TRACE(stage);
+            ASSERT_EQ(method.last_occupations().size(), 2u);
+            EXPECT_EQ(method.last_occupations().front(), 2.);
+            EXPECT_NEAR(method.last_electron_count(), 2., 1e-10);
+        };
+        method.calc_energy(frame);
+        check_density("calc_energy");
+        method.prepare({context, frame});
+        check_density("prepare");
+
+        method.calc_energy(frame);
+        method.build_on(runtime);
+        check_density("build_on");
+        method.destroy_on(runtime);
+        if (sk == DftbSkSet::ThreeOb)
+        {
+            method.calc_energy(frame);
+            method.as_neighbor_consumer()->prepare_neighbor_cell(frame);
+            check_density("prepare_neighbor_cell");
+        }
+    }
+    runtime.destroy_components();
+}
+
 TEST(DFTB2, BuildOnReservesAtomicSpinStorageForResolvedShells)
 {
     auto frame = qm::make_water();
