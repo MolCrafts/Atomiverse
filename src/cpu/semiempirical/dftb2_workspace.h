@@ -27,6 +27,7 @@
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_filling.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb3_kmesh.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_spin.h"
@@ -220,7 +221,8 @@ struct DFTB2::Workspace
         else
         {
             // TD-DFTB consumes the virtual orbitals too.
-            eigen->backtransform(H, owner->sk_set_ == DftbSkSet::ThreeOb || onsite ? occupied : n);
+            eigen->backtransform(
+                H, owner->sk_set_ == DftbSkSet::ThreeOb || onsite || owner->shell_resolved_scc_ ? occupied : n);
             internal::build_density(H, n, occupied, 2., P);
         }
     }
@@ -248,7 +250,14 @@ struct DFTB2::Workspace
     }
     std::vector<int> predictor_species;
     std::vector<double> shell_in, shell_out;
-    // Fixed slots of [atomic charges, active spins], newest weight first.
+    // Charge sites and spin sites need not have the same resolution.
+    std::vector<int> charge_offsets;
+    std::vector<double> reference, hubbard, shell_dq;
+    [[nodiscard]] std::size_t charge_count() const
+    {
+        return owner->shell_resolved_scc_ ? reference.size() : spin_species.size();
+    }
+    // Fixed slots of [charge fluctuations, active spins], newest weight first.
     std::vector<double> weights, history, prediction, accepted;
     std::size_t next = 0, recorded = 0;
     std::optional<internal::ShellSpin> shells;
@@ -292,6 +301,8 @@ struct DFTB2::Workspace
     std::vector<double> dV; // Atomic shifts for the 3ob gradient or the mio +U response.
 
     static Box cell_in_angstrom(const Frame& frame);
+    std::optional<internal::Dftb3KMesh> mesh_3ob;
+    void prepare_mesh_3ob(const Box& box);
     void prepare_3ob(const Frame& frame);
     void prepare_force_3ob(const Frame& frame)
     {
@@ -307,6 +318,27 @@ struct DFTB2::Workspace
 
     void prepare_spin(const Frame& frame)
     {
+        if (owner->shell_resolved_scc_)
+        {
+            const auto species = frame.span(kAtom_atomic_number);
+            reference.clear();
+            hubbard.clear();
+            charge_offsets.assign(1, 0);
+            for (int a = 0; a < frame.nlocal(); ++a)
+            {
+                const auto& el = internal::dftb2::element_row(species[a]);
+                reference.push_back(el.n_ao == 1 ? el.n_val : 2.);
+                hubbard.push_back(el.hubbard_u);
+                if (el.n_ao > 1)
+                {
+                    reference.push_back(el.n_val - 2.);
+                    hubbard.push_back(el.hubbard_p);
+                }
+                charge_offsets.push_back(static_cast<int>(reference.size()));
+            }
+            shell_dq.resize(reference.size());
+            owner->last_shell_populations_.reserve(reference.size());
+        }
         prepare_basis(frame);
         prepare_predictor();
     }
@@ -317,7 +349,7 @@ struct DFTB2::Workspace
             return;
         const auto n = spin_species.size();
         predictor_species.reserve(n);
-        const auto size = n + (shells ? shell_in.size() : n);
+        const auto size = charge_count() + (shells ? shell_in.size() : n);
         prediction.resize(size);
         accepted.resize(size);
         // A failed solve on a smaller system must not truncate valid history.
@@ -387,7 +419,8 @@ struct DFTB2::Workspace
     void prepare_gamma(int n_at, int n_ao, bool unrestricted)
     {
         const std::size_t spins = unrestricted ? (shells ? shells->shift.size() : n_at) : 0;
-        const bool same = mix_in.size() == n_at + spins && eigen && gamma_atoms == n_at &&
+        const auto charges = owner->shell_resolved_scc_ ? reference.size() : static_cast<std::size_t>(n_at);
+        const bool same = mix_in.size() == charges + spins && eigen && gamma_atoms == n_at &&
                           H0.shape(0) == static_cast<std::size_t>(n_ao) && (eps_beta.size() != 0) == unrestricted;
         if (same)
             return;
@@ -410,7 +443,7 @@ struct DFTB2::Workspace
             dV.resize(n_at);
         shift_a.resize(nao);
         shift_b.resize(unrestricted ? nao : 0);
-        mix_in.resize(n_at + spins);
+        mix_in.resize(charges + spins);
         mix_out.resize(mix_in.size());
         gamma_atoms = n_at;
     }
@@ -425,7 +458,8 @@ struct DFTB2::Workspace
     void record(bool predicted);
     [[nodiscard]] double hubbard_energy(const Frame& f, const std::vector<double>& dq) const;
     [[nodiscard]] double hubbard_field(const Frame& f, const std::vector<double>& dq);
-    void hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host);
+    void hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host,
+                        const PairList* neighbors = nullptr);
     double add_dispersion(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress,
                           const LaunchContext* image_ctx);
     void require_finite(bool want_forces, bool want_stress) const;
@@ -488,13 +522,16 @@ struct DFTB2::Workspace
         return {iterations, residual, owner->converged()};
     }
 
+    double charge_residual(const internal::GammaLattice& gam, const std::vector<const basis_data::DftbElementRow*>& el,
+                           const std::vector<int>& ao0, const std::vector<double>& dq, std::vector<double>& output,
+                           bool unrestricted) const;
     internal::dftb2::SccResult scc_energy_restricted(int n_at, int n_ao, int n_occ,
                                                      const std::vector<const basis_data::DftbElementRow*>& el,
                                                      const std::vector<int>& ao0, const int* type, const StorageReal* x,
                                                      const StorageReal* y, const StorageReal* z, const cpu::Box& box,
                                                      const internal::GammaLattice& gam, double tol, int max_iter,
                                                      double mix_beta, const double* dq_guess, Runtime* host = nullptr,
-                                                     const double* field = nullptr);
+                                                     const double* probe_shift = nullptr);
     internal::dftb2::SccResult scc_energy_restricted_kmesh(
         int n_at, int n_ao, int n_occ, const std::vector<const basis_data::DftbElementRow*>& el,
         const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
@@ -506,7 +543,7 @@ struct DFTB2::Workspace
         const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
         const cpu::Box& box, const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta,
         const double* dq_guess, const double* spin_guess, const std::vector<double>& spin_w_ev, Runtime* host = nullptr,
-        const double* field = nullptr);
+        const double* probe_shift = nullptr);
     internal::dftb2::SccResult scc_energy_unrestricted_kmesh(
         int n_at, int n_ao, int n_alpha, int n_beta, const std::vector<const basis_data::DftbElementRow*>& el,
         const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
@@ -521,14 +558,16 @@ struct DFTB2::Workspace
                                          const double* dq_guess, const double* spin_guess,
                                          const ATV::electronic::MonkhorstPack& k_points,
                                          const std::vector<double>& spin_w_ev, Runtime* host = nullptr,
-                                         const double* field = nullptr);
+                                         const double* probe_shift = nullptr);
     double launch_mio(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                       bool with_stress, int charge, int multiplicity, const ATV::electronic::MonkhorstPack& k_points,
                       bool periodic, double ewald_cutoff, double ewald_accuracy, const double* dq_guess,
                       const double* spin_guess, const std::vector<double>& spin_w_ev, std::vector<double>& out_dq,
                       std::vector<double>& out_spin, std::array<double, 6>& out_stress, double& out_residual,
                       int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host = nullptr,
-                      const std::array<std::vector<StorageReal>, 3>* positions = nullptr);
+                      const std::array<std::vector<StorageReal>, 3>* positions = nullptr,
+                      const PairList* neighbors = nullptr);
+    [[nodiscard]] double eigenvalue_sum_3ob(int n_occ) const;
     double assemble_3ob(const internal::DftbImages* images);
     internal::dftb2::Scc3obResult scc_3ob(int n_occ, double tol, int max_iter, double mix_beta, Runtime* host,
                                           const internal::DftbImages* images, const double* guess);

@@ -122,7 +122,7 @@ struct DftbD3
 ///   virial on `kStress` [eV]: the pair virial of the same image bond terms.
 /// - `DftbSkSet::ThreeOb`: `basis_data/dftb_3ob_tables.h` 3ob-3-1 radial H/S +
 ///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Closed-shell neutral or ionic
-///   clusters and neutral periodic Γ cells. The latter require 0 K, sum the
+///   clusters and neutral periodic cells. The latter require 0 K, sum the
 ///   undamped second-order charge interaction by Ewald and include self-images
 ///   in the analytic cell stress. An attached run needs a full NeighborList
 ///   covering neighbor_cutoff().
@@ -163,7 +163,7 @@ struct DftbD3
 /// `cpu::Semiempirical` (the Component identity) must be the FIRST base: the Python binding upcasts
 /// without a pointer adjustment, so the `Component` subobject must sit at offset zero.
 ///
-/// The SCC tolerance bounds the change in every atomic charge, active spin
+/// The SCC tolerance bounds the change in every active charge site, spin
 /// and independent on-site population matrix element [e]. The default cap
 /// is 50 iterations and the default mixing fraction β is 0.3. Hydrogen-bonded
 /// systems can fail to converge for β ≳ 0.7.
@@ -181,10 +181,10 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return False for on-site corrections or for +U outside a Γ lattice.
     bool provides_system_stress() const override;
 
-    /// @brief Periodic 3ob and periodic D3 share one full image list.
+    /// @brief Molecular shell SCC needs a full list spanning the molecule. Periodic 3ob and D3 share one full image list.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
-        return neighbor_cutoff() > 0 ? this : nullptr;
+        return shell_resolved_scc_ || neighbor_cutoff() > 0 ? this : nullptr;
     }
     /// @return Maximum range of periodic 3ob and D3 interactions [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
@@ -195,7 +195,7 @@ class DFTB2 : public cpu::Semiempirical,
 
     /// @brief SCC-DFTB2.
     /// @param sk_set Slater–Koster parameter set. ThreeOb covers closed-shell
-    ///        molecules and neutral closed-shell Γ lattices at 0 K.
+    ///        molecules and neutral closed-shell lattices at 0 K.
     /// @param boundary Cluster or lattice Hamiltonian. A Frame always carries
     ///        a Box, so the box alone cannot say whether the caller means a
     ///        crystal or a molecule in a large empty cell. A declared cell
@@ -227,6 +227,16 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Temperature [K].
     [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
 
+    /// @brief Couple a uniform static field to the molecular Mulliken dipole during SCC.
+    /// The potential is zero at the Cartesian origin. Translating an ion of charge Q
+    /// by d changes its energy by -Q E.d. A zero vector switches the field off.
+    /// @param field Cartesian components [V/Å], independent of Frame units.
+    /// @throws std::invalid_argument for nonfinite components or a nonzero lattice field.
+    void set_electric_field(const std::array<double, 3>& field);
+    /// @brief Static field applied to the molecule.
+    /// @return Cartesian components [V/Å], zero by default.
+    [[nodiscard]] const std::array<double, 3>& electric_field() const { return electric_field_; }
+
     /// @brief Set the Ewald sum of the periodic \(\gamma\). A cluster has none.
     ///
     /// The energy does not depend on the cutoff, which only moves work between
@@ -257,13 +267,12 @@ class DFTB2 : public cpu::Semiempirical,
     ///
     /// Folding ±k changes neither energy nor forces, because the folded entry
     /// stands for its own conjugate partner (\(P(-k)=\overline{P(k)}\)). The
-    /// full mesh also arms the imaginary-residue check of the gradient.
-    /// At positive electronic temperature, changing the mesh clears the
+    /// full mio mesh also arms the imaginary-residue check of the gradient.
+    /// For ThreeOb or at positive electronic temperature, changing the mesh clears the
     /// previous results and SCC convergence status.
     /// @param k_points Mesh with at least one point per axis. Default Γ alone,
     ///        which uses the real solver.
-    /// @throws std::invalid_argument for an empty axis, or for a cluster or ThreeOb with
-    ///         more than Γ.
+    /// @throws std::invalid_argument for an empty axis, or for a cluster with more than Γ.
     void set_k_points(const ATV::electronic::MonkhorstPack& k_points);
     /// @brief Brillouin-zone sampling.
     /// @return Monkhorst–Pack mesh.
@@ -278,6 +287,16 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Current on-site table.
     /// @return Shell integrals [Ha], or nullopt when disabled.
     [[nodiscard]] const std::optional<std::vector<DftbOnsiteIntegral>>& onsite_correction() const { return onsite_; }
+
+    /// @brief Resolve molecular mio SCC fluctuations by valence shell.
+    /// @param enabled Mix s and p populations separately using mio-1-1 Hubbard
+    ///        energies and neutral occupations. Independent of spin resolution.
+    void set_shell_resolved_scc(bool enabled);
+    /// @return Whether SCC mixes one fluctuation per shell.
+    [[nodiscard]] bool shell_resolved_scc() const { return shell_resolved_scc_; }
+    /// @brief Gross Mulliken electron populations, in atom order and then s, p.
+    /// @return Populations [e], s only for H. Empty without a shell SCC result.
+    [[nodiscard]] const std::vector<double>& last_shell_populations() const { return last_shell_populations_; }
 
     /// @brief Set the on-site parameters that go with the spin and Hubbard terms.
     ///
@@ -580,12 +599,15 @@ class DFTB2 : public cpu::Semiempirical,
     int charge_;
     int multiplicity_;
     double electronic_temperature_;
+    std::array<double, 3> electric_field_{};
     double ewald_cutoff_ = 10.0;
     double ewald_accuracy_ = 1e-8;
     std::optional<DftbD3> dispersion_;
     ATV::electronic::MonkhorstPack k_points_;
     std::vector<basis_data::DftbSpinConstant> spin_w_ha_;
     bool shell_resolved_spin_ = false;
+    bool shell_resolved_scc_ = false;
+    std::vector<double> last_shell_populations_;
     std::array<double, 96> u_eff_{};
     std::optional<std::vector<DftbOnsiteIntegral>> onsite_;
     std::unique_ptr<Workspace> workspace_;

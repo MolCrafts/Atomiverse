@@ -490,8 +490,8 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
             for (int k = 0; k < 3; ++k)
             {
                 dE_dbond[k] += dErep_dr * dir[k];
-                // Each directed row supplies half the two-sided derivative.
-                if (images && !lattice)
+                // Mesh rows keep one orientation except for self-images.
+                if (images && !lattice && (!mesh || a == b))
                     dE_dbond[k] *= 0.5;
             }
 
@@ -526,7 +526,14 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
         };
         if (images && !lattice)
         {
-            images->bonds(a, bond);
+            if (mesh)
+            {
+                images->translated_bonds(a, bond);
+            }
+            else
+            {
+                images->bonds(a, bond);
+            }
         }
         else if (lattice)
         {
