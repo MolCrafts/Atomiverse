@@ -1852,9 +1852,10 @@ void GFN2::Evaluation::gradient()
 }
 
 // The finite r^-5 charge tail uses a single cell of representatives.
-// Where the sites fit within half a period they have a unique contiguous
-// image (up to a common translation). Keep that image together across a
-// face. For an extended crystal retain the primary-cell summation convention.
+// Only a cluster spanning less than half a period in all three directions
+// has a unique contiguous image up to translation. For a crystal, including
+// a layer or chain, keep the primary-cell origin on every axis. Moving just
+// one projection changes which terms enter the finite three-dimensional sum.
 // Only the Ewald coordinates change. The full list owns the real-space images.
 void GFN2::Evaluation::lattice_positions(const Frame& frame)
 {
@@ -1878,11 +1879,13 @@ void GFN2::Evaluation::lattice_positions(const Frame& frame)
     }
     // A point on a skew face can wrap to 1 - roundoff instead of 0.
     constexpr double roundoff = 16 * std::numeric_limits<double>::epsilon();
+    const Vec3 extent = upper - lower;
+    const bool compact = std::max({extent[0], extent[1], extent[2]}) < 0.5 - roundoff;
     for (auto& r : xyz)
     {
         for (int d = 0; d < 3; ++d)
         {
-            if (upper[d] - lower[d] < 0.5 - roundoff)
+            if (compact)
             {
                 r[d] = std::remainder(r[d] - origin[d], 1.);
             }

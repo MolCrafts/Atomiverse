@@ -171,12 +171,12 @@ below shows how to construct a periodic Frame. Translating an atom by
 whole lattice vectors preserves its results. Doubling the cell changes the
 states sampled at Γ, so compare each supercell with its own calculation.
 
-The finite charge sum uses one image of each atom as its origin. Along
-an axis where all sites fit in less than half a period, the solver keeps
-them in one continuous interval even if it crosses a face. Along an
-extended axis the sum starts from the primary cell. A rigid translation
-that moves atoms across those faces can change the small residual of
-the truncated sum. Use the same origin when comparing crystal energies.
+The finite charge sum starts from the primary cell on all three axes for
+crystals, including layers and chains. A rigid translation that moves atoms
+across a face can change the residual of the truncated sum. Use the same
+origin when comparing crystal energies. If all sites fit within less than
+half a period in each of the three directions, the solver keeps the
+cluster together even when it crosses a face.
 
 ## Periodic stress
 
