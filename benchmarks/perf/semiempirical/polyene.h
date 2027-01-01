@@ -35,4 +35,12 @@ inline void polyene(ATV::cpu::Frame& frame, int pairs)
         y += sign * 0.5 * r;
     }
 }
+
+inline void set_polyene(ATV::cpu::Frame& frame)
+{
+    using namespace ATV;
+    const int pairs = (frame.nlocal() - 2) / 4;
+    frame.box = cpu::Box::cubic(10. * pairs + 20.);
+    polyene(frame, pairs);
+}
 } // namespace atv_perf

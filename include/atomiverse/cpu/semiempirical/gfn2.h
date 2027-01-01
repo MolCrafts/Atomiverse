@@ -118,8 +118,15 @@ class GFN2 : public cpu::Semiempirical,
     /// @brief Last SCC residual (populations and multipoles).
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
+    /// @brief Wiberg bond orders from the last converged orbitals and overlap.
+    /// @return Dimensionless symmetric matrix in Frame order, flattened by row,
+    ///         with zero diagonal. Empty before success, after a failed solve or
+    ///         after changing the spin coupling, electric field or SCC controls.
+    [[nodiscard]] std::vector<double> last_bond_orders() const;
+
   private:
     void clear_results_() override;
+    void on_controls_changed_() override { clear_results_(); }
     [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
     struct SolveOut;
     struct Evaluation;
@@ -129,6 +136,10 @@ class GFN2 : public cpu::Semiempirical,
     std::vector<double> off_diagonal_, reflectors_, work_;
     std::vector<int> iwork_;
     linalg::RealMatrix overlap_, core_, density_;
+    // Retain the orbitals across destroy() for on-demand density projections.
+    linalg::RealMatrix alpha_, beta_;
+    std::vector<int> ao_atom_;
+    int n_paired_ = 0, n_occ_ = 0;
     struct Moments
     {
         std::vector<double> q;                 // physical charge [e]

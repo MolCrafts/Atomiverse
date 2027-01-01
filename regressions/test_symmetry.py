@@ -14,6 +14,7 @@ from catalog import (
     SYMMETRY,
     Case,
     ChargeFit,
+    Gfn2Wiberg,
     GpwBerry,
     OrbitalTransfer,
     cases,
@@ -60,6 +61,16 @@ def test_energy_and_forces_follow_the_symmetry_of_space(method, baseline, check)
             check("torque", abs(torque), allowed * max(1, abs(system.xyz).max()), "eV")
         turn = _rotation()
         same(method(system.rotated(turn), FORCE), "rotation", lambda: start.forces @ turn.T)
+
+
+@cases("row", [Gfn2Wiberg()])
+def test_bond_orders_follow_both_atom_indices(row, check):
+    system = water()
+    start = row.orders(system)
+    moved = system.rotated(_rotation()).moved([0.37, -0.21, 0.53])
+    check("rigid_motion", abs(row.orders(moved) - start), 1e-7, "1")
+    order = [1, 0, 2]
+    check("exchange", abs(row.orders(system.swapped(0, 1)) - start[np.ix_(order, order)]), 1e-7, "1")
 
 
 @cases("row", [OrbitalTransfer()])

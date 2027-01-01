@@ -774,6 +774,21 @@ def test_gfn2_electric_field(field, shift, charges, forces):
         np.testing.assert_array_equal(frame["atoms"][key], actual[:, k])
 
 
+def test_gfn2_bond_orders():
+    method = atv.semiempirical.GFN2()
+    assert method.last_bond_orders().shape == (0, 0)
+    assert method.calc_energy(_make_h2_frame(0.74)).converged
+    orders = method.last_bond_orders()
+    assert orders.shape == (2, 2) and orders.dtype == np.float64
+    orders.fill(np.nan)
+    assert np.isfinite(method.last_bond_orders()).all()
+    with pytest.raises(ValueError, match="tol"):
+        method.set_convergence(-1.0)
+    assert method.last_bond_orders().shape == (2, 2)
+    method.set_mixing(0.2)
+    assert method.last_bond_orders().shape == (0, 0)
+
+
 def test_gfn2_electric_field_reset():
     method = atv.semiempirical.GFN2()
     forces = method.calc_forces(_make_water_frame(_GFN2_WATER, _BOX_FORCE))
