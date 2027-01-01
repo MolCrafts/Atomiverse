@@ -171,7 +171,9 @@ struct DFTB2::Workspace
         }
         if (electrons < 0 || electrons > 2. * n || electrons > std::numeric_limits<int>::max())
             throw std::runtime_error("DFTB2: electron count outside orbital capacity");
-        const int occupied = internal::dftb2::resolve_occupancy(electrons, 1).n_alpha;
+        const int occupied = internal::dftb2::resolve_occupancy(electrons, owner->multiplicity_).n_alpha;
+        if (occupied > n)
+            throw std::runtime_error("DFTB2: alpha electron count exceeds orbital capacity");
         if (owner->electronic_temperature_ > 0 && owner->boundary_ == DftbBoundary::lattice)
         {
             if (!periodic_filling || periodic_filling->bands() != n)
@@ -296,7 +298,7 @@ struct DFTB2::Workspace
     std::vector<int> offsets_3ob;
     std::array<std::vector<double>, 3> coordinates_3ob;
     std::optional<internal::GammaLattice> gamma_3ob;
-    linalg::RealMatrix block_h, block_s;
+    linalg::RealMatrix block_h, block_s, molecular_gamma;
     std::optional<internal::ForceScratch3ob> force_3ob;
     std::vector<double> dV; // Atomic shifts for the 3ob gradient or the mio +U response.
 
@@ -340,6 +342,14 @@ struct DFTB2::Workspace
             owner->last_shell_populations_.reserve(reference.size());
         }
         prepare_basis(frame);
+        if (owner->sk_set_ == DftbSkSet::ThreeOb && frame.nlocal() > 0)
+        {
+            prepare_filling(frame, internal::element_3ob);
+            prepare_3ob(frame);
+        }
+        // A failed filling or spin-table check must not cache this species order.
+        const auto* species = frame.span(kAtom_atomic_number).data();
+        spin_species.assign(species, species + frame.nlocal());
         prepare_predictor();
     }
 
@@ -368,12 +378,7 @@ struct DFTB2::Workspace
             shells.reset();
         if (owner->multiplicity_ == 1)
         {
-            if (owner->sk_set_ == DftbSkSet::ThreeOb && n > 0)
-            {
-                prepare_filling(frame, internal::element_3ob);
-                prepare_3ob(frame);
-            }
-            else if (owner->electronic_temperature_ > 0 && n > 0 && owner->sk_set_ == DftbSkSet::MioSketch)
+            if (owner->electronic_temperature_ > 0 && n > 0 && owner->sk_set_ == DftbSkSet::MioSketch)
             {
                 prepare_filling(frame, internal::dftb2::element_row);
             }
@@ -387,7 +392,6 @@ struct DFTB2::Workspace
                 mixer.reset(onsite->packed_size(), owner->mix_beta());
             }
             atomic_w.assign(n, 0.0);
-            spin_species.assign(species, species + n);
             return;
         }
         if (owner->spin_w_ha_.empty())
@@ -398,7 +402,6 @@ struct DFTB2::Workspace
         if (!owner->shell_resolved_spin_)
         {
             internal::collapse_spin_w_ev(owner->spin_w_ha_, {species, static_cast<std::size_t>(n)}, atomic_w);
-            spin_species.assign(species, species + n);
             return;
         }
         // Refill in current row order, retaining all capacity on permutation.
@@ -408,12 +411,16 @@ struct DFTB2::Workspace
         shells->ao_shell.clear();
         shells->w_ev.clear();
         for (int a = 0; a < n; ++a)
-            shells->append(species[a], internal::dftb2::element_row(species[a]).n_ao, owner->spin_w_ha_);
+        {
+            const int nao = owner->sk_set_ == DftbSkSet::ThreeOb ? internal::element_3ob(species[a]).n_ao
+                                                                 : internal::dftb2::element_row(species[a]).n_ao;
+            shells->append(species[a], nao, owner->spin_w_ha_);
+        }
         owner->last_spin_.reserve(n);
         shell_in.resize(shells->shift.size());
         shell_out.resize(shell_in.size());
-        prepare_gamma(n, static_cast<int>(shells->ao_shell.size()), true);
-        spin_species.assign(species, species + n);
+        if (owner->sk_set_ == DftbSkSet::MioSketch)
+            prepare_gamma(n, static_cast<int>(shells->ao_shell.size()), true);
     }
 
     void prepare_gamma(int n_at, int n_ao, bool unrestricted)
@@ -567,14 +574,20 @@ struct DFTB2::Workspace
                       int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host = nullptr,
                       const std::array<std::vector<StorageReal>, 3>* positions = nullptr,
                       const PairList* neighbors = nullptr);
-    [[nodiscard]] double eigenvalue_sum_3ob(int n_occ) const;
-    double assemble_3ob(const internal::DftbImages* images);
+    [[nodiscard]] double eigenvalue_sum_3ob(int n_alpha, int n_beta) const;
+    double assemble_3ob(const internal::DftbImages* images, const PairList* molecule = nullptr);
+    void potentials_3ob();
+    [[nodiscard]] double magnetic_shift_3ob(int a, int i) const;
+    void shift_3ob();
+    void populations_3ob();
+    double spin_energy_3ob();
     internal::dftb2::Scc3obResult scc_3ob(int n_occ, double tol, int max_iter, double mix_beta, Runtime* host,
-                                          const internal::DftbImages* images, const double* guess);
+                                          const internal::DftbImages* images, const double* guess,
+                                          const PairList* molecule = nullptr);
     double launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                       bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
                       double& out_residual, int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host,
-                      const internal::DftbImages* images, const double* guess);
+                      const internal::DftbImages* images, const double* guess, const LaunchContext* mounted = nullptr);
 };
 
 } // namespace ATV::cpu::semiempirical

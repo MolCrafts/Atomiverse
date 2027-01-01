@@ -300,6 +300,7 @@ semiempirical.gfn0-ps,semiempirical/gfn0
 scf.uhf-x2c,hartree-fock/x2c-one-electron
 scf.resp-two-stage,multiscale/two-stage-resp-with-equivalent-and-frozen-sites
 semiempirical.dftb2-3ob-charge,semiempirical/dftb2-scc
+semiempirical.dftb2-3ob-spin,semiempirical/molecular-3ob-spin-dftb2
 potentials.ewald-direct-slab,force-fields/direct-ewald-pme-spme
 potentials.born-solvent-hct,multiscale/hct-generalized-born-with-ace
 md.electrode-aspc,electrodes/charge-aspc-predictor

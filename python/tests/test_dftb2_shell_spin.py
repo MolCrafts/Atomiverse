@@ -63,3 +63,19 @@ def test_shell_spin_uses_non_pp_constants():
     d.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa)
     d.calc_forces(frame)
     assert d.last_energy() == pytest.approx(collapsed, abs=1e-10)
+
+
+def test_threeob_spin_forces_and_missing_constants():
+    se = atv.semiempirical
+    method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster, multiplicity=2)
+    frame = molecule(7, 1.15)
+    with pytest.raises(ValueError, match="spin constants"):
+        method.calc_forces(frame)
+    for resolved in (False, True):
+        method.set_spin(se.kDftbSpinConstantsPbeHa, shell_resolved=resolved)
+        forces = method.calc_forces(frame)
+        assert method.shell_resolved_spin is resolved
+        assert np.isfinite(method.last_energy()) and frame.meta["energy"] == method.last_energy()
+        assert len(method.last_mulliken_spin()) == 2
+        np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+        np.testing.assert_array_equal(np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"]), forces)
