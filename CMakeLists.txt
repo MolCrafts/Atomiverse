@@ -438,7 +438,20 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/gfn1_alpb.cpp
         src/cpu/semiempirical/gfn1_lattice.cpp
         src/cpu/semiempirical/gfn2.cpp
+        src/cpu/semiempirical/gfn2_band_gradient.cpp
+        src/cpu/semiempirical/gfn2_basis.cpp
+        src/cpu/semiempirical/gfn2_bond_orders.cpp
+        src/cpu/semiempirical/gfn2_energy.cpp
+        src/cpu/semiempirical/gfn2_evaluation.cpp
+        src/cpu/semiempirical/gfn2_gradient.cpp
+        src/cpu/semiempirical/gfn2_integrals.cpp
         src/cpu/semiempirical/gfn2_lattice.cpp
+        src/cpu/semiempirical/gfn2_multipoles.cpp
+        src/cpu/semiempirical/gfn2_orbitals.cpp
+        src/cpu/semiempirical/gfn2_periodic.cpp
+        src/cpu/semiempirical/gfn2_predictor.cpp
+        src/cpu/semiempirical/gfn2_results.cpp
+        src/cpu/semiempirical/gfn2_scc.cpp
         src/cpu/semiempirical/ipea.cpp
     )
     if(NOT ATV_BUILD_PW)
