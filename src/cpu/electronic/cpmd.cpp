@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <complex>
+#include <format>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -61,10 +62,19 @@ linalg::RealMatrix rattle_velocity(const linalg::RealMatrix& Cdot, const linalg:
     return Cdot + dot(C, Gamma);
 }
 
+/// The orbitals moved too far in one step for the constraint to hold them orthonormal.
+[[noreturn]] void constraint_failed(const char* who, int iterations, double residual)
+{
+    throw std::runtime_error(std::format("{}::advance: the orbitals are not orthonormal after {} RATTLE iterations "
+                                         "(residual {:.2e}). Use a smaller time step or a larger fictitious mass.",
+                                         who, iterations, residual));
+}
+
 /// Position RATTLE (matrix SHAKE): C' = C_raw + C_ref Λ with C'ᵀ S C' = I.
 /// Iterative linearization: M = C_refᵀ S C, residual = Cᵀ S C − I,
 /// dΛ = −½ M⁻¹ residual (Andersen-style for near-identity M).
 /// @return {C_constrained, iterations, residual_inf}
+/// @throws std::runtime_error when it does not reach kRattlePosTol.
 struct PosRattleResult
 {
     linalg::RealMatrix C;
@@ -93,28 +103,10 @@ PosRattleResult rattle_position(const linalg::RealMatrix& C_raw, const linalg::R
         // M = C_refᵀ S C  (≈ I for small steps). Solve M dΛ + (M dΛ)ᵀ ≈ −res
         // by taking the symmetric particular solution Y = −½ res, dΛ = M⁻¹ Y.
         const linalg::RealMatrix M = dot(xt::transpose(C_ref), dot(S, C));
-        linalg::RealMatrix Minv;
-        try
-        {
-            Minv = xt::linalg::inv(M);
-        }
-        catch (...)
-        {
-            // Ill-conditioned M: fall back to Löwdin on the current C and stop.
-            C = linalg::lowdin_orthonormalize(C, S);
-            const linalg::RealMatrix G2 = dot(xt::transpose(C), dot(S, C));
-            res_inf = max_abs(G2 - I);
-            return {std::move(C), it + 1, res_inf};
-        }
-        const linalg::RealMatrix dL = dot(Minv, -0.5 * residual);
+        const linalg::RealMatrix dL = dot(xt::linalg::inv(M), -0.5 * residual);
         C = C + dot(C_ref, dL);
     }
-
-    // Did not meet tol: final Löwdin clean-up so the propagator stays safe.
-    C = linalg::lowdin_orthonormalize(C, S);
-    const linalg::RealMatrix Gf = dot(xt::transpose(C), dot(S, C));
-    res_inf = max_abs(Gf - I);
-    return {std::move(C), it, res_inf};
+    constraint_failed("Cpmd", it, res_inf);
 }
 
 } // namespace
@@ -153,8 +145,6 @@ void Cpmd::set_thermostat(ElectronicThermostat thermostat)
 void Cpmd::update_energies()
 {
     ke_ha_ = 0.5 * mu_ * frobenius_sq(Cdot_);
-    if (!std::isfinite(ke_ha_) || ke_ha_ < 0.0)
-        ke_ha_ = 0.0;
     if (!thermostat_)
     {
         e_therm_ha_ = 0.0;
@@ -164,8 +154,6 @@ void Cpmd::update_energies()
     const double tau_au = thermostat_->tau_e_fs() / kAuTimeInFs;
     const double Q = 2.0 * thermostat_->ekin_target_ha() * tau_au * tau_au;
     e_therm_ha_ = 0.5 * Q * xi_ * xi_ + 2.0 * thermostat_->ekin_target_ha() * eta_;
-    if (!std::isfinite(e_therm_ha_))
-        e_therm_ha_ = 0.0;
 }
 
 void Cpmd::nh_half_step(double dt_half_au)
@@ -271,11 +259,6 @@ void Cpmd::advance(const linalg::RealMatrix& H, const linalg::RealMatrix& S, dou
     auto pos = rattle_position(C_raw, /*C_ref=*/C_, S);
     last_pos_iters_ = pos.iters;
     last_sigma_inf_ = pos.residual_inf;
-    if (!(last_sigma_inf_ <= 1e-8) || !std::isfinite(last_sigma_inf_))
-    {
-        throw std::runtime_error("Cpmd::advance: position RATTLE residual too large (" +
-                                 std::to_string(last_sigma_inf_) + ")");
-    }
 
     // 4) Redefine half-step from constrained displacement (Andersen).
     Cdot_half = (pos.C - C_) / dt_au;
@@ -448,48 +431,14 @@ PosRattleResultC rattle_position_c(const CMat& C_raw, const CMat& C_ref, const C
             return {std::move(C), it, res_inf};
 
         const CMat M = linalg::c_dagger_mul(C_ref, linalg::c_mul(S, C));
-        CMat Minv;
-        try
-        {
-            Minv = c_inv(M);
-        }
-        catch (...)
-        {
-            C = linalg::lowdin_orthonormalize_k(C, S);
-            const CMat G2 = linalg::c_dagger_mul(C, linalg::c_mul(S, C));
-            res_inf = 0.0;
-            for (int i = 0; i < no; ++i)
-            {
-                for (int j = 0; j < no; ++j)
-                {
-                    const double a = std::abs(G2(i, j) - I(i, j));
-                    res_inf = std::max(a, res_inf);
-                }
-            }
-            return {std::move(C), it + 1, res_inf};
-        }
-        CMat dL = xt::zeros<Cplx>(residual.shape());
         for (int i = 0; i < no; ++i)
         {
             for (int j = 0; j < no; ++j)
                 residual(i, j) *= -0.5;
         }
-        dL = linalg::c_mul(Minv, residual);
-        C = C + linalg::c_mul(C_ref, dL);
+        C = C + linalg::c_mul(C_ref, linalg::c_mul(c_inv(M), residual));
     }
-
-    C = linalg::lowdin_orthonormalize_k(C, S);
-    const CMat Gf = linalg::c_dagger_mul(C, linalg::c_mul(S, C));
-    res_inf = 0.0;
-    for (int i = 0; i < no; ++i)
-    {
-        for (int j = 0; j < no; ++j)
-        {
-            const double a = std::abs(Gf(i, j) - I(i, j));
-            res_inf = std::max(a, res_inf);
-        }
-    }
-    return {std::move(C), it, res_inf};
+    constraint_failed("CpmdCplx", it, res_inf);
 }
 
 } // namespace
@@ -534,8 +483,6 @@ void CpmdCplx::set_thermostat(ElectronicThermostat thermostat)
 void CpmdCplx::update_energies()
 {
     ke_ha_ = 0.5 * mu_ * frobenius_sq_c(Cdot_);
-    if (!std::isfinite(ke_ha_) || ke_ha_ < 0.0)
-        ke_ha_ = 0.0;
     if (!thermostat_)
     {
         e_therm_ha_ = 0.0;
@@ -544,8 +491,6 @@ void CpmdCplx::update_energies()
     const double tau_au = thermostat_->tau_e_fs() / kAuTimeInFs;
     const double Q = 2.0 * thermostat_->ekin_target_ha() * tau_au * tau_au;
     e_therm_ha_ = 0.5 * Q * xi_ * xi_ + 2.0 * thermostat_->ekin_target_ha() * eta_;
-    if (!std::isfinite(e_therm_ha_))
-        e_therm_ha_ = 0.0;
 }
 
 void CpmdCplx::nh_half_step(double dt_half_au)
@@ -651,11 +596,6 @@ void CpmdCplx::advance(const linalg::CplxMatrix& H, const linalg::CplxMatrix& S,
     auto pos = rattle_position_c(C_raw, /*C_ref=*/C_, S);
     last_pos_iters_ = pos.iters;
     last_sigma_inf_ = pos.residual_inf;
-    if (!(last_sigma_inf_ <= 1e-8) || !std::isfinite(last_sigma_inf_))
-    {
-        throw std::runtime_error("CpmdCplx::advance: position RATTLE residual too large (" +
-                                 std::to_string(last_sigma_inf_) + ")");
-    }
 
     Cdot_half = (pos.C - C_) / dt_au;
     CMat Cdot_unc = Cdot_half + dt_over_2mu * F;

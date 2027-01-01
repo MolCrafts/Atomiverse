@@ -60,11 +60,19 @@ class VACF : public cpu::md::AsyncObserver
     void on_snapshot(const cpu::FrameSnapshot& snap) override;
     void finalize() override;
 
-    /// @brief The VACF(t) curve [(Å / run time unit)²] over lags `0..=resolution`; empty
-    /// until a successful `finalize()`. For inspection/tests.
-    [[nodiscard]] const std::vector<double>& curve() const { return vacf_curve_; }
-    /// @brief Lag times [run time units] of `curve()`.
-    [[nodiscard]] const std::vector<double>& lag_times() const { return lag_times_; }
+    /// @brief The VACF(t) curve [(Å / run time unit)²] over lags `0..=resolution`.
+    /// @throws the reason when there is no result: too few frames, or the driver of the run still exists.
+    [[nodiscard]] const std::vector<double>& curve() const
+    {
+        outcome_.require();
+        return vacf_curve_;
+    }
+    /// @brief Lag times [run time units] of `curve()`; throws as `curve()`.
+    [[nodiscard]] const std::vector<double>& lag_times() const
+    {
+        outcome_.require();
+        return lag_times_;
+    }
     [[nodiscard]] int n_frames() const { return n_frames_; }
 
   private:
@@ -73,9 +81,8 @@ class VACF : public cpu::md::AsyncObserver
     int freq_;
 
     cpu::CorrelationInput input_;
-    bool invalid_input_ = false;
-    cpu::ConstantCountGate gate_;             ///< constant-atom-count admission gate
-    cpu::RejectedFrames rejected_;            ///< frames the molpy accumulator refused
+    cpu::ConstantCountGate gate_;             ///< every snapshot has the same atoms
+    cpu::Outcome outcome_;                    ///< whether the result below exists
     std::vector<double> scratch_;             ///< reused blocked vx|vy|vz buffer
     cpu::compute::CorrelatorAccumulator acc_; ///< molpy streaming VACF state
     int n_frames_ = 0;

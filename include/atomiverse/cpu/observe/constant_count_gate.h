@@ -1,10 +1,9 @@
 /// @file cpu/observe/constant_count_gate.h
-/// @brief Shared part of the trajectory observers: the constant-atom-count check, the tally of
-/// frames molpy rejects, and the packers of the blocked-x|y|z / cell-matrix snapshot.
+/// @brief Shared part of the trajectory observers: the constant-atom-count check, the outcome that
+/// their results are read through, and the packers of the blocked-x|y|z / cell-matrix snapshot.
 ///
 /// The asynchronous trajectory observers (RDF/MSD/VACF) require a constant atom count over the
-/// captured window (single rank, no migration). Rejected frames are counted, so that `finalize()` can
-/// warn about them.
+/// captured window (single rank, no migration). A snapshot that they cannot use stops the run.
 #pragma once
 
 #include <algorithm>
@@ -18,6 +17,7 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/log.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/types.h"
 #include "atomiverse/cpu/frame/box.h"
@@ -25,67 +25,60 @@
 namespace ATV::cpu
 {
 
-/// @brief Latches the first snapshot's atom count and rejects (while counting)
-/// frames whose count differs.
+/// @brief Holds every snapshot to the atom count of the first.
 class ConstantCountGate
 {
   public:
-    /// @brief Admit or reject one snapshot.
     /// @param n atom count of the incoming snapshot.
-    /// @return true when admitted (first frame latches `n`; later frames must
-    /// match it).
-    bool admit(int n)
+    /// @throws std::runtime_error when it is not that of the first snapshot.
+    void require(int n)
     {
         if (n_atoms_ == 0)
-        {
             n_atoms_ = n;
-            return true;
-        }
         if (n != n_atoms_)
         {
-            ++n_rejected_;
-            return false;
+            throw std::runtime_error("the snapshot has " + std::to_string(n) + " atoms, the first had " +
+                                     std::to_string(n_atoms_));
         }
-        return true;
     }
-
-    /// @brief Latched atom count (0 before the first admitted frame).
-    [[nodiscard]] int n_atoms() const { return n_atoms_; }
-    /// @brief Number of rejected snapshots (changed atom count).
-    [[nodiscard]] BigInt rejected() const { return n_rejected_; }
 
   private:
     int n_atoms_ = 0;
-    BigInt n_rejected_ = 0;
 };
 
-/// @brief Tally of snapshots the molpy accumulator refused.
+/// @brief Whether an observer has its result, or why not.
 ///
-/// A frame molpy refuses (a wrapped step, a degenerate cell) is a property
-/// of the trajectory, not a failure of the observer: the observer catches
-/// the refusal in `on_snapshot`, records it here and reports the tally in
-/// `finalize()`, instead of stopping the run (which an escaping exception
-/// would do).
-class RejectedFrames
+/// The result is computed while the driver is destroyed, where nothing may be thrown. A failure is
+/// logged there and thrown to whoever reads the result.
+class Outcome
 {
   public:
-    /// @brief Count one refused frame; the first reason is kept verbatim.
-    /// @param why the exception molpy raised for the frame.
-    void record(const std::exception& why)
+    /// @brief Compute the result and keep a failure.
+    template <class Compute>
+    void evaluate(const char* observer, Compute&& compute)
     {
-        if (count_ == 0)
-            first_reason_ = why.what();
-        ++count_;
+        try
+        {
+            compute();
+            failure_ = nullptr;
+        }
+        catch (const std::exception& e)
+        {
+            ATV_ERROR("{}: no result: {}", observer, e.what());
+            failure_ = std::current_exception();
+        }
     }
 
-    /// @brief Number of refused frames.
-    [[nodiscard]] BigInt count() const { return count_; }
-    /// @brief The molpy message of the first refused frame (empty if none).
-    [[nodiscard]] const std::string& first_reason() const { return first_reason_; }
+    /// @throws the failure of `evaluate`, or std::logic_error while the run has not ended.
+    void require() const
+    {
+        if (failure_)
+            std::rethrow_exception(failure_);
+    }
 
   private:
-    BigInt count_ = 0;
-    std::string first_reason_;
+    std::exception_ptr failure_ =
+        std::make_exception_ptr(std::logic_error("no result yet: it exists once the driver of the run is destroyed"));
 };
 
 /// @brief Keep correlator rows tied to stable atom tags and equally spaced captures.

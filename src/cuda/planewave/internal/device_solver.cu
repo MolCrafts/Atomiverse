@@ -393,7 +393,6 @@ __global__ void prepare_expansion(DavidsonState* state, int ng, int bands, int c
     }
 }
 
-#if CUDART_VERSION >= 12040
 __global__ void begin_sweep(cudaGraphConditionalHandle handle, DavidsonState* panel, FermiState* state, bool scheduled,
                             bool guarded, bool guessed, double target)
 {
@@ -448,7 +447,6 @@ __global__ void repeat_sweep(const DavidsonState* state, cudaGraphConditionalHan
 {
     cudaGraphSetConditional(handle, static_cast<unsigned int>(state->failure == 0 && !state->frozen));
 }
-#endif
 
 __device__ void rotate_pair(cuDoubleComplex& left, cuDoubleComplex& right, cuDoubleComplex phase, double cosine,
                             double sine)
@@ -1598,7 +1596,6 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels, int ele
                                    double ewald, double tolerance, int budget, std::span<const AccReal> weights,
                                    FermiState* destination, int fixed_alpha)
 {
-#if CUDART_VERSION >= 12040
     if (budget < 1 || n_kpts_ < 1 || std::ssize(weights) != n_kpts_ || density.stream() != stream_)
         throw std::invalid_argument("invalid PW SCF graph binding");
     // The previous run ended with a host read, so its graph has finished.
@@ -1763,9 +1760,6 @@ void DeviceBandSolver::enqueue_scf(DeviceDensity& density, int channels, int ele
         ATV_CUDA_CHECK(
             cudaMemcpyAsync(h_spin_occ_, occupations, levels * sizeof(double), cudaMemcpyDeviceToHost, stream_));
     }
-#else
-    throw std::runtime_error("the PW SCF graph requires CUDA 12.4");
-#endif
 }
 
 FermiState DeviceBandSolver::retrieve_fermi()
@@ -1790,7 +1784,6 @@ void DeviceBandSolver::accumulate_device_density(const cufftDoubleComplex* panel
 
 void DeviceBandSolver::capture_sweep()
 {
-#if CUDART_VERSION >= 12040
     cudaGraph_t graph = nullptr;
     ATV_CUDA_CHECK(cudaGraphCreate(&graph, 0));
     bool capturing = false;
@@ -1823,7 +1816,6 @@ void DeviceBandSolver::capture_sweep()
         throw;
     }
     ATV_CUDA_CHECK(cudaGraphDestroy(graph));
-#endif
 }
 
 void DeviceBandSolver::enqueue_sweep()

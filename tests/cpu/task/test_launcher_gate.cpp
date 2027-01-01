@@ -4,12 +4,10 @@
 ///
 /// Contract under test: `active()` ⇔ marker
 /// `ATV_LAUNCHER` present ∧ marker PID == getpid() ∧ MPI initialized ∧
-/// world size > 1 — and **every** inconsistency degrades to inactive,
-/// never a throw. The child-process shape (inherited marker, foreign PID)
-/// is SILENT; the own-PID-but-no-MPI shape warns on stderr exactly once
-/// per process (std::once_flag). This binary never calls MPI_Init, so MPI
-/// is uninitialized in every test here and `active()` must always be
-/// false. Serial, millisecond-scale, no mpirun.
+/// world size > 1. The child-process shape (inherited marker, foreign PID)
+/// is SILENT; own PID without MPI and a marker that is no PID are errors.
+/// This binary never calls MPI_Init, so MPI is uninitialized in every test
+/// here. Serial, millisecond-scale, no mpirun.
 
 #include "atomiverse/core/internal/environment.h"
 #include <gtest/gtest.h>
@@ -18,8 +16,8 @@
 #include <unistd.h>
 
 #include <cstdlib>
+#include <stdexcept>
 #include <string>
-#include <type_traits>
 #include <utility>
 
 #include "atomiverse/cpu/task/launcher_gate.h"
@@ -28,12 +26,6 @@ using Gate = ATV::cpu::task::LauncherGate;
 
 namespace
 {
-
-// The never-throws contract is compile-time-pinnable: construction and the
-// probe are both noexcept.
-static_assert(std::is_nothrow_default_constructible_v<Gate>, "LauncherGate() must never throw (spec: inconsistency "
-                                                             "degrades to inactive)");
-static_assert(noexcept(std::declval<const Gate&>().active()), "LauncherGate::active() must be noexcept");
 
 /// @brief Save/restore the ATV_LAUNCHER marker around each test so the
 ///        suite leaves the process environment exactly as it found it.
@@ -110,44 +102,23 @@ TEST_F(LauncherGate, ConstructorStaysInactiveAndSilentForForeignPidMarker)
     EXPECT_TRUE(err.empty()) << "the child-process shape must be silent, got stderr: " << err;
 }
 
-// ── Unparseable marker: degrade, never throw ──────────────────────────────
-
-TEST_F(LauncherGate, ConstructorStaysInactiveAndSilentForUnparseableMarker)
+TEST_F(LauncherGate, ConstructorRejectsAMarkerThatIsNoProcessId)
 {
-    // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread
-    ASSERT_EQ(::setenv("ATV_LAUNCHER", "not-a-pid", 1), 0);
-
-    const auto [active, err] = probe_with_stderr();
-    EXPECT_FALSE(active) << "an unparseable marker cannot match getpid()";
-    EXPECT_TRUE(err.empty()) << "a non-matching marker is the foreign shape: silent; got: " << err;
+    for (const char* marker : {"not-a-pid", "", "12x"})
+    {
+        // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread
+        ASSERT_EQ(::setenv("ATV_LAUNCHER", marker, 1), 0);
+        EXPECT_THROW(Gate{}, std::invalid_argument) << marker;
+    }
 }
 
-// ── Own-PID marker with MPI uninitialized: warn exactly once ──────────────
-//
-// This is the genuinely inconsistent host state (cannot occur in the real
-// launcher flow, where PythonHost sets the marker only after MPI_Init).
-// Both constructions stay inactive and nothrow; the stderr warning fires
-// on the FIRST construction only (std::once_flag). Both constructions
-// live in one test so the exactly-once claim cannot be broken by test
-// ordering.
-
-TEST_F(LauncherGate, ConstructorWarnsOnceForOwnPidMarkerWithoutMpi)
+// Without MPI every rank of the launcher would run the whole task by itself.
+TEST_F(LauncherGate, ConstructorRejectsOwnPidMarkerWithoutMpi)
 {
     const std::string own = std::to_string(static_cast<long long>(::getpid()));
     // NOLINTNEXTLINE(concurrency-mt-unsafe): the test has one thread
     ASSERT_EQ(::setenv("ATV_LAUNCHER", own.c_str(), 1), 0);
-
-    const auto [active_first, err_first] = probe_with_stderr();
-    EXPECT_FALSE(active_first) << "own-PID marker without an initialized MPI world must degrade "
-                                  "to inactive";
-    EXPECT_FALSE(err_first.empty()) << "the inconsistent-host shape must emit a one-time stderr "
-                                       "warning for diagnosability";
-
-    const auto [active_second, err_second] = probe_with_stderr();
-    EXPECT_FALSE(active_second);
-    EXPECT_TRUE(err_second.empty()) << "the warning is once per process (std::once_flag); second "
-                                       "construction emitted: "
-                                    << err_second;
+    EXPECT_THROW(Gate{}, std::runtime_error);
 }
 
 } // namespace

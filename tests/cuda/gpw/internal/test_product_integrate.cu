@@ -310,7 +310,7 @@ TEST(ProductIntegrate, IntegrateProductsMatchesContinuousShapeAndCollintForPType
         q.la[d] = 0;
         q.lb[d] = 0;
     }
-    q.la[2] = 1;
+    q.la[2] = q.L_win = 1;
     q.ra[2] = 3.85;
     q.rb[2] = 4.15;
     q.pc[2] = 0.5 * (q.ra[2] + q.rb[2]);

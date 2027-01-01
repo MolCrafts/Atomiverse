@@ -24,7 +24,7 @@ TEST(MKCharges, FitPotentialCancelsOppositeErrorsAtOneProbe) { check_inconsisten
 
 TEST(MKCharges, FitPotentialHoldsNonzeroTotalChargeExactly) { check_ion(MKCharges{}); }
 
-TEST(MKCharges, FitPotentialReturnsFiniteMinimumNormForCoincidentSites)
+TEST(MKCharges, FitPotentialRejectsCoincidentSites)
 {
     check_coincident(MKCharges{}, 0.0);
     check_coincident(MKCharges{}, 1e-9);
@@ -67,7 +67,7 @@ TEST(ChelpgCharges, FitPotentialCancelsOppositeErrorsAtOneProbe) { check_inconsi
 
 TEST(ChelpgCharges, FitPotentialHoldsNonzeroTotalChargeExactly) { check_ion(ChelpgCharges{}); }
 
-TEST(ChelpgCharges, FitPotentialReturnsFiniteMinimumNormForCoincidentSites)
+TEST(ChelpgCharges, FitPotentialRejectsCoincidentSites)
 {
     check_coincident(ChelpgCharges{}, 0.0);
     check_coincident(ChelpgCharges{}, 1e-9);

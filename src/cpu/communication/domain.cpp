@@ -15,6 +15,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <limits>
+#include <stdexcept>
+#include <string>
 #include <unordered_set>
 #include <utility>
 
@@ -95,14 +97,17 @@ void DomainDecomposition::choose_dims(int world_size, double lx, double ly, doub
     // initial partition).
     if (const char* env = ATV::detail::environment("ATV_FORCE_DIMS"))
     {
-        int dx, dy, dz;
-        if (std::sscanf(env, "%d,%d,%d", &dx, &dy, &dz) == 3 && dx * dy * dz == world_size)
+        int d[3];
+        int used = 0;
+        const bool read = std::sscanf(env, "%d,%d,%d%n", &d[0], &d[1], &d[2], &used) == 3 && env[used] == '\0';
+        if (!read || d[0] < 1 || d[1] < 1 || d[2] < 1 || d[0] * d[1] * d[2] != world_size)
         {
-            dims_out[0] = dx;
-            dims_out[1] = dy;
-            dims_out[2] = dz;
-            return;
+            throw std::invalid_argument(std::string("ATV_FORCE_DIMS must be three positive integers Nx,Ny,Nz with the "
+                                                    "product ") +
+                                        std::to_string(world_size) + ", got '" + env + "'");
         }
+        std::copy(d, d + 3, dims_out);
+        return;
     }
     if (!(lx > 0.0) || !(ly > 0.0) || !(lz > 0.0))
         lx = ly = lz = 1.0; // box unknown: near-cubic factorization

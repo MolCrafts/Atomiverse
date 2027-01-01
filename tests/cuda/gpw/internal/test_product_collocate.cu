@@ -65,6 +65,7 @@ DeviceProduct make_ss(double p, const double pc[3], double weight)
     DeviceProduct q;
     q.p = p;
     q.weight = weight;
+    q.mag = std::abs(weight);
     for (int d = 0; d < 3; ++d)
     {
         q.pc[d] = pc[d];
@@ -242,7 +243,7 @@ TEST(ProductCollocate, CollocateProductsMatchesContinuousShapeAndCollintForPType
     UniformGrid grid = cubic_grid(16, 8.0);
     DeviceProduct q;
     q.p = 2.0;
-    q.weight = 0.9;
+    q.weight = q.mag = 0.9;
     for (int d = 0; d < 3; ++d)
     {
         q.pc[d] = 4.0;
@@ -252,7 +253,7 @@ TEST(ProductCollocate, CollocateProductsMatchesContinuousShapeAndCollintForPType
         q.lb[d] = 0;
     }
     // (r_z − ra_z)^1 · exp — exercises non-zero angular path.
-    q.la[2] = 1;
+    q.la[2] = q.L_win = 1;
     // Split centers slightly so expand_axis da/db nonzero path is live.
     q.ra[2] = 3.85;
     q.rb[2] = 4.15;

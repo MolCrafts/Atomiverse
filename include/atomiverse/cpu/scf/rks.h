@@ -22,7 +22,7 @@ class RKS : public MeanFieldMethod<RKS>
     /// @brief Exchange–correlation functional.
     [[nodiscard]] xc::XCType xc() const { return xc_type_; }
 
-    /// @brief Construct RKS (MINAO guess, no damping, Fine grid,
+    /// @brief Construct RKS (automatic guess, no damping, Fine grid,
     ///        energy tolerance 1e-9 Ha).
     /// @param basis Basis set.
     /// @param xc Functional (e.g. LSDA, PBE, BLYP, B3LYP, PBE0, CAMB3LYP,

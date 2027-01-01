@@ -24,7 +24,7 @@ TEST(RHF, InitialDensityMatchesBothSphericalWaterGuesses)
     RealMatrix metric;
     pins(metric);
     RHF method{BasisSet::Def2SVP};
-    EXPECT_EQ(method.init_guess(), InitGuess::MINAO);
+    EXPECT_EQ(method.init_guess(), InitGuess::Auto);
     for (const auto guess : {InitGuess::MINAO, InitGuess::Hcore})
     {
         method.set_init_guess(guess);

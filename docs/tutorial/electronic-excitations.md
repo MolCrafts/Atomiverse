@@ -342,8 +342,7 @@ spectroscopic standards.
 ## Following a dipole after an impulse
 
 Configure with `-DATV_BUILD_HF=ON` to install the RTTDHF headers. The CUDA
-example also requires `-DATV_BUILD_CUDA=ON` and CUDA 12.4 or newer for
-conditional graphs. CUDA RT-TDHF supports shells through g. The dense
+example also requires `-DATV_BUILD_CUDA=ON`. CUDA RT-TDHF supports shells through g. The dense
 electron repulsion tensor must fit in device memory and uses 32-bit
 indices, limiting the basis to 215 Cartesian functions before any
 spherical transformation.

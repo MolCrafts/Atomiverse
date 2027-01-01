@@ -34,3 +34,19 @@ TEST(Cpmd, AdvanceCoolsElectronsAboveTheThermostatTarget)
     EXPECT_LT(cooled.kinetic_ha(), free.kinetic_ha());
     EXPECT_GT(cooled.xi(), 0);
 }
+
+// One step that turns the orbital by more than the constraint can follow is an
+// error, not a silently re-orthonormalized orbital.
+TEST(Cpmd, AdvanceRefusesAStepThatTheConstraintCannotFollow)
+{
+    const RealMatrix identity = xt::eye<double>(2);
+    const RealMatrix zero = xt::zeros<double>({2, 2});
+    Cpmd cp;
+    cp.seed(RealMatrix{{1.0}, {0.0}}, RealMatrix{{0.0}, {10.0}});
+    EXPECT_THROW(cp.advance(zero, identity, 1.0), std::runtime_error);
+
+    using ATV::cpu::linalg::CplxMatrix;
+    ATV::cpu::electronic::CpmdCplx complex;
+    complex.seed(CplxMatrix{{1.0}, {0.0}}, CplxMatrix{{0.0}, {10.0}});
+    EXPECT_THROW(complex.advance(CplxMatrix(zero), CplxMatrix(identity), 1.0), std::runtime_error);
+}

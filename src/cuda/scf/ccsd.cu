@@ -14,16 +14,13 @@
 #include <string>
 #include <string_view>
 
-#if CUDART_VERSION >= 12040
 #include "atomiverse/cuda/scf/internal/cc_diis.cuh"
 #include "atomiverse/cuda/scf/internal/cc_workspace.cuh"
 #include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
-#endif
 
 namespace ATV::cuda::scf
 {
-#if CUDART_VERSION >= 12040
 namespace
 {
 
@@ -370,15 +367,9 @@ __global__ void trivial(Packet* state, const SystemScalars* scalars)
 }
 
 } // namespace
-#else
-struct CCSD<RHF>::Storage
-{
-};
-#endif
 void CCSD<RHF>::prepare(const SCFWorkspace& ws, const internal::UhfBeta* /*beta*/, cuda::Context& ctx,
                         cuda::Frame& frame, bool /*nested*/)
 {
-#if CUDART_VERSION >= 12040
     storage_ = std::make_shared<Storage>();
     auto& store = *storage_;
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
@@ -421,14 +412,10 @@ void CCSD<RHF>::prepare(const SCFWorkspace& ws, const internal::UhfBeta* /*beta*
     check(cublasSetWorkspace(blas, store.arena, ATV::cuda::scf::internal::CcWorkspace::blas_bytes));
     store.max_bytes = max_bytes;
     store.sum_bytes = sum_bytes;
-#else
-    throw std::runtime_error("CCSD requires CUDA 12.4 conditional graphs");
-#endif
 }
 
 void CCSD<RHF>::evaluate(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame& frame)
 {
-#if CUDART_VERSION >= 12040
     auto& store = *storage_;
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
     auto* scalars = frame.scalars;
@@ -508,12 +495,10 @@ void CCSD<RHF>::evaluate(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Frame
     ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &body));
     ATV_CUDA_CHECK(cudaGraphInstantiate(&store.exec, store.graph, 0));
     ATV_CUDA_CHECK(cudaGraphLaunch(store.exec, stream));
-#endif
 }
 
 std::optional<double> CCSD<RHF>::retrieve(cuda::Context& ctx)
 {
-#if CUDART_VERSION >= 12040
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
     auto& store = *storage_;
     Packet final{};
@@ -523,9 +508,6 @@ std::optional<double> CCSD<RHF>::retrieve(cuda::Context& ctx)
         throw std::invalid_argument("CCSD: invalid denominator or nonfinite amplitudes or energy");
     result_ = {final.energy, final.reference + final.energy, final.count, final.converged};
     return final.reference;
-#else
-    throw std::runtime_error("CCSD requires CUDA 12.4 conditional graphs");
-#endif
 }
 
 void CCSD<RHF>::release() noexcept { storage_.reset(); }
