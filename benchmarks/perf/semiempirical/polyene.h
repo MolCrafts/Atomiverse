@@ -8,7 +8,8 @@
 namespace atv_perf
 {
 // Planar all-trans C(2p)H(2p+2), p double bonds, lengths in angstrom.
-inline void polyene(ATV::cpu::Frame& frame, int pairs)
+// For H-(CH=N)p-H replace alternate CH groups by N and use imine bond lengths.
+inline void polyene(ATV::cpu::Frame& frame, int pairs, bool imine = false)
 {
     using namespace ATV;
     int row = 0;
@@ -26,11 +27,16 @@ inline void polyene(ATV::cpu::Frame& frame, int pairs)
     for (int i = 0; i < 2 * pairs; ++i)
     {
         const double sign = i % 2 == 0 ? 1. : -1.;
-        atom(6, x, y);
-        atom(1, x, y - sign * 1.09);
+        const bool nitrogen = imine && i % 2 != 0;
+        atom(nitrogen ? 7 : 6, x, y);
+        if (!nitrogen)
+            atom(1, x, y - sign * 1.09);
         if (i == 0 || i == 2 * pairs - 1)
-            atom(1, x - sign * cos30 * 1.09, y + sign * 0.545);
-        const double r = i % 2 == 0 ? 1.34 : 1.46;
+        {
+            const double bond = nitrogen ? 1.01 : 1.09;
+            atom(1, x - sign * cos30 * bond, y + sign * 0.5 * bond);
+        }
+        const double r = imine ? (i % 2 == 0 ? 1.28 : 1.43) : (i % 2 == 0 ? 1.34 : 1.46);
         x += cos30 * r;
         y += sign * 0.5 * r;
     }

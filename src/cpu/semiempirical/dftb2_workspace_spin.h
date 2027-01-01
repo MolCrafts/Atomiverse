@@ -28,13 +28,14 @@ inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
     const auto* numbers = frame.span(kAtom_atomic_number).data();
     has_d_shell = owner->sk_set_ == DftbSkSet::MioSketch &&
                   std::any_of(numbers, numbers + frame.nlocal(), [](int z) { return z == 15 || z == 16; });
+    const bool fll = !owner->hubbard_correction_.empty();
     if (has_d_shell && (owner->boundary_ != DftbBoundary::cluster || owner->shell_resolved_scc_ || owner->onsite_ ||
-                        (owner->multiplicity_ > 1 && owner->shell_resolved_spin_)))
+                        fll || (owner->multiplicity_ > 1 && owner->shell_resolved_spin_)))
     {
         throw std::invalid_argument(
-            "DFTB2: mio P and S need boundary=cluster, atomic SCC and atomic spin without on-site correction");
+            "DFTB2: mio P and S need boundary=cluster, atomic SCC and atomic spin without on-site correction or FLL");
     }
-    if (owner->shell_resolved_scc_ || has_d_shell)
+    if (owner->shell_resolved_scc_ || has_d_shell || fll)
     {
         reference.clear();
         hubbard.clear();
@@ -52,7 +53,7 @@ inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
             charge_offsets.push_back(static_cast<int>(reference.size()));
         }
         shell_dq.resize(reference.size());
-        owner->last_shell_populations_.reserve(reference.size());
+        owner->last_shell_populations_.reserve(fll ? 2 * static_cast<std::size_t>(frame.nlocal()) : reference.size());
     }
     prepare_basis(frame);
     if (solvent)
@@ -103,11 +104,15 @@ inline void DFTB2::Workspace::prepare_basis(const Frame& frame)
         owner->occupations_.reserve((has_d_shell ? 9 : 4) * static_cast<std::size_t>(n));
         if (owner->range_separation_ && n > 0)
             prepare_lc(frame);
-        if (owner->onsite_)
+        if (owner->onsite_ || !owner->hubbard_correction_.empty())
         {
             if (!onsite)
                 onsite.emplace();
-            onsite->prepare({species, static_cast<std::size_t>(n)}, *owner->onsite_);
+            std::span<const DftbOnsiteIntegral> rows;
+            if (owner->onsite_)
+                rows = *owner->onsite_;
+            onsite->prepare({species, static_cast<std::size_t>(n)}, rows, owner->hubbard_correction_,
+                            owner->shell_resolved_scc_);
             mixer.reset(onsite->packed_size(), owner->mix_beta());
         }
         atomic_w.assign(n, 0.0);
