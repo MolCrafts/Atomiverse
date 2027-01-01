@@ -217,19 +217,8 @@ class VoronoiSite
             }
             const double a = position_[d];
             const double b = other.position_[d];
-            // Recentring a multi-period input rounds the difference
-            // before reduction. Preserve that convention for a component
-            // indistinguishable from the cutoff at the input precision.
-            // Near a lattice point the shift can erase the endpoint
-            // itself. Apply the same 18-bit loss bound to both offsets.
-            const double uncertainty = delta * DBL_EPSILON;
-            if (delta > 1.5 * length && uncertainty <= plane_tolerance(0, 1) &&
-                std::abs(std::abs(dr[d]) - kCoincident) <= uncertainty && !needs_refinement(std::abs(a), delta) &&
-                !needs_refinement(std::abs(b), delta))
-            {
-                nearest[d] = T(dr[d]);
-                continue;
-            }
+            // Use the rounded minimum image only to select the seam.
+            // Subtract the endpoints in T even near the coincidence cutoff.
             nearest[d] = T(b) - T(a);
             const double shift = static_cast<double>(nearest[d]) - dr[d];
             if (std::abs(shift) > 0.5 * length)
