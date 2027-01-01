@@ -434,8 +434,8 @@ void bind_semiempirical(nb::module_& m)
             "threeob", DftbSkSet::ThreeOb,
             "DFTB.org 3ob-3-1 organic CHNO. DFTB0 accepts neutral closed-shell clusters. "
             "DFTB0 also accepts closed-shell ions. "
-            "For neutral closed-shell DFTB2 lattices at 0 K, set_k_points selects a mesh beyond Gamma. "
-            "DFTB2 accepts closed-shell molecules and ions, and neutral closed-shell Gamma cells at zero temperature.");
+            "DFTB2 accepts closed-shell molecules and ions, and open-shell clusters at 0 K with set_spin. "
+            "For neutral closed-shell DFTB2 lattices at 0 K, set_k_points selects a mesh beyond Gamma.");
 
     nb::class_<DftbOnsiteIntegral>(
         m, "DftbOnsiteIntegral",
@@ -650,10 +650,11 @@ void bind_semiempirical(nb::module_& m)
              "For threeob, positive charge removes electrons and negative charge "
              "adds them. The singlet count must be even and fit the basis. At positive temperature "
              "energy, forces and stress use the Mermin free energy at fixed electron count. "
-             "Use set_k_points to sample threeob beyond the default Gamma point. "
-             "A threeob lattice must be neutral "
-             "and closed-shell at 0 K. It uses undamped second-order SCC at Gamma and needs a "
-             "NeighborList in a driver.")
+             "Open-shell threeob molecules need set_spin at 0 K. In a driver, register a full "
+             "NeighborList covering the molecule. Standalone calls provide their own list. "
+             "A threeob lattice must be neutral and closed-shell at 0 K. It uses undamped second-order "
+             "SCC and needs a full NeighborList in a driver. Use set_k_points to sample threeob "
+             "beyond the default Gamma point.")
         .def_prop_ro("neighbor_cutoff", &DFTB2::neighbor_cutoff, "Maximum periodic 3ob and D3 cutoff [Å].")
         .def_prop_ro("sk_set", &DFTB2::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB2::boundary, "Cluster or lattice Hamiltonian (see DftbBoundary).")
@@ -681,6 +682,7 @@ void bind_semiempirical(nb::module_& m)
              "kDftbSpinConstantsPbeHa fits both SK sets. The atomic spin energy "
              "uses the diagonal of the highest occupied shell (H W_ss, C/N/O "
              "W_pp); shell_resolved uses the full matrices, for open-shell mio "
+             "and threeob "
              "clusters. u_eff is the DFTB+U parameter per atomic number [eV], for "
              "mio at Gamma without stress. An omitted argument is off.")
         .def_prop_ro("spin_w_ha", &DFTB2::spin_w_ha, "Spin constants per element [Hartree].")
@@ -690,8 +692,8 @@ void bind_semiempirical(nb::module_& m)
         .def("set_k_points", &DFTB2::set_k_points, nb::arg("k_points"),
              "Sample the Brillouin zone on a MonkhorstPack mesh. More than Gamma "
              "for a collinear open shell "
-             "needs mio with boundary=lattice. At positive electronic temperature, changing "
-             "the mesh clears the last results and SCC convergence status.")
+             "needs mio with boundary=lattice. For threeob or at positive electronic temperature, "
+             "changing the mesh clears the last results and SCC convergence status.")
         .def_prop_ro("k_points", &DFTB2::k_points, nb::rv_policy::copy, "Monkhorst-Pack mesh; Gamma by default.")
         .def("set_dispersion", &DFTB2::set_dispersion, nb::arg("d3").none(),
              "Add the DFT-D3(BJ) correction with the given DftbD3 parameters; None removes it.")
