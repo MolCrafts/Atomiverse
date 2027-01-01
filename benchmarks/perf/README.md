@@ -519,6 +519,7 @@ thread).
 | `semiempirical.gfn1-wiberg-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `polyene` | Energy and Wiberg bond orders at 300 K. `--size` counts double bonds. Check the shell residual and terminal C=C order. |
 | `semiempirical.gfn2-alpb-cpu` | `semiempirical/gfn2_alpb_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `peptide` | Aqueous polyglycine forces. `--size` counts residues. Check the SCC residual, total energy and solvent contribution. |
 | `semiempirical.gfn2-fermi-cpu` | `semiempirical/gfn2_fermi_cpu.cpp` | SEMIEMPIRICAL, FP64 | `polyene` | GFN2 free energy and analytic forces at 10000 K. Check the electron count, SCC residual and free energy at 224 double bonds. |
+| `semiempirical.gfn2-spin-fermi-cpu` | `semiempirical/gfn2_fermi_cpu.cpp` | SEMIEMPIRICAL, FP64 | `polyene` | Radical cation forces at 10000 K. Check the spin and electron counts and SCC residual. |
 | `semiempirical.nddo-forces-cold-cuda` | `semiempirical/nddo_forces.cu` | CUDA, SEMIEMPIRICAL, EVALUATE, FP64 | `am1 rm1 mndo pm3` | fresh CUDA method, `forces()`; CPU twin, monomer OpenMOPAC pins |
 | `semiempirical.nddo-forces-resident-cuda` | `semiempirical/nddo_forces.cu` | as above | `<method>-fixed|moving` | `--steps` (20) resident Evaluate steps; CPU twin at the final geometry |
 | `semiempirical.nddo-energy-cold-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | fresh CUDA method, `run()` (energy, charges); CPU twin, net charge, monomer pins |
@@ -556,6 +557,20 @@ Both used one active thread, verified by per-thread CPU times. Set
 multipole residual. The xtb thresholds were 1e-8 e and 5e-10 Eh.
 Each pair checked free energy, the entropy term from the occupations,
 orbital occupations, Mulliken charges and every force component.
+
+For the GFN2 doublet radical cation at 10000 K, use the same chain and
+SCC settings with `charge=1, multiplicity=2` and add `--chrg 1 --uhf 1`
+to the xtb command above. After trials at 64 and 128 double bonds, xtb
+reached the 120 s limit at 240. Both programs completed all calls at
+224 double bonds (C448H450⁺, 898 atoms, 2242 orbitals). On an AMD EPYC
+9754, one warm-up each and five alternating pairs gave best times of
+61.3231 s for Python `calc_forces(frame)` and 92.5871 s for xtb 6.8.0
+(1.51×). Per-thread CPU times confirmed one active thread each. The
+one-minute load was 54.56 at the start and 24.43 at the end. Each pair
+checked free energy, charges, all signed forces, occupations and the
+entropy term. For the two spin populations, solve for separate chemical
+potentials on the xtb JSON spectrum at 1121 alpha and 1120 beta electrons
+and check their sum against the reported occupations.
 
 For all-trans C560H562 (1122 atoms, 3364 spatial levels), alternate
 `atv_perf run --case semiempirical.gfn1-orbitals-cpu --variant polyene --size 280 --threads 1 --warmup 0 --repeats 1`

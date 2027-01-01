@@ -515,7 +515,15 @@ void check_lapack(int info, const char* routine)
 
 bool is_finite(double x) { return std::isfinite(x); }
 
-void validate_spin_and_temperature(double scale, DftbBoundary boundary, int multiplicity, double temperature)
+int active_columns(std::span<const double> occupations)
+{
+    int count = static_cast<int>(occupations.size());
+    while (count && occupations[static_cast<std::size_t>(count - 1)] == 0.)
+        --count;
+    return count;
+}
+
+void validate_spin_and_temperature(double scale, DftbBoundary boundary, double temperature)
 {
     if (!std::isfinite(scale))
         throw std::invalid_argument("GFN2: spin_scale must be finite");
@@ -523,15 +531,15 @@ void validate_spin_and_temperature(double scale, DftbBoundary boundary, int mult
         throw std::invalid_argument("GFN2 lattice requires zero spin_scale");
     if (!std::isfinite(temperature) || temperature < 0.)
         throw std::invalid_argument("GFN2: electronic temperature must be finite and nonnegative [K]");
-    if (temperature > 0.1 && (boundary != DftbBoundary::cluster || multiplicity != 1 || scale != 0.))
-        throw std::invalid_argument("GFN2: Fermi filling requires a molecular singlet with zero spin_scale");
+    if (temperature > 0.1 && (boundary != DftbBoundary::cluster || scale != 0.))
+        throw std::invalid_argument("GFN2: Fermi filling requires a molecule with zero spin_scale");
 }
 
 } // namespace
 
 void GFN2::set_spin_polarization(double scale)
 {
-    validate_spin_and_temperature(scale, boundary_, multiplicity_, electronic_temperature_);
+    validate_spin_and_temperature(scale, boundary_, electronic_temperature_);
     if (scale == spin_scale_)
         return;
     // The second orbital channel and the spin part of the mixer are sized at build.
@@ -641,6 +649,7 @@ struct GFN2::Evaluation
     const double width_eh =
         m.electronic_temperature_ > 0.1 ? m.electronic_temperature_ * internal::Gfn1Filling::reference_kb_eh : 0.;
     std::vector<double> occupations;
+    std::array<std::vector<double>, 2> spin_occupations;
     double entropy = 0.;
     int active = 0;
     std::vector<std::array<double, 3>> xyz; ///< Positions [Bohr].
@@ -802,9 +811,12 @@ void GFN2::Evaluation::assign_basis()
     n_paired = static_cast<int>((electrons - unpaired) / 2);
     n_occ = n_paired + static_cast<int>(unpaired);
     n_virt = n_ao - n_occ;
-    std::fill_n(occupations.begin(), n_paired, 2.);
-    std::fill(occupations.begin() + n_paired, occupations.begin() + n_occ, 1.);
-    std::fill(occupations.begin() + n_occ, occupations.end(), 0.);
+    for (int i = 0; i < n_ao; ++i)
+    {
+        spin_occupations[0][U(i)] = i < n_occ ? 1. : 0.;
+        spin_occupations[1][U(i)] = i < n_paired ? 1. : 0.;
+        occupations[U(i)] = spin_occupations[0][U(i)] + spin_occupations[1][U(i)];
+    }
     active = n_occ;
 
     for (int a = 0; a < n_at; ++a)
@@ -1351,11 +1363,21 @@ void GFN2::Evaluation::diagonalize(Channel& channel, int columns)
         throw std::runtime_error("GFN2: non-finite eigenvalue");
     if (width_eh > 0.)
     {
-        entropy = internal::Gfn1Filling::thermal_occupations({eps_mo.data(), eps_mo.size()}, width_eh, n_paired, n_occ,
-                                                             occupations, {});
-        active = n_ao;
-        while (active && occupations[U(active - 1)] == 0.)
-            --active;
+        const std::span<const double> levels{eps_mo.data(), eps_mo.size()};
+        auto& [alpha, beta] = spin_occupations;
+        entropy = internal::Gfn1Filling::channel(levels, width_eh, n_occ, 1, alpha);
+        if (n_paired == n_occ)
+        {
+            beta = alpha;
+            entropy *= 2.;
+        }
+        else
+        {
+            entropy += internal::Gfn1Filling::channel(levels, width_eh, n_paired, 1, beta);
+        }
+        for (int i = 0; i < n_ao; ++i)
+            occupations[U(i)] = alpha[U(i)] + beta[U(i)];
+        active = active_columns(occupations);
         columns = std::max(columns, active);
     }
     if (columns == 0)
@@ -1455,14 +1477,14 @@ void GFN2::Evaluation::thermal_response()
     const auto& eps = alpha_channel.energies;
     auto& H = alpha_channel.fock;
     double* lower = m.work_.data();
-    const auto slope = [&](int i) {
-        const double f = occupations[U(i)];
-        return -f * (1. - 0.5 * f) / width_eh;
+    const auto slope = [&](std::size_t spin, int i) {
+        const double f = spin_occupations[spin][U(i)];
+        return -f * (1. - f) / width_eh;
     };
     // P holds ΔH C. Project just the lower triangle in column panels.
     constexpr int panel = 128;
-    double trace = 0.;
-    double susceptibility = 0.;
+    std::array<double, 2> trace{};
+    std::array<double, 2> susceptibility{};
     for (int j = 0; j < n_ao; j += panel)
     {
         const int count = std::min(n_ao - j, panel);
@@ -1470,24 +1492,33 @@ void GFN2::Evaluation::thermal_response()
                                lower + U(j) * U(n_ao + 1), n_ao);
         for (int k = j; k < j + count; ++k)
         {
-            const double df = slope(k);
             double* column = lower + U(k) * U(n_ao);
-            trace += df * column[k];
-            susceptibility += df;
+            for (std::size_t spin = 0; spin < 2; ++spin)
+            {
+                const double df = slope(spin, k);
+                trace[spin] += df * column[k];
+                susceptibility[spin] += df;
+            }
             for (int i = k + 1; i < n_ao; ++i)
             {
                 const double gap = eps(i) - eps(k);
-                column[i] *=
-                    gap < 1e-6 * width_eh ? 0.5 * (df + slope(i)) : (occupations[U(i)] - occupations[U(k)]) / gap;
+                column[i] *= gap < 1e-6 * width_eh ? 0.5 * (slope(0, k) + slope(1, k) + slope(0, i) + slope(1, i))
+                                                   : (occupations[U(i)] - occupations[U(k)]) / gap;
             }
         }
     }
-    const double shift = susceptibility == 0. ? 0. : trace / susceptibility;
+    // Each spin has its own chemical potential. A full or empty channel has zero response.
+    std::array<double, 2> shifts{};
+    for (std::size_t spin = 0; spin < 2; ++spin)
+    {
+        if (susceptibility[spin] != 0.)
+            shifts[spin] = trace[spin] / susceptibility[spin];
+    }
     // Store half the diagonal so C L Cᵀ plus its transpose gives P + δP.
     for (int i = 0; i < n_ao; ++i)
     {
         double& diag = lower[U(i) * U(n_ao + 1)];
-        diag = 0.5 * (occupations[U(i)] + slope(i) * (diag - shift));
+        diag = 0.5 * (occupations[U(i)] + slope(0, i) * (diag - shifts[0]) + slope(1, i) * (diag - shifts[1]));
     }
     std::copy_n(C.data(), C.size(), H.data());
     const double one = 1.;
@@ -2521,7 +2552,11 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
     if (width_eh > 0.)
         mixer = internal::ChargeMixer(m.mix_beta(), internal::gfn1_history_depth(static_cast<int>(nsh)));
     occupations.resize(nbf);
+    for (auto& spin : spin_occupations)
+        spin.resize(nbf);
     m.occupations_.reserve(nbf);
+    m.alpha_occupations_.reserve(nbf);
+    m.beta_occupations_.reserve(nbf);
     if (m.solvation_)
         solvent.emplace(internal::AlpbFit::gfn2, m.solvation_->solvent(), n_at);
     xyz.resize(nat);
@@ -2686,22 +2721,25 @@ std::vector<double> GFN2::last_bond_orders() const
 
     // Mayer extension of the Wiberg index in a nonorthogonal basis.
     // The SCC density is tiled for local integrals. Form the full Pσ S
-    // as Cσ (S Cσ)ᵀ here so even distant orbital blocks contribute.
+    // as Cσ diag(fσ) (S Cσ)ᵀ here so even distant orbital blocks contribute.
     const auto n = ao_atom_.size();
     const int dim = static_cast<int>(n);
-    // A closed shell uses the actual occupations, so above 0 K the levels
-    // past n_occ_ contribute too.
+    // Thermal populations can extend past n_occ_ in either channel.
     const bool closed = spin_scale_ == 0. && n_occ_ == n_paired_;
-    const int levels = closed ? static_cast<int>(n - std::ranges::count(occupations_, 0.)) : n_occ_;
-    linalg::RealMatrix sc({n, static_cast<std::size_t>(levels)});
+    linalg::RealMatrix sc({n, static_cast<std::size_t>(active_columns(occupations_))});
     linalg::RealMatrix ps({n, n});
-    const auto accumulate = [&](const linalg::RealMatrix& c, int occupied, double weight) {
+    const auto accumulate = [&](const linalg::RealMatrix& c, std::span<const double> f, double weight) {
         using linalg::internal::gemm;
+        const int occupied = active_columns(f);
         gemm('N', 'N', dim, occupied, dim, 1., overlap_.data(), dim, c.data(), dim, 0., sc.data(), dim);
-        for (int i = 0; closed && i < occupied; ++i)
+        for (int j = 0; j < occupied; ++j)
         {
-            for (int mu = 0; mu < dim; ++mu)
-                sc(mu, i) *= occupations_[static_cast<std::size_t>(i)];
+            const double occupation = f[static_cast<std::size_t>(j)];
+            if (occupation != 1.)
+            {
+                for (int i = 0; i < dim; ++i)
+                    sc(i, j) *= occupation;
+            }
         }
         gemm('N', 'T', dim, dim, occupied, 1., c.data(), dim, sc.data(), dim, 0., ps.data(), dim);
         for (std::size_t mu = 0; mu < n; ++mu)
@@ -2721,13 +2759,13 @@ std::vector<double> GFN2::last_bond_orders() const
     // 2 (Wα + Wβ) includes the spin density even for shared orbitals.
     if (closed)
     {
-        accumulate(alpha_, levels, 1.); // occupations_ holds both spins
+        accumulate(alpha_, occupations_, 1.); // occupations_ holds both spins
     }
     else
     {
-        accumulate(alpha_, n_occ_, 2.);
+        accumulate(alpha_, alpha_occupations_, 2.);
         if (n_paired_)
-            accumulate(spin_scale_ == 0. ? alpha_ : beta_, n_paired_, 2.);
+            accumulate(spin_scale_ == 0. ? alpha_ : beta_, beta_occupations_, 2.);
     }
     return orders;
 }
@@ -2743,7 +2781,7 @@ GFN2::GFN2(int charge, int multiplicity, DftbBoundary boundary, double spin_scal
     : SccControls("GFN2", 50, 0.4), charge_(charge), multiplicity_(multiplicity), boundary_(boundary),
       spin_scale_(spin_scale), electronic_temperature_(electronic_temperature)
 {
-    validate_spin_and_temperature(spin_scale, boundary, multiplicity, electronic_temperature);
+    validate_spin_and_temperature(spin_scale, boundary, electronic_temperature);
     if (multiplicity < 1)
         throw std::invalid_argument("GFN2: multiplicity must be positive");
     if (boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice)
@@ -2872,6 +2910,8 @@ void GFN2::clear_results_()
     Semiempirical::clear_results_();
     mutable_scc_iterations_() = 0;
     occupations_.clear();
+    alpha_occupations_.clear();
+    beta_occupations_.clear();
     entropy_ = 0.;
     scc_residual_ = 0.;
 }
@@ -2891,6 +2931,8 @@ void GFN2::launch(const LaunchContext& ctx)
         throw std::logic_error("GFN2: build before launch");
     const auto out = evaluation_->run(ctx);
     occupations_ = evaluation_->occupations;
+    alpha_occupations_ = evaluation_->spin_occupations[0];
+    beta_occupations_ = evaluation_->spin_occupations[1];
     entropy_ = evaluation_->entropy;
     internal_energy_ = out.energy_eh * units::kHartreeInEv;
     set_energy_ev_((out.energy_eh - evaluation_->width_eh * entropy_) * units::kHartreeInEv);

@@ -165,6 +165,7 @@ semiempirical.gfn2-fermi,semiempirical/gfn2-molecular-fermi-filling,xtb,--size 2
 semiempirical.gfn2-alpb,semiempirical/gfn2-alpb,xtb,--variant peptide --size 120 --threads 1
 semiempirical.gfn2-open-shell,semiempirical/gfn2,xtb,--size 384 --threads 1
 semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization,tblite,--variant peptide --size 144 --threads 1
+semiempirical.gfn2-spin-fermi,semiempirical/gfn2-spin-constrained-fermi-filling,xtb,--size 224 --threads 1
 semiempirical.ipea-forces,semiempirical/ipea-xtb,xtb,--size 256
 semiempirical.ipea-hessian,semiempirical/ipea-xtb,xtb,
 semiempirical.nddo-forces-cold,semiempirical/nuclear-forces-chno-molecules,MOPAC,--variant am1 --size 128 --threads 1

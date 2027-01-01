@@ -429,6 +429,7 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::GFN2;
     nb::class_<GFN2, cpu::Component> gfn2(
         m, "GFN2",
+        "Open shells at finite temperature use separate alpha and beta chemical potentials at spin_scale=0. "
         "Set electronic_temperature [K] for molecular singlet Helmholtz free energy and forces. Default: "
         "H/C/N/O/F/P/S GFN2-xTB at 0 K. Set multiplicity to one plus the number of unpaired electrons. "
         "Use spin_scale=1 for collinear molecular spin polarization. Zero shares spatial orbitals. "
@@ -463,6 +464,13 @@ void bind_semiempirical(nb::module_& m)
     bind_last_results(gfn2);
     bind_last_scc(gfn2);
     bind_last_thermal(gfn2);
+    gfn2.def(
+            "last_alpha_occupations",
+            [](const GFN2& method) { return to_vector_array(method.last_alpha_occupations()); },
+            "Alpha occupations [e] in orbital energy order, with the count fixed by charge and multiplicity.")
+        .def(
+            "last_beta_occupations", [](const GFN2& method) { return to_vector_array(method.last_beta_occupations()); },
+            "Beta occupations [e] in orbital energy order, with the count fixed by charge and multiplicity.");
 
     nb::enum_<DftbSkSet>(m, "DftbSkSet",
                          "Which static Slater-Koster parameter set DFTB0 / DFTB2 / "
