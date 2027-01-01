@@ -514,6 +514,28 @@ bool is_finite(double x) { return std::isfinite(x); }
 
 } // namespace
 
+void GFN2::clear_results_()
+{
+    Semiempirical::clear_results_();
+    mutable_scc_iterations_() = 0;
+    scc_residual_ = 0;
+}
+
+void GFN2::set_spin_polarization(double scale)
+{
+    if (!std::isfinite(scale))
+        throw std::invalid_argument("GFN2: spin_scale must be finite");
+    if (scale == spin_scale_)
+        return;
+    if (boundary_ == DftbBoundary::lattice)
+        throw std::invalid_argument("GFN2 lattice requires zero spin_scale");
+    // The second orbital channel and the spin part of the mixer are sized at build.
+    if (evaluation_ && (scale == 0.) != (spin_scale_ == 0.))
+        throw std::logic_error("GFN2: destroy before switching between shared and spin-polarized orbitals");
+    spin_scale_ = scale;
+    clear_results_();
+}
+
 void GFN2::set_electric_field(const std::array<double, 3>& field)
 {
     if (!std::ranges::all_of(field, is_finite))
@@ -524,8 +546,6 @@ void GFN2::set_electric_field(const std::array<double, 3>& field)
         throw std::invalid_argument("GFN2: a nonzero electric field requires cluster boundary");
     electric_field_ = field;
     clear_results_();
-    mutable_scc_iterations_() = 0;
-    scc_residual_ = 0;
 }
 
 struct GFN2::SolveOut
@@ -2506,13 +2526,9 @@ void GFN2::destroy(const DestroyContext& ctx)
 }
 
 GFN2::GFN2(int charge, int multiplicity, DftbBoundary boundary, double spin_scale)
-    : SccControls("GFN2", 50, 0.4), charge_(charge), multiplicity_(multiplicity), boundary_(boundary),
-      spin_scale_(spin_scale)
+    : SccControls("GFN2", 50, 0.4), charge_(charge), multiplicity_(multiplicity), boundary_(boundary)
 {
-    if (!std::isfinite(spin_scale))
-        throw std::invalid_argument("GFN2: spin_scale must be finite");
-    if (boundary == DftbBoundary::lattice && spin_scale != 0.)
-        throw std::invalid_argument("GFN2 lattice requires zero spin_scale");
+    set_spin_polarization(spin_scale);
     if (multiplicity < 1)
         throw std::invalid_argument("GFN2: multiplicity must be positive");
     if (boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice)
