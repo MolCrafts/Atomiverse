@@ -107,7 +107,7 @@ void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
     (void)k_points.validate();
     if (boundary_ != DftbBoundary::lattice && !k_points.is_gamma_only())
         throw std::invalid_argument("DFTB2: a cluster has no reciprocal cell; a k mesh needs boundary=lattice");
-    if (k_points_ != k_points && (electronic_temperature_ > 0 || sk_set_ == DftbSkSet::ThreeOb))
+    if (k_points_ != k_points && (electronic_temperature_ > 0 || sk_set_ == DftbSkSet::ThreeOb || has_hubbard_u()))
     {
         workspace_->mesh_3ob.reset();
         workspace_->periodic_filling.reset();
@@ -146,6 +146,8 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
         throw std::invalid_argument("DFTB2: shell-resolved spin needs boundary=cluster");
     spin_w_ha_ = std::move(w_ha);
     shell_resolved_spin_ = shell_resolved;
+    if (u_eff_ != u_eff)
+        invalidate_results();
     u_eff_ = u_eff;
     workspace_->spin_species.clear();
     reset_predictor();
@@ -175,6 +177,7 @@ void DFTB2::invalidate_results()
 {
     clear_results_();
     e_disp_ = 0.;
+    e_u_ = 0.;
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
     last_dq_.clear();
@@ -614,8 +617,6 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         throw std::invalid_argument("DFTB2: on-site correction does not support stress");
     if (any_u && want_stress && !provides_system_stress())
         throw std::runtime_error("DFTB2+U: stress needs boundary=lattice at Gamma");
-    if (any_u && multi_k)
-        throw std::runtime_error("DFTB2+U: multi-k not supported with u_eff");
 
     last_stress_.fill(0.0);
     e_u_ = 0.0;
