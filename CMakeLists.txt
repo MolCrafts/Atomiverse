@@ -399,13 +399,18 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2_3ob.cpp
         src/cpu/semiempirical/dftb2_3ob_lattice.cpp
         src/cpu/semiempirical/dftb2_dispersion.cpp
+        src/cpu/semiempirical/dftb2_electric_field.cpp
         src/cpu/semiempirical/dftb2_forces.cpp
         src/cpu/semiempirical/dftb2_gbsa.cpp
         src/cpu/semiempirical/dftb2_hamiltonian.cpp
         src/cpu/semiempirical/dftb2_hubbard.cpp
+        src/cpu/semiempirical/dftb2_mio_launch.cpp
+        src/cpu/semiempirical/dftb2_mio_populations.cpp
         src/cpu/semiempirical/dftb2_onsite.cpp
         src/cpu/semiempirical/dftb2_scc.cpp
         src/cpu/semiempirical/dftb2_scc_kmesh.cpp
+        src/cpu/semiempirical/dftb2_scc_restricted.cpp
+        src/cpu/semiempirical/dftb2_scc_unrestricted.cpp
         src/cpu/semiempirical/stda_xtb.cpp
         src/cpu/semiempirical/stda_xtb_orbitals.cpp
         src/cpu/semiempirical/td_dftb2.cpp
