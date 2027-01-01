@@ -2,7 +2,7 @@
 
 from atomiverse._binding import _cpp
 
-#: Non-SCC closed-shell CHNO molecules and ions (mio or threeob), neutral insulating lattices (mio).
+#: Non-SCC mio or threeob for closed-shell CHNO molecules, ions and neutral insulating lattices at 0 K.
 DFTB0 = _cpp.DFTB0
 
 #: SCC-DFTB2 for H/C/N/O — Elstner et al., Phys. Rev. B 58, 7260 (1998).

@@ -14,9 +14,9 @@ void bind_dftb0(nb::module_& m)
 
     nb::class_<DFTB0, cpu::Component> dftb0(
         m, "DFTB0",
-        "Neutral closed-shell tight binding with mio-1-1 (default) or 3ob-3-1 (clusters only). "
+        "Closed-shell tight binding for H/C/N/O with mio-1-1 (default) or 3ob-3-1. "
         "For closed-shell molecular ions, pass charge in e. "
-        "A mio lattice requires a global gap above 1e-8 Hartree.");
+        "A neutral 3-D lattice requires 0 K and a global gap above 1e-8 Hartree at Gamma or across the mesh.");
     dftb0
         .def(nb::init<DftbBoundary, DftbSkSet, int, double>(), nb::arg("boundary") = DftbBoundary::cluster,
              nb::arg("sk_set") = DftbSkSet::MioSketch, nb::kw_only(), nb::arg("charge") = 0,
@@ -29,7 +29,8 @@ void bind_dftb0(nb::module_& m)
         .def_prop_ro("sk_set", &DFTB0::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("neighbor_cutoff", &DFTB0::neighbor_cutoff,
                      "Cluster reach in Å, available before build. Zero for neutral mio clusters at 0 K. "
-                     "For mio lattices, zero until prepared, then in Frame length units.")
+                     "For lattices, zero until prepared, then in Frame length units. A full list with "
+                     "6 Å for mio or 7.4 Å for 3ob covers all images within the table range.")
         .def_prop_ro("boundary", &DFTB0::boundary, "Cluster or lattice Hamiltonian.")
         .def("set_k_points", &DFTB0::set_k_points, nb::arg("k_points"),
              "Select a Monkhorst-Pack mesh. Clusters accept only an unshifted 1x1x1 mesh at Gamma.")
