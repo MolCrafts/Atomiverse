@@ -372,8 +372,10 @@ vertices of the new face. This prevents overlap with a nearly parallel
 face. For projected faces the tolerance uses the projected normal so
 that nearly parallel bisectors still resolve narrow cuts.
 To preserve thin slabs in long boxes, both methods solve the cutting
-plane equation for the coordinate with the largest normal component
-in magnitude. They interpolate the other coordinates along the edge.
+plane equation for a coordinate that varies along the edge. They choose
+the varying coordinate with the largest absolute normal component
+and interpolate the others. This avoids subtracting two large distances
+to locate an intersection near the middle of a long edge.
 Each clipped CPU face supplies an edge of the new face. Joining those
 edges at their shared endpoints takes at most \(O(k^2)\) comparisons.
 This preserves the boundary order even when distinct vertices on a
@@ -448,7 +450,9 @@ for backend verification. Device clipping uses double precision. Cells
 with unusually many neighbors are retried on the device using larger
 scratch space reserved at setup. The initial workspace holds 512 planes
 per cell and 64 vertices per face. Retries allow up to \(6+8(N-1)\)
-planes for \(N\) sites. The device must have enough memory for the
+planes for \(N\) sites and up to four more vertices than planes per face.
+A face can start with four corners and each cut can add one vertex.
+The device must have enough memory for the
 snapshot and the largest retry. A failed allocation raises an error.
 
 Use a nonempty frame with a fully periodic, zero-origin orthorhombic box

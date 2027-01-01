@@ -6,6 +6,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
+#include <numbers>
 #include <random>
 
 TEST(VoronoiVolume, VolumesSplitPeriodicSlabsInRowOrder) { atv_test::check_periodic_slabs<ATV::cuda::VoronoiVolume>(); }
@@ -71,6 +72,27 @@ TEST(VoronoiVolume, VolumesPreserveThinPeriodicCells)
     ASSERT_EQ(v.size(), 2u);
     for (double value : v)
         EXPECT_NEAR(value, 500, 1e-9);
+}
+
+TEST(VoronoiVolume, VolumesRetryFacesWithManyVertices)
+{
+    // A ring of radius 2 Å bounds a regular prism of apothem 1 Å.
+    // Its end faces exceed both the initial and first retry capacities.
+    constexpr int sides = 144;
+    ATV::cpu::Frame f(sides + 1);
+    f.box = ATV::cpu::Box::orthorhombic(10, 10, 2);
+    for (int i = 0; i <= sides; ++i)
+    {
+        const double angle = 2 * std::numbers::pi * i / sides;
+        f.span(ATV::kAtom_x)[i] = i == 0 ? 0 : 2 * std::cos(angle);
+        f.span(ATV::kAtom_y)[i] = i == 0 ? 0 : 2 * std::sin(angle);
+        f.span(ATV::kAtom_z)[i] = 0;
+    }
+    const auto volumes = ATV::cuda::VoronoiVolume{}.volumes(f);
+    ASSERT_EQ(volumes.size(), sides + 1u);
+    const double central = 2 * sides * std::tan(std::numbers::pi / sides);
+    EXPECT_NEAR(volumes[0], central, 1e-9 * central);
+    atv_test::compare_voronoi_volumes(f, volumes);
 }
 
 TEST(VoronoiVolume, VolumesRetryDenseSlabs)
