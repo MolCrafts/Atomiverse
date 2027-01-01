@@ -47,7 +47,9 @@ void check_dielectric_scaling(Solvent cavity)
         EXPECT_DOUBLE_EQ(cavity.dielectric, original * .5);
     }
     else
+    {
         ADD_FAILURE() << "An explicit cavity must allow scaling the dielectric";
+    }
 }
 
 TEST(DFTB2, SetSolvationUsesOnlyPermittivityFromCopiedDielectric)
