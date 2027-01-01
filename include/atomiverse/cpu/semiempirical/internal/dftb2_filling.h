@@ -5,11 +5,13 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <vector>
 
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/electronic/k_points.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/electronic/smearing.h"
@@ -23,8 +25,9 @@ class Dftb2Filling
 {
   public:
     Dftb2Filling(const ATV::electronic::MonkhorstPack& mesh, int bands, double width_ev)
-        : points_(electronic::sample_kpoints(mesh)), bands_(bands), width_(width_ev), energies_(points_.size() * bands),
-          weights_(energies_.size()), occupations_(energies_.size()), scales_(energies_.size()), active_(points_.size())
+        : points_(electronic::sample_kpoints(mesh)), full_points_(mesh.validate()), bands_(bands), width_(width_ev),
+          energies_(points_.size() * bands), weights_(energies_.size()), occupations_(energies_.size()),
+          scales_(energies_.size()), active_(points_.size())
     {
         for (std::size_t k = 0; k < points_.size(); ++k)
             std::fill_n(weights_.data() + k * bands_, bands_, points_[k].weight);
@@ -37,18 +40,23 @@ class Dftb2Filling
         std::ranges::copy(energies, energies_.data() + k * bands_);
     }
 
-    /// Return the chemical potential [eV] when the electron count sets one.
+    /// Return the chemical potential [eV] for thermal charge screening only.
     std::optional<double> fill(int pairs)
     {
         constexpr auto fd = ATV::electronic::Smearing::fermi_dirac;
         const double target = 2. * pairs;
-        const bool saturated = pairs == 0 || pairs == bands_;
+        if (pairs < 0 || pairs > bands_)
+            throw std::invalid_argument("DFTB2: electron count outside orbital capacity");
+        const bool thermal = width_ != 0. && pairs > 0 && pairs < bands_;
         double mu = 0;
-        if (saturated)
+        if (!thermal)
         {
             if (!std::ranges::all_of(energies_, [](double e) { return std::isfinite(e); }))
                 throw std::invalid_argument("DFTB2: nonfinite orbital energy");
-            std::ranges::fill(occupations_, pairs == 0 ? 0. : 2.);
+            if (pairs == 0 || pairs == bands_)
+                std::ranges::fill(occupations_, pairs == 0 ? 0. : 2.);
+            else
+                fill_zero(pairs);
         }
         else
         {
@@ -63,7 +71,7 @@ class Dftb2Filling
             double slope = 0;
             for (std::size_t i = 0; i < energies_.size(); ++i)
             {
-                if (!saturated)
+                if (thermal)
                     occupations_[i] = ATV::electronic::smear_f_band(energies_[i], mu, width_, fd);
                 const double n = occupations_[i];
                 count += weights_[i] * n;
@@ -71,7 +79,7 @@ class Dftb2Filling
             }
             count_ = static_cast<double>(count);
             const double error = target - count_;
-            if (std::abs(error) <= 1e-13 || slope == 0 || step == 3)
+            if (!thermal || std::abs(error) <= 1e-13 || slope == 0 || step == 3)
                 break;
             mu += error * width_ / slope;
         }
@@ -92,14 +100,14 @@ class Dftb2Filling
                 scales_[i] = std::sqrt(0.5 * n);
                 if (n > 0)
                     active_[k] = o + 1;
-                if (!saturated)
+                if (thermal)
                     entropy += weights_[i] * ATV::electronic::smear_entropy_band(energies_[i], mu, width_, fd);
                 band += weights_[i] * n * energies_[i];
             }
         }
         entropy_ = static_cast<double>(entropy);
         band_ = static_cast<double>(band);
-        return saturated ? std::nullopt : std::optional{mu};
+        return thermal ? std::optional{mu} : std::nullopt;
     }
 
     [[nodiscard]] const auto& points() const { return points_; }
@@ -133,7 +141,59 @@ class Dftb2Filling
     [[nodiscard]] double band_energy() const { return band_; }
 
   private:
+    // At 0 K a common gap permits the same column count at every point.
+    // Otherwise select the last occupied level on the full mesh. Only
+    // eigenvalues need unfolding, never the orbitals or density matrices.
+    void fill_zero(int pairs)
+    {
+        constexpr double tol = 1e-12 * units::kHartreeInEv;
+        double top = -std::numeric_limits<double>::infinity();
+        double bottom = std::numeric_limits<double>::infinity();
+        for (std::size_t k = 0; k < points_.size(); ++k)
+        {
+            const auto frontier = k * bands_ + pairs;
+            top = std::max(top, energies_[frontier - 1]);
+            bottom = std::min(bottom, energies_[frontier]);
+        }
+        if (bottom > top + tol)
+        {
+            std::ranges::fill(occupations_, 0.);
+            for (std::size_t k = 0; k < points_.size(); ++k)
+                std::fill_n(occupations_.data() + k * bands_, pairs, 2.);
+            return;
+        }
+
+        levels_.clear();
+        levels_.reserve(full_points_ * bands_);
+        for (std::size_t k = 0; k < points_.size(); ++k)
+        {
+            const auto first = energies_.data() + k * bands_;
+            const auto copies = std::lround(points_[k].weight * static_cast<double>(full_points_));
+            for (long j = 0; j < copies; ++j)
+                levels_.insert(levels_.end(), first, first + bands_);
+        }
+        const auto target = full_points_ * pairs;
+        const auto last = levels_.begin() + static_cast<std::ptrdiff_t>(target - 1);
+        std::ranges::nth_element(levels_, last);
+        const double mu = *last;
+        // Share any partially occupied multiplet equally, including +/-k.
+        std::size_t below = 0;
+        std::size_t tied = 0;
+        for (double e : levels_)
+        {
+            if (e < mu - tol)
+                ++below;
+            else if (e <= mu + tol)
+                ++tied;
+        }
+        const double fraction = 2. * static_cast<double>(target - below) / static_cast<double>(tied);
+        for (std::size_t i = 0; i < energies_.size(); ++i)
+            occupations_[i] = energies_[i] < mu - tol ? 2. : (energies_[i] <= mu + tol ? fraction : 0.);
+    }
+
     std::vector<electronic::KPoint> points_;
+    std::size_t full_points_;
+    std::vector<double> levels_;
     int bands_;
     double width_;
     std::vector<double> energies_, weights_, occupations_, scales_;
