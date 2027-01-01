@@ -1,5 +1,11 @@
 /// @file benchmarks/perf/semiempirical/dftb0_charge_cpu.cpp
 /// @brief Non-SCC mio-1-1 forces for acetate in a finite water cluster at 0 K.
+/// AMD EPYC 9754, four active threads each (per-thread CPU ticks), one-minute load 42–71.
+/// Acetate with 1329 waters (3994 atoms, 7993 orbitals) was the largest complete cubic grid
+/// under 120 s per call. The next grid, 1726 waters, exceeded that limit in DFTB+ 26.1.
+/// Best of five alternating calls after one warm-up each, on the same coordinates at charge -1 e.
+/// Python calc_forces plus energy and charges took 54.334 s. DFTB+ 26.1 set_coords, energy,
+/// gradients and gross charges took 71.303 s. Both reused the calculator, with SCC off.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/semiempirical/dftb0.h"
@@ -20,7 +26,7 @@ ATV_PERF_CASE(s, {"semiempirical.dftb0-charge-cpu",
 {
     using namespace ATV;
     using namespace ATV::cpu::semiempirical;
-    const int waters = s.size(1000);
+    const int waters = s.size(1329);
     int side = static_cast<int>(std::cbrt(waters + 2));
     if (side * side * side < waters + 2)
         ++side;

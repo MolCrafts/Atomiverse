@@ -372,7 +372,7 @@ vibration.phonon-polarizations,dft/phonon-dynamical-matrices-and-complex-polariz
 component.pair.tersoff-mod-c,force-fields/modified-tersoff-with-cutoff-weighted-repulsion-offset,LAMMPS,--threads 1
 md.bond-fene-nm,force-fields/generalized-fene-bond-fene-nm,LAMMPS,--size 36 --steps 10 --threads 1
 semiempirical.dftb0-3ob,semiempirical/dftb0,DFTB+,--variant urea --size 400 --threads 1
-semiempirical.dftb0-charge,semiempirical/dftb0-charge,DFTB+,--variant acetate --size 1000 --threads 4
+semiempirical.dftb0-charge,semiempirical/dftb0-charge,DFTB+,--variant acetate --size 1329 --threads 4
 scf.rt-tdhf-uhf,excited-states/real-time-tdhf-uhf,PySCF,--size 122 --steps 100 --threads 1
 component.martini3-python,force-fields/martini-ibi,OpenMM,--size 32 --threads 1 --warmup 1 --repeats 5
 md.spring-couple,molecular-dynamics/coupled-group-centers-of-mass-with-a-harmonic-spring,LAMMPS,--size 36 --steps 100 --threads 1
