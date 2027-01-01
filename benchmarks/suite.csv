@@ -162,7 +162,7 @@ semiempirical.nddo-forces-cold,semiempirical/nuclear-forces-chno-molecules,MOPAC
 semiempirical.xtb-bomd,molecular-dynamics/dftb-xtb-md,xtb,
 vibration.hessian-lj,molecular-dynamics/fd-hessian-cpu-vib-hessian-cuda-vib-hessian,OpenMM,
 md.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline,LAMMPS,--threads 1
-semiempirical.gfn0-fermi,semiempirical/gfn0-fractional-occupations,xtb,--size 512 --threads 1
+semiempirical.gfn0-fermi,semiempirical/gfn0-fractional-occupations,xtb,--size 448 --threads 1
 semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells,xtb,--size 960 --threads 1
 component.bond.squared-distance,force-fields/harmonic-bond-in-squared-distance,LAMMPS,--size 36 --steps 2000 --threads 1
 scf.hf-diis,hartree-fock/diis,PySCF,--size 88 --variant plus --threads 1
