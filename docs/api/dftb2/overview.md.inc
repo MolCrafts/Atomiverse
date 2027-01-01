@@ -8,7 +8,8 @@ sums, analytic nuclear forces and analytic cell stress. The concrete method
 is `cpu::semiempirical::DFTB2`. Its constructor fixes the physical system: SK
 set, boundary, charge, multiplicity and electronic temperature. The setters
 `set_convergence`, `set_max_iter`, `set_mixing`, `set_spin` (spin constants and
-+U), `set_shell_resolved_scc`, `set_k_points`, `set_dispersion`, `set_solvation`,
+equal-filling +U), `set_hubbard_correction`, `set_shell_resolved_scc`,
+`set_k_points`, `set_dispersion`, `set_solvation`,
 `set_electric_field`, `set_ewald` and `set_predictor` tune the calculation.
 `calc_energy(frame)` overwrites energy [eV] and charges [e] and preserves
 forces. `calc_forces(frame)` also overwrites forces [eV/Å]. In electronic
