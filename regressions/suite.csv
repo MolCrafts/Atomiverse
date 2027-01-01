@@ -376,6 +376,7 @@ potentials.tersoff-mod-c,force-fields/modified-tersoff-with-cutoff-weighted-repu
 semiempirical.stda-xtb,excited-states/stda-stddft-stda-xtb
 potentials.bond-fene-nm,force-fields/generalized-fene-bond-fene-nm
 semiempirical.dftb0-3ob,semiempirical/dftb0
+semiempirical.dftb0-charge,semiempirical/dftb0-charge
 scf.rt-tdhf-uhf,excited-states/real-time-tdhf-uhf
 potentials.martini3,force-fields/martini-ibi
 md.spring-couple,molecular-dynamics/coupled-group-centers-of-mass-with-a-harmonic-spring
