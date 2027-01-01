@@ -83,3 +83,13 @@ def test_calc_stress_requires_threeob_gamma_lattice(method, water):
     for invalid in (method, se.DFTB3(se.DftbSkSet.threeob), se.DFTB3(se.DftbSkSet.mio)):
         with pytest.raises(ValueError, match="ThreeOb lattice at Gamma"):
             invalid.calc_stress(water)
+
+
+def test_diagonal_lattice_uses_image_rows(method, water):
+    method.set_third_order(se.DftbThirdOrder.diagonal)
+    with pytest.raises(RuntimeError, match=r"[Nn]eighbor"):
+        atv.Evaluate(units="metal").set_evaluator(method).run(atv.units.convert(water, "metal"))
+    assert method.calc_forces(water).shape == (3, 3)
+    assert np.asarray(method.calc_stress(water)).shape == (6,)
+    method.set_k_points(se.MonkhorstPack((3, 1, 1)))
+    assert method.calc_forces(water).shape == (3, 3)
