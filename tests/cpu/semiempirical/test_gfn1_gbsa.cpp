@@ -68,6 +68,14 @@ TEST(Gfn1Gbsa, EnergySeparatesPolarAndSurfaceTermsOnFormamide)
                                             -.017722077538, -.017801767987);
 }
 
+TEST(Gfn1Gbsa, EnergyUsesPhosphorusAndSulfurSolventColumns)
+{
+    check_components<5>({15, 16, 1, 1, 1},
+                        {{{0, 0, 0}, {.12, -.08, 1.94}, {1.31, .03, -.53}, {-.62, 1.18, -.44}, {-.71, -1.11, -.48}}},
+                        "water", {.09238773, -.31458504, .07003034, .07268309, .07948388}, -.004979626454,
+                        -.001458967508, -.006719096556);
+}
+
 TEST(Gfn1Gbsa, EnergySeparatesPolarAndSurfaceTermsOnHydronium)
 {
     constexpr std::array<std::array<double, 3>, 4> xyz{

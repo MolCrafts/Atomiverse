@@ -94,6 +94,14 @@ TEST(Gfn1Alpb, EnergyIncludesCm5SurfaceAndHydrogenBondingOnFormamide)
                      0, "water", {.46677871, -.60632410, .02539414, -.45024823, .28429114, .28010833}, -.020691703253);
 }
 
+TEST(Gfn1Alpb, EnergyUsesPhosphorusAndSulfurSolventColumns)
+{
+    // Same reference command as above with --acc 0.0001.
+    check_solvent<5>({15, 16, 1, 1, 1},
+                     {{{0, 0, 0}, {.12, -.08, 1.94}, {1.31, .03, -.53}, {-.62, 1.18, -.44}, {-.71, -1.11, -.48}}}, 0,
+                     "water", {.08725721, -.29108045, .06374902, .06649330, .07358091}, -.004678031085);
+}
+
 TEST(Gfn1Alpb, EnergyIncludesShapeTermOnHydronium)
 {
     constexpr std::array<std::array<double, 3>, 4> xyz{
