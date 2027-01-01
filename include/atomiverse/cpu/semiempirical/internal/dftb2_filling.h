@@ -54,9 +54,13 @@ class Dftb2Filling
             if (!std::ranges::all_of(energies_, [](double e) { return std::isfinite(e); }))
                 throw std::invalid_argument("DFTB2: nonfinite orbital energy");
             if (pairs == 0 || pairs == bands_)
+            {
                 std::ranges::fill(occupations_, pairs == 0 ? 0. : 2.);
+            }
             else
+            {
                 fill_zero(pairs);
+            }
         }
         else
         {
@@ -167,7 +171,7 @@ class Dftb2Filling
         levels_.reserve(full_points_ * bands_);
         for (std::size_t k = 0; k < points_.size(); ++k)
         {
-            const auto first = energies_.data() + k * bands_;
+            const auto* first = energies_.data() + k * bands_;
             const auto copies = std::lround(points_[k].weight * static_cast<double>(full_points_));
             for (long j = 0; j < copies; ++j)
                 levels_.insert(levels_.end(), first, first + bands_);
@@ -182,9 +186,13 @@ class Dftb2Filling
         for (double e : levels_)
         {
             if (e < mu - tol)
+            {
                 ++below;
+            }
             else if (e <= mu + tol)
+            {
                 ++tied;
+            }
         }
         const double fraction = 2. * static_cast<double>(target - below) / static_cast<double>(tied);
         for (std::size_t i = 0; i < energies_.size(); ++i)

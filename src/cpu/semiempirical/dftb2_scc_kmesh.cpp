@@ -603,8 +603,10 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
     mixer.reset(2 * n, mix_beta);
     std::vector<CplxMatrix> Pak(nk);
     std::vector<CplxMatrix> Pbk(nk);
-    std::vector<CplxMatrix> Ca(nk), Cb(nk);
-    std::vector<std::vector<double>> levels_a(nk), levels_b(nk);
+    std::vector<CplxMatrix> Ca(nk);
+    std::vector<CplxMatrix> Cb(nk);
+    std::vector<std::vector<double>> levels_a(nk);
+    std::vector<std::vector<double>> levels_b(nk);
     std::vector<double> eps_a;
     std::vector<double> eps_b;
     std::vector<double> qa_ao;
@@ -675,7 +677,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
     // Use the accepted occupations even at a band crossing. The filling
     // reports a paired band sum, so each spin contributes half that sum.
     const double e_band_neps = .5 * (alpha.band_energy() + beta.band_energy());
-    std::vector<CplxMatrix> Wak(nk), Wbk(nk);
+    std::vector<CplxMatrix> Wak(nk);
+    std::vector<CplxMatrix> Wbk(nk);
     mesh_pulay(alpha, Ca, levels_a, Lk, Wak, 1.);
     mesh_pulay(beta, Cb, levels_b, Lk, Wbk, 1.);
 
