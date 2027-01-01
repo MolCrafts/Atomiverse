@@ -216,5 +216,5 @@ TEST_P(GFN2Molecule, CalcForcesMatchesBoronAndChlorineReferences)
 }
 
 INSTANTIATE_TEST_SUITE_P(MolecularElements, GFN2Molecule, testing::ValuesIn(molecules),
-                         [](const auto& info) { return info.param.name; });
+                         [](const auto& test) { return test.param.name; });
 } // namespace
