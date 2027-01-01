@@ -23,6 +23,7 @@ inline void expect_volume_rows(std::span<const double> actual, std::span<const d
     ASSERT_EQ(actual.size(), expected.size());
     for (std::size_t i = 0; i < actual.size(); ++i)
     {
+        EXPECT_GT(expected[i], 0);
         EXPECT_GT(actual[i], 0);
         EXPECT_NEAR(actual[i], expected[i], std::min(absolute_limit, 1e-9 * expected[i])) << "row " << i;
     }
@@ -34,8 +35,6 @@ inline void compare_voronoi_volumes(const ATV::cpu::Frame& frame, std::span<cons
 {
     const auto reference = ATV::cpu::VoronoiVolume{}.volumes(frame);
     ASSERT_EQ(reference.size(), static_cast<std::size_t>(frame.nlocal()));
-    for (double value : reference)
-        EXPECT_GT(value, 0);
     expect_volume_rows(device, reference);
     for (const auto values : {std::span<const double>(reference), device})
         EXPECT_NEAR(std::accumulate(values.begin(), values.end(), 0.), frame.box.volume(), 1e-10 * frame.box.volume());
@@ -501,9 +500,13 @@ void check_oblique_cells()
             ASSERT_EQ(v.size(), 3u);
             EXPECT_NEAR(std::accumulate(v.begin(), v.end(), 0.), f.box.volume(), 1e-10 * f.box.volume());
             if (original.empty())
+            {
                 original = v;
+            }
             else
+            {
                 expect_volume_rows(v, original);
+            }
             if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
                 compare_voronoi_volumes(f, v);
         } while (std::ranges::next_permutation(axes).found);
