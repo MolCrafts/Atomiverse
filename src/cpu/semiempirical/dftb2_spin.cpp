@@ -36,8 +36,6 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
         throw std::invalid_argument("LC-DFTB does not support spin or u_eff");
     if (hubbard && solvation())
         throw std::invalid_argument("DFTB2: remove GBSA before setting u_eff");
-    if (hubbard && !hubbard_correction_.empty())
-        throw std::invalid_argument("DFTB2: remove the FLL correction before setting u_eff");
     if (hubbard && onsite_)
         throw std::invalid_argument("DFTB2: on-site correction is incompatible with u_eff");
     if (hubbard && (sk_set_ != DftbSkSet::MioSketch || electronic_temperature_ > 0))

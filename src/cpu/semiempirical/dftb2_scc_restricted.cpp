@@ -138,16 +138,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     // leaves a spurious Σ_A V_A q⁰_A which is linear in Δq.
     out.energy = trace_product(P, H0) + e_scc + e_rep;
     if (onsite)
-    {
-        const double correction = onsite->energy();
-        out.energy += correction;
-        if (!owner->hubbard_correction_.empty())
-        {
-            owner->e_u_ = correction;
-            if (!owner->shell_resolved_scc_)
-                onsite->shell_populations(owner->last_shell_populations_);
-        }
-    }
+        out.energy += onsite->energy();
     out.e_band = e_band;
     out.e_scc = e_scc;
     out.e_rep = e_rep;

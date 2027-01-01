@@ -69,12 +69,12 @@ DFTB2::DFTB2(DFTB2&& other) noexcept(false)
       k_points_(other.k_points_), spin_w_ha_(std::move(other.spin_w_ha_)),
       shell_resolved_spin_(other.shell_resolved_spin_), shell_resolved_scc_(other.shell_resolved_scc_),
       last_shell_populations_(std::move(other.last_shell_populations_)), u_eff_(other.u_eff_),
-      hubbard_correction_(std::move(other.hubbard_correction_)), onsite_(std::move(other.onsite_)),
-      range_separation_(other.range_separation_), e_exchange_(other.e_exchange_), gap_(other.gap_),
-      workspace_(std::move(other.workspace_)), occupations_(std::move(other.occupations_)), entropy_(other.entropy_),
-      internal_energy_(other.internal_energy_), e_band_(other.e_band_), e_scc_(other.e_scc_), e_rep_(other.e_rep_),
-      e_disp_(other.e_disp_), e_u_(other.e_u_), scc_residual_(other.scc_residual_), last_stress_(other.last_stress_),
-      stress_scale_(other.stress_scale_), last_dq_(std::move(other.last_dq_)), last_spin_(std::move(other.last_spin_))
+      onsite_(std::move(other.onsite_)), range_separation_(other.range_separation_), e_exchange_(other.e_exchange_),
+      gap_(other.gap_), workspace_(std::move(other.workspace_)), occupations_(std::move(other.occupations_)),
+      entropy_(other.entropy_), internal_energy_(other.internal_energy_), e_band_(other.e_band_), e_scc_(other.e_scc_),
+      e_rep_(other.e_rep_), e_disp_(other.e_disp_), e_u_(other.e_u_), scc_residual_(other.scc_residual_),
+      last_stress_(other.last_stress_), stress_scale_(other.stress_scale_), last_dq_(std::move(other.last_dq_)),
+      last_spin_(std::move(other.last_spin_))
 {
     workspace_->owner = this;
 }

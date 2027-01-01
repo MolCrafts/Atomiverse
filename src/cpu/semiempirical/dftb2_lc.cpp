@@ -94,8 +94,6 @@ void DFTB2::set_range_separation(std::optional<double> omega)
     {
         if (solvation())
             throw std::invalid_argument("LC-DFTB requires vacuum without GBSA");
-        if (!hubbard_correction_.empty())
-            throw std::invalid_argument("LC-DFTB does not support FLL");
         if (*omega != ob2::omega)
             throw std::invalid_argument("LC-DFTB: OB2 base requires omega = 0.3 per Bohr");
         if (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster || multiplicity_ != 1 ||

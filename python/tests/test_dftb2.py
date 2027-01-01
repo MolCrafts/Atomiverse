@@ -421,34 +421,6 @@ def test_bands_use_converged_snapshot_and_frame_units(hydrogen):
         method.bands(path)
 
 
-def test_hubbard_correction_blocks(hydrogen):
-    method = _cluster()
-    hydrogen["atoms"]["atomic_number"] = np.array([7, 7], dtype=np.uint32)
-    hydrogen["atoms"]["x"] = np.array([0.0, 1.11])
-    hydrogen.meta["units_style"] = "metal"
-    for block in ("p", "sp"):
-        method.set_hubbard_correction({7: (block, 2.0)})
-        assert method.hubbard_correction == {7: (block, 2.0)}
-        assert not method.last_shell_populations()
-        forces = method.calc_forces(hydrogen)
-        assert len(method.last_shell_populations()) == 4
-        assert method.last_energy() == hydrogen.meta["energy"]
-        assert np.isfinite(method.last_e_u())
-        np.testing.assert_array_equal(method.last_charges(), hydrogen["atoms"]["charge"])
-        np.testing.assert_array_equal(forces, np.column_stack([hydrogen["atoms"][key] for key in ("fx", "fy", "fz")]))
-    for invalid in ({1: ("p", 1.0)}, {7: ("d", 1.0)}, {7: ("s", -1.0)}, {7: ("sp", np.nan)}):
-        with pytest.raises(ValueError, match="FLL"):
-            method.set_hubbard_correction(invalid)
-    assert method.hubbard_correction == {7: ("sp", 2.0)}
-    method.set_hubbard_correction({})
-    assert not method.last_shell_populations()
-    assert not len(method.last_charges())
-    hydrogen["atoms"]["atomic_number"] = np.array([7, 15], dtype=np.uint32)
-    method.set_hubbard_correction({7: ("p", 2.0)})
-    with pytest.raises(ValueError, match="FLL"):
-        method.calc_energy(hydrogen)
-
-
 def test_shell_scc_populations_and_toggle(hydrogen):
     hydrogen["atoms"]["atomic_number"] = np.array([6, 8], dtype=np.uint32)
     hydrogen["atoms"]["x"] = np.array([0.0, 1.14])

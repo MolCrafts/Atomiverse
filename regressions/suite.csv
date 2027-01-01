@@ -94,7 +94,6 @@ semiempirical.dftb2-hubbard,semiempirical/dftb-u-γ-point-cell-stress
 semiempirical.dftb2-periodic,semiempirical/γ-point-periodic-dftb2
 semiempirical.dftb2-sk-import,semiempirical/dftb2-molecular-skf-import
 semiempirical.dftb2-u-kmesh,semiempirical/dftb-u
-semiempirical.dftb2-u-shell,semiempirical/molecular-orbital-dftb-u
 semiempirical.dftb3,semiempirical/dftb3
 semiempirical.dftb3-d3,semiempirical/dftb3-d3-bj-dispersion
 semiempirical.dftb3-d3-lattice,semiempirical/dftb3-d3-bj-dispersion

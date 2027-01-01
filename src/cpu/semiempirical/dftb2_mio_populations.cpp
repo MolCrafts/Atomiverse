@@ -27,7 +27,7 @@ void sum_shells(const std::vector<int>& offsets, const std::vector<double>& valu
 
 const double* DFTB2::Workspace::mio_atomic_shift(const std::vector<double>& dq, const double* probe_shift)
 {
-    // GBSA and the equal-filling probe shift every shell on an atom equally.
+    // GBSA and +U are mutually exclusive. Both shift every shell on an atom equally.
     if (!solvent)
         return probe_shift;
     if (owner->shell_resolved_scc_)

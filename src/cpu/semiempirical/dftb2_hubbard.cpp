@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/dftb2_hubbard.cpp
-/// @brief Self-consistent orbital FLL and post-SCC equal-filling corrections.
+/// @brief Rotationally averaged +U correction of DFTB2.
 #include "dftb2_workspace.h"
 
 #include <algorithm>
@@ -13,63 +13,6 @@ namespace ATV::cpu::semiempirical
 {
 using internal::dftb2::element_row;
 using internal::dftb2::EnergyTerms;
-
-void DFTB2::set_hubbard_correction(std::map<int, std::pair<std::string, double>> blocks)
-{
-    if (!blocks.empty() && range_separation_)
-        throw std::invalid_argument("LC-DFTB does not support FLL");
-    if (!blocks.empty() && (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster ||
-                            multiplicity_ != 1 || electronic_temperature_ > 0 || onsite_ || has_hubbard_u()))
-    {
-        throw std::invalid_argument(
-            "DFTB2: FLL needs a restricted mio cluster at 0 K without on-site integrals or u_eff");
-    }
-    for (const auto& [z, block] : blocks)
-    {
-        const auto& [shell, u] = block;
-        if (std::ranges::find(basis_data::kDftbElements, z, &basis_data::DftbElementRow::z) ==
-                std::end(basis_data::kDftbElements) ||
-            (shell != "s" && (z == 1 || (shell != "p" && shell != "sp"))))
-            throw std::invalid_argument("DFTB2: FLL accepts s for H and s, p or sp for C, N and O");
-        if (!std::isfinite(u) || u < 0)
-            throw std::invalid_argument("DFTB2: FLL needs finite nonnegative U-J in eV");
-    }
-    if (blocks == hubbard_correction_)
-        return;
-    hubbard_correction_ = std::move(blocks);
-    workspace_->onsite.reset();
-    workspace_->spin_species.clear();
-    reset_predictor();
-    invalidate_results();
-}
-
-// Fully localized limit (Hourahine et al., J. Phys. Chem. A 111, 5671, 2007).
-// The restricted Mulliken block Q includes both spins, n_sigma = Q/2.
-// E = U/2 Tr(Q - Q^2/2), so T = dE/dQ = U/2 (I - Q) inside the selected block.
-void internal::dftb2::OnsiteBlocks::fll_shift(Block& block, const double* population)
-{
-    std::size_t k = 0;
-    for (int j = 0; j < block.orbitals; ++j)
-    {
-        for (int i = 0; i <= j; ++i, ++k)
-        {
-            const double u = j == 0 ? block.ss : (i == 0 ? block.sp : block.pp);
-            block.t[4 * i + j] = block.t[4 * j + i] = 0.5 * u * ((i == j ? 1. : 0.) - population[k]);
-        }
-    }
-}
-
-void internal::dftb2::OnsiteBlocks::shell_populations(std::vector<double>& populations) const
-{
-    populations.clear();
-    for (const auto& b : blocks_)
-    {
-        const double* v = input_.data() + b.start;
-        populations.push_back(v[0]);
-        if (b.orbitals > 1)
-            populations.push_back(v[2] + v[5] + v[9]);
-    }
-}
 
 /// Dudarev correction ½ Σ_A U n (1 − n / N_orb), with n shared equally by the
 /// orbitals of the atom [eV]. `dq` is the population minus the valence electrons.
