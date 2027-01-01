@@ -443,6 +443,11 @@ void bind_semiempirical(nb::module_& m)
         },
         "Dimensionless Wiberg bond orders in Frame order. Returns a symmetric (N, N) copy with zero diagonal, "
         "or an empty (0, 0) array when no converged result is available.");
+    gfn2.def("set_solvation", nb::overload_cast<std::optional<cpu::semiempirical::ALPB>>(&GFN2::set_solvation),
+             nb::arg("model").none(), "Use a molecular ALPB solvent during SCC or None for vacuum.")
+        .def_prop_ro("solvation", &GFN2::solvation)
+        .def("last_solvation_energy", &GFN2::last_solvation_energy,
+             "Solvent free energy at the accepted density in Frame units.");
     bind_scc_controls(gfn2);
     bind_entries(gfn2);
     bind_cell_stress(gfn2);

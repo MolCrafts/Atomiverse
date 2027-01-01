@@ -95,6 +95,34 @@ occupations. The forces are the negative gradient of \(A\) at fixed temperature.
 The change of occupations cancels the entropy derivative, so the same
 occupations weight the orbital energies in the overlap force.
 
+## Molecular ALPB solvation
+
+Use the isolated molecule above. The solvent reaction field acts on the
+Mulliken charges during each SCC iteration. The fitted solvent contribution
+includes the polar response, cavity surface energy, hydrogen bonding and a
+constant shift (Ehlert et al., *J. Chem. Theory Comput.* **17**, 4250, 2021).
+The standard state is 1 mol/L in both gas and solution.
+
+```python
+method.set_solvation(atv.semiempirical.ALPB("water"))
+forces = method.calc_forces(frame)
+print(method.last_energy(), method.last_solvation_energy())
+method.set_solvation(atv.semiempirical.ALPB("acetone"))
+method.calc_forces(frame)
+method.set_solvation(None)
+method.calc_forces(frame)
+```
+
+Both energies use Frame units (eV here). The total includes the solvent
+contribution evaluated at the solution density. Subtracting a separate
+vacuum total also includes the cost of changing the density. Replacing
+the solvent clears the previous results. In vacuum the solvent contribution
+is zero after a successful call.
+
+Standalone calls register a full neighbor list spanning the molecule.
+For a driver, set the solvent before building and provide a full list
+covering every pair throughout the run. Lattice boundaries are unsupported.
+
 ## Static electric field
 
 Use the same isolated molecule and Frame as above. Supply a
@@ -535,14 +563,15 @@ Atomiverse matches FD of xtb’s own energies, rotated-frame xtb and tblite
 ## Limitations
 
 - **H/C/N/O/F/P/S tables only.** Unsupported \(Z\) throws.
-- **Integer occupations only.** Both \(b\) and \(u\) must be
+- **Spin populations.** Both \(b\) and \(u\) must be
   nonnegative integers and \(b+u\) must fit the basis. An odd electron
-  count with the default singlet raises an error. There is no automatic
-  spin assignment or thermal smearing. The symmetric singlet initial guess
-  does not seed broken spin symmetry.
+  count with the default singlet raises an error. Set the spin multiplicity
+  explicitly for open shells. Thermal smearing requires a molecular singlet
+  with shared spatial orbitals. The symmetric singlet initial guess does
+  not seed broken spin symmetry.
 - **No dipole–quadrupole / quadrupole–quadrupole pair ranks** (not GFN2
   terms).
-- No ALPB/GBSA, CPCM-X, sTDA. GFN-FF is a classical force field and
+- No GBSA, CPCM-X, sTDA. GFN-FF is a classical force field and
   outside this method.
 
 Sibling methods: GFN0 is [`gfn0-xtb-forces`](semiempirical-gfn0-xtb.md#gfn0-xtb-forces) /

@@ -259,6 +259,7 @@ atv_perf_cases(SOURCES semiempirical/gfn1_cuda.cu REQUIRES CUDA SEMIEMPIRICAL EV
 atv_perf_cases(SOURCES semiempirical/gfn1_periodic_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/gfn2_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/gfn2_fermi_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
+atv_perf_cases(SOURCES semiempirical/gfn2_alpb_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/gfn2_field_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/gfn2_open_shell_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/gfn2_spin_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)

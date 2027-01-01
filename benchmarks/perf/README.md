@@ -516,6 +516,7 @@ thread).
 | `semiempirical.gfn1-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `formamide polyene` | SCC and analytic forces. The suite uses 88 formamide molecules on both backends. |
 | `semiempirical.gfn1-alpb-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `peptide` | Aqueous polyglycine forces. `--size` counts residues. Check the SCC residual, total energy and solvent contribution. |
 | `semiempirical.gfn1-orbitals-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `polyene` | SCC and analytic forces. `--size` counts double bonds. Check the level count, shell residual and frontier gap. |
+| `semiempirical.gfn2-alpb-cpu` | `semiempirical/gfn2_alpb_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `peptide` | Aqueous polyglycine forces. `--size` counts residues. Check the SCC residual, total energy and solvent contribution. |
 | `semiempirical.gfn2-fermi-cpu` | `semiempirical/gfn2_fermi_cpu.cpp` | SEMIEMPIRICAL, FP64 | `polyene` | GFN2 free energy and analytic forces at 10000 K. Check the electron count, SCC residual and free energy at 224 double bonds. |
 | `semiempirical.nddo-forces-cold-cuda` | `semiempirical/nddo_forces.cu` | CUDA, SEMIEMPIRICAL, EVALUATE, FP64 | `am1 rm1 mndo pm3` | fresh CUDA method, `forces()`; CPU twin, monomer OpenMOPAC pins |
 | `semiempirical.nddo-forces-resident-cuda` | `semiempirical/nddo_forces.cu` | as above | `<method>-fixed|moving` | `--steps` (20) resident Evaluate steps; CPU twin at the final geometry |
@@ -571,6 +572,26 @@ in each pair. On an AMD EPYC 9754, the best of five pairs after one warm-up
 was 52.1383 s for Atomiverse and 60.5533 s for xtb 6.8.0 (1.16 times as fast).
 CPU time divided by wall time was 0.999 to 1.000 for Python and 0.997 to
 0.999 for xtb 6.8.0, consistent with one active thread each.
+
+For GFN2 ALPB, use the same neutral chain geometry and 1 M gas and
+solution standard state. Set `ALPB("water")`, 0 K, a maximum shell and
+multipole residual of 2e-9 in atomic units and 500 iterations. Alternate
+Python `GFN2.calc_forces(frame)` with
+`xtb mol.xyz --gfn 2 --alpb water --grad --etemp 0 --acc 0.0001 --iterations 500 --norestart --parallel 1`.
+The reference charge threshold is 2e-9 e. Check the total and solvent
+energies, Mulliken charges and every force component after each pair.
+On an AMD EPYC 9754 with one thread per program, the best times in five
+alternating pairs after warm-up for 100 residues (703 atoms) were
+21.7600 s for Atomiverse and 33.3979 s for xtb 6.8.0.
+
+At 120 residues (843 atoms, 2286 orbitals), the best of five pairs
+after warm-up was 33.5414 s for Atomiverse and 54.5901 s for xtb 6.8.0
+(1.63 times as fast). CPU time divided by wall time was 0.9999 for
+Python and 0.9934 to 0.9977 for xtb 6.8.0. The largest absolute errors
+were 1.57e-8 eV in the total, 2.74e-8 eV in the solvent contribution,
+7.86e-9 e in charge and 3.01e-8 eV/Å in force. In separate sizing runs,
+xtb 6.8.0 reached the 120 s limit at both 120 and 140 residues.
+All five paired measurements at 120 residues finished within 96 s per call.
 
 See [`semiempirical/nddo_forces/README.md`](semiempirical/nddo_forces/README.md)
 and [`semiempirical/nddo_energy/README.md`](semiempirical/nddo_energy/README.md)
