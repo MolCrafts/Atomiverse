@@ -53,6 +53,7 @@ void DFTB2::set_ewald(double cutoff, double accuracy)
         throw std::invalid_argument("DFTB2: the Ewald cutoff must be finite and > 0");
     if (!(accuracy > 0.0 && accuracy < 1.0))
         throw std::invalid_argument("DFTB2: the Ewald accuracy must be in (0, 1)");
+    workspace_->band_frame.reset();
     workspace_->gamma_3ob.reset();
     ewald_cutoff_ = cutoff;
     ewald_accuracy_ = accuracy;
@@ -92,6 +93,8 @@ void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
         workspace_->spin_species.clear();
         invalidate_results();
     }
+    if (k_points_ != k_points)
+        workspace_->band_frame.reset();
     k_points_ = k_points;
     reset_predictor();
 }
@@ -108,6 +111,7 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
         throw std::invalid_argument("DFTB2: shell-resolved spin and u_eff need MioSketch at 0 K");
     if (shell_resolved && boundary_ != DftbBoundary::cluster)
         throw std::invalid_argument("DFTB2: shell-resolved spin needs boundary=cluster");
+    workspace_->band_frame.reset();
     spin_w_ha_ = std::move(w_ha);
     shell_resolved_spin_ = shell_resolved;
     u_eff_ = u_eff;
@@ -137,6 +141,7 @@ std::array<double, 6> DFTB2::last_stress() const
 
 void DFTB2::invalidate_results()
 {
+    workspace_->band_frame.reset();
     clear_results_();
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
@@ -512,6 +517,7 @@ class PeriodicRows
 
 void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_step, const LaunchContext* mounted)
 {
+    workspace_->band_frame.reset();
     Runtime* host = mounted ? mounted->runtime.exec.runtime : nullptr;
     // A cluster has no lattice sums that would find the wrapped half of a molecule.
     std::optional<cpu::internal::OpenPositions> open;
@@ -583,6 +589,8 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
                                               last_stress_, scc_residual_, mutable_scc_iterations_(), terms, host,
                                               images ? &*images : nullptr, guess_dq));
         last_spin_.assign(static_cast<std::size_t>(f.nlocal()), 0.0);
+        if (lattice_bc && !mounted)
+            w.freeze_bands(f, *w.gamma_3ob);
     }
     else
     {

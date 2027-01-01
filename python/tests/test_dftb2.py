@@ -341,3 +341,31 @@ def test_combined_3ob_and_d3_cutoff_in_nanometers(hydrogen, delta):
     driver.set_evaluator(method).run(frame)
     result = atv.units.convert(frame, "electronic")
     np.testing.assert_allclose(result.meta["energy"], expected, atol=1e-10, rtol=0)
+
+
+def test_bands_use_converged_snapshot_and_frame_units(hydrogen):
+    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=300)
+    path = np.array([[0, 0, 0], [0.17, 0, 0]])
+    with pytest.raises(RuntimeError, match="periodic calc_energy"):
+        method.bands(path)
+    with pytest.raises(RuntimeError, match="periodic calc_energy"):
+        _cluster().bands(path)
+    method.calc_energy(hydrogen)
+    ev = method.bands(path)
+    assert ev.shape == (2, 2)
+    method.calc_energy(atv.units.convert(hydrogen, "electron"))
+    np.testing.assert_allclose(method.bands(path) * 27.211386245988, ev, rtol=1e-10)
+    method.calc_energy(hydrogen)
+    charges = method.last_charges()
+    energy = method.last_energy()
+    hydrogen["atoms"]["x"][1] = 1.1
+    np.testing.assert_array_equal(method.bands(path[::-1].tolist()), ev[::-1])
+    np.testing.assert_array_equal(method.last_charges(), charges)
+    assert method.last_energy() == energy
+    with pytest.raises(ValueError, match="nonempty"):
+        method.bands([])
+    with pytest.raises(ValueError, match="finite"):
+        method.bands([[np.nan, 0, 0]])
+    method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
+    with pytest.raises(RuntimeError, match="periodic calc_energy"):
+        method.bands(path)

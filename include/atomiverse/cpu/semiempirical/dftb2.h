@@ -243,6 +243,13 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Accuracy (dimensionless).
     [[nodiscard]] double ewald_accuracy() const { return ewald_accuracy_; }
 
+    /// @brief Eigenvalues at fixed density after a standalone periodic evaluation.
+    /// @param path Nonempty list of finite triples in fractional reciprocal coordinates.
+    /// @return Flat array in Frame energy units (default eV), point first, then spin
+    ///         (one channel or alpha followed by beta), then ascending band. No Fermi shift.
+    /// @throws std::logic_error without a converged lattice reference.
+    [[nodiscard]] std::vector<double> bands(std::span<const std::array<double, 3>> path) const;
+
     /// @brief Add the D3(BJ) correction, or take it away.
     /// @param d3 Range, damping and terms; std::nullopt for no dispersion,
     ///        which is the default.

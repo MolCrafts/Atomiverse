@@ -692,6 +692,19 @@ void bind_semiempirical(nb::module_& m)
              "needs mio with boundary=lattice. At positive electronic temperature, changing "
              "the mesh clears the last results and SCC convergence status.")
         .def_prop_ro("k_points", &DFTB2::k_points, nb::rv_policy::copy, "Monkhorst-Pack mesh; Gamma by default.")
+        .def(
+            "bands",
+            [](const DFTB2& self, const std::vector<std::array<double, 3>>& path) {
+                std::vector<double> values;
+                {
+                    nb::gil_scoped_release release;
+                    values = self.bands(path);
+                }
+                return to_matrix_array(values, path.size(), values.size() / path.size());
+            },
+            nb::arg("path"),
+            "After calc_energy, evaluate fractional reciprocal points at fixed density. Rows follow path order. "
+            "Columns are ascending eigenvalues in Frame energy units, alpha then beta for open shells. No Fermi shift.")
         .def("set_dispersion", &DFTB2::set_dispersion, nb::arg("d3").none(),
              "Add the DFT-D3(BJ) correction with the given DftbD3 parameters; None removes it.")
         .def_prop_ro("dispersion", &DFTB2::dispersion, nb::rv_policy::copy, "DftbD3 parameters, or None.")

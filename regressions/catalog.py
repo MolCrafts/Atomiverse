@@ -838,6 +838,14 @@ def _gfn1_gap(frame):
     return method.last_homo_lumo_gap()
 
 
+def _dftb2_direct_gap(frame):
+    method = dftb2("lattice")
+    method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
+    method.calc_energy(frame)
+    valence, conduction = method.bands([[0.17, 0.23, -0.31]])[0]
+    return conduction - valence
+
+
 def _td_dftb_mesh(frame):
     method = dftb2("lattice")
     method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
@@ -3327,6 +3335,7 @@ METHODS = [
     Method("dftb2-3ob-periodic", water_box, evaluator(dftb2_3ob_periodic), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("stda-xtb", water, differenced(lambda frame: atv.semiempirical.StdaXtb(frame, 12.0).solve(1).energy_ev[0], step=0.00125), frozenset({SYMMETRY}), (_SQM,)),
     Method("td-dftb-kpoints", hydrogen_cell, energy_only(_td_dftb_mesh), frozenset({SYMMETRY}), (_SQM,)),
+    Method("dftb2-bands", hydrogen_cell, energy_only(_dftb2_direct_gap), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-fermi-periodic", hydrogen_cell, evaluator(_dftb2_fermi_periodic), frozenset({FORCE, STRESS}), (_SQM,)),
     # The third singlet is coupled.
     Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2]), frozenset({SYMMETRY}), (_SQM,)),

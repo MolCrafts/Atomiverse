@@ -89,6 +89,7 @@ semiempirical.am1,semiempirical/am1
 semiempirical.am1-displacements,semiempirical/fd-hessian-via-vib-hessian
 semiempirical.dftb0,semiempirical/dftb0
 semiempirical.dftb2,semiempirical/dftb2-scc
+semiempirical.dftb2-bands,semiempirical/dftb2-fixed-density-band-path
 semiempirical.dftb2-hubbard,semiempirical/dftb-u-γ-point-cell-stress
 semiempirical.dftb2-periodic,semiempirical/γ-point-periodic-dftb2
 semiempirical.dftb3,semiempirical/dftb3
