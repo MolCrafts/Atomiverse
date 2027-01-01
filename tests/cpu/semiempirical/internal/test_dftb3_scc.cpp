@@ -121,3 +121,21 @@ TEST(Dftb3Scc, MolecularHessianReducesToGammaForExplicitZeroDerivatives)
     EXPECT_DOUBLE_EQ(f[2], f[1]);
     EXPECT_DOUBLE_EQ(f[3], .4954);
 }
+
+TEST(Dftb3Scc, RefreshDiagonalRetainsOnlyLocalCubicResponse)
+{
+    internal::Dftb3Scc kernel(2);
+    EXPECT_THROW((void)kernel.cluster_neighbors(0), std::runtime_error);
+    const std::vector<double> u{.4195, .4954};
+    const std::vector<double> du{-.1857, -.1575};
+    const std::vector<double> q{-.2, .2};
+    kernel.refresh(u, du, {0, 2, 2, 0}, {1, 8}, std::nullopt, true);
+    const auto response = kernel.molecular_hessian(q);
+    EXPECT_DOUBLE_EQ(response[0], u[0] + du[0] * q[0]);
+    EXPECT_DOUBLE_EQ(response[1], kernel.gamma(0, 1));
+    EXPECT_DOUBLE_EQ(response[3], u[1] + du[1] * q[1]);
+    EXPECT_EQ(kernel.gamma_charge_distance_derivative(0, 1), 0.);
+    EXPECT_EQ(kernel.gamma_charge_distance_derivative(1, 0), 0.);
+    kernel.refresh(u, du, {0, 2, 2, 0}, {1, 8}, std::nullopt);
+    EXPECT_NE(kernel.gamma_charge_distance_derivative(0, 1), 0.);
+}

@@ -362,3 +362,21 @@ def test_irc_retains_charges_for_each_bent_water(mobile_water):
     for image in (path.forward_image, path.backward_image):
         _check_snapshot(image(0))
         _check_snapshot(image(1))
+
+
+def test_third_order_choice(water):
+    se = atv.semiempirical
+    method = se.DFTB3(se.DftbSkSet.threeob)
+    assert method.third_order == se.DftbThirdOrder.full
+    method.set_third_order(se.DftbThirdOrder.diagonal)
+    with pytest.raises(ValueError, match="set_hubbard_derivatives"):
+        method.calc_forces(water)
+    method.set_hubbard_derivatives(se.k3obHubbardDerivsHa)
+    assert method.calc_forces(water).shape == (3, 3)
+    assert method.third_order == se.DftbThirdOrder.diagonal
+    assert method.hydrogen_damping == 4.0
+    assert np.isfinite(method.last_e3())
+    method.set_third_order(se.DftbThirdOrder.full)
+    assert method.third_order == se.DftbThirdOrder.full
+    with pytest.raises(ValueError, match="ThreeOb"):
+        se.DFTB3(se.DftbSkSet.mio).set_third_order(se.DftbThirdOrder.diagonal)

@@ -562,6 +562,14 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
             {
                 molecular_bonds_3ob(*molecule, a, direct);
             }
+            else if (third)
+            {
+                for (int b : third->cluster_neighbors(a))
+                {
+                    if (b > a)
+                        direct(b);
+                }
+            }
             else
             {
                 for (int b = a + 1; b < n_at; ++b)
