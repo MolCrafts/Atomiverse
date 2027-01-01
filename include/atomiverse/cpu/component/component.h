@@ -20,7 +20,9 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/backend_traits.h"
 #include "atomiverse/core/binding.h"
+#include "atomiverse/core/device.h"
 #include "atomiverse/core/ghost_contract.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/profile.h"
@@ -305,11 +307,12 @@ class Component
     virtual void destroy(const DestroyContext& ctx) { (void)ctx; }
 
   private:
+    friend struct ATV::backend_traits<device_tag>;
     friend class Evaluate;
     template <typename>
     friend class Driver;
     // A one-pass driver can fail before build() reaches a mounted method.
-    virtual void invalidate_results() {}
+    virtual void invalidate_results() noexcept {}
     // Untagged per-atom results must follow the caller's Frame order.
     [[nodiscard]] virtual bool requires_stable_rows() const { return false; }
 

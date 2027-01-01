@@ -57,6 +57,20 @@ def test_cm5_is_a_snapshot_in_frame_order(sk, water):
     np.testing.assert_array_equal(method.last_charges(), water["atoms"]["charge"])
 
 
+@pytest.mark.parametrize("entry", ["run", "calc_energy", "calc_forces", "calc_stress"])
+@pytest.mark.parametrize("bad_frame, error", [(None, TypeError), (object(), RuntimeError)])
+def test_cm5_invalid_frame_clears_results(water, entry, bad_frame, error):
+    method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster)
+    target = atv.Evaluate(units="metal").set_evaluator(method) if entry == "run" else method
+    method.calc_energy(water)
+    assert method.last_cm5_charges().size == 3
+    with pytest.raises(error):
+        getattr(target, entry)(bad_frame)
+    assert method.last_charges().size == method.last_cm5_charges().size == 0
+    assert method.last_scc_iterations() == 0
+    assert np.isnan(method.last_energy())
+
+
 @pytest.mark.parametrize("entry", ["calc_energy", "calc_forces", "calc_stress"])
 @pytest.mark.parametrize("style, error", [("unknown", "unknown style"), ("lj", "explicit reference")])
 def test_cm5_cleared_when_frame_import_or_conversion_fails(water, entry, style, error):

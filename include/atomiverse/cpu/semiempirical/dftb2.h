@@ -648,7 +648,7 @@ class DFTB2 : public cpu::Semiempirical,
     void accept_units(const Frame& frame);
     void evaluate(Frame& frame, bool forces, bool stress, const LaunchContext* mounted);
     void on_controls_changed_() override { invalidate_results(); }
-    void invalidate_results() override;
+    void invalidate_results() noexcept override;
     [[nodiscard]] bool requires_stable_rows() const override { return true; }
     [[nodiscard]] bool needs_molecular_scc_rows() const
     {

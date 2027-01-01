@@ -137,7 +137,7 @@ void bind_cell_stress(Class& cls)
             publish_energy(work, *fref);
             return stress;
         },
-        nb::arg("frame"),
+        nb::arg("frame").none(),
         "Write energy, charges and extensive virial in Frame units. "
         "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
         "Frame pressure unit (eV/A^3 for electronic units). "

@@ -71,7 +71,8 @@ molecular charge. This step leaves the SCC cycle, energy, forces and
 stress unchanged. The Frame charge column and `last_charges()` still
 give Mulliken charges. When you mount DFTB2 alongside other evaluators,
 `Evaluate` keeps the input rows in place so both charge arrays follow the
-same atom order as the returned Frame.
+same atom order as the returned Frame. In C++, this also applies when
+you pass the method to `set_evaluator_ref` through a `cpu::DriverNode&` reference.
 
 For lattices, `last_cm5_charges()` always returns an empty array.
 See the [DFTB roadmap](../../roadmap/semiempirical.md#2-dftb) for backend coverage.
@@ -106,7 +107,9 @@ in any row order preserves the results. Calling `set_dispersion` or
 After a control change or a failed evaluation, the method reports the
 same state as before its first solve. This includes failures while
 `Evaluate` builds the plan or imports the Frame, such as a missing
-neighbor list or an unknown unit style.
+neighbor list or an unknown unit style. In Python, passing `None` as
+the Frame to `Evaluate.run`, `calc_energy`, `calc_forces` or `calc_stress`
+raises `TypeError` and clears the results.
 `last_energy()` returns NaN, both charge arrays are empty and
 `last_scc_iterations()` returns zero. Run the calculation again before
 reading new results. For example, after `method.set_max_iter(88)` on the

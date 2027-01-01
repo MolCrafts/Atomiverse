@@ -1,6 +1,10 @@
 /// @file tests/cpu/semiempirical/test_dftb2_cm5.cpp
 #include "../../../src/cpu/semiempirical/dftb2_cm5.h"
 
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/semiempirical/dftb2.h"
+
 #include <array>
 #include <cmath>
 #include <gtest/gtest.h>
@@ -11,6 +15,37 @@ namespace
 {
 using ATV::cpu::Frame;
 using ATV::cpu::semiempirical::internal::dftb2::cm5_charges;
+
+TEST(Dftb2Cm5, RunThroughDriverNodeProtectsRowsAndClearsResultsBeforeLaunch)
+{
+    using namespace ATV::cpu;
+    using namespace ATV::cpu::semiempirical;
+    struct Method : DFTB2
+    {
+        Method() : DFTB2(DftbSkSet::MioSketch, DftbBoundary::cluster)
+        {
+            mutable_charges_() = {0.};
+            mutable_scc_iterations_() = 1;
+        }
+    } method;
+    struct List : NeighborList<>
+    {
+        using NeighborList<>::NeighborList;
+        void forbid_row_reordering() override { protected_rows = true; }
+        bool protected_rows = false;
+    } list(5., .1);
+
+    Evaluate driver;
+    driver.set_units("metal");
+    driver.set_neighbor_ref(list);
+    driver.set_evaluator_ref(static_cast<DriverNode&>(method));
+    Frame frame(1);
+    ATV::units::annotate(frame, "real");
+    EXPECT_THROW(driver.run(frame), std::invalid_argument);
+    EXPECT_TRUE(list.protected_rows);
+    EXPECT_TRUE(method.last_charges().empty());
+    EXPECT_EQ(method.last_scc_iterations(), 0);
+}
 
 TEST(Dftb2Cm5, Cm5ChargesAtCovalentContact)
 {

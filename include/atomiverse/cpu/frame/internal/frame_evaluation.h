@@ -19,10 +19,13 @@ class FrameEvaluation
     }
 
     // Python may reject a Frame before entering the native run.
-    static void invalidate(Method& method)
+    static void invalidate(Method& method) noexcept
     {
         if constexpr (requires { method.invalidate_results(); })
+        {
+            static_assert(noexcept(method.invalidate_results()), "Frame cleanup must not throw during unwinding");
             method.invalidate_results();
+        }
     }
 
     FrameEvaluation(const FrameEvaluation&) = delete;

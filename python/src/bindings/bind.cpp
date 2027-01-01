@@ -585,7 +585,7 @@ NB_MODULE(_atomiverse, m)
                 soft_run.success = true;
 #endif
             },
-            nb::arg("frame"));
+            nb::arg("frame").none());
 
     // Force-field parameter types first: every driver binding takes them.
 #ifdef ATV_HAS_POTENTIALS

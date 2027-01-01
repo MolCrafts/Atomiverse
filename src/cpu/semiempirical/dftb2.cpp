@@ -189,9 +189,9 @@ std::array<double, 6> DFTB2::last_stress() const
 
 std::span<const double> DFTB2::last_cm5_charges() const { return workspace_->cm5; }
 
-void DFTB2::invalidate_results()
+void DFTB2::invalidate_results() noexcept
 {
-    clear_results_();
+    Semiempirical::clear_results_();
     workspace_->e_gb = workspace_->e_surface = 0.;
     e_disp_ = 0.;
     e_u_ = 0.;

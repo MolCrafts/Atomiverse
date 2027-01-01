@@ -1852,7 +1852,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     friend class internal::FrameEvaluation;
 
     // Validation can fail before a plan exists. Visit the live mount table.
-    void invalidate_results()
+    void invalidate_results() noexcept
         requires std::is_same_v<PhaseEnum, ATV::evaluate::Phase>
     {
         for_each_pending_mut([](Component& component) { component.invalidate_results(); });
