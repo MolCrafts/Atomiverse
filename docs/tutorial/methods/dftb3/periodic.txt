@@ -1,0 +1,29 @@
+## Periodic 3ob-3-1
+
+Choose `boundary=atv.semiempirical.DftbBoundary.lattice` explicitly. The default
+`cluster` ignores the cell regardless of its size. For the water Frame above,
+this example uses a 4.8 Å cubic cell and reports eV, elementary charges and
+eV/Å.
+
+```python
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(4.8)
+periodic = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, boundary=atv.semiempirical.DftbBoundary.lattice)
+periodic.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
+periodic.set_convergence(1e-10)
+periodic.set_max_iter(200)
+periodic.set_hydrogen_damping(None)
+forces = periodic.calc_forces(frame)
+print(frame.meta["energy"], frame["atoms"]["charge"], forces)
+```
+
+Use a positive-volume cell periodic in all three directions. Skew cells are
+allowed. Keep the cell fixed within a driver run. Start a new run after changing
+the cell so the evaluator can rebuild the bond and reciprocal image lists.
+Keep the cell neutral and closed shell with H, C, N and O only.
+The Hamiltonian, overlap and repulsion include periodic images. Ewald
+summation handles the Coulomb tail. The example disables damping for the
+short-range image terms. Use `periodic.set_hydrogen_damping(4.0)` to restore
+the 3ob default.
+The mixed set `DftbSkSet.mio` uses an undamped finite image sum at Γ.
+Enabling damping on this set raises `ValueError`.

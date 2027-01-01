@@ -1,0 +1,34 @@
+### Hydrogen damping
+
+Both 3ob boundaries default to the published exponent `4.0`. The example
+above uses `3.5` to illustrate a change of parameterization. Set any finite
+positive dimensionless exponent with `set_hydrogen_damping`. Read the current
+value through `hydrogen_damping`. Pass `None` to remove only the hydrogen
+correction. Both charge orders still use the same short-range screening
+and the Hubbard derivatives remain required.
+
+For a pair containing hydrogen (including H–H), use Hartree and Bohr and
+write \(m=(U_A+U_B)/2\), \(k=m^\zeta\), \(h=\exp(-kR^2)\). For all other
+pairs or with damping disabled, \(h=1\). Only the Slater screening \(S\)
+is multiplied by \(h\). The Coulomb tail is unchanged.
+
+\[
+\gamma_{AB}=1/R-Sh,\qquad
+\Gamma_{AB}=-U'_A(S_{U_A}h+Sh_{U_A}).
+\]
+
+For damped pairs, \(h_{U_A}=-\zeta k R^2 h/(2m)\). At equal Hubbard values
+differentiate the common Slater exponent in \(S\), keeping the single-site
+factor \(1/2\) in the derivative of \(m\). Exchange the sites to obtain
+\(\Gamma_{BA}\). On site, \(\gamma_{AA}=U_A\) and \(\Gamma_{AA}=U'_A/2\).
+
+With electron population changes \(q_A\) (reported gross charges are
+\(-q_A\)), the radial derivative of the two charge terms for a distinct pair is
+
+\[
+q_Aq_B\left[\partial_R\gamma_{AB}+
+  (q_A\partial_R\Gamma_{AB}+q_B\partial_R\Gamma_{BA})/3\right].
+\]
+
+The force uses the negative gradient, including the derivatives of the
+orbital, overlap and repulsive terms.
