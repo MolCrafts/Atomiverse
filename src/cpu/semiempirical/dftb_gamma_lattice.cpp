@@ -400,12 +400,8 @@ void GammaLattice::add_cluster_gradient_(const double* dq, double* fx, double* f
     // can be threaded.
     for (int a = 0; a < atoms; ++a)
     {
-        const int count = rows_.empty() ? atoms : static_cast<int>(rows_[a].size());
-        for (int k = rows_.empty() ? a + 1 : 0; k < count; ++k)
+        for (int b : upper_neighbors(a))
         {
-            const int b = rows_.empty() ? k : rows_[a][k];
-            if (b <= a)
-                continue;
             const double d[3] = {x_[b] - x_[a], y_[b] - y_[a], z_[b] - z_[a]};
             const double r = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
             if (r < 1e-12)

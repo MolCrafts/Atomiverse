@@ -9,6 +9,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 
@@ -144,6 +145,7 @@ TEST(DFTB2, CalcForcesResolvesMioShellCharges)
                                         {-.00786826282, .00525407812, .00121217319},
                                         {.00730400427, .00923302645, -.00143352463}}};
     cpu::Frame frame(6);
+    frame.box = cpu::Box::cubic(12.);
     for (int a = 0; a < 6; ++a)
     {
         frame.span(kAtom_atomic_number)[a] = z[a];
@@ -171,5 +173,35 @@ TEST(DFTB2, CalcForcesResolvesMioShellCharges)
             for (int k = 0; k < 3; ++k)
                 EXPECT_NEAR(components[k][a], forces[mode][a][k] * units::kHartreePerBohrInEvPerAngstrom, 1e-4);
         }
+        // For a cluster the stress is its molecular virial divided by
+        // the chosen box volume. Contract the signed reference forces.
+        const auto stress = method.calc_stress(frame);
+        constexpr int axes[][2] = {{0, 0}, {1, 1}, {2, 2}, {0, 1}, {0, 2}, {1, 2}};
+        for (std::size_t k = 0; k < stress.size(); ++k)
+        {
+            const auto [i, j] = axes[k];
+            double virial = 0.;
+            for (int a = 0; a < 6; ++a)
+                virial += xyz[a][i] * forces[mode][a][j];
+            EXPECT_NEAR(stress[k], virial * units::kHartreePerBohrInEvPerAngstrom / frame.box.volume(), 1e-5);
+        }
     }
+}
+
+TEST(DFTB2, LaunchShellSccRequiresFullMolecularRows)
+{
+    auto frame = qm::make_h2();
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    method.set_shell_resolved_scc(true);
+    ASSERT_NE(method.as_neighbor_consumer(), nullptr);
+    cpu::Context ctx;
+    method.build({ctx, frame});
+    EXPECT_THROW(method.launch({ctx, frame}), std::invalid_argument);
+    cpu::FramePairs short_list(frame, .5, cpu::NeighborListMode::Full);
+    ctx.md.full_pair_list = short_list.context().runtime.md.full_pair_list;
+    EXPECT_THROW(method.launch({ctx, frame}), std::invalid_argument);
+    cpu::FramePairs full_list(frame, 1., cpu::NeighborListMode::Full);
+    ctx.md.full_pair_list = full_list.context().runtime.md.full_pair_list;
+    method.launch({ctx, frame});
+    EXPECT_EQ(method.last_shell_populations().size(), 2u);
 }

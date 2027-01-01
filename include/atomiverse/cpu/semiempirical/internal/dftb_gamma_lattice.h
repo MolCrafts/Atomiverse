@@ -59,6 +59,7 @@
 #pragma once
 
 #include <cstddef>
+#include <ranges>
 #include <vector>
 
 #include "atomiverse/cpu/frame/box.h"
@@ -101,6 +102,16 @@ class GammaLattice
     [[nodiscard]] const auto& molecular_rows() const { return rows_; }
     [[nodiscard]] int first_site(int atom) const { return offsets_.empty() ? atom : offsets_[atom]; }
 
+    /// One orientation of each bond, shared by the SCC and orbital gradients.
+    [[nodiscard]] auto upper_neighbors(int a) const
+    {
+        const int first = rows_.empty() ? a + 1 : 0;
+        const int end = rows_.empty() ? n_ : static_cast<int>(rows_[a].size());
+        return std::views::iota(first, end) |
+               std::views::transform([this, a](int k) { return rows_.empty() ? k : rows_[a][k]; }) |
+               std::views::filter([a](int b) { return b > a; });
+    }
+
     /// Periodic kernel. Point charges use Bohr. For screened charges pass
     /// the cutoff in Å and call prepare_screened before refresh_points.
     GammaLattice(int atoms, double cutoff, double accuracy);
@@ -113,7 +124,7 @@ class GammaLattice
     void refresh_points(const double* x, const double* y, const double* z, const Box& box,
                         const DftbImages* images = nullptr);
 
-    /// @brief Atom count.
+    /// @brief Charge site count (atoms or shells).
     [[nodiscard]] int size() const noexcept { return n_; }
 
     /// @brief \f$\gamma_{AB}\f$ [eV].

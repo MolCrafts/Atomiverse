@@ -156,7 +156,6 @@ void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& 
     // In resolved mode contract_block adds ±(W m) at the two AO endpoints.
     // Use the s shift as the common part. Each p endpoint contributes
     // half the difference to the overlap derivative, for both spins.
-    const auto& rows = gam.molecular_rows();
     std::vector<double> p_shift(n_at, 0.);
     std::vector<double> eps_at_a(static_cast<std::size_t>(n_at), 0.0);
     std::vector<double> eps_at_b(static_cast<std::size_t>(n_at), 0.0);
@@ -194,12 +193,8 @@ void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& 
         const auto xa = static_cast<double>(x[a]);
         const auto ya = static_cast<double>(y[a]);
         const auto za = static_cast<double>(z[a]);
-        const int count = rows.empty() ? n_at : static_cast<int>(rows[a].size());
-        for (int index = rows.empty() ? a + 1 : 0; index < count; ++index)
+        for (int b : gam.upper_neighbors(a))
         {
-            const int b = rows.empty() ? index : rows[a][index];
-            if (b <= a)
-                continue;
             const auto& eb = *el[static_cast<std::size_t>(b)];
             const int ib = ao0[static_cast<std::size_t>(b)];
             const auto xb = static_cast<double>(x[b]);

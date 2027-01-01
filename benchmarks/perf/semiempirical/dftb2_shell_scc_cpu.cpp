@@ -28,11 +28,15 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-shell-scc-cpu",
     for (int a = 0; a < frame.nlocal(); ++a)
     {
         const int copy = a / 6;
+        const int i = copy / (n * n);
+        const int j = copy / n % n;
+        const int k = copy % n;
+        const int orientation = k % 2 == 0 ? 1 : -1;
         frame.span(kAtom_atomic_number)[a] = z[a % 6];
         frame.span(kAtom_tag)[a] = a + 1;
-        frame.span(kAtom_x)[a] = xyz[a % 6][0] + 5.1 * (copy / (n * n));
-        frame.span(kAtom_y)[a] = xyz[a % 6][1] + 5.25 * (copy / n % n);
-        frame.span(kAtom_z)[a] = xyz[a % 6][2] + 3.65 * (copy % n);
+        frame.span(kAtom_x)[a] = orientation * xyz[a % 6][0] + 5.1 * i;
+        frame.span(kAtom_y)[a] = orientation * xyz[a % 6][1] + 5.25 * j;
+        frame.span(kAtom_z)[a] = xyz[a % 6][2] + 3.65 * k;
     }
     DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
     method.set_shell_resolved_scc(true);

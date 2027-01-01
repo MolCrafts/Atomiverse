@@ -85,7 +85,7 @@ double DFTB2::Workspace::charge_residual(const internal::GammaLattice& gam,
                                          bool unrestricted) const
 {
     double error = 0.;
-    for (std::size_t a = 0; a < el.size(); ++a)
+    for (int a = 0; a < static_cast<int>(el.size()); ++a)
     {
         const int first = gam.first_site(a);
         const int end = gam.first_site(a + 1);
@@ -93,7 +93,8 @@ double DFTB2::Workspace::charge_residual(const internal::GammaLattice& gam,
         {
             const int begin = ao0[a] + (site - first);
             const int limit = site + 1 == end ? ao0[a + 1] : begin + 1;
-            double alpha = 0., beta = 0.;
+            double alpha = 0.;
+            double beta = 0.;
             for (int i = begin; i < limit; ++i)
             {
                 alpha += ps_diag[i];
@@ -328,12 +329,12 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
         },
         [&] {
             std::ranges::copy(dq, mix_in.begin());
-            std::ranges::copy(mspin, mix_in.begin() + n);
+            std::ranges::copy(mspin, mix_in.begin() + gam.size());
             std::ranges::copy(dq_out, mix_out.begin());
-            std::ranges::copy(mspin_out, mix_out.begin() + n);
+            std::ranges::copy(mspin_out, mix_out.begin() + gam.size());
             const auto& mixed = mixer.next(mix_in, mix_out);
             std::copy_n(mixed.begin(), n, dq.begin());
-            std::copy_n(mixed.begin() + n, ns, mspin.begin());
+            std::copy_n(mixed.begin() + gam.size(), ns, mspin.begin());
         });
     iterations = outcome.iterations;
     scc_residual = outcome.residual;

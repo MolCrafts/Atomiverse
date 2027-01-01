@@ -400,8 +400,9 @@ void DFTB2::Workspace::predict()
     }
 }
 
-void DFTB2::Workspace::accept(const std::vector<double>& dq, const std::vector<double>& spins)
+void DFTB2::Workspace::accept(const std::vector<double>& atomic_dq, const std::vector<double>& spins)
 {
+    const auto& dq = owner->shell_resolved_scc_ ? shell_dq : atomic_dq;
     std::ranges::copy(dq, accepted.begin());
     auto spin = accepted.begin() + static_cast<std::ptrdiff_t>(dq.size());
     if (spins.empty())
@@ -484,6 +485,42 @@ double checked_extent(const Frame& f)
     }
     return extent;
 }
+
+// Coulomb screening tends to 1/R. Shell SCC needs all molecule
+// members, including those beyond the Slater-Koster cutoffs.
+class MolecularRows
+{
+  public:
+    MolecularRows(bool resolved, const Frame& frame, double extent, const LaunchContext* mounted)
+    {
+        if (!resolved)
+            return;
+        if (mounted)
+        {
+            list_ = mounted->runtime.md.full_pair_list;
+        }
+        else
+        {
+            // The open snapshot excludes periodic replicas. With every
+            // component in [-extent, extent], distances are at most sqrt(12) times extent.
+            Frame positions(frame.nlocal());
+            for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+                std::copy_n(frame.span(key).data(), frame.nlocal(), positions.span(key).data());
+            provider_.emplace(4. * extent + 1., 0.);
+            snapshot_.emplace(positions, *provider_);
+            list_ = snapshot_->context().runtime.md.full_pair_list;
+        }
+        if (!list_)
+            throw std::invalid_argument("DFTB2: shell SCC needs a full NeighborList covering the molecule");
+    }
+
+    [[nodiscard]] const PairList* list() const { return list_; }
+
+  private:
+    std::optional<NeighborList<>> provider_;
+    std::optional<FramePairs> snapshot_;
+    const PairList* list_ = nullptr;
+};
 
 // Both sums borrow the same list. A standalone snapshot owns the wrapped
 // positions and their images until the last dispersion derivative is read.
@@ -583,29 +620,8 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double* guess_dq = warm ? w.prediction.data() : nullptr;
     const double* guess_spin = warm ? guess_dq + w.charge_count() : nullptr;
 
-    // Coulomb screening tends to 1/R. The full list must span the
-    // molecule, including pairs beyond the Slater-Koster cutoffs.
-    std::optional<NeighborList<>> provider;
-    std::optional<FramePairs> molecular;
-    const PairList* neighbors = nullptr;
-    if (shell_resolved_scc_)
-    {
-        if (mounted)
-        {
-            neighbors = mounted->runtime.md.full_pair_list;
-        }
-        else
-        {
-            Frame positions(f.nlocal());
-            for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
-                std::copy_n(f.span(key).data(), f.nlocal(), positions.span(key).data());
-            provider.emplace(4. * extent + 1., 0.);
-            molecular.emplace(positions, *provider);
-            neighbors = molecular->context().runtime.md.full_pair_list;
-        }
-        if (!neighbors)
-            throw std::invalid_argument("DFTB2: shell SCC needs a full NeighborList covering the molecule");
-    }
+    const MolecularRows molecule(shell_resolved_scc_, f, extent, mounted);
+    const auto* neighbors = molecule.list();
     const PeriodicRows rows(*this, f, extent, mounted);
     if (sk_set_ == DftbSkSet::ThreeOb)
     {
@@ -629,7 +645,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     // Keep the accepted predictor input independent of displaced +U probes.
     if (record)
     {
-        w.accept(shell_resolved_scc_ ? w.shell_dq : last_dq_, shells ? w.shell_in : last_spin_);
+        w.accept(last_dq_, shells ? w.shell_in : last_spin_);
     }
     e_band_ = terms.band;
     e_scc_ = terms.scc;
