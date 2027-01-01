@@ -425,13 +425,16 @@ plane distance from that displacement. The refined pass carries the
 subtraction error through the image shifts and forms \(h_a=a\cdot a/2\)
 without normalizing the plane.
 
-Recentring an unwrapped snapshot in double precision can change its
-coordinates. For a separation \(s>1.5L\), a component within
-\(s\,2^{-52}\) of the 1e-6 Å cutoff keeps the rounded relative
-displacement used by the coincidence check. This applies only when
-the uncertainty is at most 1e-12 Å and both centred coordinates have
-magnitude at least \(s/2^{18}\). Otherwise the subtraction can lose a
-small offset from a lattice point, so the centred endpoints take priority.
+The rounded minimum image determines whether to reject the pair and
+which side of the periodic seam to use. Even near the 1e-6 Å cutoff,
+clipping uses the input endpoints to form the bisector.
+
+A common translation preserves the volumes when it preserves all
+coordinate differences. In double precision, subtracting 0.1 Å from
+both 0.1 Å and −2999.899999 Å rounds the second result. That small
+change in the periodic gap can rotate a close pair's bisector.
+Subtracting 0.125 Å from both 0.125 Å and \(-2999.875 + 2^{-20}\) Å
+preserves their difference exactly.
 
 For each face \(a\cdot p=h_a\), choose \(k\) with largest \(|a_k|\).
 Write \(u,v\) for the other axes. Substitute
