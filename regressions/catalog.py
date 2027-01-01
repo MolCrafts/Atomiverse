@@ -3373,6 +3373,7 @@ METHODS = [
     # The third singlet is coupled.
     Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2]), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-hubbard", _skew_water, evaluator(_dftb2_hubbard), frozenset({STRESS}), (_SQM,)),
+    Method("dftb2-ps", phosphine_sulfide, evaluator(lambda: dftb2("cluster")), _ISOLATED, (_SQM,), separation=800.0),
     Method("dftb2-shell-scc", water, evaluator(dftb2_shell_scc), _ISOLATED, (_SQM,)),
     # Axial strains keep the laboratory field fixed when the cell is put in triangular form.
     Method("dftb2-field", water_box, evaluator(_dftb2_field), frozenset({FORCE, STRESS}), (_SQM,), strain="axes"),

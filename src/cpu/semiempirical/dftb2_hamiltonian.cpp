@@ -68,13 +68,15 @@ double max_sk_cutoff(const std::vector<const DftbElementRow*>& el)
 
 const DftbElementRow& element_row(int z)
 {
+    for (const auto& row : basis_data::kMioSpdElements)
+        if (row.z == z)
+            return row;
     for (const auto& row : basis_data::kDftbElements)
     {
         if (row.z == z)
             return row;
     }
-    throw std::runtime_error("DFTB2: unsupported element Z=" + std::to_string(z) +
-                             " (static mio-style tables cover H/C/N/O only)");
+    throw std::runtime_error("DFTB2: unsupported element Z=" + std::to_string(z) + " (mio tables cover H/C/N/O/P/S)");
 }
 
 std::vector<LatVec> lattice_images_for(const cpu::Box& box, const std::vector<const DftbElementRow*>& el, bool periodic)
@@ -114,20 +116,17 @@ void build_h0_s(int n_at, int n_ao, const std::vector<const DftbElementRow*>& el
     S.fill(0.0);
     const auto images = lattice_images_for(box, el, periodic);
 
-    // Onsite (T = 0, a = b): diagonal e_s / e_p and S = 1.
+    // Onsite (T = 0, a = b): diagonal e_s / e_p / e_d and S = 1.
     for (int a = 0; a < n_at; ++a)
     {
         const auto& ea = *el[static_cast<std::size_t>(a)];
         const int ia = ao0[static_cast<std::size_t>(a)];
         H0(ia, ia) = ea.e_s;
         S(ia, ia) = 1.0;
-        if (ea.n_ao == 4)
+        for (int i = 1; i < ea.n_ao; ++i)
         {
-            for (int p = 1; p < 4; ++p)
-            {
-                H0(ia + p, ia + p) = ea.e_p;
-                S(ia + p, ia + p) = 1.0;
-            }
+            H0(ia + i, ia + i) = i < 4 ? ea.e_p : ea.e_d;
+            S(ia + i, ia + i) = 1.;
         }
     }
 

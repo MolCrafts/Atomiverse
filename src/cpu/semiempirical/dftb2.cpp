@@ -516,7 +516,7 @@ double checked_extent(const Frame& f)
     return extent;
 }
 
-// Coulomb screening tends to 1/R. Shell SCC needs all molecule
+// Coulomb screening tends to 1/R. Molecular SCC needs all molecule
 // members, including those beyond the Slater-Koster cutoffs.
 class MolecularRows
 {
@@ -541,7 +541,7 @@ class MolecularRows
             list_ = snapshot_->context().runtime.md.full_pair_list;
         }
         if (!list_)
-            throw std::invalid_argument("DFTB2: shell SCC needs a full NeighborList covering the molecule");
+            throw std::invalid_argument("DFTB2: molecular SCC needs a full NeighborList covering the molecule");
     }
 
     [[nodiscard]] const PairList* list() const { return list_; }
@@ -650,7 +650,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double* guess_dq = warm ? w.prediction.data() : nullptr;
     const double* guess_spin = warm ? guess_dq + w.charge_count() : nullptr;
 
-    const MolecularRows molecule(shell_resolved_scc_, f, extent, mounted);
+    const MolecularRows molecule(shell_resolved_scc_ || w.has_d_shell, f, extent, mounted);
     const auto* neighbors = molecule.list();
     const PeriodicRows rows(*this, f, extent, mounted);
     if (sk_set_ == DftbSkSet::ThreeOb)

@@ -111,7 +111,7 @@ struct DftbD4
 };
 
 /// @brief SCC-DFTB2 energy (+ optional D3 or D4 dispersion, nuclear forces, cell
-///        stress) for H/C/N/O.
+///        stress) for H/C/N/O and molecular mio P/S.
 ///
 /// Self-consistent-charge DFTB2 (Elstner et al., Phys. Rev. B **58**, 7260
 /// (1998), DOI 10.1103/PhysRevB.58.7260) with optional **collinear** spin
@@ -120,6 +120,9 @@ struct DftbD4
 ///
 /// - `DftbSkSet::MioSketch`: full mio-1-1 H/C/N/O SK + repulsive
 ///   (`basis_data/dftb_mio_sk_tables.h`).
+///   For a cluster with atomic SCC and atomic spin, P and S add a full
+///   s/p/d basis. Use a full NeighborList spanning the molecule when mounted.
+///   On-site corrections and TD response require the s/p basis.
 ///   **Γ-point PBC** (`DftbBoundary::lattice`): lattice-summed H⁰/S and
 ///   repulsive within the SK cutoffs, and an **Ewald-summed** γ, since the 1/R
 ///   half of the SCC kernel is only conditionally convergent. Use

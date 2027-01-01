@@ -516,9 +516,9 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
         throw std::runtime_error("DFTB2: no basis functions");
 
     const Occupancy occ = resolve_occupancy(n_elec, multiplicity);
-    if (owner->shell_resolved_scc_ && !neighbors)
-        throw std::invalid_argument("DFTB2: shell SCC needs a full molecular NeighborList");
-    const internal::GammaLattice gam = owner->shell_resolved_scc_
+    if ((owner->shell_resolved_scc_ || has_d_shell) && !neighbors)
+        throw std::invalid_argument("DFTB2: molecular SCC needs a full molecular NeighborList");
+    const internal::GammaLattice gam = neighbors
                                            ? internal::GammaLattice(charge_offsets, hubbard, x, y, z, *neighbors)
                                            : build_gamma(el, x, y, z, f.box, periodic, ewald_cutoff, ewald_accuracy);
     auto res = scc_total(n_at, n_ao, occ, el, ao0, type, x, y, z, f.box, gam, tol, max_iter, mix_beta, dq_guess,

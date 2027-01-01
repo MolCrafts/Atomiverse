@@ -1,7 +1,7 @@
 /// @file cpu/semiempirical/internal/mio_sk_table.h
-/// @brief Reader for transcribed mio-1-1 H/C/N/O Slater–Koster tables.
+/// @brief Reader for transcribed mio-1-1 Slater–Koster tables.
 ///
-/// Internal — not a public API. Data live in `basis_data/dftb_mio_sk_tables.h`
+/// Internal — not a public API. Data live in `basis_data/dftb_mio_*_tables.h`
 /// (SK grid in Bohr, integrals in Hartree). This header owns the one
 /// **interpolation + unit convention** every DFTB method must share: Neville
 /// interpolation on the uniform Bohr grid, the 5th-order taper past the last
@@ -14,17 +14,25 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
-#include <vector>
 
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_sk_tables.h"
 
 namespace ATV::cpu::semiempirical::internal
 {
+
+// The additional ordered pairs have the same sp and spline data as CHNO.
+// Only the directions with d on the right need sd and pd columns.
+struct MioDPair
+{
+    basis_data::MioSkPairData sp;
+    const double* channels[2][6]; // H, S: sd sigma, pd sigma/pi, dd sigma/pi/delta
+};
 
 /// @brief The mio-1-1 parameter set for one ordered element pair.
 ///
@@ -36,8 +44,22 @@ class MioSkTable
     /// @brief Look up the transcribed table for ordered (Z_A, Z_B).
     /// @param za Atomic number of the first (row) centre.
     /// @param zb Atomic number of the second (column) centre.
-    /// @throws std::runtime_error if the pair is not among H/C/N/O.
-    MioSkTable(int za, int zb) : data_(&lookup(za, zb)) {}
+    /// @throws std::runtime_error if the pair is not among H/C/N/O/P/S.
+    MioSkTable(int za, int zb)
+        : d_(za > 8 || zb > 8 ? lookup_d(za, zb) : nullptr), data_(d_ ? &d_->sp : &lookup(za, zb))
+    {
+    }
+
+    // H [eV] or overlap, and its radial derivative per Angstrom.
+    template <bool Derivative>
+    [[nodiscard]] double d_channel(int matrix, int channel, double r) const
+    {
+        const auto* tab = d_->channels[matrix][channel];
+        const double scale = matrix == 0 ? units::kHartreeInEv : 1.;
+        if constexpr (Derivative)
+            return scale * grid_derivative(tab, r);
+        return scale * grid_value(tab, r * units::kAngstromInBohr);
+    }
 
     /// @brief Range of the tabulated H⁰/S grid, including the taper.
     /// @return Separation beyond which H⁰ and S are identically zero [Å].
@@ -190,6 +212,8 @@ class MioSkTable
     }
 
   private:
+    static const MioDPair* lookup_d(int za, int zb);
+    const MioDPair* d_;
     const basis_data::MioSkPairData* data_;
 
     static const basis_data::MioSkPairData& lookup(int za, int zb)
@@ -211,11 +235,11 @@ class MioSkTable
         return (grid_value(tab, rp) - grid_value(tab, rm)) / (2.0 * h);
     }
 
-    static double poly_interp(const double* xp, const double* yp, int nn, double xx)
+    static constexpr int nInterNew = 8;
+    static double poly_interp(const double* xp, const double* yp, double xx)
     {
-        std::vector<double> X(static_cast<std::size_t>(nn) + 1);
-        std::vector<double> C(static_cast<std::size_t>(nn) + 1);
-        std::vector<double> D(static_cast<std::size_t>(nn) + 1);
+        constexpr int nn = nInterNew;
+        std::array<double, nn + 1> X{}, C{}, D{}; // Eight interpolation nodes, indexed from one.
         for (int i = 1; i <= nn; ++i)
         {
             X[static_cast<std::size_t>(i)] = xp[i - 1];
@@ -253,7 +277,6 @@ class MioSkTable
 
     double grid_value(const double* tab, double r_bohr) const
     {
-        constexpr int nInterNew = 8;
         constexpr int nRightInterNew = 4;
         constexpr double deltaR = 1.0e-5;
         const int leng = static_cast<int>(data_->n_grid);
@@ -273,7 +296,7 @@ class MioSkTable
                 xa[ii - 1] = static_cast<double>(iLast - nInterNew + ii) * incr;
                 ya[ii - 1] = tab[iLast - nInterNew + ii - 1];
             }
-            return poly_interp(xa, ya, nInterNew, r_bohr);
+            return poly_interp(xa, ya, r_bohr);
         }
         const double dr = r_bohr - rMax;
         const int iLast = leng;
@@ -284,8 +307,8 @@ class MioSkTable
             xa[ii - 1] = static_cast<double>(iLast - nInterNew + ii) * incr;
             ya[ii - 1] = tab[iLast - nInterNew + ii - 1];
         }
-        const double y0 = poly_interp(xa, ya, nInterNew, xa[nInterNew - 1] - deltaR);
-        const double y2 = poly_interp(xa, ya, nInterNew, xa[nInterNew - 1] + deltaR);
+        const double y0 = poly_interp(xa, ya, xa[nInterNew - 1] - deltaR);
+        const double y2 = poly_interp(xa, ya, xa[nInterNew - 1] + deltaR);
         const double y1 = ya[nInterNew - 1];
         const double y1p = (y2 - y0) / (2.0 * deltaR);
         const double y1pp = (y2 + y0 - 2.0 * y1) / (deltaR * deltaR);

@@ -315,23 +315,31 @@ struct DFTB2::Workspace
             force_3ob.emplace(orbitals, pairs);
     }
 
+    bool has_d_shell = false;
     std::vector<int> spin_species;
     std::vector<double> atomic_w;
 
     void prepare_spin(const Frame& frame)
     {
-        if (owner->shell_resolved_scc_)
+        spin_species.clear();
+        const auto* numbers = frame.span(kAtom_atomic_number).data();
+        has_d_shell = owner->sk_set_ == DftbSkSet::MioSketch &&
+                      std::any_of(numbers, numbers + frame.nlocal(), [](int z) { return z == 15 || z == 16; });
+        if (has_d_shell && (owner->boundary_ != DftbBoundary::cluster || owner->shell_resolved_scc_ || owner->onsite_ ||
+                            (owner->multiplicity_ > 1 && owner->shell_resolved_spin_)))
+            throw std::invalid_argument(
+                "DFTB2: mio P and S need boundary=cluster, atomic SCC and atomic spin without on-site correction");
+        if (owner->shell_resolved_scc_ || has_d_shell)
         {
-            const auto species = frame.span(kAtom_atomic_number);
             reference.clear();
             hubbard.clear();
             charge_offsets.assign(1, 0);
             for (int a = 0; a < frame.nlocal(); ++a)
             {
-                const auto& el = internal::dftb2::element_row(species[a]);
-                reference.push_back(el.n_ao == 1 ? el.n_val : 2.);
+                const auto& el = internal::dftb2::element_row(numbers[a]);
+                reference.push_back(!owner->shell_resolved_scc_ || el.n_ao == 1 ? el.n_val : 2.);
                 hubbard.push_back(el.hubbard_u);
-                if (el.n_ao > 1)
+                if (owner->shell_resolved_scc_ && el.n_ao > 1)
                 {
                     reference.push_back(el.n_val - 2.);
                     hubbard.push_back(el.hubbard_p);
@@ -348,8 +356,7 @@ struct DFTB2::Workspace
             prepare_3ob(frame);
         }
         // A failed filling or spin-table check must not cache this species order.
-        const auto* species = frame.span(kAtom_atomic_number).data();
-        spin_species.assign(species, species + frame.nlocal());
+        spin_species.assign(numbers, numbers + frame.nlocal());
         prepare_predictor();
     }
 
@@ -369,7 +376,6 @@ struct DFTB2::Workspace
 
     void prepare_basis(const Frame& frame)
     {
-        spin_species.clear();
         const int n = frame.nlocal();
         if (owner->has_hubbard_u() && owner->boundary_ == DftbBoundary::lattice)
             dV.resize(n);
@@ -382,8 +388,7 @@ struct DFTB2::Workspace
             {
                 prepare_filling(frame, internal::dftb2::element_row);
             }
-            // Both molecular SK sets have at most four orbitals per atom.
-            owner->occupations_.reserve(4 * static_cast<std::size_t>(n));
+            owner->occupations_.reserve((has_d_shell ? 9 : 4) * static_cast<std::size_t>(n));
             if (owner->onsite_)
             {
                 if (!onsite)
