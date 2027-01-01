@@ -338,3 +338,60 @@ TEST(DFTB2, CalcEnergyAppliesHubbardOnceToWeightedDiamondPopulations)
         frame.span(kAtom_x)[0] = x;
     }
 }
+
+TEST(DFTB2, CalcEnergyFillsHubbardMeshAtOneChemicalPotential)
+{
+    // DFTB+ 26.1, mio-1-1 C(p), neutral singlet, 0 K, IndependentKFilling = No,
+    // SCC 1e-10 e, Ewald 1e-11. KPointsAndWeights x = +/-3/8, +/-1/8 with
+    // equal weights, or just the negative pair. band.out has seven occupied
+    // bands at |x| = 3/8 and five at |x| = 1/8. Six at each changes the charges.
+    // results.tag gross_atomic_charges and mermin_energy (27.211386245988 eV/Ha)
+    // plus sum(4 - q^2/4) eV at U_C = 4 eV. Coordinates in angstroms.
+    constexpr double xyz[][3] = {{0., 0., 0.}, {1.21, .24, 0.}, {2.62, -.16, .14}};
+    constexpr std::array charges{.04489597901763, -.02242751634063, -.02246846267701};
+    constexpr std::array plus{.04487832395404, -.02242601584353, -.02245230811051};
+    constexpr std::array minus{.04491363158583, -.02242901782225, -.02248461376359};
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::orthorhombic(3.84, 18., 18.);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 6;
+        frame.span(kAtom_x)[i] = xyz[i][0];
+        frame.span(kAtom_y)[i] = xyz[i][1];
+        frame.span(kAtom_z)[i] = xyz[i][2];
+    }
+
+    std::array<double, 96> u{};
+    u[6] = 4.;
+    const auto check_mesh = [&](bool folded) {
+        SCOPED_TRACE(folded);
+        DFTB2 method{DftbSkSet::MioSketch};
+        method.set_k_points({.mesh = {4, 1, 1}, .time_reversal = folded});
+        method.set_spin({}, false, u);
+        method.set_ewald(12., 1e-11);
+        method.set_predictor(0);
+        method.set_max_iter(1);
+        // One density update from each external seed, allowing for the
+        // angstrom-to-bohr conversion difference in the two sets of charges.
+        method.set_convergence(1e-7);
+        const auto energy = [&](double dx, std::span<const double> seed) {
+            frame.span(kAtom_x)[1] = xyz[1][0] + dx;
+            internal::Dftb2PredictorProbe::seed(method, frame, seed);
+            method.calc_energy(frame);
+            return method.last_energy();
+        };
+        EXPECT_NEAR(energy(0., charges), -124.942241191917, 1e-5);
+        EXPECT_NEAR(method.last_e_u(), 11.999244131441, 1e-5);
+        ASSERT_EQ(method.last_charges().size(), charges.size());
+        for (std::size_t i = 0; i < charges.size(); ++i)
+            EXPECT_NEAR(method.last_charges()[i], charges[i], 1e-5);
+
+        // Halving the reference step from 2e-4 A changes every force by < 1e-6 eV/A.
+        constexpr double h = 1e-4;
+        const double ep = energy(h, plus);
+        const double em = energy(-h, minus);
+        EXPECT_NEAR((em - ep) / (2 * h), 13.2843452704, 1e-4);
+    };
+    EXPECT_NO_THROW(check_mesh(true));
+    EXPECT_NO_THROW(check_mesh(false));
+}
