@@ -121,4 +121,5 @@ TEST(FramePairs, ConstructorBuildsFullListOnRegisteredProviderIncludingSkin)
     EXPECT_EQ(pairs.context().runtime.md.pair_list, nullptr);
     ASSERT_NE(pairs.context().runtime.md.full_pair_list, nullptr);
     EXPECT_DOUBLE_EQ(pairs.context().runtime.md.full_pair_list->cutoff, 3.);
+    EXPECT_DOUBLE_EQ(pairs.context().runtime.md.neighbor_skin, .5);
 }

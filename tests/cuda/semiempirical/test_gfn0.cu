@@ -1,6 +1,7 @@
 /// @file tests/cuda/semiempirical/test_gfn0.cu
 /// @brief GFN0 launch compared with the CPU Hamiltonian at identical coordinates.
 #include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/gfn0.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
@@ -11,6 +12,7 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
+#include <utility>
 
 namespace
 {
@@ -33,6 +35,9 @@ void compare_launch(cpu::Frame& frame, int charge, bool request)
     cpu::semiempirical::GFN0 host(charge);
     cpu::Evaluate cpu_eval;
     cpu_eval.set_units("metal");
+    cpu::NeighborList<> list(22., 0.3);
+    list.forbid_row_reordering();
+    cpu_eval.set_neighbor(std::move(list));
     cpu_eval.set_evaluator_ref(host);
     cpu_eval.build();
     cpu_eval.run(reference);

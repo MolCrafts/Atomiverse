@@ -60,9 +60,11 @@ if _HAS_NEIGHBOR:
         for x in (BOX / 2, 0.1):  # the second one has an atom at x < 0
             frame = _water([x, BOX / 2, BOX / 2])
             driver = atv.Evaluate(units="metal")
-            driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+            method = term()
+            reach = 22.0 if built("ATV_BUILD_SEMIEMPIRICAL") and isinstance(method, atv.semiempirical.GFN0) else 6.0
+            driver.set_neighbor(atv.neighbor.NeighborList(reach, 0.3))
             driver.set_evaluator(atv.potentials.pair.LJCut(1e-9, 1.0, 6.0))
-            driver.set_evaluator(term())
+            driver.set_evaluator(method)
             driver.run(frame)
             atoms = frame["atoms"]
             results.append((frame.meta["energy"], np.column_stack([atoms["f" + k] for k in "xyz"])))
@@ -76,6 +78,8 @@ def _run(term, frame, device):
     driver = atv.Evaluate(device=device, units="metal")
     if device == "cpu" and _HAS_NEIGHBOR and isinstance(term, (atv.potentials.GbObc1, atv.potentials.GbObc2)):
         driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+    if device == "cpu" and built("ATV_BUILD_SEMIEMPIRICAL") and isinstance(term, atv.semiempirical.GFN0):
+        driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))
     driver.set_evaluator(term)
     driver.run(frame)
     atoms = frame["atoms"]

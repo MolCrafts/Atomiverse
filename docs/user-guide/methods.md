@@ -788,6 +788,10 @@ PM3, DFTB0, GFN0 and GFN1.
   The default samples Γ alone.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
   analytic forces and an FD Hessian. GFN0 accepts isolated molecules containing H, C, N, O, P and S.
+  On CPU `Evaluate` and `Hessian`, call `driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))`
+  for metal units. The cutoff must cover 40 Bohr, with positive skin at equality.
+  The [water example](../tutorial/methods/semiempirical-gfn0-xtb.md#energy-charges-and-forces-in-python)
+  shows the mounted call. Standalone calculations and private QM models manage their own lists.
   See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn0-xtb.md#phosphine-sulfide).
   For a radical with one
   unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the

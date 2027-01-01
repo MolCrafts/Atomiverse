@@ -94,6 +94,8 @@ semiempirical.dftb2-periodic,semiempirical/γ-point-periodic-dftb2
 semiempirical.dftb2-u-kmesh,semiempirical/dftb-u
 semiempirical.dftb3,semiempirical/dftb3
 semiempirical.gfn0,semiempirical/gfn0
+semiempirical.gfn0-images,semiempirical/gfn0
+semiempirical.gfn0-neighbors,semiempirical/gfn0
 semiempirical.gfn1,semiempirical/gfn1
 semiempirical.gfn1-alpb,semiempirical/gfn1-alpb
 semiempirical.gfn2,semiempirical/gfn2

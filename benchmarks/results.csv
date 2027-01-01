@@ -172,7 +172,7 @@ scf.ump2,cuda,39 atoms,2,,,PySCF 2.15.1,,1.83,,2026-12-27
 semiempirical.dftb-d3-atm,cpu,,,,,DFTB+,,4.08,,2026-12-28
 semiempirical.dftb2,cpu,,,,,DFTB+,,1.29,,2026-12-28
 semiempirical.dftb2-kpoints,cpu,,,,,DFTB+,,1.43,,2026-12-27
-semiempirical.gfn0-forces,cpu,768 atoms,,,,xtb,,2.83,,2026-12-27
+semiempirical.gfn0-forces,cpu,"256 waters (768 atoms), reused Evaluate, 0 K GFN0 forces",1,AMD EPYC 9965 192-Core Processor,1.49137,xtb 6.8.0,2.46266,1.65,8517b2bce,2027-01-01
 semiempirical.gfn1,cuda,528 atoms,,,,xtb,,2.13,,2026-12-28
 semiempirical.ipea-forces,cpu,768 atoms,,,,xtb 6.8.0,,7.12,,2026-12-27
 semiempirical.ipea-hessian,cpu,,1,,,xtb 6.8.0,,1.65,,2026-12-27
