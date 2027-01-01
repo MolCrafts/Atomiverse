@@ -207,18 +207,20 @@ class DFTB2 : public cpu::Semiempirical,
 {
   public:
     /// @brief Declare nuclear forces for both the Driver and Component protocols.
-    /// @return True.
-    bool provides_force() const override { return true; }
+    /// @return False for the energy-only range-separated Hamiltonian.
+    bool provides_force() const override { return !range_separation_; }
     /// @brief Declare the cell virial supplied by the configured Hamiltonian.
-    /// @return False for on-site corrections or for +U outside a Γ lattice.
+    /// @return False for LC, on-site corrections or for +U outside a Γ lattice.
     bool provides_system_stress() const override;
 
-    /// @brief GBSA, shell SCC, open-shell 3ob and D4 need a full list spanning the molecule.
+    /// @brief LC, GBSA, shell SCC, open-shell 3ob and D4 need a full list spanning the molecule.
     ///        Periodic 3ob and D3 share one full image list.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
         const bool spin_3ob = sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1;
-        return solvation() || shell_resolved_scc_ || spin_3ob || d4() || neighbor_cutoff() > 0 ? this : nullptr;
+        return range_separation_ || solvation() || shell_resolved_scc_ || spin_3ob || d4() || neighbor_cutoff() > 0
+                   ? this
+                   : nullptr;
     }
     /// @return Maximum range of periodic 3ob and D3 interactions [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
@@ -530,6 +532,27 @@ class DFTB2 : public cpu::Semiempirical,
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
     // as_embedding() default nullptr
 
+    /// @brief Switch a restricted mio cluster to the complete OB2 1-1 base Hamiltonian.
+    /// @param omega Inverse screening length [1/Bohr]. Only 0.3 matches the
+    ///        tabulated integrals. Pass nullopt to restore the original SK set.
+    /// The SCC tolerance also bounds every density matrix element [e].
+    /// Mounted evaluations need a full NeighborList spanning the molecule.
+    void set_range_separation(std::optional<double> omega);
+
+    /// @return OB2 inverse screening length [1/Bohr], empty for local SCC.
+    std::optional<double> range_separation() const { return range_separation_; }
+
+    /// @return Long-range exchange in Frame energy units, zero for local SCC.
+    double last_e_exchange() const { return in_frame_units_(e_exchange_); }
+
+    /// @return LC HOMO-LUMO gap in Frame energy units, empty without both levels.
+    std::optional<double> last_homo_lumo_gap() const
+    {
+        if (!gap_)
+            return std::nullopt;
+        return in_frame_units_(*gap_);
+    }
+
     /// @brief Last D3(BJ) or D4(BJ) dispersion energy (0 without a correction).
     ///
     /// This and the other `last_e_*` terms use the units of last_energy().
@@ -672,6 +695,9 @@ class DFTB2 : public cpu::Semiempirical,
     std::vector<double> last_shell_populations_;
     std::array<double, 96> u_eff_{};
     std::optional<std::vector<DftbOnsiteIntegral>> onsite_;
+    std::optional<double> range_separation_;
+    double e_exchange_ = 0;
+    std::optional<double> gap_;
     std::unique_ptr<Workspace> workspace_;
     std::vector<double> occupations_;
     double entropy_ = 0, internal_energy_ = 0;

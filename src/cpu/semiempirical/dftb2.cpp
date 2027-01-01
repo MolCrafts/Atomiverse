@@ -66,6 +66,8 @@ void DFTB2::set_dispersion(std::optional<Dispersion> correction)
 {
     if (auto* params = correction ? std::get_if<DftbD4>(&*correction) : nullptr)
     {
+        if (range_separation_)
+            throw std::invalid_argument("LC-DFTB has no OB2 D4 fit");
         if (boundary_ != DftbBoundary::cluster)
             throw std::invalid_argument("DFTB2: molecular D4 requires boundary=cluster");
         // DFTB-D4(BJ), DOI 10.1063/1.5143190. The ATM and pair-only fits differ.
@@ -94,6 +96,8 @@ void DFTB2::set_dispersion(std::optional<Dispersion> correction)
             if (!std::isfinite(value))
                 throw std::invalid_argument("DFTB2: the D3 damping parameters must be finite");
         }
+        if (d3->periodic && range_separation_)
+            throw std::invalid_argument("LC-DFTB requires molecular dispersion");
         if (d3->periodic && onsite_)
             throw std::invalid_argument("DFTB2: on-site correction needs cluster D3");
         if (d3->periodic && electronic_temperature_ > 0)
@@ -124,6 +128,8 @@ void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
 
 void DFTB2::set_shell_resolved_scc(bool enabled)
 {
+    if (enabled && range_separation_)
+        throw std::invalid_argument("LC-DFTB requires atomic SCC");
     if (enabled == shell_resolved_scc_)
         return;
     if (enabled && (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster || onsite_))
@@ -140,6 +146,8 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
     if (!std::ranges::all_of(u_eff, [](double u) { return u >= 0.0 && std::isfinite(u); }))
         throw std::invalid_argument("DFTB2: u_eff must be finite and >= 0 eV");
     const bool hubbard = std::ranges::any_of(u_eff, [](double u) { return u > 0.0; });
+    if (range_separation_ && (hubbard || shell_resolved || !w_ha.empty()))
+        throw std::invalid_argument("LC-DFTB does not support spin or u_eff");
     if (hubbard && solvation())
         throw std::invalid_argument("DFTB2: remove GBSA before setting u_eff");
     if (hubbard && onsite_)
@@ -184,6 +192,8 @@ void DFTB2::invalidate_results()
 {
     workspace_->band_frame.reset();
     clear_results_();
+    e_exchange_ = 0.;
+    gap_.reset();
     workspace_->e_gb = workspace_->e_surface = 0.;
     e_disp_ = 0.;
     e_u_ = 0.;
@@ -235,11 +245,12 @@ DFTB2::DFTB2(DFTB2&& other) noexcept(false)
       k_points_(other.k_points_), spin_w_ha_(std::move(other.spin_w_ha_)),
       shell_resolved_spin_(other.shell_resolved_spin_), shell_resolved_scc_(other.shell_resolved_scc_),
       last_shell_populations_(std::move(other.last_shell_populations_)), u_eff_(other.u_eff_),
-      onsite_(std::move(other.onsite_)), workspace_(std::move(other.workspace_)),
-      occupations_(std::move(other.occupations_)), entropy_(other.entropy_), internal_energy_(other.internal_energy_),
-      e_band_(other.e_band_), e_scc_(other.e_scc_), e_rep_(other.e_rep_), e_disp_(other.e_disp_), e_u_(other.e_u_),
-      scc_residual_(other.scc_residual_), last_stress_(other.last_stress_), stress_scale_(other.stress_scale_),
-      last_dq_(std::move(other.last_dq_)), last_spin_(std::move(other.last_spin_))
+      onsite_(std::move(other.onsite_)), range_separation_(other.range_separation_), e_exchange_(other.e_exchange_),
+      gap_(other.gap_), workspace_(std::move(other.workspace_)), occupations_(std::move(other.occupations_)),
+      entropy_(other.entropy_), internal_energy_(other.internal_energy_), e_band_(other.e_band_), e_scc_(other.e_scc_),
+      e_rep_(other.e_rep_), e_disp_(other.e_disp_), e_u_(other.e_u_), scc_residual_(other.scc_residual_),
+      last_stress_(other.last_stress_), stress_scale_(other.stress_scale_), last_dq_(std::move(other.last_dq_)),
+      last_spin_(std::move(other.last_spin_))
 {
     workspace_->owner = this;
 }
@@ -254,6 +265,8 @@ BigInt DFTB2::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt bud
 
 void DFTB2::set_predictor(int order)
 {
+    if (range_separation_)
+        throw std::invalid_argument("LC-DFTB requires density mixing without a charge predictor");
     if (order < 0)
         throw std::invalid_argument("ASPC order must be non-negative");
     workspace_->weights = electronic::kolafa_aspc_weights(order + 2);
@@ -377,7 +390,8 @@ std::array<double, 6> DFTB2::calc_stress(Frame& frame)
 
 bool DFTB2::provides_system_stress() const
 {
-    return !onsite_ && (!has_hubbard_u() || (boundary_ == DftbBoundary::lattice && k_points_.is_gamma_only()));
+    return !range_separation_ && !onsite_ &&
+           (!has_hubbard_u() || (boundary_ == DftbBoundary::lattice && k_points_.is_gamma_only()));
 }
 
 void DFTB2::launch(const LaunchContext& ctx)
@@ -394,6 +408,8 @@ void DFTB2::launch(const LaunchContext& ctx)
         return;
     }
 
+    if (range_separation_ && ctx.stress_requested)
+        throw std::invalid_argument("LC-DFTB supports energy only, without forces or stress");
     const bool force = ctx.forces_requested;
     const bool stress = ctx.stress_requested && provides_system_stress();
     compute(ctx.frame, force, stress, !(ctx.runtime.exec.initializing_forces || ctx.runtime.exec.trial_evaluation),
@@ -661,13 +677,18 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double* guess_dq = warm ? w.prediction.data() : nullptr;
     const double* guess_spin = warm ? guess_dq + w.charge_count() : nullptr;
 
-    const bool molecular_scc = shell_resolved_scc_ || (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
+    const bool molecular_scc =
+        range_separation_ || shell_resolved_scc_ || (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
     const MolecularRows molecule(molecular_scc || w.solvent, f, mounted);
     if (w.solvent)
         w.reaction.prepare(f, *w.solvent, molecule.context());
     const auto* neighbors = molecular_scc ? molecule.list() : nullptr;
     const PeriodicRows rows(*this, f, extent, mounted);
-    if (sk_set_ == DftbSkSet::ThreeOb)
+    if (range_separation_)
+    {
+        set_energy_ev_(w.launch_lc(f, molecule.context(), terms, host, want_forces, want_stress));
+    }
+    else if (sk_set_ == DftbSkSet::ThreeOb)
     {
         std::optional<internal::DftbImages> images;
         if (lattice_bc)

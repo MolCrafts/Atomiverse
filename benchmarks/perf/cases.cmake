@@ -268,6 +268,7 @@ atv_perf_cases(SOURCES semiempirical/gfn2_stress_cpu.cpp REQUIRES SEMIEMPIRICAL 
 atv_perf_cases(SOURCES semiempirical/gfn2_wiberg_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/ipea_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/ipea_open_shell_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
+atv_perf_cases(SOURCES semiempirical/lc_dftb_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/nddo_forces.cu semiempirical/nddo_energy.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/nddo_forces_cpu.cpp semiempirical/nddo_energy_cpu.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES semiempirical/nddo_uhf.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)

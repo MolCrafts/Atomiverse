@@ -403,6 +403,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2_gbsa.cpp
         src/cpu/semiempirical/dftb2_hamiltonian.cpp
         src/cpu/semiempirical/dftb2_hubbard.cpp
+        src/cpu/semiempirical/dftb2_lc.cpp
         src/cpu/semiempirical/dftb2_onsite.cpp
         src/cpu/semiempirical/dftb2_scc.cpp
         src/cpu/semiempirical/dftb2_scc_kmesh.cpp

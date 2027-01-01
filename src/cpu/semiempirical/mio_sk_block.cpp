@@ -13,12 +13,14 @@ namespace ATV::cpu::semiempirical::internal
 void MioSketchPair::add_block(double dx, double dy, double dz, double r, linalg::RealMatrix& h0, linalg::RealMatrix& s,
                               int ia0, int ib0) const
 {
+    add_block(dx, dy, dz, r, h0, s, ia0, ib0, MioSkTable(a_.z, b_.z), MioSkTable(b_.z, a_.z));
+}
+
+void MioSketchPair::add_block(double dx, double dy, double dz, double r, linalg::RealMatrix& h0, linalg::RealMatrix& s,
+                              int ia0, int ib0, const MioSkTable& ab, const MioSkTable& ba) const
+{
     if (r < 1e-12)
         return;
-
-    // Ordered A→B table: H_sps is s on A, p on B. Reverse for p_A–s_B.
-    const MioSkTable ab(a_.z, b_.z);
-    const MioSkTable ba(b_.z, a_.z);
 
     const double Hss = ab.hopping_ss(r);
     const double Hsp_ab = ab.hopping_sp(r); // sA–pB
