@@ -774,6 +774,22 @@ def test_gfn2_electric_field(field, shift, charges, forces):
         np.testing.assert_array_equal(frame["atoms"][key], actual[:, k])
 
 
+def test_gfn2_thermal_results():
+    method = atv.semiempirical.GFN2(electronic_temperature=10000)
+    assert method.electronic_temperature == 10000
+    with pytest.raises(AttributeError):
+        method.electronic_temperature = 0
+    with pytest.raises(ValueError, match="temperature"):
+        atv.semiempirical.GFN2(electronic_temperature=-1)
+    frame = _make_h2_frame(2.5)
+    assert method.calc_forces(frame).shape == (2, 3)
+    assert method.last_occupations().shape == (2,)
+    assert method.last_electron_count() == pytest.approx(2)
+    assert method.last_entropy() > 0
+    assert method.last_internal_energy() > method.last_energy() == frame.meta["energy"]
+    assert method.calc_energy(frame).energy_ha * 27.211386245988 == pytest.approx(method.last_energy())
+
+
 def test_gfn2_bond_orders():
     method = atv.semiempirical.GFN2()
     assert method.last_bond_orders().shape == (0, 0)

@@ -516,6 +516,7 @@ thread).
 | `semiempirical.gfn1-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `formamide polyene` | SCC and analytic forces. The suite uses 88 formamide molecules on both backends. |
 | `semiempirical.gfn1-alpb-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `peptide` | Aqueous polyglycine forces. `--size` counts residues. Check the SCC residual, total energy and solvent contribution. |
 | `semiempirical.gfn1-orbitals-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `polyene` | SCC and analytic forces. `--size` counts double bonds. Check the level count, shell residual and frontier gap. |
+| `semiempirical.gfn2-fermi-cpu` | `semiempirical/gfn2_fermi_cpu.cpp` | SEMIEMPIRICAL, FP64 | `polyene` | GFN2 free energy and analytic forces at 10000 K. Check the electron count, SCC residual and free energy at 224 double bonds. |
 | `semiempirical.nddo-forces-cold-cuda` | `semiempirical/nddo_forces.cu` | CUDA, SEMIEMPIRICAL, EVALUATE, FP64 | `am1 rm1 mndo pm3` | fresh CUDA method, `forces()`; CPU twin, monomer OpenMOPAC pins |
 | `semiempirical.nddo-forces-resident-cuda` | `semiempirical/nddo_forces.cu` | as above | `<method>-fixed|moving` | `--steps` (20) resident Evaluate steps; CPU twin at the final geometry |
 | `semiempirical.nddo-energy-cold-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | fresh CUDA method, `run()` (energy, charges); CPU twin, net charge, monomer pins |
@@ -539,6 +540,19 @@ warm up each program once and alternate five pairs. The best time for
 it was 69.1857 s. GFN0 has no SCC iterations. Both used one active thread,
 verified by per-thread CPU times. Each pair checked free energy, occupations,
 EEQ charges and all Cartesian forces.
+
+For GFN2 at 10000 K, scale the same all-trans chain from 64 and 128 to
+224 double bonds (C448H450, 898 atoms, 2242 orbitals). At that size the
+xtb warm-up took 116.89 s of the 120 s budget. On an AMD EPYC 9754, warm
+up once and alternate five pairs. The best Python `calc_forces(frame)`
+time with `atv.semiempirical.GFN2(electronic_temperature=10000)` was
+58.2451 s. The best time for xtb 6.8.0 was 89.0490 s (1.53× speedup)
+with `xtb chain.xyz --gfn 2 --grad --etemp 10000 --acc 0.0005 --iterations 250 --norestart --parallel 1 --json`.
+Both used one active thread, verified by per-thread CPU times. Set
+`set_max_iter(250)` and `set_convergence(1e-8)` for the maximum shell and
+multipole residual. The xtb thresholds were 1e-8 e and 5e-10 Eh.
+Each pair checked free energy, the entropy term from the occupations,
+orbital occupations, Mulliken charges and every force component.
 
 For all-trans C560H562 (1122 atoms, 3364 spatial levels), alternate
 `atv_perf run --case semiempirical.gfn1-orbitals-cpu --variant polyene --size 280 --threads 1 --warmup 0 --repeats 1`

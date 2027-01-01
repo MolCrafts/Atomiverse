@@ -73,6 +73,28 @@ components were compared with xtb 6.8.0, including the two water components affe
 by the 6.7.1 orientation error. The [reference record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
 explains how the reference was checked.
 
+## Electronic temperature
+
+Use Fermi–Dirac occupations for a molecular singlet with shared spatial
+orbitals (`spin_scale=0`). The temperature is in kelvin. The default is
+0 K and occupations remain integers through 0.1 K. The molecular charge
+fixes the electron count.
+
+```python
+warm = atv.semiempirical.GFN2(electronic_temperature=300)
+forces = warm.calc_forces(frame)
+print(warm.last_occupations(), warm.last_electron_count())  # e
+print(warm.last_entropy())  # in units of the Boltzmann constant
+print(warm.last_energy(), warm.last_internal_energy())  # eV for this Frame
+```
+
+The energy on the Frame and in `last_energy()` is the Helmholtz free
+energy \(A=U-TS\). Both energies use the Frame's units. The density that
+determines the charges, multipoles and D4 interaction includes the thermal
+occupations. The forces are the negative gradient of \(A\) at fixed temperature.
+The change of occupations cancels the entropy derivative, so the same
+occupations weight the orbital energies in the overlap force.
+
 ## Static electric field
 
 Use the same isolated molecule and Frame as above. Supply a
