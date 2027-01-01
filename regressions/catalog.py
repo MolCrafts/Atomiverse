@@ -533,6 +533,12 @@ def dftb3_kmesh():
     return method
 
 
+def gfn1_field():
+    method = atv.semiempirical.GFN1()
+    method.set_electric_field((0.001, -0.001, 0.0005))
+    return method
+
+
 def gfn2_field():
     method = atv.semiempirical.GFN2()
     method.set_electric_field((0.001, -0.001, 0.0005))
@@ -3327,6 +3333,7 @@ METHODS = [
     Method("gfn0-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN0()), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn0-spin", water, evaluator(lambda: atv.semiempirical.GFN0(charge=1, multiplicity=2)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn1", water, evaluator(lambda: atv.semiempirical.GFN1()), _ISOLATED, (_SQM,)),
+    Method("gfn1-field", water, evaluator(gfn1_field), frozenset({FORCE}), (_SQM,)),
     Method("gfn1-orbitals", water, energy_only(_gfn1_gap), frozenset({SYMMETRY}), (_SQM,)),
     Method("gfn1-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),

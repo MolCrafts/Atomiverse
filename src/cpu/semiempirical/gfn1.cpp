@@ -13,6 +13,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <spdlog/fmt/fmt.h>
 #include <stdexcept>
 #include <vector>
@@ -87,9 +88,9 @@ void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge, int m
 }
 
 void update_geometry(Gfn1System& sys, const StorageReal* x, const StorageReal* y, const StorageReal* z, const int* type,
-                     double length)
+                     double length, const std::array<double, 3>& field)
 {
-    place_atoms(sys, x, y, z, type, length, kPairTerms, hscale_pair);
+    place_atoms(sys, x, y, z, type, length, kPairTerms, hscale_pair, field);
 }
 
 } // namespace internal
@@ -114,6 +115,7 @@ struct ThermalScc
     SccOut out;
     std::unique_ptr<internal::ChargeMixer> mixer;
     std::vector<double> q_out, q_at, ao_shift;
+    std::vector<double> field_shift;
     linalg::RealMatrix H;
     linalg::RealVector energies;
     std::unique_ptr<internal::FactoredOrbitals> orbitals;
@@ -136,6 +138,7 @@ struct ThermalScc
         ao_shift.resize(n);
         q_out.resize(sys.n_sh);
         q_at.resize(sys.n_at);
+        field_shift.resize(sys.n_at);
         out.V.resize(sys.n_sh);
         out.q.resize(sys.n_sh);
         mixer = std::make_unique<internal::ChargeMixer>(0.4, internal::gfn1_history_depth(sys.n_sh));
@@ -163,7 +166,7 @@ struct ThermalScc
                                  const int ia = sys.sh[static_cast<std::size_t>(i)].atom;
                                  v += sys.sh[static_cast<std::size_t>(i)].gam3 * q_at[static_cast<std::size_t>(ia)] *
                                       q_at[static_cast<std::size_t>(ia)];
-                                 V[static_cast<std::size_t>(i)] = v;
+                                 V[static_cast<std::size_t>(i)] = v + field_shift[ia];
                              }
                              // Expand each shell shift once, then stream contiguous AO columns.
                              for (int i = 0; i < sys.n_sh; ++i)
@@ -334,7 +337,7 @@ struct ThermalScc
             const double qa = q_at[static_cast<std::size_t>(a)];
             e3 += (1.0 / 3.0) * sys.sh[static_cast<std::size_t>(s0)].gam3 * qa * qa * qa;
         }
-        out.energy_eh = e_h0 + e2 + e3;
+        out.energy_eh = e_h0 + e2 + e3 + std::inner_product(q_at.begin(), q_at.end(), field_shift.begin(), 0.);
     }
 };
 
@@ -360,7 +363,13 @@ struct GFN1::Workspace
         if (n_at != thermal.sys.n_at || !std::equal(d3.z.begin(), d3.z.end(), type))
             throw std::runtime_error("GFN1: rebuild after changing species");
         auto& sys = thermal.sys;
-        update_geometry(sys, f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z), type, length);
+        const auto& field = method.electric_field();
+        update_geometry(sys, f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z), type, length, field);
+        // q_at is electron excess. Its conjugate potential +F dot R enters
+        // both the SCC Hamiltonian and the overlap derivative through out.V.
+        // The remaining dipole about the AO midpoint is already in H0.
+        for (int a = 0; a < n_at; ++a)
+            thermal.field_shift[a] = std::inner_product(field.begin(), field.end(), sys.xyz[a].begin(), 0.);
         thermal.solve(local ? *local : *ctx.runtime.exec.runtime, method.max_iter(), method.tol(), method.mix_beta(),
                       want_grad);
         const double e_rep = repulsive_energy(sys, kPairTerms);
@@ -373,7 +382,7 @@ struct GFN1::Workspace
         if (want_grad)
         {
             const auto& out = thermal.out;
-            nuclear_gradient(sys, out.P, out.W, out.V, out.q, type, kPairTerms, hscale_pair, grad_ha_bohr);
+            nuclear_gradient(sys, out.P, out.W, out.V, out.q, type, kPairTerms, hscale_pair, grad_ha_bohr, field);
             internal::Gfn1Symmetry symmetry{};
             for (int k = 0; k < 3; ++k)
             {
@@ -381,7 +390,8 @@ struct GFN1::Workspace
                     std::ranges::minmax_element(sys.xyz, [k](const auto& a, const auto& b) { return a[k] < b[k]; });
                 symmetry.center[k] = 0.5 * ((*lo)[k] + (*hi)[k]);
             }
-            unsigned group = 0xff;
+            // A uniform field can break the symmetry of the nuclear positions.
+            unsigned group = field == std::array<double, 3>{} ? 0xff : 1;
             for (int i = 0; i < n_at && group != 1; ++i)
             {
                 unsigned row = 0;
@@ -395,7 +405,7 @@ struct GFN1::Workspace
             for (int a = 0; a < n_at; ++a)
             {
                 for (int k = 0; k < 3; ++k)
-                    grad_ha_bohr[a][k] -= forces[a][k];
+                    grad_ha_bohr[a][k] += thermal.q_at[a] * field[k] - forces[a][k];
             }
             for (int a = 0; a < n_at; ++a)
                 symmetry.project(group, sys.xyz[a].data(), grad_ha_bohr[a].data());
@@ -409,6 +419,17 @@ GFN1::GFN1(int charge, int multiplicity, double electronic_temperature)
       electronic_temperature_(electronic_temperature)
 {
     electronic::internal::Gfn1Fermi::width(electronic_temperature);
+}
+
+void GFN1::set_electric_field(const std::array<double, 3>& field)
+{
+    if (!std::ranges::all_of(field, [](double x) { return std::isfinite(x); }))
+        throw std::invalid_argument("GFN1: electric field components must be finite");
+    if (field != electric_field_)
+    {
+        electric_field_ = field;
+        clear_results_();
+    }
 }
 
 double GFN1::last_homo_lumo_gap() const

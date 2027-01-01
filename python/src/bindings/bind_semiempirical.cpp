@@ -177,6 +177,9 @@ void bind_gfn1(nb::module_& m, const char* name, const char* device)
     bind_last_thermal(cls);
     if constexpr (std::is_same_v<Method, cpu::semiempirical::GFN1>)
     {
+        cls.def("set_electric_field", &Method::set_electric_field, nb::arg("field"),
+                "Apply a uniform field [Eh/(e Bohr)] at the input origin. Set (0, 0, 0) to disable.")
+            .def_prop_ro("electric_field", &Method::electric_field, "Cartesian field [Eh/(e Bohr)], initially zero.");
         cls.def(
                "last_orbital_energies",
                [](const Method& method) { return to_vector_array(method.last_orbital_energies()); },

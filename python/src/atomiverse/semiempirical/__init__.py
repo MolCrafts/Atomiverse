@@ -91,6 +91,11 @@ def GFN1(
     residual are zero. Rejected or unchanged settings preserve the result.
     Failed calc_energy and calc_forces calls leave the Frame unchanged.
 
+    set_electric_field((Fx, Fy, Fz)) applies a uniform field in atomic units
+    (Hartree per elementary charge per Bohr). The potential vanishes at the
+    input origin, so translating a charged molecule changes its energy.
+    Changing the field clears the last results. Use (0, 0, 0) to switch it off.
+
     CPU iteration counts include any initial block charge estimates.
     Convergence always requires the full molecular shell residual.
     calc_energy(frame) writes free energy. calc_forces(frame) also returns analytic forces.

@@ -349,6 +349,7 @@ scf.uks-rew,excited-states/rew-tddft
 potentials.angle-nanotube-bend,force-fields/carbon-nanotube-bending-and-buckling
 potentials.angle-gaussian,force-fields/gaussian-mixture-angle
 scf.rks-exchange,dft/rks-uks-exact-exchange-override
+semiempirical.gfn1-field,semiempirical/gfn1-static-electric-field
 semiempirical.gfn2-field,semiempirical/gfn2-static-electric-field
 potentials.partial-hessian,molecular-dynamics/fixed-environment-partial-hessian-and-normal-modes
 scf.d3bj-atm,dft/molecular-d3-bj-and-d3-0-three-body-atm

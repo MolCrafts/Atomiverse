@@ -1297,6 +1297,32 @@ def _assert_gfn1_empty(method):
     assert method.last_scc_iterations() == method.last_scc_residual() == 0
 
 
+def test_gfn1_electric_field():
+    method = atv.semiempirical.GFN1()
+    frame = _make_h2_frame(0.74)
+    np.testing.assert_array_equal(method.electric_field, (0, 0, 0))
+    field = (0.0, 0.0, 0.002)
+    method.set_electric_field(field)
+    forces = method.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    for key, column in zip(("fx", "fy", "fz"), forces.T, strict=True):
+        np.testing.assert_array_equal(frame["atoms"][key], column)
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+    energy = method.last_energy()
+    assert frame.meta["energy"] == energy
+    with pytest.raises(ValueError, match="finite"):
+        method.set_electric_field((0, np.nan, 0))
+    with pytest.raises(TypeError):
+        method.set_electric_field((0, 0))
+    np.testing.assert_array_equal(method.electric_field, field)
+    method.set_electric_field(field)
+    assert method.last_energy() == energy
+    method.set_electric_field((0, 0, 0))
+    _assert_gfn1_empty(method)
+    method.calc_energy(frame)
+    assert method.last_energy() != energy
+
+
 def test_gfn1_orbital_retry():
     method = atv.semiempirical.GFN1(electronic_temperature=10000)
     _assert_gfn1_empty(method)

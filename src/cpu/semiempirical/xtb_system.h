@@ -8,6 +8,7 @@
 #include "atomiverse/electronic/internal/gfn1_range.h"
 #include "xtb_basis.h"
 #include "xtb_d_overlap.h"
+#include "xtb_field.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -243,7 +244,8 @@ double pair_scale(const ShellSystem<Element>& sys, int i, int j, Scale hscale)
 /// @param length Factor from the unit of the positions to Å.
 template <class Element, class Scale>
 void place_atoms(ShellSystem<Element>& sys, const StorageReal* x, const StorageReal* y, const StorageReal* z,
-                 const int* type, double length, const PairTerms& terms, Scale hscale)
+                 const int* type, double length, const PairTerms& terms, Scale hscale,
+                 const std::array<double, 3>& field = {})
 {
     const double bohr = basis::kA2Bohr;
     for (int a = 0; a < sys.n_at; ++a)
@@ -285,7 +287,10 @@ void place_atoms(ShellSystem<Element>& sys, const StorageReal* x, const StorageR
                 const ShellPolynomial poly(si, sj, r);
                 h *= pair_scale(sys, i, j, hscale) * poly.a * poly.b;
             }
-            const ShellOverlap overlap(si, sj, delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2]);
+            const double r2 = delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2];
+            const ShellOverlap overlap(si, sj, r2);
+            CenteredDipole<false> dipole;
+            const bool active = dipole.evaluate(si, sj, delta, r2, field);
             for (int ia = 0; ia < si.nao; ++ia)
             {
                 for (int ib = 0; ib < sj.nao; ++ib)
@@ -294,7 +299,8 @@ void place_atoms(ShellSystem<Element>& sys, const StorageReal* x, const StorageR
                     const int mu = si.ao0 + ia;
                     const int nu = sj.ao0 + ib;
                     sys.S(nu, mu) = sys.S(mu, nu) = s;
-                    sys.H0(nu, mu) = sys.H0(mu, nu) = s * h;
+                    const double shift = active ? dipole.projection(ia, ib, field) : 0.;
+                    sys.H0(nu, mu) = sys.H0(mu, nu) = s * h + shift;
                 }
             }
         }
@@ -364,7 +370,8 @@ void coordination_slopes(ShellSystem<Element>& sys, const linalg::RealMatrix& P,
 template <class Element, class Scale>
 void nuclear_gradient(ShellSystem<Element>& sys, const linalg::RealMatrix& P, const linalg::RealMatrix& W,
                       const std::vector<double>& V, const std::vector<double>& q, const int* type,
-                      const PairTerms& terms, Scale hscale, std::vector<std::array<double, 3>>& g)
+                      const PairTerms& terms, Scale hscale, std::vector<std::array<double, 3>>& g,
+                      const std::array<double, 3>& field = {})
 {
     std::ranges::fill(g, std::array<double, 3>{});
     // Pull atoms a and b along their unit vector.
@@ -397,7 +404,10 @@ void nuclear_gradient(ShellSystem<Element>& sys, const linalg::RealMatrix& P, co
             const double scale = hs * poly.a * poly.b;
             const double havg = 0.5 * (si.h + sj.h);
             const double vij = 0.5 * (V[i] + V[j]);
-            const ShellOverlap overlap(si, sj, d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            const double r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+            const ShellOverlap overlap(si, sj, r2);
+            CenteredDipole<true> dipole;
+            const bool active = dipole.evaluate(si, sj, d, r2, field);
             for (int ia = 0; ia < si.nao; ++ia)
             {
                 for (int ib = 0; ib < sj.nao; ++ib)
@@ -409,7 +419,8 @@ void nuclear_gradient(ShellSystem<Element>& sys, const linalg::RealMatrix& P, co
                     for (int k = 0; k < 3; ++k)
                     {
                         const double dh = havg * (hs * poly.slope * (d[k] / r) * s + scale * ds[k]);
-                        const double t = 2.0 * (p * dh + (vij * p - w) * ds[k]);
+                        const double shift = active ? dipole.derivative(ia, ib, k, field) : 0.;
+                        const double t = 2.0 * (p * (dh + shift) + (vij * p - w) * ds[k]);
                         g[a][k] += t;
                         g[b][k] -= t;
                     }

@@ -238,6 +238,7 @@
 ::: ATV::cpu::semiempirical::GasteigerCharges
 ::: ATV::cpu::semiempirical::GFN0
 ::: ATV::cpu::semiempirical::GFN1
+::: ATV::cpu::semiempirical::GFN1::electric_field
 ::: ATV::cpu::semiempirical::GFN1::last_electron_count
 ::: ATV::cpu::semiempirical::GFN1::last_entropy
 ::: ATV::cpu::semiempirical::GFN1::last_homo_lumo_gap
@@ -245,6 +246,7 @@
 ::: ATV::cpu::semiempirical::GFN1::last_occupations
 ::: ATV::cpu::semiempirical::GFN1::last_orbital_energies
 ::: ATV::cpu::semiempirical::GFN1::last_scc_residual
+::: ATV::cpu::semiempirical::GFN1::set_electric_field
 ::: ATV::cpu::semiempirical::GFN2
 ::: ATV::cpu::semiempirical::GFN2::electric_field
 ::: ATV::cpu::semiempirical::GFN2::set_electric_field
