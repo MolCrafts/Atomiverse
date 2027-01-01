@@ -8,15 +8,6 @@
 
 namespace atv_perf
 {
-// Planar all-trans C(2p)H(2p+2), p double bonds, lengths in angstrom.
-inline void set_polyene(ATV::cpu::Frame& frame)
-{
-    using namespace ATV;
-    const int pairs = (frame.nlocal() - 2) / 4;
-    frame.box = cpu::Box::cubic(10. * pairs + 20.);
-    polyene(frame, pairs);
-}
-
 inline void gfn1_polyene(Session& s)
 {
     using namespace ATV;

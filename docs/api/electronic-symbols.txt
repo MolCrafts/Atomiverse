@@ -261,6 +261,7 @@
 ::: ATV::cpu::semiempirical::GFN1::set_electric_field
 ::: ATV::cpu::semiempirical::GFN2
 ::: ATV::cpu::semiempirical::GFN2::electric_field
+::: ATV::cpu::semiempirical::GFN2::last_bond_orders
 ::: ATV::cpu::semiempirical::GFN2::set_electric_field
 ::: ATV::cpu::semiempirical::GFN2::set_spin_polarization
 ::: ATV::cpu::semiempirical::GFN2::spin_scale
