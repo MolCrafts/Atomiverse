@@ -5,6 +5,8 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_scc.h"
 
+#include <stdexcept>
+
 namespace ATV::cpu::semiempirical::internal
 {
 using basis_data::Dftb3obElement;
@@ -44,6 +46,25 @@ struct ForceScratch3ob
     }
 };
 
+// Open positions are already unwrapped. Ignore periodic copies and visit
+// each owned pair once, including distant partners in the 1/R charge tail.
+template <class Visit>
+void molecular_bonds_3ob(const PairList& list, int a, Visit&& visit)
+{
+    int count = 0;
+    for (int j = 0; j < list.numneigh[a]; ++j)
+    {
+        const int b = list.neighbors[list.firstneigh[a] + j];
+        if (b >= list.inum)
+            continue;
+        ++count;
+        if (b > a)
+            visit(b);
+    }
+    if (count != list.inum - 1)
+        throw std::runtime_error("DFTB2: register a full NeighborList covering the entire molecule");
+}
+
 class DftbImages;
 class Dftb3Lattice;
 class Dftb3KMesh;
@@ -54,5 +75,5 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
                          double* stress_voigt /* nullable, length 6 */, double vol_a3, const Dftb3Scc* third,
                          const std::vector<double>& dV, const linalg::RealMatrix& P, Dftb3Lattice* lattice = nullptr,
                          const Dftb3KMesh* mesh = nullptr, const DftbImages* images = nullptr,
-                         const PairList* molecular_pairs = nullptr);
+                         const PairList* molecule = nullptr);
 } // namespace ATV::cpu::semiempirical::internal

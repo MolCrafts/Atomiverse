@@ -274,3 +274,72 @@ TEST(DFTB2, CalcStressMatchesAllTensorComponentsOnThermalGraphite)
             EXPECT_NEAR(stress[voigt[i]], row.stress[i], 1e-5);
     }
 }
+
+TEST(DFTB2, CalcStressThreeObFormamideFullAndFoldedMeshes)
+{
+    // DFTB+ 26.1, 3ob-3-1 H(s), C/N/O(sp), neutral SCC at 0 K, tolerance
+    // 1e-11 e, EwaldTolerance 1e-12, ThirdOrderFull=No, no dispersion.
+    // KPointsAndWeights: Gamma and (+/-1/3,0,0) with equal weights, or
+    // Gamma and (-1/3,0,0) with weights 1:2. Both give these results.tag
+    // values (extrapolated0_energy, gross_atomic_charges, forces, stress).
+    // Lengths below in A times 1.8897261245650618 for the Bohr input.
+    // Converted with 27.211386245988 eV/Ha. Seed a single density update
+    // with the printed charges, checking its output to the absolute limits.
+    constexpr double energy = -232.62988385196;
+    constexpr std::array charges{0.47168235942271,   -0.54853790887724, -0.38440818021702,
+                                 0.0063454735275118, 0.22577993002368,  0.22913832612034};
+    constexpr double forces[][3] = {{0.59992837298107, 1.4291095898033, 0.36700160327034},
+                                    {2.3147942816155, -0.72948160969617, -0.011020963567233},
+                                    {-1.8415003541866, -0.36461521141354, -0.2044405984193},
+                                    {-1.090277807357, -1.3483744621821, -0.23874374913987},
+                                    {0.16933846815921, 0.54841057836484, -0.24916012323599},
+                                    {-0.15228296121214, 0.46495111512368, 0.33636383109205}};
+    constexpr std::array tensor{0.036231358933746,   -0.010391068753382, -0.0025464370785499,
+                                -0.010391068692726,  0.0081983341529318, 0.0011184415965099,
+                                -0.0025464371240874, 0.0011184413229751, 0.0035711469112718};
+    constexpr std::array voigt{0, 3, 4, 3, 1, 5, 4, 5, 2};
+    cpu::Frame frame(6);
+    auto cell = Mat3::diagonal(5.17, 5.26, 4.19);
+    cell(0, 1) = .73;
+    cell(0, 2) = -.47;
+    cell(1, 2) = .61;
+    frame.box = cpu::Box(cell);
+    constexpr int z[] = {6, 8, 7, 1, 1, 1};
+    constexpr double xyz[][3] = {{0, 0, 0},         {1.21, .04, -.03}, {-.68, 1.17, .10},
+                                 {-.55, -.93, .04}, {-.21, 2.02, .36}, {-1.67, 1.13, -.11}};
+    for (int a = 0; a < frame.nlocal(); ++a)
+    {
+        frame.span(kAtom_atomic_number)[a] = z[a];
+        frame.span(kAtom_x)[a] = 2.2 + xyz[a][0];
+        frame.span(kAtom_y)[a] = 1.7 + xyz[a][1];
+        frame.span(kAtom_z)[a] = 1.8 + xyz[a][2];
+    }
+    DFTB2 method{DftbSkSet::ThreeOb, DftbBoundary::lattice};
+    method.set_predictor(0);
+    method.set_convergence(1e-7);
+    method.set_max_iter(1);
+    method.set_ewald(12., 1e-12);
+    for (bool folded : {false, true})
+    {
+        SCOPED_TRACE(folded);
+        method.set_k_points({.mesh = {3, 1, 1}, .time_reversal = folded});
+        internal::Dftb2PredictorProbe::seed(method, frame, charges);
+        const auto stress = method.calc_stress(frame);
+        ASSERT_EQ(method.last_scc_iterations(), 1);
+        EXPECT_NEAR(method.last_energy(), energy, 1e-5);
+        for (std::size_t a = 0; a < charges.size(); ++a)
+            EXPECT_NEAR(frame.span(kAtom_charge)[a], charges[a], 1e-5) << a;
+        for (std::size_t i = 0; i < voigt.size(); ++i)
+            EXPECT_NEAR(stress[voigt[i]], tensor[i], 1e-5) << i;
+        method.reset_predictor();
+        internal::Dftb2PredictorProbe::seed(method, frame, charges);
+        method.calc_forces(frame);
+        ASSERT_EQ(method.last_scc_iterations(), 1);
+        for (int a = 0; a < frame.nlocal(); ++a)
+        {
+            EXPECT_NEAR(frame.span(kAtom_fx)[a], forces[a][0], 1e-4) << a;
+            EXPECT_NEAR(frame.span(kAtom_fy)[a], forces[a][1], 1e-4) << a;
+            EXPECT_NEAR(frame.span(kAtom_fz)[a], forces[a][2], 1e-4) << a;
+        }
+    }
+}

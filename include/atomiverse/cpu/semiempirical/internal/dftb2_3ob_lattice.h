@@ -43,6 +43,24 @@ class DftbImages
             visit(b, scale * x, scale * y, scale * z, scale * std::sqrt(r2));
         });
     }
+    // One orientation per pair, but both translations of self-images.
+    // Subtract the owned displacement in the same frame as the list so
+    // wrapping a molecule across the cell cannot change its Bloch spectrum.
+    template <class Visit>
+    void translated_bonds(int a, Visit&& visit) const
+    {
+        const double reach = bond_cutoff();
+        for_each(a, reach * reach, [&](int b, double x, double y, double z, double r2) {
+            if (b < a)
+                return;
+            const auto frac = box_.inv_cell() * Vec3{x + x_[a] - x_[b], y + y_[a] - y_[b], z + z_[a] - z_[b]};
+            std::array<int, 3> image{};
+            for (int d = 0; d < 3; ++d)
+                image[d] = static_cast<int>(std::lround(frac[d]));
+            constexpr double scale = units::kAngstromInBohr;
+            visit(b, scale * x, scale * y, scale * z, scale * std::sqrt(r2), image);
+        });
+    }
     static double bond_cutoff();
     [[nodiscard]] const Box& box() const { return box_; }
 
