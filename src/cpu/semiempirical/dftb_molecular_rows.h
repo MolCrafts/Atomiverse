@@ -5,6 +5,8 @@
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <stdexcept>
+#include <vector>
 
 namespace ATV::cpu::semiempirical::internal
 {
@@ -16,9 +18,15 @@ class MolecularRows
     MolecularRows(bool needed, const Frame& frame, const LaunchContext* mounted, double minimum_reach = 0.)
         : context_(mounted)
     {
-        if (!needed || mounted)
+        if (!needed)
             return;
         const int n = frame.nlocal();
+        if (mounted)
+        {
+            if (const auto* list = mounted->runtime.md.full_pair_list; list && frame.nghost() > 0)
+                resolve_owners(*list, mounted->runtime.md, frame);
+            return;
+        }
         Frame positions(n);
         positions.box = Box{};
         double diameter2 = 0.;
@@ -39,9 +47,47 @@ class MolecularRows
     }
 
     [[nodiscard]] const LaunchContext* context() const { return context_; }
-    [[nodiscard]] const PairList* list() const { return context_ ? context_->runtime.md.full_pair_list : nullptr; }
+    /// Rows of owned atoms. Each partner appears once, also when the list names it through a periodic image.
+    [[nodiscard]] const PairList* list() const
+    {
+        if (owned_)
+            return &*owned_;
+        return context_ ? context_->runtime.md.full_pair_list : nullptr;
+    }
 
   private:
+    // A cell face can cut the molecule, so a partner may be listed only as a ghost row.
+    template <class Neighbors>
+    void resolve_owners(const PairList& list, const Neighbors& md, const Frame& frame)
+    {
+        if (!md.image_owner || md.image_owner_rows != frame.n_total())
+            throw std::runtime_error("DFTB needs all atoms of the molecule on one rank");
+        auto& rows = owned_.emplace();
+        rows.inum = rows.n_rows = list.inum;
+        rows.cutoff = list.cutoff;
+        rows.version = list.version;
+        rows.ilist.assign(list.ilist.begin(), list.ilist.begin() + list.inum);
+        rows.numneigh.assign(list.inum, 0);
+        rows.firstneigh.assign(list.inum, 0);
+        std::vector<int> seen(frame.nlocal(), -1);
+        for (int i = 0; i < list.inum; ++i)
+        {
+            rows.firstneigh[i] = static_cast<int>(rows.neighbors.size());
+            seen[i] = i;
+            for (int k = 0; k < list.numneigh[i]; ++k)
+            {
+                const int j = md.image_owner[list.neighbors[list.firstneigh[i] + k]];
+                if (seen[j] == i)
+                    continue;
+                seen[j] = i;
+                rows.neighbors.push_back(j);
+            }
+            rows.numneigh[i] = static_cast<int>(rows.neighbors.size()) - rows.firstneigh[i];
+        }
+        rows.total_pairs = static_cast<int>(rows.neighbors.size());
+    }
+
+    std::optional<PairList> owned_;
     std::optional<NeighborList<>> provider_;
     std::optional<FramePairs> snapshot_;
     std::optional<LaunchContext> local_;
