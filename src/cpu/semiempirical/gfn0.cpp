@@ -114,7 +114,7 @@ struct Workspace
 {
     std::span<double> lu;
     std::span<int> pivots;
-    std::span<Grad3> residual_derivative;
+    std::span<Grad3> residual_derivative, diagonal;
     std::span<double> gradient, cn_gradient, lambda;
     std::span<double> cn, cap, dxdcn, srb;
     std::span<Gfn0Shell> shells;
@@ -181,7 +181,8 @@ void eeq_charges(const std::vector<const Gfn0Element*>& el, const std::vector<Gr
     // is independent of geometry, so it needs no derivative column.
     const auto& djdr = work.residual_derivative;
     std::fill_n(djdr.begin(), static_cast<std::size_t>(n_at) * n_at, Grad3{});
-    std::vector<Grad3> djdtr(static_cast<std::size_t>(n_at), Grad3{0, 0, 0});
+    auto djdtr = work.diagonal.first(n_at);
+    std::ranges::fill(djdtr, Grad3{});
     for (int i = 0; i < n_at; ++i)
     {
         const auto& ei = *el[static_cast<std::size_t>(i)];
@@ -270,7 +271,8 @@ double srb_energy(const std::vector<const Gfn0Element*>& el, const Gfn0Pairs& pa
     pairs.for_each(0., 200., [&](int i, int j, const Grad3& rij, double r2) {
         const auto& ei = *el[i];
         const auto& ej = *el[j];
-        const int zi = ei.z, zj = ej.z;
+        const int zi = ei.z;
+        const int zj = ej.z;
         if (!internal::srb_pair(zi, zj))
             return;
         const double ra = ei.srb_r0 + ei.srb_cnfak * cn[static_cast<std::size_t>(i)] + kGfn0SrbShift;
@@ -530,7 +532,7 @@ double energy_gfn0(std::vector<double>& qat, const std::vector<Grad3>& xyz, cons
                    int n_at, int chrg, int multiplicity, bool want_grad, std::vector<Grad3>& g, const Workspace& work)
 {
     auto& el = work.elements;
-    const auto n_elec = internal::resolve_elements({type, static_cast<std::size_t>(n_at)}, chrg, el);
+    const auto n_elec = internal::resolve_elements(Z, chrg, el);
     int nao = 0;
     std::size_t nsh = 0;
     for (int i = 0; i < n_at; ++i)
@@ -555,9 +557,6 @@ double energy_gfn0(std::vector<double>& qat, const std::vector<Grad3>& xyz, cons
     const double e_rep = repulsion_energy(el, pairs, want_grad, g);
     const double e_srb = srb_energy(el, pairs, cn, want_grad, work.srb.first(n_at), g);
 
-    std::vector<int> Z(static_cast<std::size_t>(n_at));
-    for (int a = 0; a < n_at; ++a)
-        Z[static_cast<std::size_t>(a)] = type[a];
     const double cell[3] = {1.0, 1.0, 1.0};
     double e_d4 = 0;
     if (want_grad)
@@ -621,9 +620,19 @@ struct GFN0::Basis
     std::vector<const Gfn0Element*> elements;
     std::vector<double> cn, cap, dxdcn, srb;
     std::vector<int> seen;
-    std::vector<Grad3> xyz, grad;
-    std::optional<NeighborList<>> neighbor;
-    std::optional<FramePairs> model;
+    std::vector<Grad3> xyz, grad, diagonal;
+    std::vector<int> numbers;
+    // The snapshot borrows its provider throughout the model lifetime.
+    struct QmPairs
+    {
+        NeighborList<> neighbor;
+        FramePairs model;
+        QmPairs(const Frame& frame, double reach) : neighbor(reach, 0.), model(frame, neighbor)
+        {
+            model.context().runtime.units = units::UnitSystem::electronic();
+        }
+    };
+    std::unique_ptr<QmPairs> qm;
 };
 
 GFN0::GFN0(int charge, int multiplicity, double electronic_temperature)
@@ -665,25 +674,23 @@ void GFN0::prepare(const BuildContext& qm_ctx)
 {
     clear_results_();
     initialize_(qm_ctx.frame);
-    auto& neighbor = basis_->neighbor.emplace(*native_neighbor_cutoff_(), 0.);
-    auto& model = basis_->model.emplace(qm_ctx.frame, neighbor);
-    model.context().runtime.units = units::UnitSystem::electronic();
+    basis_->qm = std::make_unique<Basis::QmPairs>(qm_ctx.frame, native_neighbor_cutoff_().value());
 }
 
 void GFN0::evaluate(const LaunchContext& qm_ctx)
 {
     clear_results_();
     auto& frame = qm_ctx.frame;
-    if (!basis_ || !basis_->model || frame.nlocal() != basis_->model->context().frame.nlocal())
+    if (!basis_ || !basis_->qm || frame.nlocal() != basis_->qm->model.context().frame.nlocal())
         throw std::invalid_argument("GFN0: prepare the private QM model before evaluation");
-    const auto local = basis_->model->context();
+    const auto local = basis_->qm->model.context();
     local.frame.box = frame.box;
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         std::copy_n(frame.span(key).data(), frame.nlocal(), local.frame.span(key).data());
     std::fill_n(local.frame.span(kAtom_image).data(), 3 * frame.nlocal(), ImageInt{0});
     md::wrap_owned(local.frame, frame.nlocal());
     local.runtime.md.comm->borders(local);
-    basis_->neighbor->launch(local);
+    basis_->qm->neighbor.launch(local);
     compute_(frame, local, qm_ctx.forces_requested);
 }
 
@@ -706,6 +713,8 @@ void GFN0::initialize_(const Frame& frame)
     basis_->seen.resize(n);
     basis_->xyz.resize(n);
     basis_->grad.reserve(n);
+    basis_->diagonal.resize(n);
+    basis_->numbers.reserve(n);
     basis_->elements.reserve(n);
     basis_->shells.resize(3 * n);
     for (std::size_t i = 0; i < basis_data::kGfn0NElements; ++i)
@@ -766,6 +775,7 @@ void GFN0::compute_(Frame& f, const LaunchContext& ctx, bool do_f)
     AccReal* fz = f.span(kAtom_fz);
 
     auto& w = *basis_;
+    w.numbers.assign(type.data(), type.data() + n_at);
     w.xyz.resize(n_at);
     for (int i = 0; i < n_at; ++i)
         w.xyz[i] = {x[i] * kAatoau, y[i] * kAatoau, z[i] * kAatoau};
@@ -776,20 +786,21 @@ void GFN0::compute_(Frame& f, const LaunchContext& ctx, bool do_f)
     auto& grad = w.grad;
     const double width =
         electronic_temperature_ > 0.1 ? electronic_temperature_ * internal::Gfn1Filling::reference_kb_eh : 0.;
-    double e_ha;
+    auto charges = f.span(kAtom_charge);
+    double e_ha = 0;
     try
     {
-        e_ha =
-            energy_gfn0(mutable_charges_(), w.xyz, pairs, type, n_at, charge_, multiplicity_, do_f, grad,
-                        {eeq_lu_, eeq_pivots_, residual_derivative_, gradient_, cn_gradient_, lambda_, w.cn, w.cap,
-                         w.dxdcn, w.srb, w.shells, w.contractions, w.elements, width, scaled_, occupations_, entropy_});
+        e_ha = energy_gfn0(mutable_charges_(), w.xyz, pairs, w.numbers, n_at, charge_, multiplicity_, do_f, grad,
+                           {eeq_lu_, eeq_pivots_, residual_derivative_, w.diagonal, gradient_, cn_gradient_, lambda_,
+                            w.cn, w.cap, w.dxdcn, w.srb, w.shells, w.contractions, w.elements, width, scaled_,
+                            occupations_, entropy_});
     }
     catch (...)
     {
         clear_results_();
         throw;
     }
-    std::ranges::copy(last_charges(), f.span(kAtom_charge).data());
+    std::ranges::copy(last_charges(), charges.data());
     internal_energy_ = e_ha * units::kHartreeInEv;
     set_energy_ev_((e_ha - width * entropy_) * units::kHartreeInEv);
     accept_results_(f);

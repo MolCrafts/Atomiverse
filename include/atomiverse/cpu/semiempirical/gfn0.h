@@ -106,7 +106,7 @@ class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Nei
   private:
     [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
     void initialize_(const Frame& frame);
-    void compute_(Frame& frame, const LaunchContext& pairs, bool forces);
+    void compute_(Frame& f, const LaunchContext& ctx, bool do_f);
     void clear_results_() override;
     std::vector<double> occupations_, scaled_;
     double entropy_ = 0, internal_energy_ = 0;

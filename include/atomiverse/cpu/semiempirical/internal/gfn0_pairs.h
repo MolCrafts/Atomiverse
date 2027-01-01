@@ -23,8 +23,10 @@ inline const PairList& require_gfn0_list(const Context& context, double reach)
     const auto* list = md.full_pair_list;
     if (!list || !std::isfinite(list->cutoff) || !(list->cutoff >= reach) || !(md.neighbor_skin >= 0) ||
         !std::isfinite(list->cutoff + md.neighbor_skin) || !(list->cutoff + md.neighbor_skin > reach))
+    {
         throw std::invalid_argument(
             "GFN0: register a full NeighborList covering 40 Bohr with positive skin or extra reach");
+    }
     return *list;
 }
 
