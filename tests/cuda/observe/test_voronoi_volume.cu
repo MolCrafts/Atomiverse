@@ -3,6 +3,8 @@
 #include "atomiverse/cpu/observe/voronoi_volume.h"
 #include "atomiverse/cuda/observe/voronoi_volume.h"
 #include "support/voronoi_volume.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
@@ -77,6 +79,33 @@ TEST(VoronoiVolume, VolumesPreserveThinPeriodicCells)
     ASSERT_EQ(v.size(), 2u);
     for (double value : v)
         EXPECT_NEAR(value, 500, 1e-9);
+}
+
+TEST(VoronoiVolume, VolumesRefineDistantCutsAcrossSearchExpansions)
+{
+    // The origin reaches the close pair at 16 Å only after expanding
+    // its search. The refined cell must retain both cuts and still
+    // expand to the periodic neighbor at -64 Å. Area is 2 Å², so
+    // each slab volume equals the sum of its adjacent gaps in Å.
+    constexpr double gap = 0x1p-18;
+    constexpr std::array lengths{128., 1., 2.};
+    constexpr std::array positions{0., 16., 16. + gap, 64.};
+    constexpr std::array expected{80., 16. + gap, 48., 112. - gap};
+    ATV::cpu::Frame frame(4);
+    std::array axes{0, 1, 2};
+    do
+    {
+        frame.box = ATV::cpu::Box::orthorhombic(lengths[axes[0]], lengths[axes[1]], lengths[axes[2]]);
+        int d = 0;
+        for (auto key : {ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z})
+        {
+            auto x = frame.span(key);
+            for (int i = 0; i < frame.nlocal(); ++i)
+                x[i] = axes[d] == 0 ? positions[i] : 0.;
+            ++d;
+        }
+        atv_test::check_volumes<ATV::cuda::VoronoiVolume>(frame, expected);
+    } while (std::ranges::next_permutation(axes).found);
 }
 
 TEST(VoronoiVolume, VolumesRetryFacesWithManyVertices)

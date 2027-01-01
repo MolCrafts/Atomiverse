@@ -489,8 +489,11 @@ np.testing.assert_allclose(volumes, [56, 40, 64], rtol=0, atol=1e-9)
 For a CUDA build, use `VoronoiVolume(device="cuda").volumes(frame)`.
 The default device is `"cpu"`. Device clipping uses double precision.
 Cells that need more precision or exceed the initial capacity are retried
-on the device. Retries share an arena reserved at setup and use two
-doubles per scalar. The initial workspace holds 512 planes per cell and
+on the device. Each queued site keeps the search radius it reached.
+The retry rebuilds all planes within that radius from the site coordinates,
+including planes from earlier passes. It uses two doubles per scalar for
+every subsequent expansion. Retries share an arena reserved at setup.
+The initial workspace holds 512 planes per cell and
 64 vertices per face. Retries allow up to \(6+8(N-1)\)
 planes for \(N\) sites and up to four more vertices than planes per face.
 A face can start with four corners and each cut can add one vertex.

@@ -127,7 +127,7 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
                           const int* end, const int* rows, double* out, int* collision, int row,
                           VoronoiPlane<T>* planes, int limit, VoronoiPoint<T>* polygon, int capacity, int* queue)
 {
-    __shared__ int count, overflow;
+    __shared__ int count;
     using Reduce = cub::BlockReduce<CellMeasure, lanes>;
     __shared__ typename Reduce::TempStorage scratch;
     __shared__ CellMeasure cell;
@@ -142,10 +142,7 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
             planes[lane] = p;
         }
         if (lane == 0)
-        {
             count = 6;
-            overflow = 0;
-        }
         __syncthreads();
         const bool close =
             collect_planes(g, range, diagonal, sites, begin, end, rows, collision, row, planes, limit, &count);
@@ -158,7 +155,8 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
         }
         // The retry kernel re-collects from the input sites with
         // compensated coordinates, including all previous shells.
-        if (count <= limit && !close)
+        bool retry = close || count > limit;
+        if (!retry)
         {
             CellMeasure local{};
             for (int i = lane; i < count; i += lanes)
@@ -166,24 +164,27 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
                 const double contribution = face_volume(planes, count, i, g.box, local.radius2, polygon, capacity);
                 if (contribution < 0)
                 {
-                    atomicExch(&overflow, 1);
+                    retry = true;
+                    break;
                 }
-                else
-                {
-                    local.volume += contribution;
-                }
+                local.volume += contribution;
             }
             auto aggregate = Reduce(scratch).Reduce(local, MergeMeasure{});
             if (!lane)
                 cell = aggregate;
-            __syncthreads();
+            // Publish the reduction and discard it if any face needs a retry.
+            retry = __syncthreads_or(static_cast<int>(retry)) != 0;
         }
-        if (close || count > limit || overflow)
+        if (retry)
         {
             if (!lane)
             {
                 if (queue)
                 {
+                    // Until this row finishes, its output slot holds the
+                    // negated search radius. A retry reconstructs the full
+                    // shell once, without replaying earlier expansions.
+                    out[row] = -range;
                     queue[1 + atomicAdd(queue, 1)] = row;
                 }
                 else
@@ -216,8 +217,8 @@ __global__ void volumes_kernel(Grid g, double range, double diagonal, const Voro
 // At most two undominated images per axis per other site. Each
 // half-space can add at most one vertex to a convex rectangle.
 constexpr int spill_threads = 32;
-__global__ void retry_cells(Grid g, double range, double diagonal, const VoronoiSite* sites, const int* begin,
-                            const int* end, const int* rows, double* out, int* collision, const int* queue,
+__global__ void retry_cells(Grid g, double diagonal, const VoronoiSite* sites, const int* begin, const int* end,
+                            const int* rows, double* out, int* collision, const int* queue,
                             VoronoiPlane<VoronoiWide>* planes, int limit, VoronoiPoint<VoronoiWide>* polygons,
                             int capacity, int* next)
 {
@@ -225,7 +226,8 @@ __global__ void retry_cells(Grid g, double range, double diagonal, const Voronoi
     auto lane = block * spill_threads + threadIdx.x;
     for (int i = blockIdx.x; i < queue[0]; i += gridDim.x)
     {
-        clip_cell<spill_threads>(g, range, diagonal, sites, begin, end, rows, out, collision, queue[i + 1],
+        const int row = queue[i + 1];
+        clip_cell<spill_threads>(g, -out[row], diagonal, sites, begin, end, rows, out, collision, row,
                                  planes + block * limit, limit, polygons + lane * 2 * capacity, capacity, next);
         __syncthreads();
     }
@@ -307,8 +309,8 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
         bool last = limit == max_images && capacity >= max_images + 4;
         if (!last)
             ATV_CUDA_CHECK(cudaMemsetAsync(next, 0, sizeof(int)));
-        retry_cells<<<blocks, spill_threads>>>(grid, range, diagonal, sites, begin, end, order, out, collision, queue,
-                                               planes, limit, polygons, capacity, last ? nullptr : next);
+        retry_cells<<<blocks, spill_threads>>>(grid, diagonal, sites, begin, end, order, out, collision, queue, planes,
+                                               limit, polygons, capacity, last ? nullptr : next);
         ATV_CUDA_CHECK(cudaGetLastError());
         if (last)
             break;
