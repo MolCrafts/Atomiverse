@@ -37,6 +37,38 @@ TEST(DFTB2, SetSolvationAcceptsExplicitCavityWithDefaults)
     EXPECT_THROW(method.set_solvation(GBSA{78.4, {{1, 1.2}}, -.002}), std::invalid_argument);
 }
 
+template <class Solvent>
+void check_dielectric_scaling(Solvent cavity)
+{
+    if constexpr (requires { cavity.dielectric *= .5; })
+    {
+        const double original = cavity.dielectric;
+        cavity.dielectric *= .5;
+        EXPECT_DOUBLE_EQ(cavity.dielectric, original * .5);
+    }
+    else
+        ADD_FAILURE() << "An explicit cavity must allow scaling the dielectric";
+}
+
+TEST(DFTB2, SetSolvationUsesOnlyPermittivityFromCopiedDielectric)
+{
+    DFTB2 method(DftbSkSet::MioSketch, DftbBoundary::cluster);
+    const GBSA water{"water"};
+    EXPECT_THROW(method.set_solvation(water), std::invalid_argument);
+
+    const double epsilon = water.dielectric;
+    const GBSA numeric{epsilon, {{1, 1.2}}, .002};
+    EXPECT_NO_THROW(method.set_solvation(numeric));
+    check_dielectric_scaling(numeric);
+
+    const GBSA copied{water.dielectric, {{1, 1.2}}, .002};
+    EXPECT_FALSE(copied.solvent);
+    EXPECT_DOUBLE_EQ(copied.dielectric, epsilon);
+    EXPECT_DOUBLE_EQ(copied.probe_radius, numeric.probe_radius);
+    EXPECT_DOUBLE_EQ(copied.smoothing, numeric.smoothing);
+    EXPECT_NO_THROW(method.set_solvation(copied));
+}
+
 TEST(DFTB2, LaunchGbsaRequiresCompleteMolecularList)
 {
     auto frame = atv_test::semiempirical::make_h2();
