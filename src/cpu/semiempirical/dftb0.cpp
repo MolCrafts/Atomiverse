@@ -241,7 +241,7 @@ int DFTB0::Workspace::update_basis(const Frame& f, int charge)
             ao0[a + 1] = ao0[a] + el[a]->n_ao;
         }
     }
-    if (n_elec <= 0 || n_elec > 2 * ao0.back())
+    if (n_elec <= 0 || n_elec > std::int64_t{2} * ao0.back())
         throw std::invalid_argument("DFTB0: charge must leave a positive electron count within the basis capacity");
     if (n_elec % 2)
         throw std::invalid_argument("DFTB0: odd electron count after charge requires an open shell");
@@ -855,9 +855,13 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
                                          : neighbor_cutoff();
                 const internal::DftbImages images(ctx, reach);
                 if (sk_set_ == DftbSkSet::ThreeOb)
+                {
                     work.solve_cluster(images, work.threeob, want_forces);
+                }
                 else
+                {
                     work.solve_cluster(images, work.el, want_forces);
+                }
                 return;
             }
             work.energy =
