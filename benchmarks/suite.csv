@@ -357,6 +357,7 @@ component.angle.nanotube-bend,force-fields/carbon-nanotube-bending-and-buckling,
 component.angle.gaussian,force-fields/gaussian-mixture-angle,LAMMPS,--size 36 --threads 1 --steps 200
 scf.rks-pbe0,dft/rks-uks-exact-exchange-override,PySCF,--variant exchange --size 15 --threads 1
 scf.uks-pbe0,dft/rks-uks-exact-exchange-override,PySCF,--size 8 --threads 1
+semiempirical.gfn1-field,semiempirical/gfn1-static-electric-field,tblite,--size 136 --threads 1
 semiempirical.gfn2-field,semiempirical/gfn2-static-electric-field,tblite,--size 448 --threads 1
 vibration.partial-hessian,molecular-dynamics/fixed-environment-partial-hessian-and-normal-modes,Closed-form Dirichlet chain,--size 4096 --threads 1
 scf.d3-atm,dft/molecular-d3-bj-and-d3-0-three-body-atm,simple-dftd3,--variant bj --size 10 --threads 1

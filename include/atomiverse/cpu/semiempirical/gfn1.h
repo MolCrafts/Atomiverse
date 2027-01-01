@@ -2,6 +2,7 @@
 /// @brief GFN1-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O/P/S).
 #pragma once
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <span>
@@ -81,6 +82,14 @@ class GFN1 : public cpu::Semiempirical,
     /// @return Temperature [K].
     [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
 
+    /// @brief Couple the molecular dipole to a uniform field at the input origin.
+    /// The energy includes the charge and atomic dipole contributions. A change clears the last results.
+    /// @param field Finite Cartesian components [Eh/(e Bohr)]. Set all three to zero to disable.
+    void set_electric_field(const std::array<double, 3>& field);
+    /// @brief Applied electric field.
+    /// @return Cartesian components [Eh/(e Bohr)], initially zero.
+    [[nodiscard]] const std::array<double, 3>& electric_field() const { return electric_field_; }
+
     [[nodiscard]] std::string name() const override { return "gfn1"; }
 
     /// @brief Include the reaction field of CM5 charges in every SCC iteration.
@@ -149,6 +158,7 @@ class GFN1 : public cpu::Semiempirical,
     int charge_;
     int multiplicity_;
     double electronic_temperature_;
+    std::array<double, 3> electric_field_{};
 };
 
 } // namespace ATV::cpu::semiempirical
