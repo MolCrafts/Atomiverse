@@ -289,6 +289,7 @@ void place_atoms(ShellSystem<Element>& sys, const StorageReal* x, const StorageR
             }
             const double r2 = delta[0] * delta[0] + delta[1] * delta[1] + delta[2] * delta[2];
             const ShellOverlap overlap(si, sj, r2);
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): evaluate fills all active entries before use
             CenteredDipole<false> dipole;
             const bool active = dipole.evaluate(si, sj, delta, r2, field);
             for (int ia = 0; ia < si.nao; ++ia)
@@ -406,6 +407,7 @@ void nuclear_gradient(ShellSystem<Element>& sys, const linalg::RealMatrix& P, co
             const double vij = 0.5 * (V[i] + V[j]);
             const double r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
             const ShellOverlap overlap(si, sj, r2);
+            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): evaluate fills all active entries before use
             CenteredDipole<true> dipole;
             const bool active = dipole.evaluate(si, sj, d, r2, field);
             for (int ia = 0; ia < si.nao; ++ia)
