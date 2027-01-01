@@ -89,8 +89,10 @@ const Dftb3obElement& element_3ob(int z)
     throw std::runtime_error("ThreeOb: unsupported element Z=" + std::to_string(z) + " (H/C/N/O only)");
 }
 
-const Dftb3obPair& pair_3ob(int za, int zb)
+const Dftb3obPair& pair_3ob(int za, int zb, const SlaterKosterSet* tables)
 {
+    if (tables)
+        return tables->pair(za, zb);
     for (const auto& pair : kDftb3obPairs)
     {
         if (pair.z_a == za && pair.z_b == zb)
@@ -230,7 +232,8 @@ double rep_3ob_dr(const Dftb3obPair& p, double r_bohr)
 }
 
 void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int za, int zb, double dx, double dy,
-                       double dz, double r, linalg::RealMatrix& H0, linalg::RealMatrix& S, int ia0, int ib0)
+                       double dz, double r, linalg::RealMatrix& H0, linalg::RealMatrix& S, int ia0, int ib0,
+                       const SlaterKosterSet* tables)
 {
     if (r < 1e-12)
         return;
@@ -239,7 +242,7 @@ void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int z
     const double m = dy * inv_r;
     const double n = dz * inv_r;
 
-    const Dftb3obPair& p_ab = pair_3ob(za, zb);
+    const Dftb3obPair& p_ab = pair_3ob(za, zb, tables);
     double ch[8];
     interp_3ob_sk(p_ab, r, ch);
     double Hss = ch[0];
@@ -255,7 +258,7 @@ void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int z
     double Sps = Ssp;
     if (ea.n_ao == 4 && za != zb)
     {
-        const Dftb3obPair& p_ba = pair_3ob(zb, za);
+        const Dftb3obPair& p_ba = pair_3ob(zb, za, tables);
         double rev[8];
         interp_3ob_sk(p_ba, r, rev);
         Hps = rev[1];
@@ -300,14 +303,15 @@ void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int z
 
 /// SK block derivatives w.r.t. bond vector R_B − R_A [Bohr] (3ob tables).
 void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int za, int zb, double dx, double dy,
-                             double dz, double r, linalg::RealMatrix dH0[3], linalg::RealMatrix dS[3], int ia0, int ib0)
+                             double dz, double r, linalg::RealMatrix dH0[3], linalg::RealMatrix dS[3], int ia0, int ib0,
+                             const SlaterKosterSet* tables)
 {
     if (r < 1e-12)
         return;
     const double inv_r = 1.0 / r;
     const double dir[3] = {dx * inv_r, dy * inv_r, dz * inv_r};
 
-    const Dftb3obPair& p_ab = pair_3ob(za, zb);
+    const Dftb3obPair& p_ab = pair_3ob(za, zb, tables);
     double ch[8];
     double dch[8];
     interp_3ob_sk(p_ab, r, ch, dch);
@@ -332,7 +336,7 @@ void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
     double dSps = dSsp;
     if (ea.n_ao == 4 && za != zb)
     {
-        const Dftb3obPair& p_ba = pair_3ob(zb, za);
+        const Dftb3obPair& p_ba = pair_3ob(zb, za, tables);
         double rev[8];
         double drev[8];
         interp_3ob_sk(p_ba, r, rev, drev);
@@ -418,7 +422,8 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
                          AccReal* fx, AccReal* fy, AccReal* fz, bool want_forces,
                          double* stress_voigt /* nullable, length 6 */, double vol_a3, const Dftb3Scc* third,
                          const std::vector<double>& dV, const linalg::RealMatrix& P, Dftb3Lattice* lattice,
-                         const Dftb3KMesh* mesh, const DftbImages* images, const PairList* molecule)
+                         const Dftb3KMesh* mesh, const DftbImages* images, const PairList* molecule,
+                         const SlaterKosterSet* tables)
 {
     if (third && !lattice && !molecule)
         throw std::logic_error("DFTB3: molecular forces require a complete NeighborList");
@@ -429,6 +434,8 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
         return std::sqrt(dx * dx + dy * dy + dz * dz);
     };
 
+    if (tables && !molecule)
+        throw std::invalid_argument("DFTB2: imported SKF forces need full molecular neighbor rows");
     auto& [W, dH0, dS, scaled] = scratch;
 
     constexpr double fscale = units::kHartreePerBohrInEvPerAngstrom;
@@ -451,10 +458,10 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
             const double dir[3] = {dx / r, dy / r, dz / r};
             double dE_dbond[3] = {0, 0, 0}; // ∂E/∂bond [Ha/Bohr]
 
-            if (r <= internal::sk_cutoff_3ob(Z[a], Z[b]))
+            if (r <= internal::sk_cutoff_3ob(Z[a], Z[b], tables))
             {
                 fill_sk_block_deriv_3ob(ea, eb, Z[static_cast<std::size_t>(a)], Z[static_cast<std::size_t>(b)], dx, dy,
-                                        dz, r, dH0, dS, 0, 0);
+                                        dz, r, dH0, dS, 0, 0, tables);
                 const double shift = 0.5 * (dV[static_cast<std::size_t>(a)] + dV[static_cast<std::size_t>(b)]);
                 const int na = ea.n_ao;
                 const int nb = eb.n_ao;
@@ -487,7 +494,7 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
             for (int k = 0; k < 3; ++k)
                 dE_dbond[k] += charge_gradient * dir[k];
 
-            const auto& pr = pair_3ob(Z[static_cast<std::size_t>(a)], Z[static_cast<std::size_t>(b)]);
+            const auto& pr = pair_3ob(Z[a], Z[b], tables);
             const double dErep_dr = rep_3ob_dr(pr, r);
             for (int k = 0; k < 3; ++k)
             {

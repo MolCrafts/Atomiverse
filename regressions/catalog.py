@@ -802,6 +802,14 @@ def rhf_x2c():
     return method
 
 
+def _dftb2_sk_import():
+    directory = Path(__file__).resolve().parents[1] / "tests/data/skf/a"
+    se = atv.semiempirical
+    method = se.DFTB2(sk_set=se.SlaterKosterSet(directory), boundary=se.DftbBoundary.cluster)
+    method.set_convergence(1e-11)
+    return method
+
+
 def _dftb2_hubbard():
     method = dftb2("lattice")
     u = [0.0] * 96
@@ -3495,6 +3503,7 @@ METHODS = [
     Method("dftb2-field", water_box, evaluator(_dftb2_field), frozenset({FORCE, STRESS}), (_SQM,), strain="axes"),
     Method("dftb2-spin-fermi", _tilted_methylene, evaluator(_dftb2_spin_fermi), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-onsite", water, evaluator(dftb2_onsite), _ISOLATED, (_SQM,)),
+    Method("dftb2-sk-import", water, evaluator(_dftb2_sk_import), _ISOLATED, (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d4", methanoate, evaluator(_dftb2_d4), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-u-kmesh", water_box, evaluator(_dftb2_u_kmesh), frozenset({FORCE, SYMMETRY}), (_SQM,)),
