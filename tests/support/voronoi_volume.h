@@ -202,6 +202,16 @@ void check_competing_cuts()
              Cell{1988,
                   {{-3975.9999999999995, 0, 0}, {1.2e-6, 1.2e-6, 0}, {0.013138, 0, 0}},
                   {2946310000.7906466, 982210848.4512154, 3928341422.758138}},
+             // A common offset changes the representable endpoints.
+             // Compute these volumes directly from the shifted doubles.
+             Cell{1988,
+                  {{0.10000120000000001, 1.2e-6, 0}, {3976.1, 0, 0}, {0.1000024, 2.4e-6, 0}},
+                  {79.26914633636353, 3928431096.3654284, 3928431096.365425}},
+             // In a short box the same gap can exceed the refinement
+             // radius even after tens of thousands of periods.
+             Cell{0.125,
+                  {{1.2e-6, 1.2e-6, 0}, {4000, 0, 0}, {0.013136, 0, 0}},
+                  {0.0002954738535392983, 0.0006811159137127716, 0.00097653523274793}},
              // Reduce each input modulo the period in exact arithmetic.
              // Both outer rows are at opposite diagonal offsets from row 0.
              Cell{1988,

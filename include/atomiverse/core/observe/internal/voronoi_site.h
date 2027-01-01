@@ -2,7 +2,6 @@
 
 #include <cfloat>
 #include <cmath>
-#include <type_traits>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_VORONOI_HD __host__ __device__
@@ -198,35 +197,52 @@ class VoronoiSite
             }
         }
         box.min_image(dr[0], dr[1], dr[2]);
-        const double r = distance(dr[0], dr[1], dr[2]);
-        if (r < kCoincident)
+        // Preserve the FP64 relative-coordinate decision at the cutoff.
+        if (std::abs(dr[0]) < kCoincident && std::abs(dr[1]) < kCoincident && std::abs(dr[2]) < kCoincident &&
+            distance(dr[0], dr[1], dr[2]) < kCoincident)
             return false;
-        if (r > range)
-            return true;
-        // Both cells must use the same bisector, even when only one
-        // sees another close neighbor. For a multi-period difference
-        // retain the relative-coordinate convention only if the shift
-        // resolves both centred endpoints. A tiny offset from a lattice
-        // point can otherwise disappear when the raw difference rounds.
+
+        // Compute the same displacement in both directions and on every
+        // pass. A third site may change the precision of a cell, never
+        // the relative coordinates of a pair.
         T nearest[3];
         for (int d = 0; d < 3; ++d)
         {
-            nearest[d] = T(dr[d]);
-            if constexpr (std::is_same_v<T, VoronoiWide>)
+            const double length = box.length(d);
+            const double delta = std::abs(other.original_[d] - original_[d]);
+            if (delta <= 0.5 * length)
             {
-                const double length = box.length(d);
-                const double delta = std::abs(other.original_[d] - original_[d]);
-                const double a = position_[d];
-                const double b = other.position_[d];
-                if (delta > 1.5 * length && delta * DBL_EPSILON <= plane_tolerance(0, 1) &&
-                    !needs_refinement(std::abs(a), delta) && !needs_refinement(std::abs(b), delta))
-                    continue;
-                nearest[d] = T(b) - T(a);
-                const double shift = static_cast<double>(nearest[d]) - dr[d];
-                if (std::abs(shift) > 0.5 * length)
-                    nearest[d] = nearest[d] - T(std::copysign(length, shift));
+                nearest[d] = T(other.original_[d]) - T(original_[d]);
+                continue;
+            }
+            const double a = position_[d];
+            const double b = other.position_[d];
+            // Recentring a multi-period input rounds the difference
+            // before reduction. Preserve that convention for a component
+            // indistinguishable from the cutoff at the input precision.
+            // Near a lattice point the shift can erase the endpoint
+            // itself. Apply the same 18-bit loss bound to both offsets.
+            const double uncertainty = delta * DBL_EPSILON;
+            if (delta > 1.5 * length && uncertainty <= plane_tolerance(0, 1) &&
+                std::abs(std::abs(dr[d]) - kCoincident) <= uncertainty && !needs_refinement(std::abs(a), delta) &&
+                !needs_refinement(std::abs(b), delta))
+            {
+                nearest[d] = T(dr[d]);
+                continue;
+            }
+            nearest[d] = T(b) - T(a);
+            const double shift = static_cast<double>(nearest[d]) - dr[d];
+            if (std::abs(shift) > 0.5 * length)
+            {
+                // Measure each endpoint from its own side of the seam.
+                const double half = std::copysign(0.5 * length, shift);
+                nearest[d] = (T(b) - T(half)) - (T(a) + T(half));
             }
         }
+        const double r =
+            distance(static_cast<double>(nearest[0]), static_cast<double>(nearest[1]), static_cast<double>(nearest[2]));
+        if (r > range)
+            return true;
         visit(nearest[0], nearest[1], nearest[2], r);
 
         T opposite[3];
