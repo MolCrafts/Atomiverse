@@ -74,3 +74,14 @@ TEST(GFN2, BuildRejectsSolventWithoutNeighborList)
     auto frame = atv_test::semiempirical::make_h2();
     EXPECT_THROW(method.build({context, frame}), std::invalid_argument);
 }
+
+TEST(Gfn2Gbsa, UpdateRejectsListThatOmitsAMolecularPair)
+{
+    auto frame = atv_test::semiempirical::make_h2();
+    cpu::NeighborList<> list(.4, .01);
+    cpu::FramePairs pairs(frame, list);
+    cpu::semiempirical::internal::GfnBorn model("water", 2);
+    const std::array elements{&basis_data::kGfn2Elements[0], &basis_data::kGfn2Elements[0]};
+    const std::array<std::array<double, 3>, 2> xyz{{{0., 0., 0.}, {.74 * units::kAngstromInBohr, 0., 0.}}};
+    EXPECT_THROW(model.update(pairs.context(), elements, xyz, false), std::runtime_error);
+}

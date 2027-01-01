@@ -3,10 +3,10 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include <string_view>
 
 #include <array>
 #include <span>
+#include <string_view>
 #include <vector>
 
 namespace ATV::cpu::semiempirical::basis_data
@@ -39,26 +39,27 @@ class GfnBorn
         Point area_gradient;
     };
     double dielectric_, scale_, shift_, offset_;
-    double probe_ = 0.;
+    double probe_;
     std::span<const double> screening_, surface_, hydrogen_bond_;
     std::vector<Site> sites_;
     std::vector<Pair> pairs_;
     std::vector<int> seen_, close_, active_;
     std::vector<Point> slopes_;
     std::vector<double> potential_;
-    void contract();
-    [[nodiscard]] double free_energy() const;
     double dielectric_factor_, shape_ = 0, constant_ = 0;
 
-    GfnBorn(int n, double dielectric, double scale, double shift, double offset);
+    static constexpr double kcal_mol = 1. / 627.50947428;
+
     template <class Fit>
-    GfnBorn(int n, const Fit& fit, double offset) : GfnBorn(n, fit.dielectric, fit.scale, fit.shift_kcal_mol, offset)
+    GfnBorn(int n, const Fit& fit, double offset)
+        : dielectric_(fit.dielectric), scale_(fit.scale), shift_(fit.shift_kcal_mol * kcal_mol), offset_(offset),
+          probe_(fit.probe_angstrom), screening_(fit.screening), surface_(fit.surface),
+          hydrogen_bond_(fit.hydrogen_bond), sites_(n), pairs_(sites_.size() * (n - 1)), seen_(n), close_(n),
+          active_(n), slopes_(n), potential_(n), dielectric_factor_(1. / dielectric_ - 1.)
     {
-        probe_ = fit.probe_angstrom;
-        screening_ = fit.screening;
-        surface_ = fit.surface;
-        hydrogen_bond_ = fit.hydrogen_bond;
     }
+    void contract();
+    [[nodiscard]] double free_energy() const;
     void set_site(std::size_t i, int number, int column);
     void geometry(const LaunchContext& ctx, std::span<const Point> xyz, bool derivatives);
     std::span<Pair> row(int i);

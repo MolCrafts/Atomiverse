@@ -20,8 +20,10 @@ const basis_data::Gfn2Solvent& parameters(std::string_view name)
     const auto& data = basis_data::kGfn2Solvents;
     const auto* found = std::ranges::find(data, name, &basis_data::Gfn2Solvent::name);
     if (found == std::end(data))
+    {
         throw std::invalid_argument("GBSA: unknown solvent '" + std::string(name) +
                                     "'. Use a fitted name such as water");
+    }
     return *found;
 }
 } // namespace

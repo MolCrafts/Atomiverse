@@ -18,7 +18,6 @@ namespace
 using Point = std::array<double, 3>;
 using units::kAngstromInBohr;
 constexpr double width = 0.3 * kAngstromInBohr;
-constexpr double kcal_mol = 1. / 627.50947428;
 constexpr double cm5_decay = 2.474 / kAngstromInBohr;
 
 // Lebedev-Laikov degree 25. Expand each octahedral orbit once.
@@ -118,13 +117,6 @@ double molecular_cutoff(const Frame& frame)
         minimum = units::convert(minimum, from.length(), length);
     }
     return std::max(diameter * 1.001 + .01, minimum);
-}
-
-GfnBorn::GfnBorn(int n, double dielectric, double scale, double shift, double offset)
-    : dielectric_(dielectric), scale_(scale), shift_(shift * kcal_mol), offset_(offset), sites_(n),
-      pairs_(sites_.size() * (n - 1)), seen_(n), close_(n), active_(n), slopes_(n), potential_(n),
-      dielectric_factor_(1. / dielectric - 1.)
-{
 }
 
 void GfnBorn::set_site(std::size_t i, int number, int column)
