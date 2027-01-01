@@ -368,15 +368,15 @@ endforeach()
 # The converged molecular workflows exercise C++ entry points that the
 # Python regressions cannot reach, including a borrowed Component and QM rows.
 if(TARGET atv_tests_semiempirical)
-    add_executable(atv_integration_gfn2 ../integration/gfn2.cpp)
+    add_executable(test_gfn2_integration ../integration/gfn2.cpp)
     target_link_libraries(
-        atv_integration_gfn2
+        test_gfn2_integration
         PRIVATE atv_semiempirical atv_test_data GTest::gtest_main
     )
-    target_include_directories(atv_integration_gfn2 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
-    add_dependencies(atv_tests_semiempirical atv_integration_gfn2)
+    target_include_directories(test_gfn2_integration PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_dependencies(atv_tests_semiempirical test_gfn2_integration)
     gtest_discover_tests(
-        atv_integration_gfn2
+        test_gfn2_integration
         ${ATV_CPU_TEST_PREFIX}
         DISCOVERY_MODE PRE_TEST
         PROPERTIES
