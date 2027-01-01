@@ -42,6 +42,22 @@ TEST(HydrogenDiazene, PhysicalFockReproducesZeroCoreAndTrialDensities)
     check(det.density_total(), -108.4178436943402, -15.358077547101015, 0.47889086840450856);
 }
 
+TEST(HydrogenDiazene, CoulombExchangeMatchesUnmixedFockDifference)
+{
+    const auto frame = examples::molecule(molecule_atoms(diazene[13]), 60);
+    RHF step{BasisSet::STO3G, 0, energy_tol, 1};
+    step.set_threads(1);
+    step.set_diis(0);
+    RealMatrix s;
+    const auto p = step.initial_density(frame, &s);
+    const auto h = physical_fock(step, frame, s, xt::zeros<double>(p.shape()));
+    const auto f = physical_fock(step, frame, s, p);
+    const auto response = coulomb_exchange(*step.result_handle().shells);
+    const linalg::RealVector flat = xt::flatten(p);
+    const auto g = dot(response, flat);
+    EXPECT_LT(xt::norm_l2(f - h - xt::reshape_view(g, p.shape()))(), 1e-9);
+}
+
 TEST(HydrogenDiazene, ExtrapolateRemovesDependentHistory)
 {
     const RealMatrix identity = xt::eye<double>(2);

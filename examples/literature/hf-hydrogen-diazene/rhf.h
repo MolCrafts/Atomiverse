@@ -223,12 +223,11 @@ inline Result frozen_space(const Frame& frame)
         if (cycle > 0 && std::abs(total - previous) < energy_tol && residual < residual_tol)
         {
             const RealMatrix p = pc + valence;
-            const RealMatrix check = dot(transpose(a), dot(physical_fock(step, frame, s, p), a));
-            if (!(std::abs(total - step.energy()) < 1e-9 && xt::norm_l2(check - f)() < 1e-9))
-                throw std::runtime_error("AO and frozen-space energies or Fock matrices disagree");
             const auto levels = linalg::diagonalize_fock(f, identity).first;
             return {total, cycle, residual, levels(6) - levels(5), p, offset, active, pc, {eps(0), eps(1)}};
         }
+        if (cycle == max_cycles)
+            break;
         previous = total;
         if (cycle > 0)
             pairs.push_back({f, error});

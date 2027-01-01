@@ -30,6 +30,8 @@ def check_density(row, electrons):
     if not (
         0 < row["cycles"] <= 300
         and 0 <= row["residual_Ha"] < 1e-8
+        and 0 <= row["ao_residual_Ha"] < 1e-8
+        and abs(row["ao_Ha"] - row["E_Ha"]) < 1e-9
         and row["gap_Ha"] > 0
         and abs(2 * np.trace(occupied) - electrons) < 1e-9
         and np.linalg.norm(occupied @ occupied - occupied) < 1e-9
