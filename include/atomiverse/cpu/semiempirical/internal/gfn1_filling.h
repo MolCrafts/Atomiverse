@@ -98,8 +98,11 @@ class Gfn1Filling
         return active;
     }
 
+    static constexpr int panel_width = 64;
+
     // P is a Gram matrix. W can be indefinite and needs signed scaling.
-    void density(const linalg::RealMatrix& C, linalg::RealMatrix& result, bool energy_weighted, int half_band = -1)
+    void density(const linalg::RealMatrix& C, linalg::RealMatrix& result, bool energy_weighted,
+                 std::span<const int> panel_ends = {})
     {
         const int n = static_cast<int>(occ_.size());
         const int active = active_columns();
@@ -110,21 +113,25 @@ class Gfn1Filling
                 scaled_(i, j) = w * C(i, j);
         }
         result.resize(C.shape());
-        // During SCC only entries within the overlap band are read.
-        // Form lower panels with the original leading dimension, including
-        // all occupied columns. Entries outside the band are unspecified.
-        if (!energy_weighted && half_band >= 0 && half_band < n - 1)
+        // Each lower panel ends just past its last nonzero overlap. The
+        // charge contraction can cross gaps between panels, so clear them.
+        if (!energy_weighted && !panel_ends.empty())
         {
-            constexpr int block = 128;
-            for (int j = 0; j < n; j += block)
+            if (panel_ends.size() != (occ_.size() + panel_width - 1) / panel_width)
+                throw std::invalid_argument("GFN1: density panel count mismatch");
+            result.fill(0.);
+            for (int j = 0; j < n; j += panel_width)
             {
-                const int width = std::min(block, n - j);
-                const int rows = std::min(n - j, width + half_band);
+                const int width = std::min(panel_width, n - j);
+                const int end = panel_ends[j / panel_width];
+                if (end < j + width || end > n)
+                    throw std::invalid_argument(
+                        "GFN1: density panel must cover its diagonal and stay within the basis");
                 const auto* panel = scaled_.data() + j;
-                linalg::internal::gemm('N', 'T', rows, width, active, 1., panel, n, panel, n, 0., &result(j, j), n);
+                linalg::internal::gemm('N', 'T', end - j, width, active, 1., panel, n, panel, n, 0., &result(j, j), n);
                 for (int k = j; k < j + width; ++k)
                 {
-                    for (int i = k + 1; i < std::min(n, k + half_band + 1); ++i)
+                    for (int i = k + 1; i < end; ++i)
                         result(k, i) = result(i, k);
                 }
             }
