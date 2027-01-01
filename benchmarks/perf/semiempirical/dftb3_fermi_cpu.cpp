@@ -12,6 +12,13 @@ namespace
 using namespace atv_perf;
 using namespace ATV::cpu::semiempirical;
 
+// AMD EPYC 9754, C440H442 (2202 orbitals), one active thread each.
+// 3ob-3-1, full third order, DampXH 4, k_B T supplied in Ha at 3000 K.
+// Neutral start, atomic SCC tolerance 1e-10 e, up to 200 iterations.
+// Best of five alternating pairs after warm-up. Python DFTB3.calc_forces
+// on a prepared Frame took 49.6740 s (99.92% load). DFTB+ 26.1 with
+// DivideAndConquer, PrintForces and WriteResultsTag took 61.9609 s
+// (99.54% load). At 240 double bonds the reference exceeded 120 s.
 // atv_perf run --case semiempirical.dftb3-fermi-cpu --variant polyene --size 220 --threads 1
 ATV_PERF_CASE(s, {"semiempirical.dftb3-fermi-cpu",
                   Backend::cpu,
