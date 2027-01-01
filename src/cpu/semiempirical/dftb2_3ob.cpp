@@ -195,11 +195,19 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
             dV[a] = shift;
         }
     };
+    auto add_reaction = [&] {
+        if (solvent)
+        {
+            for (int a = 0; a < n_at; ++a)
+                dV[a] += reaction.potential(dq, a) * units::kEvInHartree;
+        }
+    };
     auto& scc = *this;
     const SccOutcome outcome = scc.solve(
         host, max_iter, tol,
         [&] {
             potentials();
+            add_reaction();
             for (int a = 0; a < n_at; ++a)
                 std::fill(shift_a.begin() + ao0[a], shift_a.begin() + ao0[a + 1], dV[a]);
             apply_shift(H0, S, shift_a, H);
@@ -240,6 +248,7 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
     potentials();
     for (int a = 0; a < n_at; ++a)
         e_scc += 0.5 * dq[a] * dV[a];
+    add_reaction(); // The overlap derivative uses the full potential.
     const double e_h0 = trace_product(P, H0);
 
     double e_band = 0;

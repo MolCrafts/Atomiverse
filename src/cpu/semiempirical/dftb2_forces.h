@@ -2,6 +2,7 @@
 /// @brief Analytic nuclear gradient and cell stress of DFTB2 on the mio set.
 #pragma once
 
+#include "dftb2_gbsa.h"
 #include "dftb2_scc.h"
 
 #include <vector>
@@ -63,7 +64,8 @@ void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& 
                             const std::vector<double>& mspin, const std::vector<double>& spin_w_ev,
                             const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx, AccReal* fy,
                             AccReal* fz, bool want_forces, double* stress_voigt /* nullable, length 6 */,
-                            const Density& Pa, const Density& Pb, const internal::ShellSpin* shells = nullptr);
+                            const Density& Pa, const Density& Pb, const internal::ShellSpin* shells = nullptr,
+                            const ReactionField* reaction = nullptr);
 
 /// Closed-form nuclear gradient for **multi-k** SCC-DFTB2 at fixed
 /// Δq and fixed Bloch densities. F = −∇E [eV/Å].

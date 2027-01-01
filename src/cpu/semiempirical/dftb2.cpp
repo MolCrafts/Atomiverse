@@ -102,6 +102,8 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
     if (!std::ranges::all_of(u_eff, [](double u) { return u >= 0.0 && std::isfinite(u); }))
         throw std::invalid_argument("DFTB2: u_eff must be finite and >= 0 eV");
     const bool hubbard = std::ranges::any_of(u_eff, [](double u) { return u > 0.0; });
+    if (hubbard && solvation())
+        throw std::invalid_argument("DFTB2: remove GBSA before setting u_eff");
     if (hubbard && onsite_)
         throw std::invalid_argument("DFTB2: on-site correction is incompatible with u_eff");
     if ((shell_resolved || hubbard) && (sk_set_ != DftbSkSet::MioSketch || electronic_temperature_ > 0))
@@ -138,6 +140,7 @@ std::array<double, 6> DFTB2::last_stress() const
 void DFTB2::invalidate_results()
 {
     clear_results_();
+    workspace_->e_gb = workspace_->e_surface = 0.;
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
     last_dq_.clear();
@@ -568,6 +571,8 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double* guess_dq = warm ? w.prediction.data() : nullptr;
     const double* guess_spin = warm ? guess_dq + n_at_launch : nullptr;
 
+    if (w.solvent)
+        w.reaction.prepare(f, *w.solvent, mounted);
     const PeriodicRows rows(*this, f, extent, mounted);
     if (sk_set_ == DftbSkSet::ThreeOb)
     {
@@ -587,6 +592,15 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
                                               multiplicity_, k_points_, lattice_bc, ewald_cutoff_, ewald_accuracy_,
                                               guess_dq, guess_spin, spin_w_ev, last_dq_, last_spin_, last_stress_,
                                               scc_residual_, mutable_scc_iterations_(), terms, host));
+    }
+    if (w.solvent)
+    {
+        w.e_gb = w.reaction.energy(last_dq_);
+        w.e_surface = w.reaction.surface();
+        set_energy_ev_(energy_ev_() + w.e_gb + w.e_surface);
+        if (want_forces || want_stress)
+            w.reaction.add_gradient(f, last_dq_, want_forces ? &w.force : nullptr,
+                                    want_stress ? &last_stress_ : nullptr);
     }
     // Keep the accepted predictor input independent of displaced +U probes.
     if (record)

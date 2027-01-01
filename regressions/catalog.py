@@ -799,6 +799,12 @@ def _embedded_ion(engine):
     return term
 
 
+def dftb2_gbsa():
+    method = dftb2("cluster")
+    method.set_solvation(atv.semiempirical.GBSA(78.4, {1: 1.2, 8: 1.52}, 0.002))
+    return method
+
+
 def dftb2_onsite():
     method = dftb2("cluster")
     row = atv.semiempirical.DftbOnsiteIntegral
@@ -3315,6 +3321,7 @@ METHODS = [
     Method("dftb2-fermi-periodic", hydrogen_cell, evaluator(_dftb2_fermi_periodic), frozenset({FORCE, STRESS}), (_SQM,)),
     # The third singlet is coupled.
     Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2]), frozenset({SYMMETRY}), (_SQM,)),
+    Method("dftb2-gbsa", water, evaluator(dftb2_gbsa), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-onsite", water, evaluator(dftb2_onsite), _ISOLATED, (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d3-bj", _skew_water, evaluator(lambda: _dftb_d3(False)), _CRYSTAL - {SIZE}, (_SQM,)),

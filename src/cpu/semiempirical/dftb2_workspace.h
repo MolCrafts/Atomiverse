@@ -2,6 +2,7 @@
 /// @brief State of one DFTB2 method: SCC stages, buffers, predictor history.
 #pragma once
 
+#include "dftb2_gbsa.h"
 #include "dftb2_hamiltonian.h"
 #include "dftb2_onsite.h"
 #include "dftb2_scc.h"
@@ -96,6 +97,9 @@ struct DFTB2::Workspace
 {
     using Base = cpu::Driver<ATV::scc::Phase>;
     DFTB2* owner;
+    std::optional<GBSA> solvent;
+    internal::dftb2::ReactionField reaction;
+    double e_gb = 0., e_surface = 0.;
     gpw::AtmWorkspace atm;
     gpw::D3PeriodicWorkspace periodic_d3;
     const dispersion::D3Params* dispersion_params = nullptr;
@@ -308,6 +312,8 @@ struct DFTB2::Workspace
     void prepare_spin(const Frame& frame)
     {
         prepare_basis(frame);
+        if (solvent)
+            reaction.reserve(frame.nlocal());
         prepare_predictor();
     }
 

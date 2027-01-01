@@ -114,7 +114,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
         [&] {
             for (int a = 0; a < n_at; ++a)
             {
-                const double shift = gam.potential(dq, a);
+                const double shift = gam.potential(dq, a) + (solvent ? reaction.potential(dq, a) : 0.);
                 std::fill(shift_a.begin() + ao0[a], shift_a.begin() + ao0[a + 1], shift);
             }
             apply_shift(H0, S, shift_a, H);
@@ -264,7 +264,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
                 shells->contract(mspin);
             for (int a = 0; a < n_at; ++a)
             {
-                const double charge_shift = gam.potential(dq, a);
+                const double charge_shift = gam.potential(dq, a) + (solvent ? reaction.potential(dq, a) : 0.);
                 for (int i = ao0[a]; i < ao0[a + 1]; ++i)
                 {
                     const double spin_shift = shells ? shells->shift[shells->ao_shell[i]] : spin_w_ev[a] * mspin[a];
@@ -494,7 +494,8 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
         weighted_density(*res.Ca, *res.eps_a, n_ao, res.n_alpha, 1., Wa, scaled);
         weighted_density(*res.Cb, *res.eps_b, n_ao, res.n_beta, 1., Wb, scaled);
         analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, res.dq, out_spin, spin_w_ev, Wa, Wb, fx, fy,
-                               fz, with_forces, stress, P, Pb, shells ? &*shells : nullptr);
+                               fz, with_forces, stress, P, Pb, shells ? &*shells : nullptr,
+                               solvent ? &reaction : nullptr);
     }
     else
     {
@@ -514,7 +515,8 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
             onsite->add_shift(P, ao0, -0.25, Wa);
         const auto half_density = 0.5 * P;
         analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, res.dq, res.spin, spin_w_ev, Wa, Wa, fx, fy,
-                               fz, with_forces, stress, half_density, half_density);
+                               fz, with_forces, stress, half_density, half_density, nullptr,
+                               solvent ? &reaction : nullptr);
     }
 
     return energy;
