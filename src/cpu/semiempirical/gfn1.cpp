@@ -778,7 +778,7 @@ void GFN1::launch(const LaunchContext& ctx)
     f.meta.get(kEnergy) += energy_ev_() * work_->energy;
     f.meta.get(kEnergyElectronic) += energy_ev_() * work_->energy;
 
-    if (do_stress)
+    if (do_stress && work_->lattice)
     {
         auto& virial = f.meta.get(kStress);
         const auto& strain = work_->lattice->strain();

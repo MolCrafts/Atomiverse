@@ -30,6 +30,7 @@ class Gfn1Lattice
     std::vector<int> seen_, sites_;
     std::span<const int> sites(int a);
     void electrostatics(Gfn1System& sys, bool derivatives);
+    void charge_gradient(const Gfn1System& sys, std::span<const double> q, std::vector<Triple>& grad);
     void ewald_block(Gfn1System& sys, int a, int b, std::span<Triple> dg);
     double dispersion(Gfn1System& sys, gpw::D3MolecularWorkspace& d3, std::vector<Triple>& grad);
 };

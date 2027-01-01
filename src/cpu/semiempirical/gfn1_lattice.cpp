@@ -370,8 +370,9 @@ void Gfn1Lattice::ewald_block(Gfn1System& sys, int a, int b, std::span<Triple> d
     }
 }
 
-void Gfn1Lattice::gradient(Gfn1System& sys, const linalg::RealMatrix& p, const linalg::RealMatrix& w,
-                           std::span<const double> v, std::span<const double> q, std::vector<Triple>& grad)
+// Contract the Ewald derivatives only after the shell charges have converged.
+// The self block contributes to strain even though its net force vanishes.
+void Gfn1Lattice::charge_gradient(const Gfn1System& sys, std::span<const double> q, std::vector<Triple>& grad)
 {
     for (int a = 0; a < sys.n_at; ++a)
     {
@@ -398,6 +399,12 @@ void Gfn1Lattice::gradient(Gfn1System& sys, const linalg::RealMatrix& p, const l
         for (int b : sites(a))
             contract(b);
     }
+}
+
+void Gfn1Lattice::gradient(Gfn1System& sys, const linalg::RealMatrix& p, const linalg::RealMatrix& w,
+                           std::span<const double> v, std::span<const double> q, std::vector<Triple>& grad)
+{
+    charge_gradient(sys, q, grad);
     for (int a = 0; a < sys.n_at; ++a)
     {
         const auto add = [&](const Image& image) {
