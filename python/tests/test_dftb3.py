@@ -29,6 +29,43 @@ def water():
     return _molecule([8, 1, 1], [[0.0, 0.0, 0.0], [0.98, 0.02, -0.03], [-0.26, 0.96, 0.12]])
 
 
+@pytest.mark.parametrize("periodic", [False, True])
+def test_set_dispersion_preserves_charges_and_publishes_forces(water, periodic):
+    se = atv.semiempirical
+    boundary = se.DftbBoundary.lattice if periodic else se.DftbBoundary.cluster
+    method = se.DFTB3(se.DftbSkSet.threeob, boundary)
+    method.set_hubbard_derivatives(se.k3obHubbardDerivsHa)
+    water.box = molpy.Box.cube(5.7)
+    method.calc_energy(water)
+    bare = water.meta["energy"]
+    charges = water["atoms"]["charge"].copy()
+    assert method.dispersion is None
+    method.set_dispersion(se.DftbD3(periodic=periodic, three_body=True, cutoff=7.0))
+    assert method.dispersion.three_body and method.neighbor_cutoff == 7.0
+    with pytest.raises(ValueError, match="boundary"):
+        method.set_dispersion(se.DftbD3(periodic=not periodic))
+    forces = method.calc_forces(water)
+    energy = water.meta["energy"]
+    assert energy < bare
+    assert forces.shape == (3, 3)
+    np.testing.assert_array_equal(water["atoms"]["charge"], charges)
+    method.calc_energy(water)
+    assert water.meta["energy"] == pytest.approx(energy, abs=1e-10)
+    for style, length in [("metal", 1.0), ("nano", 0.1)]:
+        frame = atv.units.convert(water, style)
+        driver = atv.Evaluate(units=style)
+        driver.set_neighbor(atv.neighbor.NeighborList(method.neighbor_cutoff * length, 0.3 * length))
+        driver.set_evaluator(method).run(frame)
+        result = atv.units.convert(frame, "electronic")
+        assert result.meta["energy"] == pytest.approx(energy, abs=1e-10, rel=0)
+        np.testing.assert_allclose(
+            np.column_stack([result["atoms"]["f" + a] for a in "xyz"]), forces, atol=1e-9, rtol=0
+        )
+    method.set_dispersion(None)
+    method.calc_energy(water)
+    assert water.meta["energy"] == bare
+
+
 def test_run_requires_explicit_derivatives(water):
     method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
     with pytest.raises(ValueError, match="set_hubbard_derivatives"):

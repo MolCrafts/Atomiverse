@@ -306,7 +306,7 @@ DftbSkSet = _cpp.DftbSkSet
 #: For on-site cubic terms only, call method.set_third_order(DftbThirdOrder.diagonal).
 DftbThirdOrder = _cpp.DftbThirdOrder
 
-#: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
+#: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion`` and ``DFTB3.set_dispersion``.
 DftbD3 = _cpp.DftbD3
 
 #: Molecular D4(BJ) dispersion parameters for ``DFTB2.set_dispersion``.

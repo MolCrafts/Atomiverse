@@ -5,6 +5,7 @@
 #include <optional>
 #include <vector>
 
+#include "atomiverse/cpu/semiempirical/internal/dftb3_dispersion.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_kmesh.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
@@ -26,6 +27,9 @@ class Dftb3Density
     [[nodiscard]] double frame_energy(double ev) const { return ev * from_ev; }
     double prepare_geometry(Frame& frame, const DFTB3& method, const std::array<double, 96>& derivatives,
                             const DftbImages* images = nullptr);
+
+    // Evaluate once outside the charge map, before energy_ev and publish.
+    void apply_dispersion(const LaunchContext& ctx, bool gradients);
 
     // q and next are electron excesses [e], opposite in sign to gross charges.
     void shift(const std::vector<double>& q);
@@ -50,6 +54,8 @@ class Dftb3Density
     std::vector<double> u, du, x, y, bz, dist, diag, v, ao_shift;
     linalg::RealMatrix h0, s, h, p;
     Dftb3Scc kernel;
+    std::optional<Dftb3Dispersion> dispersion;
+    const gpw::D3Result* correction = nullptr;
     std::unique_ptr<Dftb3Lattice> lattice;
     std::optional<Dftb3KMesh> mesh;
     int occ;
