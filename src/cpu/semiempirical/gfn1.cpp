@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/electronic/internal/gfn1_range.h"
 #include "gfn1_geometry.h"
+#include "gfn1_lattice.h"
 #include "gfn1_mixing.h"
 #include "gfn1_predictor.h"
 #include "gfn1_symmetry.h"
@@ -343,6 +344,7 @@ struct ThermalScc
 struct GFN1::Workspace
 {
     ThermalScc thermal;
+    std::optional<internal::Gfn1Lattice> lattice;
     gpw::D3MolecularWorkspace d3;
     std::vector<std::array<double, 3>> forces, grad_ha_bohr;
     std::optional<Runtime> local;
@@ -360,9 +362,20 @@ struct GFN1::Workspace
         if (n_at != thermal.sys.n_at || !std::equal(d3.z.begin(), d3.z.end(), type))
             throw std::runtime_error("GFN1: rebuild after changing species");
         auto& sys = thermal.sys;
-        update_geometry(sys, f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z), type, length);
+        double pair_energy = 0;
+        if (lattice)
+            pair_energy = lattice->geometry(ctx, sys, d3, grad_ha_bohr, want_grad);
+        else
+            update_geometry(sys, f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z), type, length);
         thermal.solve(local ? *local : *ctx.runtime.exec.runtime, method.max_iter(), method.tol(), method.mix_beta(),
                       want_grad);
+        if (lattice)
+        {
+            const auto& out = thermal.out;
+            if (want_grad)
+                lattice->gradient(sys, out.P, out.W, out.V, out.q, grad_ha_bohr);
+            return (out.energy_eh + pair_energy) * units::kHartreeInEv;
+        }
         const double e_rep = repulsive_energy(sys, kPairTerms);
         // The compact table lacks C and N. Use the full molecular BJ
         // references.
@@ -404,10 +417,14 @@ struct GFN1::Workspace
     }
 };
 
-GFN1::GFN1(int charge, int multiplicity, double electronic_temperature)
+GFN1::GFN1(int charge, int multiplicity, double electronic_temperature, DftbBoundary boundary)
     : SccControls("GFN1", 250, 0.4), charge_(charge), multiplicity_(multiplicity),
-      electronic_temperature_(electronic_temperature)
+      electronic_temperature_(electronic_temperature), boundary_(boundary)
 {
+    if (boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice)
+        throw std::invalid_argument("GFN1: unknown boundary");
+    if (boundary == DftbBoundary::lattice && charge != 0)
+        throw std::invalid_argument("GFN1 lattice requires a neutral cell");
     electronic::internal::Gfn1Fermi::width(electronic_temperature);
 }
 
@@ -428,6 +445,46 @@ void GFN1::clear_results_()
     electron_count_ = 0;
     entropy_ = 0;
     scc_residual_ = 0;
+}
+
+void GFN1::prepare_neighbor_cell(const Frame& frame) const
+{
+    if (boundary_ != DftbBoundary::lattice)
+        return;
+    // Every displacement has an image in the centred parallelepiped.
+    // Include its farthest corner and pad for the strict CSR cutoff.
+    double radius = 0.;
+    for (double j : {-0.5, 0.5})
+    {
+        for (double k : {-0.5, 0.5})
+            radius = std::max(radius, frame.box.to_cartesian({0.5, j, k}).norm());
+    }
+    const double length = work_ ? work_->length : 1.;
+    reach_ = std::max(kPairRangeBohr / units::kAngstromInBohr / length,
+                      radius * (1 + 16 * std::numeric_limits<StorageReal>::epsilon()));
+}
+
+std::optional<double> GFN1::native_neighbor_cutoff_() const
+{
+    if (!as_neighbor_consumer())
+        return std::nullopt;
+    return kPairRangeBohr / units::kAngstromInBohr;
+}
+
+std::span<const GhostField> GFN1::declare_ghosts() const
+{
+    static constexpr std::array fields{GhostField::read_each_step(kAtom_x, "GFN1"),
+                                       GhostField::read_each_step(kAtom_y, "GFN1"),
+                                       GhostField::read_each_step(kAtom_z, "GFN1")};
+    if (!as_neighbor_consumer())
+        return {};
+    return fields;
+}
+
+void GFN1::invalidate_inputs(InputChange changes, const BuildContext& ctx)
+{
+    if (work_ && work_->lattice && has_input_change(changes, InputChange::Cell))
+        work_->lattice->prepare(ctx.frame.box);
 }
 
 void GFN1::build(const BuildContext& ctx)
@@ -467,6 +524,19 @@ void GFN1::build(const BuildContext& ctx)
         w.charge = units::convert(1., to.charge(), from.charge());
         w.force = units::convert(1., to.force(), from.force());
     }
+    if (boundary_ == DftbBoundary::lattice)
+    {
+        if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
+            throw std::invalid_argument("GFN1 lattice requires a full NeighborList");
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            const auto values = f.span(key);
+            if (!std::all_of(values.data(), values.data() + n, [](double v) { return std::isfinite(v); }))
+                throw std::invalid_argument("GFN1 lattice requires finite coordinates");
+        }
+        prepare_neighbor_cell(f);
+        w.lattice.emplace(f.box, w.thermal.sys, w.length);
+    }
     w.thermal.prepare();
     w.d3.resize(n);
     std::copy_n(type, n, w.d3.z.begin());
@@ -492,12 +562,15 @@ void GFN1::destroy(const DestroyContext& ctx)
     if (work_ && work_->thermal.scc.execution_plan())
         work_->thermal.scc.destroy_on(work_->local ? *work_->local : *ctx.runtime.exec.runtime);
     work_.reset();
+    reach_ = 0.;
 }
 
 void GFN1::launch(const LaunchContext& ctx)
 {
     clear_results_();
-    const cpu::internal::OpenPositions open(ctx.frame);
+    std::optional<cpu::internal::OpenPositions> open;
+    if (boundary_ == DftbBoundary::cluster)
+        open.emplace(ctx.frame);
     auto& f = ctx.frame;
     const int n_at = f.nlocal();
     if (n_at < 1)

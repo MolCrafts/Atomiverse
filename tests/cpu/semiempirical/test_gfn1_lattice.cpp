@@ -1,0 +1,95 @@
+#include "atomiverse/cpu/semiempirical/gfn1.h"
+#include "cpu/semiempirical/qm_molecule_helpers.h"
+#include <gtest/gtest.h>
+
+namespace
+{
+using namespace ATV;
+using namespace ATV::cpu::semiempirical;
+
+TEST(Gfn1Lattice, BuildRequiresARegisteredList)
+{
+    auto frame = atv_test::semiempirical::make_water();
+    cpu::Context ctx;
+    GFN1 method(0, 1, 0., DftbBoundary::lattice);
+    EXPECT_THROW(method.build({ctx, frame}), std::invalid_argument);
+}
+
+TEST(Gfn1Lattice, CalcEnergyIncludesSitesBeyondDispersionRange)
+{
+    // Two H2 molecules separated by more than 50 Bohr from every
+    // image of the other. The Ewald blocks still require both sites.
+    cpu::Frame f(4);
+    f.box = cpu::Box::cubic(36.);
+    for (int a = 0; a < 4; ++a)
+    {
+        const double start = a < 2 ? 1. : 18.;
+        f.span(kAtom_tag)[a] = a + 1;
+        f.span(kAtom_atomic_number)[a] = 1;
+        f.span(kAtom_x)[a] = start + (a % 2) * .75;
+        f.span(kAtom_y)[a] = start;
+        f.span(kAtom_z)[a] = start;
+    }
+    GFN1 method(0, 1, 0., DftbBoundary::lattice);
+    method.calc_energy(f);
+    EXPECT_TRUE(std::isfinite(method.last_energy()));
+}
+
+// tblite 0.8.0 Calculator("GFN1-xTB"), all axes periodic, neutral singlet,
+// 0 K, accuracy 5e-5 (charge threshold 1e-9 e), mixer 0.4, max-iter 250.
+// Cell columns and xyz below in Angstrom, multiplied by 1.8897261245650618.
+// energy in Eh times 27.211386245988, charges in e and negative gradient
+// in Eh/Bohr converted to eV/Angstrom. Each Gamma cell is independent.
+// The wrapped input translates H1 by the second lattice vector.
+// Absolute acceptance limits: 1e-4 eV/cell, 1e-4 e, 1e-3 eV/Angstrom.
+void check_crystal(int copies, bool wrap)
+{
+    Mat3 h;
+    h(0, 0) = copies * 5.31;
+    h(0, 1) = .83;
+    h(0, 2) = -.47;
+    h(1, 0) = h(2, 0) = h(2, 1) = 0;
+    h(1, 1) = 5.68;
+    h(1, 2) = .64;
+    h(2, 2) = 6.11;
+    cpu::Frame f(6 * copies);
+    f.box = cpu::Box(h);
+    constexpr double xyz[][3] = {{1.31, 1.57, 1.84}, {2.234, 1.729, 2.068}, {.958, 2.412, 1.531},
+                                 {3.72, 3.91, 4.24}, {4.518, 3.492, 4.589}, {3.859, 4.841, 4.041}};
+    for (int a = 0; a < f.nlocal(); ++a)
+    {
+        f.span(kAtom_tag)[a] = a + 1;
+        f.span(kAtom_atomic_number)[a] = a % 3 == 0 ? 8 : 1;
+        f.span(kAtom_x)[a] = xyz[a % 6][0] + (a / 6) * 5.31 + (wrap && a == 1 ? .83 : 0.);
+        f.span(kAtom_y)[a] = xyz[a % 6][1] + (wrap && a == 1 ? 5.68 : 0.);
+        f.span(kAtom_z)[a] = xyz[a % 6][2];
+    }
+    GFN1 method(0, 1, 0., DftbBoundary::lattice);
+    method.set_convergence(1e-9);
+    method.calc_forces(f);
+    EXPECT_NEAR(method.last_energy(), copies == 1 ? -314.020754665546 : -628.0563455810114, 1.e-4);
+    // q, Fx, Fy, Fz, first the primitive cell then both halves of the doubled cell.
+    constexpr double reference[][4] = {
+        {-.675203029, .149431146, .198556627, -.023047833}, {.339801153, -.254038359, .002306718, -.035390982},
+        {.335035344, .111325376, -.170738756, .092448650},  {-.681113373, -.065554913, -.231381044, .025991633},
+        {.339280431, -.196078925, .464263614, -.197332877}, {.342199475, .254915675, -.263007158, .137331410},
+        {-.674927803, .142450666, .195432667, -.020897893}, {.339609836, -.239976281, .004015049, -.037545373},
+        {.334847179, .104592291, -.168848507, .092431603},  {-.681019634, -.069854615, -.235027216, .025889657},
+        {.339310071, -.190610304, .465646214, -.197547440}, {.342180351, .253398089, -.261218193, .137669440},
+        {-.674927781, .142450391, .195432577, -.020897875}, {.339609846, -.239976060, .004015055, -.037545362},
+        {.334847147, .104592496, -.168848432, .092431582},  {-.681019656, -.069854812, -.235027195, .025889665},
+        {.339310094, -.190610146, .465646205, -.197547453}, {.342180350, .253398284, -.261218224, .137669449}};
+    for (int a = 0; a < f.nlocal(); ++a)
+    {
+        SCOPED_TRACE(a);
+        const auto& row = reference[a + 6 * (copies - 1)];
+        EXPECT_NEAR(f.span(kAtom_charge)[a], row[0], 1.e-4);
+        EXPECT_NEAR(f.span(kAtom_fx)[a], row[1], 1.e-3);
+        EXPECT_NEAR(f.span(kAtom_fy)[a], row[2], 1.e-3);
+        EXPECT_NEAR(f.span(kAtom_fz)[a], row[3], 1.e-3);
+    }
+}
+TEST(Gfn1Lattice, CalcForcesSkewWaterCell) { check_crystal(1, false); }
+TEST(Gfn1Lattice, CalcForcesWrappedHydrogen) { check_crystal(1, true); }
+TEST(Gfn1Lattice, CalcForcesDoubledCell) { check_crystal(2, false); }
+} // namespace
