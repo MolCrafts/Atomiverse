@@ -7,6 +7,7 @@
 #include <limits>
 #include <stdexcept>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -20,6 +21,7 @@
 
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 #include "support/reference.h"
+#include "support/wrapped_molecule.h"
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
@@ -73,9 +75,10 @@ TEST(GFN2, LaunchChecksCurrentMolecularRowsBeforeScc)
     context.md.full_pair_list = nullptr;
     reject();
     context.md.full_pair_list = &rows;
+    const int first = rows.ilist[0];
     rows.ilist[0] = rows.ilist[1];
     reject();
-    rows.ilist[0] = 0;
+    rows.ilist[0] = first;
     rows.cutoff = std::numeric_limits<double>::infinity();
     reject();
     rows.cutoff = 2.;
@@ -89,11 +92,13 @@ TEST(GFN2, LaunchRejectsMissingBond)
 {
     auto frame = qm::make_water();
     cpu::Evaluate driver;
+    driver.set_units("metal");
     driver.set_neighbor(cpu::NeighborList<>(.90, 0.));
     driver.on(evaluate::Phase::evaluate).add(GFN2{});
     EXPECT_THROW(driver.run(frame), std::runtime_error);
 }
 
+// xtb 6.8.0 (103e542), h2o_gfn2, same neutral singlet gradient settings as below.
 TEST(GFN2, LaunchRejectsSkinOnlyCoverageAfterStretch)
 {
     // Both H atoms stay in the stored list. Only the interaction cutoff is exceeded.
@@ -271,6 +276,131 @@ struct Molecule
 
     void read(atv_test::Reference& in) { in(name, energy, atoms); }
 };
+
+// xtb 6.8.0 (103e542), mol.xyz --gfn 2 --chrg 0 --uhf 0 --acc 0.01 --grad --norestart --json.
+// TOTAL ENERGY, partial charges and signed forces from the gradient block,
+// converted as above. Archived xtb.jsonl at b8e7e3a61c7e, rows 1-4.
+const std::array<Molecule, 4> molecules{
+    {{"h2o_gfn2",
+      -137.9721528920,
+      {{8, 0, 0, 0, -0.56298958, 0.1600932871, 0.2341292885, 0},
+       {1, 0.960000000028, 0, 0, 0.28150656, 0.0275682562, -0.1922635623, 0},
+       {1, -0.240000000007, 0.930000000027, 0, 0.28148303, -0.1876615433, -0.0418657262, 0}}},
+     {"h2o_gfn2_offeq_grad",
+      -137.6522003956,
+      {{8, 0, 0, 0, -0.54856706, 3.8691512422, 0.0999025788, 0},
+       {1, 1.10000000003, 0, 0, 0.27120137, -3.8829284519, -0.008330978, 0},
+       {1, -0.240000000007, 0.930000000027, 0, 0.27736569, 0.0137772097, -0.0915716008, 0}}},
+     {"h2o_gfn2_rotated_grad",
+      -137.6522003956,
+      {{8, 1.25000000004, -0.500000000015, 0.750000000022, -0.54856706, 1.3563187999, 2.6127350211, -2.5128324423},
+       {1, 1.61666666671, 0.23333333334, 0.016666666667, 0.27120137, -1.2998634693, -2.5913959606, 2.5830649827},
+       {1, 1.79000000005, -0.35000000001, 1.53000000005, 0.27736569, -0.0564553306, -0.0213390605, -0.0702325404}}},
+     {"formamide_gfn2_grad",
+      -289.5114420048,
+      {{6, 0.030000000001, -0.01, 0.020000000001, 0.25394772, 2.0461249258, 0.3671895136, 0.2859441853},
+       {8, 1.24000000004, 0.070000000002, -0.040000000001, -0.41600484, 0.0548993246, -0.5785525431, -0.1400543046},
+       {7, -0.68000000002, 1.12000000003, 0.090000000003, -0.25235832, -1.195857642, -0.5953017682, -0.0957921123},
+       {1, -0.450000000013, -0.990000000029, 0.120000000004, 0.02109207, -0.5391888015, 0.2249847908, -0.0786088561},
+       {1, -0.190000000006, 1.98000000006, -0.080000000002, 0.21171198, -0.0486140371, 0.0871017791, -0.0054077381},
+       {1, -1.67000000005, 1.03000000003, -0.030000000001, 0.18161138, -0.3173637698, 0.4945782279, 0.0339188257}}}}};
+
+TEST(GFN2, LaunchMatchesTaggedMoleculesAcrossPeriodicFaces)
+{
+    for (const auto& molecule : molecules)
+    {
+        SCOPED_TRACE(molecule.name);
+        const int n = static_cast<int>(molecule.atoms.size());
+        cpu::Frame frame(n);
+        // Several images lie in each row, including copies of the centre.
+        frame.box = cpu::Box::cubic(4.);
+        for (int i = 0; i < n; ++i)
+        {
+            const auto& atom = molecule.atoms[n - 1 - i];
+            frame.span(kAtom_tag)[i] = 10 + n - 1 - i;
+            frame.span(kAtom_atomic_number)[i] = static_cast<int>(atom[0]);
+            frame.span(kAtom_x)[i] = atom[1];
+            frame.span(kAtom_y)[i] = atom[2];
+            frame.span(kAtom_z)[i] = atom[3];
+        }
+        units::annotate(frame, "metal");
+        auto run = units::convert(frame, "nano");
+        cpu::Evaluate driver;
+        driver.set_units("nano");
+        driver.set_neighbor(cpu::NeighborList<>(.5, .03));
+        driver.set_evaluator(GFN2{});
+        driver.run(run);
+        const auto result = units::convert(run, "metal");
+        EXPECT_NEAR(result.meta.get(kEnergy), molecule.energy, 1e-4);
+        for (int i = 0; i < n; ++i)
+        {
+            const auto& atom = molecule.atoms.at(result.span(kAtom_tag)[i] - 10);
+            EXPECT_EQ(result.span(kAtom_atomic_number)[i], atom[0]);
+            EXPECT_NEAR(result.span(kAtom_charge)[i], atom[4], 1e-5);
+            EXPECT_NEAR(result.span(kAtom_fx)[i], atom[5], 1e-3);
+            EXPECT_NEAR(result.span(kAtom_fy)[i], atom[6], 1e-3);
+            EXPECT_NEAR(result.span(kAtom_fz)[i], atom[7], 1e-3);
+        }
+    }
+}
+
+TEST(GFN2, LaunchRefreshesMolecularRowsAndSpecies)
+{
+    auto frame = qm::make_water();
+    frame.box = cpu::Box{};
+    cpu::NeighborList<> neighbor(1.7, .3);
+    cpu::FramePairs pairs(frame, neighbor);
+    auto& context = pairs.context().runtime;
+    GFN2 method;
+    method.build({context, frame});
+    method.launch({context, frame, 0, 0, false});
+    EXPECT_NEAR(method.last_energy(), molecules[0].energy, 1e-4);
+    frame.meta.get(kEnergy) = 0.;
+    std::swap(frame.span(kAtom_atomic_number)[0], frame.span(kAtom_atomic_number)[1]);
+    std::swap(frame.span(kAtom_tag)[0], frame.span(kAtom_tag)[1]);
+    frame.span(kAtom_x)[0] = 1.10;
+    frame.span(kAtom_x)[1] = 0.;
+    std::copy_n(frame.span(kAtom_x).data(), 3, pairs.context().frame.span(kAtom_x).data());
+    neighbor.launch(pairs.context());
+    method.launch({context, frame});
+    EXPECT_NEAR(method.last_energy(), molecules[1].energy, 1e-4);
+    for (int i = 0; i < 3; ++i)
+    {
+        const auto& atom = molecules[1].atoms.at(frame.span(kAtom_tag)[i] - 1);
+        EXPECT_NEAR(method.last_charges()[i], atom[4], 1e-5);
+        EXPECT_NEAR(frame.span(kAtom_fx)[i], atom[5], 1e-3);
+        EXPECT_NEAR(frame.span(kAtom_fy)[i], atom[6], 1e-3);
+        EXPECT_NEAR(frame.span(kAtom_fz)[i], atom[7], 1e-3);
+    }
+}
+
+TEST(GFN2, EvaluateUsesPrivateRowsAsMoleculeExpands)
+{
+    auto parent = qm::make_h2();
+    cpu::FramePairs pairs(parent, 1., cpu::NeighborListMode::Half);
+    auto& runtime = pairs.context().runtime;
+    auto frame = qm::make_water();
+    GFN2 method;
+    method.prepare({runtime, frame});
+    method.evaluate({runtime, frame, 0, 0, false});
+    EXPECT_NEAR(frame.meta.get(kEnergy), molecules[0].energy, 1e-4);
+    frame.meta.get(kEnergy) = 0.;
+    frame.span(kAtom_x)[1] = 1.10;
+    method.evaluate({runtime, frame});
+    EXPECT_NEAR(frame.meta.get(kEnergy), molecules[1].energy, 1e-4);
+    EXPECT_NEAR(frame.span(kAtom_fx)[0], molecules[1].atoms[0][5], 1e-3);
+    EXPECT_NEAR(frame.span(kAtom_fx)[1], molecules[1].atoms[1][5], 1e-3);
+}
+
+TEST(GFN2, CalcEnergyPreservesWrappedConstFrame)
+{
+    auto frame = qm::make_stretched_water();
+    GFN2 method;
+    EXPECT_TRUE(method.calc_energy(std::as_const(frame)).converged);
+    EXPECT_NEAR(method.last_energy(), molecules[1].energy, 1e-4);
+    EXPECT_EQ(frame.meta.get(kEnergy), 0.);
+    atv_test::expect_wrap_changes_nothing(frame, [&](cpu::Frame& f) { method.calc_forces(f); }, 1e-8);
+}
 
 TEST(GFN2, ConstructorRejectsInvalidSpinCoupling)
 {
