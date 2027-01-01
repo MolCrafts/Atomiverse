@@ -45,6 +45,8 @@ def test_periodic_results(hydrogen):
     assert method.calc_forces(hydrogen).shape == (2, 3)
     stress = method.calc_stress(hydrogen)
     assert len(stress) == 6
+    assert method.last_electron_count() > 0
+    assert not method.last_occupations().size
     np.testing.assert_array_equal(stress, method.last_stress())
 
 

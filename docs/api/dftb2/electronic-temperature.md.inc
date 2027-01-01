@@ -35,12 +35,17 @@ print(d.last_internal_energy(), d.last_energy(), frame.meta["energy"])
 print(d.last_internal_energy() - d.last_e_rep() - d.last_e_disp())
 ```
 
-The default 0 K retains integer filling. Positive temperatures require an
-even electron count and singlet multiplicity. Use mio for a lattice or
-a cluster. With threeob use a cluster, including [molecular ions](#ionic-3ob).
-Periodic dispersion, shell spin, on-site correction, +U and TD-DFTB are
-incompatible with thermal filling. Molecular D3 contributes equally to
-both energies. At Γ alone the occupations sum to `last_electron_count()`.
+The default electronic temperature is 0 K. Above 0 K, mio clusters
+can use separate alpha and beta occupations at fixed multiplicity.
+Mio lattices and threeob clusters, including [molecular ions](#ionic-3ob),
+require a singlet for thermal filling.
+Periodic dispersion, on-site correction, +U and TD-DFTB are incompatible
+with thermal filling. Molecular D3 contributes equally to both energies.
+
+`last_electron_count()` gives the total valence electrons [e] of both
+spins per molecule or cell. At 0 K, `last_occupations()` is empty for
+open shells and meshes beyond Γ. The count is still available after
+convergence and returns to zero if the next evaluation fails.
 
 For a periodic mio calculation, supply the cell and choose a mesh.
 Omitting `set_k_points` gives Γ alone. This example uses a stretched

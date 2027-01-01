@@ -7,19 +7,13 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
-#include <numeric>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
 
 namespace ATV::cpu::semiempirical
 {
-double DFTB2::last_electron_count() const
-{
-    if (!occupations_.empty() && workspace_->periodic_filling)
-        return workspace_->periodic_filling->electron_count();
-    return std::accumulate(occupations_.begin(), occupations_.end(), 0.);
-}
+double DFTB2::last_electron_count() const { return workspace_ ? workspace_->electron_count : 0.; }
 
 std::array<double, 6> DFTB2::last_stress() const
 {
@@ -33,6 +27,7 @@ void DFTB2::invalidate_results()
 {
     workspace_->band_frame.reset();
     clear_results_();
+    workspace_->electron_count = 0.;
     workspace_->e_gb = workspace_->e_surface = 0.;
     e_disp_ = 0.;
     e_u_ = 0.;

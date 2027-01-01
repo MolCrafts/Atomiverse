@@ -167,7 +167,8 @@ struct DFTB2::Workspace
     std::vector<double> scaled;
     std::vector<double> spin_occupations;
     double spin_entropy = 0;
-    int pairs = -1;
+    int pairs = -1;             // Alpha electrons per cell, including unpaired electrons.
+    double electron_count = 0.; // Accepted result, independent of the next basis preparation.
     template <class Lookup>
     void prepare_filling(const Frame& frame, Lookup lookup)
     {

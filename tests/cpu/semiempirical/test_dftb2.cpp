@@ -112,6 +112,48 @@ TEST(DFTB2, SetSpinTakesEffectOnAPreparedMethod)
     EXPECT_GT(std::abs(d.last_energy() - pbe), 1e-6);
 }
 
+TEST(DFTB2, LastElectronCountIncludesBothSpinsWithoutOrbitalOccupations)
+{
+    // DFTB+ 26.1, mio-1-1 and 3ob-3-1, 0 K, collinear PBE spin, distances in A.
+    // dftbp_get_ref_charges gives H=1, N=5, O=6 e. Subtract the molecular charge.
+    for (auto sk : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        SCOPED_TRACE(sk == DftbSkSet::MioSketch ? "mio" : "3ob");
+        for (int z : {7, 8})
+        {
+            SCOPED_TRACE(z);
+            auto frame = qm::make_o2(z == 7 ? 1.15 : 1.21);
+            frame.span(kAtom_atomic_number)[0] = z;
+            DFTB2 method{sk, DftbBoundary::cluster, 0, z == 7 ? 2 : 3};
+            method.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+            method.set_convergence(1e-10);
+            method.set_max_iter(300);
+            method.calc_energy(frame);
+            EXPECT_TRUE(method.last_occupations().empty());
+            EXPECT_NEAR(method.last_electron_count(), z == 7 ? 11. : 12., 1e-10);
+        }
+    }
+}
+
+TEST(DFTB2, LastElectronCountClearsAfterFailedDoubletEvaluation)
+{
+    // DFTB+ 26.1, H2+ doublet at 1.06 A, 0 K. Two H reference charges of 1 e minus 1 e.
+    for (auto sk : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        SCOPED_TRACE(sk == DftbSkSet::MioSketch ? "mio" : "3ob");
+        auto frame = qm::make_h2(1.06);
+        DFTB2 ion{sk, DftbBoundary::cluster, 1, 2};
+        ion.set_spin(basis_data::kDftbSpinConstantsPbeHa, true);
+        EXPECT_EQ(ion.last_electron_count(), 0.);
+        ion.calc_forces(frame);
+        EXPECT_TRUE(ion.last_occupations().empty());
+        EXPECT_NEAR(ion.last_electron_count(), 1., 1e-10);
+        frame.span(kAtom_atomic_number)[0] = 8; // OH+ cannot be a doublet.
+        EXPECT_THROW(ion.calc_forces(frame), std::runtime_error);
+        EXPECT_EQ(ion.last_electron_count(), 0.);
+    }
+}
+
 TEST(DFTB2, SetKPointsRejectsEmptyAxisAndClusterMesh)
 {
     DFTB2 lattice{DftbSkSet::MioSketch};

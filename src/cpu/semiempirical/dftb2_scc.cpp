@@ -178,7 +178,6 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     if (n_occ > n_ao)
         throw std::runtime_error("DFTB2: n_occ exceeds basis size");
     prepare_gamma(n_at, n_ao, false);
-    pairs = n_occ;
     build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, gam.periodic(), H0, S, gam.molecular_rows());
 
     const auto n = static_cast<std::size_t>(gam.size());
@@ -577,6 +576,7 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
         throw std::runtime_error("DFTB2: no basis functions");
 
     const Occupancy occ = resolve_occupancy(n_elec, multiplicity);
+    pairs = occ.n_alpha;
     if (owner->shell_resolved_scc_ && !neighbors)
         throw std::invalid_argument("DFTB2: shell SCC needs a full molecular NeighborList");
     const internal::GammaLattice gam = owner->shell_resolved_scc_

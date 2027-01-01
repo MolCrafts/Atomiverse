@@ -99,7 +99,12 @@ TEST(DFTB2, CalcEnergyRejectsOpenDispersionAxis)
     f.box = cpu::Box(Mat3::diagonal(10, 10, 10), {true, true, false});
     DFTB2 method(DftbSkSet::MioSketch, DftbBoundary::cluster);
     method.set_dispersion(DftbD3{.periodic = true});
+    auto valid = qm::make_h2();
+    method.calc_energy(valid);
+    ASSERT_GT(method.last_electron_count(), 0.);
+    // Dispersion validates the box before the SCC loop starts.
     EXPECT_THROW((void)method.calc_energy(f), std::invalid_argument);
+    EXPECT_EQ(method.last_electron_count(), 0.);
 }
 
 TEST(DFTB2, SetDispersionReplacesD3WithD4AndRemovesIt)

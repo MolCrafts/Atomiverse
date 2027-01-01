@@ -78,6 +78,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | DFTB2 molecular GBSA | ✓ | ○ | Still kernel with OBC-II radii, exact or smoothed accessible area. DFTB+ 26.1 mio water and ammonium energies, charges and analytic forces. Isolated ion and intersecting spheres checked analytically. [evidence](../../tests/cpu/semiempirical/test_dftb2_gbsa.cpp) This supersedes the GBSA gap in the combined LC-DFTB row above. |
 | DFTB0 molecular Fermi filling | ✓ | ○ | Molecular mio-1-1 and 3ob-3-1 at fixed electron count. Occupations, entropy, internal and Mermin free energies, Mulliken charges and analytic forces. [evidence](../../tests/cpu/semiempirical/test_dftb0.cpp) |
 | DFTB2 molecular electric field | ✓ | ○ | Static field during SCC with mio-1-1 and 3ob-3-1. Energy shifts, Mulliken charges and forces against DFTB+ 26.1. [evidence](../../tests/cpu/semiempirical/test_dftb2_scc.cpp) |
+| DFTB2 valence electron count | ✓ | ○ | At 0 K, mio and 3ob report both spins even when orbital occupations are empty. DFTB+ 26.1 reference charges cover NO, O2, H2+ and a periodic H2 cell on full and folded meshes. [evidence](../../tests/cpu/semiempirical/test_dftb2.cpp) |
 
 ## 3. Extended tight binding (xTB)
 

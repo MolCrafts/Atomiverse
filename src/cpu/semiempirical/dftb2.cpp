@@ -117,6 +117,7 @@ void DFTB2::destroy(const DestroyContext& ctx)
 
 ATV::electronic::EnergyResult DFTB2::calc_energy(Frame& frame)
 {
+    workspace_->electron_count = 0.;
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_energy(native); });
@@ -131,6 +132,7 @@ ATV::electronic::EnergyResult DFTB2::calc_energy(Frame& frame)
 
 void DFTB2::calc_forces(Frame& frame)
 {
+    workspace_->electron_count = 0.;
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_forces(native); });
@@ -144,6 +146,7 @@ void DFTB2::calc_forces(Frame& frame)
 
 std::array<double, 6> DFTB2::calc_stress(Frame& frame)
 {
+    workspace_->electron_count = 0.;
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_stress(native); });
@@ -163,6 +166,7 @@ bool DFTB2::provides_system_stress() const
 
 void DFTB2::launch(const LaunchContext& ctx)
 {
+    workspace_->electron_count = 0.;
     if (units::needs_conversion(ctx.frame, "electronic"))
     {
         units::evaluate_in(ctx.frame, "electronic", [&](Frame& native) {

@@ -13,7 +13,7 @@ import atomiverse as atv
 import molpy
 import numpy as np
 from catalog import ROTATIONS, SLLOD_CONTINUATIONS, AdiabaticPath, Case, HeatFlux, UnrestrictedImpulse, cases, dftb2
-from systems import System, argon, rigid_waters, three_atoms, water
+from systems import System, argon, hydrogen_cell, rigid_waters, three_atoms, water
 
 KB = 8.617333262e-5  # [eV/K]
 
@@ -111,6 +111,11 @@ class Contact(Case):
     needs: tuple[str, ...] = ("ATV_BUILD_MD", "ATV_BUILD_FEM", "ATV_BUILD_POTENTIALS")
 
 
+class Dftb2ElectronCount(Case):
+    name = "dftb2-electron-count"
+    needs = ("ATV_BUILD_SEMIEMPIRICAL",)
+
+
 class ProjectedSolid(Case):
     name = "mass-projection"
     needs = ("ATV_BUILD_MD", "ATV_BUILD_FEM", "ATV_BUILD_POTENTIALS")
@@ -128,6 +133,7 @@ class DrivenNph(Case):
 
 ROWS = [
     AdiabaticPath(),
+    Dftb2ElectronCount(),
     HeatFlux(),
     Contact("continuum-contact", 0.001),
     ProjectedSolid(),
@@ -170,6 +176,17 @@ def _run(row, dt, steps, samples=20):
     if row.driver is _adaptive:
         assert 0 < min(intervals) < max(intervals) <= dt
     return np.array(energies) - energies[0], max(momenta)
+
+
+@cases("row", (row for row in ROWS if isinstance(row, Dftb2ElectronCount)))
+def test_sampling_preserves_electrons_per_cell(row, check):
+    frame = hydrogen_cell().frame()
+    method = dftb2("lattice")
+    method.calc_energy(frame)
+    gamma = method.last_occupations().sum()
+    method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
+    method.calc_energy(frame)
+    check("electrons_per_cell", abs(method.last_electron_count() - gamma), 1e-10, "e")
 
 
 @cases("row", (row for row in ROWS if isinstance(row, VoronoiTessellation)))

@@ -321,8 +321,9 @@ class DFTB2 : public cpu::Semiempirical,
     ///         Empty at 0 K for open shells or meshes beyond Gamma.
     ///         Valid until evaluation or mesh change.
     std::span<const double> last_occupations() const { return occupations_; }
-    /// @brief Sum of the reported occupations with k-point weights.
-    /// @return Electron count [e].
+    /// @brief Converged valence electron count for both spins, including k-point weights.
+    /// @return Electrons [e] per molecule or cell, even when last_occupations() is empty.
+    ///         Zero before the first evaluation or after a failed evaluation.
     double last_electron_count() const;
     /// @brief Last electronic entropy.
     /// @return S/kB [dimensionless].
