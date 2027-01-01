@@ -1,13 +1,13 @@
 /// @file src/cpu/semiempirical/gfn2.cpp
 /// GFN2-xTB energy (H/C/N/O/F/P/S): native static tables.
 #include "atomiverse/cpu/semiempirical/gfn2.h"
-#include "alpb_field.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "cpcmx.h"
 #include "gfn1_mixing.h"
 #include "gfn2_lattice.h"
+#include "gfn_born.h"
 #include "result_units.h"
 #include "xtb_multipoles.h"
 #include "xtb_system.h"
@@ -562,29 +562,31 @@ void GFN2::set_electric_field(const std::array<double, 3>& field)
 
 void GFN2::set_solvation(std::optional<Solvation> model)
 {
+    if (const auto* gbsa = model ? std::get_if<GBSA>(&*model) : nullptr)
+    {
+        if (!gbsa->solvent || *gbsa != GBSA{*gbsa->solvent})
+            throw std::invalid_argument("GFN2: choose a fitted GBSA solvent by name without changing the parameters");
+    }
     if (model == solvation_)
         return;
     if (boundary_ == DftbBoundary::lattice)
-        throw std::invalid_argument("GFN2: ALPB and CPCM-X require cluster boundary");
+        throw std::invalid_argument("GFN2: solvation requires cluster boundary");
     if (model && std::holds_alternative<CPCMX>(*model) && electronic_temperature_ > 0.1)
         throw std::invalid_argument("GFN2: CPCM-X requires integer occupations, use electronic_temperature=0 K");
     if (evaluation_)
         throw std::logic_error("GFN2: set solvation before build");
-    solvation_ = model;
+    solvation_ = std::move(model);
     reach_.reset();
     clear_results_();
 }
 
 void GFN2::prepare_cutoff_(const Frame& frame)
 {
-    if (solvation_ && std::holds_alternative<ALPB>(*solvation_) && frame.nlocal() > 0)
+    reach_.reset();
+    if (solvation_ && !uses_cpcmx_() && frame.nlocal() > 0)
     {
         clear_results_();
         reach_ = internal::molecular_cutoff(frame);
-    }
-    else
-    {
-        reach_.reset();
     }
 }
 
@@ -722,7 +724,7 @@ struct GFN2::Evaluation
     double refresh = 0.0;
     bool predicting = false;
 
-    std::optional<internal::AlpbField> solvent;
+    std::optional<internal::GfnBorn> solvent;
     scf::D4Result d4;
     std::vector<Grad3> g;
     std::vector<double> dEdcn;
@@ -1558,7 +1560,7 @@ void GFN2::Evaluation::shift(bool trial)
     aes_eval(mom_in);
     add_field(mom_in);
     if (solvent)
-        solvent->energy(mom_in.q, vq);
+        solvent->add_potential(mom_in.q, vq);
     else if (screening)
         conductor->polarize(mom_in.q, vq);
     if (!trial || previous <= update_dispersion)
@@ -1716,7 +1718,7 @@ double GFN2::Evaluation::energy()
 {
     const double e_aes = aes_eval(mom);
     const double e_field = add_field(mom);
-    const double solvation = solvent ? solvent->energy(mom.q, vq) : 0.;
+    const double solvation = solvent ? solvent->add_potential(mom.q, vq) : 0.;
     m.solvation_ev_ = solvation * units::kHartreeInEv;
     d4 = d4_of(mom, true);
     for (int a = 0; a < n_at; ++a)
@@ -2627,11 +2629,22 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
     if (width_eh > 0.)
         mixer = internal::ChargeMixer(m.mix_beta(), internal::gfn1_history_depth(static_cast<int>(nsh)));
     occupations.resize(nbf);
+    m.orbital_energies_.reserve(nbf);
     m.occupations_.reserve(nbf);
     if (m.uses_cpcmx_())
         conductor = std::make_unique<internal::Conductor>(nat);
     else if (m.solvation_)
-        solvent.emplace(internal::AlpbFit::gfn2, std::get<ALPB>(*m.solvation_).solvent(), n_at);
+    {
+        if (const auto* alpb = std::get_if<ALPB>(&*m.solvation_))
+            solvent.emplace(internal::AlpbFit::gfn2, alpb->solvent(), n_at);
+        else
+        {
+            const auto& gbsa = std::get<GBSA>(*m.solvation_);
+            if (!gbsa.solvent)
+                throw std::logic_error("GFN2: a fitted GBSA solvent name is required");
+            solvent.emplace(*gbsa.solvent, n_at);
+        }
+    }
     xyz.resize(nat);
     shells.resize(nsh);
     ao_shell.resize(nbf);
@@ -2941,7 +2954,7 @@ void GFN2::build(const BuildContext& ctx)
     if (solvation_ || provides_system_stress())
     {
         if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
-            throw std::invalid_argument("GFN2 lattice, ALPB and CPCM-X require a registered full NeighborList");
+            throw std::invalid_argument("GFN2 lattice and solvation require a registered full NeighborList");
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
             const auto values = ctx.frame.span(key);
@@ -3001,6 +3014,14 @@ void GFN2::invalidate_inputs(InputChange changes, const BuildContext& ctx)
         evaluation_->lattice->prepare(ctx.frame.box);
 }
 
+double GFN2::last_homo_lumo_gap() const
+{
+    const auto alpha = static_cast<std::size_t>(n_occ_);
+    if (alpha == 0 || alpha >= orbital_energies_.size())
+        return std::numeric_limits<double>::quiet_NaN();
+    return orbital_energies_[alpha] - orbital_energies_[alpha - 1];
+}
+
 double GFN2::last_electron_count() const { return std::accumulate(occupations_.begin(), occupations_.end(), 0.); }
 
 void GFN2::clear_results_()
@@ -3008,6 +3029,7 @@ void GFN2::clear_results_()
     Semiempirical::clear_results_();
     gas_ev_ = screened_ev_ = std::numeric_limits<double>::quiet_NaN();
     mutable_scc_iterations_() = 0;
+    orbital_energies_.clear();
     occupations_.clear();
     entropy_ = 0.;
     scc_residual_ = 0.;
@@ -3029,6 +3051,11 @@ void GFN2::launch(const LaunchContext& ctx)
     if (!evaluation_)
         throw std::logic_error("GFN2: build before launch");
     const auto out = evaluation_->run(ctx);
+    // The final diagonalization gives every level even when only occupied
+    // vectors were back-transformed. Undo the parameter conversion for spectra.
+    const auto& levels = evaluation_->alpha_channel.energies;
+    orbital_energies_.resize(levels.size());
+    std::ranges::transform(levels, orbital_energies_.begin(), [](double eh) { return eh / kXtbEvInHartree; });
     occupations_ = evaluation_->occupations;
     entropy_ = evaluation_->entropy;
     internal_energy_ = out.energy_eh * units::kHartreeInEv;

@@ -1,7 +1,6 @@
 /// @file src/cpu/semiempirical/gfn1.cpp
 /// GFN1-xTB energy and analytic nuclear forces (H/C/N/O/P/S).
 #include "atomiverse/cpu/semiempirical/gfn1.h"
-#include "alpb_field.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/dynamics/atom_sort.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -11,6 +10,7 @@
 #include "gfn1_mixing.h"
 #include "gfn1_predictor.h"
 #include "gfn1_symmetry.h"
+#include "gfn_born.h"
 
 #include <algorithm>
 #include <array>
@@ -117,7 +117,7 @@ struct ThermalScc
 {
     Gfn1System sys;
     SccOut out;
-    std::optional<internal::AlpbField> solvent;
+    std::optional<internal::GfnBorn> solvent;
     double solvation = 0;
     std::unique_ptr<internal::ChargeMixer> mixer;
     std::vector<double> q_out, q_at, ao_shift;

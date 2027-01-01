@@ -321,6 +321,22 @@ void bind_semiempirical(nb::module_& m)
     nb::class_<ALPB>(m, "ALPB", "Implicit solvent in the equal-volume standard state.")
         .def(nb::init<std::string_view>(), nb::arg("solvent"))
         .def_prop_ro("solvent", &ALPB::solvent);
+
+    using cpu::semiempirical::GBSA;
+    nb::class_<GBSA>(m, "GBSA", "Molecular reaction field and solvent-accessible surface.")
+        .def(nb::init<std::string_view>(), nb::arg("solvent"),
+             "Fitted GFN2 solvent in the equal-volume standard state.")
+        .def_ro("solvent", &GBSA::solvent, "Solvent name for GFN2 or None for DFTB2.")
+        .def(nb::init<double, std::map<int, double>, double, double, double>(), nb::arg("dielectric"), nb::arg("radii"),
+             nb::arg("surface_tension"), nb::arg("probe_radius") = 1.4, nb::arg("smoothing") = 0.)
+        .def_prop_ro(
+            "dielectric", [](const GBSA& model) -> double { return model.dielectric; },
+            "Relative solvent permittivity.")
+        .def_ro("radii", &GBSA::radii, "Intrinsic radii by atomic number [Å].")
+        .def_ro("surface_tension", &GBSA::surface_tension, "Surface free energy per area [eV/Å²].")
+        .def_ro("smoothing", &GBSA::smoothing, "Surface half-width [Å]. Zero uses exact patches.")
+        .def_ro("probe_radius", &GBSA::probe_radius, "Probe radius [Å].");
+
     bind_energy_result(m);
     bind_gfn1<cpu::semiempirical::GFN1, cpu::Component>(m, "GFN1", "cpu");
 #ifdef ATV_HAS_CUDA
@@ -466,22 +482,24 @@ void bind_semiempirical(nb::module_& m)
              "Pass (0, 0, 0) to remove it. Nonzero fields require cluster boundary.")
         .def_prop_ro("electric_field", &GFN2::electric_field, "Uniform electric field [Eh/(e·Bohr)], initially zero.");
     bind_last_bond_orders(gfn2);
-    gfn2.def(
-            "set_solvation", [](GFN2& self, CPCMX model) { self.set_solvation(model); }, nb::arg("model"),
-            "Select CPCMX for molecular energies with integer occupations. No CPCM-X gradients.")
-        .def(
-            "set_solvation", [](GFN2& self, std::optional<ALPB> model) { self.set_solvation(model); },
-            nb::arg("model").none(), "Use a molecular ALPB solvent during SCC or None for vacuum.")
+    gfn2.def("set_solvation", &GFN2::set_solvation, nb::arg("model").none(),
+             "Use ALPB or fitted GBSA during molecular SCC, CPCMX for energies with integer occupations, "
+             "or None for vacuum. CPCM-X gradients are unavailable.")
         .def_prop_ro("solvation", &GFN2::solvation, nb::rv_policy::copy)
         .def("last_gas_energy", &GFN2::last_gas_energy, "CPCM-X gas energy in Frame units.")
         .def("last_screened_energy", &GFN2::last_screened_energy, "CPCM-X conductor energy in Frame units.")
         .def("last_solvation_energy", &GFN2::last_solvation_energy,
-             "ALPB energy at the accepted density or CPCM-X solution minus gas energy in Frame units.");
+             "ALPB or GBSA energy at the accepted density or CPCM-X solution minus gas energy in Frame units.");
     bind_scc_controls(gfn2);
     bind_entries(gfn2);
     bind_cell_stress(gfn2);
     bind_last_results(gfn2);
     bind_last_scc(gfn2);
+    gfn2.def(
+            "last_orbital_energies", [](const GFN2& method) { return to_vector_array(method.last_orbital_energies()); },
+            "Ascending levels [eV], alpha for separate spin channels. Owned copy, empty without a result.")
+        .def("last_homo_lumo_gap", &GFN2::last_homo_lumo_gap,
+             "Gap [eV] at the integer alpha count before smearing. NaN without a spectrum or frontier pair.");
     bind_last_thermal(gfn2);
 
     nb::class_<SlaterKosterSet>(m, "SlaterKosterSet",
@@ -665,16 +683,6 @@ void bind_semiempirical(nb::module_& m)
     bind_last_scc(dftb3);
     bind_last_thermal(dftb3);
 
-    using cpu::semiempirical::GBSA;
-    nb::class_<GBSA>(m, "GBSA", "Molecular reaction field and solvent-accessible surface.")
-        .def(nb::init<double, std::map<int, double>, double, double, double>(), nb::arg("dielectric"), nb::arg("radii"),
-             nb::arg("surface_tension"), nb::arg("probe_radius") = 1.4, nb::arg("smoothing") = 0.)
-        .def_ro("dielectric", &GBSA::dielectric, "Relative solvent permittivity.")
-        .def_ro("radii", &GBSA::radii, "Intrinsic radii by atomic number [Å].")
-        .def_ro("surface_tension", &GBSA::surface_tension, "Surface free energy per area [eV/Å²].")
-        .def_ro("smoothing", &GBSA::smoothing, "Surface half-width [Å]. Zero uses exact patches.")
-        .def_ro("probe_radius", &GBSA::probe_radius, "Probe radius [Å].");
-
     using cpu::semiempirical::DftbD4;
     nb::class_<DftbD4>(m, "DftbD4",
                        "Molecular D4(BJ) with EEQ2019 charges summing to DFTB2.charge. "
@@ -758,6 +766,8 @@ void bind_semiempirical(nb::module_& m)
                             "integrals, with the atomic charges relaxed self-consistently. Costs "
                             "roughly a thousandth of a Gaussian-basis DFT solve and agrees with "
                             "reference energies on the same parameter set.\n\n"
+                            "For mio clusters with atomic SCC and atomic spin, P and S use s, p and d orbitals. "
+                            "See required mio-1-1 citations in benchmarks/perf/semiempirical/MIO.md.\n\n"
                             "SK set, boundary, charge, multiplicity and temperature are given at "
                             "construction, the other settings through the set_* methods. The same "
                             "object is a force source for MD and geometry optimisation.");

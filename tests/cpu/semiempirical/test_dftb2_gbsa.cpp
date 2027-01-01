@@ -13,6 +13,64 @@ namespace
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
 
+// Check the public expressions without making a missing form break the whole test executable.
+template <class Solvent>
+void check_explicit_cavities(DFTB2& method)
+{
+    // A zero surface term leaves just the electrostatic reaction field.
+    EXPECT_TRUE((requires { method.set_solvation(Solvent{78.4, {{1, 1.2}}}); }));
+    // Request smoothing while keeping the default probe radius.
+    EXPECT_TRUE((requires {
+        method.set_solvation(
+            Solvent{.dielectric = 78.4, .radii = {{1, 1.2}}, .surface_tension = .002, .smoothing = .3});
+    }));
+}
+
+TEST(DFTB2, SetSolvationAcceptsExplicitCavityWithDefaults)
+{
+    DFTB2 method(DftbSkSet::MioSketch, DftbBoundary::cluster);
+    check_explicit_cavities<GBSA>(method);
+    EXPECT_NO_THROW(method.set_solvation(GBSA{78.4, {{1, 1.2}}, .002}));
+    EXPECT_NO_THROW(method.set_solvation(GBSA{78.4, {{1, 1.2}}, .002, 1.4}));
+    EXPECT_NO_THROW(method.set_solvation(GBSA{78.4, {{1, 1.2}}, .002, 1.4, .3}));
+    EXPECT_THROW(method.set_solvation(GBSA{78.4, {}, .002}), std::invalid_argument);
+    EXPECT_THROW(method.set_solvation(GBSA{78.4, {{1, 1.2}}, -.002}), std::invalid_argument);
+}
+
+template <class Solvent>
+void check_dielectric_scaling(Solvent cavity)
+{
+    if constexpr (requires { cavity.dielectric *= .5; })
+    {
+        const double original = cavity.dielectric;
+        cavity.dielectric *= .5;
+        EXPECT_DOUBLE_EQ(cavity.dielectric, original * .5);
+    }
+    else
+    {
+        ADD_FAILURE() << "An explicit cavity must allow scaling the dielectric";
+    }
+}
+
+TEST(DFTB2, SetSolvationUsesOnlyPermittivityFromCopiedDielectric)
+{
+    DFTB2 method(DftbSkSet::MioSketch, DftbBoundary::cluster);
+    const GBSA water{"water"};
+    EXPECT_THROW(method.set_solvation(water), std::invalid_argument);
+
+    const double epsilon = water.dielectric;
+    const GBSA numeric{epsilon, {{1, 1.2}}, .002};
+    EXPECT_NO_THROW(method.set_solvation(numeric));
+    check_dielectric_scaling(numeric);
+
+    const GBSA copied{water.dielectric, {{1, 1.2}}, .002};
+    EXPECT_FALSE(copied.solvent);
+    EXPECT_DOUBLE_EQ(copied.dielectric, epsilon);
+    EXPECT_DOUBLE_EQ(copied.probe_radius, numeric.probe_radius);
+    EXPECT_DOUBLE_EQ(copied.smoothing, numeric.smoothing);
+    EXPECT_NO_THROW(method.set_solvation(copied));
+}
+
 TEST(DFTB2, LaunchGbsaRequiresCompleteMolecularList)
 {
     auto frame = atv_test::semiempirical::make_h2();

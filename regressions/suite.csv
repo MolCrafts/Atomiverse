@@ -108,6 +108,7 @@ semiempirical.gfn2-fermi,semiempirical/gfn2-molecular-fermi-filling
 semiempirical.gfn2-alpb,semiempirical/gfn2-alpb
 semiempirical.gfn2-multipoles,semiempirical/gfn2-molecular-dipole-and-quadrupole
 semiempirical.gfn2-cpcmx,semiempirical/gfn2-cpcm-x-in-water
+semiempirical.gfn2-gbsa,semiempirical/gfn2-gbsa
 semiempirical.gfn2-open-shell,semiempirical/gfn2
 semiempirical.gfn2-periodic,semiempirical/gfn2-periodic-energy-and-forces
 semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization
@@ -344,6 +345,7 @@ potentials.ewald-per-atom,force-fields/direct-ewald-per-atom-energy-and-virial
 scf.f12-pairs,post-hf/occupied-slater-geminal-and-yukawa-matrix-elements
 potentials.solvation-windows,sampling/mbar-absolute-solvation-bar-campaigns
 scf.uadc3-ip,excited-states/unrestricted-ip-adc-3-on-uhf
+semiempirical.gfn2-orbitals,semiempirical/gfn2-orbital-spectrum
 semiempirical.gfn1-orbitals,semiempirical/gfn1-orbital-spectrum
 md.smd-couple,molecular-dynamics/steered-dynamics-lammps-fix-smd-cvel-couple
 path.metad-history,sampling/well-tempered-metad-1d
@@ -387,6 +389,7 @@ scf.dhf-gaunt,hartree-fock/dhf-gaunt
 scf.romp2-gradient,post-hf/romp2-gradient
 scf.rks-d4,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces
 scf.uks-d4,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces
+semiempirical.dftb2-ps,semiempirical/sk-beyond-h-c-n-o
 semiempirical.dftb2-gbsa,semiempirical/dftb2-molecular-gbsa
 semiempirical.dftb2-shell-scc,semiempirical/molecular-shell-resolved-scc
 semiempirical.dftb2-onsite,semiempirical/on-site-correction

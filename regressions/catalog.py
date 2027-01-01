@@ -615,6 +615,12 @@ def gfn2_cpcmx(frame):
     return method.last_energy()
 
 
+def gfn2_gbsa():
+    method = atv.semiempirical.GFN2()
+    method.set_solvation(atv.semiempirical.GBSA("water"))
+    return method
+
+
 def gfn2_field():
     method = atv.semiempirical.GFN2()
     method.set_electric_field((0.001, -0.001, 0.0005))
@@ -994,6 +1000,13 @@ def _gfn1_alpb():
 
 def _gfn1_gap(frame):
     method = atv.semiempirical.GFN1(electronic_temperature=10000)
+    method.set_convergence(1e-11)
+    method.calc_energy(frame)
+    return method.last_homo_lumo_gap()
+
+
+def _gfn2_gap(frame):
+    method = atv.semiempirical.GFN2(electronic_temperature=10000)
     method.set_convergence(1e-11)
     method.calc_energy(frame)
     return method.last_homo_lumo_gap()
@@ -3512,6 +3525,7 @@ METHODS = [
     Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2]), frozenset({SYMMETRY}), (_SQM,)),
     Method("lc-dftb", water, energy_only(_lc_dftb), frozenset({SYMMETRY, SIZE}), (_SQM,)),
     Method("dftb2-hubbard", _skew_water, evaluator(_dftb2_hubbard), frozenset({STRESS}), (_SQM,)),
+    Method("dftb2-ps", phosphine_sulfide, evaluator(lambda: dftb2("cluster")), _ISOLATED, (_SQM,), separation=800.0),
     Method("dftb2-gbsa", water, evaluator(dftb2_gbsa), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-shell-scc", water, evaluator(dftb2_shell_scc), _ISOLATED, (_SQM,)),
     # Axial strains keep the laboratory field fixed when the cell is put in triangular form.
@@ -3555,8 +3569,10 @@ METHODS = [
     # The H3PS dipole interaction falls as R^-3 and still exceeds the energy bound at 400 Å.
     Method("gfn2-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,), separation=800.0),
     Method("gfn2-fermi", lambda: hydrogen(2.5), evaluator(lambda: atv.semiempirical.GFN2(electronic_temperature=10000)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("gfn2-orbitals", water, energy_only(_gfn2_gap), frozenset({SYMMETRY}), (_SQM,)),
     Method("gfn2-alpb", water, evaluator(gfn2_alpb), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-cpcmx", water_box, energy_only(gfn2_cpcmx), frozenset({SYMMETRY}), (_SQM,)),
+    Method("gfn2-gbsa", water, evaluator(gfn2_gbsa), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-field", water, evaluator(gfn2_field), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-periodic", _skew_water, evaluator(gfn2_lattice), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn2-stress", water_box, evaluator(gfn2_lattice), frozenset({FORCE, STRESS}), (_SQM,)),

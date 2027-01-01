@@ -421,3 +421,113 @@ TEST(DFTB2, CalcForcesFermiFillsEachSpinAtFixedMultiplicity)
         }
     }
 }
+
+// DFTB+ 26.1, mio-1-1 v1.1.0, neutral clusters at 0 K, SCCTolerance=1e-10 e,
+// atomic SCC, MaxAngularMomentum H=s, C/N/O=p and P/S=d. Coordinates in
+// Angstrom converted to Bohr. results.tag mermin_energy, gross_atomic_charges
+// and forces converted to eV, e and eV/Angstrom. The cluster stress is the
+// virial of these signed reference forces divided by the box volume.
+TEST(DFTB2, CalcForcesMioPhosphorusAndSulfur)
+{
+    struct Atom
+    {
+        int z;
+        double xyz[3];
+        double charge;
+        double force[3];
+    };
+    auto check = [](double energy, const std::vector<Atom>& atoms) {
+        cpu::Frame frame(static_cast<int>(atoms.size()));
+        frame.box = cpu::Box::cubic(12.);
+        for (std::size_t i = 0; i < atoms.size(); ++i)
+        {
+            frame.span(kAtom_atomic_number)[i] = atoms[i].z;
+            frame.span(kAtom_x)[i] = atoms[i].xyz[0];
+            frame.span(kAtom_y)[i] = atoms[i].xyz[1];
+            frame.span(kAtom_z)[i] = atoms[i].xyz[2];
+        }
+        DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
+        method.set_convergence(1e-10);
+        method.set_max_iter(300);
+        method.calc_forces(frame);
+        EXPECT_NEAR(method.last_energy(), energy, 1e-5);
+        const std::array components{frame.span(kAtom_fx), frame.span(kAtom_fy), frame.span(kAtom_fz)};
+        for (std::size_t i = 0; i < atoms.size(); ++i)
+        {
+            EXPECT_NEAR(frame.span(kAtom_charge)[i], atoms[i].charge, 1e-5);
+            for (int k = 0; k < 3; ++k)
+                EXPECT_NEAR(components[k][i], atoms[i].force[k], 1e-4);
+        }
+        const auto stress = method.calc_stress(frame);
+        constexpr int axes[][2] = {{0, 0}, {1, 1}, {2, 2}, {0, 1}, {0, 2}, {1, 2}};
+        for (std::size_t k = 0; k < stress.size(); ++k)
+        {
+            const auto [i, j] = axes[k];
+            double virial = 0.;
+            for (const auto& a : atoms)
+                virial += a.xyz[i] * a.force[j];
+            EXPECT_NEAR(stress[k], virial / frame.box.volume(), 1e-5);
+        }
+    };
+    check(-77.5804335353275,
+          {
+              {15, {0.03, 0.01, -0.04}, -0.08058808279, {-0.97050756806, -0.23258410212, 1.27007465576}},
+              {1, {1.39, 0.2, 0.13}, 0.03593941369, {0.94100571395, 0.14613243519, -0.05169171190}},
+              {1, {-0.33, 1.36, 0.17}, 0.02911641004, {-0.02629610545, 0.33046307535, -0.32825444846}},
+              {1, {-0.18, -0.21, 1.4}, 0.01553225906, {0.05579795956, -0.24401140843, -0.89012849540}},
+          });
+    check(-85.7339957743353,
+          {
+              {1, {0.15, -1.31, 0.2}, 0.14804443589, {-0.19411113255, -0.07340303019, 0.04025930223}},
+              {16, {0.01, 0.02, 0.05}, -0.30091093540, {-0.64187151425, -0.27347243427, 0.13710709310}},
+              {1, {1.29, 0.23, -0.18}, 0.15286649951, {0.83598264680, 0.34687546446, -0.17736639533}},
+          });
+    check(-377.1440823293518,
+          {
+              {15, {0.03, 0.01, -0.04}, 0.90328792250, {1.14643919620, -1.63748382418, 2.34160898053}},
+              {16, {1.08, 1.2, 1.1}, -0.66593524217, {1.33941361135, 0.97503764985, 0.88420837559}},
+              {8, {-0.94, -0.91, 0.9}, -0.34399867934, {1.24429026805, -0.51137137419, -1.29529518824}},
+              {6, {-2.26, -0.51, 1.2}, 0.05489034530, {-0.25893918142, 0.23377544297, 0.04088014575}},
+              {7, {-0.92, 0.98, -0.97}, -0.47136928537, {-0.68527220294, 0.18439015970, -1.57258500269}},
+              {1, {0.86, -0.87, -0.82}, -0.05316545741, {-0.61315368324, -0.24794133888, -0.08297707674}},
+              {1, {-2.92, -1.34, 0.98}, 0.04618280794, {-0.59571629523, -0.50729755544, -0.10697387124}},
+              {1, {-2.54, 0.35, 0.58}, 0.03691711221, {-0.32000937394, 0.21219504756, 0.15350318578}},
+              {1, {-2.33, -0.27, 2.26}, 0.06527692216, {-0.10871954477, 0.22141281272, 0.44002590532}},
+              {1, {-1.88, 0.75, -1.11}, 0.20209220355, {-1.15426718575, -0.03431166282, -0.58497670863}},
+              {1, {-0.65, 1.94, -1.04}, 0.22582135063, {0.00593439170, 1.11159464269, -0.21741874541}},
+          });
+    check(-268.5452699523557,
+          {
+              {1, {0.1, 1.27, 0.33}, 0.16446510428, {-1.27388164085, 1.19442358150, 0.30289893593}},
+              {16, {0, 0, 0}, -0.16277271619, {-0.35209617260, -0.34515139322, -0.36840446976}},
+              {16, {2.04, 0.18, 0.01}, -0.12572881003, {0.82038995035, -0.56140884213, -1.54319049248}},
+              {15, {2.53, -0.42, 1.98}, 0.08350174876, {-0.11444602426, -0.13910471043, 1.91139390625}},
+              {15, {4.73, -0.33, 1.78}, -0.04034665576, {0.96855847504, 0.15534998382, -0.05143374733}},
+              {1, {2.42, -1.84, 1.95}, 0.02681188315, {-0.06830806047, -0.31103971392, -0.27690240800}},
+              {1, {4.86, 0.94, 2.41}, 0.02478458688, {0.12047731593, 0.15301548261, -0.04157940336}},
+              {1, {5.1, -1.05, 2.95}, 0.02928485890, {-0.10069384313, -0.14608438824, 0.06721767875}},
+          });
+}
+
+TEST(DFTB2, LaunchMioSulfurNeedsFullMolecularRows)
+{
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(12.);
+    frame.span(kAtom_atomic_number)[0] = 16;
+    frame.span(kAtom_atomic_number)[1] = frame.span(kAtom_atomic_number)[2] = 1;
+    frame.span(kAtom_x)[1] = 1.34;
+    frame.span(kAtom_y)[2] = 1.31;
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    cpu::Context ctx;
+    method.build({ctx, frame});
+    ASSERT_NE(method.as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(method.neighbor_list_mode(), cpu::NeighborListMode::Full);
+    EXPECT_THROW(method.launch({ctx, frame}), std::invalid_argument);
+    cpu::FramePairs short_list(frame, 1.5, cpu::NeighborListMode::Full);
+    ctx.md.full_pair_list = short_list.context().runtime.md.full_pair_list;
+    EXPECT_THROW(method.launch({ctx, frame}), std::invalid_argument);
+    cpu::FramePairs full_list(frame, 2., cpu::NeighborListMode::Full);
+    ctx.md.full_pair_list = full_list.context().runtime.md.full_pair_list;
+    method.launch({ctx, frame});
+    EXPECT_TRUE(method.converged());
+}

@@ -84,6 +84,15 @@ class GFN2 : public cpu::Semiempirical,
     /// @return Temperature [K].
     [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
 
+    /// @brief Accepted SCC eigenvalues in ascending order, including virtual levels.
+    /// @return Spatial levels [eV] (alpha for separate spin channels), empty without a result.
+    ///         Valid until the next evaluation or change of settings.
+    [[nodiscard]] std::span<const double> last_orbital_energies() const { return orbital_energies_; }
+
+    /// @brief Level spacing at the integer alpha electron count before thermal smearing.
+    /// @return Gap [eV], or NaN without a result or when either frontier level is absent.
+    [[nodiscard]] double last_homo_lumo_gap() const;
+
     /// @brief Spin-summed occupations, by level index within each spin channel.
     /// @return Electrons per orbital [e], empty without a result.
     [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
@@ -120,15 +129,15 @@ class GFN2 : public cpu::Semiempirical,
     [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
 
     /// @brief Molecular solvent model.
-    using Solvation = std::variant<ALPB, CPCMX>;
+    using Solvation = std::variant<GBSA, ALPB, CPCMX>;
 
     /// @brief Replace the molecular solvent before build.
-    /// @param model ALPB for energies and forces, CPCM-X for energies with integer
-    ///        occupations, or std::nullopt for vacuum.
+    /// @param model ALPB or fitted GBSA for energies and forces, CPCM-X for energies
+    ///        with integer occupations, or std::nullopt for vacuum.
     void set_solvation(std::optional<Solvation> model);
     /// @return Current solvent model or nullopt for vacuum.
     [[nodiscard]] const std::optional<Solvation>& solvation() const { return solvation_; }
-    /// @brief ALPB free energy at the accepted density including the fitted shift,
+    /// @brief ALPB or GBSA free energy at the accepted density including the fitted shift,
     ///        or CPCM-X solution minus gas free energy at 298.15 K.
     /// @return Energy in Frame units, zero in vacuum, NaN before success.
     [[nodiscard]] double last_solvation_energy() const
@@ -250,6 +259,7 @@ class GFN2 : public cpu::Semiempirical,
     DftbBoundary boundary_;
     double spin_scale_;
     double electronic_temperature_;
+    std::vector<double> orbital_energies_;
     std::vector<double> occupations_;
     double entropy_ = 0, internal_energy_ = 0;
     std::array<double, 3> electric_field_{};
