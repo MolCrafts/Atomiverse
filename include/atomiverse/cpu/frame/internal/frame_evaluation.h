@@ -14,11 +14,15 @@ class FrameEvaluation
     explicit FrameEvaluation(Method& method) : method_(method) {}
     ~FrameEvaluation()
     {
-        if constexpr (requires { method_.invalidate_results(); })
-        {
-            if (std::uncaught_exceptions() > exceptions_)
-                method_.invalidate_results();
-        }
+        if (std::uncaught_exceptions() > exceptions_)
+            invalidate(method_);
+    }
+
+    // Python may reject a Frame before entering the native run.
+    static void invalidate(Method& method)
+    {
+        if constexpr (requires { method.invalidate_results(); })
+            method.invalidate_results();
     }
 
     FrameEvaluation(const FrameEvaluation&) = delete;

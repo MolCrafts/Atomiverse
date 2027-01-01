@@ -96,7 +96,7 @@ def test_cm5_mixed_evaluators_keep_charges_in_frame_order(water):
 
 
 @needs("ATV_BUILD_POTENTIALS")
-@pytest.mark.parametrize("failure", ["missing_list", "invalid_units"])
+@pytest.mark.parametrize("failure", ["missing_list", "invalid_units", "missing_charge"])
 def test_cm5_mounted_failure_before_preparation_and_recovery(water, failure):
     method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster)
     method.set_solvation(se.GBSA(78.4, {1: 1.2, 6: 1.7, 8: 1.52}, 0))
@@ -108,6 +108,13 @@ def test_cm5_mounted_failure_before_preparation_and_recovery(water, failure):
         with pytest.raises(RuntimeError, match="no neighbor list"):
             driver.run(water)
         driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.1))
+    elif failure == "missing_charge":
+        driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.1))
+        driver.set_evaluator(atv.potentials.pair.CoulCut(5.0))
+        del water["atoms"]["charge"]
+        with pytest.raises(RuntimeError, match="PairCoulCut requires a charge column"):
+            driver.run(water)
+        water["atoms"].insert("charge", np.zeros(3))
     else:
         driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.1))
         water.meta["units_style"] = "unknown"
