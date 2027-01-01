@@ -258,9 +258,13 @@ TEST(DFTB2, PrepareNeighborCellResizesMolecularRowsBeforeLaunch)
         auto method = qm::one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster});
         method.build({ctx, frame});
         if (shell)
+        {
             method.set_shell_resolved_scc(true);
+        }
         else
+        {
             method.set_dispersion(DftbD4{});
+        }
         method.launch({ctx, frame});
 
         // A change of atom count requires preparation, even when the list is complete.
