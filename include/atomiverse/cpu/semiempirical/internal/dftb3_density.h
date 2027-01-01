@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb3_kmesh.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb_spin.h"
 #include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 
 namespace ATV::cpu::semiempirical
@@ -25,9 +26,12 @@ class Dftb3Density
     [[nodiscard]] double angstrom_per_length() const { return to_angstrom; }
     [[nodiscard]] double frame_energy(double ev) const { return ev * from_ev; }
     double prepare_geometry(Frame& frame, const DFTB3& method, const std::array<double, 96>& derivatives,
-                            const DftbImages* images = nullptr);
+                            const DftbImages* images = nullptr, const PairList* molecule = nullptr);
 
-    // q and next are electron excesses [e], opposite in sign to gross charges.
+    // Mix electron excesses [e] followed by alpha minus beta populations [e].
+    [[nodiscard]] std::size_t population_count() const { return n + (spin ? spin->layout.shift.size() : 0); }
+    void initialize(std::vector<double>& q) const;
+    const std::vector<double>& charges(const std::vector<double>& q);
     void shift(const std::vector<double>& q);
     void diagonalize();
     double populations(const std::vector<double>& q, std::vector<double>& next);
@@ -37,13 +41,25 @@ class Dftb3Density
     };
     [[nodiscard]] Energy energy_ev(const std::vector<double>& q, double repulsion_ha) const;
     void publish(Frame& frame, const std::vector<double>& q, bool want_forces, bool accumulate,
-                 const DftbImages* images);
+                 const DftbImages* images, const PairList* molecule = nullptr);
 
   private:
     /// @cond
     friend class ATV::cpu::semiempirical::DFTB3;
     /// @endcond
+    struct Spin
+    {
+        ShellSpin layout;
+        std::vector<double> charge, magnetic, diag;
+        linalg::RealMatrix h, p;
+        linalg::RealVector eps;
+    };
+    std::optional<Spin> spin;
+    int unpaired;
     int bind_atoms(Frame& frame);
+    void bind_spin(const DFTB3& method);
+    void magnetic_shift(const std::vector<double>& q);
+    double spin_energy(const std::vector<double>& q, std::vector<double>& moments);
     int n, m;
     std::vector<int> species, offset;
     std::vector<const basis_data::Dftb3obElement*> el;

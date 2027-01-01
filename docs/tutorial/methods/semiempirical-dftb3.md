@@ -2,10 +2,10 @@
 
 ## Molecular 3ob-3-1
 
-Use a neutral closed-shell molecule containing H, C, N or O. The molecular
+Use a neutral molecule containing H, C, N or O. The molecular
 calculation uses raw distances even when the Frame carries a box. It does
-not include periodic images, spin polarization, cell stress or dispersion.
-Supply the published Hubbard derivatives in Hartree explicitly. The table
+not include periodic images, cell stress or dispersion.
+For closed shells, supply the published Hubbard derivatives in Hartree explicitly. The table
 is indexed by atomic number. The read-only property `method.hubbard_du_ha`
 returns `None` until you set the table, then returns the supplied values.
 An absent table, a nonfinite entry or a zero
@@ -66,6 +66,43 @@ fluctuations and an empty mixing history.
 The stopping criterion is the maximum change in atomic population in e.
 The defaults are `tol = 1e-8`, `max_iter = 50` and `mix_beta = 0.65`
 for 3ob. Exhausting the budget raises an error.
+
+### Molecular collinear spin
+
+For a radical, choose the multiplicity \(2S+1\) at construction. A doublet
+has one more alpha than beta electron. A triplet has two more.
+Open shells start with the published 3ob Hubbard derivatives. For example,
+evaluate the amidogen radical at 0 K with positions in angstrom.
+
+```python
+se = atv.semiempirical
+radical = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([7, 1, 1], dtype=np.uint32),
+            "x": np.array([0.0, 1.07, -0.53]),
+            "y": np.array([0.0, 0.05, 0.97]),
+            "z": np.array([0.0, 0.0, 0.14]),
+        }
+    }
+)
+radical.meta["units_style"] = "electronic"
+model = se.DFTB3(se.DftbSkSet.threeob, multiplicity=2)
+model.set_spin(se.kDftbSpinConstantsPbeHa, shell_resolved=True)
+forces = model.calc_forces(radical)
+print(model.last_energy(), model.last_e3(), model.last_mulliken_spin())
+```
+
+The spin constants are in Hartree. By default each atom uses the diagonal
+entry for its outer shell. With `shell_resolved=True` the full matrix couples
+s and p populations. In both cases the solver mixes charge and spin together
+until the largest change in either falls below the SCC tolerance.
+The atomic moments are alpha minus beta Mulliken populations in electrons.
+The energy includes half the contraction of these spin populations with
+their magnetic shifts. The cubic term uses the total charge fluctuation.
+Standalone calls provide the full molecular neighbor list. For a driver,
+register a full list spanning the entire molecule because the charge
+interaction extends beyond the orbital cutoff.
 
 ### Hydrogen damping
 

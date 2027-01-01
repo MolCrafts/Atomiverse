@@ -19,6 +19,7 @@
 #include "atomiverse/core/log.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_hubbard_derivs.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
@@ -210,4 +211,119 @@ TEST(DFTB3, SetKPointsRequiresPeriodicThreeObAndNonnegativeWeights)
     }
     method.set_k_points(electronic::KPointList{{{0., 0., 0.}}, {5.}});
     EXPECT_EQ(method.as_neighbor_consumer(), nullptr);
+}
+
+// DFTB+ 26.1 results.tag, neutral 3ob-3-1 NH2 doublet and CH2 triplet, 0 K.
+// ThirdOrderFull, DampXH exponent 4, HubbardDerivs H/C/N = -.1857/-.1492/-.1535 Ha.
+// Collinear spin, H Wss = -.072 Ha. NH2 uses N Wpp = -.026 Ha (atomic), CH2 uses
+// C (ss,sp,ps,pp) = (-.031,-.025,-.025,-.023) Ha (shell resolved).
+// Positions below in Å times 1.8897261245650618 for Bohr input. SCC 1e-10 e.
+// mermin_energy [Ha], gross_atomic_charges and gross_atomic_spins [e], forces [Ha/Bohr].
+// At stationarity dE/d(scale of all HubbardDerivs) = E3. Centered difference
+// at 1 +/- .001 using 15-digit energies, with the same 1e-5 eV bound as E.
+TEST(DFTB3, CalcForcesMatchesCollinearRadicals)
+{
+    struct Pin
+    {
+        int z;
+        int multiplicity;
+        bool resolved;
+        double energy, cubic;
+        double charge[3], spin[3], force[3][3];
+    };
+    constexpr Pin pins[] = {{7,
+                             2,
+                             false,
+                             -3.04985357183780,
+                             -.000921982785007103,
+                             {-.455217402815795, .231068819216226, .224148583599568},
+                             {1.11709404209929, -.056072985731416, -.0610210563678714},
+                             {{-.00537742260212155, .0309230301842321, .00438736542159224},
+                              {-.0296406387218650, .0100601762034699, .00161076555335609},
+                              {.0350180613239865, -.0409832063877020, -.00599813097494833}}},
+                            {6,
+                             3,
+                             true,
+                             -2.29435586626138,
+                             -.000170150044942474,
+                             {-.332973767440010, .169925784140299, .163047983299710},
+                             {2.09107193730231, -.0441481170772315, -.0469238202250748},
+                             {{-.00843954491334131, .0307889763377205, .00438863713873058},
+                              {.0127854252272727, -.0124339935815590, -.00183400058440852},
+                              {-.00434588031393143, -.0183549827561615, -.00255463655432206}}}};
+    for (const auto& pin : pins)
+    {
+        SCOPED_TRACE(pin.multiplicity);
+        auto f = qm::make_water();
+        f.span(kAtom_atomic_number)[0] = pin.z;
+        f.span(kAtom_x)[1] = 1.07;
+        f.span(kAtom_y)[1] = .05;
+        f.span(kAtom_x)[2] = -.53;
+        f.span(kAtom_y)[2] = .97;
+        f.span(kAtom_z)[2] = .14;
+        DFTB3 method{DftbSkSet::ThreeOb, pin.multiplicity};
+        method.set_spin(basis_data::kDftbSpinConstantsPbeHa, pin.resolved);
+        method.set_convergence(1e-10);
+        method.set_max_iter(300);
+        method.calc_forces(f);
+        EXPECT_LE(method.last_scc_residual(), 1e-10);
+        EXPECT_NEAR(method.last_energy(), pin.energy * units::kHartreeInEv, 1e-5);
+        EXPECT_NEAR(method.last_e3(), pin.cubic * units::kHartreeInEv, 1e-5);
+        ASSERT_EQ(method.last_mulliken_spin().size(), 3U);
+        for (int a = 0; a < 3; ++a)
+        {
+            EXPECT_NEAR(method.last_charges()[a], pin.charge[a], 1e-5);
+            EXPECT_NEAR(method.last_mulliken_spin()[a], pin.spin[a], 1e-5);
+            int axis = 0;
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            {
+                EXPECT_NEAR(f.span(key)[a], pin.force[a][axis] * units::kHartreePerBohrInEvPerAngstrom, 1e-4);
+                ++axis;
+            }
+        }
+    }
+}
+
+TEST(DFTB3, CalcEnergyRejectsIncompatibleSpinAndMissingConstants)
+{
+    auto f = qm::make_h2();
+    EXPECT_THROW(DFTB3(DftbSkSet::ThreeOb, 0), std::invalid_argument);
+    EXPECT_THROW(DFTB3(DftbSkSet::MioSketch, 2), std::invalid_argument);
+    DFTB3 triplet{DftbSkSet::ThreeOb, 3};
+    EXPECT_THROW(triplet.calc_energy(f), std::invalid_argument);
+    auto bad = basis_data::kDftbSpinConstantsPbeHa;
+    bad.front().w_ha[0][0] = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(triplet.set_spin(bad), std::invalid_argument);
+    triplet.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+    EXPECT_THROW((void)triplet.td_casida(f, 1), std::invalid_argument);
+    triplet.calc_forces(f);
+    // The beta channel is empty. Each H carries one alpha electron.
+    ASSERT_EQ(triplet.last_mulliken_spin().size(), 2U);
+    for (double moment : triplet.last_mulliken_spin())
+        EXPECT_NEAR(moment, 1., 1e-10);
+    f.span(kAtom_atomic_number)[0] = 8;
+    EXPECT_THROW(triplet.calc_energy(f), std::runtime_error);
+    EXPECT_TRUE(triplet.last_mulliken_spin().empty());
+    f.span(kAtom_atomic_number)[0] = 1;
+    f.span(kAtom_atomic_number)[1] = 8;
+    DFTB3 high_spin{DftbSkSet::ThreeOb, 6};
+    high_spin.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+    EXPECT_THROW(high_spin.calc_energy(f), std::invalid_argument);
+}
+
+TEST(DFTB3, LaunchRequiresCompleteMolecularSpinList)
+{
+    auto f = qm::make_h2();
+    DFTB3 method{DftbSkSet::ThreeOb, 3};
+    method.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+    cpu::Context ctx;
+    method.build({ctx, f});
+    EXPECT_THROW(method.launch({ctx, f, 0, 0}), std::runtime_error);
+    cpu::FramePairs short_list(f, .5, cpu::NeighborListMode::Full);
+    ctx.md.full_pair_list = short_list.context().runtime.md.full_pair_list;
+    EXPECT_THROW(method.launch({ctx, f, 0, 0}), std::runtime_error);
+    cpu::FramePairs complete(f, 2., cpu::NeighborListMode::Full);
+    ctx.md.full_pair_list = complete.context().runtime.md.full_pair_list;
+    EXPECT_NO_THROW(method.launch({ctx, f, 0, 0}));
+    method.destroy({ctx, f});
 }

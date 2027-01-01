@@ -46,6 +46,12 @@ struct ForceScratch3ob
     }
 };
 
+// Combine both spin channels after the band energy has consumed H0.
+void spin_force_densities_3ob(ForceScratch3ob& scratch, const linalg::RealMatrix& alpha, const linalg::RealMatrix& beta,
+                              const linalg::RealVector& eps, const linalg::RealVector& eps_beta, int n_alpha,
+                              int n_beta, const std::vector<double>& magnetic, linalg::RealMatrix& density,
+                              const linalg::RealMatrix& density_beta, linalg::RealMatrix& work);
+
 // Open positions are already unwrapped. Ignore periodic copies and visit
 // each owned pair once, including distant partners in the 1/R charge tail.
 template <class Visit>
@@ -62,7 +68,7 @@ void molecular_bonds_3ob(const PairList& list, int a, Visit&& visit)
             visit(b);
     }
     if (count != list.inum - 1)
-        throw std::runtime_error("DFTB2: register a full NeighborList covering the entire molecule");
+        throw std::runtime_error("DFTB: register a full NeighborList covering the entire molecule");
 }
 
 class DftbImages;

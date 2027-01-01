@@ -26,7 +26,7 @@ namespace ATV::cpu::semiempirical
 /// third-order charge fluctuation (\(U^{\mathrm{d}}\), \(\Gamma_{AB}\)) +
 /// pair repulsive. Integrals, onsite energies and Hubbard \(U\) come from
 /// static 3ob-3-1 or mio-style tables. Third-order Hubbard derivatives
-/// \(U^{\mathrm d}=dU/dq\) are **not** in those tables: supply them explicitly.
+/// \(U^{\mathrm d}=dU/dq\) are **not** in those tables: supply them explicitly for a closed shell.
 /// An unsupported element or missing pair throws.
 ///
 /// The SCC potential is the exact derivative
@@ -47,8 +47,10 @@ namespace ATV::cpu::semiempirical
 ///
 /// **ThreeOb:** The default cluster ignores the Frame cell. Select
 /// DftbBoundary::lattice for full 3D sampling (Γ by default), Ewald electrostatics,
-/// image-summed orbitals and repulsion, and configurable DampXH. Both use
-/// neutral closed shells and publish gross Mulliken charges.
+/// image-summed orbitals and repulsion, and configurable DampXH. The lattice requires a
+/// closed shell. A molecular multiplicity above one uses collinear spin at
+/// 0 K. Supply spin constants with set_spin(). A mounted open shell needs
+/// a full NeighborList spanning all atoms for the Coulomb tail.
 ///
 /// **MioSketch PBC:** Γ-point lattice-image walk for H⁰/S, γ/Γ, repulsive, and analytic
 /// forces (same shape as DFTB2 MioSketch). Closed shell only; no multi-k,
@@ -75,17 +77,24 @@ class DFTB3 : public cpu::Semiempirical,
     ///        cluster, or MioSketch in its image sum. MioSketch with the 3ob
     ///        \(U^{\mathrm d}\) mixes two sets and matches no published
     ///        parameterization.
-    explicit DFTB3(DftbSkSet sk_set)
-        : DFTB3(sk_set, sk_set == DftbSkSet::MioSketch ? DftbBoundary::lattice : DftbBoundary::cluster)
+    /// @param multiplicity Spin multiplicity 2S+1, dimensionless.
+    explicit DFTB3(DftbSkSet sk_set, int multiplicity = 1)
+        : DFTB3(sk_set, sk_set == DftbSkSet::MioSketch ? DftbBoundary::lattice : DftbBoundary::cluster, multiplicity)
     {
     }
 
     /// @brief Select a 3ob cluster or three-dimensional lattice with Ewald SCC.
     /// @param sk_set Slater–Koster set.
     /// @param boundary Spatial boundary. MioSketch only accepts lattice.
-    DFTB3(DftbSkSet sk_set, DftbBoundary boundary)
-        : SccControls("DFTB3", 50, sk_set == DftbSkSet::ThreeOb ? 0.65 : 0.3), sk_set_(sk_set), boundary_(boundary)
+    /// @param multiplicity Spin multiplicity 2S+1, dimensionless.
+    DFTB3(DftbSkSet sk_set, DftbBoundary boundary, int multiplicity = 1)
+        : SccControls("DFTB3", 50, sk_set == DftbSkSet::ThreeOb ? 0.65 : 0.3), sk_set_(sk_set), boundary_(boundary),
+          multiplicity_(multiplicity)
     {
+        if (multiplicity < 1 || (multiplicity > 1 && boundary != DftbBoundary::cluster))
+            throw std::invalid_argument("DFTB3: multiplicity must be positive and open shells require a 3ob cluster");
+        if (multiplicity > 1)
+            hubbard_du_ha_ = basis_data::k3obHubbardDerivsHa;
         if (sk_set == DftbSkSet::ThreeOb)
             hydrogen_damping_ = 4.0;
         if ((boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice) ||
@@ -100,14 +109,30 @@ class DFTB3 : public cpu::Semiempirical,
     /// @return Cluster or three-dimensional lattice.
     [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
 
+    /// @return Fixed spin multiplicity 2S+1.
+    [[nodiscard]] int multiplicity() const { return multiplicity_; }
+    /// @brief Set the on-site collinear spin interaction for a 3ob molecule.
+    /// @param w_ha Spin constants by element [Ha].
+    /// @param shell_resolved Use full shell matrices instead of the outer-shell diagonal.
+    void set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_resolved = false);
+    /// @return Supplied spin constants [Ha].
+    [[nodiscard]] const auto& spin_w_ha() const { return spin_w_ha_; }
+    /// @return Whether s and p spin populations are mixed separately.
+    [[nodiscard]] bool shell_resolved_spin() const { return shell_resolved_spin_; }
+    /// @return Atomic Mulliken alpha minus beta populations [e] in frame order.
+    [[nodiscard]] const std::vector<double>& last_mulliken_spin() const { return last_spin_; }
+
     using Sampling = std::variant<ATV::electronic::MonkhorstPack, ATV::electronic::KPointList>;
     /// @brief Set the Brillouin-zone quadrature for a periodic 3ob cell at zero temperature.
     /// @param sampling Regular mesh or explicit fractional coordinates with nonnegative relative weights.
     void set_k_points(Sampling sampling);
     /// @return Configured sampling, defaulting to Γ alone.
     [[nodiscard]] const Sampling& k_points() const { return sampling_; }
-    /// @return Full image consumer for sampling beyond a single Γ point.
-    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override { return mesh_ ? this : nullptr; }
+    /// @return Full list consumer for open shells or sampling beyond a single Γ point.
+    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
+    {
+        return mesh_ || multiplicity_ > 1 ? this : nullptr;
+    }
     /// @return Required reach for screening, Ewald and orbital images [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
     /// @return Both directions of the periodic image rows.
@@ -132,7 +157,7 @@ class DFTB3 : public cpu::Semiempirical,
     [[nodiscard]] std::optional<double> hydrogen_damping() const { return hydrogen_damping_; }
 
     /// @brief Set the Hubbard derivatives \(U^{\mathrm d}=dU/dq\). Every
-    ///        element of an evaluated Frame needs one; there is no default.
+    ///        element needs one. Open shells start with the published 3ob table.
     /// @param derivatives_ha Value per atomic number [Ha], finite. Zero marks
     ///        an element without a value, except that an explicit all-zero table
     ///        selects the second-order limit for a ThreeOb cluster. The published 3ob-3-1 table is
@@ -198,7 +223,7 @@ class DFTB3 : public cpu::Semiempirical,
     /// @brief Last third-order term \(E^{(3)}\) in the units of last_energy().
     [[nodiscard]] double last_e3() const { return in_frame_units_(e3_); }
 
-    /// @brief SCC residual max|Δq_out − Δq_in| at exit [e]; below `tol()`
+    /// @brief Maximum charge or spin residual at exit [e]; below `tol()`
     ///        whenever `launch` returned (it throws otherwise).
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
@@ -218,6 +243,11 @@ class DFTB3 : public cpu::Semiempirical,
     bool warned_mixed_set_ = false;
     DftbSkSet sk_set_;
     DftbBoundary boundary_;
+    int multiplicity_;
+    bool shell_resolved_spin_ = false;
+    std::vector<basis_data::DftbSpinConstant> spin_w_ha_;
+    std::vector<double> last_spin_;
+    void clear_results_() override;
     std::optional<double> hydrogen_damping_;
     std::optional<std::array<double, 96>> hubbard_du_ha_;
 };
