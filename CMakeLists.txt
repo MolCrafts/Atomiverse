@@ -390,6 +390,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/nddo_method.cpp
         src/cpu/semiempirical/scc_method.cpp
         src/cpu/semiempirical/semiempirical.cpp
+        src/cpu/semiempirical/slater_koster_set.cpp
         src/cpu/semiempirical/am1.cpp
         src/cpu/semiempirical/gasteiger.cpp
         src/cpu/semiempirical/rm1.cpp
@@ -397,21 +398,31 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/pm3.cpp
         src/cpu/semiempirical/dftb2.cpp
         src/cpu/semiempirical/dftb2_3ob.cpp
+        src/cpu/semiempirical/dftb2_3ob_assembly.cpp
+        src/cpu/semiempirical/dftb2_3ob_charges.cpp
         src/cpu/semiempirical/dftb2_3ob_lattice.cpp
+        src/cpu/semiempirical/dftb2_3ob_prepare.cpp
+        src/cpu/semiempirical/dftb2_3ob_scc.cpp
         src/cpu/semiempirical/dftb2_compute.cpp
         src/cpu/semiempirical/dftb2_dispersion.cpp
+        src/cpu/semiempirical/dftb2_electric_field.cpp
         src/cpu/semiempirical/dftb2_forces.cpp
         src/cpu/semiempirical/dftb2_forces_field.cpp
         src/cpu/semiempirical/dftb2_forces_kmesh.cpp
         src/cpu/semiempirical/dftb2_gbsa.cpp
         src/cpu/semiempirical/dftb2_hamiltonian.cpp
         src/cpu/semiempirical/dftb2_hubbard.cpp
+        src/cpu/semiempirical/dftb2_lc.cpp
+        src/cpu/semiempirical/dftb2_mio_launch.cpp
+        src/cpu/semiempirical/dftb2_mio_populations.cpp
         src/cpu/semiempirical/dftb2_onsite.cpp
         src/cpu/semiempirical/dftb2_periodic.cpp
         src/cpu/semiempirical/dftb2_predictor.cpp
         src/cpu/semiempirical/dftb2_results.cpp
         src/cpu/semiempirical/dftb2_scc.cpp
         src/cpu/semiempirical/dftb2_scc_kmesh.cpp
+        src/cpu/semiempirical/dftb2_scc_restricted.cpp
+        src/cpu/semiempirical/dftb2_scc_unrestricted.cpp
         src/cpu/semiempirical/dftb2_spin.cpp
         src/cpu/semiempirical/stda_xtb.cpp
         src/cpu/semiempirical/stda_xtb_orbitals.cpp
@@ -423,6 +434,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb_3ob_sk.cpp
         src/cpu/semiempirical/dftb3_3ob.cpp
         src/cpu/semiempirical/dftb3.cpp
+        src/cpu/semiempirical/dftb3_dispersion.cpp
         src/cpu/semiempirical/dftb3_kmesh.cpp
         src/cpu/semiempirical/dftb3_lattice.cpp
         src/cpu/semiempirical/dftb3_scc.cpp
@@ -441,11 +453,20 @@ if(ATV_BUILD_SEMIEMPIRICAL)
     list(
         APPEND ATOMIVERSE_SRCS
         src/cpu/semiempirical/alpb_field.cpp
+        src/cpu/semiempirical/cpcmx.cpp
         src/cpu/semiempirical/gfn1.cpp
         src/cpu/semiempirical/gfn1_alpb.cpp
+        src/cpu/semiempirical/gfn1_bond_orders.cpp
+        src/cpu/semiempirical/gfn1_build.cpp
+        src/cpu/semiempirical/gfn1_geometry.cpp
         src/cpu/semiempirical/gfn1_lattice.cpp
+        src/cpu/semiempirical/gfn1_neighbors.cpp
+        src/cpu/semiempirical/gfn1_results.cpp
+        src/cpu/semiempirical/gfn1_scc.cpp
         src/cpu/semiempirical/gfn2.cpp
+        src/cpu/semiempirical/gfn2_gbsa.cpp
         src/cpu/semiempirical/gfn2_lattice.cpp
+        src/cpu/semiempirical/gfn_born.cpp
         src/cpu/semiempirical/ipea.cpp
     )
     if(NOT ATV_BUILD_PW)

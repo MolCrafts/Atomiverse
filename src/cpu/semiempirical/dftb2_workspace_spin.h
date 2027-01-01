@@ -1,0 +1,154 @@
+/// @file src/cpu/semiempirical/dftb2_workspace_spin.h
+/// @brief Prepare species-dependent charge, spin and predictor storage.
+#pragma once
+
+#include "dftb2_workspace_filling.h"
+#include "dftb2_workspace_gamma.h"
+#include "dftb2_workspace_state.h"
+
+#include <algorithm>
+#include <stdexcept>
+#include <string>
+
+#include "atomiverse/core/frame_schema.h"
+
+namespace ATV::cpu::semiempirical::internal::dftb2
+{
+
+inline constexpr const char* kDftbSpinHowto = "; call set_spin(basis_data::kDftbSpinConstantsPbeHa)";
+
+} // namespace ATV::cpu::semiempirical::internal::dftb2
+
+namespace ATV::cpu::semiempirical
+{
+
+inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
+{
+    spin_species.clear();
+    const auto* numbers = frame.span(kAtom_atomic_number).data();
+    has_d_shell = owner->sk_set_ == DftbSkSet::MioSketch &&
+                  std::any_of(numbers, numbers + frame.nlocal(), [](int z) { return z == 15 || z == 16; });
+    if (has_d_shell && (owner->boundary_ != DftbBoundary::cluster || owner->shell_resolved_scc_ || owner->onsite_ ||
+                        (owner->multiplicity_ > 1 && owner->shell_resolved_spin_)))
+    {
+        throw std::invalid_argument(
+            "DFTB2: mio P and S need boundary=cluster, atomic SCC and atomic spin without on-site correction");
+    }
+    if (owner->shell_resolved_scc_ || has_d_shell)
+    {
+        reference.clear();
+        hubbard.clear();
+        charge_offsets.assign(1, 0);
+        for (int a = 0; a < frame.nlocal(); ++a)
+        {
+            const auto& el = internal::dftb2::element_row(numbers[a]);
+            reference.push_back(!owner->shell_resolved_scc_ || el.n_ao == 1 ? el.n_val : 2.);
+            hubbard.push_back(el.hubbard_u);
+            if (owner->shell_resolved_scc_ && el.n_ao > 1)
+            {
+                reference.push_back(el.n_val - 2.);
+                hubbard.push_back(el.hubbard_p);
+            }
+            charge_offsets.push_back(static_cast<int>(reference.size()));
+        }
+        shell_dq.resize(reference.size());
+        owner->last_shell_populations_.reserve(reference.size());
+    }
+    prepare_basis(frame);
+    if (solvent)
+    {
+        reaction.reserve(frame.nlocal());
+        dV.resize(frame.nlocal());
+        if (owner->shell_resolved_scc_)
+            solvent_dq.resize(frame.nlocal());
+    }
+    if (owner->sk_set_ != DftbSkSet::MioSketch && frame.nlocal() > 0)
+    {
+        prepare_filling(frame, [this](int z) -> const auto& { return sk_element(z); });
+        prepare_3ob(frame);
+    }
+    // A failed filling or spin-table check must not cache this species order.
+    spin_species.assign(numbers, numbers + frame.nlocal());
+    prepare_predictor();
+}
+
+inline void DFTB2::Workspace::prepare_predictor()
+{
+    if (weights.empty())
+        return;
+    const auto n = spin_species.size();
+    predictor_species.reserve(n);
+    const auto size = charge_count() + (shells ? shell_in.size() : n);
+    prediction.resize(size);
+    accepted.resize(size);
+    // A failed solve on a smaller system must not truncate valid history.
+    if (history.size() < size * weights.size())
+        history.resize(size * weights.size());
+}
+
+inline void DFTB2::Workspace::prepare_basis(const Frame& frame)
+{
+    const int n = frame.nlocal();
+    if (owner->has_hubbard_u() && owner->boundary_ == DftbBoundary::lattice)
+        dV.resize(n);
+    const auto* species = frame.span(kAtom_atomic_number).data();
+    if (owner->multiplicity_ == 1 || !owner->shell_resolved_spin_)
+        shells.reset();
+    if (owner->multiplicity_ == 1)
+    {
+        if (owner->electronic_temperature_ > 0 && n > 0 && owner->sk_set_ == DftbSkSet::MioSketch)
+        {
+            prepare_filling(frame, internal::dftb2::element_row);
+        }
+        owner->occupations_.reserve((has_d_shell ? 9 : 4) * static_cast<std::size_t>(n));
+        if (owner->range_separation_ && n > 0)
+            prepare_lc(frame);
+        if (owner->onsite_)
+        {
+            if (!onsite)
+                onsite.emplace();
+            onsite->prepare({species, static_cast<std::size_t>(n)}, *owner->onsite_);
+            mixer.reset(onsite->packed_size(), owner->mix_beta());
+        }
+        atomic_w.assign(n, 0.0);
+        return;
+    }
+    if (owner->spin_w_ha_.empty())
+    {
+        throw std::invalid_argument(std::string("DFTB2: an open shell needs spin constants") +
+                                    internal::dftb2::kDftbSpinHowto);
+    }
+    if (owner->electronic_temperature_ > 0)
+    {
+        std::size_t orbitals = 0;
+        for (int a = 0; a < n; ++a)
+            orbitals += internal::dftb2::element_row(species[a]).n_ao;
+        spin_occupations.resize(2 * orbitals);
+        owner->occupations_.reserve(2 * orbitals);
+        scaled.reserve(orbitals * orbitals);
+    }
+    if (!owner->shell_resolved_spin_)
+    {
+        internal::collapse_spin_w_ev(owner->spin_w_ha_, {species, static_cast<std::size_t>(n)}, atomic_w);
+        return;
+    }
+    // Refill in current row order, retaining all capacity on permutation.
+    if (!shells)
+        shells.emplace();
+    shells->offset.resize(1);
+    shells->ao_shell.clear();
+    shells->w_ev.clear();
+    for (int a = 0; a < n; ++a)
+    {
+        const int nao = owner->sk_set_ != DftbSkSet::MioSketch ? sk_element(species[a]).n_ao
+                                                               : internal::dftb2::element_row(species[a]).n_ao;
+        shells->append(species[a], nao, owner->spin_w_ha_);
+    }
+    owner->last_spin_.reserve(n);
+    shell_in.resize(shells->shift.size());
+    shell_out.resize(shell_in.size());
+    if (owner->sk_set_ == DftbSkSet::MioSketch)
+        prepare_gamma(n, static_cast<int>(shells->ao_shell.size()), true);
+}
+
+} // namespace ATV::cpu::semiempirical

@@ -114,7 +114,7 @@ cpu::Frame periodic_water()
 void apply_density_map(cpu::Frame& frame, const DFTB3& method, cpu::semiempirical::internal::Dftb3Density& density,
                        const DensityResult& expected, bool want_forces, bool accumulate,
                        const cpu::semiempirical::internal::DftbImages* images, std::array<double, 6>* stress = nullptr,
-                       std::optional<double> cubic_ev = std::nullopt)
+                       std::optional<double> cubic_ev = std::nullopt, std::optional<double> internal_ev = std::nullopt)
 {
     ASSERT_EQ(expected.charges.size(), static_cast<std::size_t>(frame.nlocal()));
     const double repulsion = density.prepare_geometry(frame, method, basis_data::k3obHubbardDerivsHa, images);
@@ -128,6 +128,10 @@ void apply_density_map(cpu::Frame& frame, const DFTB3& method, cpu::semiempirica
     if (cubic_ev)
     {
         EXPECT_NEAR(energy.third, *cubic_ev, 1e-5);
+    }
+    if (internal_ev)
+    {
+        EXPECT_NEAR(energy.internal, *internal_ev, 1e-5);
     }
     frame.meta.get(kEnergy) = density.frame_energy(energy.total);
     density.publish(frame, output, want_forces, accumulate, images, stress);
@@ -249,7 +253,7 @@ TEST(Dftb3Density, PublishUsesFullImageRowsInFrameUnits)
     }
 }
 
-// DFTB+ 26.1, same settings as kmesh_pins, Gamma only. results.tag stress
+// DFTB+ 26.1, same settings as kmesh_pins. results.tag stress
 // [Ha/Bohr^3] times 27.211386245988 * 1.8897261245650618^3. The second
 // crystal compresses every lattice vector at fixed Cartesian coordinates.
 TEST(Dftb3Density, PublishMatchesAllStressEntriesInShearedPolarCells)
@@ -259,12 +263,13 @@ TEST(Dftb3Density, PublishMatchesAllStressEntriesInShearedPolarCells)
                                    {{2.1471912149916, 2.92687228562578, .19119137316295},
                                     {-2.22478842341809, -.41268436911824, -.07916076245549},
                                     {.07759720842649, -2.51418791650754, -.11203061070746}}};
-    const auto check = [](double scale, const DensityResult& pins, const std::array<double, 9>& tensor) {
+    const auto check = [](double scale, const DensityResult& pins, const std::array<double, 9>& tensor,
+                          const electronic::MonkhorstPack& mesh = {}) {
         auto frame = periodic_water();
         frame.box = cpu::Box(frame.box.cell() * scale);
         std::array<double, 6> stress{};
         frame.meta.get(kStress).fill(42.);
-        update_density(frame, electronic::MonkhorstPack{}, pins, true, nullptr, &stress);
+        update_density(frame, mesh, pins, true, nullptr, &stress);
         pins.expect_energy_and_charges(frame);
         pins.expect_forces(frame);
         constexpr int voigt[]{0, 3, 4, 3, 1, 5, 4, 5, 2};
@@ -280,6 +285,23 @@ TEST(Dftb3Density, PublishMatchesAllStressEntriesInShearedPolarCells)
     check(.71, compressed,
           {.04076704276108, .01490464160047, .00145531414458, .01490464074911, -.00281102016791, -.00631119782671,
            .00145531422060, -.00631119809365, .00790953601047});
+
+    // DFTB+ 26.1 KPointsAndWeights: all eight triples (±1/4, ±1/4, ±1/4)
+    // with equal weights, or just the four with negative first component.
+    // The compressed cell brings oxygen self-images inside the orbital cutoff.
+    const DensityResult shifted{-110.95162476087377,
+                                {-.759060900393974, .382357080716533, .376703819677440},
+                                {{.280684920167553, 1.787209039701422, .214864731542478},
+                                 {-.602907993848327, -.288334776339789, -.017932610956340},
+                                 {.322223073680792, -1.498874263361632, -.196932120586136}}};
+    for (bool folded : {false, true})
+    {
+        SCOPED_TRACE(folded);
+        check(.71, shifted,
+              {-.027837477094923, .004685645535242, .001079841240449, .004685644929396, -.046826132719619,
+               -.003622684772476, .001079841324419, -.003622685041144, -.000418858138010},
+              electronic::MonkhorstPack{{2, 2, 2}, false, folded});
+    }
 }
 
 TEST(Dftb3Density, PublishPreservesIntensiveStressWhenReplicatingBeyondOrbitalRange)
@@ -486,4 +508,94 @@ TEST(Dftb3Density, PopulationsDistinguishDiagonalAndFullThirdOrder)
             {.024322164, .684601510, .470439721},
             {-.135194870, -.299566056, -.382652174},
             {.114100835, -.351979752, -.035789752}}});
+}
+
+// DFTB+ 26.1 results.tag, isolated 3ob-3-1 H(s) O(sp), ThirdOrderFull,
+// DampXH 4, H/O derivatives -0.1857/-0.1575 Ha, SCC 1e-10 e, Fermi k_B T in Ha.
+// One density update from the reference gross charges. Units as for the mesh pins.
+// Internal energy = 2 extrapolated0_energy - mermin_energy.
+TEST(Dftb3Density, PopulationsUseThermalDensityForPolarMolecule)
+{
+    const DensityResult cold{-110.722190495745,
+                             {-.703461959231, .353554036475, .349907922756},
+                             {{.749113544646, 2.176550561287, .227920615126},
+                              {-.920878408740, -.338247111326, -.008888086820},
+                              {.171764864094, -1.838303449961, -.219032528306}}};
+    const DensityResult hot{-110.722417644410,
+                            {-.703388288182, .353527556872, .349860731310},
+                            {{.747327349747, 2.171515585873, .227395127792},
+                             {-.918594981457, -.337539515311, -.008881267463},
+                             {.171267631710, -1.833976070562, -.218513860330}}};
+    for (double temperature : {0., 300., 10000.})
+    {
+        SCOPED_TRACE(temperature);
+        auto frame = qm::make_water();
+        units::annotate(frame, "electronic");
+        constexpr double xyz[3][3] = {{0., 0., 0.}, {.98, .02, -.03}, {-.26, .96, .12}};
+        for (int a = 0; a < 3; ++a)
+        {
+            frame.span(kAtom_x)[a] = xyz[a][0];
+            frame.span(kAtom_y)[a] = xyz[a][1];
+            frame.span(kAtom_z)[a] = xyz[a][2];
+        }
+        const auto& pin = temperature == 10000. ? hot : cold;
+        DFTB3 method(DftbSkSet::ThreeOb, temperature);
+        cpu::semiempirical::internal::Dftb3Density density(frame, method, true);
+        apply_density_map(frame, method, density, pin, true, false, nullptr, nullptr, std::nullopt,
+                          temperature == 10000. ? -110.719941708018 : cold.energy);
+        pin.expect_energy_and_charges(frame);
+        pin.expect_forces(frame);
+    }
+}
+
+// DFTB+ 26.1 results.tag, isolated 3ob-3-1 H(s), C/O(sp), ThirdOrderFull,
+// DampXH 4, published derivatives, SCC 1e-10 e, Fermi 0 K. Coordinates in
+// Angstrom times 1.8897261245650618 for Bohr input. Neutral charges are
+// stationary by symmetry. Check a single density update without mixing.
+TEST(Dftb3Density, DiagonalizeSharesOnlyTheDegenerateFrontierAtZeroTemperature)
+{
+    const DFTB3 method(DftbSkSet::ThreeOb, 0.);
+    auto check = [&](cpu::Frame& frame, const std::vector<double>& filling, double free_ev, double fx, double fy) {
+        units::annotate(frame, "electronic");
+        cpu::semiempirical::internal::Dftb3Density density(frame, method, true);
+        const double repulsion = density.prepare_geometry(frame, method, basis_data::k3obHubbardDerivsHa);
+        const std::vector<double> neutral(frame.nlocal());
+        std::vector<double> next(neutral.size());
+        density.shift(neutral);
+        density.diagonalize();
+        const auto occ = density.occupations();
+        ASSERT_EQ(occ.size(), filling.size());
+        for (std::size_t i = 0; i < occ.size(); ++i)
+        {
+            EXPECT_NEAR(occ[i], filling[i], 1e-5) << "orbital " << i;
+        }
+        EXPECT_LT(density.populations(neutral, next), 1e-5);
+        EXPECT_NEAR(density.energy_ev(next, repulsion).total, free_ev, 1e-5);
+        density.publish(frame, next, true, false, nullptr);
+        EXPECT_NEAR(frame.span(kAtom_fx)[0], fx, 1e-4);
+        EXPECT_NEAR(frame.span(kAtom_fy)[0], fy, 1e-4);
+    };
+
+    auto hydrogen = qm::make_h2(12.);
+    check(hydrogen, {1., 1.}, -12.985296040154, 0., 0.);
+    auto oxygen = qm::make_h2(1.21);
+    oxygen.span(kAtom_atomic_number)[0] = oxygen.span(kAtom_atomic_number)[1] = 8;
+    check(oxygen, {2., 2., 2., 2., 2., 1., 1., 0.}, -175.475033774800, -.060395580574, 0.);
+    cpu::Frame carbon(1);
+    carbon.span(kAtom_atomic_number)[0] = 6;
+    carbon.span(kAtom_x)[0] = carbon.span(kAtom_y)[0] = carbon.span(kAtom_z)[0] = 0.;
+    check(carbon, {2., .666666668348, .666666668348, .666666668348}, -38.054952141418, 0., 0.);
+
+    // Distort the square along y to lift the twofold degeneracy.
+    cpu::Frame h4(4);
+    for (int i = 0; i < 4; ++i)
+    {
+        h4.span(kAtom_atomic_number)[i] = 1;
+        h4.span(kAtom_x)[i] = i < 2 ? 0. : 1.;
+        h4.span(kAtom_y)[i] = i % 2 ? 1. : 0.;
+        h4.span(kAtom_z)[i] = 0.;
+    }
+    check(h4, {2., 1., 1., 0.}, -28.755446546099, -2.783496135387, -2.783496135387);
+    h4.span(kAtom_y)[1] = h4.span(kAtom_y)[3] = 1.01;
+    check(h4, {2., 2., 0., 0.}, -28.952940017667, 4.432254352338, -9.706102471322);
 }

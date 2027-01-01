@@ -16,6 +16,8 @@ void DFTB2::set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>>
 {
     if (rows)
     {
+        if (range_separation_)
+            throw std::invalid_argument("LC-DFTB does not support on-site corrections");
         if (shell_resolved_scc_)
             throw std::invalid_argument("DFTB2: on-site correction needs atomic SCC");
         if (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster || multiplicity_ != 1 ||
