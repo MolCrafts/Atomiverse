@@ -710,6 +710,8 @@ void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ct
     if (boundary_ == DftbBoundary::cluster)
         open.emplace(f);
     clear_results_();
+    occupations_.clear();
+    entropy_ = 0.;
     const auto& derivatives = require_derivatives_(f);
     auto publish_energy = [&](double value) {
         auto& energy = f.meta.get(kEnergy);
