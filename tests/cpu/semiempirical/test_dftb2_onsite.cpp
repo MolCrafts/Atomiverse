@@ -3,10 +3,12 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 #include "support/reference.h"
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <limits>
+#include <numeric>
 
 namespace
 {
@@ -93,6 +95,25 @@ TEST(OnsiteBlocks, EnergyCountsBothOffDiagonalEntries)
     EXPECT_NEAR(atom.blocks.energy(), 1.625 * ATV::units::kHartreeInEv, 1e-12);
 }
 
+TEST(OnsiteBlocks, EnergyProjectsFractionalPopulationsAtFixedCharge)
+{
+    NitrogenBlock atom;
+    // Transfer 3/8 e from s to p. The p mean is 9/8 e, with deviations
+    // (+1/4, 0, -1/4) and sp coherence 1/8 e. The trace stays at 5 e.
+    atom.density(0, 0) = 1.625;
+    atom.density(1, 1) = 1.375;
+    atom.density(2, 2) = 1.125;
+    atom.density(3, 3) = 0.875;
+    atom.density(0, 2) = atom.density(2, 0) = 0.125;
+    EXPECT_DOUBLE_EQ(atom.blocks.populations(atom.density, atom.overlap, atom.offsets), 0.375);
+    atom.blocks.update(atom.dq, nullptr);
+    EXPECT_DOUBLE_EQ(atom.dq[0], 0.);
+    // 3*(1/4)^2 + 2*(1/8)^2 Ha. A charge-only seed loses both contributions.
+    EXPECT_NEAR(atom.blocks.energy(), 0.21875 * ATV::units::kHartreeInEv, 1e-12);
+    atom.blocks.seed(atom.dq);
+    EXPECT_DOUBLE_EQ(atom.blocks.energy(), 0.);
+}
+
 TEST(OnsiteBlocks, AddShiftContractsBothEndpoints)
 {
     NitrogenBlock atom;
@@ -156,9 +177,41 @@ TEST(DFTB2, SetOnsiteCorrectionRejectsIncompatibleReferences)
     DFTB2 periodic{DftbSkSet::MioSketch};
     DFTB2 threeob{DftbSkSet::ThreeOb, DftbBoundary::cluster};
     DFTB2 triplet{DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 3};
-    DFTB2 thermal{DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 1, 10};
-    for (auto* method : {&periodic, &threeob, &triplet, &thermal})
+    DFTB2 hot_triplet{DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 3, 20000};
+    for (auto* method : {&periodic, &threeob, &triplet, &hot_triplet})
         EXPECT_THROW(method->set_onsite_correction(rows), std::invalid_argument);
+}
+
+TEST(DFTB2, SetOnsiteCorrectionAllowsThermalSinglet)
+{
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 1, 20000};
+    const Integrals rows{{1, {0}, {0}}};
+    method.set_shell_resolved_scc(true);
+    EXPECT_THROW(method.set_onsite_correction(rows), std::invalid_argument);
+    method.set_shell_resolved_scc(false);
+    method.set_onsite_correction(rows);
+    ASSERT_TRUE(method.onsite_correction());
+    EXPECT_THROW(method.set_shell_resolved_scc(true), std::invalid_argument);
+    EXPECT_FALSE(method.provides_system_stress());
+    method.set_onsite_correction(std::nullopt);
+    EXPECT_FALSE(method.onsite_correction());
+    EXPECT_EQ(method.electronic_temperature(), 20000.);
+}
+
+TEST(DFTB2, SetOnsiteCorrectionRejectsRangeSeparationAndPeriodicDispersionInEitherOrder)
+{
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    const Integrals rows{{1, {0}, {0}}};
+    const DftbD3 periodic{.periodic = true};
+    method.set_dispersion(periodic);
+    EXPECT_THROW(method.set_onsite_correction(rows), std::invalid_argument);
+    method.set_dispersion(std::nullopt);
+    method.set_range_separation(.3);
+    EXPECT_THROW(method.set_onsite_correction(rows), std::invalid_argument);
+    method.set_range_separation(std::nullopt);
+    method.set_onsite_correction(rows);
+    EXPECT_THROW(method.set_dispersion(periodic), std::invalid_argument);
+    EXPECT_THROW(method.set_range_separation(.3), std::invalid_argument);
 }
 
 using Vector = std::array<double, 3>;
@@ -251,5 +304,41 @@ TEST(DFTB2, CalcForcesWithOnsiteCorrection)
         std::ranges::transform(pin.forces, pin.forces.begin(), rotate);
     }
     check(z, xyz, acrolein);
+}
+
+// DFTB+ 26.1 (parser 12), same neutral mio-1-1 molecules, rows, units and
+// SCC settings as CalcForcesWithOnsiteCorrection above. Broyden 0.2,
+// Fermi 20000 K (kT = 0.06333623126911224 Ha). Water then acrolein, off then on.
+// results.tag Mermin F, U = 2*extrapolated0_energy - F [eV], detailed.out TS/kT,
+// filling [e] checked against band.out, gross charges [e], xyz forces [eV/Å],
+// eigenvalues [Ha]. Tightening SCC to 1e-12 e changed forces by <2e-11 eV/Å.
+TEST(Gfn1Filling, FillRestrictedOnsiteSpectra)
+{
+    using internal::Gfn1Filling;
+    using namespace ATV::units;
+    atv_test::Reference pins("dftb2_onsite_fermi");
+    const auto check = [&]<std::size_t Levels, std::size_t Atoms>(int pairs) {
+        Gfn1Filling filling(Levels, pairs, Gfn1Filling::HartreeWidth{20000 * kB_ev_per_k / kHartreeInEv});
+        for (int state = 0; state < 2; ++state)
+        {
+            double free_energy{}, internal_energy{}, entropy{};
+            std::array<double, Levels> occupations{}, spectrum{};
+            std::array<double, Atoms> charges{};
+            std::array<Vector, Atoms> forces{};
+            pins(free_energy, internal_energy, entropy, occupations, charges, forces, spectrum);
+            auto levels = ATV::cpu::linalg::RealVector::from_shape({Levels});
+            std::ranges::copy(spectrum, levels.begin());
+            filling.fill(levels);
+            const auto& f = filling.occupations();
+            EXPECT_NEAR(std::accumulate(f.begin(), f.end(), 0.), 2 * pairs, 1e-10);
+            EXPECT_GT(f[pairs], 1e-4);
+            for (std::size_t i = 0; i < Levels; ++i)
+                EXPECT_NEAR(f[i], occupations[i], 1e-5);
+            EXPECT_NEAR(filling.entropy(), entropy, 1e-5);
+            EXPECT_NEAR(filling.ts_eh() * kHartreeInEv, internal_energy - free_energy, 1e-5);
+        }
+    };
+    check.operator()<6, 3>(4);
+    check.operator()<20, 8>(11);
 }
 } // namespace
