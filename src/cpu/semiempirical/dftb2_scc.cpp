@@ -79,6 +79,32 @@ using internal::dftb2::resolve_occupancy;
 using internal::dftb2::SccResult;
 using internal::dftb2::spin_energy;
 
+namespace
+{
+void sum_shells(const std::vector<int>& offsets, const std::vector<double>& values, std::vector<double>& totals)
+{
+    totals.assign(offsets.size() - 1, 0.);
+    for (std::size_t a = 0; a < totals.size(); ++a)
+    {
+        for (int i = offsets[a]; i < offsets[a + 1]; ++i)
+            totals[a] += values[i];
+    }
+}
+} // namespace
+
+const double* DFTB2::Workspace::mio_atomic_shift(const std::vector<double>& dq, const double* probe_shift)
+{
+    // GBSA and +U are mutually exclusive. Both shift every shell on an atom equally.
+    if (!solvent)
+        return probe_shift;
+    if (owner->shell_resolved_scc_)
+        sum_shells(charge_offsets, dq, solvent_dq);
+    const auto& atomic_dq = owner->shell_resolved_scc_ ? solvent_dq : dq;
+    for (int a = 0; a < gamma_atoms; ++a)
+        dV[a] = reaction.potential(atomic_dq, a);
+    return dV.data();
+}
+
 double DFTB2::Workspace::charge_residual(const internal::GammaLattice& gam,
                                          const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
                                          const std::vector<double>& dq, std::vector<double>& output,
@@ -158,11 +184,12 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     const SccOutcome outcome = scc.solve(
         host, max_iter, tol,
         [&] {
+            const auto* atomic_shift = mio_atomic_shift(dq, probe_shift);
             for (int a = 0; a < n_at; ++a)
             {
                 const int first = gam.first_site(a);
                 const double external = internal::dftb2::field_shift(owner->electric_field_, x[a], y[a], z[a]) +
-                                        (probe_shift ? probe_shift[a] : 0.);
+                                        (atomic_shift ? atomic_shift[a] : 0.);
                 shift_a[ao0[a]] = gam.potential(dq, first) + external;
                 if (ao0[a + 1] > ao0[a] + 1)
                 {
@@ -176,7 +203,8 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
                 onsite->add_shift(S, ao0, 0.5, H);
         },
         [&] {
-            if (onsite || (owner->shell_resolved_scc_ && !filling))
+            // At zero temperature GBSA and shell SCC only need occupied orbitals.
+            if (onsite || ((solvent || owner->shell_resolved_scc_) && !filling))
             {
                 eigen->diagonalize(H, eps, [n_occ](const auto&) { return n_occ; });
             }
@@ -306,11 +334,12 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
         [&] {
             if (shells)
                 shells->contract(mspin);
+            const auto* atomic_shift = mio_atomic_shift(dq, probe_shift);
             for (int a = 0; a < n_at; ++a)
             {
                 const int first = gam.first_site(a);
                 const double external = internal::dftb2::field_shift(owner->electric_field_, x[a], y[a], z[a]) +
-                                        (probe_shift ? probe_shift[a] : 0.);
+                                        (atomic_shift ? atomic_shift[a] : 0.);
                 double charge_shift = gam.potential(dq, first) + external;
                 for (int i = ao0[a]; i < ao0[a + 1]; ++i)
                 {
@@ -437,15 +466,6 @@ SccResult DFTB2::Workspace::scc_total(int n_at, int n_ao, const Occupancy& occ,
 void DFTB2::Workspace::store_mio_populations(const SccResult& res, bool displaced, std::vector<double>& out_dq,
                                              std::vector<double>& out_spin)
 {
-    auto sum_shells = [](const std::vector<int>& offsets, const std::vector<double>& values,
-                         std::vector<double>& totals) {
-        totals.assign(offsets.size() - 1, 0.);
-        for (std::size_t a = 0; a < totals.size(); ++a)
-        {
-            for (int i = offsets[a]; i < offsets[a + 1]; ++i)
-                totals[a] += values[i];
-        }
-    };
     if (owner->shell_resolved_scc_)
     {
         sum_shells(charge_offsets, res.dq, out_dq);
@@ -556,6 +576,7 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
     auto gradient = [&](const SccResult& solution, double* tensor, const double* probe_shift) {
         // The gradient uses pair derivatives and the converged densities only.
         // Reuse H0 and S after their last read in the SCC energy.
+        const auto* atomic_shift = mio_atomic_shift(solution.dq, probe_shift);
         auto& Wa = H0;
         auto& Wb = S;
         if (occ.unrestricted)
@@ -564,7 +585,7 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
             weighted_density(*solution.Cb, *solution.eps_b, n_ao, solution.n_beta, 1., Wb, scaled);
             analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, solution.dq, solution.spin, spin_w_ev, Wa,
                                    Wb, fx, fy, fz, with_forces, tensor, P, Pb, shells ? &*shells : nullptr, field,
-                                   probe_shift);
+                                   atomic_shift);
         }
         else
         {
@@ -585,7 +606,7 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
             const auto half_density = 0.5 * P;
             analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, solution.dq, solution.spin, spin_w_ev, Wa,
                                    Wa, fx, fy, fz, with_forces, tensor, half_density, half_density, nullptr, field,
-                                   probe_shift);
+                                   atomic_shift);
         }
     };
     gradient(res, stress, nullptr);
