@@ -403,6 +403,9 @@ void bind_semiempirical(nb::module_& m)
         "Lattice mode requires zero scale and a neutral singlet in a 3D periodic cell at Gamma.");
     gfn2.def(nb::init<int, int, DftbBoundary, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
              nb::arg("boundary") = DftbBoundary::cluster, nb::arg("spin_scale") = 0.)
+        .def("set_spin_polarization", &GFN2::set_spin_polarization, nb::arg("scale"),
+             "Replace the dimensionless shell spin coupling at fixed multiplicity. "
+             "Use 1 for full molecular spin polarization or 0 to share spatial orbitals.")
         .def_prop_ro("spin_scale", &GFN2::spin_scale, "Dimensionless shell spin coupling.")
         .def_prop_ro("boundary", &GFN2::boundary)
         .def_prop_ro("multiplicity", &GFN2::multiplicity, "Spin multiplicity 2S+1.")
