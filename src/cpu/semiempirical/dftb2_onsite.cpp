@@ -100,9 +100,8 @@ void OnsiteBlocks::seed(std::span<const double> dq)
 {
     std::ranges::fill(input_, 0.);
     std::size_t site = 0;
-    for (std::size_t a = 0; a < blocks_.size(); ++a)
+    for (auto& b : blocks_)
     {
-        auto& b = blocks_[a];
         b.t.fill(0.);
         double* v = input_.data() + b.start;
         const double q = dq[site++];
@@ -183,9 +182,8 @@ void OnsiteBlocks::update(std::span<double> dq, ChargeMixer* mixer)
     }
     input_ = mixer ? mixer->next(input_, output_) : output_;
     std::size_t site = 0;
-    for (std::size_t a = 0; a < blocks_.size(); ++a)
+    for (auto& b : blocks_)
     {
-        auto& b = blocks_[a];
         const double* v = input_.data() + b.start;
         const double trace = b.orbitals == 1 ? 0. : v[2] + v[5] + v[9];
         if (shell_scc_ && b.orbitals != 1)

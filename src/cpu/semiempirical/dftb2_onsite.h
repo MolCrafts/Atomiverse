@@ -30,9 +30,9 @@ class OnsiteBlocks
   private:
     struct Block
     {
-        std::size_t start;
-        int orbitals;
-        double valence;
+        std::size_t start = 0;
+        int orbitals = 0;
+        double valence = 0.;
         double ss = 0., sp = 0., pp = 0.;
         std::array<double, 16> t{};
     };
