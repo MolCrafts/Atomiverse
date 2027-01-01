@@ -103,8 +103,14 @@ __device__ double face_volume(const Plane* planes, int count, int face, const Bo
         // Substitute z = h - a*x - b*y into this bisector.
         const double A = p.a.v[u] - p.a.v[k] * a;
         const double B = p.a.v[v] - p.a.v[k] * b;
-        double C = p.half_norm2 - p.a.v[k] * h;
-        double eps = 1e-9 * sqrt(2 * p.half_norm2);
+        // At the midpoint f.a/2 the slack is p.a dot (p.a - f.a)/2.
+        // Subtract components before multiplying to retain narrow faces
+        // when the two image vectors nearly coincide.
+        double slack = 0;
+        for (int d = 0; d < 3; ++d)
+            slack += p.a.v[d] * (p.a.v[d] - f.a.v[d]);
+        const double C = 0.5 * (slack + A * f.a.v[u] + B * f.a.v[v]);
+        const double eps = VoronoiSite::kOnPlaneEps * sqrt(2 * p.half_norm2);
         auto prev = polygon[side][size - 1];
         double last = A * prev.x + B * prev.y - C;
         int m = 0;

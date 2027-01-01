@@ -84,6 +84,27 @@ TEST(VoronoiVolume, VolumesUseOriginalDifferencesAcrossPeriodicSeams)
     EXPECT_THROW((void)ATV::cuda::VoronoiVolume{}.volumes(f), std::runtime_error);
 }
 
+TEST(VoronoiVolume, VolumesResolveNarrowFacesOfAnObliquePair)
+{
+    ATV::cpu::Frame f(2);
+    f.box = ATV::cpu::Box::orthorhombic(10, 4, 4);
+    for (int i = 0; i < 2; ++i)
+    {
+        f.span(ATV::kAtom_x)[i] = i * 1e-8;
+        f.span(ATV::kAtom_y)[i] = i * 2e-8;
+        f.span(ATV::kAtom_z)[i] = i * 1e-6;
+    }
+    const auto reference = ATV::cpu::VoronoiVolume{}.volumes(f);
+    const auto v = ATV::cuda::VoronoiVolume{}.volumes(f);
+    ASSERT_EQ(v.size(), 2u);
+    ASSERT_EQ(reference.size(), v.size());
+    for (int i = 0; i < 2; ++i)
+    {
+        EXPECT_NEAR(v[i], 80, 1e-9);
+        EXPECT_NEAR(v[i], reference[i], 1e-9 * reference[i]);
+    }
+}
+
 TEST(VoronoiVolume, VolumesRejectCoincidentImages)
 {
     ATV::cpu::Frame f(2);

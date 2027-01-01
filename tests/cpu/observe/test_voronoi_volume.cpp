@@ -137,6 +137,17 @@ TEST(VoronoiVolume, VolumesUseRelativeCoordinatesAtCoincidenceThreshold)
     EXPECT_THROW((void)cpu::VoronoiVolume{}.volumes(f), std::runtime_error);
 }
 
+TEST(VoronoiVolume, VolumesResolveNarrowFacesOfAnObliquePair)
+{
+    // Inversion about the midpoint exchanges the two sites, even when
+    // the bisectors from neighboring images cut very narrow faces.
+    const auto f = frame_at({{0, 0, 0}, {1e-8, 2e-8, 1e-6}}, 10, 4, 4);
+    const auto volumes = cpu::VoronoiVolume{}.volumes(f);
+    ASSERT_EQ(volumes.size(), 2u);
+    for (double volume : volumes)
+        EXPECT_NEAR(volume, 80, 1e-9);
+}
+
 TEST(VoronoiVolume, VolumesKeepDistinctImagesAfterLargeTranslations)
 {
     // The period count exceeds 2^53. Adding one to it in double precision

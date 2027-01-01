@@ -29,8 +29,8 @@ using Vec3 = std::array<double, 3>;
 using Polygon = std::vector<Vec3>;
 using Cell = std::vector<Polygon>;
 
-constexpr double kOnPlaneEps = 1e-9; ///< [Å] point-on-plane classification.
-constexpr double kMergeEps = 1e-7;   ///< [Å] cap-face duplicate merge.
+constexpr double kOnPlaneEps = VoronoiSite::kOnPlaneEps;
+constexpr double kMergeEps = 1e-10; ///< [Å] cap-face duplicate merge.
 
 double dot3(const Vec3& a, const Vec3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 

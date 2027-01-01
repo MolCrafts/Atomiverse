@@ -17,7 +17,9 @@ namespace ATV::observe::internal
 class VoronoiSite
 {
   public:
-    static constexpr double kCoincident = 1e-6; ///< Minimum site separation [Å].
+    // Resolve narrow faces of oblique pairs near the separation cutoff.
+    static constexpr double kOnPlaneEps = 1e-12; ///< Plane distance tolerance [Å].
+    static constexpr double kCoincident = 1e-6;  ///< Minimum site separation [Å].
 
     ATV_VORONOI_HD void index(int d, double x, double length, int bins)
     {
