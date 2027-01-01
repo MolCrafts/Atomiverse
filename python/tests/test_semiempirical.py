@@ -821,6 +821,17 @@ def test_gfn2_thermal_results():
     assert method.calc_energy(frame).energy_ha * 27.211386245988 == pytest.approx(method.last_energy())
 
 
+def test_gfn2_spin_fermi():
+    method = atv.semiempirical.GFN2(charge=1, multiplicity=2, electronic_temperature=10000)
+    assert method.last_alpha_occupations().size == method.last_beta_occupations().size == 0
+    assert method.calc_forces(_make_h2_frame(2.5)).shape == (2, 3)
+    assert method.last_alpha_occupations().shape == method.last_beta_occupations().shape == (2,)
+    with pytest.raises(ValueError, match="spin_scale"):
+        method.set_spin_polarization(1.0)
+    method.set_convergence(1e-9)
+    assert method.last_alpha_occupations().size == method.last_beta_occupations().size == 0
+
+
 def test_gfn2_orbital_spectrum():
     method = atv.semiempirical.GFN2(electronic_temperature=300)
     assert method.last_orbital_energies().size == 0

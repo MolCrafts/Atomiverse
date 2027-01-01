@@ -276,6 +276,8 @@
 ::: ATV::cpu::semiempirical::CPCMX::solvent
 ::: ATV::cpu::semiempirical::GFN2
 ::: ATV::cpu::semiempirical::GFN2::electronic_temperature
+::: ATV::cpu::semiempirical::GFN2::last_alpha_occupations
+::: ATV::cpu::semiempirical::GFN2::last_beta_occupations
 ::: ATV::cpu::semiempirical::GFN2::last_electron_count
 ::: ATV::cpu::semiempirical::GFN2::last_entropy
 ::: ATV::cpu::semiempirical::GFN2::last_homo_lumo_gap

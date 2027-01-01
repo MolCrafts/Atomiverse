@@ -85,8 +85,10 @@ StdaXtb = _cpp.StdaXtb
 StdaXtbResult = _cpp.StdaXtbResult
 
 #: GFN2-xTB for H/C/N/O/F/P/S. The default is an isolated singlet at 0 K.
-#: Set electronic_temperature in kelvin for molecular singlet free energy
-#: and forces with shared orbitals. last_entropy() is in units of k_B.
+#: Set electronic_temperature in kelvin for molecular free energy and
+#: forces with shared orbitals. last_entropy() is in units of k_B.
+#: last_alpha_occupations() and last_beta_occupations() give electrons
+#: per orbital at fixed spin counts. last_occupations() gives their sum.
 #: For molecules, set_solvation accepts ALPB or fitted GBSA for energies and forces,
 #: CPCMX for energies with integer occupations, or None for vacuum.
 #: Set multiplicity=2 for a doublet or multiplicity=3 for a triplet.
