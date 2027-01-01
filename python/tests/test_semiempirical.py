@@ -593,7 +593,7 @@ class TestNddoOrbitals:
         assert result.alpha_orbital_energies_ev.shape == result.beta_orbital_energies_ev.shape == (1,)
         assert np.isnan(result.alpha_homo_lumo_gap_ev) and np.isnan(result.beta_homo_lumo_gap_ev)
         with pytest.raises(ValueError, match="standalone"):
-            atv.Evaluate().set_evaluator(method).run(frame)
+            atv.Evaluate(units="metal").set_evaluator(method).run(frame)
 
 
 class TestScfExhaustion:
