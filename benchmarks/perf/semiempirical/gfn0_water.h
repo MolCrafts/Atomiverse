@@ -11,6 +11,10 @@
 
 namespace atv_perf
 {
+// CPU: atv_perf run --case semiempirical.gfn0-forces-cpu --variant reuse --size 256
+//      --steps 1 --threads 1 --warmup 1 --repeats 1
+// Alternate five times with libxtb 6.8.0 singlepoint (GFN0, accuracy 1,
+// 0 K, one thread). Hardware and best times are in benchmarks/results.csv.
 template <class Driver, class Method>
 void gfn0_water(Session& s)
 {
