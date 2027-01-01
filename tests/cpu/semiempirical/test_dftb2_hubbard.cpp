@@ -5,8 +5,11 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/plan.h"
+#include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/units/frame.h"
 
 #include "cpu/semiempirical/dftb2_helpers.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
@@ -15,6 +18,47 @@ using namespace ATV;
 using namespace ATV::cpu::semiempirical;
 
 namespace qm = atv_test::semiempirical;
+
+TEST(DFTB2, LaunchStaysWithinFrameBudgetAfterChangingHubbardU)
+{
+    // An imported water molecule without image flags. Use a lattice for
+    // the electronic calculation and molecular D3 for the dispersion.
+    auto frame = qm::make_water();
+    frame.box = cpu::Box::cubic(7.);
+    frame.block("atoms").mark_unset("image");
+    units::annotate(frame, "metal");
+    Plan<cpu::Component> outer;
+    cpu::Runtime runtime;
+    runtime.init();
+    runtime.load(outer);
+    runtime.set_frame(frame);
+    runtime.build_components();
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::lattice};
+    method.set_dispersion(DftbD3{});
+    method.build_on(runtime);
+
+    // Changing U after build refreshes the species on the next launch.
+    // Apply the same lookup limit as Runtime for each request.
+    auto launch = [&](bool forces, bool stress, double oxygen_u) {
+        SCOPED_TRACE(::testing::Message() << "forces=" << forces << " stress=" << stress << " U=" << oxygen_u);
+        std::array<double, 96> u{};
+        u[8] = oxygen_u;
+        method.set_spin({}, false, u);
+        frame.begin_resolution_window(cpu::kResolveBudgetPerLaunch);
+        method.launch({runtime.context(), frame, 0, 0, forces, stress});
+        EXPECT_NO_THROW(frame.end_resolution_window("dftb2"));
+    };
+    for (bool forces : {false, true})
+    {
+        for (bool stress : {false, true})
+        {
+            launch(forces, stress, 0.);
+            launch(forces, stress, 4.);
+        }
+    }
+    method.destroy_on(runtime);
+    runtime.destroy_components();
+}
 
 TEST(DFTB2, CalcEnergyAddsTheHubbardTermOfTheAtomicPopulation)
 {
