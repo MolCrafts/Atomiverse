@@ -95,6 +95,7 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
         throw std::runtime_error("DFTB2: no basis functions");
 
     const Occupancy occ = resolve_occupancy(n_elec, multiplicity);
+    pairs = occ.n_alpha;
     if ((owner->shell_resolved_scc_ || has_d_shell) && !neighbors)
         throw std::invalid_argument("DFTB2: molecular SCC needs a full molecular NeighborList");
     const internal::GammaLattice gam = neighbors

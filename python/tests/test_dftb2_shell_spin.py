@@ -77,5 +77,7 @@ def test_threeob_spin_forces_and_missing_constants():
         assert method.shell_resolved_spin is resolved
         assert np.isfinite(method.last_energy()) and frame.meta["energy"] == method.last_energy()
         assert len(method.last_mulliken_spin()) == 2
+        assert method.last_electron_count() > 0
+        assert not method.last_occupations().size
         np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
         np.testing.assert_array_equal(np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"]), forces)

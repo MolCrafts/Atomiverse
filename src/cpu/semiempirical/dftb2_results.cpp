@@ -14,12 +14,7 @@
 
 namespace ATV::cpu::semiempirical
 {
-double DFTB2::last_electron_count() const
-{
-    if (!occupations_.empty() && workspace_->periodic_filling)
-        return workspace_->periodic_filling->electron_count();
-    return std::accumulate(occupations_.begin(), occupations_.end(), 0.);
-}
+double DFTB2::last_electron_count() const { return workspace_ ? workspace_->electron_count : 0.; }
 
 std::array<double, 6> DFTB2::last_stress() const
 {
@@ -35,6 +30,7 @@ void DFTB2::invalidate_results()
     clear_results_();
     e_exchange_ = 0.;
     gap_.reset();
+    workspace_->electron_count = 0.;
     workspace_->e_gb = workspace_->e_surface = 0.;
     e_disp_ = 0.;
     e_u_ = 0.;
@@ -56,7 +52,7 @@ void DFTB2::accept_units(const Frame& frame)
     stress_scale_ = internal::pressure_per_ev_a3(frame);
 }
 
-void DFTB2::publish(Frame& frame, bool forces, bool stress, bool accumulate) const
+void DFTB2::publish(Frame& frame, bool forces, bool stress, bool accumulate)
 {
     auto& energy = frame.meta.get(kEnergy);
     auto& electronic = frame.meta.get(kEnergyElectronic);
@@ -79,6 +75,21 @@ void DFTB2::publish(Frame& frame, bool forces, bool stress, bool accumulate) con
         auto& virial = frame.meta.get(kStress);
         for (int k = 0; k < 6; ++k)
             virial[k] = (accumulate ? virial[k] : 0.0) + last_stress_[k] * frame.box.volume();
+    }
+
+    // At 0 K the filling fixes N_alpha - N_beta = multiplicity - 1 even
+    // when individual occupations are omitted from the converged result.
+    if (electronic_temperature_ == 0)
+    {
+        workspace_->electron_count = 2. * workspace_->pairs - (multiplicity_ - 1);
+    }
+    else if (workspace_->periodic_filling)
+    {
+        workspace_->electron_count = workspace_->periodic_filling->electron_count();
+    }
+    else
+    {
+        workspace_->electron_count = std::accumulate(occupations_.begin(), occupations_.end(), 0.);
     }
 }
 

@@ -11,6 +11,7 @@
 
 #include <array>
 #include <cstddef>
+#include <exception>
 #include <memory>
 #include <optional>
 #include <vector>
@@ -72,7 +73,29 @@ struct DFTB2::Workspace
     std::vector<double> scaled;
     std::vector<double> spin_occupations;
     double spin_entropy = 0;
-    int pairs = -1;
+    int pairs = -1;             // Alpha electrons per cell, including unpaired electrons.
+    double electron_count = 0.; // Accepted result, independent of the next basis preparation.
+
+    // Preparation can reject a frame before launch, but it never replaces a converged density.
+    class Preparation
+    {
+      public:
+        explicit Preparation(Workspace& workspace) : workspace_(workspace) {}
+        ~Preparation()
+        {
+            if (std::uncaught_exceptions() > exceptions_)
+            {
+                workspace_.electron_count = 0.;
+            }
+        }
+        Preparation(const Preparation&) = delete;
+        Preparation& operator=(const Preparation&) = delete;
+
+      private:
+        Workspace& workspace_;
+        int exceptions_ = std::uncaught_exceptions();
+    };
+
     template <class Lookup>
     void prepare_filling(const Frame& frame, Lookup lookup);
     // Return the number of contributing columns retained for the Pulay term.

@@ -89,6 +89,7 @@ BigInt DFTB2::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt bud
 
 void DFTB2::build_on(Runtime& rt)
 {
+    const Workspace::Preparation preparation(*workspace_);
     workspace_->prepare_dispersion(rt.frame());
     workspace_->prepare_spin(rt.frame());
     cpu::Driver<ATV::scc::Phase>::build_on(rt);
@@ -96,6 +97,7 @@ void DFTB2::build_on(Runtime& rt)
 
 void DFTB2::prepare(const BuildContext& ctx)
 {
+    const Workspace::Preparation preparation(*workspace_);
     workspace_->prepare_dispersion(ctx.frame);
     workspace_->prepare_spin(ctx.frame);
     cpu::Driver<ATV::scc::Phase>::build();
@@ -103,6 +105,7 @@ void DFTB2::prepare(const BuildContext& ctx)
 
 void DFTB2::build(const BuildContext& ctx)
 {
+    const Workspace::Preparation preparation(*workspace_);
     if (imported_set() && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
         throw std::invalid_argument("DFTB2: register a full molecular NeighborList");
     if (ctx.runtime.exec.runtime)
@@ -124,6 +127,7 @@ void DFTB2::destroy(const DestroyContext& ctx)
 
 ATV::electronic::EnergyResult DFTB2::calc_energy(Frame& frame)
 {
+    workspace_->electron_count = 0.;
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_energy(native); });
@@ -138,6 +142,7 @@ ATV::electronic::EnergyResult DFTB2::calc_energy(Frame& frame)
 
 void DFTB2::calc_forces(Frame& frame)
 {
+    workspace_->electron_count = 0.;
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_forces(native); });
@@ -151,6 +156,7 @@ void DFTB2::calc_forces(Frame& frame)
 
 std::array<double, 6> DFTB2::calc_stress(Frame& frame)
 {
+    workspace_->electron_count = 0.;
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_stress(native); });
@@ -171,6 +177,7 @@ bool DFTB2::provides_system_stress() const
 
 void DFTB2::launch(const LaunchContext& ctx)
 {
+    workspace_->electron_count = 0.;
     if (units::needs_conversion(ctx.frame, "electronic"))
     {
         units::evaluate_in(ctx.frame, "electronic", [&](Frame& native) {
