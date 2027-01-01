@@ -48,7 +48,9 @@ void bind_nddo_method(nb::module_& m, const char* name, const char* device, bool
     if (std::string_view(device) == "cpu")
     {
         cls.def("last_result", &Method::last_result, nb::rv_policy::copy,
-                "Snapshot of the latest evaluation, including a force or nested call. Check converged before use.");
+                "Snapshot of the latest evaluation, including a force or nested call. "
+                "If Python Frame conversion fails before evaluation, the previous snapshot stays intact. "
+                "A failed native solve sets converged to False and clears the dipole.");
     }
     bind_last_results(cls);
     bind_last_scc(cls);

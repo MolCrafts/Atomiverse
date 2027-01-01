@@ -263,11 +263,19 @@ print("Dipole after forces (D)", method.last_result().dipole_debye)
 
 Python returns a snapshot from `calc_energy` and `last_result()`. The
 latter also gives the result after a nested evaluation. Each vector is an
-owned NumPy copy. A failed solve clears the current dipole. Both properties
-are `None` when unavailable, including on the AM1 MPI energy task.
-A zero dipole has three zero components and magnitude zero. In C++,
-`dipole_debye` and `dipole_norm_debye()` are optional. Copy the result to
-keep it across evaluations. Forces use the same SCF dipole even when the
+owned NumPy copy.
+
+If Python cannot convert the Frame, for example because `units_style` is
+invalid, evaluation never starts. Then `last_result()` still describes
+the previous evaluation, so `converged` can still be `True`. If the native
+solve fails, `converged` is `False` and both dipole properties are `None`.
+
+Both properties are also `None` when the dipole is unavailable, including
+on the AM1 MPI energy task. A zero dipole has three zero components and
+magnitude zero.
+
+In C++, `dipole_debye` and `dipole_norm_debye()` are optional. Copy the
+result to keep it across evaluations. Forces use the same SCF dipole even when the
 gradient uses a corrected density.
 
 To run a CUDA evaluation with the same Frame, continue with this example.

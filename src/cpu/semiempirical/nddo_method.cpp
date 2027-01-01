@@ -294,7 +294,6 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
 void NddoMethod::publish_(NDDOSolver& solver, cpu::Frame& frame, bool forces_requested, bool accumulate)
 try
 {
-    solver.invalidate_result();
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) {

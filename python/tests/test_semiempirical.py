@@ -301,6 +301,13 @@ class TestAM1:
         vector[:] = 0
         assert np.linalg.norm(energy.dipole_debye) > 1
 
+        frame.meta["units_style"] = "invalid"
+        with pytest.raises(ValueError, match="unknown style"):
+            method.calc_forces(frame)
+        previous = method.last_result()
+        assert previous.converged
+        np.testing.assert_array_equal(previous.dipole_debye, energy.dipole_debye)
+
         frame.meta["units_style"] = "real"
         assert method.calc_forces(frame).shape == (3, 3)
         forces = method.last_result()
