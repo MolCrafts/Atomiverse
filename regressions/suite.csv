@@ -265,6 +265,7 @@ potentials.pair-morse-smooth-linear,force-fields/force-shifted-morse-morse-smoot
 potentials.electrode-slab-field,electrodes/normal-field-in-open-z-gaussian-electrode-cells
 semiempirical.dftb2-d3-atm,semiempirical/dftb-d3-triclinic-cell
 semiempirical.dftb2-d3-bj,semiempirical/dftb-d3-triclinic-cell
+semiempirical.dftb2-d4,semiempirical/molecular-dftb2-d4
 scf.periodic-oniom,multiscale/periodic-pme-qm-mm
 scf.uadc-cvs-ip,excited-states/unrestricted-cvs-ip-adc-2
 potentials.mbar-reduced,sampling/mbar-absolute-solvation-bar-campaigns

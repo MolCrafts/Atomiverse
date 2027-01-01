@@ -101,9 +101,9 @@ struct DFTB2::Workspace
     const dispersion::D3Params* dispersion_params = nullptr;
     void prepare_dispersion(const Frame& frame)
     {
-        if (!owner->dispersion_)
+        if (!owner->d3())
             return;
-        const DftbD3 d3 = *owner->dispersion_;
+        const DftbD3 d3 = *owner->d3();
         // The compact table lacks C and N. Complete the ordered SK pairs once
         // from the full reference states.
         static const auto params = [] {
@@ -426,8 +426,8 @@ struct DFTB2::Workspace
     [[nodiscard]] double hubbard_energy(const Frame& f, const std::vector<double>& dq) const;
     [[nodiscard]] double hubbard_field(const Frame& f, const std::vector<double>& dq);
     void hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host);
-    double add_dispersion(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress,
-                          const LaunchContext* image_ctx);
+    double finish_dispersion(Frame& f, bool want_forces, bool want_stress, const LaunchContext* context);
+    double add_d3(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress, const LaunchContext* image_ctx);
     void require_finite(bool want_forces, bool want_stress) const;
 
     template <class Shift, class Diagonalize, class Charges, class Accept, class Mix>

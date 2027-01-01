@@ -15,11 +15,13 @@
 
 #include "atomiverse/cpu/scf/dftd4.h"
 #include "internal/d4_basis.h"
+#include "internal/d4_neighbors.h"
 
 #include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -483,8 +485,24 @@ double ewald_alpha(const double cell[3])
     return alpha;
 }
 
+// Each molecular row holds the lower triangle of the registered list.
+// The coordinate-only API retains its original index range, including self
+// images for lattice sums.
+struct PairRows
+{
+    std::span<const std::vector<int>> lower{};
+
+    auto operator()(int i, int end) const
+    {
+        const int* row = lower.empty() ? nullptr : lower[i].data();
+        const int count = lower.empty() ? end : static_cast<int>(lower[i].size());
+        return std::views::iota(0, count) | std::views::transform([row](int j) { return row ? row[j] : j; });
+    }
+};
+
 void cn_d4(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos, const double cell[3],
-           bool periodic, double cn_cut, std::vector<double>& cn, std::vector<std::vector<DCN>>* dcn_out = nullptr)
+           bool periodic, double cn_cut, std::vector<double>& cn, std::vector<std::vector<DCN>>* dcn_out = nullptr,
+           PairRows pairs = {})
 {
     const int n = static_cast<int>(Z.size());
     cn.assign(static_cast<std::size_t>(n), 0.0);
@@ -497,7 +515,7 @@ void cn_d4(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& 
     const double cut2 = cn_cut * cn_cut;
     for (int i = 0; i < n; ++i)
     {
-        for (int j = 0; j <= i; ++j)
+        for (int j : pairs(i, i + 1))
         {
             const int zi = Z[static_cast<std::size_t>(i)];
             const int zj = Z[static_cast<std::size_t>(j)];
@@ -533,7 +551,8 @@ void cn_d4(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& 
 }
 
 void cn_eeq(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos, const double cell[3],
-            bool periodic, double cn_cut, std::vector<double>& cn, std::vector<std::vector<DCN>>* dcn_raw_out = nullptr)
+            bool periodic, double cn_cut, std::vector<double>& cn, std::vector<std::vector<DCN>>* dcn_raw_out = nullptr,
+            PairRows pairs = {})
 {
     const int n = static_cast<int>(Z.size());
     std::vector<double> cn_raw(static_cast<std::size_t>(n), 0.0);
@@ -544,7 +563,7 @@ void cn_eeq(const std::vector<int>& Z, const std::vector<std::array<double, 3>>&
     const double cut2 = cn_cut * cn_cut;
     for (int i = 0; i < n; ++i)
     {
-        for (int j = 0; j <= i; ++j)
+        for (int j : pairs(i, i + 1))
         {
             const int zi = Z[static_cast<std::size_t>(i)];
             const int zj = Z[static_cast<std::size_t>(j)];
@@ -631,12 +650,12 @@ double amat_rec(const double rij[3], double vol, double alp, const std::vector<s
 /// (log' already folded into dval).
 void build_eeq_system(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos, const double cell[3],
                       bool periodic, double charge, std::vector<double>& A, std::vector<double>& rhs,
-                      std::vector<double>& cn, std::vector<std::vector<DCN>>* dcn_eeq = nullptr)
+                      std::vector<double>& cn, std::vector<std::vector<DCN>>* dcn_eeq = nullptr, PairRows pairs = {})
 {
     const int n = static_cast<int>(Z.size());
     // EEQ CN uses fixed 25 Bohr cutoff.
     constexpr double kEeqCnCut = 25.0;
-    cn_eeq(Z, pos, cell, periodic, kEeqCnCut, cn, dcn_eeq);
+    cn_eeq(Z, pos, cell, periodic, kEeqCnCut, cn, dcn_eeq, pairs);
 
     const int ndim = n + 1;
     A.assign(static_cast<std::size_t>(ndim) * ndim, 0.0);
@@ -652,7 +671,7 @@ void build_eeq_system(const std::vector<int>& Z, const std::vector<std::array<do
                 kD4EeqKcn[static_cast<std::size_t>(zi)] / std::sqrt(cn[static_cast<std::size_t>(i)] + 1.0e-14);
             rhs[static_cast<std::size_t>(i)] =
                 -kD4EeqChi[static_cast<std::size_t>(zi)] + tmp * cn[static_cast<std::size_t>(i)];
-            for (int j = 0; j < i; ++j)
+            for (int j : pairs(i, i))
             {
                 const double dx = pos[static_cast<std::size_t>(j)][0] - pos[static_cast<std::size_t>(i)][0];
                 const double dy = pos[static_cast<std::size_t>(j)][1] - pos[static_cast<std::size_t>(i)][1];
@@ -851,7 +870,7 @@ void weight_refs(const ReferenceStates& refs, const std::vector<int>& Z, const s
 }
 
 void atomic_c6(const ReferenceStates& refs, const std::vector<int>& Z, const std::vector<std::vector<double>>& gw,
-               std::vector<std::vector<double>>& c6)
+               std::vector<std::vector<double>>& c6, PairRows pairs = {})
 {
     const int n = static_cast<int>(Z.size());
     c6.resize(n);
@@ -861,7 +880,7 @@ void atomic_c6(const ReferenceStates& refs, const std::vector<int>& Z, const std
     {
         const int zi = Z[static_cast<std::size_t>(i)];
         const int nrefi = nref_of(zi);
-        for (int j = 0; j < n; ++j)
+        for (int j : pairs(i, n))
         {
             const int zj = Z[static_cast<std::size_t>(j)];
             const int nrefj = nref_of(zj);
@@ -875,6 +894,8 @@ void atomic_c6(const ReferenceStates& refs, const std::vector<int>& Z, const std
                 }
             }
             c6[static_cast<std::size_t>(i)][static_cast<std::size_t>(j)] = s;
+            if (!pairs.lower.empty())
+                c6[j][i] = s;
         }
     }
 }
@@ -1007,7 +1028,7 @@ AtmTerm atm_term(double r2ij, double r2jk, double r2ik, double r0, double c9, do
 double disp3_atm(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos, const double cell[3],
                  bool periodic, const std::vector<std::vector<double>>& c6, double s9, double a1, double a2, double alp,
                  double disp3_cut, std::vector<std::array<double, 3>>* forces = nullptr,
-                 std::vector<std::vector<double>>* dEdc6 = nullptr, double width = 0)
+                 std::vector<std::vector<double>>* dEdc6 = nullptr, double width = 0, PairRows pairs = {})
 {
     if (std::abs(s9) < 1.0e-30)
         return 0.0;
@@ -1024,7 +1045,7 @@ double disp3_atm(const std::vector<int>& Z, const std::vector<std::array<double,
     for (int iat = 0; iat < n; ++iat)
     {
         const int iz = Z[static_cast<std::size_t>(iat)];
-        for (int jat = 0; jat <= iat; ++jat)
+        for (int jat : pairs(iat, iat + 1))
         {
             const int jz = Z[static_cast<std::size_t>(jat)];
             const double c6ij = c6[static_cast<std::size_t>(jat)][static_cast<std::size_t>(iat)];
@@ -1042,7 +1063,7 @@ double disp3_atm(const std::vector<int>& Z, const std::vector<std::array<double,
                 const double r2ij = vij0 * vij0 + vij1 * vij1 + vij2 * vij2;
                 if (r2ij > cutoff2 || r2ij < eps)
                     continue;
-                for (int kat = 0; kat <= jat; ++kat)
+                for (int kat : pairs(jat, jat + 1))
                 {
                     const int kz = Z[static_cast<std::size_t>(kat)];
                     const double c6ik = c6[static_cast<std::size_t>(kat)][static_cast<std::size_t>(iat)];
@@ -1329,7 +1350,7 @@ double disp2_grad(const ReferenceStates& refs, const std::vector<int>& Z, const 
                   const double cell[3], bool periodic, const std::vector<std::vector<double>>& gw,
                   const std::vector<std::vector<double>>& c6, double s6, double s8, double a1, double a2,
                   double disp2_cut, double width, std::vector<std::array<double, 3>>& forces,
-                  std::vector<std::vector<double>>& dEdgw)
+                  std::vector<std::vector<double>>& dEdgw, PairRows pairs = {})
 {
     const int n = static_cast<int>(Z.size());
     double energy = 0.0;
@@ -1339,7 +1360,7 @@ double disp2_grad(const ReferenceStates& refs, const std::vector<int>& Z, const 
 
     for (int i = 0; i < n; ++i)
     {
-        for (int j = 0; j <= i; ++j)
+        for (int j : pairs(i, i + 1))
         {
             const int zi = Z[static_cast<std::size_t>(i)];
             const int zj = Z[static_cast<std::size_t>(j)];
@@ -1401,7 +1422,8 @@ double disp2_grad(const ReferenceStates& refs, const std::vector<int>& Z, const 
 /// of the C6 weights.
 double atm_grad(const ReferenceStates& refs, const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos,
                 const double cell[3], bool periodic, const ReferenceWeights& weights, double s9, double a1, double a2,
-                double disp3_cut, double width, std::vector<std::array<double, 3>>& forces, std::vector<double>& dEdCN)
+                double disp3_cut, double width, std::vector<std::array<double, 3>>& forces, std::vector<double>& dEdCN,
+                PairRows pairs = {})
 {
     // ζ at q = 0 is a constant per (Z, reference), so gw0 = gwk·ζ0 moves only
     // through CN_d4.
@@ -1413,17 +1435,18 @@ double atm_grad(const ReferenceStates& refs, const std::vector<int>& Z, const st
             gw0[i][ir] = weights.gwk[i][ir] * refs.reference(Z[i], ir).neutral;
     }
     std::vector<std::vector<double>> c6;
-    atomic_c6(refs, Z, gw0, c6);
+    atomic_c6(refs, Z, gw0, c6, pairs);
 
     std::vector<std::vector<double>> dEdc6(n, std::vector<double>(n, 0.0));
     constexpr double kAlpAtm = 16.0;
-    const double energy = disp3_atm(Z, pos, cell, periodic, c6, s9, a1, a2, kAlpAtm, disp3_cut, &forces, &dEdc6, width);
+    const double energy =
+        disp3_atm(Z, pos, cell, periodic, c6, s9, a1, a2, kAlpAtm, disp3_cut, &forces, &dEdc6, width, pairs);
 
     // C6 → gw0 → CN_d4 chain.
     std::vector<std::vector<double>> dEdgw0(n, std::vector<double>(weights.gw.front().size(), 0.0));
     for (std::size_t i = 0; i < n; ++i)
     {
-        for (std::size_t j = 0; j <= i; ++j)
+        for (int j : pairs(static_cast<int>(i), static_cast<int>(i) + 1))
         {
             if (dEdc6[i][j] != 0.0)
                 add_c6_adjoint(refs, Z, gw0, i, j, dEdc6[i][j], dEdgw0);
@@ -1441,13 +1464,13 @@ double atm_grad(const ReferenceStates& refs, const std::vector<int>& Z, const st
 /// A_ij = erf(√gam r)/r.
 void molecular_charge_forces(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos,
                              const std::vector<double>& lambda, const std::vector<double>& q,
-                             std::vector<std::array<double, 3>>& forces)
+                             std::vector<std::array<double, 3>>& forces, PairRows pairs = {})
 {
     const int n = static_cast<int>(Z.size());
     for (int i = 0; i < n; ++i)
     {
         const int zi = Z[static_cast<std::size_t>(i)];
-        for (int j = 0; j < i; ++j)
+        for (int j : pairs(i, i))
         {
             const int zj = Z[static_cast<std::size_t>(j)];
             // same gam as energy path (1/(rad_i²+rad_j²) as product form)
@@ -1571,7 +1594,8 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
                 bool periodic, double s6, double s8, double a1, double a2, double ga, double gc, double wf,
                 double charge, double cn_cut, double disp2_cut, double s9, double disp3_cut, double& energy,
                 std::vector<std::array<double, 3>>& forces, const std::vector<double>* q_fixed = nullptr,
-                std::vector<double>* dEdq_out = nullptr, D4Reference model = D4Reference::EEQ, double width = 0)
+                std::vector<double>* dEdq_out = nullptr, D4Reference model = D4Reference::EEQ, double width = 0,
+                PairRows pairs = {})
 {
     const int n = static_cast<int>(Z.size());
     forces.assign(static_cast<std::size_t>(n), {0.0, 0.0, 0.0});
@@ -1582,7 +1606,7 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
     // ---- CN_d4 + neighbour derivatives ----
     std::vector<double> cn_d;
     std::vector<std::vector<DCN>> dcn_d4;
-    cn_d4(Z, pos, cell, periodic, cn_cut, cn_d, &dcn_d4);
+    cn_d4(Z, pos, cell, periodic, cn_cut, cn_d, &dcn_d4, pairs);
 
     // ---- EEQ charges + matrix for adjoint (or the caller's charges) ----
     std::vector<double> A;
@@ -1598,7 +1622,7 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
     }
     else
     {
-        build_eeq_system(Z, pos, cell, periodic, charge, A, q, cn_eeq_v, &dcn_eeq);
+        build_eeq_system(Z, pos, cell, periodic, charge, A, q, cn_eeq_v, &dcn_eeq, pairs);
         solve_eeq(A, q, pivots);
     }
 
@@ -1608,10 +1632,11 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
     const auto rows = weights.gw.front().size();
 
     std::vector<std::vector<double>> c6;
-    atomic_c6(refs, Z, weights.gw, c6);
+    atomic_c6(refs, Z, weights.gw, c6, pairs);
 
     std::vector<std::vector<double>> dEdgw(n, std::vector<double>(rows, 0.0));
-    energy = disp2_grad(refs, Z, pos, cell, periodic, weights.gw, c6, s6, s8, a1, a2, disp2_cut, width, forces, dEdgw);
+    energy = disp2_grad(refs, Z, pos, cell, periodic, weights.gw, c6, s6, s8, a1, a2, disp2_cut, width, forces, dEdgw,
+                        pairs);
 
     // ---- dE/dCN_d4 and dE/dq from the weight chain gw = gwk * charge_scale ----
     std::vector<double> dEdCN_d4(static_cast<std::size_t>(n), 0.0);
@@ -1626,7 +1651,8 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
     }
 
     if (std::abs(s9) > 1.0e-30)
-        energy += atm_grad(refs, Z, pos, cell, periodic, weights, s9, a1, a2, disp3_cut, width, forces, dEdCN_d4);
+        energy +=
+            atm_grad(refs, Z, pos, cell, periodic, weights, s9, a1, a2, disp3_cut, width, forces, dEdCN_d4, pairs);
 
     // CN_d4 forces (two-body chain + ATM neutral-C6 chain)
     apply_cn_forces(dEdCN_d4, dcn_d4, forces);
@@ -1665,7 +1691,7 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
     }
     else
     {
-        molecular_charge_forces(Z, pos, lambda, q, forces);
+        molecular_charge_forces(Z, pos, lambda, q, forces, pairs);
     }
 }
 
@@ -1691,6 +1717,43 @@ D4Result dftd4(const std::vector<int>& Z, const std::vector<std::array<double, 3
     dftd4_grad(Z, pos_bohr, cell, periodic, s6, s8, a1, a2, ga, gc, wf, charge, cn_cut, disp2_cut, s9, disp3_cut,
                res.energy, res.forces);
     return res;
+}
+
+D4Result internal::molecular_d4(const std::vector<int>& numbers, const std::vector<std::array<double, 3>>& positions,
+                                const PairList& list, const D4Parameters& parameters)
+{
+    const auto n = numbers.size();
+    if (positions.size() != n || list.inum != static_cast<int>(n) || list.numneigh.size() < n ||
+        list.firstneigh.size() < n)
+        throw std::invalid_argument("D4 requires full NeighborList rows for every atom");
+    std::vector<std::vector<int>> lower(n);
+    std::vector<int> seen(n, -1);
+    for (int i = 0; i < list.inum; ++i)
+    {
+        require_z(numbers[i]);
+        lower[i].reserve(i);
+        int count = 0;
+        for (int k = 0; k < list.numneigh[i]; ++k)
+        {
+            const int j = list.neighbors[list.firstneigh[i] + k];
+            // Exclude ghosts of the enclosing box. Only owned atoms
+            // contribute to a molecule in open space.
+            if (static_cast<std::size_t>(j) >= n || j == i || seen[j] == i)
+                continue;
+            seen[j] = i;
+            ++count;
+            if (j < i)
+                lower[i].push_back(j);
+        }
+        if (count != list.inum - 1)
+            throw std::runtime_error("D4 EEQ requires a full NeighborList spanning the entire molecule");
+    }
+    const double cell[3]{};
+    D4Result result;
+    dftd4_grad(numbers, positions, cell, false, parameters.s6(), parameters.s8(), parameters.a1(), parameters.a2(),
+               parameters.ga(), parameters.gc(), parameters.wf(), parameters.charge(), 30., 60., parameters.s9(), 40.,
+               result.energy, result.forces, nullptr, nullptr, D4Reference::EEQ, 0., PairRows{lower});
+    return result;
 }
 
 D4Result internal::fixed_charge_dispersion(D4Reference model, const std::vector<int>& Z,

@@ -106,6 +106,28 @@ def test_thermal_electronic_energy_excludes_d3(hydrogen):
     assert d.last_internal_energy() - d.last_e_rep() - d.last_e_disp() == pytest.approx(electronic, abs=1e-12)
 
 
+def test_d4_options(hydrogen):
+    se = atv.semiempirical
+    method = _cluster()
+    method.set_dispersion(se.DftbD3(periodic=True))
+    method.set_dispersion(se.DftbD4(three_body=True, s6=0.9, s8=1.1, a1=0.5, a2=4.3))
+    params = method.dispersion
+    assert isinstance(params, se.DftbD4) and params.three_body
+    assert (params.s6, params.s8, params.a1, params.a2) == (0.9, 1.1, 0.5, 4.3)
+    assert method.calc_forces(hydrogen).shape == (2, 3)
+    assert method.last_e_disp() < 0
+    with pytest.raises(ValueError, match="finite"):
+        method.set_dispersion(se.DftbD4(a2=np.nan))
+    assert isinstance(method.dispersion, se.DftbD4)
+    method.set_dispersion(se.DftbD3())
+    assert isinstance(method.dispersion, se.DftbD3)
+    method.set_dispersion(se.DftbD4())
+    method.set_dispersion(None)
+    assert method.dispersion is None
+    with pytest.raises(ValueError, match="cluster"):
+        se.DFTB2(se.DftbSkSet.mio).set_dispersion(se.DftbD4())
+
+
 def test_d3_options():
     d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
     assert d.dispersion is None
