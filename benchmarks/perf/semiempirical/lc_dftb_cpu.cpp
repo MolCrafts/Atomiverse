@@ -24,7 +24,7 @@ void polyene(Session& s, bool forces)
 {
     using namespace ATV;
     using namespace ATV::cpu::semiempirical;
-    const int n = s.size(forces ? 180 : 160);
+    const int n = s.size(forces ? 140 : 160);
     cpu::Frame frame(4 * n + 5);
     frame.box = cpu::Box::cubic(4. * n + 50.);
     int a = 0;
@@ -84,6 +84,11 @@ void polyene(Session& s, bool forces)
     s.check_invariant("residual", model.last_scc_residual(), model.tol(), "e", "Maximum charge or density change");
     if (forces)
     {
+        if (n == 140)
+        {
+            s.check_oracle("donor_fx", frame.span(kAtom_fx)[0], 1.17540070, 1e-4, 0., "eV/A",
+                           "DFTB+ 26.1 OB2 1-1 base, matrix LC, SCC 1e-10 e, results.tag first nitrogen");
+        }
         const auto sum = [&](auto key) {
             const auto values = frame.span(key);
             return std::accumulate(values.data(), values.data() + frame.nlocal(), 0.);
@@ -104,6 +109,15 @@ ATV_PERF_CASE(s, {"semiempirical.lc-dftb-cpu",
     polyene(s, false);
 }
 
+// atv_perf run --case semiempirical.lc-dftb-forces-cpu --size 140 --threads 1
+// 565 atoms, 1414 orbitals. DFTB+ 26.1 exceeded 120 s at 645, 725 and 805 atoms.
+// AMD EPYC 9754, GCC 15.2.0 Release. One active thread each (CPU/wall
+// 0.987 to 1.000), sampled one-minute load 29 to 50 during timed pairs.
+// After one warm-up each, alternate DFTB+ 26.1 with CalculateForces = Yes
+// and fresh Python calc_forces calls five times. Same OB2 base parameters,
+// Bohr coordinates and SCC settings as the energy case above, 250 cycles
+// maximum. Best times were 31.689 s for Atomiverse and 61.020 s for DFTB+.
+// Each pair agreed within 1e-5 eV, 1e-5 e and 1e-4 eV/Angstrom per component.
 ATV_PERF_CASE(s, {"semiempirical.lc-dftb-forces-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
