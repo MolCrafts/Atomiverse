@@ -1,6 +1,7 @@
 /// @file src/cpu/semiempirical/gfn2.cpp
 /// GFN2-xTB energy (H/C/N/O/F/P/S): native static tables.
 #include "atomiverse/cpu/semiempirical/gfn2.h"
+#include "alpb_field.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -528,6 +529,44 @@ void GFN2::set_electric_field(const std::array<double, 3>& field)
     scc_residual_ = 0;
 }
 
+void GFN2::set_solvation(std::optional<ALPB> model)
+{
+    if (model == solvation_)
+        return;
+    if (boundary_ == DftbBoundary::lattice)
+        throw std::invalid_argument("GFN2: ALPB requires cluster boundary");
+    if (evaluation_)
+        throw std::logic_error("GFN2: set solvation before build");
+    solvation_ = model;
+    reach_.reset();
+    clear_results_();
+    mutable_scc_iterations_() = 0;
+    scc_residual_ = 0;
+}
+
+void GFN2::prepare_cutoff_(const Frame& frame)
+{
+    if (solvation_ && frame.nlocal() > 0)
+    {
+        clear_results_();
+        reach_ = internal::molecular_cutoff(frame);
+    }
+    else
+        reach_.reset();
+}
+
+ATV::electronic::EnergyResult GFN2::calc_energy(Frame& frame)
+{
+    prepare_cutoff_(frame);
+    return Semiempirical::calc_energy(frame);
+}
+
+void GFN2::calc_forces(Frame& frame)
+{
+    prepare_cutoff_(frame);
+    Semiempirical::calc_forces(frame);
+}
+
 struct GFN2::SolveOut
 {
     double energy_eh = 0;
@@ -623,6 +662,7 @@ struct GFN2::Evaluation
     double refresh = 0.0;
     bool predicting = false;
 
+    std::optional<internal::AlpbField> solvent;
     scf::D4Result d4;
     std::vector<Grad3> g;
     std::vector<double> dEdcn;
@@ -1131,7 +1171,7 @@ void GFN2::Evaluation::shell_potential(const std::vector<double>& populations)
             s += gamma[U(ish) * U(n_sh) + U(jsh)] * populations[U(jsh)];
         // E3 = ⅓ Σ Γ_l q_l³ in the shell charge q_l = −Δn_l.
         s -= gam3[U(ish)] * populations[U(ish)] * populations[U(ish)];
-        // q_A = −Σ Δn_l ⇒ ∂E/∂Δn_l = −∂E/∂q_A (AES + D4 + field).
+        // q_A = −Σ Δn_l ⇒ ∂E/∂Δn_l = −∂E/∂q_A (AES + D4 + field + solvation).
         s -= vq[U(shells[U(ish)].atom)];
         vsh[U(ish)] = s;
     }
@@ -1362,6 +1402,8 @@ void GFN2::Evaluation::shift(bool trial)
 {
     aes_eval(mom_in);
     add_field(mom_in);
+    if (solvent)
+        solvent->energy(mom_in.q, vq);
     if (!trial || previous <= update_dispersion)
     {
         d4_of(mom_in, false); // neutral ATM has zero charge derivative
@@ -1493,6 +1535,8 @@ double GFN2::Evaluation::energy()
 {
     const double e_aes = aes_eval(mom);
     const double e_field = add_field(mom);
+    const double solvation = solvent ? solvent->energy(mom.q, vq) : 0.;
+    m.solvation_ev_ = solvation * units::kHartreeInEv;
     d4 = d4_of(mom, true);
     for (int a = 0; a < n_at; ++a)
         vq[U(a)] += dEdq_d4[U(a)];
@@ -1514,7 +1558,8 @@ double GFN2::Evaluation::energy()
     }
     const double e_rep = lattice ? rep : repulsion();
 
-    return e_h0 + e_ies + e3 + e_rep + d4.energy + e_aes + e_field + (polarized() ? spin_energy(m.packed_) : 0.);
+    return e_h0 + e_ies + e3 + e_rep + d4.energy + e_aes + e_field + solvation +
+           (polarized() ? spin_energy(m.packed_) : 0.);
 }
 
 /// ∂CN_c/∂R_moved, stored at [moved * n_at + c].
@@ -1833,6 +1878,8 @@ void GFN2::Evaluation::gradient()
         return;
     }
     add_multipole_gradient();
+    if (solvent)
+        solvent->add_gradient(xyz, g);
     const std::vector<Grad3> dcndr = coordination_gradient();
     for (int moved = 0; moved < n_at; ++moved)
     {
@@ -2347,6 +2394,8 @@ void GFN2::Evaluation::reciprocal_block(std::span<const internal::Wave> waves, b
 
 void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::size_t nbf)
 {
+    if (m.solvation_)
+        solvent.emplace(internal::AlpbFit::gfn2, m.solvation_->solvent(), n_at);
     xyz.resize(nat);
     shells.resize(nsh);
     ao_shell.resize(nbf);
@@ -2437,6 +2486,8 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
         lattice->update(ctx);
     }
     assign_basis();
+    if (solvent)
+        solvent->update(ctx, Z, xyz, ctx.forces_requested);
     if (lattice)
     {
         periodic_geometry();
@@ -2531,7 +2582,7 @@ AccReal GFN2::neighbor_cutoff() const
 std::optional<double> GFN2::native_neighbor_cutoff_() const
 {
     if (!provides_system_stress())
-        return std::nullopt;
+        return reach_;
     return internal::Gfn2Lattice::range / kBohr;
 }
 
@@ -2568,6 +2619,8 @@ std::array<double, 6> GFN2::calc_stress(Frame& frame)
 
 void GFN2::build(const BuildContext& ctx)
 {
+    if (solvation_ && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
+        throw std::invalid_argument("GFN2 ALPB requires a registered full NeighborList");
     if (provides_system_stress())
     {
         if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)

@@ -1,11 +1,11 @@
 /// @file src/cpu/semiempirical/gfn1.cpp
 /// GFN1-xTB energy and analytic nuclear forces (H/C/N/O/P/S).
 #include "atomiverse/cpu/semiempirical/gfn1.h"
+#include "alpb_field.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/dynamics/atom_sort.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/electronic/internal/gfn1_range.h"
-#include "gfn1_alpb.h"
 #include "gfn1_geometry.h"
 #include "gfn1_mixing.h"
 #include "gfn1_predictor.h"
@@ -114,7 +114,7 @@ struct ThermalScc
 {
     Gfn1System sys;
     SccOut out;
-    std::optional<internal::Gfn1Alpb> solvent;
+    std::optional<internal::AlpbField> solvent;
     double solvation = 0;
     std::unique_ptr<internal::ChargeMixer> mixer;
     std::vector<double> q_out, q_at, ao_shift;
@@ -373,7 +373,7 @@ struct GFN1::Workspace
         auto& sys = thermal.sys;
         update_geometry(sys, f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z), type, length);
         if (thermal.solvent)
-            thermal.solvent->update(ctx, sys, want_grad);
+            thermal.solvent->update(ctx, d3.z, sys.xyz, want_grad);
         thermal.solve(local ? *local : *ctx.runtime.exec.runtime, method.max_iter(), method.tol(), method.mix_beta(),
                       want_grad);
         const double e_rep = repulsive_energy(sys, kPairTerms);
@@ -445,30 +445,7 @@ void GFN1::prepare_cutoff_(const Frame& frame)
     if (!solvation_ || frame.nlocal() < 1)
         return;
     clear_results_();
-    double diameter = 0;
-    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-    {
-        const auto* column = frame.span(key).data();
-        if (!std::all_of(column, column + frame.nlocal(), [](double x) { return std::isfinite(x); }))
-            throw std::invalid_argument("GFN1 ALPB requires finite coordinates");
-        auto [lo, hi] = std::minmax_element(column, column + frame.nlocal());
-        diameter = std::hypot(diameter, *hi - *lo);
-    }
-    if (!std::isfinite(diameter))
-        throw std::invalid_argument("GFN1 ALPB requires finite coordinates");
-    // Bound the number of empty bins in a large box around a small solute.
-    double minimum = 0.;
-    for (int d = 0; d < 3; ++d)
-        minimum = std::max(minimum, frame.box.face_height(d) / 16);
-    if (units::needs_conversion(frame, "electronic"))
-    {
-        const auto from =
-            units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
-        const auto length = units::PhysicalUnits::from_style("electronic").length();
-        diameter = units::convert(diameter, from.length(), length);
-        minimum = units::convert(minimum, from.length(), length);
-    }
-    reach_ = std::max(diameter * 1.001 + .01, minimum);
+    reach_ = internal::molecular_cutoff(frame);
 }
 
 ATV::electronic::EnergyResult GFN1::calc_energy(Frame& frame)
@@ -547,7 +524,7 @@ void GFN1::build(const BuildContext& ctx)
         // A full molecular list gains no locality from spatial reordering.
         if (auto* sort = ctx.runtime.md.atom_sort)
             sort->disable();
-        w.thermal.solvent.emplace(solvation_->solvent(), w.thermal.sys);
+        w.thermal.solvent.emplace(internal::AlpbFit::gfn1, solvation_->solvent(), n);
     }
     w.thermal.prepare();
     w.d3.resize(n);

@@ -4,6 +4,7 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,7 @@
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/linalg/matrix.h"
+#include "atomiverse/cpu/semiempirical/alpb.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/semiempirical/scc_controls.h"
 
@@ -68,6 +70,19 @@ class GFN2 : public cpu::Semiempirical,
     /// @return Cluster or lattice.
     [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
 
+    /// @brief Couple a molecular ALPB reaction field to the SCC Mulliken charges.
+    /// @param model Fitted solvent or nullopt for vacuum. Set before build.
+    void set_solvation(std::optional<ALPB> model);
+    /// @return Current solvent model or nullopt for vacuum.
+    [[nodiscard]] const std::optional<ALPB>& solvation() const { return solvation_; }
+    /// @brief Solvent free energy at the accepted density, including the fitted shift.
+    /// @return Energy in Frame units, zero in vacuum, NaN before success.
+    [[nodiscard]] double last_solvation_energy() const { return in_frame_units_(solvation_ev_); }
+
+    using Semiempirical::calc_energy;
+    ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
+    void calc_forces(Frame& frame) override;
+
     /// @brief Evaluate the periodic virial, preserving the input forces.
     /// @param frame Geometry in run units. Receives energy, charges and extensive virial.
     /// @return Compression-positive tensor stress in Frame pressure units, xx, yy, zz, xy, xz, yz.
@@ -75,7 +90,7 @@ class GFN2 : public cpu::Semiempirical,
     [[nodiscard]] bool provides_system_stress() const override { return boundary_ == DftbBoundary::lattice; }
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
     {
-        return provides_system_stress() ? this : nullptr;
+        return provides_system_stress() || solvation_ ? this : nullptr;
     }
     // Plan compilation precedes the Frame. Require a full list and check
     // its physical coverage when the length unit is known.
@@ -113,6 +128,10 @@ class GFN2 : public cpu::Semiempirical,
 
   private:
     [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
+    void prepare_cutoff_(const Frame& frame);
+    std::optional<double> reach_;
+    std::optional<ALPB> solvation_;
+    double solvation_ev_ = 0;
     struct SolveOut;
     struct Evaluation;
     std::shared_ptr<Evaluation> evaluation_;
