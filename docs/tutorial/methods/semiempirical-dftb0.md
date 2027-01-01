@@ -1,6 +1,6 @@
 # Non-SCC DFTB0
 
-Use DFTB0 for neutral, closed-shell molecules or insulating cells containing H, C, N and O.
+Use DFTB0 for closed-shell molecules, ions or neutral insulating cells containing H, C, N and O.
 The method defaults to mio-1-1 Slater–Koster tables and uses one generalized
 eigensolve per sampled k point. It omits the self-consistent charge shift.
 
@@ -42,12 +42,20 @@ contributions and replaces charges.
 Select `s.DftbSkSet.threeob` for molecular 3ob-3-1 or omit `sk_set` for
 mio-1-1. Read the choice from `method.sk_set`. Both sets fill the lowest
 orbitals twice at zero temperature. Use a gapped closed shell.
-The 3ob calculation uses one nearest image per distinct pair. Standalone
+
+Set `charge` to the signed integer charge in e, zero by default. For example,
+`s.DFTB0(charge=1).calc_forces(ammonium)` removes one electron from the
+nine valence electrons of NH₄. For acetate use `charge=-1`. The electron
+count must be positive, even and at most twice the number of orbitals.
+The Mulliken charges sum to `method.charge` in e. The input charge column
+does not select the electron count. Lattice calculations require zero charge.
+
+Ions and 3ob molecules use one nearest image per distinct pair. Standalone
 calls build their own full neighbor list. In ONIOM, DFTB0 updates a
 private list for the QM atoms and link hydrogens. The parent list only
 needs to cover the classical interactions.
 
-When mounting 3ob directly on a driver, size the list with the read-only
+When mounting an ion or a 3ob molecule directly on a driver, size the list with the read-only
 `neighbor_cutoff` property. It gives the maximum table range in Å even
 before the first evaluation. Convert it to the driver's length unit if
 needed. For the electronic frame above, a `metal` driver uses Å and eV.
@@ -60,7 +68,7 @@ driver.set_evaluator(method).run(frame)
 print(frame.meta["energy"])
 ```
 
-For a mio molecule, `neighbor_cutoff` is zero. For a mio lattice, it is
+For a neutral mio molecule, `neighbor_cutoff` is zero. For a mio lattice, it is
 zero until the method prepares a frame, then reports the cutoff in that
 frame's length units.
 

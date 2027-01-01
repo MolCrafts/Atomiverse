@@ -2,6 +2,7 @@
 
 import molpy
 import numpy as np
+import pytest
 from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
@@ -34,3 +35,26 @@ def test_forces_overwrites_and_publishes_one_result():
     np.testing.assert_allclose(method.calc_forces(frame), forces, atol=1e-12, rtol=0)
     assert abs(frame.meta["energy"] - energy) < 1e-12
     np.testing.assert_allclose(frame["atoms"]["charge"], charges, atol=1e-12, rtol=0)
+
+
+def test_charge_selects_hydroxide_and_rejects_invalid_counts():
+    frame = molpy.Frame()
+    frame.meta["units_style"] = "electronic"
+    atoms = molpy.Block()
+    atoms.insert("atomic_number", np.array([8, 1], dtype=np.uint32))
+    atoms.insert("x", np.array([0.0, 1.0]))
+    atoms.insert("y", np.zeros(2))
+    atoms.insert("z", np.zeros(2))
+    frame["atoms"] = atoms
+    frame.box = molpy.Box.cube(30.0)
+    method = atv.semiempirical.DFTB0(charge=-1)
+    assert method.charge == -1
+    assert method.calc_forces(frame).shape == (2, 3)
+    assert method.last_energy() == frame.meta["energy"]
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+    with pytest.raises(AttributeError):
+        method.charge = 1
+    with pytest.raises(ValueError, match="odd"):
+        atv.semiempirical.DFTB0().calc_forces(frame)
+    with pytest.raises(TypeError):
+        atv.semiempirical.DFTB0(charge=0.5)
