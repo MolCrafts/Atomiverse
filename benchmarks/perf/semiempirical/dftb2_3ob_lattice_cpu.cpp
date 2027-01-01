@@ -67,6 +67,11 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-3ob-lattice-cpu",
     s.check_invariant("charge_residual", model.last_scc_residual(), model.tol(), "e", "Maximum SCC residual");
 }
 
+/// Folded 3x1x1, neutral formamide, 0 K, SCC 1e-11 e and Ewald 1e-12.
+/// With one AMD EPYC 9754 thread and 4x4x4 repeats (384 atoms, 960 orbitals),
+/// the best of five alternating calls after warm-up took 8.76173 s for Python
+/// calc_stress and 25.1964 s for DFTB+ 26.1 (3ob-3-1, ThirdOrderFull=No).
+/// Both used one active thread (99-100% CPU). The 5x5x5 reference exceeded 120 s.
 ATV_PERF_CASE(s, {"semiempirical.dftb2-3ob-kmesh-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,

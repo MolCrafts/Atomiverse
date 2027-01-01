@@ -1,6 +1,7 @@
 /// @file tests/cpu/semiempirical/test_dftb2_3ob.cpp
 /// @brief Unit tests of DFTB2 on the 3ob set (src/cpu/semiempirical/dftb2_3ob.cpp).
 
+#include <array>
 #include <gtest/gtest.h>
 #include <limits>
 
@@ -55,6 +56,7 @@ TEST(DFTB2, SetKPointsThreeObShiftedSingletonSamplesTheZoneBoundary)
     const double gamma = method.last_energy();
     method.set_k_points({.offsets = std::array{1, 0, 0}});
     EXPECT_EQ(method.last_scc_iterations(), 0);
+    EXPECT_DOUBLE_EQ(method.last_e_band(), 0.);
     method.calc_energy(frame);
     const double edge = method.last_energy();
     EXPECT_GT(std::abs(edge - gamma), 1e-4);
