@@ -2689,11 +2689,20 @@ std::vector<double> GFN2::last_bond_orders() const
     // as Cσ (S Cσ)ᵀ here so even distant orbital blocks contribute.
     const auto n = ao_atom_.size();
     const int dim = static_cast<int>(n);
-    linalg::RealMatrix sc({n, static_cast<std::size_t>(n_occ_)});
+    // A closed shell uses the actual occupations, so above 0 K the levels
+    // past n_occ_ contribute too.
+    const bool closed = spin_scale_ == 0. && n_occ_ == n_paired_;
+    const int levels = closed ? static_cast<int>(n - std::ranges::count(occupations_, 0.)) : n_occ_;
+    linalg::RealMatrix sc({n, static_cast<std::size_t>(levels)});
     linalg::RealMatrix ps({n, n});
     const auto accumulate = [&](const linalg::RealMatrix& c, int occupied, double weight) {
         using linalg::internal::gemm;
         gemm('N', 'N', dim, occupied, dim, 1., overlap_.data(), dim, c.data(), dim, 0., sc.data(), dim);
+        for (int i = 0; closed && i < occupied; ++i)
+        {
+            for (int mu = 0; mu < dim; ++mu)
+                sc(mu, i) *= occupations_[static_cast<std::size_t>(i)];
+        }
         gemm('N', 'T', dim, dim, occupied, 1., c.data(), dim, sc.data(), dim, 0., ps.data(), dim);
         for (std::size_t mu = 0; mu < n; ++mu)
         {
@@ -2710,9 +2719,9 @@ std::vector<double> GFN2::last_bond_orders() const
         }
     };
     // 2 (Wα + Wβ) includes the spin density even for shared orbitals.
-    if (spin_scale_ == 0. && n_occ_ == n_paired_)
+    if (closed)
     {
-        accumulate(alpha_, n_occ_, 4.);
+        accumulate(alpha_, levels, 1.); // occupations_ holds both spins
     }
     else
     {
