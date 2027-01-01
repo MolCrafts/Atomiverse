@@ -92,6 +92,7 @@ semiempirical.dftb2,semiempirical/dftb2-scc
 semiempirical.dftb2-bands,semiempirical/dftb2-fixed-density-band-path
 semiempirical.dftb2-hubbard,semiempirical/dftb-u-γ-point-cell-stress
 semiempirical.dftb2-periodic,semiempirical/γ-point-periodic-dftb2
+semiempirical.dftb2-sk-import,semiempirical/dftb2-molecular-skf-import
 semiempirical.dftb2-u-kmesh,semiempirical/dftb-u
 semiempirical.dftb3,semiempirical/dftb3
 semiempirical.dftb3-displacements,semiempirical/dftb3-live-evaluators
