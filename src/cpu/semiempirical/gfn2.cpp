@@ -2719,6 +2719,8 @@ std::vector<double> GFN2::last_bond_orders() const
     // as Cσ diag(fσ) (S Cσ)ᵀ here so even distant orbital blocks contribute.
     const auto n = ao_atom_.size();
     const int dim = static_cast<int>(n);
+    // Thermal populations can extend past n_occ_ in either channel.
+    const bool closed = spin_scale_ == 0. && n_occ_ == n_paired_;
     linalg::RealMatrix sc({n, static_cast<std::size_t>(active_columns(occupations_))});
     linalg::RealMatrix ps({n, n});
     const auto accumulate = [&](const linalg::RealMatrix& c, std::span<const double> f, double weight) {
@@ -2748,9 +2750,9 @@ std::vector<double> GFN2::last_bond_orders() const
         }
     };
     // 2 (Wα + Wβ) includes the spin density even for shared orbitals.
-    if (spin_scale_ == 0. && n_occ_ == n_paired_)
+    if (closed)
     {
-        accumulate(alpha_, alpha_occupations_, 4.);
+        accumulate(alpha_, occupations_, 1.); // occupations_ holds both spins
     }
     else
     {

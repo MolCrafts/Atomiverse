@@ -6,6 +6,8 @@
 
 #include <array>
 #include <cmath>
+#include <initializer_list>
+#include <iterator>
 #include <limits>
 
 #include <gtest/gtest.h>
@@ -37,7 +39,7 @@ TEST(IPEA, BuildRejectsUnsupportedElement)
     {
         const std::string message(e.what());
         EXPECT_NE(message.find("unsupported element"), std::string::npos);
-        EXPECT_NE(message.find("H/C/N/O"), std::string::npos);
+        EXPECT_NE(message.find("H/C/N/O/P/S"), std::string::npos);
     }
 }
 
@@ -270,4 +272,76 @@ TEST(IPEA, LaunchRefreshesGeometryAndRetainsNeutralForcesAfterIonSolves)
         EXPECT_DOUBLE_EQ(displaced.span(kAtom_fy)[i], reference.span(kAtom_fy)[i]);
         EXPECT_DOUBLE_EQ(displaced.span(kAtom_fz)[i], reference.span(kAtom_fz)[i]);
     }
+}
+
+TEST(IPEA, CalcForcesMatchesPhosphoramidothioate)
+{
+    // tblite 0.8.0, IPEA1-xTB singlepoint for (MeO)(HO)P(=S)NH2,
+    // charge=0, uhf=0, accuracy=0.01, kT=300*3.166808578545117e-6 Eh.
+    // Z, xyz [Å], charges [e], negative gradient [eV/Å].
+    // Conversion: 1.8897261245650618 Bohr/Å and 27.211386245988 eV/Eh.
+    constexpr double atoms[][8] = {
+        {15, 0, 0, 0, 0.3397179440, 0.6002520804, 0.5281824053, 0.5362077955},
+        {16, 1.1, 1.17, 1.07, -0.3087279752, 0.5904460487, 0.4887273115, 0.3158287773},
+        {7, 0.95, -1, -0.95, -0.2970207632, -1.1110588368, 0.3232254422, 0.2381769712},
+        {8, -0.92, 0.9, -0.96, -0.2793371936, -1.7272573183, -1.5531773177, 0.8958189044},
+        {8, -0.9, -1, 0.92, -0.2359192634, -1.0525208394, 1.0183440119, -0.9218404723},
+        {6, -2.25, -0.62, 1.19, 0.0277702009, 0.5537744733, -0.8913402465, 0.3746211070},
+        {1, 1.94, -0.98, -0.83, 0.1948624992, 0.7109808567, 0.0602665287, 0.0894554594},
+        {1, 0.59, -1.9, -1.19, 0.1828549526, -0.1478772752, -0.6515993004, -0.4650475133},
+        {1, -1.87, 0.72, -0.77, 0.2338318525, 1.4070434650, 0.6308267135, -0.8742799314},
+        {1, -2.38, 0.45, 1.35, 0.0504803379, 0.2829556358, 0.1086370527, -0.1610650840},
+        {1, -2.55, -1.12, 2.11, 0.0496426443, -0.0663681246, -0.1231785918, 0.0875486696},
+        {1, -2.9, -0.95, 0.38, 0.0418447640, -0.0403701657, 0.0610859905, -0.1154246834},
+    };
+    cpu::Frame frame(std::size(atoms));
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = static_cast<int>(atoms[i][0]);
+        frame.span(kAtom_x)[i] = static_cast<StorageReal>(atoms[i][1]);
+        frame.span(kAtom_y)[i] = static_cast<StorageReal>(atoms[i][2]);
+        frame.span(kAtom_z)[i] = static_cast<StorageReal>(atoms[i][3]);
+    }
+    IPEA method;
+    method.set_convergence(2e-7);
+    method.calc_forces(frame);
+    EXPECT_NEAR(method.last_energy(), -693.7067202539688, 1e-4);
+    ASSERT_EQ(method.last_charges().size(), std::size(atoms));
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        SCOPED_TRACE(i);
+        EXPECT_NEAR(method.last_charges()[i], atoms[i][4], 1e-4);
+        EXPECT_NEAR(frame.span(kAtom_fx)[i], atoms[i][5], 1e-3);
+        EXPECT_NEAR(frame.span(kAtom_fy)[i], atoms[i][6], 1e-3);
+        EXPECT_NEAR(frame.span(kAtom_fz)[i], atoms[i][7], 1e-3);
+    }
+}
+
+TEST(IPEA, CalcForcesMatchesDiphosphaneAndDisulfane)
+{
+    // tblite 0.8.0 IPEA1-xTB, neutral singlets at 300 K, accuracy 0.01.
+    // Coordinates in Å, energy [eV] and -gradient[0,0] along the nearly
+    // axial P-P or S-S bond [eV/Å], same conversions as above.
+    const auto check = [](int z, std::initializer_list<std::array<double, 3>> xyz, double energy, double fx) {
+        cpu::Frame frame(static_cast<LocalInt>(xyz.size()));
+        int i = 0;
+        for (const auto& r : xyz)
+        {
+            frame.span(kAtom_atomic_number)[i] = i < 2 ? z : 1;
+            frame.span(kAtom_x)[i] = static_cast<StorageReal>(r[0]);
+            frame.span(kAtom_y)[i] = static_cast<StorageReal>(r[1]);
+            frame.span(kAtom_z)[i] = static_cast<StorageReal>(r[2]);
+            ++i;
+        }
+        IPEA method;
+        method.set_convergence(2e-7);
+        method.calc_forces(frame);
+        EXPECT_NEAR(method.last_energy(), energy, 1e-4);
+        EXPECT_NEAR(frame.span(kAtom_fx)[0], fx, 1e-3);
+    };
+    check(
+        15,
+        {{0, 0, 0}, {2.19, .07, -.09}, {-.25, 1.34, .43}, {-.32, -.62, 1.11}, {2.51, -1.28, -.38}, {2.39, .65, -1.34}},
+        -198.70919704000693, 0.11454557);
+    check(16, {{0, 0, 0}, {2.04, .1, -.07}, {-.26, 1.28, .37}, {2.34, .16, -1.36}}, -234.79653431934253, 0.03740152);
 }

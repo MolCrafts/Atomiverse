@@ -409,6 +409,7 @@ potentials.improper-squared-distance-harmonic,force-fields/squared-distance-harm
 md.qeq-shielded,force-fields/shielded-qeq-for-neutral-reaxff-charges
 potentials.dihedral-spherical,force-fields/spherical-coupled-torsions
 semiempirical.ipea-open-shell,semiempirical/ipea-xtb
+semiempirical.ipea-ps,semiempirical/ipea-xtb-phosphorus-and-sulfur
 potentials.angle-fourier-simple,force-fields/single-fourier-angle-with-real-order
 potentials.angle-dipole,force-fields/permanent-dipole-angle
 pw.projected-bands,dft/pw-projected-bands-and-löwdin-populations

@@ -377,6 +377,7 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::IPEA;
     nb::class_<IPEA, cpu::Component> ipea(m, "IPEA",
                                           "Restricted H/C/N/O IPEA-xTB free energy at 300 K, including open shells. "
+                                          "P and S are also supported, with all five 3d orbitals. "
                                           "SCC failure raises RuntimeError. Call "
                                           "set_compute_vip or set_compute_vea for the vertical ionization energy or "
                                           "electron affinity. For isolated NVE dynamics pass the method to "
