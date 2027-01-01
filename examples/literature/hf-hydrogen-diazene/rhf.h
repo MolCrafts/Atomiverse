@@ -208,7 +208,8 @@ inline Result frozen_space(const Frame& frame)
         // Contract in AO space first. This gives exactly the active Fock
         // without forming a second four-index tensor.
         const RealMatrix valence = dot(a, dot(d, transpose(a)));
-        const auto g = dot(response, xt::flatten(valence));
+        const linalg::RealVector flat = xt::flatten(valence);
+        const auto g = dot(response, flat);
         const RealMatrix f = h + dot(transpose(a), dot(xt::reshape_view(g, s.shape()), a));
         const double active = 0.5 * xt::sum(d * (h + f))();
         const double total = offset + active;
