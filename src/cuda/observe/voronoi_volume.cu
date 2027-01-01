@@ -117,25 +117,27 @@ __device__ double face_volume(const Plane* planes, int count, int face, const Bo
         {
             auto cur = polygon[side][i];
             double dist = A * cur.x + B * cur.y - C;
-            if ((last < -eps && dist > eps) || (last > eps && dist < -eps))
+            const bool crossing = (last < -eps && dist > eps) || (last > eps && dist < -eps);
+            const bool keep = dist <= eps;
+            if (static_cast<int>(crossing) + static_cast<int>(keep) > capacity - m)
             {
-                double t = last / (last - dist);
-                if (m == capacity)
-                {
-                    atomicExch(overflow, 1);
-                    return 0;
-                }
-                polygon[1 - side][m++] = {prev.x + t * (cur.x - prev.x), prev.y + t * (cur.y - prev.y)};
+                atomicExch(overflow, 1);
+                return 0;
             }
-            if (dist <= eps)
+            if (crossing)
             {
-                if (m == capacity)
-                {
-                    atomicExch(overflow, 1);
-                    return 0;
-                }
+                // Interpolate from the closer endpoint. For a cut parallel
+                // to an axis, solve directly for the fixed coordinate so
+                // a narrow face survives even on a very long edge.
+                const bool from_prev = fabs(last) < fabs(dist) || (last == -dist && last < 0);
+                const auto start = from_prev ? prev : cur;
+                const auto end = from_prev ? cur : prev;
+                const double t = from_prev ? last / (last - dist) : dist / (dist - last);
+                polygon[1 - side][m++] = {B == 0 ? C / A : fma(t, end.x - start.x, start.x),
+                                          A == 0 ? C / B : fma(t, end.y - start.y, start.y)};
+            }
+            if (keep)
                 polygon[1 - side][m++] = cur;
-            }
             last = dist;
             prev = cur;
         }

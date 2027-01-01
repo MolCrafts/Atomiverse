@@ -342,18 +342,16 @@ on axis \(d\). A neighbor image at displacement \(a\) keeps points with
 period toward the origin makes it at least as close to every point in the
 cuboid. This leaves at most eight images per other site.
 
-The search visits each periodic bin at most once per pass. On each axis
-it places every site in the same interval \([-L/2,L/2]\) before subtracting
-positions. This preserves small gaps even when only one site has moved
-by many box lengths. If the shorter path crosses the seam, the algorithm
-adds the two distances to the seam. Each displacement then lies within
-half a period.
+The search visits each periodic bin at most once per pass. Bins select
+neighbors. The minimum image of the original coordinate difference
+determines both the bisector and the 1e-6 Å coincidence check. The
+algorithm takes the minimum image once, before enumerating translations.
 
-At the 1e-6 Å coincidence cutoff, rounding the original difference and
-wrapping the sites separately can give opposite decisions. Within the
-1e-12 Å plane tolerance of the cutoff, the original difference decides
-when its rounding error is bounded by that tolerance. This decision
-does not move the bisectors.
+When a difference times double-precision machine epsilon exceeds the
+1e-12 Å plane tolerance, subtracting the input coordinates can lose a
+small gap. On that axis the algorithm first centres the endpoints in
+\([-L/2,L/2]\). For a gap across the seam it subtracts the signed
+offsets from the two boundaries.
 
 For a nonzero component \(d\) of the nearest displacement, the other
 possible component is \(d-\operatorname{sign}(d)L\). Combining these
@@ -373,6 +371,15 @@ rounding error. For an active cut, only edges crossing the plane supply
 vertices of the new face. This prevents overlap with a nearly parallel
 face. For projected faces the tolerance uses the projected normal so
 that nearly parallel bisectors still resolve narrow cuts.
+For a cut parallel to a coordinate plane, solving directly for the
+fixed coordinate preserves thin slabs even in long boxes.
+
+On a projected face let \(k\) be the axis with largest \(|a_k|\) and
+\(u,v\) the remaining axes. Substitute
+\(p_k=h-(a_u p_u+a_v p_v)/a_k\), where \(h=|a|^2/(2a_k)\).
+The area scale \(|a|/|a_k|\) times the pyramid height \(|a|/2\)
+equals \(|h|\). A projected polygon with signed shoelace sum \(S\)
+therefore contributes \(|hS|/6\) to the volume.
 Both methods sum pyramid volumes about the site. The cells
 tile the box, so their volumes sum to the box volume up to rounding.
 

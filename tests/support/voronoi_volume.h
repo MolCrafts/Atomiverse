@@ -80,6 +80,22 @@ void check_periodic_slabs()
     f.span(ATV::kAtom_x)[2] = 5;
     check_volumes<Method>(f, std::array{58., 40., 62.}, 1e-9);
 
+    // Bisectors at +/- gap/2 cut a very narrow cell out of a long edge.
+    // A volume sum cannot detect errors in this middle slab.
+    f.box = ATV::cpu::Box::orthorhombic(100000, 1, 1);
+    constexpr auto gap = static_cast<ATV::StorageReal>(1.1e-6);
+    f.span(ATV::kAtom_x)[1] = gap;
+    f.span(ATV::kAtom_x)[2] = -gap;
+    constexpr double outer = (100000 - gap) / 2;
+    const auto thin = Method{}.volumes(f);
+    ASSERT_EQ(thin.size(), 3u);
+    EXPECT_NEAR(thin[0], gap, 1e-9 * gap);
+    EXPECT_NEAR(thin[1], outer, 1e-9 * outer);
+    EXPECT_NEAR(thin[2], outer, 1e-9 * outer);
+    if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
+        compare_voronoi_volumes(f, thin);
+
+    f.box = ATV::cpu::Box::orthorhombic(10, 4, 4);
     // The translated site at x = 8 Å must still resolve its partner at 3 Å.
     f.span(ATV::kAtom_x)[1] = 1e17 + 48;
     f.span(ATV::kAtom_x)[2] = 3;
@@ -95,6 +111,24 @@ void check_periodic_slabs()
         f.span(ATV::kAtom_x)[2] = sign * 5.2;
         check_volumes<Method>(f, std::array{55.2, 41.6, 63.2}, 1e-9);
     }
+
+    // Recentring on the first row must give the same oblique bisector.
+    // Rounding the endpoints separately rotates it enough to change a volume.
+    f.span(ATV::kAtom_x)[0] = 0.1;
+    f.span(ATV::kAtom_x)[1] = -2999.899999;
+    f.span(ATV::kAtom_x)[2] = 3.1;
+    f.span(ATV::kAtom_y)[0] = 0;
+    f.span(ATV::kAtom_y)[1] = 1e-6;
+    f.span(ATV::kAtom_y)[2] = 0;
+    const auto translated = ATV::cpu::VoronoiVolume{}.volumes(f);
+    if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
+        compare_voronoi_volumes(f, Method{}.volumes(f));
+    auto positions = f.span(ATV::kAtom_x);
+    const auto origin = positions[0];
+    for (int i = 0; i < 3; ++i)
+        positions[i] -= origin;
+    check_volumes<Method>(f, translated, 1e-9);
+    f.span(ATV::kAtom_y)[1] = 0;
 
     // A common translation preserves the gaps of 2, 3 and 5.1 Å.
     f.box = ATV::cpu::Box::orthorhombic(10.1, 4, 4);

@@ -12,7 +12,7 @@
 namespace ATV::observe::internal
 {
 
-/// A site in the centred periodic box and its spatial bin.
+/// A site, its periodic representative and its spatial bin.
 class VoronoiSite
 {
   public:
@@ -27,7 +27,7 @@ class VoronoiSite
 
     ATV_VORONOI_HD int index(int d, double x, double length, int bins)
     {
-        // Reduce once per site, so every bisector uses the same coordinates.
+        // Keep the centred representative for large translations.
         const double r = std::remainder(x, length);
         position_[d] = r;
         original_[d] = x;
@@ -63,31 +63,23 @@ class VoronoiSite
         double dr[3];
         for (int d = 0; d < 3; ++d)
         {
-            const double half = 0.5 * box.length(d);
-            const double a = position_[d];
-            const double b = other.position_[d];
-            dr[d] = b - a;
-            // Across the seam, subtract the boundary from each endpoint
-            // first. Rounding b - a to a full period would erase the gap.
-            if (std::abs(dr[d]) > half)
-                dr[d] = (b - std::copysign(half, b)) - (a - std::copysign(half, a));
-        }
-        const double r = distance(dr[0], dr[1], dr[2]);
-        double separation = r;
-        const double tolerance = plane_tolerance(0, 1);
-        if (std::abs(r - kCoincident) <= tolerance)
-        {
-            // Preserve the input-difference convention at the cutoff only
-            // where subtraction resolves the plane tolerance.
-            double relative[3];
-            for (int d = 0; d < 3; ++d)
+            dr[d] = other.original_[d] - original_[d];
+            // If subtraction can lose more than the plane tolerance,
+            // subtract centred endpoints instead. At the seam measure
+            // both offsets from the boundary to retain the signed gap.
+            if (std::abs(dr[d]) * DBL_EPSILON > plane_tolerance(0, 1))
             {
-                const double delta = other.original_[d] - original_[d];
-                relative[d] = std::abs(delta) * DBL_EPSILON <= tolerance ? std::remainder(delta, box.length(d)) : dr[d];
+                const double half = 0.5 * box.length(d);
+                const double a = position_[d];
+                const double b = other.position_[d];
+                dr[d] = b - a;
+                if (std::abs(dr[d]) > half)
+                    dr[d] = (b - std::copysign(half, b)) - (a - std::copysign(half, a));
             }
-            separation = distance(relative[0], relative[1], relative[2]);
         }
-        if (separation < kCoincident)
+        box.min_image(dr[0], dr[1], dr[2]);
+        const double r = distance(dr[0], dr[1], dr[2]);
+        if (r < kCoincident)
             return false;
         if (r > range)
             return true;

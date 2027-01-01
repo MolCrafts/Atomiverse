@@ -79,6 +79,14 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
     if (std::ranges::none_of(cell, [&](const Polygon& face) { return std::ranges::any_of(face, outside); }))
         return false;
 
+    // Interpolation along a long edge can lose the entire width of
+    // a thin slab. An axial plane fixes one coordinate exactly.
+    int axis = -1;
+    for (int d = 0; d < 3; ++d)
+    {
+        if (nrm[(d + 1) % 3] == 0 && nrm[(d + 2) % 3] == 0)
+            axis = d;
+    }
     Cell out;
     out.reserve(cell.size() + 1);
     Polygon cap; // points on the cutting plane (unordered, with duplicates)
@@ -110,6 +118,8 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
             Vec3 p{};
             for (int d = 0; d < 3; ++d)
                 p[d] = std::fma(t, end[d] - start[d], start[d]);
+            if (axis >= 0)
+                p[axis] = h / nrm[axis];
             // A crossing at an endpoint is already in the retained loop.
             if (t > 0)
                 np.push_back(p);
