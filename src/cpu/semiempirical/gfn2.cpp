@@ -616,8 +616,18 @@ struct GFN2::Evaluation
     {
         TagInt tag;
         Grad3 input, reconstructed;
+        std::array<StorageReal, 3> original;
+        std::array<ImageInt, 3> image;
     };
     std::vector<Wrap> wraps;
+
+    // Sorting can change rows. A displacement while reusing the list
+    // must take precedence over any saved wrap.
+    const Wrap* matching_wrap(TagInt tag, const Grad3& position) const
+    {
+        const auto it = std::ranges::lower_bound(wraps, tag, {}, &Wrap::tag);
+        return it != wraps.end() && it->tag == tag && position == it->reconstructed ? &*it : nullptr;
+    }
 
     // The private model owns its provider. FramePairs borrows it and stores
     // only positions and image owners, independently of the QM output frame.
@@ -2513,7 +2523,7 @@ void GFN2::before_neighbor_wrap(const Frame& frame) const
         for (int d = 0; d < 3; ++d)
             wrapped[d] = static_cast<StorageReal>(static_cast<StorageReal>(wrapped[d]) + offset[d]);
         if (input != wrapped)
-            wraps.push_back({tags[i], input, wrapped});
+            wraps.push_back({tags[i], input, wrapped, {x[i], y[i], z[i]}, {image(i, 0), image(i, 1), image(i, 2)}});
     }
     std::ranges::sort(wraps, {}, &Evaluation::Wrap::tag);
 }
@@ -2532,11 +2542,8 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx, const LaunchConte
         Grad3 position{xA[a], yA[a], zA[a]};
         if (!lattice)
         {
-            // Sorting can change rows. A displacement while reusing the
-            // list must take precedence over any saved wrap.
-            const auto it = std::ranges::lower_bound(wraps, tags[a], {}, &Wrap::tag);
-            if (it != wraps.end() && it->tag == tags[a] && position == it->reconstructed)
-                position = it->input;
+            if (const auto* wrap = matching_wrap(tags[a], position))
+                position = wrap->input;
             positions[a] = position;
         }
         for (int d = 0; d < 3; ++d)
@@ -2611,6 +2618,32 @@ void GFN2::destroy(const DestroyContext& ctx)
 {
     if (evaluation_ && evaluation_->scc.execution_plan())
         evaluation_->scc.destroy_on(evaluation_->local ? *evaluation_->local : *ctx.runtime.exec.runtime);
+    // Evaluate writes its Frame back to the caller, even across repeated
+    // passes. Undo lossy wraps after the last consumer has used the halo.
+    // Time-stepping drivers keep their current coordinates and images.
+    const auto* host = ctx.runtime.exec.runtime;
+    if (evaluation_ && !evaluation_->wraps.empty() && host && host->active_kind() == PhaseKind::Evaluate)
+    {
+        const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
+        const auto x = ctx.frame.span(kAtom_x);
+        const auto y = ctx.frame.span(kAtom_y);
+        const auto z = ctx.frame.span(kAtom_z);
+        const auto image = ctx.frame.span(kAtom_image);
+        for (int i = 0; i < ctx.frame.nlocal(); ++i)
+        {
+            const auto shift = cpu::internal::image_offset(ctx.frame.box, image.data(), i);
+            const Grad3 position{static_cast<StorageReal>(x[i] + shift[0]), static_cast<StorageReal>(y[i] + shift[1]),
+                                 static_cast<StorageReal>(z[i] + shift[2])};
+            if (const auto* wrap = evaluation_->matching_wrap(tags[i], position))
+            {
+                x[i] = wrap->original[0];
+                y[i] = wrap->original[1];
+                z[i] = wrap->original[2];
+                for (int d = 0; d < 3; ++d)
+                    image(i, d) = wrap->image[d];
+            }
+        }
+    }
     evaluation_.reset();
 }
 

@@ -33,8 +33,8 @@ namespace ATV::cpu::semiempirical
 ///
 /// Standalone calls supply their own full neighbor list. On a driver, the
 /// interaction cutoff in run units must cover all unwrapped molecular pairs
-/// at every geometry. The skin only controls list rebuilds. Lattice mode
-/// requires a reach of 50 Bohr.
+/// at every geometry. Use positive skin at equality or give the cutoff
+/// extra margin. Lattice mode requires a reach of 50 Bohr.
 /// @code
 ///   cpu::semiempirical::GFN2 gfn2;
 ///   gfn2.calc_forces(frame);

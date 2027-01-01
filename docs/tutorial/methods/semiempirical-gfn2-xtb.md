@@ -74,12 +74,17 @@ The molecular coordination function has a positive tail at every distance.
 Use one rank and choose a cutoff in the driver's length unit that covers
 the largest distance between atoms in the **unwrapped** molecule. Allow for
 stretching and for all displacements in a finite-difference Hessian.
-The skin controls when the list is rebuilt. A pair within the skin alone
-or a closer periodic copy cannot supply the missing reach. GFN2 checks
-coverage before each SCC calculation and raises an error if a pair is missing
-or beyond the cutoff. A pair exactly at the cutoff is covered. When the
-driver wraps atoms across a periodic face, GFN2 uses their continuous input
-positions for this comparison. A failed evaluation clears the method's last results.
+GFN2 checks the unwrapped distances before each SCC calculation. It raises
+an error if a pair is missing from the list or exceeds the cutoff, even if
+a closer periodic copy is listed. Repeating `Evaluate.run` on the same
+geometry preserves this check across periodic faces. A failed evaluation
+clears the method's last results.
+
+The list includes pairs strictly inside the cutoff plus the skin. GFN2
+accepts a listed pair exactly at the cutoff. Use a positive skin at equality.
+With zero skin, leave a margin for rounding when positions wrap across a
+cell face. For example, for a 1 Å H₂ bond use a 1.01 Å cutoff with zero
+skin or a 1 Å cutoff with a 0.3 Å skin.
 
 In C++, `cpu::single_point(frame, gfn2)` supplies the list and writes energy,
 charges and forces in the Frame's units. This also works when you pass

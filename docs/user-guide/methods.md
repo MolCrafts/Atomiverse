@@ -823,6 +823,7 @@ PM3, DFTB0, GFN0 and GFN1.
   `driver.set_neighbor(atv.neighbor.NeighborList(4.0, 0.3))` for this molecule
   in Å. Choose a cutoff that covers every unwrapped pair at every geometry,
   including displaced geometries. The skin does not extend that cutoff.
+  With zero skin, leave a margin above the longest distance.
   For isolated molecules, apply a
   [static electric field](../tutorial/methods/semiempirical-gfn2-xtb.md#static-electric-field)
   with `method.set_electric_field((0.001, 0.0, 0.0))` in atomic units.

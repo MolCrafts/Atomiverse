@@ -156,23 +156,47 @@ TEST(GFN2, LaunchChecksInputDistanceAcrossPeriodicFace)
             frame.span(kAtom_x)[0] = origin;
             frame.span(kAtom_x)[1] = origin + 1.;
             ASSERT_EQ(frame.span(kAtom_x)[1] - frame.span(kAtom_x)[0], 1.);
+            GFN2 method;
             cpu::Evaluate driver;
             driver.set_units("metal");
             driver.set_neighbor(cpu::NeighborList<>(cutoff, .3));
-            GFN2 method;
             driver.on(evaluate::Phase::evaluate).add_ref(method);
-            if (cutoff < 1.)
+            // A second pass must see the same separation even when the
+            // first wrapped a coordinate that loses bits in the cell.
+            for (int pass = 0; pass < 2; ++pass)
             {
-                EXPECT_THROW(driver.run(frame), std::runtime_error);
-                EXPECT_EQ(method.last_scc_iterations(), 0);
-            }
-            else
-            {
-                EXPECT_NO_THROW(driver.run(frame));
-                EXPECT_TRUE(std::isfinite(method.last_energy()));
+                SCOPED_TRACE(pass);
+                if (cutoff < 1.)
+                {
+                    EXPECT_THROW(driver.run(frame), std::runtime_error);
+                    EXPECT_EQ(method.last_scc_iterations(), 0);
+                }
+                else
+                {
+                    EXPECT_NO_THROW(driver.run(frame));
+                    EXPECT_TRUE(std::isfinite(method.last_energy()));
+                }
             }
         }
     }
+}
+
+TEST(GFN2, LaunchRequiresListedPartnerAtCutoff)
+{
+    auto frame = qm::make_h2(1.);
+    GFN2 method;
+    cpu::Evaluate driver;
+    driver.set_units("metal");
+    driver.set_neighbor(cpu::NeighborList<>(1., 0.));
+    driver.on(evaluate::Phase::evaluate).add_ref(method);
+    // The provider enumerates strictly inside cutoff + skin.
+    EXPECT_THROW(driver.run(frame), std::runtime_error);
+    EXPECT_EQ(method.last_scc_iterations(), 0);
+    cpu::Evaluate padded;
+    padded.set_units("metal");
+    padded.set_neighbor(cpu::NeighborList<>(1.01, 0.));
+    padded.on(evaluate::Phase::evaluate).add_ref(method);
+    EXPECT_NO_THROW(padded.run(frame));
 }
 
 TEST(GFN2, LaunchRejectsIncompatibleMultiplicityBeforeScc)
