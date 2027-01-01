@@ -272,6 +272,7 @@
 ::: ATV::cpu::semiempirical::GFN2::last_internal_energy
 ::: ATV::cpu::semiempirical::GFN2::last_occupations
 ::: ATV::cpu::semiempirical::GFN2::set_solvation
+::: ATV::cpu::semiempirical::GFN2::solvation
 ::: ATV::cpu::semiempirical::GFN2::last_gas_energy
 ::: ATV::cpu::semiempirical::GFN2::last_screened_energy
 ::: ATV::cpu::semiempirical::GFN2::last_solvation_energy

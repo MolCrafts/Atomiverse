@@ -120,15 +120,15 @@ class GFN2 : public cpu::Semiempirical,
     [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
 
     /// @brief Molecular solvent model.
-    using Solvation = std::variant<ALPB, CPCMX>;
+    using Solvation = std::variant<GBSA, ALPB, CPCMX>;
 
     /// @brief Replace the molecular solvent before build.
-    /// @param model ALPB for energies and forces, CPCM-X for energies with integer
-    ///        occupations, or std::nullopt for vacuum.
+    /// @param model ALPB or fitted GBSA for energies and forces, CPCM-X for energies
+    ///        with integer occupations, or std::nullopt for vacuum.
     void set_solvation(std::optional<Solvation> model);
     /// @return Current solvent model or nullopt for vacuum.
     [[nodiscard]] const std::optional<Solvation>& solvation() const { return solvation_; }
-    /// @brief ALPB free energy at the accepted density including the fitted shift,
+    /// @brief ALPB or GBSA free energy at the accepted density including the fitted shift,
     ///        or CPCM-X solution minus gas free energy at 298.15 K.
     /// @return Energy in Frame units, zero in vacuum, NaN before success.
     [[nodiscard]] double last_solvation_energy() const
