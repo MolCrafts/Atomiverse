@@ -443,6 +443,12 @@ void bind_semiempirical(nb::module_& m)
              "Replace the dimensionless shell spin coupling at fixed multiplicity. "
              "Use 1 for full molecular spin polarization or 0 to share spatial orbitals. "
              "Fermi filling requires zero scale.")
+        .def(
+            "last_dipole", [](const GFN2& method) { return to_vector_array(method.last_dipole()); },
+            "Converged cluster dipole about the input origin [e·Bohr], x, y, z.")
+        .def(
+            "last_quadrupole", [](const GFN2& method) { return to_vector_array(method.last_quadrupole()); },
+            "Traceless cluster quadrupole about the input origin [e·Bohr²], xx, xy, yy, xz, yz, zz.")
         .def_prop_ro("spin_scale", &GFN2::spin_scale, "Dimensionless shell spin coupling.")
         .def_prop_ro("boundary", &GFN2::boundary)
         .def_prop_ro("multiplicity", &GFN2::multiplicity, "Spin multiplicity 2S+1.")

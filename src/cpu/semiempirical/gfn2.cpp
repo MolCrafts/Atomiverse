@@ -591,6 +591,26 @@ void GFN2::calc_forces(Frame& frame)
     Semiempirical::calc_forces(frame);
 }
 
+void GFN2::require_molecular_moments_() const
+{
+    if (boundary_ != DftbBoundary::cluster)
+        throw std::logic_error("GFN2: molecular moments require cluster boundary");
+    if (last_charges().empty())
+        throw std::logic_error("GFN2: call calc_energy or calc_forces before reading molecular moments");
+}
+
+std::array<double, 3> GFN2::last_dipole() const
+{
+    require_molecular_moments_();
+    return molecular_dipole_;
+}
+
+std::array<double, 6> GFN2::last_quadrupole() const
+{
+    require_molecular_moments_();
+    return molecular_quadrupole_;
+}
+
 struct GFN2::SolveOut
 {
     double energy_eh = 0;
@@ -745,6 +765,7 @@ struct GFN2::Evaluation
     double add_field(const Moments& q);
     /// Shell populations Δn and multipoles of the density.
     void moments_of_density();
+    void molecular_moments() const;
     /// Self-consistent D4: C6 scaled by the SCC charges q_A.
     scf::D4Result d4_of(const Moments& q, bool final);
     /// Shell potential ∂E/∂Δn_l of the isotropic terms.
@@ -1161,6 +1182,28 @@ void GFN2::Evaluation::moments_of_density()
     {
         dn[U(ish)] -= n0sh[U(ish)];
         mom.q[U(shells[U(ish)].atom)] -= dn[U(ish)];
+    }
+}
+
+void GFN2::Evaluation::molecular_moments() const
+{
+    m.molecular_dipole_.fill(0.);
+    m.molecular_quadrupole_.fill(0.);
+    for (std::size_t a = 0; a < nat; ++a)
+    {
+        const auto& r = xyz[a];
+        const auto& mu = mom.mu[a];
+        for (std::size_t k = 0; k < r.size(); ++k)
+            m.molecular_dipole_[k] += mom.q[a] * r[k] + mu[k];
+
+        // From the atomic centre, the input origin lies at -R. Project only
+        // q RR + R mu + mu R, since the local tensor is already traceless.
+        constexpr double zero[6]{};
+        const Grad3 origin{-r[0], -r[1], -r[2]};
+        double shift[6];
+        origin_shift_quad(zero, mu.data(), origin.data(), mom.q[a], shift);
+        for (std::size_t k = 0; k < mom.th[a].size(); ++k)
+            m.molecular_quadrupole_[k] += mom.th[a][k] + shift[k];
     }
 }
 
@@ -2896,6 +2939,8 @@ void GFN2::launch(const LaunchContext& ctx)
     set_energy_ev_((out.energy_eh - evaluation_->width_eh * entropy_) * units::kHartreeInEv);
     scc_residual_ = out.residual;
     mutable_scc_iterations_() = out.iterations;
+    if (!evaluation_->lattice)
+        evaluation_->molecular_moments();
     mutable_charges_() = output_.q;
     accept_results_(f);
     f.meta.get(kEnergy) += last_energy();
