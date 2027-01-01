@@ -70,6 +70,7 @@ class Dftb3Density
     void bind_spin(ShellSpin& layout, const DFTB3& method) const;
     static void update_spin(Spin& channel, const std::vector<double>& populations);
     double spin_energy(const std::vector<double>& q, std::vector<double>& moments) const;
+    void prepare_force_densities();
     int n, m;
     std::vector<int> species, offset;
     std::vector<const basis_data::Dftb3obElement*> el;

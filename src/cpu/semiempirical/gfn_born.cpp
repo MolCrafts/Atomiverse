@@ -226,7 +226,7 @@ void GfnBorn::update(const LaunchContext& ctx, std::span<const int> numbers, std
     const auto& elements = alpb_ ? alpb_elements : gbsa_elements;
     for (int i = 0; i < n; ++i)
     {
-        const auto found = std::ranges::find(elements, numbers[i]);
+        const auto* const found = std::ranges::find(elements, numbers[i]);
         if (found == elements.end() || (alpb_ == AlpbFit::gfn1 && numbers[i] == 9))
             throw std::invalid_argument("Molecular solvation: no solvent parameters for this element");
         set_site(i, numbers[i], static_cast<int>(found - elements.begin()));
@@ -293,9 +293,13 @@ void GfnBorn::update(const LaunchContext& ctx, std::span<const int> numbers, std
         site.diagonal = dielectric_factor_ / site.born + 2 * site.hb * site.area;
     }
     if (alpb_)
+    {
         alpb_kernel();
+    }
     else
+    {
         gbsa_kernel();
+    }
 }
 
 void GfnBorn::contract()

@@ -1560,9 +1560,13 @@ void GFN2::Evaluation::shift(bool trial)
     aes_eval(mom_in);
     add_field(mom_in);
     if (solvent)
+    {
         solvent->add_potential(mom_in.q, vq);
+    }
     else if (screening)
+    {
         conductor->polarize(mom_in.q, vq);
+    }
     if (!trial || previous <= update_dispersion)
     {
         d4_of(mom_in, false); // neutral ATM has zero charge derivative
@@ -2632,11 +2636,15 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
     m.orbital_energies_.reserve(nbf);
     m.occupations_.reserve(nbf);
     if (m.uses_cpcmx_())
+    {
         conductor = std::make_unique<internal::Conductor>(nat);
+    }
     else if (m.solvation_)
     {
         if (const auto* alpb = std::get_if<ALPB>(&*m.solvation_))
+        {
             solvent.emplace(internal::AlpbFit::gfn2, alpb->solvent(), n_at);
+        }
         else
         {
             const auto& gbsa = std::get<GBSA>(*m.solvation_);
