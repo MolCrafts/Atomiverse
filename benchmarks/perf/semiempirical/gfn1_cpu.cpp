@@ -100,6 +100,11 @@ ATV_PERF_CASE(s, {"semiempirical.gfn1-wiberg-cpu",
     const auto n = static_cast<std::size_t>(frame.nlocal());
     s.metric("scc_iterations", method.last_scc_iterations(), "count");
     s.check_invariant("shell_residual", method.last_scc_residual(), method.tol(), "e", "Maximum shell SCC residual");
+    if (pairs == 220)
+    {
+        s.check_oracle("terminal_cc", orders[3], 1.860782496417687, 1e-5, 0., "1",
+                       "xtb 6.8.0 --gfn 1 --wbo --acc 0.0001 --etemp 300 on C440H442, entry 1,4");
+    }
     s.check_invariant("terminal_symmetry", std::abs(orders[3] - orders[3 * n]), 0., "1",
                       "The terminal C=C order is symmetric in the two carbon indices");
 }
