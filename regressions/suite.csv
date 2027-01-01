@@ -133,6 +133,7 @@ md.rigid-nvt-translation,molecular-dynamics/general-rigid-bodies
 scf.wb97x,dft/molecular-ωb97x
 md.wall-harmonic,force-fields/fixed-harmonic-wall-wall-harmonic
 potentials.reaxff-bonds,force-fields/reaxff-corrected-bond-orders-and-bond-energy
+semiempirical.dftb2-3ob-kmesh,semiempirical/multi-k-periodic-dftb2
 semiempirical.dftb2-3ob-periodic,semiempirical/γ-point-periodic-dftb2
 md.adaptive-timestep,molecular-dynamics/adaptive-timestep
 potentials.pair-born-gauss,force-fields/born-mayer-with-gaussian-attraction

@@ -27,6 +27,7 @@
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_filling.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb3_kmesh.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_spin.h"
@@ -292,6 +293,8 @@ struct DFTB2::Workspace
     std::vector<double> dV; // Converged atomic shifts for the 3ob gradient.
 
     static Box cell_in_angstrom(const Frame& frame);
+    std::optional<internal::Dftb3KMesh> mesh_3ob;
+    void prepare_mesh_3ob(const Box& box);
     void prepare_3ob(const Frame& frame);
     void prepare_force_3ob(const Frame& frame)
     {

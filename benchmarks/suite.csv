@@ -182,6 +182,7 @@ md.rigid-nvt,molecular-dynamics/general-rigid-bodies,LAMMPS,--size 40 --steps 10
 scf.wb97x,dft/molecular-ωb97x,PySCF,--size 14 --threads 4
 md.wall-harmonic,force-fields/fixed-harmonic-wall-wall-harmonic,LAMMPS,
 component.bond.reaxff,force-fields/reaxff-corrected-bond-orders-and-bond-energy,LAMMPS,--threads 1
+semiempirical.dftb2-3ob-kmesh,semiempirical/multi-k-periodic-dftb2,DFTB+,--size 4 --threads 1
 semiempirical.dftb2-3ob-lattice,semiempirical/γ-point-periodic-dftb2,DFTB+,--size 5 --threads 1
 md.adaptive-timestep,molecular-dynamics/adaptive-timestep,LAMMPS,--threads 1
 md.pair-born-gauss,force-fields/born-mayer-with-gaussian-attraction,LAMMPS,--threads 1

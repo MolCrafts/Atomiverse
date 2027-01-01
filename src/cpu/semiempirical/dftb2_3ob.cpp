@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/dftb2_3ob.cpp
-/// @brief Cluster and periodic Γ DFTB2 on the 3ob set: charge loop and launch.
+/// @brief Cluster and periodic DFTB2 on the 3ob set: charge loop and launch.
 #include "dftb2_workspace.h"
 
 #include <algorithm>
@@ -25,6 +25,16 @@ using internal::dftb2::apply_shift;
 using internal::dftb2::EnergyTerms;
 using internal::dftb2::require_scc_converged;
 using internal::dftb2::Scc3obResult;
+
+void DFTB2::Workspace::prepare_mesh_3ob(const Box& box)
+{
+    if (owner->k_points_.is_gamma_only())
+        return;
+    const int n = offsets_3ob.back();
+    const double reach = internal::DftbImages::bond_cutoff();
+    if (!mesh_3ob || !mesh_3ob->fits(n, pairs, box, reach))
+        mesh_3ob.emplace(n, pairs, electronic::sample_kpoints(owner->k_points_), box, reach);
+}
 
 void DFTB2::Workspace::prepare_3ob(const Frame& frame)
 {
@@ -55,7 +65,9 @@ void DFTB2::Workspace::prepare_3ob(const Frame& frame)
             gamma_3ob.emplace(n, owner->ewald_cutoff_, owner->ewald_accuracy_);
         for (int a = 0; a < n; ++a)
             dV[a] = elements_3ob[a]->hubbard_u * units::kHartreeInEv;
-        gamma_3ob->prepare_screened(dV.data(), cell_in_angstrom(frame));
+        const auto box = cell_in_angstrom(frame);
+        gamma_3ob->prepare_screened(dV.data(), box);
+        prepare_mesh_3ob(box);
         block_h.resize({8, 8});
         block_s.resize({8, 8});
     }
@@ -93,18 +105,30 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images)
                 S(ia + p, ia + p) = 1.0;
             }
         }
+    }
+    if (mesh_3ob)
+        mesh_3ob->reset(H0);
+    for (int a = 0; a < n_at; ++a)
+    {
+        const auto& ea = *el[a];
+        const int ia = ao0[a];
         if (images)
         {
-            images->bonds(a, [&](int b, double dx, double dy, double dz, double r) {
+            auto bond = [&](int b, double dx, double dy, double dz, double r, internal::Dftb3KMesh::Image image = {}) {
                 if (!(r > 1e-12))
                     throw std::invalid_argument("DFTB2: coincident periodic atoms");
                 const auto& eb = *el[b];
-                e_repulsive += 0.5 * rep_3ob(pair_3ob(Z[a], Z[b]), r);
+                e_repulsive += (mesh_3ob && a != b ? 1. : .5) * rep_3ob(pair_3ob(Z[a], Z[b]), r);
                 if (r > internal::sk_cutoff_3ob(Z[a], Z[b]))
                     return;
                 // The SK writer sets both transposes. Separate the scratch
                 // blocks even for a self-image, and sum only this direction.
                 fill_sk_block_3ob(ea, eb, Z[a], Z[b], dx, dy, dz, r, block_h, block_s, 0, 4);
+                if (mesh_3ob)
+                {
+                    mesh_3ob->add_block(image, ia, ao0[b], ea.n_ao, eb.n_ao, block_h, block_s);
+                    return;
+                }
                 for (int j = 0; j < eb.n_ao; ++j)
                 {
                     for (int i = 0; i < ea.n_ao; ++i)
@@ -113,7 +137,11 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images)
                         S(ia + i, ao0[b] + j) += block_s(i, 4 + j);
                     }
                 }
-            });
+            };
+            if (mesh_3ob)
+                images->translated_bonds(a, bond);
+            else
+                images->bonds(a, bond);
             continue;
         }
         for (int b = a + 1; b < n_at; ++b)
@@ -164,7 +192,10 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
         for (int a = 0; a < n_at; ++a)
             dq[a] = excess * el[a]->n_val;
     }
-    eigen->factor(S);
+    if (mesh_3ob)
+        mesh_3ob->factor();
+    else
+        eigen->factor(S);
     const auto& C = H;
     double e_scc = 0;
     double scc_residual = 0;
@@ -201,10 +232,16 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
         [&] {
             potentials();
             for (int a = 0; a < n_at; ++a)
-                std::fill(shift_a.begin() + ao0[a], shift_a.begin() + ao0[a + 1], dV[a]);
-            apply_shift(H0, S, shift_a, H);
+                std::fill(shift_a.begin() + ao0[a], shift_a.begin() + ao0[a + 1], mesh_3ob ? .5 * dV[a] : dV[a]);
+            if (!mesh_3ob)
+                apply_shift(H0, S, shift_a, H);
         },
         [&] {
+            if (mesh_3ob)
+            {
+                mesh_3ob->solve(shift_a);
+                return;
+            }
             // At zero temperature only occupied columns contribute to P and W.
             if (filling)
             {
@@ -217,7 +254,10 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
             restricted_density(n_ao, n_occ, 1.);
         },
         [&] {
-            ps_diagonal(P, S, n_ao, ps_diag);
+            if (mesh_3ob)
+                mesh_3ob->populations(ps_diag);
+            else
+                ps_diagonal(P, S, n_ao, ps_diag);
             scc_residual = 0;
             for (int a = 0; a < n_at; ++a)
             {
@@ -240,11 +280,16 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
     potentials();
     for (int a = 0; a < n_at; ++a)
         e_scc += 0.5 * dq[a] * dV[a];
-    const double e_h0 = trace_product(P, H0);
+    const double e_h0 = mesh_3ob ? mesh_3ob->band_energy() : trace_product(P, H0);
 
     double e_band = 0;
-    for (int o = 0; o < (filling ? n_ao : n_occ); ++o)
-        e_band += (filling ? filling->occupations()[o] : 2.) * eps(o);
+    if (mesh_3ob)
+        e_band = mesh_3ob->eigenvalue_sum();
+    else
+    {
+        for (int o = 0; o < (filling ? n_ao : n_occ); ++o)
+            e_band += (filling ? filling->occupations()[o] : 2.) * eps(o);
+    }
 
     Scc3obResult out;
     out.energy_ha = e_h0 + e_scc + e_repulsive;
@@ -300,7 +345,11 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
             throw std::invalid_argument("DFTB2(ThreeOb): rebuild after "
                                         "changing the basis or occupation");
         }
-        if (filling)
+        if (mesh_3ob)
+        {
+            mesh_3ob->weight_density();
+        }
+        else if (filling)
         {
             filling->density(*res.C, force_3ob->W, true);
         }
@@ -309,8 +358,8 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
             internal::weighted_density(*res.C, *res.eps, n_ao, res.n_occ, 2., force_3ob->W, force_3ob->scaled);
         }
         analytic_forces_3ob(*force_3ob, n_at, el, ao0, Z, xb, yb, zb, out_dq, fx, fy, fz, with_forces,
-                            with_stress ? out_stress.data() : nullptr, f.box.volume(), nullptr, dV, P, nullptr, nullptr,
-                            images);
+                            with_stress ? out_stress.data() : nullptr, f.box.volume(), nullptr, dV, P, nullptr,
+                            mesh_3ob ? &*mesh_3ob : nullptr, images);
         if (gamma_3ob)
         {
             // Bond stress is already intensive. The charge kernel adds a
