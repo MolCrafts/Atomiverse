@@ -595,26 +595,35 @@ void bind_semiempirical(nb::module_& m)
         .value("diagonal", DftbThirdOrder::diagonal, "On-site cubic terms only.");
     m.attr("k3obHubbardDerivsHa") = nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3> dftb3(m, "DFTB3",
-                            "Closed-shell CHNO. Choose threeob for a cluster (default) or lattice Ewald "
+                            "For CHNO choose threeob for a cluster (default) or lattice Ewald "
                             "(Gamma by default). For ions pass charge in e (positive removes electrons). "
-                            "For a neutral molecule pass electronic_temperature [K] to obtain Mermin free "
-                            "energy and its forces. Ions and clusters with an explicit temperature use the "
-                            "published Hubbard derivatives. Otherwise call set_hubbard_derivatives. "
+                            "Use multiplicity > 1 and set_spin for open-shell threeob molecules at 0 K. "
+                            "For a neutral closed shell pass electronic_temperature [K] to obtain Mermin "
+                            "free energy and its forces. Ions, open shells and clusters with an explicit "
+                            "temperature use the published Hubbard derivatives. Otherwise call "
+                            "set_hubbard_derivatives. "
                             "For a lattice, calc_stress uses the sampling set by set_k_points. "
                             "Both 3ob boundaries use hydrogen damping with exponent 4.0 by default. "
                             "MD, Minimize, MC and Hessian borrow the method via set_evaluator. "
                             "Give NEB one method per image. "
                             "Call set_hydrogen_damping(3.5) or set_hydrogen_damping(None). Pass the "
                             "method to Evaluate.set_evaluator for a driver run.");
-    dftb3.def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
-        .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"), nb::arg("boundary"))
-        .def(nb::init<DftbSkSet, int>(), nb::arg("sk_set"), nb::arg("charge"))
-        .def(nb::init<DftbSkSet, DftbBoundary, int>(), nb::arg("sk_set"), nb::arg("boundary"), nb::arg("charge"))
+    dftb3.def(nb::init<DftbSkSet, int, int>(), nb::arg("sk_set"), nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
+        .def(nb::init<DftbSkSet, DftbBoundary, int, int>(), nb::arg("sk_set"), nb::arg("boundary"),
+             nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
         .def(nb::init<DftbSkSet, double>(), nb::arg("sk_set"), nb::kw_only(), nb::arg("electronic_temperature"))
         .def(nb::init<DftbSkSet, DftbBoundary, double>(), nb::arg("sk_set"), nb::arg("boundary"), nb::kw_only(),
              nb::arg("electronic_temperature"))
         .def_prop_ro("charge", &DFTB3::charge, "Total molecular charge in e. Positive removes electrons.")
         .def_prop_ro("electronic_temperature", &DFTB3::electronic_temperature, "Electronic temperature [K].")
+        .def_prop_ro("multiplicity", &DFTB3::multiplicity, "Spin multiplicity 2S+1.")
+        .def("set_spin", &DFTB3::set_spin, nb::arg("w_ha"), nb::arg("shell_resolved") = false,
+             "For open-shell threeob molecules at 0 K, supply spin constants [Ha], e.g. kDftbSpinConstantsPbeHa. "
+             "Use the outer-shell diagonal by default or full shell matrices with shell_resolved=True. "
+             "Open shells start with k3obHubbardDerivsHa and need a full molecular NeighborList in a driver.")
+        .def_prop_ro("shell_resolved_spin", &DFTB3::shell_resolved_spin, "Separate s and p spin populations.")
+        .def_prop_ro("spin_w_ha", &DFTB3::spin_w_ha, nb::rv_policy::copy, "Spin constants [Ha].")
+        .def("last_mulliken_spin", &DFTB3::last_mulliken_spin, "Atomic alpha minus beta populations [e].")
         .def_prop_ro("sk_set", &DFTB3::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB3::boundary, "Cluster or periodic lattice. MioSketch requires Gamma.")
         .def_prop_ro("neighbor_cutoff", &DFTB3::neighbor_cutoff, "Required periodic mesh neighbor cutoff [Å].")

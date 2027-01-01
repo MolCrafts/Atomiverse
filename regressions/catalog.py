@@ -634,6 +634,15 @@ def gfn2_lattice():
     return method
 
 
+def dftb3_spin():
+    se = atv.semiempirical
+    method = se.DFTB3(se.DftbSkSet.threeob, multiplicity=3)
+    method.set_spin(se.kDftbSpinConstantsPbeHa, shell_resolved=True)
+    method.set_convergence(1e-10)
+    method.set_max_iter(300)
+    return method
+
+
 def dftb3(exponent=4.0):
     method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
     method.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
@@ -3522,6 +3531,7 @@ METHODS = [
     Method("dftb3-fractional", water, evaluator(lambda: dftb3(3.5)), _ISOLATED, (_SQM,)),
     Method("dftb3-k-stress", _skew_water, evaluator(dftb3_k_stress), frozenset({STRESS}), (_SQM,)),
     Method("dftb3-kmesh", water_box, evaluator(dftb3_kmesh), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("dftb3-spin", _tilted_methylene, evaluator(dftb3_spin), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb3-stress", _skew_water, evaluator(dftb3_stress), frozenset({STRESS}), (_SQM,)),
     Method("dftb3-undamped", water, evaluator(lambda: dftb3(None)), _ISOLATED, (_SQM,)),
     Method("gfn0", water, evaluator(lambda: atv.semiempirical.GFN0()), _ISOLATED, (_SQM,)),

@@ -405,6 +405,27 @@ ForceScratch3ob::ForceScratch3ob(int orbitals, int occupied) : scaled(static_cas
     }
 }
 
+void spin_force_densities_3ob(ForceScratch3ob& scratch, const linalg::RealMatrix& alpha, const linalg::RealMatrix& beta,
+                              const linalg::RealVector& eps, const linalg::RealVector& eps_beta, int n_alpha,
+                              int n_beta, const std::vector<double>& magnetic, linalg::RealMatrix& density,
+                              const linalg::RealMatrix& density_beta, linalg::RealMatrix& work)
+{
+    const int n_ao = static_cast<int>(magnetic.size());
+    // Fold the spin part of dH/dS into the Pulay matrix. The shared
+    // pair contraction then needs just P_total and the charge shift.
+    auto& W = scratch.W;
+    weighted_density(beta, eps_beta, n_ao, n_beta, 1., work, scratch.scaled);
+    weighted_density(alpha, eps, n_ao, n_alpha, 1., W, scratch.scaled);
+    for (int j = 0; j < n_ao; ++j)
+    {
+        for (int i = 0; i < n_ao; ++i)
+        {
+            W(i, j) += work(i, j) - 0.5 * (magnetic[i] + magnetic[j]) * (density(i, j) - density_beta(i, j));
+            density(i, j) += density_beta(i, j);
+        }
+    }
+}
+
 /// Closed-form nuclear gradient (+ optional intensive stress) for spin-summed
 /// SCC-DFTB2/3 on 3ob tables. Internally Ha/Bohr; writes Frame forces in eV/Å and
 /// stress in eV/Å³ Voigt (xx,yy,zz,xy,xz,yz), mechanical convention

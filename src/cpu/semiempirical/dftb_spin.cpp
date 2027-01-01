@@ -17,7 +17,7 @@ void ShellSpin::append(int z, int nao, const std::vector<basis_data::DftbSpinCon
 {
     const auto row = std::ranges::find_if(table, [z](const auto& r) { return r.z == z; });
     if (row == table.end() || (nao != 1 && nao != 4) || row->n_shell != (nao == 1 ? 1 : 2))
-        throw std::invalid_argument("DFTB2: supply spin_w_ha for all active shells of Z=" + std::to_string(z));
+        throw std::invalid_argument("DFTB: supply spin_w_ha for all active shells of Z=" + std::to_string(z));
     std::array<double, 4> block{};
     int count = 0;
     for (int i = 0; i < row->n_shell; ++i)
@@ -26,7 +26,7 @@ void ShellSpin::append(int z, int nao, const std::vector<basis_data::DftbSpinCon
         {
             const double w = row->w_ha[i][j] * units::kHartreeInEv;
             if (!std::isfinite(w) || row->w_ha[i][j] != row->w_ha[j][i])
-                throw std::invalid_argument("DFTB2: spin_w_ha must be finite and symmetric");
+                throw std::invalid_argument("DFTB: spin_w_ha must be finite and symmetric");
             block[count++] = w;
         }
     }
@@ -37,7 +37,7 @@ void ShellSpin::append(int z, int nao, const std::vector<basis_data::DftbSpinCon
     shift.resize(offset.back());
 }
 
-void ShellSpin::contract(const std::vector<double>& spin)
+void ShellSpin::contract(std::span<const double> spin)
 {
     std::size_t k = 0;
     for (std::size_t a = 1; a < offset.size(); ++a)
