@@ -11,8 +11,12 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/semiempirical/gfn2.h"
+#include "atomiverse/cpu/units/frame.h"
 
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 #include "support/reference.h"
@@ -36,10 +40,86 @@ TEST(GFN2, ConstructorRejectsNonpositiveMultiplicity)
     EXPECT_THROW((GFN2{0, std::numeric_limits<int>::min()}), std::invalid_argument);
 }
 
+TEST(GFN2, BuildRequiresFullMolecularRows)
+{
+    auto frame = qm::make_water();
+    GFN2 method;
+    cpu::Context context;
+    EXPECT_THROW(method.build({context, frame}), std::invalid_argument);
+    cpu::FramePairs half(frame, 2., cpu::NeighborListMode::Half);
+    EXPECT_THROW(method.build({half.context().runtime, frame}), std::invalid_argument);
+    cpu::Evaluate driver;
+    driver.on(evaluate::Phase::evaluate).add_ref(method);
+    EXPECT_THROW(driver.build(), std::runtime_error);
+}
+
+TEST(GFN2, LaunchChecksCurrentMolecularRowsBeforeScc)
+{
+    auto frame = qm::make_water();
+    frame.box = cpu::Box{};
+    cpu::FramePairs pairs(frame, 2., cpu::NeighborListMode::Full);
+    auto& context = pairs.context().runtime;
+    auto rows = *context.md.full_pair_list;
+    context.md.full_pair_list = &rows;
+    GFN2 method;
+    method.build({context, frame});
+    const auto reject = [&] {
+        EXPECT_THROW(method.launch({context, frame}), std::runtime_error);
+        EXPECT_EQ(method.last_scc_iterations(), 0);
+        EXPECT_TRUE(method.last_charges().empty());
+        EXPECT_TRUE(std::isnan(method.last_energy()));
+        EXPECT_EQ(frame.meta.get(kEnergy), 0.);
+    };
+    context.md.full_pair_list = nullptr;
+    reject();
+    context.md.full_pair_list = &rows;
+    rows.ilist[0] = rows.ilist[1];
+    reject();
+    rows.ilist[0] = 0;
+    rows.cutoff = std::numeric_limits<double>::infinity();
+    reject();
+    rows.cutoff = 2.;
+    rows.numneigh[0] = 1;
+    reject();
+    rows.firstneigh[0] = rows.total_pairs;
+    reject();
+}
+
+TEST(GFN2, LaunchRejectsMissingBond)
+{
+    auto frame = qm::make_water();
+    cpu::Evaluate driver;
+    driver.set_neighbor(cpu::NeighborList<>(.90, 0.));
+    driver.on(evaluate::Phase::evaluate).add(GFN2{});
+    EXPECT_THROW(driver.run(frame), std::runtime_error);
+}
+
+TEST(GFN2, LaunchRejectsSkinOnlyCoverageAfterStretch)
+{
+    // Both H atoms stay in the stored list. Only the interaction cutoff is exceeded.
+    auto frame = qm::make_water();
+    frame.box = cpu::Box{};
+    cpu::NeighborList<> neighbor(1.55, .30);
+    cpu::FramePairs pairs(frame, neighbor);
+    auto& context = pairs.context().runtime;
+    ASSERT_EQ(context.md.full_pair_list->total_pairs, 6);
+    GFN2 method;
+    method.build({context, frame});
+    method.launch({context, frame, 0, 0, false});
+    EXPECT_NEAR(method.last_energy(), -137.9721528920, 1e-4);
+    frame.span(kAtom_x)[1] = 1.10;
+    EXPECT_THROW(method.launch({context, frame}), std::runtime_error);
+    EXPECT_TRUE(method.last_charges().empty());
+    EXPECT_TRUE(std::isnan(method.last_energy()));
+    EXPECT_EQ(method.last_scc_iterations(), 0);
+    EXPECT_NEAR(frame.meta.get(kEnergy), -137.9721528920, 1e-4);
+}
+
 TEST(GFN2, LaunchRejectsIncompatibleMultiplicityBeforeScc)
 {
-    cpu::Context ctx;
     auto h2 = qm::make_h2();
+    cpu::FramePairs pairs(h2, 2., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     auto reject = [&](int charge, int multiplicity) {
         GFN2 method{charge, multiplicity};
         method.build({ctx, h2});
@@ -91,18 +171,20 @@ TEST(GFN2, SetElectricFieldRejectsNonfiniteComponentsWithoutMutation)
 TEST(GFN2, BuildAcceptsHydrogenFluoride)
 {
     GFN2 method;
-    cpu::Context ctx;
     auto hf = qm::make_h2();
     hf.span(kAtom_atomic_number)[1] = 9;
+    cpu::FramePairs pairs(hf, 2., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     EXPECT_NO_THROW(method.build({ctx, hf}));
 }
 
 TEST(GFN2, BuildRejectsUnsupportedElement)
 {
     GFN2 method;
-    cpu::Context ctx;
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = 10;
+    cpu::FramePairs pairs(f, 2., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     try
     {
         method.build({ctx, f});
@@ -119,9 +201,10 @@ TEST(GFN2, BuildRejectsUnsupportedElement)
 TEST(GFN2, LaunchRejectsChangedBasisBeforeScc)
 {
     GFN2 method;
-    cpu::Context ctx;
     auto water = qm::make_water();
     auto h2 = qm::make_h2();
+    cpu::FramePairs pairs(water, 2., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     method.build({ctx, water});
     EXPECT_THROW(method.launch({ctx, h2, 0, 0}), std::logic_error);
 }
@@ -130,11 +213,12 @@ TEST(GFN2, LaunchRejectsChangedBasisBeforeScc)
 TEST(GFN2, LaunchRejectsChangedShellCountAtFixedOrbitalCount)
 {
     GFN2 method;
-    cpu::Context ctx;
     cpu::Frame f(8);
     auto numbers = f.span(kAtom_atomic_number);
     for (int i = 0; i < 8; ++i)
         numbers[i] = i == 0 ? 15 : (i < 3 ? 16 : 1);
+    cpu::FramePairs pairs(f, 2., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     method.build({ctx, f});
     for (int i = 0; i < 8; ++i)
         numbers[i] = 6;
@@ -196,9 +280,10 @@ TEST(GFN2, ConstructorRejectsInvalidSpinCoupling)
 
 TEST(GFN2, SetSpinPolarizationProtectsPreparedOrbitalChannels)
 {
-    cpu::Context ctx;
     auto h2 = qm::make_h2();
     GFN2 method{0, 3};
+    cpu::FramePairs pairs(h2, 2., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     method.build({ctx, h2});
     EXPECT_THROW(method.set_spin_polarization(1.), std::logic_error);
     EXPECT_EQ(method.spin_scale(), 0.);
@@ -369,9 +454,10 @@ TEST_P(GFN2Reference, LaunchMatchesThirdPeriodMolecules)
     frame.meta.get(kEnergy) = 0;
     GFN2 method;
     method.set_max_iter(250);
-    cpu::Context context;
-    method.build({context, frame});
-    method.launch({context, frame, 0, 0, operation != Operation::energy});
+    if (operation == Operation::energy)
+        method.calc_energy(frame);
+    else
+        method.calc_forces(frame);
     EXPECT_LT(method.last_scc_residual(), 1e-8);
     EXPECT_NEAR(method.last_energy(), molecule.energy, 1e-4);
     EXPECT_EQ(frame.meta.get(kEnergy), method.last_energy());
@@ -420,9 +506,7 @@ TEST(GFN2, LaunchMatchesPhosphinoDoublet)
     }
     GFN2 method{0, 2};
     method.set_max_iter(250);
-    cpu::Context context;
-    method.build({context, frame});
-    method.launch({context, frame, 0, 0, true});
+    method.calc_forces(frame);
     EXPECT_NEAR(method.last_energy(), -94.54462298359586, 1e-4);
     ASSERT_EQ(method.last_charges().size(), atoms.size());
     for (std::size_t i = 0; i < atoms.size(); ++i)

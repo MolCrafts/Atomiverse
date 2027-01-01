@@ -136,7 +136,7 @@ class GFN1 : public cpu::Semiempirical,
     void on_controls_changed_() override { clear_results_(); }
 
     void prepare_cutoff_(const Frame& frame);
-    [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override { return reach_; }
+    [[nodiscard]] std::optional<double> native_neighbor_cutoff_(Frame& /*frame*/) const override { return reach_; }
     std::optional<double> reach_;
     std::optional<ALPB> solvation_;
     double solvation_ev_ = 0;

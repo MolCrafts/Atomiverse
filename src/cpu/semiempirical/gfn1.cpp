@@ -445,30 +445,7 @@ void GFN1::prepare_cutoff_(const Frame& frame)
     if (!solvation_ || frame.nlocal() < 1)
         return;
     clear_results_();
-    double diameter = 0;
-    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-    {
-        const auto* column = frame.span(key).data();
-        if (!std::all_of(column, column + frame.nlocal(), [](double x) { return std::isfinite(x); }))
-            throw std::invalid_argument("GFN1 ALPB requires finite coordinates");
-        auto [lo, hi] = std::minmax_element(column, column + frame.nlocal());
-        diameter = std::hypot(diameter, *hi - *lo);
-    }
-    if (!std::isfinite(diameter))
-        throw std::invalid_argument("GFN1 ALPB requires finite coordinates");
-    // Bound the number of empty bins in a large box around a small solute.
-    double minimum = 0.;
-    for (int d = 0; d < 3; ++d)
-        minimum = std::max(minimum, frame.box.face_height(d) / 16);
-    if (units::needs_conversion(frame, "electronic"))
-    {
-        const auto from =
-            units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
-        const auto length = units::PhysicalUnits::from_style("electronic").length();
-        diameter = units::convert(diameter, from.length(), length);
-        minimum = units::convert(minimum, from.length(), length);
-    }
-    reach_ = std::max(diameter * 1.001 + .01, minimum);
+    reach_ = molecular_cutoff_(frame, "GFN1 ALPB");
 }
 
 ATV::electronic::EnergyResult GFN1::calc_energy(Frame& frame)

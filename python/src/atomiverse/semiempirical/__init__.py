@@ -249,6 +249,8 @@ k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 
 #: GFN2-xTB for H/C/N/O/F/P/S at 0 K. The default is an isolated singlet.
 #: Set multiplicity=2 for a doublet or multiplicity=3 for a triplet.
+#: Standalone calls supply a full list. On a driver, register a NeighborList
+#: covering all unwrapped molecular distances in run units, excluding skin.
 #: Isolated molecules accept spin_scale=1 for collinear spin polarization.
 #: Zero (default) shares spatial orbitals and is required on a lattice.
 #: For a neutral periodic singlet, use boundary=DftbBoundary.lattice and

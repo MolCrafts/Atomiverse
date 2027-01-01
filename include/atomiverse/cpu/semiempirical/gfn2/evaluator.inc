@@ -6,5 +6,5 @@ void launch(const LaunchContext& ctx) override;
 void destroy(const DestroyContext& ctx) override;
 
 [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
-void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
-void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
+void prepare(const BuildContext& qm_ctx) override;
+void evaluate(const LaunchContext& qm_ctx) override;

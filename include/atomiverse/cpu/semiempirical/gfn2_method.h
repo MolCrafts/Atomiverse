@@ -31,9 +31,14 @@ namespace ATV::cpu::semiempirical
 /// are static in-tree tables. The SCC tolerance also bounds the change of the
 /// atomic dipoles [e·Bohr] and quadrupoles [e·Bohr²]. Units: energy [eV], positions [Å], forces [eV/Å].
 ///
+/// Standalone calls supply their own full neighbor list. On a driver, the
+/// interaction cutoff in run units must cover all unwrapped molecular pairs
+/// at every geometry. The skin only controls list rebuilds. Lattice mode
+/// requires a reach of 50 Bohr.
 /// @code
 ///   cpu::semiempirical::GFN2 gfn2;
 ///   gfn2.calc_forces(frame);
+///   eval.set_neighbor(cpu::NeighborList<>{4.0, 0.3}); // molecule shorter than 4 Å in metal units
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn2));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode

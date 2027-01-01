@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "dftb2_molecular_rows.h"
 #include "gfn2_lattice.h"
 #include "result_units.h"
 #include "xtb_multipoles.h"
@@ -24,9 +25,13 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/communication/comm.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
+#include "atomiverse/cpu/frame/pbc.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn2_xtb_tables.h"
 #include "atomiverse/cpu/semiempirical/basis_data/xtb_units.h"
@@ -605,6 +610,18 @@ struct GFN2::Evaluation
     std::vector<int> ao_shell;
     std::vector<int> ao_atom;
     std::vector<double> cn;
+    std::vector<int> partners, seen;
+
+    // The private model owns its provider. FramePairs borrows it and stores
+    // only positions and image owners, independently of the QM output frame.
+    struct QmPairs
+    {
+        NeighborList<> neighbor;
+        FramePairs pairs;
+
+        QmPairs(const Frame& frame, double reach) : neighbor(reach, 0.), pairs(frame, neighbor) {}
+    };
+    std::unique_ptr<QmPairs> qm;
     std::vector<double> selfe;
     std::vector<double> hardness;
     std::vector<double> gam3;
@@ -687,9 +704,11 @@ struct GFN2::Evaluation
     std::optional<Runtime::ScopedFrame> binding;
     SccDriver scc;
     void prepare(const BuildContext& ctx, std::size_t nsh, std::size_t nbf);
-    SolveOut run(const LaunchContext& ctx);
+    SolveOut run(const LaunchContext& ctx, const LaunchContext& rows);
     void assign_basis();
-    void coordination_numbers();
+    template <class Visit>
+    void coordination_pairs(Visit visit) const;
+    void coordination_numbers(const LaunchContext& rows);
     void shell_parameters();
     void integrals();
     void coulomb_matrix();
@@ -717,7 +736,7 @@ struct GFN2::Evaluation
     void solve_density();
     double energy();
     void gradient();
-    [[nodiscard]] std::vector<Grad3> coordination_gradient() const;
+    void coordination_gradient();
     void add_band_gradient();
     void add_multipole_gradient();
 };
@@ -785,22 +804,40 @@ void GFN2::Evaluation::assign_basis()
     }
 }
 
-void GFN2::Evaluation::coordination_numbers()
+// Molecular CN' has no finite cutoff. Visit each distinct pair once in
+// both passes, using the same owner rows even after the nested SCC solve.
+template <class Visit>
+void GFN2::Evaluation::coordination_pairs(Visit visit) const
 {
-    cn.assign(nat, 0.0);
-    for (int a = 0; a < n_at; ++a)
+    for (int i = 0; i < n_at; ++i)
     {
-        const double rca = el[static_cast<std::size_t>(a)]->rcov * kBohr;
-        for (int b = 0; b < n_at; ++b)
+        const auto row = std::span(partners).subspan(U(i) * (nat - 1), nat - 1);
+        for (const int j : row)
         {
-            if (a == b)
+            if (j >= i)
                 continue;
-            double dv[3]{};
-            const double r = internal::distance(xyz[a], xyz[b], dv);
-            const double contact = rca + el[static_cast<std::size_t>(b)]->rcov * kBohr;
-            cn[static_cast<std::size_t>(a)] += cn_count(r, contact);
+            Grad3 delta{};
+            const double r = internal::distance(xyz[i], xyz[j], delta.data());
+            visit(i, j, delta, r, el[i]->rcov * kBohr + el[j]->rcov * kBohr);
         }
     }
+}
+
+void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows)
+{
+    internal::dftb2::molecular_partners(rows, partners, seen, "GFN2");
+    const double cutoff = rows.runtime.md.full_pair_list->cutoff * angstrom * kBohr;
+    if (!std::isfinite(cutoff) || cutoff <= 0.)
+        throw std::runtime_error("GFN2 requires a finite positive NeighborList cutoff");
+    std::ranges::fill(cn, 0.);
+    coordination_pairs([&](int i, int j, const Grad3&, double r, double contact) {
+        // A skin entry or a closer periodic copy cannot extend the cutoff.
+        if (!(r <= cutoff))
+            throw std::runtime_error("GFN2: increase the NeighborList cutoff to cover the unwrapped molecule");
+        const double count = cn_count(r, contact);
+        cn[i] += count;
+        cn[j] += count;
+    });
 }
 
 void GFN2::Evaluation::shell_parameters()
@@ -1542,31 +1579,15 @@ double GFN2::Evaluation::energy()
     return e_h0 + e_ies + e3 + e_rep + d4.energy + e_aes + e_field + (polarized() ? spin_energy(m.packed_) : 0.);
 }
 
-/// ∂CN_c/∂R_moved, stored at [moved * n_at + c].
-std::vector<Grad3> GFN2::Evaluation::coordination_gradient() const
+// Each pair adds f(r) to both CN' values. Contract their energy slopes
+// directly in O(N²) time with O(1) extra space per pair, without a Jacobian.
+void GFN2::Evaluation::coordination_gradient()
 {
-    std::vector<Grad3> dcndr(nat * nat, Grad3{0, 0, 0});
-    for (int a = 0; a < n_at; ++a)
-    {
-        const double rca = el[U(a)]->rcov * kBohr;
-        for (int b = 0; b < a; ++b)
-        {
-            const double rcb = el[U(b)]->rcov * kBohr;
-            double dv[3]{};
-            const double r = internal::distance(xyz[a], xyz[b], dv);
-            if (r < 1e-12)
-                continue;
-            const double dc = dcn_count_dr(r, rca + rcb) / r;
-            for (int k = 0; k < 3; ++k)
-            {
-                dcndr[U(a) * nat + U(a)][U(k)] += dv[k] * dc;
-                dcndr[U(b) * nat + U(a)][U(k)] -= dv[k] * dc;
-                dcndr[U(a) * nat + U(b)][U(k)] += dv[k] * dc;
-                dcndr[U(b) * nat + U(b)][U(k)] -= dv[k] * dc;
-            }
-        }
-    }
-    return dcndr;
+    coordination_pairs([&](int i, int j, const Grad3& delta, double r, double contact) {
+        if (r < 1e-12)
+            return;
+        scatter(i, j, delta, delta, (dEdcn[i] + dEdcn[j]) * dcn_count_dr(r, contact) / r);
+    });
 }
 
 /// Overlap, H⁰, anisotropic potential, Coulomb and repulsion terms at fixed P.
@@ -1858,15 +1879,7 @@ void GFN2::Evaluation::gradient()
         return;
     }
     add_multipole_gradient();
-    const std::vector<Grad3> dcndr = coordination_gradient();
-    for (int moved = 0; moved < n_at; ++moved)
-    {
-        for (int c = 0; c < n_at; ++c)
-        {
-            for (int k = 0; k < 3; ++k)
-                g[U(moved)][U(k)] += dcndr[U(moved) * nat + U(c)][U(k)] * dEdcn[U(c)];
-        }
-    }
+    coordination_gradient();
 
     for (int a = 0; a < n_at; ++a)
     {
@@ -2419,6 +2432,11 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
         tensors.resize(nat * nat);
         phases.resize(nat);
     }
+    else
+    {
+        partners.resize(nat * (nat - 1));
+        seen.resize(nat);
+    }
     using ATV::scc::Phase;
     using internal::SccStep;
     scc.on(Phase::shift).add(SccStep{Phase::shift, "scc_shift", [this] {
@@ -2442,7 +2460,7 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
     Runtime::ScopedPlan sites(*host, scc.plan());
 }
 
-GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
+GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx, const LaunchContext& rows)
 {
     if (n_at != ctx.frame.nlocal())
         throw std::logic_error("GFN2: rebuild after a basis size change");
@@ -2458,9 +2476,7 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
     }
 
     if (lattice)
-    {
-        lattice->update(ctx);
-    }
+        lattice->update(rows);
     assign_basis();
     if (lattice)
     {
@@ -2468,7 +2484,7 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
     }
     else
     {
-        coordination_numbers();
+        coordination_numbers(rows);
     }
     shell_parameters();
     integrals();
@@ -2550,11 +2566,14 @@ AccReal GFN2::neighbor_cutoff() const
     return evaluation_ && evaluation_->lattice ? internal::Gfn2Lattice::range / kBohr / evaluation_->angstrom : 0.;
 }
 
-std::optional<double> GFN2::native_neighbor_cutoff_() const
+std::optional<double> GFN2::native_neighbor_cutoff_(Frame& frame) const
 {
-    if (!provides_system_stress())
-        return std::nullopt;
-    return internal::Gfn2Lattice::range / kBohr;
+    if (provides_system_stress())
+        return internal::Gfn2Lattice::range / kBohr;
+    if (frame.nlocal() < 1)
+        throw std::invalid_argument("GFN2: empty frame");
+    const cpu::internal::OpenPositions open(frame);
+    return molecular_cutoff_(frame, "GFN2");
 }
 
 std::span<const GhostField> GFN2::declare_ghosts() const
@@ -2590,10 +2609,16 @@ std::array<double, 6> GFN2::calc_stress(Frame& frame)
 
 void GFN2::build(const BuildContext& ctx)
 {
+    clear_results_();
+    if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
+        throw std::invalid_argument("GFN2 requires a full NeighborList");
+    prepare_basis_(ctx);
+}
+
+void GFN2::prepare_basis_(const BuildContext& ctx)
+{
     if (provides_system_stress())
     {
-        if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
-            throw std::invalid_argument("GFN2 lattice requires a full NeighborList");
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
             const auto values = ctx.frame.span(key);
@@ -2652,20 +2677,61 @@ void GFN2::invalidate_inputs(InputChange changes, const BuildContext& ctx)
         evaluation_->lattice->prepare(ctx.frame.box);
 }
 
+void GFN2::prepare(const BuildContext& qm_ctx)
+{
+    clear_results_();
+    auto& frame = qm_ctx.frame;
+    Context local;
+    prepare_basis_({local, frame});
+    const double reach = *native_neighbor_cutoff_(frame) / evaluation_->angstrom;
+    evaluation_->qm = std::make_unique<Evaluation::QmPairs>(frame, reach);
+}
+
+void GFN2::evaluate(const LaunchContext& qm_ctx)
+{
+    clear_results_();
+    auto& frame = qm_ctx.frame;
+    if (!evaluation_ || !evaluation_->qm || frame.nlocal() != evaluation_->n_at)
+        throw std::invalid_argument("GFN2: prepare the QM geometry before evaluation");
+    auto& model = evaluation_->qm;
+    const double reach = *native_neighbor_cutoff_(frame) / evaluation_->angstrom;
+    if (reach > model->neighbor.supported_cutoff())
+    {
+        model = std::make_unique<Evaluation::QmPairs>(frame, reach);
+    }
+    else
+    {
+        const auto local = model->pairs.context();
+        local.frame.box = frame.box;
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+            std::copy_n(frame.span(key).data(), frame.nlocal(), local.frame.span(key).data());
+        std::fill_n(local.frame.span(kAtom_image).data(), 3 * frame.nlocal(), ImageInt{0});
+        md::wrap_owned(local.frame, frame.nlocal());
+        local.runtime.md.comm->borders(local);
+        model->neighbor.launch(local);
+    }
+    evaluate_with_rows_(qm_ctx, model->pairs.context());
+}
+
 void GFN2::launch(const LaunchContext& ctx)
+{
+    clear_results_();
+    if (!evaluation_)
+        throw std::logic_error("GFN2: build before launch");
+    evaluate_with_rows_(ctx, ctx);
+}
+
+void GFN2::evaluate_with_rows_(const LaunchContext& ctx, const LaunchContext& rows)
 {
     std::optional<cpu::internal::OpenPositions> open;
     if (!provides_system_stress())
         open.emplace(ctx.frame);
 
-    clear_results_();
     auto& f = ctx.frame;
     if (f.nlocal() < 1)
         throw std::invalid_argument("GFN2: empty frame");
 
-    if (!evaluation_)
-        throw std::logic_error("GFN2: build before launch");
-    const auto out = evaluation_->run(ctx);
+    const auto out = evaluation_->run(ctx, rows);
     set_energy_ev_(out.energy_eh * units::kHartreeInEv);
     scc_residual_ = out.residual;
     mutable_scc_iterations_() = out.iterations;
