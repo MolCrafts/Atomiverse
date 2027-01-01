@@ -1,5 +1,6 @@
 /// @file src/cpu/semiempirical/dftb2_3ob.cpp
 /// @brief Cluster and periodic DFTB2 on the 3ob set: charge loop and launch.
+#include "dftb2_forces.h"
 #include "dftb2_workspace.h"
 
 #include <algorithm>
@@ -261,7 +262,6 @@ void DFTB2::Workspace::shift_3ob()
 {
     const bool unpaired = owner->multiplicity_ > 1;
     const auto& ao0 = offsets_3ob;
-    potentials_3ob();
     if (mesh_3ob)
     {
         for (int a = 0; a < gamma_atoms; ++a)
@@ -393,8 +393,21 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
     double e_scc = 0;
     mixer.reset(mix_in.size(), mix_beta);
 
+    auto field = owner->electric_field_;
+    for (double& component : field)
+        component *= units::kEvPerAngstromInHartreePerBohr;
+    auto apply_field = [&] {
+        const auto& [x, y, z] = coordinates_3ob;
+        for (int a = 0; a < n_at; ++a)
+            dV[a] += internal::dftb2::field_shift(field, x[a], y[a], z[a]);
+    };
     const SccOutcome outcome = solve(
-        host, max_iter, tol, [&] { shift_3ob(); },
+        host, max_iter, tol,
+        [&] {
+            potentials_3ob();
+            apply_field();
+            shift_3ob();
+        },
         [&] {
             if (mesh_3ob)
             {
@@ -427,6 +440,9 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
     potentials_3ob();
     for (int a = 0; a < n_at; ++a)
         e_scc += 0.5 * dq[a] * dV[a];
+    // Only the quadratic SCC term carries a factor of 1/2. Keep the full
+    // potential for the overlap derivative in analytic_forces_3ob.
+    apply_field();
     double e_h0 = mesh_3ob ? mesh_3ob->band_energy() : trace_product(P, H0);
     if (unpaired)
         e_h0 += trace_product(Pb, H0);
@@ -565,7 +581,9 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
             }
         }
     }
-    return energy;
+    return energy + internal::dftb2::add_field(owner->electric_field_, out_dq, xyz[0].data(), xyz[1].data(),
+                                               xyz[2].data(), f.box.volume(), with_forces, force,
+                                               with_stress ? out_stress.data() : nullptr);
 }
 
 } // namespace ATV::cpu::semiempirical

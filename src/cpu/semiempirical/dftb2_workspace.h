@@ -538,7 +538,7 @@ struct DFTB2::Workspace
                                                      const StorageReal* y, const StorageReal* z, const cpu::Box& box,
                                                      const internal::GammaLattice& gam, double tol, int max_iter,
                                                      double mix_beta, const double* dq_guess, Runtime* host = nullptr,
-                                                     const double* field = nullptr);
+                                                     const double* probe_shift = nullptr);
     internal::dftb2::SccResult scc_energy_restricted_kmesh(
         int n_at, int n_ao, int n_occ, const std::vector<const basis_data::DftbElementRow*>& el,
         const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
@@ -550,7 +550,7 @@ struct DFTB2::Workspace
         const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
         const cpu::Box& box, const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta,
         const double* dq_guess, const double* spin_guess, const std::vector<double>& spin_w_ev, Runtime* host = nullptr,
-        const double* field = nullptr);
+        const double* probe_shift = nullptr);
     internal::dftb2::SccResult scc_energy_unrestricted_kmesh(
         int n_at, int n_ao, int n_alpha, int n_beta, const std::vector<const basis_data::DftbElementRow*>& el,
         const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
@@ -565,7 +565,7 @@ struct DFTB2::Workspace
                                          const double* dq_guess, const double* spin_guess,
                                          const ATV::electronic::MonkhorstPack& k_points,
                                          const std::vector<double>& spin_w_ev, Runtime* host = nullptr,
-                                         const double* field = nullptr);
+                                         const double* probe_shift = nullptr);
     double launch_mio(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                       bool with_stress, int charge, int multiplicity, const ATV::electronic::MonkhorstPack& k_points,
                       bool periodic, double ewald_cutoff, double ewald_accuracy, const double* dq_guess,
