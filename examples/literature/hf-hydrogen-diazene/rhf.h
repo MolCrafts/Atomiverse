@@ -138,8 +138,22 @@ inline RealMatrix coulomb_exchange(const std::vector<native::Shell>& shells)
             }
         }
     }
-    const xt::xtensor<double, 4> response = eri - 0.5 * xt::transpose(eri, {0, 2, 1, 3});
-    return xt::reshape_view(response, {n * n, n * n});
+    // Pair interchange makes G symmetric. Write each column directly,
+    // keeping l contiguous in both ERI reads and the column-major result.
+    const auto pair_count = shells.size() * shells.size();
+    auto response = RealMatrix::from_shape({pair_count, pair_count});
+    for (int i = 0; i < n; ++i)
+    {
+        for (int j = 0; j < n; ++j)
+        {
+            for (int k = 0; k < n; ++k)
+            {
+                for (int l = 0; l < n; ++l)
+                    response(k * n + l, i * n + j) = eri(i, j, k, l) - 0.5 * eri(i, k, j, l);
+            }
+        }
+    }
+    return response;
 }
 
 struct Iteration
