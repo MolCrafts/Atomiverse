@@ -104,8 +104,8 @@ class GFN1 : public cpu::Semiempirical,
     /// @brief Include the reaction field of CM5 charges in every SCC iteration.
     /// @param model ALPB, named GBSA or nullopt for vacuum. Set before build.
     void set_solvation(std::optional<Solvation> model);
-    /// @return Current solvent model or nullopt for vacuum.
-    [[nodiscard]] const std::optional<Solvation>& solvation() const { return solvation_; }
+    /// @return Copy of the active fit or nullopt for vacuum.
+    [[nodiscard]] std::optional<Solvation> solvation() const { return solvation_; }
     /// @brief Solvent free energy at the accepted density, including the fitted shift.
     /// @return Energy in Frame units, zero in vacuum, NaN before success.
     [[nodiscard]] double last_solvation_energy() const { return in_frame_units_(solvation_ev_); }

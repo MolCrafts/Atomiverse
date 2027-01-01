@@ -1347,8 +1347,10 @@ def test_gfn1_gbsa():
     with pytest.raises(ValueError, match="solvent"):
         method.set_solvation(atv.semiempirical.GBSA("dmf"))
     assert method.solvation.solvent == "water"
+    saved = method.solvation
     method.set_solvation(atv.semiempirical.ALPB("water"))
     assert isinstance(method.solvation, atv.semiempirical.ALPB)
+    assert saved.solvent == "water"
     assert np.isnan(method.last_energy())
     method.set_solvation(atv.semiempirical.GBSA("acetone"))
     assert method.calc_energy(frame).converged
