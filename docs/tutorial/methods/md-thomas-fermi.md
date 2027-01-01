@@ -323,9 +323,9 @@ solve to reach 0.18 %.
 
 MetalWalls takes the **Voronoi volume of the electrode site** as a per-species
 input (`voronoi_volume` next to `thomas_fermi_length`) instead of one global
-site density. This section covers both pieces of that form:
-`cpu::VoronoiVolume` and `cuda::VoronoiVolume` compute periodic Voronoi cell volumes from geometry
-(typically once, on a bulk electrode crystal frame), and `ConstPotBO` accepts
+site density. `VoronoiVolume` computes periodic cell volumes from a bulk
+electrode snapshot. See the [roadmap](../../roadmap/electrodes.md#4-observers)
+for backend verification. `ConstPotBO` accepts
 per-site volumes through `set_thomas_fermi`, applying
 \(A_{ii}\mathrel{+}= 4\pi k_e\, l_{\mathrm{TF}}^2/v_i\). The fixed-density form
 of [`thomas-fermi-electrode`](#thomas-fermi-electrode) is the special case
@@ -384,6 +384,16 @@ edges at their shared endpoints takes at most \(O(k^2)\) comparisons.
 This preserves the boundary order even when distinct vertices on a
 long, thin face have the same rounded polar angle.
 
+A thin oblique cell can lose its width when a vertex lies far from
+the site. Let \(n\cdot p=c\) be the closest neighbor plane and choose
+\(j\) with largest \(|n_j|\). When both \(|n_j|L_j\) and
+\(\sum_{i\ne j}|n_i|L_i\) exceed \(2^{20}c\), cancellation can cost
+about 20 bits of precision. Replace \(p_j\) by \(n\cdot p/n_j\).
+This shear has determinant one, so it preserves the volume and lets
+the algorithm store the small distance to the bisector directly.
+The search still uses the original distances. Transforming each plane
+costs constant time.
+
 On a projected face let \(k\) be the axis with largest \(|a_k|\) and
 \(u,v\) the remaining axes. Substitute
 \(p_k=h-(a_u p_u+a_v p_v)/a_k\), where \(h=|a|^2/(2a_k)\).
@@ -392,6 +402,12 @@ A second bisector with normal \(b\) then has coefficient
 Fused multiply-add operations recover the rounding error in the second
 product before division. This keeps a zero coefficient exact when two
 images share the same components along \(u\) and \(k\).
+
+After a shear, the projection keeps the narrow coordinate if another
+normal component is at least half as large. The transformed plane
+retains its original offset. Project that offset with the same
+determinant as the normal components and clip at the exact boundary
+so a tolerance band cannot widen the strip.
 
 The area scale \(|a|/|a_k|\) times the pyramid height \(|a|/2\)
 equals \(|h|\). A projected polygon with signed shoelace sum \(S\)
@@ -411,7 +427,7 @@ volumes as input, so the charge comparison tests the hardness term separately.
 ### System
 
 1. **Bulk FCC Au**, 2×2×2 conventional cells (32 sites), \(a_0 = 4.07\) Å,
-   cubic box \(2a_0\), fully periodic — input to `cpu::VoronoiVolume`.
+   cubic box \(2a_0\), fully periodic — input to `VoronoiVolume`.
 2. **Gold capacitor toy** (common system), \(l_{\mathrm{TF}} = 2\) Å, with
    these MetalWalls inputs:
 
@@ -448,8 +464,7 @@ np.testing.assert_allclose(volumes, [56, 40, 64], rtol=0, atol=1e-9)
 ```
 
 For a CUDA build, use `VoronoiVolume(device="cuda").volumes(frame)`.
-The default device is `"cpu"`. See the [roadmap](../../roadmap/electrodes.md#4-observers)
-for backend verification. Device clipping uses double precision. Cells
+The default device is `"cpu"`. Device clipping uses double precision. Cells
 with unusually many neighbors are retried on the device using larger
 scratch space reserved at setup. The initial workspace holds 512 planes
 per cell and 64 vertices per face. Retries allow up to \(6+8(N-1)\)

@@ -12,6 +12,99 @@
 namespace ATV::observe::internal
 {
 
+// A thin oblique slab can lose its width in the rounded coordinates
+// of distant vertices. Store n.p/n[k] as coordinate k instead. This
+// shear preserves volumes and maps the close bisector to an axial cut.
+class VoronoiShear
+{
+  public:
+    [[nodiscard]] ATV_VORONOI_HD int axis() const { return k_; }
+
+    // Compensated determinant. In particular, identical components
+    // cancel exactly, even if their products need rounding.
+    [[nodiscard]] ATV_VORONOI_HD static double determinant(double a, double b, double c, double d)
+    {
+        const double product = b * c;
+        return std::fma(a, d, -product) + std::fma(-b, c, product);
+    }
+
+    template <int N>
+    [[nodiscard]] ATV_VORONOI_HD static int dominant_axis(const double* n)
+    {
+        int axis = 0;
+        for (int d = 1; d < N; ++d)
+        {
+            if (std::abs(n[d]) > std::abs(n[axis]))
+                axis = d;
+        }
+        return axis;
+    }
+
+    template <class Box>
+    ATV_VORONOI_HD void align(const double* n, double h, const Box& box)
+    {
+        const int axis = dominant_axis<3>(n);
+        // Cancellation requires two terms large enough to lose at least
+        // 20 bits of the offset, leaving about ten decimal digits.
+        double span = 0;
+        for (int d = 0; d < 3; ++d)
+        {
+            if (d != axis)
+                span += std::abs(n[d]) * box.length(d);
+        }
+        if (span <= 0x1p20 * h || std::abs(n[axis]) * box.length(axis) <= 0x1p20 * h)
+            return;
+        k_ = axis;
+        for (int d = 0; d < 3; ++d)
+            normal_[d] = n[d];
+    }
+
+    ATV_VORONOI_HD void transform_normal(double* n) const
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            if (d != k_)
+                n[d] = determinant(n[d], n[k_], normal_[d], normal_[k_]) / normal_[k_];
+        }
+    }
+
+    [[nodiscard]] ATV_VORONOI_HD double shift(const double* p) const
+    {
+        const int i = (k_ + 1) % 3;
+        const int j = (k_ + 2) % 3;
+        return (normal_[i] * p[i] + normal_[j] * p[j]) / normal_[k_];
+    }
+
+    // Pruning uses physical distances even in sheared coordinates.
+    [[nodiscard]] ATV_VORONOI_HD double radius2(const double* p) const
+    {
+        double r2 = 0;
+        for (int d = 0; d < 3; ++d)
+        {
+            const double x = d == k_ ? p[d] - shift(p) : p[d];
+            r2 += x * x;
+        }
+        return r2;
+    }
+
+    [[nodiscard]] ATV_VORONOI_HD double extent(int d, const double* half) const
+    {
+        if (d != k_)
+            return half[d];
+        double bound = half[d];
+        for (int i = 0; i < 3; ++i)
+        {
+            if (i != k_)
+                bound += std::abs(normal_[i] / normal_[k_]) * half[i];
+        }
+        return bound;
+    }
+
+  private:
+    int k_ = -1;
+    double normal_[3]{};
+};
+
 /// A site, its periodic representative and its spatial bin.
 class VoronoiSite
 {
@@ -37,12 +130,7 @@ class VoronoiSite
         const double* start = from_a ? a : b;
         const double* end = from_a ? b : a;
         const double t = from_a ? da / (da - db) : db / (db - da);
-        int axis = 0;
-        for (int d = 1; d < N; ++d)
-        {
-            if (std::abs(n[d]) > std::abs(n[axis]))
-                axis = d;
-        }
+        int axis = VoronoiShear::dominant_axis<N>(n);
         if (start[axis] == end[axis])
         {
             // A fixed coordinate cannot recover a lost strip width.
@@ -80,6 +168,11 @@ class VoronoiSite
         const int i = static_cast<int>(wrapped / length * bins);
         bin_[d] = i < bins ? i : bins - 1;
         return bin_[d];
+    }
+
+    [[nodiscard]] ATV_VORONOI_HD static int wrap_bin(int i, int bins)
+    {
+        return i < 0 ? i + bins : i >= bins ? i - bins : i;
     }
 
     // Visit each bin once, even if the search spans several periods.

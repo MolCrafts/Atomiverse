@@ -21,6 +21,7 @@ namespace ATV::cpu
 
 namespace
 {
+using observe::internal::VoronoiShear;
 using observe::internal::VoronoiSite;
 
 using Vec3 = std::array<double, 3>;
@@ -57,13 +58,13 @@ Cell box_cuboid(double h0, double h1, double h2)
     };
 }
 
-double max_vertex_norm(const Cell& cell)
+double max_vertex_norm(const Cell& cell, const VoronoiShear& shear)
 {
     double r2 = 0.0;
     for (const Polygon& poly : cell)
     {
         for (const Vec3& p : poly)
-            r2 = std::max(r2, dot3(p, p));
+            r2 = std::max(r2, shear.radius2(p.data()));
     }
     return std::sqrt(r2);
 }
@@ -214,10 +215,7 @@ struct Bins
                     const int index[3] = {a, b, c};
                     int key = 0;
                     for (int d = 0; d < 3; ++d)
-                    {
-                        const int offset = index[d] < 0 ? -1 : static_cast<int>(index[d] >= shape[d]);
-                        key = key * shape[d] + index[d] - offset * shape[d];
-                    }
+                        key = key * shape[d] + VoronoiSite::wrap_bin(index[d], shape[d]);
                     for (int j = first[key]; j >= 0; j = next[j])
                     {
                         if (j == i)
@@ -292,7 +290,8 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
     for (int i = 0; i < n; ++i)
     {
         Cell cell = box_cuboid(0.5 * box.length(0), 0.5 * box.length(1), 0.5 * box.length(2));
-        double rmax = max_vertex_norm(cell);
+        VoronoiShear shear;
+        double rmax = max_vertex_norm(cell, shear);
         // A bisector beyond the farthest remaining vertex cannot cut
         // the cell. Expand the search only for sites next to a void.
         double inner = 0;
@@ -300,12 +299,26 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
         do
         {
             bins.collect(i, inner, outer, planes);
-            for (const Plane& p : planes)
+            if (inner == 0 && !planes.empty())
+            {
+                shear.align(planes.front().nrm.data(), planes.front().dist, box);
+                if (shear.axis() >= 0)
+                {
+                    for (auto& face : cell)
+                    {
+                        for (auto& point : face)
+                            point[shear.axis()] += shear.shift(point.data());
+                    }
+                }
+            }
+            for (Plane& p : planes)
             {
                 if (p.dist >= rmax)
                     break;
+                if (shear.axis() >= 0)
+                    shear.transform_normal(p.nrm.data());
                 if (clip_cell(cell, p.nrm, p.dist))
-                    rmax = max_vertex_norm(cell);
+                    rmax = max_vertex_norm(cell, shear);
             }
             inner = outer;
             outer *= 2;

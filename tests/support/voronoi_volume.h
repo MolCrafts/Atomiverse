@@ -178,6 +178,33 @@ void check_oblique_cells()
 {
     ATV::cpu::Frame f(3);
     using Point = std::array<double, 3>;
+    // For sites at +/- (d,d,0), u=x+y lies in [-d,d]. The periodic
+    // images bound |x-y| by L-2d+2d²/L-(1-2d/L)|u|. Integrate with
+    // Jacobian 1/2 and height L. Inversion exchanges the outer sites.
+    constexpr double length = 3060;
+    constexpr auto gap = static_cast<ATV::StorageReal>(1.2e-6);
+    constexpr double central = gap * (2 * length * length - 5 * gap * length + 6 * gap * gap);
+    constexpr double outer = (length * length * length - central) / 2;
+    f.box = ATV::cpu::Box::cubic(length);
+    for (int fixed = 0; fixed < 3; ++fixed)
+    {
+        int axis = 0;
+        for (auto key : {ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z})
+        {
+            auto x = f.span(key);
+            x[0] = 0;
+            x[1] = axis++ == fixed ? 0 : gap;
+            x[2] = -x[1];
+        }
+        const auto v = Method{}.volumes(f);
+        ASSERT_EQ(v.size(), 3u);
+        EXPECT_NEAR(v[0], central, 1e-9 * central);
+        EXPECT_NEAR(v[1], outer, 1e-9 * outer);
+        EXPECT_NEAR(v[2], outer, 1e-9 * outer);
+        if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
+            compare_voronoi_volumes(f, v);
+    }
+
     // Equal x and y displacements can put two distinct intersections
     // at the same rounded polar angle on a long, narrow face.
     for (const auto& [lengths, near, far] : {

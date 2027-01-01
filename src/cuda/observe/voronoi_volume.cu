@@ -18,6 +18,7 @@ namespace ATV::cuda
 {
 namespace
 {
+using observe::internal::VoronoiShear;
 using observe::internal::VoronoiSite;
 constexpr int threads = 128;
 constexpr int max_planes = 512;
@@ -68,15 +69,20 @@ struct Plane
 
 // Project along the largest normal component. The other two coordinates
 // start in the exact bounding rectangle of the self-image cuboid.
-__device__ double face_volume(const Plane* planes, int count, int face, const BoxGeometry<double>& box, double& radius2,
-                              int* overflow, double2* scratch, int capacity)
+__device__ double face_volume(const Plane* planes, int count, int face, const BoxGeometry<double>& box,
+                              const VoronoiShear& shear, double& radius2, int* overflow, double2* scratch, int capacity)
 {
     const Plane f = planes[face];
-    int k = 0;
-    for (int d = 1; d < 3; ++d)
+    int k = VoronoiShear::dominant_axis<3>(f.a.v);
+    // Keep the narrow coordinate in the polygon whenever a transverse
+    // component can support a well-conditioned projection.
+    if (k == shear.axis())
     {
-        if (fabs(f.a.v[d]) > fabs(f.a.v[k]))
-            k = d;
+        const int i = (k + 1) % 3;
+        const int j = (k + 2) % 3;
+        const int other = fabs(f.a.v[i]) > fabs(f.a.v[j]) ? i : j;
+        if (fabs(f.a.v[other]) >= 0.5 * fabs(f.a.v[k]))
+            k = other;
     }
     const int u = (k + 1) % 3;
     const int v = (k + 2) % 3;
@@ -84,8 +90,8 @@ __device__ double face_volume(const Plane* planes, int count, int face, const Bo
     const double h = f.half_norm2 / f.a.v[k];
     const double a = f.a.v[u] / f.a.v[k];
     const double b = f.a.v[v] / f.a.v[k];
-    const double x = box.half_l[u];
-    const double y = box.half_l[v];
+    const double x = shear.extent(u, box.half_l);
+    const double y = shear.extent(v, box.half_l);
     double2* polygon[] = {scratch, scratch + capacity};
     polygon[0][0] = {-x, -y};
     polygon[0][1] = {x, -y};
@@ -97,28 +103,31 @@ __device__ double face_volume(const Plane* planes, int count, int face, const Bo
     {
         if (j == face)
             continue;
-        Plane p = planes[j];
-        // Substitute z = h - a*x - b*y into this bisector.
-        // Form each projected coefficient as a compensated determinant.
-        // Dividing first can turn a zero coefficient into a spurious cut
-        // when periodic images agree on two long axes.
-        const auto projected = [&](int d) {
-            const double product = p.a.v[k] * f.a.v[d];
-            const double error = std::fma(-p.a.v[k], f.a.v[d], product);
-            return (std::fma(p.a.v[d], f.a.v[k], -product) + error) * inverse;
+        const Plane p = planes[j];
+        const auto projected = [&](double value, double base) {
+            return VoronoiShear::determinant(value, p.a.v[k], base, f.a.v[k]) * inverse;
         };
-        const double A = projected(u);
-        const double B = projected(v);
-        // At the midpoint f.a/2 the slack is p.a dot (p.a - f.a)/2.
-        // Subtract components before multiplying to retain narrow faces
-        // when the two image vectors nearly coincide.
-        double slack = 0;
-        for (int d = 0; d < 3; ++d)
-            slack += p.a.v[d] * (p.a.v[d] - f.a.v[d]);
-        const double C = 0.5 * (slack + A * f.a.v[u] + B * f.a.v[v]);
-        // Measure distance in the projected face. The original 3D normal
-        // would erase narrow cuts when the two planes are nearly parallel.
-        const double eps = VoronoiSite::plane_tolerance(C, sqrt(A * A + B * B));
+        const double A = projected(p.a.v[u], f.a.v[u]);
+        const double B = projected(p.a.v[v], f.a.v[v]);
+        double C = 0;
+        double eps = 0;
+        if (shear.axis() >= 0)
+        {
+            // The transformed normal is no longer the displacement.
+            // Project the stored offset directly. A tolerance band can
+            // otherwise keep an exterior vertex along a thin strip.
+            C = projected(p.half_norm2, f.half_norm2);
+        }
+        else
+        {
+            // At the midpoint f.a/2 the slack is p.a dot (p.a - f.a)/2.
+            // Subtract before multiplying for nearly coincident images.
+            double slack = 0;
+            for (int d = 0; d < 3; ++d)
+                slack += p.a.v[d] * (p.a.v[d] - f.a.v[d]);
+            C = 0.5 * (slack + A * f.a.v[u] + B * f.a.v[v]);
+            eps = VoronoiSite::plane_tolerance(C, sqrt(A * A + B * B));
+        }
         auto prev = polygon[side][size - 1];
         double last = A * prev.x + B * prev.y - C;
         int m = 0;
@@ -158,7 +167,11 @@ __device__ double face_volume(const Plane* planes, int count, int face, const Bo
     {
         auto cur = polygon[side][i];
         double z = h - a * cur.x - b * cur.y;
-        radius2 = fmax(radius2, cur.x * cur.x + cur.y * cur.y + z * z);
+        double point[3];
+        point[u] = cur.x;
+        point[v] = cur.y;
+        point[k] = z;
+        radius2 = fmax(radius2, shear.radius2(point));
         area2 += prev.x * cur.y - prev.y * cur.x;
         prev = cur;
     }
@@ -179,9 +192,14 @@ struct MergeMeasure
     }
 };
 
+template <int lanes>
 __device__ void collect_planes(Grid g, double range, const VoronoiSite* sites, const int* begin, const int* end,
-                               const int* rows, int* collision, int row, Plane* planes, int limit, int* count)
+                               const int* rows, int* collision, int row, Plane* planes, int limit, int* count,
+                               int* closest)
 {
+    using Minimum = cub::BlockReduce<cub::KeyValuePair<int, double>, lanes>;
+    __shared__ typename Minimum::TempStorage nearest;
+    cub::KeyValuePair<int, double> best(0, DBL_MAX);
     const auto& origin = sites[row];
     int width[3];
     int start[3];
@@ -200,8 +218,7 @@ __device__ void collect_planes(Grid g, double range, const VoronoiSite* sites, c
             const int bin = start[d] + q % width[d];
             const int n = g.bins[d];
             q /= width[d];
-            const int image = bin < 0 ? -1 : static_cast<int>(bin >= n);
-            key = key * n + bin - image * n;
+            key = key * n + VoronoiSite::wrap_bin(bin, n);
         }
         for (int pos = begin[key]; pos < end[key]; ++pos)
         {
@@ -211,12 +228,19 @@ __device__ void collect_planes(Grid g, double range, const VoronoiSite* sites, c
             const auto add = [&](double x, double y, double z, double r) {
                 const int slot = atomicAdd(count, 1);
                 if (slot < limit)
+                {
                     planes[slot] = {{{x, y, z}}, 0.5 * r * r};
+                    if (r < best.value)
+                        best = {slot, r};
+                }
             };
             if (!origin.visit_images(sites[j], g.box, range, add))
                 atomicMin(collision + row, j);
         }
     }
+    const auto winner = Minimum(nearest).Reduce(best, cub::ArgMin{});
+    if (!threadIdx.x)
+        *closest = winner.key;
 }
 
 template <int lanes>
@@ -224,27 +248,27 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
                           const int* end, const int* rows, double* out, int* collision, int row, Plane* planes,
                           int limit, double2* polygon, int capacity, int* queue)
 {
-    __shared__ int count, overflow;
+    __shared__ int count, overflow, closest;
     using Reduce = cub::BlockReduce<CellMeasure, lanes>;
     __shared__ typename Reduce::TempStorage scratch;
     __shared__ CellMeasure cell;
     int lane = threadIdx.x;
-    if (lane < 6)
-    {
-        double l = g.box.length(lane / 2);
-        Plane p{{}, 0.5 * l * l};
-        p.a.v[lane / 2] = (lane % 2 ? l : -l);
-        planes[lane] = p;
-    }
     while (true)
     {
+        if (lane < 6)
+        {
+            double l = g.box.length(lane / 2);
+            Plane p{{}, 0.5 * l * l};
+            p.a.v[lane / 2] = (lane % 2 ? l : -l);
+            planes[lane] = p;
+        }
         if (lane == 0)
         {
             count = 6;
             overflow = 0;
         }
         __syncthreads();
-        collect_planes(g, range, sites, begin, end, rows, collision, row, planes, limit, &count);
+        collect_planes<lanes>(g, range, sites, begin, end, rows, collision, row, planes, limit, &count, &closest);
         __syncthreads();
         // The final retrieval reports this pair before inspecting volumes.
         if (collision[row] < g.sites)
@@ -255,9 +279,23 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
         }
         if (count <= limit)
         {
+            VoronoiShear shear;
+            if (count > 6)
+                shear.align(planes[closest].a.v, planes[closest].half_norm2, g.box);
+            if (shear.axis() >= 0)
+            {
+                // All lanes must read the original closest plane first.
+                __syncthreads();
+                for (int i = lane; i < count; i += lanes)
+                    shear.transform_normal(planes[i].a.v);
+                __syncthreads();
+            }
             CellMeasure local{};
             for (int i = lane; i < count; i += lanes)
-                local.volume += face_volume(planes, count, i, g.box, local.radius2, &overflow, polygon, capacity);
+            {
+                local.volume +=
+                    face_volume(planes, count, i, g.box, shear, local.radius2, &overflow, polygon, capacity);
+            }
             auto aggregate = Reduce(scratch).Reduce(local, MergeMeasure{});
             if (!lane)
                 cell = aggregate;
