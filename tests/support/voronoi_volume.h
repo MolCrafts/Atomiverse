@@ -144,23 +144,62 @@ void check_periodic_slabs()
         check_volumes<Method>(f, std::array{55.2, 41.6, 63.2}, 1e-9);
     }
 
-    // Recentring on the first row must give the same oblique bisector.
-    // Rounding the endpoints separately rotates it enough to change a volume.
-    f.span(ATV::kAtom_x)[0] = 0.1;
-    f.span(ATV::kAtom_x)[1] = -2999.899999;
-    f.span(ATV::kAtom_x)[2] = 3.1;
-    f.span(ATV::kAtom_y)[0] = 0;
-    f.span(ATV::kAtom_y)[1] = 1e-6;
-    f.span(ATV::kAtom_y)[2] = 0;
-    const auto translated = ATV::cpu::VoronoiVolume{}.volumes(f);
-    if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
-        compare_voronoi_volumes(f, Method{}.volumes(f));
-    auto positions = f.span(ATV::kAtom_x);
-    const auto origin = positions[0];
+    // Python 3.12.12 Fraction clipping as in check_competing_cuts below.
+    // Subtracting 0.1 Å changes the exact FP64 gaps. Subtracting 0.125 Å
+    // from the second set preserves them, so the volumes must also agree.
+    using Triple = std::array<double, 3>;
+    constexpr std::array keys{ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z};
+    constexpr Triple lossless{55.31986514362162, 24.680142701984455, 79.99999215439392};
+    struct Translation
+    {
+        Triple positions, before, after;
+    };
+    for (const auto& [positions, before, after] : {
+             Translation{{0.1, -2999.899999, 3.1},
+                         {55.50000714991504, 24.50000101675027, 79.99999183333469},
+                         {55.50000746825848, 24.500000698407472, 79.99999183333405}},
+             Translation{{0.125, -2999.875 + 0x1p-20, 3.125}, lossless, lossless},
+         })
+    {
+        std::array axes{0, 1, 2};
+        do
+        {
+            Triple lengths{4, 4, 4};
+            lengths[axes[0]] = 10;
+            f.box = ATV::cpu::Box::orthorhombic(lengths[0], lengths[1], lengths[2]);
+            auto longitudinal = f.span(keys[axes[0]]);
+            do
+            {
+                SCOPED_TRACE(::testing::Message() << positions[0] << " Å, axes " << axes[0] << axes[1] << axes[2]
+                                                  << ", rows " << rows[0] << rows[1] << rows[2]);
+                Triple original{}, shifted{};
+                for (int i = 0; i < 3; ++i)
+                {
+                    const int row = rows[i];
+                    longitudinal[i] = positions[row];
+                    f.span(keys[axes[1]])[i] = row == 1 ? 1e-6 : 0.;
+                    f.span(keys[axes[2]])[i] = 0;
+                    original[i] = before[row];
+                    shifted[i] = after[row];
+                }
+                check_volumes<Method>(f, original, 1e-9);
+                std::vector<double> measured;
+                if (before == after)
+                    measured = Method{}.volumes(f);
+                for (int i = 0; i < 3; ++i)
+                    longitudinal[i] -= positions[0];
+                check_volumes<Method>(f, shifted, 1e-9);
+                if (before == after)
+                    check_volumes<Method>(f, measured, 1e-9);
+            } while (std::ranges::next_permutation(rows).found);
+        } while (std::ranges::next_permutation(axes).found);
+    }
+
     for (int i = 0; i < 3; ++i)
-        positions[i] -= origin;
-    check_volumes<Method>(f, translated, 1e-9);
-    f.span(ATV::kAtom_y)[1] = 0;
+    {
+        f.span(ATV::kAtom_y)[i] = 0;
+        f.span(ATV::kAtom_z)[i] = 0;
+    }
 
     // A common translation preserves the gaps of 2, 3 and 5.1 Å.
     f.box = ATV::cpu::Box::orthorhombic(10.1, 4, 4);
@@ -207,6 +246,12 @@ void check_competing_cuts()
              Cell{1988,
                   {{0.10000120000000001, 1.2e-6, 0}, {3976.1, 0, 0}, {0.1000024, 2.4e-6, 0}},
                   {79.26914633636353, 3928431096.3654284, 3928431096.365425}},
+             Cell{1988,
+                  {{0.100001, 1e-6, 0}, {3976.1, 0, 0}, {0.10000200000000001, 2e-6, 0}},
+                  {93.32348401370183, 3928431089.33826, 3928431089.338256}},
+             Cell{1988,
+                  {{0.100001, 1e-6, 0}, {3976.1, 0, 0}, {0.113136, 0, 0}},
+                  {982195443.3113059, 2946310463.968588, 3928356364.7201066}},
              // In a short box the same gap can exceed the refinement
              // radius even after tens of thousands of periods.
              Cell{0.125,
@@ -248,13 +293,23 @@ void check_competing_cuts()
         do
         {
             SCOPED_TRACE(::testing::Message() << length << " Å, axes " << axes[0] << axes[1] << axes[2]);
-            for (std::size_t i = 0; i < points.size(); ++i)
+            std::vector<std::size_t> rows(points.size());
+            std::iota(rows.begin(), rows.end(), 0);
+            std::vector<double> volumes(points.size());
+            do
             {
-                frame.span(ATV::kAtom_x)[i] = points[i][axes[0]];
-                frame.span(ATV::kAtom_y)[i] = points[i][axes[1]];
-                frame.span(ATV::kAtom_z)[i] = points[i][axes[2]];
-            }
-            check_volumes<Method>(frame, expected);
+                SCOPED_TRACE(::testing::Message()
+                             << "first volume " << expected[0] << " Å³, rows " << rows[0] << rows[1] << rows[2]);
+                for (std::size_t i = 0; i < points.size(); ++i)
+                {
+                    const auto row = rows[i];
+                    frame.span(ATV::kAtom_x)[i] = points[row][axes[0]];
+                    frame.span(ATV::kAtom_y)[i] = points[row][axes[1]];
+                    frame.span(ATV::kAtom_z)[i] = points[row][axes[2]];
+                    volumes[i] = expected[row];
+                }
+                check_volumes<Method>(frame, volumes);
+            } while (points.size() == 3 && std::ranges::next_permutation(rows).found);
         } while (std::ranges::next_permutation(axes).found);
     }
 }
