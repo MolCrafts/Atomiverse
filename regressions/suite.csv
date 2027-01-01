@@ -379,6 +379,7 @@ potentials.lj-phonon-polarizations,dft/phonon-dynamical-matrices-and-complex-pol
 potentials.tersoff-mod-c,force-fields/modified-tersoff-with-cutoff-weighted-repulsion-offset
 semiempirical.stda-xtb,excited-states/stda-stddft-stda-xtb
 potentials.bond-fene-nm,force-fields/generalized-fene-bond-fene-nm
+semiempirical.dftb0-fermi,semiempirical/dftb0-molecular-fermi-filling
 semiempirical.dftb0-3ob,semiempirical/dftb0
 semiempirical.dftb0-charge,semiempirical/dftb0-charge
 scf.rt-tdhf-uhf,excited-states/real-time-tdhf-uhf
