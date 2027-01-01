@@ -1154,6 +1154,23 @@ def test_gfn1_alpb():
     assert method.calc_energy(frame).converged
 
 
+@needs("ATV_BUILD_MD")
+def test_gfn1_alpb_md_keeps_basis_order():
+    frame = _make_water_frame(np.array([[0, 0, -0.1], [0.96, 0, 0.1], [-0.24, 0.93, 0.1]]), 20.0)
+    frame.meta["units_style"] = "metal"
+    for axis in "xyz":
+        frame["atoms"]["v" + axis] = np.zeros(3)
+    method = atv.semiempirical.GFN1()
+    method.set_solvation(atv.semiempirical.ALPB("water"))
+    sim = atv.md.MD(units="metal")
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(0.0001))
+    sim.set_neighbor(atv.neighbor.NeighborList(3.0, 0.5))
+    sim.set_evaluator(method)
+    sim.run(frame, 1)
+    assert np.isfinite(method.last_solvation_energy())
+    np.testing.assert_array_equal(frame["atoms"]["atomic_number"], [8, 1, 1])
+
+
 def test_gfn1_unsupported_species():
     frame = _gfn_frame([15, 16, 9], np.arange(9, dtype=float).reshape(-1, 3))
     with pytest.raises(RuntimeError, match="unsupported element Z=9"):

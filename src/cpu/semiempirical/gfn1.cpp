@@ -2,6 +2,7 @@
 /// GFN1-xTB energy and analytic nuclear forces (H/C/N/O/P/S).
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/dynamics/atom_sort.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/electronic/internal/gfn1_range.h"
 #include "gfn1_alpb.h"
@@ -541,7 +542,13 @@ void GFN1::build(const BuildContext& ctx)
         w.force = units::convert(1., to.force(), from.force());
     }
     if (solvation_)
+    {
+        // The orbital basis and its shell offsets belong to the build order.
+        // A full molecular list gains no locality from spatial reordering.
+        if (auto* sort = ctx.runtime.md.atom_sort)
+            sort->disable();
         w.thermal.solvent.emplace(solvation_->solvent(), w.thermal.sys);
+    }
     w.thermal.prepare();
     w.d3.resize(n);
     std::copy_n(type, n, w.d3.z.begin());
