@@ -143,7 +143,7 @@ TEST(GFN2, LaunchChecksInputDistanceAcrossPeriodicFace)
     }
 }
 
-TEST(GFN2, LaunchPreservesEnergyAndForcesUnderCommonImageShift)
+TEST(GFN2, LaunchOnlyShiftsFieldEnergyUnderCommonImageTranslation)
 {
     for (int charge : {0, 1})
     {
@@ -170,8 +170,10 @@ TEST(GFN2, LaunchPreservesEnergyAndForcesUnderCommonImageShift)
             EXPECT_NEAR(frame.meta.get(kEnergy),
                         reference.meta.get(kEnergy) - charge * method.electric_field()[0] * shift, 1e-8);
             for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            {
                 for (int i = 0; i < 2; ++i)
                     EXPECT_NEAR(frame.span(key)[i], reference.span(key)[i], 1e-8);
+            }
         }
     }
 }
@@ -366,6 +368,17 @@ TEST(GFN2, EvaluateUsesPrivateRowsAsMoleculeExpands)
     EXPECT_NEAR(frame.meta.get(kEnergy), molecules[1].energy, 1e-4);
     EXPECT_NEAR(frame.span(kAtom_fx)[0], molecules[1].atoms[0][5], 1e-3);
     EXPECT_NEAR(frame.span(kAtom_fx)[1], molecules[1].atoms[1][5], 1e-3);
+
+    // The private neighbor list and the integrals must see the same
+    // molecule even across a face far from the input origin.
+    auto shifted = qm::make_stretched_water();
+    shifted.span(kAtom_x)[2] += 20.;
+    for (int i = 0; i < 3; ++i)
+        shifted.span(kAtom_image)(i, 0) = 10000000 - (i == 2);
+    method.evaluate({runtime, shifted});
+    EXPECT_NEAR(shifted.meta.get(kEnergy), frame.meta.get(kEnergy), 1e-8);
+    EXPECT_NEAR(shifted.span(kAtom_fx)[2], frame.span(kAtom_fx)[2], 1e-8);
+    EXPECT_EQ(shifted.span(kAtom_image)(2, 0), 9999999);
 }
 
 TEST(GFN2, CalcEnergyPreservesWrappedConstFrame)

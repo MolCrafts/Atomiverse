@@ -798,13 +798,17 @@ void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Fra
         // Use the same relative geometry as the integrals, in angstroms.
         const std::array columns{rows.frame.span(kAtom_x), rows.frame.span(kAtom_y), rows.frame.span(kAtom_z)};
         for (int i = 0; i < n_at; ++i)
+        {
             for (int d = 0; d < 3; ++d)
                 columns[d][i] = static_cast<StorageReal>(xyz[i][d] / kBohr);
+        }
         const double reach = molecular_cutoff_(rows.frame, "GFN2");
         scale = reach / angstrom;
         for (auto column : columns)
+        {
             for (int i = 0; i < n_at; ++i)
                 column[i] = static_cast<StorageReal>(1. + column[i] / reach);
+        }
         qm->neighbor.launch(rows);
     }
     double position_scale = 1.;
