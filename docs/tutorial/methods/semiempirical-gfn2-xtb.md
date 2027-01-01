@@ -13,7 +13,7 @@ differ.
 
 ## Single point with forces
 
-Use an isolated molecule containing H, C, N, O, F, P and S in any
+Use an isolated molecule containing H, B, C, N, O, F, P, S and Cl in any
 combination. Supply atomic numbers and positions in Å. Use a box large
 enough that no pair wraps across a face. The defaults are a neutral molecule
 and a singlet, which requires an even valence electron count that fits the
@@ -72,6 +72,39 @@ Gly24 and Gly53 aldehyde energies, Mulliken charges and all signed force
 components were compared with xtb 6.8.0, including the two water components affected
 by the 6.7.1 orientation error. The [reference record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
 explains how the reference was checked.
+
+## Boron and chlorine
+
+For B and Cl, use the default cluster boundary, no solvent and
+`spin_scale=0`. Boron contributes three electrons in four orbitals
+(one 2s and three 2p). Chlorine contributes seven electrons and adds
+five 3d polarization functions to its 3s and 3p basis.
+
+This distorted BF₂Cl molecule has 24 valence electrons. The output lists
+the energy in eV, Mulliken charges in e and signed forces in eV/Å.
+The second row gives the force on Cl.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+bf2cl = molpy.Frame()
+bf2cl.meta["units_style"] = "electronic"
+bf2cl.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([5, 17, 9, 9], dtype=np.uint32))
+atoms.insert("mass", np.array([10.81, 35.453, 18.998403163, 18.998403163]))
+atoms.insert("x", np.array([0.03, 1.76, -0.74, -0.58]))
+atoms.insert("y", np.array([-0.02, 0.17, 1.09, -1.23]))
+atoms.insert("z", np.array([0.06, -0.11, 0.19, -0.09]))
+bf2cl["atoms"] = atoms
+
+gfn2 = atv.semiempirical.GFN2()
+forces = gfn2.calc_forces(bf2cl)
+print(gfn2.last_energy(), gfn2.last_charges())
+print(forces)
+```
 
 ## Electronic temperature
 
@@ -467,9 +500,10 @@ change below \(10^{-10}\) Hartree.
 
 ### Third-period shells
 
-Phosphorus and sulfur each add nine orbitals. The 3s and 3p shells use
+Phosphorus, sulfur and chlorine each add nine orbitals. The 3s and 3p shells use
 four Gaussian primitives each and the 3d shell uses three. The reference
-shell populations are (1.5, 3.5, 0) for P and (2, 4, 0) for S. The empty
+shell populations are (1.5, 3.5, 0) for P, (2, 4, 0) for S
+and (2, 5, 0) for Cl. The empty
 reference d shell participates in the eigenproblem and charge response.
 The off-site couplings are \(K_{sd}=K_{pd}=2\) and \(K_{dd}=2.23\).
 The cubic coefficient scales by 1, 1/2 and 1/4 for s, p and d.
@@ -581,7 +615,7 @@ are not assembled.
 
 | Piece | Atomiverse | Reference |
 | ----- | ---------- | --------- |
-| H/C/N/O/F/P/S element rows (ζ, ε, Hubbard, \(d/q_{\mathrm{kernel}}\), AES radii) | `basis_data/gfn2_xtb_tables.h` | xtb `param_gfn2-xtb.txt` / tblite `gfn2.f90` |
+| H/B/C/N/O/F/P/S/Cl element rows (ζ, ε, Hubbard, \(d/q_{\mathrm{kernel}}\), AES radii) | `basis_data/gfn2_xtb_tables.h` | xtb `param_gfn2-xtb.txt` / tblite `gfn2.f90` |
 | AES damping exponents (\(a_3=3\), \(a_5=4\)) | same header | tblite 0d molecular kernel |
 | D4 damping | self-consistent D4 with GFN2 atom and hydrogen reference charges at the SCC charges + GFN2 \(s_{6,8,9},a_{1,2}\) | xtb GFN2 D4 |
 | Other elements | **unsupported** (throw) | xtb is all-element |
@@ -697,7 +731,9 @@ Atomiverse matches FD of xtb’s own energies, rotated-frame xtb and tblite
 
 ## Limitations
 
-- **H/C/N/O/F/P/S tables only.** Unsupported \(Z\) throws.
+- **H/B/C/N/O/F/P/S/Cl tables only.** Unsupported \(Z\) throws.
+  Lattice calculations, fitted solvents and nonzero spin polarization
+  are limited to H, C, N, O, F, P and S.
 - **Spin populations.** Both \(b\) and \(u\) must be
   nonnegative integers and \(b+u\) must fit the basis. An odd electron
   count with the default singlet raises an error. Set the spin multiplicity
