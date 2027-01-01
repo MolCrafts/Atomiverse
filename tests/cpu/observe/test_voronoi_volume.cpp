@@ -123,3 +123,22 @@ TEST(VoronoiVolume, VolumesRejectsCoincidentSites)
     auto f = frame_at({{1.0, 1.0, 1.0}, {1.0, 1.0, 1.0}}, 10.0, 10.0, 10.0);
     EXPECT_THROW((void)cpu::VoronoiVolume{}.volumes(f), std::runtime_error);
 }
+
+TEST(VoronoiVolume, VolumesExpandPastEmptyBinsAndWrapAcrossFaces)
+{
+    // Twelve unequal gaps on a thin ring, with one void much wider than
+    // the initial search. Each pair of bisectors spans half the two gaps.
+    constexpr std::array<double, 12> x{0, 1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 66};
+    std::vector<std::array<double, 3>> positions;
+    for (std::size_t i = 0; i < x.size(); ++i)
+        positions.push_back({x[i] + (i % 2 == 0 ? 200 : -100), 0, 0});
+    const auto f = frame_at(positions, 100, 1, 1);
+    const auto volumes = cpu::VoronoiVolume{}.volumes(f);
+    ASSERT_EQ(volumes.size(), x.size());
+    for (std::size_t i = 0; i < x.size(); ++i)
+    {
+        const double left = i == 0 ? x.back() - 100 : x[i - 1];
+        const double right = i + 1 == x.size() ? x.front() + 100 : x[i + 1];
+        EXPECT_NEAR(volumes[i], 0.5 * (right - left), 1e-9);
+    }
+}

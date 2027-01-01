@@ -325,7 +325,7 @@ solve to reach 0.18 %.
 MetalWalls takes the **Voronoi volume of the electrode site** as a per-species
 input (`voronoi_volume` next to `thomas_fermi_length`) instead of one global
 site density. This section covers both pieces of that form:
-`cpu::VoronoiVolume` computes periodic Voronoi cell volumes from geometry
+`cpu::VoronoiVolume` and `cuda::VoronoiVolume` compute periodic Voronoi cell volumes from geometry
 (typically once, on a bulk electrode crystal frame), and `ConstPotBO` accepts
 per-site volumes through `set_thomas_fermi`, applying
 \(A_{ii}\mathrel{+}= 4\pi k_e\, l_{\mathrm{TF}}^2/v_i\). The fixed-density form
@@ -385,6 +385,13 @@ units.annotate(frame, "metal")
 volumes = VoronoiVolume().volumes(frame)
 np.testing.assert_allclose(volumes, [56, 40, 64], rtol=0, atol=1e-9)
 ```
+
+For a CUDA build, use `VoronoiVolume(device="cuda").volumes(frame)`.
+The default device is `"cpu"`. Both implementations bin the sites and
+expand the search until no more bisectors can reach a cell. On the GPU,
+one block per site clips projected faces in parallel and sums their
+pyramid volumes in double precision. Cells with unusually many neighbors
+are retried on the GPU using larger scratch space reserved at setup.
 
 Use a nonempty frame with a fully periodic, zero-origin orthorhombic box
 and positive edge lengths. All coordinates must be finite. A NaN or

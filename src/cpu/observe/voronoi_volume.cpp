@@ -6,6 +6,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/observe/internal/voronoi_snapshot.h"
 
 #include <algorithm>
 #include <array>
@@ -190,9 +191,107 @@ double cell_volume(const Cell& cell)
     return vol;
 }
 
+struct Plane
+{
+    double dist; ///< [Å] distance from the site to the bisector.
+    Vec3 nrm;    ///< Unit normal (towards the neighbor image).
+};
+
+/// One linked list per periodic bin. Keep signed coordinates so that a small
+/// negative displacement is not rounded to zero by adding a large box length.
+struct Bins
+{
+    Vec3 lengths;
+    double initial_range;
+    std::array<int, 3> shape{};
+    std::vector<Vec3> sites;
+    std::vector<int> first, next;
+
+    explicit Bins(const Frame& frame) : lengths{frame.box.length(0), frame.box.length(1), frame.box.length(2)}
+    {
+        const int n = frame.nlocal();
+        initial_range = std::max(kCoincident, 2 * std::cbrt(lengths[0] * lengths[1] * lengths[2] / n));
+        int count = 1;
+        for (int d = 0; d < 3; ++d)
+        {
+            shape[d] = static_cast<int>(std::clamp(lengths[d] / initial_range, 1.0, double(n / count)));
+            count *= shape[d];
+        }
+        first.assign(count, -1);
+        next.resize(n);
+        sites.resize(n);
+        const auto x = frame.span(kAtom_x);
+        const auto y = frame.span(kAtom_y);
+        const auto z = frame.span(kAtom_z);
+        for (int i = 0; i < n; ++i)
+        {
+            sites[i] = {std::fmod(x[i], lengths[0]), std::fmod(y[i], lengths[1]), std::fmod(z[i], lengths[2])};
+            int key = 0;
+            for (int d = 0; d < 3; ++d)
+                key = key * shape[d] + bin(sites[i][d], d);
+            next[i] = std::exchange(first[key], i);
+        }
+    }
+
+    [[nodiscard]] int bin(double x, int d) const
+    {
+        if (x < 0)
+            x += lengths[d];
+        return std::min(shape[d] - 1, static_cast<int>(x / lengths[d] * shape[d]));
+    }
+
+    /// Collect the next spherical shell in the infinite lattice of bins.
+    void collect(int i, double inner, double outer, std::vector<Plane>& planes) const
+    {
+        const Vec3& origin = sites[i];
+        std::array<int, 3> start{}, stop{};
+        for (int d = 0; d < 3; ++d)
+        {
+            const int span = static_cast<int>(std::ceil(std::min(1.0, outer / lengths[d]) * shape[d]));
+            const int center = bin(origin[d], d);
+            start[d] = center - span;
+            stop[d] = center + span;
+        }
+        planes.clear();
+        for (int a = start[0]; a <= stop[0]; ++a)
+            for (int b = start[1]; b <= stop[1]; ++b)
+                for (int c = start[2]; c <= stop[2]; ++c)
+                {
+                    const int index[3] = {a, b, c};
+                    int key = 0;
+                    std::array<int, 3> image{};
+                    for (int d = 0; d < 3; ++d)
+                    {
+                        const int offset = (index[d] >= shape[d]) - (index[d] < 0);
+                        key = key * shape[d] + index[d] - offset * shape[d];
+                        image[d] = offset - (origin[d] < 0);
+                    }
+                    for (int j = first[key]; j >= 0; j = next[j])
+                    {
+                        if (j == i)
+                            continue;
+                        Vec3 dr{};
+                        for (int d = 0; d < 3; ++d)
+                            dr[d] = (sites[j][d] - origin[d]) + (image[d] + (sites[j][d] < 0)) * lengths[d];
+                        const double r = std::sqrt(dot3(dr, dr));
+                        if (r < kCoincident)
+                            throw std::runtime_error("VoronoiVolume: coincident sites (rows " + std::to_string(i) +
+                                                     ", " + std::to_string(j) + ")");
+                        // Beyond one period along any axis a closer image
+                        // dominates everywhere in the self-image cuboid.
+                        if (r <= inner || r > outer || std::abs(dr[0]) >= lengths[0] || std::abs(dr[1]) >= lengths[1] ||
+                            std::abs(dr[2]) >= lengths[2])
+                            continue;
+                        planes.push_back({0.5 * r, {dr[0] / r, dr[1] / r, dr[2] / r}});
+                    }
+                }
+        std::ranges::sort(planes, {}, &Plane::dist);
+    }
+};
+
 } // namespace
 
-std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
+void internal::validate_voronoi_snapshot(const Frame& frame)
 {
     const int n = frame.nlocal();
     if (n <= 0)
@@ -203,7 +302,7 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
     const double L[3] = {box.length(0), box.length(1), box.length(2)};
     for (double d : L)
     {
-        if (!(d > 0.0))
+        if (!(d > 0.0) || !std::isfinite(d))
             throw std::invalid_argument("VoronoiVolume: box edges must be > 0 [Å]");
     }
 
@@ -215,65 +314,37 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
         if (!std::isfinite(x[i]) || !std::isfinite(y[i]) || !std::isfinite(z[i]))
             throw std::invalid_argument("VoronoiVolume: coordinates must be finite at row " + std::to_string(i));
     }
+}
 
-    const double diag = std::sqrt(L[0] * L[0] + L[1] * L[1] + L[2] * L[2]);
-    // Neighbor images with |dr| >= diag cannot cut the initial cuboid
-    // (circumradius diag/2). Base displacements are min-imaged, so
-    // ceil(diag/L)+1 image shells per axis cover every reachable image.
-    int nmax[3];
-    for (int d = 0; d < 3; ++d)
-        nmax[d] = static_cast<int>(std::ceil(diag / L[d])) + 1;
-
-    struct Plane
-    {
-        double dist; ///< [Å] distance from the site to the bisector.
-        Vec3 nrm;    ///< Unit normal (towards the neighbor image).
-    };
-
-    std::vector<double> out(static_cast<std::size_t>(n), 0.0);
+std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
+{
+    internal::validate_voronoi_snapshot(frame);
+    const int n = frame.nlocal();
+    const Bins bins(frame);
+    const auto& lengths = bins.lengths;
+    std::vector<double> out(n);
     std::vector<Plane> planes;
     for (int i = 0; i < n; ++i)
     {
-        planes.clear();
-        for (int j = 0; j < n; ++j)
-        {
-            if (j == i)
-                continue; // self-images are the initial cuboid's own faces
-            double dx = x[j] - x[i];
-            double dy = y[j] - y[i];
-            double dz = z[j] - z[i];
-            box.min_image(dx, dy, dz);
-            for (int n0 = -nmax[0]; n0 <= nmax[0]; ++n0)
-            {
-                for (int n1 = -nmax[1]; n1 <= nmax[1]; ++n1)
-                {
-                    for (int n2 = -nmax[2]; n2 <= nmax[2]; ++n2)
-                    {
-                        const Vec3 dr{dx + n0 * L[0], dy + n1 * L[1], dz + n2 * L[2]};
-                        const double r = std::sqrt(dot3(dr, dr));
-                        if (r >= diag)
-                            continue;
-                        if (r < kCoincident)
-                        {
-                            throw std::runtime_error("VoronoiVolume: coincident sites (rows " + std::to_string(i) +
-                                                     ", " + std::to_string(j) + ")");
-                        }
-                        planes.push_back({0.5 * r, {dr[0] / r, dr[1] / r, dr[2] / r}});
-                    }
-                }
-            }
-        }
-        std::ranges::sort(planes, [](const Plane& a, const Plane& b) { return a.dist < b.dist; });
-
-        Cell cell = box_cuboid(0.5 * L[0], 0.5 * L[1], 0.5 * L[2]);
+        Cell cell = box_cuboid(0.5 * lengths[0], 0.5 * lengths[1], 0.5 * lengths[2]);
         double rmax = max_vertex_norm(cell);
-        for (const Plane& p : planes)
+        // A bisector beyond the farthest remaining vertex cannot cut
+        // the cell. Expand the search only for sites next to a void.
+        double inner = 0;
+        double outer = bins.initial_range;
+        do
         {
-            if (p.dist >= rmax)
-                break; // sorted ascending; no later plane can cut
-            if (clip_cell(cell, p.nrm, p.dist))
-                rmax = max_vertex_norm(cell);
-        }
+            bins.collect(i, inner, outer, planes);
+            for (const Plane& p : planes)
+            {
+                if (p.dist >= rmax)
+                    break;
+                if (clip_cell(cell, p.nrm, p.dist))
+                    rmax = max_vertex_norm(cell);
+            }
+            inner = outer;
+            outer *= 2;
+        } while (inner < 2 * rmax);
         out[static_cast<std::size_t>(i)] = cell_volume(cell);
     }
     return out;
