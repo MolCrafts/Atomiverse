@@ -261,10 +261,17 @@ Conversion: \(a_0=0.52917721092\) Å;
 \(1\,\mathrm{Ha}=27.211386245988\) eV.
 
 ```cpp
-cpu::Frame frame(3);                 // water above: kAtom_x/y/z, kAtom_atomic_number = Z
+using namespace ATV;
+cpu::Frame frame(3);
 frame.box = cpu::Box::cubic(20.0);
-
-cpu::semiempirical::GFN0 gfn0{/*charge=*/0};
+for (int i = 0; i < 3; ++i) {
+    frame.span(kAtom_tag)[i] = i + 1;
+    frame.span(kAtom_atomic_number)[i] = i == 0 ? 8 : 1;
+    frame.span(kAtom_mass)[i] = i == 0 ? 15.999 : 1.008;
+}
+frame.span(kAtom_x)[1] = 0.96;
+frame.span(kAtom_x)[2] = -0.24;
+frame.span(kAtom_y)[2] = 0.93;
 ```
 
 Build with `ATV_BUILD_SEMIEMPIRICAL`, `ATV_BUILD_EVALUATE` for `cpu::Evaluate`
@@ -449,11 +456,10 @@ real.
 ### Implementation
 
 ```cpp
-cpu::semiempirical::GFN0 gfn0;
 // Empty recorder paths: do not write frequencies.tsv / mode_*.xyz.
 cpu::vib::Hessian hess(298.15, 1.01325, 1, 1, "", "");
 hess.set_neighbor(cpu::NeighborList<>{22., 0.3});  // Å
-hess.on(vib::Phase::force).add(std::move(gfn0));
+hess.on(vib::Phase::force).add(cpu::semiempirical::GFN0{});
 hess.build();
 const cpu::vib::HessianResult res = hess.run(frame);
 // res.hessian: [9,9] dense, eV/Å²; res.frequencies: 3 modes, cm⁻¹

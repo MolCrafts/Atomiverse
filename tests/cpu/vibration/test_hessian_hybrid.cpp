@@ -14,6 +14,8 @@
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/vibration/hessian.h"
 
+#include "cpu/semiempirical/qm_molecule_helpers.h"
+
 namespace
 {
 
@@ -41,4 +43,29 @@ TEST(Hessian, BuildAcceptsSemiempiricalForceSource)
     expect_build_accepts_force_method<ATV::cpu::semiempirical::GFN1>("GFN1");
     expect_build_accepts_force_method<ATV::cpu::semiempirical::GFN2>("GFN2");
     expect_build_accepts_force_method<ATV::cpu::semiempirical::IPEA>("IPEA");
+}
+
+TEST(Hessian, GFN0KeepsTheMoleculeWholeAcrossNeighborRebuilds)
+{
+    using namespace ATV;
+    auto water = atv_test::semiempirical::make_water();
+    auto open = water;
+    open.box = {};
+    for (double skin : {0.3, 0.0})
+    {
+        SCOPED_TRACE(skin);
+        cpu::vib::Hessian hess(298.15, 1.01325, 1, 1, "", "");
+        hess.set_neighbor(cpu::NeighborList<>{22., skin});
+        hess.on(vib::Phase::force).add(cpu::semiempirical::GFN0{});
+        hess.build();
+        const auto reference = hess.run(open);
+        const auto boxed = hess.run(water);
+        ASSERT_EQ(boxed.frequencies.size(), 3U);
+        ASSERT_EQ(reference.frequencies.size(), 3U);
+        for (int i = 0; i < 3; ++i)
+            EXPECT_NEAR(boxed.frequencies(i), reference.frequencies(i), 1.e-6); // cm^-1
+        for (int i = 0; i < 9; ++i)
+            for (int j = 0; j < 9; ++j)
+                EXPECT_NEAR(boxed.hessian(i, j), reference.hessian(i, j), 1.e-8); // eV/Angstrom^2
+    }
 }
