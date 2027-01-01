@@ -227,6 +227,16 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Temperature [K].
     [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
 
+    /// @brief Couple a uniform static field to the molecular Mulliken dipole during SCC.
+    /// The potential is zero at the Cartesian origin. Translating an ion of charge Q
+    /// by d changes its energy by -Q E.d. A zero vector switches the field off.
+    /// @param field Cartesian components [V/Å], independent of Frame units.
+    /// @throws std::invalid_argument for nonfinite components or a nonzero lattice field.
+    void set_electric_field(const std::array<double, 3>& field);
+    /// @brief Static field applied to the molecule.
+    /// @return Cartesian components [V/Å], zero by default.
+    [[nodiscard]] const std::array<double, 3>& electric_field() const { return electric_field_; }
+
     /// @brief Set the Ewald sum of the periodic \(\gamma\). A cluster has none.
     ///
     /// The energy does not depend on the cutoff, which only moves work between
@@ -589,6 +599,7 @@ class DFTB2 : public cpu::Semiempirical,
     int charge_;
     int multiplicity_;
     double electronic_temperature_;
+    std::array<double, 3> electric_field_{};
     double ewald_cutoff_ = 10.0;
     double ewald_accuracy_ = 1e-8;
     std::optional<DftbD3> dispersion_;

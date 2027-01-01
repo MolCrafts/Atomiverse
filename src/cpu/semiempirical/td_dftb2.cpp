@@ -245,6 +245,7 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
     const internal::GammaLattice gam =
         build_gamma(el, x, y, z, frame.box, boundary_ == DftbBoundary::lattice, ewald_cutoff_, ewald_accuracy_);
     DFTB2 reference(sk_set_, boundary_, charge_, multiplicity_);
+    reference.set_electric_field(electric_field_);
     if (mesh)
     {
         internal::dftb2::BlochOrbitals orbitals;
