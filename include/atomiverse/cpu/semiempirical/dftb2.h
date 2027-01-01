@@ -96,6 +96,9 @@ struct GBSA
         /// @return Relative permittivity.
         // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): DFTB2 reads this field as a double
         operator double() const { return value_; }
+        /// @return A mutable permittivity for arithmetic on an explicit cavity.
+        // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): preserve arithmetic on numeric lvalues
+        operator double&() & { return value_; }
 
       private:
         friend struct GBSA;
@@ -103,6 +106,15 @@ struct GBSA
         std::optional<std::string_view> name_;
         double probe_ = 1.4;
         [[nodiscard]] std::map<int, double> intrinsic_radii() const;
+
+        // The fit only supplies defaults during aggregate initialization.
+        // Once the cavity has its own settings, a copied field is just a number.
+        [[nodiscard]] std::optional<std::string> take_solvent()
+        {
+            std::optional<std::string> name{name_};
+            *this = Dielectric{value_};
+            return name;
+        }
     };
 
     Dielectric dielectric = 0.;                                 ///< Relative permittivity or a fitted solvent name.
@@ -110,7 +122,8 @@ struct GBSA
     double surface_tension = 0.;             ///< DFTB2 surface energy density [eV/Å²]. GFN2 uses element-specific fits.
     double probe_radius = dielectric.probe_; ///< Solvent probe radius [Å].
     double smoothing = dielectric.name_ ? .3 : 0.; ///< Surface half-width [Å]. Zero uses exact spherical patches.
-    std::optional<std::string> solvent{dielectric.name_}; ///< Name for a fitted solvent, empty for explicit parameters.
+    std::optional<std::string> solvent =
+        dielectric.take_solvent(); ///< Name for a fitted solvent, empty for explicit parameters.
 
     bool operator==(const GBSA&) const = default;
 };
