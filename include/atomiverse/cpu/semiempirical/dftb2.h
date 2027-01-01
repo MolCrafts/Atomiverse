@@ -121,11 +121,12 @@ struct DftbD3
 ///   intensive cell stress is `last_stress()` [eV/Å³], with the extensive
 ///   virial on `kStress` [eV]: the pair virial of the same image bond terms.
 /// - `DftbSkSet::ThreeOb`: `basis_data/dftb_3ob_tables.h` 3ob-3-1 radial H/S +
-///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Closed-shell neutral or ionic
-///   clusters and neutral periodic Γ cells. The latter require 0 K, sum the
+///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Neutral or ionic clusters
+///   (including collinear spin at 0 K) and neutral closed-shell periodic Γ cells. The latter require 0 K, sum the
 ///   undamped second-order charge interaction by Ewald and include self-images
 ///   in the analytic cell stress. An attached run needs a full NeighborList
-///   covering neighbor_cutoff().
+///   covering neighbor_cutoff(). For open-shell clusters it must include
+///   every owned atom pair because the charge interaction has no cutoff.
 ///
 /// Optional **Grimme DFT-D3(BJ)** (`set_dispersion`) is a geometry-only additive
 /// correction using in-tree Grimme tables and the published DFTB3-D3(BJ)
@@ -184,7 +185,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Periodic 3ob and periodic D3 share one full image list.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
-        return neighbor_cutoff() > 0 ? this : nullptr;
+        return neighbor_cutoff() > 0 || (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1) ? this : nullptr;
     }
     /// @return Maximum range of periodic 3ob and D3 interactions [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
@@ -194,14 +195,14 @@ class DFTB2 : public cpu::Semiempirical,
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
 
     /// @brief SCC-DFTB2.
-    /// @param sk_set Slater–Koster parameter set. ThreeOb covers closed-shell
+    /// @param sk_set Slater–Koster parameter set. ThreeOb covers neutral and ionic
     ///        molecules and neutral closed-shell Γ lattices at 0 K.
     /// @param boundary Cluster or lattice Hamiltonian. A Frame always carries
     ///        a Box, so the box alone cannot say whether the caller means a
     ///        crystal or a molecule in a large empty cell. A declared cell
     ///        counts as a lattice; an isolated molecule must say `cluster`.
     /// @param charge Net molecular charge [e]. Positive values remove electrons.
-    ///        For ThreeOb the resulting count must be even and fit the basis.
+    ///        Both spin populations must be integral and fit the basis.
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless), >= 1.
     /// @param electronic_temperature Fermi temperature [K], finite and >= 0.
     ///        A positive value needs a closed shell. Periodic mio uses one
@@ -305,7 +306,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param w_ha Spin constants per element [Ha]. An open shell and a triplet
     ///        response need them; empty is allowed otherwise. The published PBE
     ///        table is `basis_data::kDftbSpinConstantsPbeHa`.
-    /// @param shell_resolved Resolve the spins by shell. Needs a MioSketch
+    /// @param shell_resolved Resolve the spins by shell. Needs a molecular
     ///        cluster at 0 K; a closed shell is unaffected.
     /// @param u_eff \(U_{\mathrm{eff}}\) per atomic number [eV], finite and
     ///        >= 0; zero is off. Needs MioSketch at 0 K.

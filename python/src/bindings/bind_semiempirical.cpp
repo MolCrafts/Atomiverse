@@ -427,6 +427,7 @@ void bind_semiempirical(nb::module_& m)
         .value(
             "threeob", DftbSkSet::ThreeOb,
             "DFTB.org 3ob-3-1 organic CHNO. DFTB0 accepts neutral closed-shell clusters. "
+            "DFTB2 also accepts open-shell clusters at 0 K with set_spin. "
             "DFTB2 accepts closed-shell molecules and ions, and neutral closed-shell Gamma cells at zero temperature.");
 
     nb::class_<DftbOnsiteIntegral>(
@@ -637,6 +638,8 @@ void bind_semiempirical(nb::module_& m)
              "For threeob, positive charge removes electrons and negative charge "
              "adds them. The singlet count must be even and fit the basis. At positive temperature "
              "energy, forces and stress use the Mermin free energy at fixed electron count. "
+             "Open-shell threeob molecules need set_spin at 0 K. In a driver, register a full "
+             "NeighborList covering the molecule. Standalone calls provide their own list. "
              "A threeob lattice must be neutral "
              "and closed-shell at 0 K. It uses undamped second-order SCC at Gamma and needs a "
              "NeighborList in a driver.")
@@ -662,6 +665,7 @@ void bind_semiempirical(nb::module_& m)
              "kDftbSpinConstantsPbeHa fits both SK sets. The atomic spin energy "
              "uses the diagonal of the highest occupied shell (H W_ss, C/N/O "
              "W_pp); shell_resolved uses the full matrices, for open-shell mio "
+             "and threeob "
              "clusters. u_eff is the DFTB+U parameter per atomic number [eV], for "
              "mio at Gamma without stress. An omitted argument is off.")
         .def_prop_ro("spin_w_ha", &DFTB2::spin_w_ha, "Spin constants per element [Hartree].")

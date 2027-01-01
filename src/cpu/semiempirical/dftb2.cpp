@@ -42,7 +42,7 @@ DFTB2::DFTB2(DftbSkSet sk_set, DftbBoundary boundary, int charge, int multiplici
         throw std::invalid_argument("DFTB2: a positive electronic_temperature needs a closed shell");
     if (sk_set == DftbSkSet::ThreeOb && boundary == DftbBoundary::lattice && electronic_temperature > 0)
         throw std::invalid_argument("DFTB2: periodic ThreeOb requires zero electronic temperature");
-    if (sk_set == DftbSkSet::ThreeOb && (multiplicity != 1 || (boundary != DftbBoundary::cluster && charge != 0)))
+    if (sk_set == DftbSkSet::ThreeOb && boundary == DftbBoundary::lattice && (multiplicity != 1 || charge != 0))
         throw std::invalid_argument("DFTB2: ThreeOb requires a closed shell and a neutral lattice");
     cpu::Driver<ATV::scc::Phase>::build();
 }
@@ -104,8 +104,10 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
     const bool hubbard = std::ranges::any_of(u_eff, [](double u) { return u > 0.0; });
     if (hubbard && onsite_)
         throw std::invalid_argument("DFTB2: on-site correction is incompatible with u_eff");
-    if ((shell_resolved || hubbard) && (sk_set_ != DftbSkSet::MioSketch || electronic_temperature_ > 0))
-        throw std::invalid_argument("DFTB2: shell-resolved spin and u_eff need MioSketch at 0 K");
+    if (hubbard && (sk_set_ != DftbSkSet::MioSketch || electronic_temperature_ > 0))
+        throw std::invalid_argument("DFTB2: u_eff needs MioSketch at 0 K");
+    if (shell_resolved && electronic_temperature_ > 0)
+        throw std::invalid_argument("DFTB2: shell-resolved spin needs 0 K");
     if (shell_resolved && boundary_ != DftbBoundary::cluster)
         throw std::invalid_argument("DFTB2: shell-resolved spin needs boundary=cluster");
     spin_w_ha_ = std::move(w_ha);
@@ -578,8 +580,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
             w.prepare_force_3ob(f);
         set_energy_ev_(workspace_->launch_3ob(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, last_dq_,
                                               last_stress_, scc_residual_, mutable_scc_iterations_(), terms, host,
-                                              images ? &*images : nullptr, guess_dq));
-        last_spin_.assign(static_cast<std::size_t>(f.nlocal()), 0.0);
+                                              images ? &*images : nullptr, guess_dq, mounted));
     }
     else
     {
