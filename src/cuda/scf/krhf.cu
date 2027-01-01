@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/linalg/batched_eigen.cuh"
 /// @file cuda/scf/krhf.cu
 /// @brief Device SCF step for cuda::scf::KRHF.
 ///
@@ -573,7 +574,6 @@ struct Engine
     double* d_occ = nullptr;
     double* d_eps = nullptr;
     cuDoubleComplex* d_col = nullptr;
-    cuDoubleComplex* d_work = nullptr;
     int* d_idx = nullptr;
     int* d_infos = nullptr;
     cublasHandle_t blas{};
@@ -582,8 +582,7 @@ struct Engine
     size_t sort_bytes = 0;
     double* keys = nullptr;
     double* sorted = nullptr;
-    cusolverDnParams_t params{};
-    std::size_t work_bytes{};
+    linalg::BatchedEigen batched;
     int* ranks = nullptr;
 
     internal::KrhfBands bands{};
@@ -650,7 +649,6 @@ struct Engine
         freep(d_occ);
         freep(d_eps);
         freep(d_col);
-        freep(d_work);
         freep(d_idx);
         freep(d_infos);
         if (blas)
@@ -661,9 +659,7 @@ struct Engine
         freep(sorted);
         freep(scratch);
         freep(ranks);
-        if (params)
-            cusolverDnDestroyParams(params);
-        params = nullptr;
+        batched.destroy();
         stream = nullptr;
     }
 
@@ -747,16 +743,7 @@ struct Engine
             check_sol(cusolverDnCreate(&sol), "create");
             check_sol(cusolverDnSetStream(sol, stream), "set stream");
             check_cuda(device_malloc(&ranks, nk * sizeof(int)), "ranks");
-            check_sol(cusolverDnCreateParams(&params), "solver params");
-            std::size_t host_bytes = 0;
-            check_sol(cusolverDnXsyevBatched_bufferSize(sol, params, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER,
-                                                        nao, CUDA_C_64F, d_col, nao, CUDA_R_64F, d_eps, CUDA_C_64F,
-                                                        &work_bytes, &host_bytes, nk),
-                      "batched workspace");
-            if (host_bytes)
-                throw std::runtime_error("KRHF requires device-only eigensolver workspace");
-            if (work_bytes)
-                check_cuda(device_malloc(&d_work, work_bytes), "batched workspace");
+            batched.reserve(sol, true, nao, nk);
 
             constexpr size_t bytes_blas = 4 << 20;
             check_cuda(device_malloc(&workspace, bytes_blas), "BLAS workspace");
@@ -858,13 +845,7 @@ struct Engine
         kw = (1.0 / static_cast<double>(nk)) * (sys.vol / static_cast<double>(ng));
     }
 
-    void eigen() const
-    {
-        check_sol(cusolverDnXsyevBatched(sol, params, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, nao, CUDA_C_64F,
-                                         d_col, nao, CUDA_R_64F, d_eps, CUDA_C_64F, d_work, work_bytes, nullptr, 0,
-                                         d_infos, nk),
-                  "batched eigensystem");
-    }
+    void eigen() { batched.launch(sol, nao, d_col, d_eps, d_infos, stream); }
 
     // Row-major AB is (B^T A^T)^T in column-major cuBLAS storage.
     void product(const Z* a, const Z* b, Z* out, cublasOperation_t op_a = CUBLAS_OP_N,
@@ -880,7 +861,7 @@ struct Engine
             throw std::runtime_error("KRHF: batched matrix product failed");
     }
 
-    void diagonalize_fock(const Z* fock) const
+    void diagonalize_fock(const Z* fock)
     {
         const int count = nk * nao * nao;
         const int blocks = div_up(count, 128);

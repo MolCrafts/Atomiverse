@@ -1476,8 +1476,10 @@ GpwResult& GpwDft::solve_kpoints_(const GpwGeometry& geometry, GpwWorkspace& wor
                    workspace.accepted_P_k_beta);
         res.s2 = 0.0;
         for (std::size_t k = 0; k < S_k.size(); ++k)
+        {
             res.s2 +=
                 res.k_weights[k] * spin_contamination_s2(res.C_k[k], res.C_k_beta[k], S_k[k], occ_alpha, occ_beta);
+        }
     }
     return res;
 }

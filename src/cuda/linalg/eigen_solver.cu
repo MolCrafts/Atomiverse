@@ -289,14 +289,12 @@ __global__ void retain_error(const int* info, int* first_error)
 
 } // namespace
 
-void EigenSolver::build(int n, double* vectors, double* values, cudaStream_t stream)
+void EigenSolver::build(int n, cudaStream_t stream)
 {
     if (n_)
         throw std::logic_error("CUDA eigensolver: build called twice");
     if (n <= 0 || n > std::numeric_limits<int>::max() / n)
         throw std::invalid_argument("CUDA eigensolver: invalid matrix order");
-    if (!vectors || !values)
-        throw std::invalid_argument("CUDA eigensolver: missing C/eig workspace");
     n_ = n;
     try
     {
@@ -306,17 +304,8 @@ void EigenSolver::build(int n, double* vectors, double* values, cudaStream_t str
             check_solver(cusolverDnCreate(&handle), "cusolverDnCreate");
             cusolver_handle_ = handle;
             check_solver(cusolverDnSetStream(handle, stream), "cusolverDnSetStream");
-            syevjInfo_t params = nullptr;
-            check_solver(cusolverDnCreateSyevjInfo(&params), "cusolverDnCreateSyevjInfo");
-            jacobi_params_ = params;
-            check_solver(cusolverDnXsyevjSetTolerance(params, 1e-14), "cusolverDnXsyevjSetTolerance");
-            check_solver(cusolverDnXsyevjSetMaxSweeps(params, kMaxSweeps), "cusolverDnXsyevjSetMaxSweeps");
-            check_solver(cusolverDnXsyevjSetSortEig(params, 1), "cusolverDnXsyevjSetSortEig");
-            check_solver(cusolverDnDsyevjBatched_bufferSize(handle, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER,
-                                                            n_, vectors, n_, values, &library_work_elements_, params,
-                                                            1),
-                         "cusolverDnDsyevjBatched_bufferSize");
-            device_work_bytes_ = static_cast<std::size_t>(library_work_elements_) * sizeof(double);
+            stream_ = stream;
+            library_.reserve(handle, false, n_, 1);
         }
         else if (n_ <= kDenseLimit)
         {
@@ -352,15 +341,16 @@ void EigenSolver::launch(int n, const double* matrix, double* vectors, double* v
     if (cusolver_handle_)
     {
         auto* handle = static_cast<cusolverDnHandle_t>(cusolver_handle_);
-        check_solver(cusolverDnSetStream(handle, stream), "cusolverDnSetStream");
+        // Since CUDA 13.5 the call asks the stream for its resources, which a stream in capture refuses.
+        if (stream != stream_)
+        {
+            check_solver(cusolverDnSetStream(handle, stream), "cusolverDnSetStream");
+            stream_ = stream;
+        }
         ATV_CUDA_CHECK(cudaMemsetAsync(status, 0, 2 * sizeof(int), stream));
         pack_lower_kernel<<<(n_ * n_ - 1) / kThreads + 1, kThreads, 0, stream>>>(matrix, vectors, n_, status);
         ATV_CUDA_CHECK(cudaGetLastError());
-        auto* params = static_cast<syevjInfo_t>(jacobi_params_);
-        check_solver(cusolverDnDsyevjBatched(handle, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n_, vectors, n_,
-                                             values, static_cast<double*>(d_work_), library_work_elements_, status,
-                                             params, 1),
-                     "cusolverDnDsyevjBatched");
+        library_.launch(handle, n_, vectors, values, status, stream);
     }
     else if (n_ <= kDenseLimit)
     {
@@ -380,9 +370,7 @@ void EigenSolver::launch(int n, const double* matrix, double* vectors, double* v
 
 void EigenSolver::destroy()
 {
-    if (jacobi_params_)
-        cusolverDnDestroySyevjInfo(static_cast<syevjInfo_t>(jacobi_params_));
-    jacobi_params_ = nullptr;
+    library_.destroy();
     if (cusolver_handle_)
         cusolverDnDestroy(static_cast<cusolverDnHandle_t>(cusolver_handle_));
     cusolver_handle_ = nullptr;
@@ -391,7 +379,6 @@ void EigenSolver::destroy()
     d_work_ = nullptr;
     device_work_bytes_ = 0;
     blocks_ = 0;
-    library_work_elements_ = 0;
     n_ = 0;
 }
 

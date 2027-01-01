@@ -36,7 +36,7 @@ __global__ void add_in_rounds(int* sum, int* seen, int rounds)
 
 class ConditionalGraph : public ::testing::Test
 {
-  protected:
+  public:
     void SetUp() override
     {
         ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking));
@@ -54,17 +54,17 @@ class ConditionalGraph : public ::testing::Test
         cudaStreamDestroy(side);
         cudaStreamDestroy(stream);
     }
-    void begin(cudaGraph_t target, const cudaGraphNode_t* after = nullptr)
+    void begin(cudaGraph_t target, const cudaGraphNode_t* after = nullptr) const
     {
         ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, target, after, nullptr, after ? 1 : 0,
                                                      cudaStreamCaptureModeThreadLocal));
     }
-    void end()
+    void end() const
     {
         cudaGraph_t captured = nullptr;
         ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
     }
-    void expect(int count, int even, int around)
+    void expect(int count, int even, int around) const
     {
         int host[3];
         ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
@@ -73,7 +73,8 @@ class ConditionalGraph : public ::testing::Test
         EXPECT_EQ(host[1], even);
         EXPECT_EQ(host[2], around);
     }
-    cudaStream_t stream{}, side{};
+    cudaStream_t stream{};
+    cudaStream_t side{};
     int* data = nullptr; // passes, even passes, work around the loop
     cudaGraph_t graph{};
     cudaGraphExec_t exec{};

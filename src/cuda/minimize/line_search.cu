@@ -24,7 +24,7 @@ namespace
 /// roundoff of both the forces and the energy.
 constexpr double kRoundoff = std::numeric_limits<force_t>::epsilon();
 
-enum Outcome : int
+enum class Outcome : int
 {
     kSearching = 0,
     kAccepted,        ///< The atoms stand at the accepted step.
@@ -60,7 +60,7 @@ struct SearchState
     double evaluated;   ///< Step whose forces the Frame holds.
     double target;      ///< Step of the next move.
     Bracket line;
-    int outcome;
+    Outcome outcome;
     int starts;   ///< Searches begun since build, up to two.
     bool moved;   ///< An earlier search has left its origin.
     bool move;    ///< `move_atoms` has work.
@@ -180,15 +180,15 @@ __global__ void measure_direction(const mixed_t* __restrict__ g, const mixed_t* 
     using Sum = cub::BlockReduce<::cuda::std::array<acc_t, 2>, kDefaultBlock>;
     using Max = cub::BlockReduce<acc_t, kDefaultBlock>;
     __shared__ union {
-        typename Sum::TempStorage sum;
-        typename Max::TempStorage max;
+        Sum::TempStorage sum;
+        Max::TempStorage max;
     } scratch;
     const auto sum = Sum(scratch.sum).Reduce(sums, SumComponents<acc_t, 2>{});
     __syncthreads();
     const acc_t direction_max = Max(scratch.max).Reduce(fabs(dj), ::cuda::maximum<>{});
     __syncthreads();
     const acc_t gradient_max = Max(scratch.max).Reduce(fabs(gj), ::cuda::maximum<>{});
-    const bool turned = __syncthreads_or(dj != -gj) != 0;
+    const bool turned = __syncthreads_or(static_cast<int>(dj != -gj)) != 0;
     if (threadIdx.x == 0)
     {
         atomicAdd(&state->slope, sum[0]);
@@ -230,12 +230,12 @@ __global__ void begin_search(SearchState* state, LineSearchRule rule, const doub
     s.starts = min(s.starts + 1, 2);
     if (fault && fault->kinds)
     {
-        s.outcome = kFault;
+        s.outcome = Outcome::kFault;
         return;
     }
     if (!isfinite(s.energy) || !isfinite(s.slope) || !isfinite(s.norm2))
     {
-        s.outcome = kNonfiniteOrigin;
+        s.outcome = Outcome::kNonfiniteOrigin;
         return;
     }
     if (s.slope < 0)
@@ -248,13 +248,14 @@ __global__ void begin_search(SearchState* state, LineSearchRule rule, const doub
     }
     // Bound both the largest force and the predicted drop, so a large energy
     // offset cannot hide a real force.
-    const bool roundoff = !s.turned && s.gradient_max <= 128 * kRoundoff && s.norm2 <= 4 * kRoundoff * fabs(s.energy);
+    const bool roundoff =
+        s.turned == 0 && s.gradient_max <= 128 * kRoundoff && s.norm2 <= 4 * kRoundoff * fabs(s.energy);
     if (s.line.closed || (at_start && roundoff))
     {
-        s.outcome = kStationary;
+        s.outcome = Outcome::kStationary;
         return;
     }
-    s.outcome = kSearching;
+    s.outcome = Outcome::kSearching;
     aim(s, s.line.alpha);
 }
 
@@ -263,7 +264,7 @@ __global__ void trial_slope(const fixed_t* __restrict__ fx, const fixed_t* __res
                             const fixed_t* __restrict__ fz, const mixed_t* __restrict__ d, SearchState* state,
                             const int* __restrict__ fixed, int n, const int* enabled)
 {
-    if ((enabled && !*enabled) || state->outcome != kSearching)
+    if ((enabled && !*enabled) || state->outcome != Outcome::kSearching)
         return;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     acc_t mine = 0;
@@ -273,7 +274,7 @@ __global__ void trial_slope(const fixed_t* __restrict__ fx, const fixed_t* __res
                  decode_force<acc_t>(fz[i]) * d[2 * n + i]);
     }
     using Reduce = cub::BlockReduce<acc_t, kDefaultBlock>;
-    __shared__ typename Reduce::TempStorage scratch;
+    __shared__ Reduce::TempStorage scratch;
     const acc_t sum = Reduce(scratch).Sum(mine);
     if (threadIdx.x == 0)
         atomicAdd(&state->trial_slope, sum);
@@ -290,7 +291,7 @@ __device__ void set_loop([[maybe_unused]] unsigned long long loop, [[maybe_unuse
 
 __global__ void enter_loop(const SearchState* state, unsigned long long loop, const int* enabled)
 {
-    set_loop(loop, (!enabled || *enabled) && state->outcome == kSearching);
+    set_loop(loop, (enabled == nullptr || *enabled != 0) && state->outcome == Outcome::kSearching);
 }
 
 /// @brief Judge the trial and choose the next move.
@@ -298,7 +299,7 @@ __global__ void judge_trial(SearchState* state, LineSearchRule rule, const doubl
                             int* history, unsigned long long loop, const int* enabled)
 {
     auto& s = *state;
-    if ((enabled && !*enabled) || s.outcome != kSearching)
+    if ((enabled && !*enabled) || s.outcome != Outcome::kSearching)
     {
         s.move = false;
         return;
@@ -311,7 +312,7 @@ __global__ void judge_trial(SearchState* state, LineSearchRule rule, const doubl
     s.trial_slope = 0;
     if (fault && fault->kinds)
     {
-        s.outcome = kFault;
+        s.outcome = Outcome::kFault;
         aim(s, 0);
         set_loop(loop, false);
         return;
@@ -335,7 +336,7 @@ __global__ void judge_trial(SearchState* state, LineSearchRule rule, const doubl
     }
     if (b.closed && b.sufficient)
     {
-        s.outcome = kAccepted;
+        s.outcome = Outcome::kAccepted;
         s.moved = true;
         if (b.alpha != s.evaluated)
             aim(s, b.alpha);
@@ -350,10 +351,10 @@ __global__ void judge_trial(SearchState* state, LineSearchRule rule, const doubl
                 history[k] = 0;
         }
         if (b.closed)
-            s.outcome = kExhausted;
+            s.outcome = Outcome::kExhausted;
         aim(s, b.closed ? 0 : b.alpha);
     }
-    set_loop(loop, s.outcome == kSearching);
+    set_loop(loop, s.outcome == Outcome::kSearching);
 }
 
 /// @brief Place the atoms at `target` along the direction from the origin.
@@ -403,7 +404,7 @@ __global__ void end_move(SearchState* state, const int* enabled)
 __global__ void gate_trial(State* batch, const SearchState* state)
 {
     if (!batch->failure && batch->decision.result() == Verdict::Continue)
-        batch->enabled = static_cast<int>(state->outcome == kSearching);
+        batch->enabled = static_cast<int>(state->outcome == Outcome::kSearching);
 }
 
 /// @brief Close the search of a bounded submission. The force phase that
@@ -412,12 +413,12 @@ __global__ void finish_search(State* batch, const SearchState* state)
 {
     if (batch->failure || batch->decision.result() != Verdict::Continue)
         return;
-    if (state->outcome >= kNonfiniteOrigin)
-        batch->failure = state->outcome;
-    batch->search_exhausted = state->outcome == kExhausted;
-    batch->forces_current =
-        state->outcome == kStationary || (state->outcome == kAccepted && state->line.alpha == state->evaluated);
-    batch->enabled = static_cast<int>(!batch->failure && !batch->forces_current);
+    if (state->outcome >= Outcome::kNonfiniteOrigin)
+        batch->failure = static_cast<int>(state->outcome);
+    batch->search_exhausted = state->outcome == Outcome::kExhausted;
+    batch->forces_current = state->outcome == Outcome::kStationary ||
+                            (state->outcome == Outcome::kAccepted && state->line.alpha == state->evaluated);
+    batch->enabled = static_cast<int>(batch->failure == 0 && !batch->forces_current);
 }
 
 __global__ void resume_batch(State* batch)
@@ -431,7 +432,7 @@ __global__ void resume_batch(State* batch)
 
 void throw_line_failure(int failure, const Frame& frame)
 {
-    if (failure == kNonfiniteOrigin)
+    if (static_cast<Outcome>(failure) == Outcome::kNonfiniteOrigin)
         throw std::runtime_error("CUDA line search: the energy or slope at the origin is not finite");
     cuda::throw_if_force_fault(frame);
     throw std::logic_error("CUDA line search: fault outcome without a device fault");
@@ -450,7 +451,7 @@ void LineSearch::build(int n, const LineSearchRule& rule, const Vectors& vectors
     ATV_CUDA_CHECK(device_malloc(&d_state_, sizeof(SearchState)));
     ATV_CUDA_CHECK(cudaMemset(d_state_, 0, sizeof(SearchState)));
     ATV_CUDA_CHECK(cudaMallocHost(&h_outcome_, sizeof(int)));
-    *h_outcome_ = kStationary;
+    *h_outcome_ = static_cast<int>(Outcome::kStationary);
     ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&side_, cudaStreamNonBlocking));
 }
 
@@ -521,6 +522,7 @@ void LineSearch::run(const LaunchContext& ctx)
     auto* batch = opt.batch;
     // A restart along steepest descent has a budget of its own.
     const int budget = 2 * rule_.budget;
+    bool in_graph = false;
 #ifndef ATV_GPU_HIP
     const auto key = opt.trial_graph_key ? opt.trial_graph_key() : std::nullopt;
     if (key)
@@ -554,10 +556,10 @@ void LineSearch::run(const LaunchContext& ctx)
             loop_key_ = *key;
         }
         ATV_CUDA_CHECK(loop_.launch(stream));
+        in_graph = true;
     }
-    else
 #endif
-        if (batch)
+    if (!in_graph && batch)
     {
         for (int trial = 0; trial < budget; ++trial)
         {
@@ -565,7 +567,7 @@ void LineSearch::run(const LaunchContext& ctx)
             enqueue_trial_(ctx, stream, 0);
         }
     }
-    else
+    else if (!in_graph)
     {
         // An evaluator that the host drives itself cannot join a graph.
         // Whether to call it again is the one word the host needs.
@@ -573,7 +575,7 @@ void LineSearch::run(const LaunchContext& ctx)
         {
             ATV_CUDA_CHECK(cudaMemcpyAsync(h_outcome_, &state->outcome, sizeof(int), cudaMemcpyDeviceToHost, stream));
             ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
-            if (*h_outcome_ != kSearching)
+            if (static_cast<Outcome>(*h_outcome_) != Outcome::kSearching)
                 break;
             enqueue_trial_(ctx, stream, 0);
         }
@@ -600,9 +602,10 @@ void LineSearch::report(const LaunchContext& ctx)
 {
     if (ctx.runtime.opt.batch)
         return;
-    if (*h_outcome_ >= kNonfiniteOrigin)
+    const auto outcome = static_cast<Outcome>(*h_outcome_);
+    if (outcome >= Outcome::kNonfiniteOrigin)
         throw_line_failure(*h_outcome_, ctx.frame);
-    if (auto* status = ctx.runtime.loop.status; status && *h_outcome_ == kExhausted)
+    if (auto* status = ctx.runtime.loop.status; status && outcome == Outcome::kExhausted)
     {
         status->stop_requested = true;
         status->reason = failure_;

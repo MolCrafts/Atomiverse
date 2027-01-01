@@ -21,8 +21,10 @@ inline void upload_background(const BuildContext& ctx, double alpha, double* des
 {
     std::vector<force_t> charge(ctx.frame.n_local());
     if (!charge.empty())
+    {
         ATV_CUDA_CHECK(
             cudaMemcpy(charge.data(), ctx.frame.atoms.charge, charge.size() * sizeof(force_t), cudaMemcpyDeviceToHost));
+    }
     double net_charge = 0.0;
     for (const force_t q : charge)
         net_charge += static_cast<double>(q);

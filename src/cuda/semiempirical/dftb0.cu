@@ -450,7 +450,7 @@ struct DFTB0::Workspace
         DFTB_CHECK(cublasSetWorkspace(blas, blas_work.data().get(), blas_work.size()));
         DFTB_CHECK(cusolverDnCreate(&solver));
         DFTB_CHECK(cusolverDnSetStream(solver, stream));
-        eigen.build(n, c, eps, stream);
+        eigen.build(n, stream);
         ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, terms, energy, count * count + occ, stream));
         scratch.resize(bytes);
     }

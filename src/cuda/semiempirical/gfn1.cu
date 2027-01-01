@@ -693,9 +693,11 @@ struct GFN1::Workspace
         constexpr int species[] = {1, 6, 7, 8};
         for (int number : z)
         {
-            if (std::find(std::begin(species), std::end(species), number) == std::end(species))
+            if (std::ranges::find(species, number) == std::ranges::end(species))
+            {
                 throw std::invalid_argument("GFN1: unsupported element Z=" + std::to_string(number) +
                                             " (H/C/N/O only)");
+            }
             const auto& row = basis::element_row(number);
             electrons += row.n_val;
             s.n += row.n_ao;
@@ -801,7 +803,7 @@ struct GFN1::Workspace
         // GEMM its scratch before capture, including for split-K reductions.
         constexpr size_t blas_bytes = 4 << 20;
         check(cublasSetWorkspace(blas, allocate<char>(blas_bytes), blas_bytes));
-        eigen.build(n, u, s.eps, stream);
+        eigen.build(n, stream);
         using ATV::scc::Phase;
         loop.on(Phase::shift).add(SccStage{"scc_shift", [this, stream] {
                                                scc->hamiltonian(s.q, s.g.gamma, s.cubic, s.ao_shell, s.g.overlap,

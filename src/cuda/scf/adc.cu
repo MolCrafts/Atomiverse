@@ -30,6 +30,8 @@ struct IpAdc final : internal::PostHF
     }
     void evaluate(const SCFWorkspace& ws, cuda::Context& /*ctx*/, cuda::Frame& /*frame*/) override
     {
+        if (!device)
+            throw std::logic_error("CUDA ADC: evaluate before prepare");
         device->evaluate(ws);
     }
     void release() noexcept override { device.reset(); }

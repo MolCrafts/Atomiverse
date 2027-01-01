@@ -163,7 +163,7 @@ void AoDiisEigenDevice::build(cudaStream_t stream, int n, int m, int max_vectors
                "malloc syevd work");
 
 #else
-    reserve_eigen<double>(sol, solver_params_, CUDA_R_64F, m, d_Cp_, d_eig_, d_sy_work_, sy_lwork_, jacobi_blocks_);
+    reserve_eigen<double>(sol, batched_, m, d_sy_work_, sy_lwork_, jacobi_blocks_);
 #endif
     built_ = true;
 }
@@ -177,13 +177,7 @@ void AoDiisEigenDevice::destroy()
         cudaFree(d_blas_work_);
         d_blas_work_ = nullptr;
     }
-#ifndef ATV_GPU_HIP
-    if (solver_params_)
-    {
-        cusolverDnDestroyParams(static_cast<cusolverDnParams_t>(solver_params_));
-        solver_params_ = nullptr;
-    }
-#endif
+    batched_.destroy();
     if (cusolver_)
     {
         cusolverDnDestroy(static_cast<cusolverDnHandle_t>(cusolver_));
@@ -398,11 +392,7 @@ void AoDiisEigenDevice::diagonalize_and_density_(ScfControl* control, double* de
     }
     else
     {
-        check_cusolver(cusolverDnXsyevBatched(sol, static_cast<cusolverDnParams_t>(solver_params_),
-                                              CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m, CUDA_R_64F, d_Cp_, m,
-                                              CUDA_R_64F, levels, CUDA_R_64F, d_sy_work_, sy_lwork_, nullptr, 0,
-                                              d_info_, 1),
-                       "XsyevBatched");
+        batched_.launch(sol, m, d_Cp_, levels, d_info_, stream_);
     }
 #endif
     if (control)
