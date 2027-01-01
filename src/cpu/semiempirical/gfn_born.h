@@ -83,7 +83,7 @@ class GfnBorn
 
   public:
     GfnBorn(AlpbFit fit, std::string_view solvent, int atoms);
-    static const basis_data::GbsaSolvent& gbsa_parameters(std::string_view solvent, GbsaFit fit);
+    static const basis_data::GbsaSolvent& gbsa_parameters(std::string_view name, GbsaFit fit);
     GfnBorn(std::string_view solvent, int n, GbsaFit fit = GbsaFit::gfn2);
     void update(const LaunchContext& ctx, std::span<const int> numbers, std::span<const Point> xyz, bool derivatives);
     // GFN2 supplies Mulliken charges, GFN1 supplies electron excess.

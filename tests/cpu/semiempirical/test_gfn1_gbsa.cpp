@@ -86,13 +86,18 @@ TEST(GFN1, SetSolvationUsesGfn1ProbeAndRejectsEditedCavity)
 {
     GFN1 method;
     method.set_solvation(GBSA{"water"});
-    auto water = std::get<GBSA>(method.solvation().value());
+    const auto saved = method.solvation();
+    if (!saved)
+    {
+        FAIL() << "Expected the selected GBSA fit";
+    }
+    auto water = std::get<GBSA>(*saved);
     // GFN1 water GBSA probe radius [Angstrom], xtb 6.8.0 param_gbsa_h2o.
     EXPECT_DOUBLE_EQ(water.probe_radius, .97604129);
     method.set_solvation(water);
     water.probe_radius += .1;
     EXPECT_THROW(method.set_solvation(water), std::invalid_argument);
-    EXPECT_NE(std::get<GBSA>(method.solvation().value()), water);
+    EXPECT_EQ(method.solvation(), saved);
 }
 
 TEST(GFN1, BuildRejectsGbsaWithoutNeighborList)

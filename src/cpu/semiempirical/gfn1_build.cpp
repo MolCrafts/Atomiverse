@@ -60,9 +60,16 @@ void GFN1::build(const BuildContext& ctx)
     if (solvation_)
     {
         if (const auto* alpb = std::get_if<ALPB>(&*solvation_))
+        {
             w.thermal.solvent.emplace(internal::AlpbFit::gfn1, alpb->solvent(), n);
+        }
         else
-            w.thermal.solvent.emplace(std::get<GBSA>(*solvation_).solvent.value(), n, internal::GbsaFit::gfn1);
+        {
+            const auto& gbsa = std::get<GBSA>(*solvation_);
+            if (!gbsa.solvent)
+                throw std::logic_error("GFN1: a fitted GBSA solvent name is required");
+            w.thermal.solvent.emplace(*gbsa.solvent, n, internal::GbsaFit::gfn1);
+        }
     }
     else if (boundary_ == DftbBoundary::lattice)
     {
