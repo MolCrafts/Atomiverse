@@ -1,0 +1,92 @@
+"""Extended tight-binding methods."""
+
+from atomiverse._binding import _cpp, backend_type
+
+
+def GFN1(
+    charge: int = 0,
+    multiplicity: int = 1,
+    electronic_temperature: float = 0,
+    *,
+    boundary=_cpp.DftbBoundary.cluster,
+    device: str = "cpu",
+):
+    """GFN1-xTB for H/C/N/O molecules and crystals, also P and S on CPU.
+
+    The default treats the atoms as an isolated molecule. For a neutral
+    three-dimensional periodic cell at Gamma, pass
+    ``boundary=atv.semiempirical.DftbBoundary.lattice``. Use the Frame box
+    with lattice vectors as columns. Standalone calls register the image
+    list. In a driver, cover 50 Bohr (26.46 Å) and half the longest
+    cell diagonal with the neighbor list.
+    The returned energy is per cell. Forces follow the Frame units.
+
+    Use method.set_solvation(ALPB("water")) for an aqueous solution and
+    method.set_solvation(None) for vacuum. ALPB uses equal volumes of ideal gas
+    and solution. The SCC potential acts on CM5 charges. last_charges() gives
+    Mulliken charges in e. last_solvation_energy() gives the solvent contribution
+    at the solution density in Frame units. To include electronic relaxation,
+    subtract the vacuum total energy at the same geometry from the solution total.
+    A driver must register a full neighbor list spanning the entire molecule.
+
+    P and S each contribute nine orbitals (3s, 3p, 3d).
+
+    Set multiplicity to one plus the unpaired count. Above 0.1 K CPU
+    open shells use separate Fermi levels on shared orbitals and the
+    thermal constant of the reference data (3.166808578545117e-6 Hartree/K).
+    CUDA requires a singlet.
+    On CPU, last_orbital_energies() copies all accepted spatial levels in ascending
+    order, aligned with last_occupations(). last_homo_lumo_gap() uses the integer
+    alpha count before smearing. Both use eV regardless of Frame units.
+    A missing frontier level gives a NaN gap even with a valid spectrum.
+
+    After calc_energy(frame) or calc_forces(frame), last_bond_orders() returns
+    a copy of the symmetric, dimensionless Wiberg matrix in Frame atom order.
+    Both axes index atoms. The diagonal is zero. Open shells include the spin
+    density, and thermal calculations use the accepted fractional occupations.
+    The shape is (0, 0) whenever last_charges() is empty.
+
+    On CPU, SCC failure or a change to the convergence tolerance, mixing
+    fraction or iteration limit restores the initial result state. Orbital
+    energies, occupations and charges are empty. The gap, free energy and
+    internal energy are NaN. Electron count, entropy, SCC iterations and
+    residual are zero. Rejected or unchanged settings preserve the result.
+    Failed calc_energy and calc_forces calls leave the Frame unchanged.
+
+    set_electric_field((Fx, Fy, Fz)) applies a uniform field in atomic units
+    (Hartree per elementary charge per Bohr). The potential vanishes at the
+    input origin, so translating a charged molecule changes its energy.
+    Changing the field clears the last results. Use (0, 0, 0) to switch it off.
+
+    CPU iteration counts include any initial block charge estimates.
+    Convergence always requires the full shell residual.
+    calc_energy(frame) writes free energy. calc_forces(frame) also returns analytic forces.
+    Drivers borrow this instance.
+    CUDA needs dense matrices that fit device memory and 32-bit indexing.
+    """
+    if device == "cpu":
+        return _cpp.GFN1(charge, multiplicity, electronic_temperature, boundary)
+    if boundary != _cpp.DftbBoundary.cluster:
+        raise ValueError("GFN1 lattice requires device='cpu'")
+    return backend_type(device, "GFN1", "_CudaGFN1")(charge, multiplicity, electronic_temperature)
+
+
+GFN1.__module__ = __package__
+
+IPEA = _cpp.IPEA
+GFN0 = _cpp.GFN0
+
+StdaXtb = _cpp.StdaXtb
+StdaXtbResult = _cpp.StdaXtbResult
+
+#: GFN2-xTB for H/C/N/O/F/P/S. The default is an isolated singlet at 0 K.
+#: Set electronic_temperature in kelvin for molecular singlet free energy
+#: and forces with shared orbitals. last_entropy() is in units of k_B.
+#: Set multiplicity=2 for a doublet or multiplicity=3 for a triplet.
+#: Isolated molecules accept spin_scale=1 for collinear spin polarization.
+#: Zero (default) shares spatial orbitals and is required on a lattice.
+#: For a neutral periodic singlet, use boundary=DftbBoundary.lattice and
+#: calc_stress(frame) for compression-positive tensor stress at Gamma.
+GFN2 = _cpp.GFN2
+
+__all__ = ["GFN0", "GFN1", "GFN2", "IPEA", "StdaXtb", "StdaXtbResult"]
