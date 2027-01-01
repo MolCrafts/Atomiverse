@@ -3,7 +3,7 @@
 from importlib import import_module
 from pathlib import Path
 
-from catalog import CASES
+from model import CASES
 from suite import SUITE, Covered, read
 
 

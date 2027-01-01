@@ -2,11 +2,13 @@
 /// @brief Persistent DFTB2 state and workspace member declarations.
 #pragma once
 
-#include "dftb2_3ob_result.h"
 #include "dftb2_gbsa.h"
 #include "dftb2_hamiltonian.h"
 #include "dftb2_onsite.h"
+#include "dftb2_pairs.h"
 #include "dftb2_scc.h"
+#include "dftb2_scf.h"
+#include "dftb2_term_exchange.h"
 #include "dftb2_trial_charges.h"
 
 #include <array>
@@ -50,8 +52,6 @@ struct DFTB2::Workspace
 
     std::optional<GBSA> solvent;
     internal::dftb2::ReactionField reaction;
-    std::vector<double> solvent_dq; // Atomic totals when the SCC variables are shell populations.
-    const double* mio_atomic_shift(const std::vector<double>& dq, const double* probe_shift);
     double e_gb = 0., e_surface = 0.;
     void add_solvation(const Frame& frame, bool want_forces, bool want_stress);
 
@@ -59,7 +59,8 @@ struct DFTB2::Workspace
     gpw::D3PeriodicWorkspace periodic_d3;
     const dispersion::D3Params* dispersion_params = nullptr;
     void prepare_dispersion(const Frame& frame);
-    double finish_dispersion(Frame& f, bool want_forces, bool want_stress, const LaunchContext* context);
+    double finish_dispersion(Frame& f, bool want_forces, bool want_stress, const LaunchContext* context,
+                             const PairList* molecule);
     double add_d3(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress, const LaunchContext* image_ctx);
 
     std::optional<internal::Gfn1Filling> filling;
@@ -98,18 +99,27 @@ struct DFTB2::Workspace
 
     template <class Lookup>
     void prepare_filling(const Frame& frame, Lookup lookup);
-    // Return the number of contributing columns retained for the Pulay term.
-    int spin_density(linalg::RealMatrix& h, linalg::RealVector& spectrum, linalg::RealMatrix& density, int count,
-                     int offset);
-    void restricted_density(int n, int occupied, double to_ha);
+
+    // The parts of the charge loop, see dftb2_workspace_scf.h.
+    class GammaSpace;
+    class BlochSpace;
+    class PackedBlochSpace;
+    class SiteVariables;
+    class BlockVariables;
+    class DensityVariables;
+    class Scf;
+    internal::dftb2::ScfBasis basis;
+    void prepare_scf_basis(std::span<const int> first, std::span<const double> valence, bool spins);
+    void prepare_mio(const internal::dftb2::MioSystem& system, bool spins);
+    void store_populations(bool displaced, std::vector<double>& atomic_dq, std::vector<double>& atomic_spin);
+    static std::array<double, 6> stress_of(const std::array<double, 6>& strain, const Box& box);
 
     std::array<std::vector<AccReal>, 3> force;
     std::array<std::vector<StorageReal>, 3> probe_positions;
     void copy_positions(const Frame& frame);
     [[nodiscard]] double hubbard_energy(const Frame& f, const std::vector<double>& dq) const;
     [[nodiscard]] double hubbard_field(const Frame& f, const std::vector<double>& dq);
-    void hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host,
-                        const PairList* neighbors = nullptr);
+    void hubbard_forces(const Frame& f, Runtime* host, const PairList* neighbors = nullptr);
     void require_finite(bool want_forces, bool want_stress) const;
 
     std::vector<int> predictor_species;
@@ -138,25 +148,19 @@ struct DFTB2::Workspace
     std::array<internal::SccStep, 5> stages;
     internal::SccResidual criterion;
 
-    struct LcDensity
+    /// State of LC-DFTB, which iterates the density matrix.
+    struct LcState
     {
-        std::vector<int> offsets, element, seen;
-        std::vector<double> reference, input, output;
-        linalg::RealMatrix gamma, long_range, delta, product, exchange;
+        internal::dftb2::DensityChange density;
+        internal::dftb2::ExchangeTerm::Storage exchange;
     };
-    std::optional<LcDensity> lc;
+    std::optional<LcState> lc;
     void prepare_lc(const Frame& frame);
-    double assemble_lc(const Frame& frame, const LaunchContext* mounted, const PairList& list, LcDensity& state);
-    void forces_lc(const Frame& frame, const LaunchContext& context, LcDensity& state);
-    double launch_lc(const Frame& frame, const LaunchContext* context, internal::dftb2::EnergyTerms& terms,
-                     Runtime* host, bool forces, bool stress);
 
     std::optional<internal::dftb2::OnsiteBlocks> onsite;
-    // Independent thermal spin populations introduce additional slowly
-    // relaxing modes. Retain more charge/spin residuals for their coupled
-    // Anderson solve. The mixer drops linearly dependent history itself.
-    internal::ChargeMixer mixer{
-        0.3, owner->multiplicity_ > 1 && owner->electronic_temperature_ > 0 ? 24 : internal::dftb2::kSccMixDepth};
+    internal::ChargeMixer mixer{0.3, internal::dftb2::kSccMixDepth};
+    /// Iterates to retain for the prepared charge sites.
+    [[nodiscard]] int mixing_depth() const;
     void set_residual(double value) { residual = value; }
 
     template <class Shift, class Diagonalize, class Charges, class Accept, class Mix>
@@ -183,30 +187,19 @@ struct DFTB2::Workspace
         const auto* tables = owner->imported_set();
         return tables ? tables->element(z) : internal::element_3ob(z);
     }
-    linalg::RealMatrix block_h, block_s, molecular_gamma;
-    std::optional<internal::ForceScratch3ob> force_3ob;
-    std::vector<double> dV; // Atomic shifts for 3ob, molecular GBSA or the mio +U response.
+    linalg::RealMatrix block_h, block_s;
+    std::vector<double> dV; // Potential of the mio +U response for each atom.
     static Box cell_in_angstrom(const Frame& frame);
     std::optional<internal::Dftb3KMesh> mesh_3ob;
     void prepare_mesh_3ob(const Box& box);
     void prepare_3ob(const Frame& frame);
-    void prepare_force_3ob(const Frame& frame);
-    [[nodiscard]] double eigenvalue_sum_3ob(int n_alpha, int n_beta) const;
+    void prepare_force(const Frame& frame);
     double assemble_periodic_3ob(const internal::DftbImages& images);
+    /// Fill H0 [eV] and S, or the mesh in Hartree. Return the repulsive energy [eV].
     double assemble_3ob(const internal::DftbImages* images, const PairList* molecule = nullptr);
-    void potentials_3ob();
-    [[nodiscard]] double magnetic_shift_3ob(int a, int i) const;
-    void shift_3ob();
-    void populations_3ob();
-    double spin_energy_3ob();
-    internal::dftb2::Scc3obResult scc_3ob(int n_occ, double tol, int max_iter, double mix_beta, Runtime* host,
-                                          const internal::DftbImages* images, const double* guess,
-                                          const PairList* molecule = nullptr);
-    void open_shell_force_densities_3ob(internal::ForceScratch3ob& scratch);
-    double launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
-                      bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
-                      double& out_residual, int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host,
-                      const internal::DftbImages* images, const double* guess, const PairList* molecule = nullptr);
+    double launch_3ob(const cpu::Frame& f, bool with_forces, bool with_stress, const double* guess,
+                      const internal::dftb2::ScfOutput& out, Runtime* host, const internal::DftbImages* images,
+                      const PairList* molecule = nullptr);
 
     bool has_d_shell = false;
     std::vector<int> spin_species;
@@ -214,55 +207,12 @@ struct DFTB2::Workspace
     void prepare_spin(const Frame& frame);
     void prepare_basis(const Frame& frame);
 
-    double charge_residual(const internal::GammaLattice& gam, const std::vector<const basis_data::DftbElementRow*>& el,
-                           const std::vector<int>& ao0, const std::vector<double>& dq, std::vector<double>& output,
-                           bool unrestricted) const;
-    double spin_residual(const std::vector<int>& ao0, const std::vector<double>& mspin,
-                         std::vector<double>& output) const;
-    internal::dftb2::SccResult scc_energy_restricted(int n_at, int n_ao, int n_occ,
-                                                     const std::vector<const basis_data::DftbElementRow*>& el,
-                                                     const std::vector<int>& ao0, const int* type, const StorageReal* x,
-                                                     const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-                                                     const internal::GammaLattice& gam, double tol, int max_iter,
-                                                     double mix_beta, const double* dq_guess, Runtime* host = nullptr,
-                                                     const double* probe_shift = nullptr);
-    internal::dftb2::SccResult scc_energy_restricted_kmesh(
-        int n_at, int n_ao, int n_occ, const std::vector<const basis_data::DftbElementRow*>& el,
-        const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
-        const cpu::Box& box, const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta,
-        const double* dq_guess, const ATV::electronic::MonkhorstPack& k_points, Runtime* host = nullptr,
-        internal::dftb2::BlochOrbitals* orbitals = nullptr);
-    internal::dftb2::SccResult scc_energy_unrestricted(
-        int n_at, int n_ao, int n_alpha, int n_beta, const std::vector<const basis_data::DftbElementRow*>& el,
-        const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
-        const cpu::Box& box, const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta,
-        const double* dq_guess, const double* spin_guess, const std::vector<double>& spin_w_ev, Runtime* host = nullptr,
-        const double* probe_shift = nullptr);
-    internal::dftb2::SccResult scc_energy_unrestricted_kmesh(
-        int n_at, int n_ao, int n_alpha, int n_beta, const std::vector<const basis_data::DftbElementRow*>& el,
-        const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
-        const cpu::Box& box, const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta,
-        const double* dq_guess, const double* spin_guess, const ATV::electronic::MonkhorstPack& k_points,
-        const std::vector<double>& spin_w_ev, Runtime* host = nullptr);
-    internal::dftb2::SccResult scc_total(int n_at, int n_ao, const internal::dftb2::Occupancy& occ,
-                                         const std::vector<const basis_data::DftbElementRow*>& el,
-                                         const std::vector<int>& ao0, const int* type, const StorageReal* x,
-                                         const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-                                         const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta,
-                                         const double* dq_guess, const double* spin_guess,
-                                         const ATV::electronic::MonkhorstPack& k_points,
-                                         const std::vector<double>& spin_w_ev, Runtime* host = nullptr,
-                                         const double* probe_shift = nullptr);
-    void store_mio_populations(const internal::dftb2::SccResult& res, bool displaced, std::vector<double>& out_dq,
-                               std::vector<double>& out_spin);
-    double launch_mio(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
-                      bool with_stress, int charge, int multiplicity, const ATV::electronic::MonkhorstPack& k_points,
-                      bool periodic, double ewald_cutoff, double ewald_accuracy, const double* dq_guess,
-                      const double* spin_guess, const std::vector<double>& spin_w_ev, std::vector<double>& out_dq,
-                      std::vector<double>& out_spin, std::array<double, 6>& out_stress, double& out_residual,
-                      int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host = nullptr,
-                      const std::array<std::vector<StorageReal>, 3>* positions = nullptr,
-                      const PairList* neighbors = nullptr);
+    /// @param guess     Charges, then spins, of the sites, or null.
+    /// @param positions Displaced coordinates of a probe, or null. A probe leaves the results of @p f alone.
+    double launch_mio(const cpu::Frame& f, bool with_forces, bool with_stress, const double* guess,
+                      const internal::dftb2::ScfOutput& out, Runtime* host = nullptr,
+                      const PairList* neighbors = nullptr,
+                      const std::array<std::vector<StorageReal>, 3>* positions = nullptr);
 };
 
 } // namespace ATV::cpu::semiempirical

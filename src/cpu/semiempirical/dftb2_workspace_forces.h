@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/dftb2_workspace_forces.h
-/// @brief Save probe coordinates and size 3ob force buffers.
+/// @brief Save probe coordinates and size the force buffers.
 #pragma once
 
 #include "dftb2_workspace_state.h"
@@ -30,13 +30,18 @@ inline void DFTB2::Workspace::copy_positions(const Frame& frame)
     }
 }
 
-inline void DFTB2::Workspace::prepare_force_3ob(const Frame& frame)
+inline void DFTB2::Workspace::prepare_force(const Frame& frame)
 {
-    if ((!lc && owner->sk_set_ == DftbSkSet::MioSketch) || frame.nlocal() == 0)
+    if (frame.nlocal() == 0)
         return;
-    const int orbitals = lc ? lc->offsets.back() : offsets_3ob.back();
-    if (!force_3ob || !force_3ob->fits(orbitals, pairs))
-        force_3ob.emplace(orbitals, pairs);
+    if (owner->sk_set_ != DftbSkSet::MioSketch)
+    {
+        scaled.reserve(static_cast<std::size_t>(offsets_3ob.back()) * pairs);
+    }
+    else if (lc)
+    {
+        scaled.reserve(lc->density.reference.size() * pairs);
+    }
 }
 
 } // namespace ATV::cpu::semiempirical

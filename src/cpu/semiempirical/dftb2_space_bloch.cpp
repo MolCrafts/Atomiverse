@@ -1,9 +1,10 @@
-/// @file src/cpu/semiempirical/dftb2_scc_kmesh.cpp
-/// @brief Charge loop of DFTB2 on a Monkhorst-Pack mesh: Bloch H0(k), S(k), densities.
+/// @file src/cpu/semiempirical/dftb2_space_bloch.cpp
+/// @brief Bloch orbitals of the mio tables on a k mesh, the frozen charge response and the band path.
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "dftb0_lattice.h"
 #include "dftb2_workspace.h"
+#include "dftb2_workspace_scf.h"
 
 #include <algorithm>
 #include <cmath>
@@ -33,11 +34,9 @@ using internal::dftb2::bloch_phase;
 using internal::dftb2::Cplx;
 using internal::dftb2::CplxMatrix;
 using internal::dftb2::lattice_images_for;
-using internal::dftb2::pair_rcut_A;
-using internal::dftb2::repulsive_energy;
-using internal::dftb2::require_scc_converged;
-using internal::dftb2::SccResult;
-using internal::dftb2::spin_energy;
+using internal::dftb2::MioSystem;
+using internal::dftb2::ScfPotential;
+using internal::dftb2::ScfTerms;
 
 namespace
 {
@@ -82,13 +81,18 @@ void hermitize_in_place(CplxMatrix& M)
 }
 
 /// Build lattice-summed complex H0(k)/S(k) for one fractional k-point.
-void build_h0_s_k(int n_at, int n_ao, const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
-                  const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
-                  const cpu::Box& box, const double kappa[3], CplxMatrix& H0, CplxMatrix& S)
+void build_h0_s_k(const MioSystem& system, const double kappa[3], CplxMatrix& H0, CplxMatrix& S)
 {
+    const int n_at = system.atoms();
+    const int n_ao = system.orbitals();
+    const auto& el = system.elements;
+    const auto& ao0 = system.first;
+    const auto* x = system.x;
+    const auto* y = system.y;
+    const auto* z = system.z;
     H0 = xt::zeros<Cplx>({n_ao, n_ao});
     S = xt::zeros<Cplx>({n_ao, n_ao});
-    const auto images = lattice_images_for(box, el, /*periodic=*/true);
+    const auto images = lattice_images_for(*system.box, el, /*periodic=*/true);
 
     for (int a = 0; a < n_at; ++a)
     {
@@ -120,7 +124,7 @@ void build_h0_s_k(int n_at, int n_ao, const std::vector<const DftbElementRow*>& 
             const auto xb = static_cast<double>(x[b]);
             const auto yb = static_cast<double>(y[b]);
             const auto zb = static_cast<double>(z[b]);
-            const double rcut = pair_rcut_A(ea, eb, type[a], type[b]);
+            const double rcut = system.table(a, b).cutoff();
             for (const auto& T : images)
             {
                 const double dx = xb + T.tx - xa;
@@ -138,25 +142,14 @@ void build_h0_s_k(int n_at, int n_ao, const std::vector<const DftbElementRow*>& 
     hermitize_in_place(S);
 }
 
-void apply_shift_k(int n_at, const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
-                   const CplxMatrix& H0, const CplxMatrix& S, const std::vector<double>& eps_at, CplxMatrix& H)
+void apply_shift_k(const CplxMatrix& h0, const CplxMatrix& s, std::span<const double> v, CplxMatrix& h)
 {
-    H = H0;
-    for (int a = 0; a < n_at; ++a)
+    const auto n = v.size();
+    h.resize(h0.shape());
+    for (std::size_t i = 0; i < n; ++i)
     {
-        const int ia = ao0[static_cast<std::size_t>(a)];
-        const int na = el[static_cast<std::size_t>(a)]->n_ao;
-        for (int b = 0; b < n_at; ++b)
-        {
-            const int ib = ao0[static_cast<std::size_t>(b)];
-            const int nb = el[static_cast<std::size_t>(b)]->n_ao;
-            const double half = 0.5 * (eps_at[static_cast<std::size_t>(a)] + eps_at[static_cast<std::size_t>(b)]);
-            for (int i = 0; i < na; ++i)
-            {
-                for (int j = 0; j < nb; ++j)
-                    H(ia + i, ib + j) += half * S(ia + i, ib + j);
-            }
-        }
+        for (std::size_t j = 0; j < n; ++j)
+            h(i, j) = h0(i, j) + 0.5 * (v[i] + v[j]) * s(i, j);
     }
 }
 
@@ -348,8 +341,8 @@ void internal::dftb2::TrialCharges::factor(const Dftb2Filling& filling, double m
 
 void internal::dftb2::TrialCharges::screen(const Dftb2Filling& filling, double mu,
                                            const std::vector<std::vector<double>>& eps, const std::vector<int>& ao0,
-                                           const GammaLattice& gam, const std::vector<double>& dq,
-                                           std::vector<double>& dq_out)
+                                           const GammaLattice& gam, std::span<const double> dq,
+                                           std::span<double> dq_out)
 {
     if (!factored_)
         factor(filling, mu, eps, ao0, gam);
@@ -421,324 +414,191 @@ double re_trace_product_k(const CplxMatrix& P, const CplxMatrix& H0)
     return t;
 }
 
-/// ε^σ_A = V_A ± W_A m_A [eV] for the α and β orbitals.
-void spin_potentials(const internal::GammaLattice& gam, const std::vector<double>& dq,
-                     const std::vector<double>& spin_w_ev, const std::vector<double>& mspin, std::vector<double>& eps_a,
-                     std::vector<double>& eps_b)
-{
-    eps_a.resize(dq.size());
-    eps_b.resize(dq.size());
-    for (std::size_t a = 0; a < dq.size(); ++a)
-    {
-        const double shift = gam.potential(dq, static_cast<int>(a));
-        const double spin = spin_w_ev[a] * mspin[a];
-        eps_a[a] = shift + spin;
-        eps_b[a] = shift - spin;
-    }
-}
-
 } // namespace
 
-SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
-    int n_at, int n_ao, int n_occ, const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
-    const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-    const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta, const double* dq_guess,
-    const ATV::electronic::MonkhorstPack& k_points, Runtime* host, internal::dftb2::BlochOrbitals* orbitals)
+DFTB2::Workspace::BlochSpace::BlochSpace(Workspace& workspace, const MioSystem& system,
+                                         const internal::GammaLattice& gamma,
+                                         const ATV::electronic::MonkhorstPack& mesh,
+                                         internal::dftb2::Occupancy occupancy)
+    : w_(workspace), gamma_(gamma), degeneracy_(occupancy.unrestricted ? 1. : 2.)
 {
-    if (n_occ > n_ao)
-        throw std::runtime_error("DFTB2 multi-k: n_occ exceeds basis size");
-
-    // Only the thermal filling persists for publishing entropy and occupations.
-    std::optional<internal::Dftb2Filling> cold;
-    if (!periodic_filling)
-        cold.emplace(k_points, n_ao, 0.);
-    auto& mesh = periodic_filling ? *periodic_filling : *cold;
-    const auto& kpts = mesh.points();
-    const std::size_t nk = kpts.size();
-    std::vector<CplxMatrix> H0k(nk);
-    std::vector<CplxMatrix> Sk(nk);
-    std::vector<CplxMatrix> Lk(nk);
-    for (std::size_t ik = 0; ik < nk; ++ik)
+    const int n = system.orbitals();
+    if (std::max(occupancy.n_alpha, occupancy.n_beta) > n)
+        throw std::runtime_error("DFTB2 multi-k: electron count exceeds basis size");
+    // Multiplicity fixes separate electron counts across the mesh.
+    own_.reserve(2);
+    auto add = [&](internal::Dftb2Filling* levels, int count) {
+        const auto nk = levels->points().size();
+        channels_.push_back({levels,
+                             count,
+                             std::vector<CplxMatrix>(nk),
+                             std::vector<CplxMatrix>(nk),
+                             std::vector<std::vector<double>>(nk),
+                             {}});
+    };
+    if (w_.periodic_filling && !occupancy.unrestricted)
     {
-        build_h0_s_k(n_at, n_ao, el, ao0, type, x, y, z, box, kpts[ik].frac, H0k[ik], Sk[ik]);
-        Lk[ik] = overlap_factor_k(Sk[ik]);
+        add(&*w_.periodic_filling, occupancy.n_alpha);
+    }
+    else
+    {
+        add(&own_.emplace_back(mesh, n, 0.), occupancy.n_alpha);
+        if (occupancy.unrestricted)
+            add(&own_.emplace_back(mesh, n, 0.), occupancy.n_beta);
     }
 
-    const auto n = static_cast<std::size_t>(n_at);
-    // A neutral start is only the *default* guess; an MD caller can hand over
-    // an extrapolated Δq from previous steps, which is what makes the SCC
-    // cheap without changing where it converges.
-    std::vector<double> dq(n, 0.0);
-    if (dq_guess)
-        std::copy(dq_guess, dq_guess + n, dq.begin());
-    std::vector<double> dq_out(n, 0.0);
-    double scc_residual = 0;
-    int iterations = 0;
-    mixer.reset(n, mix_beta);
-
-    // Keep each density and its eigensystem together until the SCC verdict.
-    std::vector<CplxMatrix> Pk(nk);
-    std::vector<CplxMatrix> Ck(nk);
-    std::vector<std::vector<double>> eps_k(nk);
-    std::optional<double> mu_ev;
-    trial.reset();
-    std::vector<double> atom_shift;
-    std::vector<double> q_ao;
-
-    auto& scc = *this;
-    const SccOutcome outcome = scc.solve(
-        host, max_iter, tol,
-        [&] {
-            atom_shift.assign(n, 0.0);
-            for (int a = 0; a < n_at; ++a)
-                atom_shift[static_cast<std::size_t>(a)] = gam.potential(dq, a);
-        },
-        [&] {
-            for (std::size_t ik = 0; ik < nk; ++ik)
-            {
-                CplxMatrix Hk;
-                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], atom_shift, Hk);
-                auto sol = diagonalize_fock_k(Hk, Lk[ik], trial.orbitals(ik));
-                eps_k[ik] = std::move(sol.first);
-                Ck[ik] = std::move(sol.second);
-                mesh.set_spectrum(ik, eps_k[ik]);
-            }
-            mu_ev = mesh.fill(n_occ);
-            mesh_density(mesh, Ck, Sk, Pk, q_ao, 2.);
-        },
-        [&] {
-            scc_residual = 0;
-            for (int a = 0; a < n_at; ++a)
-            {
-                double qa = 0;
-                const int ia = ao0[static_cast<std::size_t>(a)];
-                const int na = el[static_cast<std::size_t>(a)]->n_ao;
-                for (int i = 0; i < na; ++i)
-                    qa += q_ao[static_cast<std::size_t>(ia) + i];
-                dq_out[static_cast<std::size_t>(a)] = qa - el[static_cast<std::size_t>(a)]->n_val;
-                scc_residual = std::max(
-                    scc_residual, std::abs(dq_out[static_cast<std::size_t>(a)] - dq[static_cast<std::size_t>(a)]));
-            }
-            scc.set_residual(scc_residual);
-        },
-        [&] { dq = dq_out; },
-        [&] {
-            if (mu_ev)
-                trial.screen(mesh, *mu_ev, eps_k, ao0, gam, dq, dq_out);
-            dq = mixer.next(dq, dq_out);
-        });
-    iterations = outcome.iterations;
-    scc_residual = outcome.residual;
-    require_scc_converged(outcome.converged, scc_residual, tol, max_iter);
-
-    SccResult out;
-    out.residual = scc_residual;
-    out.iterations = iterations;
-    out.n_occ = n_occ;
-    out.kpts = kpts;
-    if (orbitals)
+    const auto& k = points();
+    h0_.resize(k.size());
+    s_.resize(k.size());
+    factor_.resize(k.size());
+    phase_.resize(k.size());
+    self_paired_.assign(k.size(), true);
+    for (std::size_t i = 0; i < k.size(); ++i)
     {
-        // The response needs the accepted eigensystem, before the Pulay contraction consumes it.
-        *orbitals = {std::move(Ck), std::move(Sk), std::move(eps_k)};
-        return out;
+        build_h0_s_k(system, k[i].frac, h0_[i], s_[i]);
+        factor_[i] = overlap_factor_k(s_[i]);
+        // A point with k = -k (mod 1) has no partner, so its own imaginary part must vanish.
+        if (mesh.time_reversal)
+        {
+            self_paired_[i] = std::ranges::all_of(
+                k[i].frac, [](double d) { return std::abs(2. * d - std::nearbyint(2. * d)) < 1e-12; });
+        }
     }
-
-    // As at Γ, dq is the Mulliken output of the accepted P. Use those
-    // same eigenpairs for the band sum and Pulay density. Another solve
-    // at dq would produce a different P whose charges were never checked.
-    std::vector<CplxMatrix> Wk(nk);
-    mesh_pulay(mesh, Ck, eps_k, Lk, Wk, 2.);
-
-    double e_band = 0;
-    for (std::size_t ik = 0; ik < nk; ++ik)
-        e_band += kpts[ik].weight * re_trace_product_k(Pk[ik], H0k[ik]);
-
-    const double e_scc = gam.energy(dq);
-    const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
-
-    out.energy = e_band + e_scc + e_rep;
-    out.e_band = mesh.band_energy();
-    out.e_scc = e_scc;
-    out.e_rep = e_rep;
-    out.dq = std::move(dq);
-    out.spin.assign(static_cast<std::size_t>(n_at), 0.0);
-    // No real Γ orbitals here — the multi-k analytic gradient consumes the
-    // Bloch pair (P(k), W(k)) below instead.
-    out.Pk = std::move(Pk);
-    out.Wk = std::move(Wk);
-    return out;
+    w_.trial.reset();
 }
 
-SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
-    int n_at, int n_ao, int n_alpha, int n_beta, const std::vector<const DftbElementRow*>& el,
-    const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
-    const cpu::Box& box, const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta,
-    const double* dq_guess, const double* spin_guess, const ATV::electronic::MonkhorstPack& k_points,
-    const std::vector<double>& spin_w_ev, Runtime* host)
+void DFTB2::Workspace::BlochSpace::solve(const ScfPotential& v, ScfTerms /*terms*/)
 {
-    if (n_alpha > n_ao || n_beta > n_ao)
-        throw std::runtime_error("DFTB2 multi-k open shell: n_alpha/n_beta exceeds basis size");
-
-    internal::Dftb2Filling alpha(k_points, n_ao, 0.);
-    internal::Dftb2Filling beta(k_points, n_ao, 0.);
-    const auto& kpts = alpha.points();
-    const std::size_t nk = kpts.size();
-    std::vector<CplxMatrix> H0k(nk);
-    std::vector<CplxMatrix> Sk(nk);
-    std::vector<CplxMatrix> Lk(nk);
-    for (std::size_t ik = 0; ik < nk; ++ik)
+    for (std::size_t spin = 0; spin < channels_.size(); ++spin)
     {
-        build_h0_s_k(n_at, n_ao, el, ao0, type, x, y, z, box, kpts[ik].frac, H0k[ik], Sk[ik]);
-        Lk[ik] = overlap_factor_k(Sk[ik]);
-    }
-
-    const auto n = static_cast<std::size_t>(n_at);
-    std::vector<double> dq(n, 0.0);
-    std::vector<double> mspin(n, 0.0);
-    if (dq_guess)
-        std::copy(dq_guess, dq_guess + n, dq.begin());
-    if (spin_guess)
-        std::copy(spin_guess, spin_guess + n, mspin.begin());
-    std::vector<double> dq_out(n, 0.0);
-    std::vector<double> mspin_out(n, 0.0);
-    if (!spin_guess && n_alpha != n_beta)
-    {
-        const auto m_tot = static_cast<double>(n_alpha - n_beta);
-        for (int a = 0; a < n_at; ++a)
-            mspin[static_cast<std::size_t>(a)] = m_tot / static_cast<double>(n_at);
-    }
-
-    double scc_residual = 0;
-    int iterations = 0;
-    mixer.reset(2 * n, mix_beta);
-    std::vector<CplxMatrix> Pak(nk);
-    std::vector<CplxMatrix> Pbk(nk);
-    std::vector<CplxMatrix> Ca(nk);
-    std::vector<CplxMatrix> Cb(nk);
-    std::vector<std::vector<double>> levels_a(nk);
-    std::vector<std::vector<double>> levels_b(nk);
-    std::vector<double> eps_a;
-    std::vector<double> eps_b;
-    std::vector<double> qa_ao;
-    std::vector<double> qb_ao;
-
-    auto& scc = *this;
-    const SccOutcome outcome = scc.solve(
-        host, max_iter, tol, [&] { spin_potentials(gam, dq, spin_w_ev, mspin, eps_a, eps_b); },
-        [&] {
-            for (std::size_t ik = 0; ik < nk; ++ik)
-            {
-                CplxMatrix H_spin;
-                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_a, H_spin);
-                std::tie(levels_a[ik], Ca[ik]) = diagonalize_fock_k(H_spin, Lk[ik]);
-                alpha.set_spectrum(ik, levels_a[ik]);
-                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_b, H_spin);
-                std::tie(levels_b[ik], Cb[ik]) = diagonalize_fock_k(H_spin, Lk[ik]);
-                beta.set_spectrum(ik, levels_b[ik]);
-            }
-            // Multiplicity fixes separate electron counts across the mesh.
-            alpha.fill(n_alpha);
-            beta.fill(n_beta);
-            mesh_density(alpha, Ca, Sk, Pak, qa_ao, 1.);
-            mesh_density(beta, Cb, Sk, Pbk, qb_ao, 1.);
-        },
-        [&] {
-            scc_residual = 0;
-            for (int a = 0; a < n_at; ++a)
-            {
-                double qa = 0;
-                double qb = 0;
-                const int ia = ao0[static_cast<std::size_t>(a)];
-                const int na = el[static_cast<std::size_t>(a)]->n_ao;
-                for (int i = 0; i < na; ++i)
-                {
-                    qa += qa_ao[static_cast<std::size_t>(ia) + i];
-                    qb += qb_ao[static_cast<std::size_t>(ia) + i];
-                }
-                dq_out[static_cast<std::size_t>(a)] = (qa + qb) - el[static_cast<std::size_t>(a)]->n_val;
-                mspin_out[static_cast<std::size_t>(a)] = qa - qb;
-                scc_residual = std::max(
-                    scc_residual, std::abs(dq_out[static_cast<std::size_t>(a)] - dq[static_cast<std::size_t>(a)]));
-                scc_residual = std::max(scc_residual, std::abs(mspin_out[static_cast<std::size_t>(a)] -
-                                                               mspin[static_cast<std::size_t>(a)]));
-            }
-            scc.set_residual(scc_residual);
-        },
-        [&] {
-            dq = dq_out;
-            mspin = mspin_out;
-        },
-        [&] {
-            std::vector<double> in(dq);
-            in.insert(in.end(), mspin.begin(), mspin.end());
-            std::vector<double> mixed_in(dq_out);
-            mixed_in.insert(mixed_in.end(), mspin_out.begin(), mspin_out.end());
-            const auto& mixed = mixer.next(in, mixed_in);
-            for (std::size_t a = 0; a < n; ++a)
-            {
-                dq[a] = mixed[a];
-                mspin[a] = mixed[n + a];
-            }
-        });
-    iterations = outcome.iterations;
-    scc_residual = outcome.residual;
-    require_scc_converged(outcome.converged, scc_residual, tol, max_iter);
-
-    // Use the accepted occupations even at a band crossing. The filling
-    // reports a paired band sum, so each spin contributes half that sum.
-    const double e_band_neps = .5 * (alpha.band_energy() + beta.band_energy());
-    std::vector<CplxMatrix> Wak(nk);
-    std::vector<CplxMatrix> Wbk(nk);
-    mesh_pulay(alpha, Ca, levels_a, Lk, Wak, 1.);
-    mesh_pulay(beta, Cb, levels_b, Lk, Wbk, 1.);
-
-    double e_band = 0;
-    for (std::size_t ik = 0; ik < nk; ++ik)
-    {
-        e_band += kpts[ik].weight * (re_trace_product_k(Pak[ik], H0k[ik]) + re_trace_product_k(Pbk[ik], H0k[ik]));
-    }
-    const double e_scc = gam.energy(dq);
-    const double e_spin = spin_energy(spin_w_ev, mspin);
-
-    // Totals for charge-only callers; dual channels for the open-shell force.
-    std::vector<CplxMatrix> Pk(nk);
-    std::vector<CplxMatrix> Wk(nk);
-    for (std::size_t ik = 0; ik < nk; ++ik)
-    {
-        Pk[ik] = Pak[ik];
-        Wk[ik] = Wak[ik];
-        for (int mu = 0; mu < n_ao; ++mu)
+        auto& channel = channels_[spin];
+        for (std::size_t k = 0; k < h0_.size(); ++k)
         {
-            for (int nu = 0; nu < n_ao; ++nu)
+            CplxMatrix h;
+            apply_shift_k(h0_[k], s_[k], spin == 0 ? v.alpha : v.beta, h);
+            std::tie(channel.levels[k], channel.c[k]) =
+                diagonalize_fock_k(h, factor_[k], channels_.size() == 1 ? w_.trial.orbitals(k) : nullptr);
+            channel.filling->set_spectrum(k, channel.levels[k]);
+        }
+        mu_ = channel.filling->fill(channel.count);
+        mesh_density(*channel.filling, channel.c, s_, channel.p, channel.population, degeneracy_);
+    }
+}
+
+void DFTB2::Workspace::BlochSpace::populations(std::vector<double>& alpha, std::vector<double>& beta)
+{
+    alpha = channels_.front().population;
+    if (channels_.size() > 1)
+        beta = channels_.back().population;
+}
+
+void DFTB2::Workspace::BlochSpace::screen(std::span<const double> in, std::span<double> out)
+{
+    if (mu_ && channels_.size() == 1)
+        w_.trial.screen(*channels_.front().filling, *mu_, channels_.front().levels, w_.basis.first, gamma_, in, out);
+}
+
+double DFTB2::Workspace::BlochSpace::core_energy() const
+{
+    double sum = 0.;
+    for (std::size_t k = 0; k < h0_.size(); ++k)
+    {
+        for (const auto& channel : channels_)
+            sum += points()[k].weight * re_trace_product_k(channel.p[k], h0_[k]);
+    }
+    return sum;
+}
+
+double DFTB2::Workspace::BlochSpace::band_energy() const
+{
+    // The filling reports a paired sum. Each spin contributes half of it.
+    double sum = 0.;
+    for (const auto& channel : channels_)
+        sum += 0.5 * degeneracy_ * channel.filling->band_energy();
+    return sum;
+}
+
+void DFTB2::Workspace::BlochSpace::prepare_gradient(const ScfPotential& v, ScfTerms /*terms*/)
+{
+    // The charges were checked against these eigenpairs. Another solve would give a different P.
+    const int n = w_.basis.orbitals();
+    m_.resize(h0_.size());
+    std::vector<CplxMatrix> weighted(h0_.size());
+    for (std::size_t spin = 0; spin < channels_.size(); ++spin)
+    {
+        auto& channel = channels_[spin];
+        const auto shift = spin == 0 ? v.alpha : v.beta;
+        // The overlap factors have no reader after the last solve.
+        mesh_pulay(*channel.filling, channel.c, channel.levels, factor_, weighted, degeneracy_);
+        for (std::size_t k = 0; k < h0_.size(); ++k)
+        {
+            auto& total = channels_.front().p[k];
+            if (spin == 0)
+                m_[k] = xt::zeros<Cplx>({n, n});
+            for (int i = 0; i < n; ++i)
             {
-                Pk[ik](mu, nu) += Pbk[ik](mu, nu);
-                Wk[ik](mu, nu) += Wbk[ik](mu, nu);
+                for (int j = 0; j < n; ++j)
+                {
+                    m_[k](i, j) += 0.5 * (shift[i] + shift[j]) * channel.p[k](i, j) - weighted[k](i, j);
+                    if (spin == 1)
+                        total(i, j) += channel.p[k](i, j);
+                }
             }
         }
     }
+    imaginary_ = 0.;
+}
 
-    const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
+/// Substituting the Bloch sum of H0(k) into the band energy leaves real blocks
+/// for each image, P(a,b,T) = sum_k w_k Re[P_ab(k) exp(-2 pi i k.n_T)], because
+/// P(-k) = conj P(k). M has the same form.
+void DFTB2::Workspace::BlochSpace::project(const std::array<int, 3>& image, int ia, int ib, int na, int nb, Block& p,
+                                           Block& m)
+{
+    for (std::size_t k = 0; k < phase_.size(); ++k)
+        phase_[k] = points()[k].weight * std::conj(bloch_phase(points()[k].frac, image[0], image[1], image[2]));
+    for (int i = 0; i < na; ++i)
+    {
+        for (int j = 0; j < nb; ++j)
+        {
+            Cplx sum_p;
+            Cplx sum_m;
+            double leftover_p = 0.;
+            double leftover_m = 0.;
+            for (std::size_t k = 0; k < phase_.size(); ++k)
+            {
+                const Cplx zp = channels_.front().p[k](ia + i, ib + j) * phase_[k];
+                const Cplx zm = m_[k](ia + i, ib + j) * phase_[k];
+                sum_p += zp;
+                sum_m += zm;
+                if (self_paired_[k])
+                {
+                    leftover_p += zp.imag();
+                    leftover_m += zm.imag();
+                }
+            }
+            p[nb * i + j] = sum_p.real();
+            m[nb * i + j] = sum_m.real();
+            imaginary_ = std::max({imaginary_, std::abs(leftover_p), std::abs(leftover_m)});
+        }
+    }
+}
 
-    SccResult out;
-    out.energy = e_band + e_scc + e_spin + e_rep;
-    out.e_band = e_band_neps;
-    out.e_scc = e_scc;
-    out.e_rep = e_rep;
-    out.residual = scc_residual;
-    out.iterations = iterations;
-    out.dq = std::move(dq);
-    out.spin = std::move(mspin);
-    out.n_alpha = n_alpha;
-    out.n_beta = n_beta;
-    out.unrestricted = true;
-    out.kpts = kpts;
-    out.Pk = std::move(Pk);
-    out.Wk = std::move(Wk);
-    out.Pak = std::move(Pak);
-    out.Pbk = std::move(Pbk);
-    out.Wak = std::move(Wak);
-    out.Wbk = std::move(Wbk);
-    return out;
+void DFTB2::Workspace::BlochSpace::finish_gradient() const
+{
+    constexpr double limit = 1e-9;
+    if (imaginary_ > limit)
+    {
+        throw std::runtime_error("DFTB2 multi-k: Bloch density k-sum did not reduce to a real force (max |Im| " +
+                                 std::to_string(imaginary_) + " > " + std::to_string(limit) +
+                                 "); the ±k mesh is not time-reversal symmetric or P(k) is not Hermitian");
+    }
+}
+
+internal::dftb2::BlochOrbitals DFTB2::Workspace::BlochSpace::release()
+{
+    auto& channel = channels_.front();
+    return {std::move(channel.c), std::move(s_), std::move(channel.levels)};
 }
 
 // Pack one Hermitian triangle by lattice translation. At fixed density

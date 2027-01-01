@@ -449,26 +449,40 @@ def test_hubbard_correction_blocks(hydrogen):
         method.calc_energy(hydrogen)
 
 
-def test_shell_scc_populations_and_toggle(hydrogen):
+@pytest.fixture
+def co(hydrogen):
     hydrogen["atoms"]["atomic_number"] = np.array([6, 8], dtype=np.uint32)
     hydrogen["atoms"]["x"] = np.array([0.0, 1.14])
     hydrogen.meta["units_style"] = "metal"
+    return hydrogen
+
+
+def test_shell_scc_populations_and_toggle(co):
     method = _cluster()
     assert not method.shell_resolved_scc
     method.set_shell_resolved_scc(True)
     assert method.shell_resolved_scc
     with pytest.raises(AttributeError):
         method.shell_resolved_scc = False
-    forces = method.calc_forces(hydrogen)
+    forces = method.calc_forces(co)
     assert len(method.last_shell_populations()) == 4
-    assert method.last_energy() == hydrogen.meta["energy"]
-    np.testing.assert_array_equal(method.last_charges(), hydrogen["atoms"]["charge"])
-    np.testing.assert_array_equal(forces, np.column_stack([hydrogen["atoms"][key] for key in ("fx", "fy", "fz")]))
+    assert method.last_energy() == co.meta["energy"]
+    np.testing.assert_array_equal(method.last_charges(), co["atoms"]["charge"])
+    np.testing.assert_array_equal(forces, np.column_stack([co["atoms"][key] for key in ("fx", "fy", "fz")]))
     with pytest.raises(ValueError, match="atomic SCC"):
-        method.td_casida(hydrogen, 1)
+        method.td_casida(co, 1)
     method.set_shell_resolved_scc(False)
     assert not method.last_shell_populations()
     assert not len(method.last_charges())
+
+
+@needs("ATV_BUILD_POTENTIALS")
+def test_shell_scc_rejects_short_molecular_list(co):
+    method = _cluster()
+    method.set_shell_resolved_scc(True)
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(0.5, 0.1))
+    with pytest.raises(ValueError, match="full NeighborList cutoff"):
+        driver.set_evaluator(method).run(co)
 
 
 def test_shell_scc_requires_mio_cluster():

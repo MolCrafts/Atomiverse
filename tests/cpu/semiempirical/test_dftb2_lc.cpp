@@ -212,8 +212,8 @@ TEST(DFTB2, LaunchRangeSeparatedRequiresEveryPartner)
     EXPECT_THROW(model.launch({missing, frame, 0, 0, false, false}), std::invalid_argument);
     EXPECT_THROW(model.launch({missing, frame, 0, 0, true, false}), std::invalid_argument);
     cpu::FramePairs short_list(frame, 1., cpu::NeighborListMode::Full);
-    EXPECT_THROW(model.launch({short_list.context().runtime, frame, 0, 0, false, false}), std::runtime_error);
-    EXPECT_THROW(model.launch({short_list.context().runtime, frame, 0, 0, true, false}), std::runtime_error);
+    EXPECT_THROW(model.launch({short_list.context().runtime, frame, 0, 0, false, false}), std::invalid_argument);
+    EXPECT_THROW(model.launch({short_list.context().runtime, frame, 0, 0, true, false}), std::invalid_argument);
     cpu::FramePairs full(frame, 2., cpu::NeighborListMode::Full);
     model.launch({full.context().runtime, frame, 0, 0, false, false});
     EXPECT_TRUE(model.converged());

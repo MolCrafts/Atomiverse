@@ -3,8 +3,6 @@
 #include "dftb2_gbsa.h"
 #include "dftb2_workspace.h"
 
-#include "atomiverse/cpu/neighbor/frame_pairs.h"
-#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/scf/lebedev_data.h"
 #include "atomiverse/potentials/internal/gb_obc2.h"
 
@@ -60,7 +58,7 @@ void DFTB2::Workspace::add_solvation(const Frame& frame, bool want_forces, bool 
         return;
     e_gb = reaction.energy(owner->last_dq_);
     e_surface = reaction.surface();
-    owner->set_energy_ev_(owner->energy_ev_() + e_gb + e_surface);
+    owner->set_energy_ev_(owner->energy_ev_() + e_surface);
     if (want_forces || want_stress)
     {
         reaction.add_gradient(frame, owner->last_dq_, want_forces ? &force : nullptr,
@@ -98,7 +96,6 @@ void ReactionField::reserve(std::size_t n)
 {
     matrix_.resize(n * n);
     partners_.resize(n * (n - 1));
-    seen_.resize(n);
     radius_.resize(n);
     born_.resize(n);
     chain_.resize(n);
@@ -110,7 +107,7 @@ void ReactionField::reserve(std::size_t n)
     derivatives_.reserve(n);
 }
 
-void ReactionField::prepare(const Frame& frame, const GBSA& solvent, const LaunchContext* mounted)
+void ReactionField::prepare(const Frame& frame, const GBSA& solvent, const PairList* molecule)
 {
     const auto species = frame.span(kAtom_atomic_number);
     const int n = frame.nlocal();
@@ -121,31 +118,19 @@ void ReactionField::prepare(const Frame& frame, const GBSA& solvent, const Launc
             throw std::invalid_argument("GBSA: missing radius for atomic number " + std::to_string(species[i]));
         radius_[i] = row->second;
     }
-    if (mounted)
+    if (!molecule || molecule->inum != n)
+        throw std::runtime_error("GBSA requires a full NeighborList covering the entire molecule");
+    for (int i = 0; i < n; ++i)
     {
-        assemble(frame, *mounted, solvent);
-        return;
+        if (molecule->numneigh[i] != n - 1)
+            throw std::runtime_error("GBSA: increase the full NeighborList cutoff to cover the entire molecule");
+        std::copy_n(molecule->neighbors.begin() + molecule->firstneigh[i], n - 1,
+                    partners_.begin() + static_cast<std::ptrdiff_t>(i) * (n - 1));
     }
-
-    // OpenPositions has already unwrapped the solute. A standalone calculation
-    // registers its own list without periodic copies, even in a small box.
-    Frame molecule(n);
-    molecule.box = Box{};
-    double diagonal2 = 0.;
-    for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
-    {
-        const auto* values = frame.span(key).data();
-        std::copy_n(values, n, molecule.span(key).data());
-        const auto bounds = std::minmax_element(values, values + n);
-        const double length = *bounds.second - *bounds.first;
-        diagonal2 += length * length;
-    }
-    NeighborList<> list(std::sqrt(diagonal2) * 1.001 + .01, .01);
-    FramePairs snapshot(molecule, list);
-    assemble(frame, snapshot.context(), solvent);
+    assemble(frame, solvent);
 }
 
-double ReactionField::energy(const std::vector<double>& dq) const
+double ReactionField::energy(std::span<const double> dq) const
 {
     double sum = 0.;
     for (int i = 0; i < static_cast<int>(radius_.size()); ++i)
@@ -153,39 +138,9 @@ double ReactionField::energy(const std::vector<double>& dq) const
     return .5 * sum;
 }
 
-void ReactionField::assemble(const Frame& frame, const LaunchContext& ctx, const GBSA& solvent)
+void ReactionField::assemble(const Frame& frame, const GBSA& solvent)
 {
-    const auto& md = ctx.runtime.md;
-    const auto* list = md.full_pair_list;
     const int n = frame.nlocal();
-    if (!list || list->inum != n)
-        throw std::runtime_error("GBSA requires a full NeighborList covering the entire molecule");
-
-    // Multiple periodic images of one atom represent just one molecular partner.
-    // Displacements below always use the owned, unwrapped coordinates.
-    std::ranges::fill(seen_, -1);
-    std::size_t count = 0;
-    for (int i = 0; i < n; ++i)
-    {
-        seen_[i] = i;
-        for (int k = 0; k < list->numneigh[i]; ++k)
-        {
-            const int row = list->neighbors[list->firstneigh[i] + k];
-            if (row >= n && (!md.image_owner || row >= md.image_owner_rows))
-                throw std::runtime_error("GBSA requires all atoms on one rank");
-            const int j = row < n ? row : md.image_owner[row];
-            if (j < 0 || j >= n)
-                throw std::runtime_error("GBSA: invalid neighbor owner");
-            if (seen_[j] != i)
-            {
-                seen_[j] = i;
-                partners_[count++] = j;
-            }
-        }
-        if (count != static_cast<std::size_t>(i + 1) * (n - 1))
-            throw std::runtime_error("GBSA: increase the full NeighborList cutoff to cover the entire molecule");
-    }
-
     const auto x = frame.span(kAtom_x);
     const auto y = frame.span(kAtom_y);
     const auto z = frame.span(kAtom_z);

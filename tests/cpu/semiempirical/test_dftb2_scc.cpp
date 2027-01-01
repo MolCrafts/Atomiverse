@@ -288,6 +288,42 @@ TEST(DFTB2, LaunchShellSccRequiresFullMolecularRows)
     EXPECT_EQ(method.last_shell_populations().size(), 2u);
 }
 
+TEST(DFTB2, LaunchShellSccResolvesGhostOnlyRows)
+{
+    auto frame = qm::make_h2();
+    frame.box = cpu::Box::cubic(16.);
+    frame.span(kAtom_x)[0] = -.32;
+    frame.span(kAtom_x)[1] = .42;
+    cpu::FramePairs pairs(frame, 1., cpu::NeighborListMode::Full);
+    auto ctx = pairs.context();
+    const auto& list = *ctx.runtime.md.full_pair_list;
+    ASSERT_EQ(ctx.frame.span(kAtom_image)(0, 0), -1);
+    for (int i = 0; i < 2; ++i)
+    {
+        ctx.frame.span(kAtom_atomic_number)[i] = 1;
+        ASSERT_EQ(list.numneigh[i], 1);
+        ASSERT_GE(list.neighbors[list.firstneigh[i]], 2);
+    }
+    auto method = qm::one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster});
+    method.set_shell_resolved_scc(true);
+    method.build({ctx.runtime, ctx.frame});
+    method.launch(ctx);
+    EXPECT_EQ(ctx.frame.span(kAtom_image)(0, 0), -1);
+    EXPECT_EQ(method.last_shell_populations().size(), 2u);
+
+    auto& md = ctx.runtime.md;
+    ASSERT_NE(md.image_owner, nullptr);
+    std::vector<int> owners(md.image_owner, md.image_owner + md.image_owner_rows);
+    md.image_owner = nullptr;
+    EXPECT_THROW(method.launch(ctx), std::runtime_error);
+    md.image_owner = owners.data();
+    --md.image_owner_rows;
+    EXPECT_THROW(method.launch(ctx), std::runtime_error);
+    ++md.image_owner_rows;
+    owners[list.neighbors[list.firstneigh[0]]] = 2;
+    EXPECT_THROW(method.launch(ctx), std::runtime_error);
+}
+
 namespace
 {
 using Cartesian = std::array<double, 3>;

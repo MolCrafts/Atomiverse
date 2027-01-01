@@ -72,6 +72,33 @@ To switch to ALPB, pass `atv.semiempirical.ALPB("water")` instead.
 Both models require an isolated molecule. Standalone calls register the
 full neighbor list. In a driver, supply a full list spanning the molecule.
 
+## Save and restore a solvent
+
+GFN1 starts in vacuum. The read-only `method.solvation` property returns
+an independent copy of the ALPB or GBSA model, or `None` for vacuum. You can save that value
+and pass it back to `set_solvation` after changing or clearing the solvent.
+
+```python
+import atomiverse as atv
+
+method = atv.semiempirical.GFN1(electronic_temperature=300, device="cpu")
+method.set_solvation(atv.semiempirical.ALPB("water"))
+saved = method.solvation
+method.set_solvation(atv.semiempirical.ALPB("acetone"))
+assert method.solvation.solvent == "acetone"
+method.set_solvation(None)
+assert method.solvation is None
+assert saved.solvent == "water"
+method.set_solvation(saved)
+assert method.solvation.solvent == "water"
+```
+
+You can switch solvents between standalone `calc_energy` or `calc_forces`
+calls. Changing the solvent clears the previous results. When using a driver,
+choose the solvent before the driver builds the method and register a full
+neighbor list spanning the molecule. See the GFN1 ALPB row in the
+[backend roadmap](../../roadmap/semiempirical.md#3-extended-tight-binding-xtb).
+
 ## Electronic temperature
 
 Use `cpu::semiempirical::GFN1{charge, multiplicity, electronic_temperature}`

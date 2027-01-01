@@ -2,6 +2,7 @@
 /// @brief Unit tests of the D3 and D4 terms of DFTB2 (src/cpu/semiempirical/dftb2_dispersion.cpp).
 
 #include "../../../src/cpu/semiempirical/dftb2_dispersion.h"
+#include "../../../src/cpu/semiempirical/dftb_molecular_rows.h"
 #include <array>
 #include <optional>
 #include <vector>
@@ -190,8 +191,9 @@ void check_d4_dimer(int charge, bool atm, double energy, const std::vector<Tripl
     DFTB2 method(DftbSkSet::MioSketch, DftbBoundary::cluster, charge);
     method.set_dispersion(DftbD4{.three_body = atm});
     std::array<double, 6> stress{};
-    EXPECT_NEAR(ATV::cpu::semiempirical::internal::dftb2::add_d4(method, frame, nullptr, &forces, &stress), energy,
-                1e-5);
+    const ATV::cpu::semiempirical::internal::MolecularRows molecule(true, frame, nullptr);
+    EXPECT_NEAR(ATV::cpu::semiempirical::internal::dftb2::add_d4(method, frame, molecule.list(), &forces, &stress),
+                energy, 1e-5);
     for (int i = 0; i < n; ++i)
     {
         for (int d = 0; d < 3; ++d)

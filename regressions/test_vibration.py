@@ -6,26 +6,11 @@ from functools import partial
 
 import atomiverse as atv
 import numpy as np
-from catalog import (
-    FORCE,
-    Case,
-    ElasticVibration,
-    Method,
-    PolarSpectrum,
-    _methylene,
-    cases,
-    dftb3,
-    differenced,
-    energy_only,
-    evaluator,
-    method,
-    pw_mp3,
-    rhf_x2c,
-    silicon_pw,
-    spherical_hf,
-    uks_lsda,
-    ump2,
-)
+from catalog import ElasticVibration, PolarSpectrum, cases, method
+from methods.dftb3 import dftb3
+from methods.pw import pw_mp3, silicon_pw
+from methods.scf import _methylene, rhf_x2c, spherical_hf, uks_lsda, ump2
+from model import FORCE, Case, Method, differenced, energy_only, evaluator
 from systems import MASS, System, argon_crystal, chain, silicon_cell, water
 
 

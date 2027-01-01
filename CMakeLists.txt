@@ -399,30 +399,25 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2.cpp
         src/cpu/semiempirical/dftb2_3ob.cpp
         src/cpu/semiempirical/dftb2_3ob_assembly.cpp
-        src/cpu/semiempirical/dftb2_3ob_charges.cpp
         src/cpu/semiempirical/dftb2_3ob_lattice.cpp
         src/cpu/semiempirical/dftb2_3ob_prepare.cpp
-        src/cpu/semiempirical/dftb2_3ob_scc.cpp
         src/cpu/semiempirical/dftb2_compute.cpp
         src/cpu/semiempirical/dftb2_dispersion.cpp
         src/cpu/semiempirical/dftb2_electric_field.cpp
-        src/cpu/semiempirical/dftb2_forces.cpp
-        src/cpu/semiempirical/dftb2_forces_field.cpp
-        src/cpu/semiempirical/dftb2_forces_kmesh.cpp
         src/cpu/semiempirical/dftb2_gbsa.cpp
         src/cpu/semiempirical/dftb2_hamiltonian.cpp
         src/cpu/semiempirical/dftb2_hubbard.cpp
         src/cpu/semiempirical/dftb2_lc.cpp
         src/cpu/semiempirical/dftb2_mio_launch.cpp
-        src/cpu/semiempirical/dftb2_mio_populations.cpp
         src/cpu/semiempirical/dftb2_onsite.cpp
         src/cpu/semiempirical/dftb2_periodic.cpp
         src/cpu/semiempirical/dftb2_predictor.cpp
         src/cpu/semiempirical/dftb2_results.cpp
         src/cpu/semiempirical/dftb2_scc.cpp
-        src/cpu/semiempirical/dftb2_scc_kmesh.cpp
-        src/cpu/semiempirical/dftb2_scc_restricted.cpp
-        src/cpu/semiempirical/dftb2_scc_unrestricted.cpp
+        src/cpu/semiempirical/dftb2_scf.cpp
+        src/cpu/semiempirical/dftb2_space_bloch.cpp
+        src/cpu/semiempirical/dftb2_space_gamma.cpp
+        src/cpu/semiempirical/dftb2_space_packed.cpp
         src/cpu/semiempirical/dftb2_spin.cpp
         src/cpu/semiempirical/stda_xtb.cpp
         src/cpu/semiempirical/stda_xtb_orbitals.cpp
@@ -2013,7 +2008,16 @@ if(ATV_BUILD_PYTHON)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_xc.cpp)
     endif()
     if(ATV_BUILD_SEMIEMPIRICAL)
-        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_semiempirical.cpp)
+        file(
+            GLOB _ATV_NB_SEMIEMPIRICAL
+            CONFIGURE_DEPENDS
+            "${CMAKE_SOURCE_DIR}/python/src/bindings/semiempirical/*.cpp"
+        )
+        list(
+            APPEND _ATV_NB_SRCS
+            python/src/bindings/bind_semiempirical.cpp
+            ${_ATV_NB_SEMIEMPIRICAL}
+        )
     endif()
     # CUDA Evaluate / MD / Minimize handles. Semiempirical is one client,
     # not the gate (bind.cpp mirrors this condition).

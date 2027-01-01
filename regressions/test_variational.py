@@ -6,7 +6,8 @@ from itertools import pairwise
 
 import atomiverse as atv
 import numpy as np
-from catalog import HARTREE, Case, cases, cpcm_ks_basis, paw_cutoff, pb_dielectric, uks_selection
+from catalog import cases, cpcm_ks_basis, paw_cutoff, pb_dielectric, uks_selection
+from model import HARTREE, Case
 from systems import System, silicon_cell, water
 
 

@@ -1,0 +1,26 @@
+/// @file python/src/bindings/semiempirical/gfn0.cpp
+/// @brief GFN0-xTB.
+#include "semiempirical.h"
+
+#include "atomiverse/cpu/semiempirical/gfn0.h"
+
+using namespace ATV;
+
+void bind_gfn0(nb::module_& m)
+{
+    using cpu::semiempirical::GFN0;
+
+    nb::class_<GFN0, cpu::Component> gfn0(
+        m, "GFN0",
+        "Non-SCC GFN0-xTB for isolated H/C/N/O/P/S molecules with restricted "
+        "orbitals. The energy is the electronic Helmholtz free energy. Every evaluation "
+        "replaces the atom charges with Hamiltonian EEQ charges (e).");
+    gfn0.def(nb::init<int, int, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
+             nb::arg("electronic_temperature") = 0.)
+        .def_prop_ro("electronic_temperature", &GFN0::electronic_temperature, "Electronic temperature [K].")
+        .def_prop_ro("charge", &GFN0::charge, "Net molecular charge (e).")
+        .def_prop_ro("multiplicity", &GFN0::multiplicity, "Spin multiplicity 2S+1.");
+    bind_entries(gfn0);
+    bind_last_results(gfn0);
+    bind_last_thermal(gfn0);
+}

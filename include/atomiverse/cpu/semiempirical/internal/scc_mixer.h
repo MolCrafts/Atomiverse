@@ -11,6 +11,7 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 namespace ATV::cpu::semiempirical::internal
@@ -39,10 +40,17 @@ class ChargeMixer
     /// @throws std::invalid_argument on β outside (0,1] or depth < 1.
     ChargeMixer(double beta, int depth);
 
+    /// Maximum number of retained iterates, including the current one.
+    [[nodiscard]] int depth() const { return static_cast<int>(depth_); }
+
+    /// Prepare storage for up to size populations and depth iterates without changing the active history.
+    void reserve(std::size_t size, int depth);
+
     /// @brief Start an independent solve, retaining compatible storage.
     /// @param size Number of mixed populations; zero leaves the mixer unbound.
     /// @param beta Linear relaxation β in (0,1].
-    void reset(std::size_t size, double beta);
+    /// @param depth New history depth, or retain the current depth if omitted.
+    void reset(std::size_t size, double beta, std::optional<int> depth = std::nullopt);
 
     /// @brief Mix one iteration and return the next input vector.
     /// @param x_in Input population vector of this iteration [e].

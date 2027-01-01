@@ -1,5 +1,6 @@
 /// @file tests/cpu/semiempirical/test_dftb2_gbsa.cpp
 #include "../../../src/cpu/semiempirical/dftb2_gbsa.h"
+#include "../../../src/cpu/semiempirical/dftb_molecular_rows.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
@@ -170,9 +171,10 @@ TEST(ReactionField, PrepareMatchesBornScreeningAcrossInternalTangency)
                 xyz[k][i] = sites[i].position[k];
             xx += sites[i].position[0] * sites[i].force[0] / frame.box.volume();
         }
+        const ATV::cpu::semiempirical::internal::MolecularRows molecule(true, frame, nullptr);
         ReactionField field;
         field.reserve(n);
-        field.prepare(frame, GBSA{78.4, {{1, .8}, {8, 1.8}}, .002, 1.4, .3}, nullptr);
+        field.prepare(frame, GBSA{78.4, {{1, .8}, {8, 1.8}}, .002, 1.4, .3}, molecule.list());
         EXPECT_NEAR(field.energy(dq), gb, 1e-5);
         EXPECT_NEAR(field.surface(), gbsa - gb, 1e-5);
         ReactionField::Forces force;

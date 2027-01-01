@@ -33,8 +33,6 @@ inline void DFTB2::Workspace::prepare_gamma(int n_at, int n_ao, bool unrestricte
     }
     ps_diag.resize(nao);
     ps_diag_beta.resize(unrestricted ? nao : 0);
-    if (owner->sk_set_ != DftbSkSet::MioSketch)
-        dV.resize(n_at);
     shift_a.resize(nao);
     shift_b.resize(unrestricted ? nao : 0);
     mix_in.resize(charges + spins);

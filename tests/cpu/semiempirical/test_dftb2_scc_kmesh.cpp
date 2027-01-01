@@ -96,7 +96,7 @@ TEST(TrialCharges, ScreenReusesOrbitalsAndRebuildsTheResponseForEachGeometry)
         for (double residual : {1., .25})
         {
             std::vector<double> out{residual, -residual};
-            trial.screen(filling, *mu, levels, {0, 1, 2}, gam, {0., 0.}, out);
+            trial.screen(filling, *mu, levels, {0, 1, 2}, gam, std::array{0., 0.}, out);
             const double expected = residual / (1. + .5 * (u[0] - gam.pair(0, 1)));
             EXPECT_NEAR(out[0], expected, 1e-12);
             EXPECT_NEAR(out[1], -expected, 1e-12);

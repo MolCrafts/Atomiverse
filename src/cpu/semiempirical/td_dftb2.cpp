@@ -4,6 +4,7 @@
 /// Niehaus, Suhai, Della Sala, Lugli, Elstner, Seifert, Frauenheim,
 /// Phys. Rev. B 63, 085108 (2001).
 #include "dftb2_workspace.h"
+#include "dftb2_workspace_scf.h"
 #include "td_dftb.h"
 #include "td_dftb2_kmesh.h"
 
@@ -24,9 +25,7 @@
 
 namespace ATV::cpu::semiempirical
 {
-using basis_data::DftbElementRow;
 using internal::dftb2::build_gamma;
-using internal::dftb2::element_row;
 using internal::dftb2::kDftbSpinHowto;
 using internal::dftb2::Occupancy;
 using internal::dftb2::resolve_occupancy;
@@ -213,21 +212,14 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
     const StorageReal* y = hamiltonian.span(kAtom_y).data();
     const StorageReal* z = hamiltonian.span(kAtom_z).data();
 
-    // Element rows + atomic-orbital offsets: the same walk launch_mio does.
-    std::vector<const DftbElementRow*> el(static_cast<std::size_t>(n_at));
-    std::vector<int> ao0(static_cast<std::size_t>(n_at) + 1, 0);
-    double n_elec = -static_cast<double>(charge_);
-    for (int a = 0; a < n_at; ++a)
+    const internal::dftb2::MioSystem system(n_at, type, x, y, z, frame.box);
+    for (const auto* element : system.elements)
     {
-        el[static_cast<std::size_t>(a)] = &element_row(type[a]);
-        if (el[a]->n_ao > 4)
+        if (element->n_ao > 4)
             throw std::invalid_argument("TD-DFTB needs an s/p basis (H/C/N/O)");
-        n_elec += el[static_cast<std::size_t>(a)]->n_val;
-        ao0[static_cast<std::size_t>(a) + 1] = ao0[static_cast<std::size_t>(a)] + el[static_cast<std::size_t>(a)]->n_ao;
     }
-    const int n_ao = ao0[static_cast<std::size_t>(n_at)];
-    if (n_ao < 1)
-        throw std::runtime_error("DFTB2::td_casida: no basis functions");
+    const auto& ao0 = system.first;
+    const int n_ao = system.orbitals();
 
     std::vector<double> spin_w_ev(static_cast<std::size_t>(n_at), 0.0);
     if (channel == TdDftbChannel::triplet)
@@ -235,7 +227,7 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
         internal::collapse_spin_w_ev(spin_w_ha_, {type, static_cast<std::size_t>(n_at)}, spin_w_ev);
     }
 
-    const Occupancy occ = resolve_occupancy(n_elec, multiplicity_);
+    const Occupancy occ = resolve_occupancy(system.valence() - charge_, multiplicity_);
     if (occ.unrestricted)
     {
         throw std::runtime_error("DFTB2::td_casida: odd electron count — closed-shell reference "
@@ -250,24 +242,27 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
         internal::select_casida_pairs(out, n_states, n_occ, n_ao, n_occ_window, n_virt_window, k_points_.mesh);
 
     // Ground state at THIS geometry — no cached state, no launch-order coupling.
-    const internal::GammaLattice gam =
-        build_gamma(el, x, y, z, frame.box, boundary_ == DftbBoundary::lattice, ewald_cutoff_, ewald_accuracy_);
+    const internal::GammaLattice gam = build_gamma(system.elements, x, y, z, frame.box,
+                                                   boundary_ == DftbBoundary::lattice, ewald_cutoff_, ewald_accuracy_);
     DFTB2 reference(sk_set_, boundary_, charge_, multiplicity_);
     reference.set_electric_field(electric_field_);
+    auto& w = *reference.workspace_;
+    const internal::dftb2::SccLimits limits{tol(), max_iter(), mix_beta()};
+    const bool lattice = boundary_ == DftbBoundary::lattice;
+    w.prepare_mio(system, false);
     if (mesh)
     {
-        internal::dftb2::BlochOrbitals orbitals;
-        const auto gs = reference.workspace_->scc_energy_restricted_kmesh(n_at, n_ao, n_occ, el, ao0, type, x, y, z,
-                                                                          frame.box, gam, tol(), max_iter(), mix_beta(),
-                                                                          nullptr, k_points_, nullptr, &orbitals);
-        internal::dftb2::solve_bloch_casida(out, n_states, pairs_per_k, gs, orbitals, ao0, gam, spin_w_ev);
+        Workspace::BlochSpace space(w, system, gam, k_points_, occ);
+        Workspace::Scf(w, space, gam, x, y, z).run(limits, nullptr, nullptr);
+        const SccResult gs{space.points(), n_occ};
+        internal::dftb2::solve_bloch_casida(out, n_states, pairs_per_k, gs, space.release(), ao0, gam, spin_w_ev);
         return out;
     }
-    const SccResult gs = reference.workspace_->scc_energy_restricted(n_at, n_ao, n_occ, el, ao0, type, x, y, z,
-                                                                     frame.box, gam, tol(), max_iter(), mix_beta(),
-                                                                     /*dq_guess=*/nullptr);
-
-    internal::solve_real_casida(out, n_states, whole, ao0, reference.workspace_->S, *gs.C, *gs.eps,
+    w.prepare_gamma(n_at, n_ao, false);
+    internal::dftb2::build_h0_s(system, lattice, w.H0, w.S);
+    Workspace::GammaSpace space(w, occ, true);
+    Workspace::Scf(w, space, gam, x, y, z).run(limits, nullptr, nullptr);
+    internal::solve_real_casida(out, n_states, whole, ao0, w.S, w.H, w.eps,
                                 {gam.row(0), static_cast<std::size_t>(n_at) * n_at}, spin_w_ev);
     return out;
 }

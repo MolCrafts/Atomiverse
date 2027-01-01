@@ -38,8 +38,6 @@ void DFTB2::Workspace::prepare_3ob(const Frame& frame)
     }
     const bool spin = owner->multiplicity_ > 1;
     prepare_gamma(n, offsets_3ob.back(), spin);
-    if (owner->molecular_scc_rows())
-        molecular_gamma.resize({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     mixer.reset(mix_in.size(), owner->mix_beta());
     owner->last_dq_.reserve(n);
     owner->last_spin_.reserve(n);
@@ -52,10 +50,11 @@ void DFTB2::Workspace::prepare_3ob(const Frame& frame)
             throw std::invalid_argument("DFTB2: ThreeOb needs a fully periodic cell of finite positive volume");
         if (!gamma_3ob || gamma_3ob->size() != n)
             gamma_3ob.emplace(n, owner->ewald_cutoff_, owner->ewald_accuracy_);
+        std::vector<double> hardness(n);
         for (int a = 0; a < n; ++a)
-            dV[a] = elements_3ob[a]->hubbard_u * units::kHartreeInEv;
+            hardness[a] = elements_3ob[a]->hubbard_u * units::kHartreeInEv;
         const auto box = cell_in_angstrom(frame);
-        gamma_3ob->prepare_screened(dV.data(), box);
+        gamma_3ob->prepare_screened(hardness.data(), box);
         prepare_mesh_3ob(box);
         block_h.resize({8, 8});
         block_s.resize({8, 8});

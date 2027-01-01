@@ -23,8 +23,10 @@ class MolecularRows
         const int n = frame.nlocal();
         if (mounted)
         {
-            if (const auto* list = mounted->runtime.md.full_pair_list; list && frame.nghost() > 0)
-                resolve_owners(*list, mounted->runtime.md, frame);
+            const auto& md = mounted->runtime.md;
+            if (const auto* list = md.full_pair_list;
+                list && (frame.nghost() > 0 || (md.image_owner && md.image_owner_rows > n)))
+                resolve_owners(*list, md, frame);
             return;
         }
         Frame positions(n);
@@ -35,6 +37,8 @@ class MolecularRows
             const auto* column = frame.span(key).data();
             if (!std::all_of(column, column + n, [](StorageReal value) { return std::isfinite(value); }))
                 throw std::invalid_argument("DFTB: non-finite molecular coordinate");
+            if (n == 0)
+                continue;
             std::copy_n(column, n, positions.span(key).data());
             const auto [lo, hi] = std::minmax_element(column, column + n);
             const double span = static_cast<double>(*hi) - *lo;
@@ -60,7 +64,7 @@ class MolecularRows
     template <class Neighbors>
     void resolve_owners(const PairList& list, const Neighbors& md, const Frame& frame)
     {
-        if (!md.image_owner || md.image_owner_rows != frame.n_total())
+        if (!md.image_owner || md.image_owner_rows < frame.n_total())
             throw std::runtime_error("DFTB needs all atoms of the molecule on one rank");
         auto& rows = owned_.emplace();
         rows.inum = rows.n_rows = list.inum;
@@ -76,7 +80,10 @@ class MolecularRows
             seen[i] = i;
             for (int k = 0; k < list.numneigh[i]; ++k)
             {
-                const int j = md.image_owner[list.neighbors[list.firstneigh[i] + k]];
+                const int row = list.neighbors[list.firstneigh[i] + k];
+                const int j = row < md.image_owner_rows ? md.image_owner[row] : -1;
+                if (j < 0 || j >= frame.nlocal())
+                    throw std::runtime_error("DFTB needs all atoms of the molecule on one rank");
                 if (seen[j] == i)
                     continue;
                 seen[j] = i;

@@ -60,10 +60,6 @@ double DFTB2::Workspace::assemble_periodic_3ob(const internal::DftbImages& image
             images.bonds(a, bond);
         }
     }
-    if (!gamma_3ob)
-        throw std::logic_error("DFTB2: periodic 3ob kernel was not prepared");
-    const auto& [x, y, z] = coordinates_3ob;
-    gamma_3ob->refresh_points(x.data(), y.data(), z.data(), images.box(), &images);
     return e_repulsive;
 }
 
@@ -101,7 +97,12 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images, const 
         }
     }
     if (images)
-        return assemble_periodic_3ob(*images);
+    {
+        const double e_periodic = assemble_periodic_3ob(*images) * units::kHartreeInEv;
+        if (!mesh_3ob)
+            H0 *= units::kHartreeInEv;
+        return e_periodic;
+    }
 
     const auto* tables = owner->imported_set();
 
@@ -115,13 +116,8 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images, const 
             double dy = 0;
             double dz = 0;
             const double r = dist(a, b, dx, dy, dz);
-            if (molecule)
-            {
-                if (!(r > 1e-12))
-                    throw std::invalid_argument("DFTB2: coincident molecular atoms");
-                molecular_gamma(a, b) = molecular_gamma(b, a) =
-                    internal::dftb_gamma::gamma_au(r, ea.hubbard_u, eb.hubbard_u);
-            }
+            if (molecule && !(r > 1e-12))
+                throw std::invalid_argument("DFTB2: coincident molecular atoms");
             e_repulsive += rep_3ob(pair_3ob(Z[a], Z[b], tables), r);
             if (r > internal::sk_cutoff_3ob(Z[a], Z[b], tables))
                 return;
@@ -130,7 +126,6 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images, const 
         };
         if (molecule)
         {
-            molecular_gamma(a, a) = ea.hubbard_u;
             internal::molecular_bonds_3ob(*molecule, a, direct);
         }
         else
@@ -140,7 +135,8 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images, const 
         }
     }
 
-    return e_repulsive;
+    H0 *= units::kHartreeInEv;
+    return e_repulsive * units::kHartreeInEv;
 }
 
 } // namespace ATV::cpu::semiempirical

@@ -4,6 +4,7 @@
 
 #include "dftb2_hamiltonian.h"
 
+#include <array>
 #include <vector>
 
 #include "atomiverse/cpu/electronic/k_points.h"
@@ -33,6 +34,7 @@ struct EnergyTerms
     double band = 0;      ///< Σ_i n_i ε_i , band energy
     double scc = 0;       ///< ½ Σ γ Δq Δq , SCC energy
     double repulsive = 0; ///< pair repulsive energy
+    double exchange = 0;  ///< long-range exchange of LC-DFTB
 };
 
 /// Restricted Bloch orbitals from the accepted SCC iterate.
@@ -43,53 +45,35 @@ struct BlochOrbitals
     std::vector<std::vector<double>> energies_ev;
 };
 
-/// Converged charges, energies and orbitals or Bloch densities.
+/// Stopping rule and damping of one charge loop.
+struct SccLimits
+{
+    double tol = 0.;
+    int max_iter = 0;
+    double mix = 0.;
+};
+
+/// Where one evaluation leaves its results. Energies in eV, stress in eV/Å³.
+struct ScfOutput
+{
+    std::vector<double>& dq;
+    std::vector<double>& spin;
+    std::array<double, 6>& stress;
+    double& residual;
+    int& iterations;
+    EnergyTerms& terms;
+};
+
+/// Sampling and filling of a closed-shell Bloch ground state.
 struct SccResult
 {
-    double energy = 0;
-    /// Σ_i n_i ε_i [eV], the band energy.
-    double e_band = 0;
-    /// ½ Σ_AB γ_AB Δq_A Δq_B [eV], the SCC energy.
-    double e_scc = 0;
-    /// Pair repulsive sum [eV].
-    double e_rep = 0;
-    double residual = 0;
-    int iterations = 0;
-    std::vector<double> dq;
-    std::vector<double> spin; // m_A = Nα − Nβ
-    // Orbitals borrow the owning Workspace until its next solve/rebuild.
-    // Restricted-path orbitals for closed-form forces.
-    const linalg::RealMatrix* C = nullptr;
-    const linalg::RealVector* eps = nullptr;
-    int n_occ = 0;
-    // Unrestricted-path orbitals (α/β) for collinear open-shell analytic F.
-    // At positive temperature the columns include sqrt(occupation),
-    // and n_alpha and n_beta count the contributing columns.
-    const linalg::RealMatrix* Ca = nullptr;
-    const linalg::RealMatrix* Cb = nullptr;
-    const linalg::RealVector* eps_a = nullptr;
-    const linalg::RealVector* eps_b = nullptr;
-    int n_alpha = 0;
-    int n_beta = 0;
-    bool unrestricted = false;
-    // Multi-k path: converged Bloch densities for the analytic gradient.
-    // Restricted: P(k) = 2 Σ_o C C†, W(k) = 2 Σ_o ε C C†.
-    // Open shell: Pak/Pbk (α/β, occupation 1) and totals Pk=Pa+Pb, Wk=Wa+Wb.
     std::vector<electronic::KPoint> kpts;
-    std::vector<CplxMatrix> Pk;
-    std::vector<CplxMatrix> Wk;
-    std::vector<CplxMatrix> Pak;
-    std::vector<CplxMatrix> Pbk;
-    std::vector<CplxMatrix> Wak;
-    std::vector<CplxMatrix> Wbk;
+    int n_occ = 0;
 };
 
 /// A non-converged SCC is an error, never a silently returned iterate: the
 /// undamped Picard loop is a limit cycle, so "last iterate" is selected by the
 /// parity of max_iter rather than by physics.
 void require_scc_converged(bool converged, double residual, double tol, int max_iter);
-
-/// ½ Σ_A W_A m_A² [eV].
-double spin_energy(const std::vector<double>& spin_w_ev, const std::vector<double>& mspin);
 
 } // namespace ATV::cpu::semiempirical::internal::dftb2

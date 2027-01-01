@@ -43,12 +43,4 @@ void require_scc_converged(bool converged, double residual, double tol, int max_
                     max_iter, residual, tol));
 }
 
-double spin_energy(const std::vector<double>& spin_w_ev, const std::vector<double>& mspin)
-{
-    double energy = 0;
-    for (std::size_t a = 0; a < mspin.size(); ++a)
-        energy += 0.5 * spin_w_ev[a] * mspin[a] * mspin[a];
-    return energy;
-}
-
 } // namespace ATV::cpu::semiempirical::internal::dftb2

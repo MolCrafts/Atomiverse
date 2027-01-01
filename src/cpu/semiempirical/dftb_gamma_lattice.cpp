@@ -146,7 +146,7 @@ GammaLattice::GammaLattice(std::vector<int> offsets, std::vector<double> hubbard
                 row.push_back(b);
         }
         if (static_cast<int>(row.size()) != atoms - 1)
-            throw std::invalid_argument("DFTB2: extend the full NeighborList to cover the entire molecule");
+            throw std::invalid_argument("DFTB2: increase the full NeighborList cutoff to cover the entire molecule");
 
         // Two different shells have the same centre. The finite R -> 0
         // integral depends on both exponents, even on a single atom.
@@ -165,8 +165,12 @@ GammaLattice::GammaLattice(std::vector<int> offsets, std::vector<double> hubbard
         block(a, 0.);
         for (int b : row)
         {
-            if (b > a)
-                block(b, std::hypot(x_[b] - x_[a], y_[b] - y_[a], z_[b] - z_[a]));
+            if (b < a)
+                continue;
+            const double r = std::hypot(x_[b] - x_[a], y_[b] - y_[a], z_[b] - z_[a]);
+            if (!(r > 1e-10))
+                throw std::invalid_argument("DFTB2: two atoms have the same position");
+            block(b, r);
         }
     }
 }
@@ -370,7 +374,7 @@ void GammaLattice::refresh_points(const double* x, const double* y, const double
     }
 }
 
-double GammaLattice::potential(const std::vector<double>& dq, int a) const
+double GammaLattice::potential(std::span<const double> dq, int a) const
 {
     const double* ga = row(a);
     double v = 0.0;
