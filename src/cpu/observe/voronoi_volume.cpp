@@ -97,26 +97,23 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
             // band can cover a finite area on a nearly parallel face.
             if (da <= 0)
                 np.push_back(a);
-            if ((da <= 0) != (db <= 0))
-            {
-                if (da == 0 || db == 0)
-                {
-                    cap.push_back(da == 0 ? a : b);
-                    continue;
-                }
-                // Both faces traverse this edge in opposite directions.
-                // Start at the nearer endpoint (inside on a tie) so they
-                // produce the same cap vertex even across a very long edge.
-                const bool from_a = std::abs(da) < std::abs(db) || (da == -db && da < 0);
-                const Vec3& start = from_a ? a : b;
-                const Vec3& end = from_a ? b : a;
-                const double t = from_a ? da / (da - db) : db / (db - da);
-                Vec3 p{};
-                for (int d = 0; d < 3; ++d)
-                    p[d] = std::fma(t, end[d] - start[d], start[d]);
+            if ((da <= 0) == (db <= 0))
+                continue;
+
+            // Both faces traverse this edge in opposite directions.
+            // Start at the nearer endpoint (inside on a tie) so they
+            // produce the same cap vertex even across a very long edge.
+            const bool from_a = std::abs(da) < std::abs(db) || (da == -db && da < 0);
+            const Vec3& start = from_a ? a : b;
+            const Vec3& end = from_a ? b : a;
+            const double t = from_a ? da / (da - db) : db / (db - da);
+            Vec3 p{};
+            for (int d = 0; d < 3; ++d)
+                p[d] = std::fma(t, end[d] - start[d], start[d]);
+            // A crossing at an endpoint is already in the retained loop.
+            if (t > 0)
                 np.push_back(p);
-                cap.push_back(p);
-            }
+            cap.push_back(p);
         }
         if (np.size() >= 3)
             out.push_back(std::move(np));
