@@ -398,3 +398,81 @@ TEST(GFN2, LaunchMatchesPhosphinoDoublet)
         EXPECT_NEAR(frame.span(kAtom_fz)[i], atoms[i][7], 1e-3);
     }
 }
+
+namespace
+{
+// tblite 0.8.0 Calculator("GFN2-xTB"), neutral singlet, all axes periodic,
+// 0 K, accuracy 5e-5, max-iter 250, mixer-damping 0.4. Each cell has its
+// own Gamma calculation. Rows store Z, Cartesian xyz [Å], charge [e] and
+// -gradient [eV/Å]. Energy [eV], 27.211386245988 eV/Eh, 1.8897261245650618 Bohr/Å.
+struct Crystal
+{
+    Mat3 cell;
+    Molecule motif;
+
+    void read(atv_test::Reference& in)
+    {
+        for (int i = 0; i < 3; ++i)
+            for (int j = 0; j < 3; ++j)
+                in(cell(i, j));
+        in(motif);
+    }
+};
+
+class GFN2Periodic : public testing::TestWithParam<int>
+{
+};
+
+TEST_P(GFN2Periodic, CalcForcesMatchesIceAndUreaAcrossCellFaces)
+{
+    const auto crystal = atv_test::Reference::load<std::vector<Crystal>>("gfn2_periodic").at(GetParam());
+    const auto& [name, energy, atoms] = crystal.motif;
+    SCOPED_TRACE(name);
+    cpu::Frame frame(static_cast<LocalInt>(atoms.size()));
+    frame.box = cpu::Box(crystal.cell);
+    for (std::size_t i = 0; i < atoms.size(); ++i)
+    {
+        frame.span(kAtom_tag)[i] = static_cast<TagInt>(i + 1);
+        frame.span(kAtom_atomic_number)[i] = static_cast<int>(atoms[i][0]);
+        frame.span(kAtom_x)[i] = static_cast<StorageReal>(atoms[i][1]);
+        frame.span(kAtom_y)[i] = static_cast<StorageReal>(atoms[i][2]);
+        frame.span(kAtom_z)[i] = static_cast<StorageReal>(atoms[i][3]);
+    }
+    GFN2 method{0, 1, DftbBoundary::lattice};
+    method.set_max_iter(250);
+    method.set_convergence(1e-9);
+    const auto check = [&](cpu::Frame& cell) {
+        method.calc_forces(cell);
+        EXPECT_NEAR(cell.meta.get(kEnergy), energy, 1e-4);
+        for (std::size_t i = 0; i < atoms.size(); ++i)
+        {
+            SCOPED_TRACE(i);
+            EXPECT_NEAR(cell.span(kAtom_charge)[i], atoms[i][4], 1e-4);
+            EXPECT_NEAR(cell.span(kAtom_fx)[i], atoms[i][5], 1e-3);
+            EXPECT_NEAR(cell.span(kAtom_fy)[i], atoms[i][6], 1e-3);
+            EXPECT_NEAR(cell.span(kAtom_fz)[i], atoms[i][7], 1e-3);
+        }
+    };
+    check(frame);
+    cpu::Frame shifted = frame;
+    const auto move = [&](std::size_t i, const Vec3& image) {
+        const auto shift = crystal.cell * image;
+        shifted.span(kAtom_x)[i] += static_cast<StorageReal>(shift[0]);
+        shifted.span(kAtom_y)[i] += static_cast<StorageReal>(shift[1]);
+        shifted.span(kAtom_z)[i] += static_cast<StorageReal>(shift[2]);
+    };
+    move(1, {2, -1, 1});
+    move(atoms.size() - 1, {-1, 0, 0});
+    check(shifted);
+    // Identical Gamma problem, so compare at SCC precision (1e-9 e).
+    EXPECT_NEAR(shifted.meta.get(kEnergy), frame.meta.get(kEnergy), 1e-8);
+    for (std::size_t i = 0; i < atoms.size(); ++i)
+    {
+        EXPECT_NEAR(shifted.span(kAtom_charge)[i], frame.span(kAtom_charge)[i], 1e-8);
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            EXPECT_NEAR(shifted.span(key)[i], frame.span(key)[i], 1e-7);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Gamma, GFN2Periodic, testing::Range(0, 4));
+} // namespace
