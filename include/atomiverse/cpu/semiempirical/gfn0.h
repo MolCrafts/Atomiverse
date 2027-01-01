@@ -104,7 +104,7 @@ class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Nei
     void evaluate(const LaunchContext& qm_ctx) override;
 
   private:
-    [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
+    [[nodiscard]] std::optional<double> native_neighbor_cutoff_(Frame& frame) const override;
     void initialize_(const Frame& frame);
     void compute_(Frame& f, const LaunchContext& ctx, bool do_f);
     void clear_results_() override;

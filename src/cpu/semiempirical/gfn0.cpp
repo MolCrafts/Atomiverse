@@ -660,7 +660,7 @@ void GFN0::clear_results_()
 
 AccReal GFN0::neighbor_cutoff() const { return kInteractionRadius; }
 
-std::optional<double> GFN0::native_neighbor_cutoff_() const { return kCandidateRadius; }
+std::optional<double> GFN0::native_neighbor_cutoff_(Frame& /*frame*/) const { return kCandidateRadius; }
 
 void GFN0::build(const BuildContext& ctx)
 {
