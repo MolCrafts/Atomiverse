@@ -33,8 +33,8 @@ ATV_PERF_CASE(s, {"semiempirical.gfn2-periodic-cpu",
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         const int copy = i / 24;
-        const Vec3 origin{static_cast<double>(copy / n / n), static_cast<double>(copy / n % n),
-                          static_cast<double>(copy % n)};
+        const int layer = copy / n / n;
+        const Vec3 origin{static_cast<double>(layer), static_cast<double>(copy / n % n), static_cast<double>(copy % n)};
         const int sub = i / 3 % 2;
         const double offset = .17 + .25 * sub;
         const auto oxygen = cell * (origin + sites[i / 6 % 4] + Vec3{offset, offset, offset});

@@ -413,8 +413,10 @@ struct Crystal
     void read(atv_test::Reference& in)
     {
         for (int i = 0; i < 3; ++i)
+        {
             for (int j = 0; j < 3; ++j)
                 in(cell(i, j));
+        }
         in(motif);
     }
 };

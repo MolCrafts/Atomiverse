@@ -1883,9 +1883,13 @@ void GFN2::Evaluation::lattice_positions(const Frame& frame)
         for (int d = 0; d < 3; ++d)
         {
             if (upper[d] - lower[d] < 0.5 - roundoff)
+            {
                 r[d] = std::remainder(r[d] - origin[d], 1.);
+            }
             else
+            {
                 r[d] -= std::floor(r[d] + roundoff);
+            }
         }
         const auto point = box.to_cartesian({r[0], r[1], r[2]}) * (angstrom * kBohr);
         r = {point[0], point[1], point[2]};
