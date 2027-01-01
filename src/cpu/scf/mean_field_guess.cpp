@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <string>
 #include <tuple>
 #include <type_traits>
 #include <utility>
@@ -23,6 +24,26 @@
 
 namespace ATV::cpu::scf
 {
+
+namespace
+{
+// The symmetric part of a supplied density, which must fit the n functions of this calculation.
+RealMatrix supplied_density(const xt::xtensor<double, 2>& p, bool set, int n, const char* name)
+{
+    if (!set)
+        throw std::invalid_argument(std::string("MeanFieldMethod: the initial guess has no ") + name);
+    if (static_cast<int>(p.shape(0)) != n || static_cast<int>(p.shape(1)) != n)
+    {
+        throw std::invalid_argument(std::string("MeanFieldMethod: the initial guess ") + name + " is " +
+                                    std::to_string(p.shape(0)) + " x " + std::to_string(p.shape(1)) +
+                                    ", this calculation needs " + std::to_string(n) + " x " + std::to_string(n));
+    }
+    return 0.5 * (p + xt::transpose(p));
+}
+
+// A guess without any density asks for the configured cold start.
+bool has_density(const SCFInitialGuess* guess) { return guess != nullptr && (guess->has_alpha || guess->has_beta); }
+} // namespace
 
 template <typename D>
 const SCFInitialGuess* MeanFieldMethod<D>::resolve_guess_(const SCFInitialGuess* guess, const DriveOpts& opts,
@@ -123,13 +144,10 @@ void MeanFieldMethod<D>::seed_spinor_density_(const internal::IntegralView& ints
     const int N = n_alpha_; // resolve_occupation put the total N here
     const int n_a = (N + 1) / 2;
     const int n_b = N / 2;
-    const bool valid_spinor_guess = (guess != nullptr) && guess->has_alpha && guess->P_alpha.dimension() == 2 &&
-                                    static_cast<int>(guess->P_alpha.shape()[0]) == 2 * n &&
-                                    static_cast<int>(guess->P_alpha.shape()[1]) == 2 * n;
     RealMatrix P0;
-    if (valid_spinor_guess)
+    if (has_density(guess))
     {
-        P0 = 0.5 * (guess->P_alpha + xt::transpose(guess->P_alpha));
+        P0 = supplied_density(guess->P_alpha, guess->has_alpha, 2 * n, "P_alpha");
     }
     else
     {
@@ -178,25 +196,24 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
     const internal::DensityBuilder density;
     RealMatrix P_alpha;
     RealMatrix P_beta;
-    const bool valid_guess_alpha = (guess != nullptr) && guess->has_alpha && guess->P_alpha.dimension() == 2 &&
-                                   static_cast<int>(guess->P_alpha.shape()[0]) == n &&
-                                   static_cast<int>(guess->P_alpha.shape()[1]) == n;
-    const bool valid_guess_beta = (guess != nullptr) && guess->has_beta && guess->P_beta.dimension() == 2 &&
-                                  static_cast<int>(guess->P_beta.shape()[0]) == n &&
-                                  static_cast<int>(guess->P_beta.shape()[1]) == n;
-    const bool request_minao = init_guess_ == InitGuess::MINAO && !valid_guess_alpha;
-    int missing_z = 0;
-    const bool allow_spherical = (!is_hf_ || std::is_same_v<D, RHF> || std::is_same_v<D, UHF>) && n_dropped_ == 0;
-    const bool want_minao = request_minao && minao_supported(ints, &missing_z, allow_spherical);
+    const bool supplied = has_density(guess);
+    // The orbitals beside a supplied density are those of the core Hamiltonian.
+    InitGuess kind = supplied ? InitGuess::Hcore : init_guess_;
+    if (kind == InitGuess::Auto || kind == InitGuess::MINAO)
+    {
+        const bool allow_spherical = (!is_hf_ || std::is_same_v<D, RHF> || std::is_same_v<D, UHF>) && n_dropped_ == 0;
+        const std::string obstacle = minao_obstacle(ints, allow_spherical);
+        if (kind == InitGuess::MINAO && !obstacle.empty())
+        {
+            throw std::invalid_argument("MeanFieldMethod: InitGuess::MINAO cannot start this calculation: " + obstacle +
+                                        ". Use InitGuess::Hcore, or InitGuess::Auto to choose per system.");
+        }
+        kind = obstacle.empty() ? InitGuess::MINAO : InitGuess::Hcore;
+    }
+    const bool want_minao = kind == InitGuess::MINAO;
     RealMatrix P_minao;
     if (want_minao)
-    {
         P_minao = build_minao_density(ints);
-    }
-    else if (missing_z)
-    {
-        ATV_WARN("MINAO unavailable for Z={}, using Hcore", missing_z);
-    }
 
     RealVector eig0;
     RealMatrix C0;
@@ -205,8 +222,8 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
     // through the same orbital-based density branches below (open shell
     // keeps the existing split + HOMO-LUMO mixing rule — both guesses are
     // spin-symmetric; see the guess headers for the averaging limitation).
-    const bool want_hueckel = (init_guess_ == InitGuess::Hueckel) && !valid_guess_alpha;
-    const bool want_sap = (init_guess_ == InitGuess::SAP) && !valid_guess_alpha;
+    const bool want_hueckel = kind == InitGuess::Hueckel;
+    const bool want_sap = kind == InitGuess::SAP;
     if ((want_hueckel || want_sap) && ints.has_ecp)
     {
         throw std::runtime_error("MeanFieldMethod::calc_energy: the Hueckel/SAP initial guesses "
@@ -235,15 +252,10 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
         std::tie(eig0, C0) = diagonalize_(Hcore_);
     }
 
-    if (restricted_ && valid_guess_alpha)
+    if (supplied)
     {
-        P_alpha = 0.5 * (guess->P_alpha + xt::transpose(guess->P_alpha));
-        P_beta = P_alpha;
-    }
-    else if (!restricted_ && valid_guess_alpha && valid_guess_beta)
-    {
-        P_alpha = 0.5 * (guess->P_alpha + xt::transpose(guess->P_alpha));
-        P_beta = 0.5 * (guess->P_beta + xt::transpose(guess->P_beta));
+        P_alpha = supplied_density(guess->P_alpha, guess->has_alpha, n, "P_alpha");
+        P_beta = restricted_ ? P_alpha : supplied_density(guess->P_beta, guess->has_beta, n, "P_beta");
     }
     else if (want_minao && restricted_)
     {
@@ -274,10 +286,8 @@ void MeanFieldMethod<D>::seed_density_(const internal::IntegralView& ints, const
         }
         RealMatrix C_alpha_init = C0;
         // See the MINAO branch: ROHF skips the UHF symmetry-breaking guess.
-        // Different spin occupations already give a polarized Hcore
-        // density. Preserve Aufbau orbitals also for a MINAO request
-        // that reached this branch because the pack was unsupported.
-        const bool polarized_hcore = is_hf_ && n_alpha != n_beta && (init_guess_ == InitGuess::Hcore || request_minao);
+        // Different spin occupations already give a polarized Hcore density.
+        const bool polarized_hcore = is_hf_ && n_alpha != n_beta && kind == InitGuess::Hcore;
         const bool skip_mixing = (!is_hf_ && n_alpha == n_beta) || spin_ == SpinType::RestrictedOpen || polarized_hcore;
         if (n_alpha > 0 && n_beta > 0 && !skip_mixing && n_alpha < static_cast<int>(C0.shape(1)))
             apply_homo_lumo_mixing(C_alpha_init, n_alpha, n);

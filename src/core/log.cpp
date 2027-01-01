@@ -16,8 +16,10 @@
 #include <cstdlib>
 #include <mutex>
 #include <sstream>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace ATV
@@ -124,19 +126,22 @@ struct Registry
     }
 };
 
-spdlog::level::level_enum parse_level(const std::string& s, spdlog::level::level_enum fallback)
+spdlog::level::level_enum parse_level(const char* variable, const std::string& s)
 {
     auto lv = spdlog::level::from_str(s);
     // from_str returns `off` for unknown strings; only accept real matches.
     if (lv == spdlog::level::off && s != "off")
-        return fallback;
+    {
+        throw std::invalid_argument(std::string(variable) + ": unknown level '" + s +
+                                    "'. Use trace, debug, info, warn, error, critical or off.");
+    }
     return lv;
 }
 
 void apply_env(LogConfig& cfg)
 {
     if (const char* v = ATV::detail::environment("ATV_LOG_LEVEL"))
-        cfg.level = parse_level(v, cfg.level);
+        cfg.level = parse_level("ATV_LOG_LEVEL", v);
     if (const char* v = ATV::detail::environment("ATV_LOG_FILE"))
         cfg.logfile = v;
     if (const char* v = ATV::detail::environment("ATV_LOG_PER_RANK_DIR"))
@@ -152,8 +157,8 @@ void apply_env(LogConfig& cfg)
         {
             auto eq = tok.find('=');
             if (eq == std::string::npos)
-                continue;
-            cfg.categories.emplace_back(tok.substr(0, eq), parse_level(tok.substr(eq + 1), cfg.level));
+                throw std::invalid_argument("ATV_LOG_CATEGORIES: expected category=level, got '" + tok + "'");
+            cfg.categories.emplace_back(tok.substr(0, eq), parse_level("ATV_LOG_CATEGORIES", tok.substr(eq + 1)));
         }
     }
 }
@@ -195,8 +200,9 @@ void log_init(const LogConfig& cfg_in)
 {
     Registry& r = Registry::get();
     std::scoped_lock lk(r.mtx);
-    r.cfg = cfg_in;
-    apply_env(r.cfg);
+    LogConfig cfg = cfg_in;
+    apply_env(cfg);
+    r.cfg = std::move(cfg);
     r.rebuild_sinks();
 
     // Create or update in place (preserve logger object identity so cached

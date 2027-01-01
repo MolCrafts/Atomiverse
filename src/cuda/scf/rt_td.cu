@@ -12,7 +12,6 @@
 
 namespace ATV::cuda::scf
 {
-#if CUDART_VERSION >= 12040
 namespace
 {
 using Z = cuDoubleComplex;
@@ -442,7 +441,6 @@ class Propagation final : public cuda::Driver<ATV::scf::Phase>
     }
 };
 } // namespace
-#endif
 
 RTTDHF::RTTDHF(RHF& reference, double timestep, BigInt steps, std::array<double, 3> kick, bool frozen, BigInt stride)
     : reference_(reference), impulse_(timestep, steps, kick, frozen, stride)
@@ -455,15 +453,11 @@ ATV::scf::RTTrajectory RTTDHF::run(cpu::Frame& frame) const
         return units::evaluate_in(frame, "electronic", [this](cpu::Frame& native) { return run(native); });
     if (reference_.level_shift() != 0 || !reference_.point_charges().empty())
         throw std::invalid_argument("RTTDHF requires unshifted canonical orbitals in vacuum");
-#if CUDART_VERSION >= 12040
     ATV::scf::RTTrajectory result;
     reference_.run_(frame, [&](const SCFWorkspace& ws) {
         Propagator step{ws, impulse_};
         Propagation{}.run(*reference_.backend_, step, result);
     });
     return result;
-#else
-    throw std::runtime_error("RTTDHF requires CUDA conditional graphs");
-#endif
 }
 } // namespace ATV::cuda::scf

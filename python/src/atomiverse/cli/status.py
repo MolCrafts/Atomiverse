@@ -16,12 +16,14 @@ def _installed_build_info_path() -> Path:
 
 
 def _read_json(path: Path) -> dict[str, Any] | None:
+    from atomiverse.cli.config import ConfigError
+
     if not path.is_file():
         return None
     try:
         return json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, json.JSONDecodeError):
-        return None
+    except json.JSONDecodeError as exc:
+        raise ConfigError(f"{path} is damaged: {exc}") from exc
 
 
 def load_installed_build() -> dict[str, Any] | None:
@@ -31,13 +33,11 @@ def load_installed_build() -> dict[str, Any] | None:
 
 def load_active_build() -> dict[str, Any] | None:
     """State of the active ``config``/``compile`` build tree, or None."""
-    from atomiverse.cli.build import read_active_build_dir, state_file_in_build
-    from atomiverse.cli.config import ConfigError
+    from atomiverse.cli.build import active_build_pointer_path, read_active_build_dir, state_file_in_build
 
-    try:
-        return _read_json(state_file_in_build(read_active_build_dir()))
-    except ConfigError:
+    if not active_build_pointer_path().is_file():
         return None
+    return _read_json(state_file_in_build(read_active_build_dir()))
 
 
 def format_status(

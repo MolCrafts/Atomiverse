@@ -42,11 +42,10 @@ if has_domain("hf"):
         for d, key in enumerate(("fx", "fy", "fz")):
             np.testing.assert_array_equal(tilted["atoms"][key], forces[:, d])
 
-    def test_energy_runs_locally(tilted, monkeypatch, capfd):
-        # A launcher probe warns on a matching process marker without initialized MPI.
+    def test_energy_runs_locally(tilted, monkeypatch):
+        # A launcher probe refuses a matching process marker without initialized MPI.
         monkeypatch.setenv("ATV_LAUNCHER", str(os.getpid()))
         assert atv.scf.DHF("STO-3G").calc_energy(tilted).converged
-        assert "ATV_LAUNCHER" not in capfd.readouterr().err
 
     def test_nonempty_exponents_reject_forces_even_for_unlisted_elements(tilted):
         method = atv.scf.DHF("STO-3G", nuclear_exponents={17: 4e8})

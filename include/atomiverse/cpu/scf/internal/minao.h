@@ -4,8 +4,10 @@
 /// Projects atomic fragment densities given in an ANO-derived minimal basis
 /// onto the target AO basis via cross-overlap integrals. The direct solve
 /// assumes full target rank. Real centers H through Cl have data. Ghosts
-/// contribute target AOs only. Callers select Hcore for unsupported packs.
+/// contribute target AOs only.
 #pragma once
+
+#include <string>
 
 #include "atomiverse/cpu/scf/dense_matrix.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
@@ -13,13 +15,11 @@
 namespace ATV::cpu::scf
 {
 
-/// @brief Check for an all-electron pack with data for each real atom.
+/// @brief Why the MINAO projector cannot start from this pack.
 /// @param integrals Target basis and atomic centers.
-/// @param missing_z Optional output for the first missing atomic number,
-///        or zero if no element caused the fallback.
 /// @param allow_spherical Enable spherical projection for full-rank RHF, UHF and KS guesses.
-/// @return Whether the MINAO projector supports this pack.
-bool minao_supported(const internal::IntegralView& integrals, int* missing_z = nullptr, bool allow_spherical = false);
+/// @return The reason, empty for an all-electron pack with data for each real atom.
+std::string minao_obstacle(const internal::IntegralView& integrals, bool allow_spherical = false);
 
 /// @brief Build the RHF-style MINAO initial density matrix.
 ///

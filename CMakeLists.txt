@@ -1631,7 +1631,8 @@ get_target_property(_atv_sources atomiverse SOURCES)
 atv_mark_hip_sources(${_atv_sources})
 
 if(ATV_BUILD_CUDA)
-    find_package(CUDAToolkit REQUIRED)
+    # Conditional graphs.
+    find_package(CUDAToolkit 12.4 REQUIRED)
 endif()
 find_package(BLAS REQUIRED)
 find_package(LAPACK REQUIRED)

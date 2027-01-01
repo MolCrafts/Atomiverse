@@ -21,6 +21,7 @@
 #include <iterator>
 #include <numbers>
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include <xsimd/xsimd.hpp>
@@ -66,15 +67,23 @@ struct HermiteTab
         filled_i = filled_j = -1;
     }
 
+    static void require(int i, int j)
+    {
+        if (i > kMaxAng || j > kMaxAng)
+        {
+            throw std::invalid_argument("GPW one-electron integrals: angular power " + std::to_string(std::max(i, j)) +
+                                        " exceeds " + std::to_string(kMaxAng));
+        }
+    }
+
     /// Bottom-up McMurchie–Davidson fill of E_t^{i,j} for i≤imax, j≤jmax
     /// (and all t). Kinetic needs j+2 on the ket side — pass jmax = l_b+2.
     /// ~2–4× fewer calls than recursive memo for multi-monom shell pairs.
     void fill_upto(int imax, int jmax)
     {
-        imax = std::min(imax, kMaxAng);
-        jmax = std::min(jmax, kMaxAng);
         if (imax < 0 || jmax < 0)
             return;
+        require(imax, jmax);
         if (filled_i >= imax && filled_j >= jmax)
             return;
         // Grow to the max of previous fill and request (first call: filled=-1).
@@ -128,8 +137,7 @@ struct HermiteTab
     {
         if (t < 0 || t > i + j || i < 0 || j < 0)
             return 0.0;
-        if (i > kMaxAng || j > kMaxAng)
-            return 0.0; // refuse — caller should not hit this for GPW
+        require(i, j);
         if (stamp[i][j][t] == gen)
             return memo[i][j][t];
         // If bottom-up filled this range, missing stamp ⇒ true zero (t gap).

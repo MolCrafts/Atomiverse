@@ -14,7 +14,7 @@ from test_hf_bindings import diatomic_frame
 def test_run_matches_stationary_minimum_without_changing_reference():
     frame = diatomic_frame(1.2075, element=8, mass=15.999)
     mf = atv.scf.ROHF("def2-SVP", 9, 7)
-    mf.set_init_guess("minao")
+    mf.set_init_guess("hcore")
     mf.set_diis(12, start=1)
     mf.set_damping(0.0)
     mf.set_convergence(1e-11, residual=1e-8)

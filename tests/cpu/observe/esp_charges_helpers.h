@@ -115,35 +115,20 @@ void check_ion(const Model& model)
         EXPECT_NEAR(q[static_cast<std::size_t>(a)], q_cation[static_cast<std::size_t>(a)], 1e-6);
 }
 
-/// Buried-atom pathology: two nearly coincident sites make the design
-/// matrix rank-deficient; the SVD minimum-norm branch must return finite
-/// charges that still satisfy the constraint — never NaN/Inf.
+/// The potential of two coincident sites fixes only the sum of their charges.
 template <class Model>
 void check_coincident(const Model& model, double separation)
 {
     cpu::Frame f(2);
-    f.span(kAtom_x)[0] = 0.0;
-    f.span(kAtom_y)[0] = 0.0;
+    f.span(kAtom_x)[0] = f.span(kAtom_x)[1] = 0.0;
+    f.span(kAtom_y)[0] = f.span(kAtom_y)[1] = 0.0;
     f.span(kAtom_z)[0] = 0.0;
-    f.span(kAtom_x)[1] = 0.0;
-    f.span(kAtom_y)[1] = 0.0;
     f.span(kAtom_z)[1] = separation;
-    f.span(kAtom_atomic_number)[0] = 1;
-    f.span(kAtom_atomic_number)[1] = 1;
+    f.span(kAtom_atomic_number)[0] = f.span(kAtom_atomic_number)[1] = 1;
     f.box = cpu::Box::cubic(50.0);
-
     const auto grid = model.grid(f);
-    ASSERT_GT(grid.size(), 100u);
-    const std::vector<double> q_true = {0.3, 0.3};
-    const auto V = point_charge_potential(f, q_true, grid);
-    const auto q = model.fit_potential(V, grid, f, 0.6);
-    ASSERT_EQ(q.size(), 2u);
-    for (const double v : q)
-        EXPECT_TRUE(std::isfinite(v));
-    EXPECT_NEAR(q[0] + q[1], 0.6, 1e-6);
-    // Minimum-norm resolution of the degeneracy: the equal split.
-    EXPECT_NEAR(q[0], 0.3, 1e-3);
-    EXPECT_NEAR(q[1], 0.3, 1e-3);
+    const auto V = point_charge_potential(f, {0.3, 0.3}, grid);
+    EXPECT_THROW((void)model.fit_potential(V, grid, f, 0.6), std::runtime_error);
 }
 
 /// A potential and grid in any declared unit system (frame annotation or

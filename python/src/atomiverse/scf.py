@@ -49,7 +49,8 @@ within ``max_memory_mb`` (4000 MB by default). OpenMP uses the runtime thread
 count by default; ``set_threads(n)`` overrides it. Other controls include
 ``set_convergence(tol, residual=None)``, ``set_max_iter(n)``,
 ``set_diis(history, start=1)``, ``set_damping(fraction)``,
-``set_level_shift(shift)`` and ``set_init_guess`` (``"hcore"``, ``"minao"``, ``"huckel"`` or ``"sap"``).
+``set_level_shift(shift)`` and ``set_init_guess`` (``"auto"``, ``"hcore"``, ``"minao"``,
+``"huckel"`` or ``"sap"``).
 Read-only properties return the current values. A value out of range raises
 ``ValueError`` in the setter; unsupported method/control combinations raise in
 the native solver. CUDA controls retain their native
@@ -59,9 +60,9 @@ For molecular RHF, UHF, RKS and UKS, ``method.set_init_guess("minao")``
 projects occupied neutral atomic orbitals onto the all-electron target.
 Real centers need atomic data (H through Cl). The orbital basis must cover
 all centers, including ghosts. Spherical targets such as def2-SVP must
-retain full rank. Unsupported projections use the core Hamiltonian.
-RHF defaults to MINAO and UHF to Hcore. Set ``method.set_init_guess("hcore")``
-to request the latter explicitly.
+retain full rank. Anything else raises ``ValueError``. RHF defaults to
+``"auto"``, which takes MINAO where it is supported and the core Hamiltonian
+elsewhere. UHF defaults to ``"hcore"``.
 
 For a fresh molecular calculation, ``method.set_init_guess("huckel")``
 diagonalizes an extended Hückel matrix in the full AO basis (H through Ar,

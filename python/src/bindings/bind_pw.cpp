@@ -162,13 +162,9 @@ void validate_execution([[maybe_unused]] const Method& solver)
 #ifdef ATV_HAS_CUDA
     if constexpr (std::is_same_v<Method, ATV::cuda::pw::PW>)
     {
-#if CUDART_VERSION < 12040
-        throw std::invalid_argument("CudaPW requires CUDA 12.4 or later");
-#else
         if (solver.smearing() != Smearing::fermi_dirac && solver.smearing() != Smearing::none)
             throw std::invalid_argument("CudaPW requires resident SCF: use set_smearing with "
                                         "'none' or 'fermi_dirac'.");
-#endif
     }
 #endif
 }

@@ -52,13 +52,12 @@ struct DeviceProduct
     int la[3] = {0, 0, 0};    ///< bra Cartesian powers.
     int lb[3] = {0, 0, 0};    ///< ket Cartesian powers.
     double weight = 0.0;      ///< density weight (includes k · P · coeffs).
-    /// @brief Window magnitude for sphere radius (collint group max\|w\|).
-    /// Zero ⇒ collocate falls back to \|weight\| (unit tests).
+    /// @brief Window magnitude for the sphere radius: \|weight\|, or the largest
+    /// of the group after `apply_group_max_mag`.
     double mag = 0.0;
-    /// @brief Angular L for sphere radius (collint group max Ltot).
-    /// Pack sets monom L; `apply_group_max_mag` lifts to group max (collint
-    /// twin). Negative ⇒ collocate/integrate recompute monom L from la+lb.
-    int L_win = -1;
+    /// @brief Angular L for the sphere radius: that of this product, or the
+    /// largest of the group after `apply_group_max_mag`.
+    int L_win = 0;
     double geom_mag = -1;       ///< Collint task prefactor, negative for independent products.
     int integration_L = -1;     ///< Full task degree before density screening.
     double coefficient_max = 0; ///< Largest shifted density coefficient.

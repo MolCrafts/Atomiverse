@@ -2,11 +2,10 @@
 /// @brief Grid-wide eight-vector CC amplitude DIIS with chronological retries.
 #pragma once
 
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/error.cuh>
 #include <cmath>
-#if CUDART_VERSION >= 12040
-#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 
 namespace ATV::cuda::scf::internal
 {
@@ -183,4 +182,3 @@ inline void mix_amplitudes(CcDiis* state, int depth, int size, const double* err
     ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, outer, &node, nullptr, 1, cudaStreamCaptureModeThreadLocal));
 }
 } // namespace ATV::cuda::scf::internal
-#endif

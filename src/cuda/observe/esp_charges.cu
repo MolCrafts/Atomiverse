@@ -68,10 +68,7 @@ __global__ void invert_modes(double* projected, const double* eigen, int n)
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
         return;
-    // SYEVD sorts algebraically. The larger absolute endpoint is the
-    // spectral norm, including the negative Lagrange multiplier mode.
-    const double cutoff = 1e-12 * fmax(fabs(eigen[0]), fabs(eigen[n - 1]));
-    projected[i] = fabs(eigen[i]) > cutoff ? projected[i] / eigen[i] : 0;
+    projected[i] /= eigen[i];
 }
 
 // Complete b - Kx from Dᵀ(V - Dq), the multiplier and the charge defect.
@@ -84,12 +81,16 @@ __global__ void correction_rhs(double* correction, const double* solution, int a
         correction[i] = total - correction[i];
 }
 
-// An invalid eigenmode or charge sets a sticky flag beside solver info.
+// Beside the solver info: the invalid values, then the modes that the grid does not determine.
 __global__ void finish(double* rhs, int n, const int* info, const double* energy, const double* eigen)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < n && (!isfinite(rhs[i]) || !isfinite(eigen[i])))
         atomicAdd(rhs + n + 2, 1.);
+    // SYEVD sorts algebraically. The larger absolute endpoint is the
+    // spectral norm, including the negative Lagrange multiplier mode.
+    if (i < n && fabs(eigen[i]) <= 1e-12 * fmax(fabs(eigen[0]), fabs(eigen[n - 1])))
+        atomicAdd(rhs + n + 3, 1.);
     if (i == 0)
     {
         rhs[n] = energy ? *energy : 0;
@@ -174,11 +175,11 @@ void EspFit::prepare(cudaStream_t stream, const SCFWorkspace* ws)
     alloc(design_, static_cast<size_t>(points_) * atoms_);
     alloc(potential_, points_);
     alloc(matrix_, static_cast<size_t>(n) * n);
-    alloc(rhs_, n + 3);
+    alloc(rhs_, n + 4);
     alloc(eigen_, n);
     alloc(projection_, n);
     ATV_CUDA_CHECK(device_malloc(&info_, sizeof(int)));
-    size_t host_count = n + 3;
+    size_t host_count = n + 4;
 #ifdef ATV_ESP_REPLAY
     host_count += points_;
 #endif
@@ -211,7 +212,7 @@ void EspFit::prepare(cudaStream_t stream, const SCFWorkspace* ws)
     }
     ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, charge_bytes_, rhs_, work_ + atoms_, atoms_, stream));
     ATV_CUDA_CHECK(device_malloc(&charge_scratch_, charge_bytes_));
-    ATV_CUDA_CHECK(cudaMemsetAsync(rhs_ + n + 2, 0, sizeof(double), stream));
+    ATV_CUDA_CHECK(cudaMemsetAsync(rhs_ + n + 2, 0, 2 * sizeof(double), stream));
 }
 
 std::vector<double> EspFit::molecular(RHF& method)
@@ -302,15 +303,21 @@ double EspFit::solve(const SCFWorkspace* ws, const double* energy)
     apply_inverse(work_, &one);
     finish<<<grid_size(n), kDefaultBlock, 0, stream_>>>(rhs_, n, info_, energy, eigen_);
     ATV_CUDA_CHECK(cudaGetLastError());
-    ATV_CUDA_CHECK(cudaMemcpyAsync(host_, rhs_, (n + 3) * sizeof(double), cudaMemcpyDeviceToHost, stream_));
+    ATV_CUDA_CHECK(cudaMemcpyAsync(host_, rhs_, (n + 4) * sizeof(double), cudaMemcpyDeviceToHost, stream_));
 #ifdef ATV_ESP_REPLAY
     ATV_CUDA_CHECK(
-        cudaMemcpyAsync(host_ + n + 3, potential_, points_ * sizeof(double), cudaMemcpyDeviceToHost, stream_));
+        cudaMemcpyAsync(host_ + n + 4, potential_, points_ * sizeof(double), cudaMemcpyDeviceToHost, stream_));
 #endif
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream_));
 #ifdef ATV_ESP_REPLAY
-    ATV::internal::esp_samples.assign(host_ + n + 3, host_ + n + 3 + points_);
+    ATV::internal::esp_samples.assign(host_ + n + 4, host_ + n + 4 + points_);
 #endif
+    if (host_[n + 1] == 0 && host_[n + 3] != 0)
+    {
+        throw std::runtime_error("esp_charges: " + std::to_string(points_) +
+                                 " grid points do not determine the charges of " + std::to_string(atoms_) +
+                                 " sites. Two sites may coincide, or the grid is too small.");
+    }
     if (host_[n + 1] != 0 || host_[n + 2] != 0 || !std::isfinite(host_[n]))
         throw std::runtime_error("ESP eigensolve failed or nonfinite solution");
     for (int i = 0; i < atoms_; ++i)

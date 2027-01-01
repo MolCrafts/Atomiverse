@@ -146,7 +146,7 @@ PW/GPW product paths are semi-local DFT — see [DFT § Periodic](dft.md#4-perio
 | Level shift (Saunders–Hillier) |  |
 | SOSCF |  |
 | Canonical orthogonalization |  |
-| Hcore / MINAO guess | CPU MINAO uses occupied ANO-RCC columns for H through Cl on Cartesian all-electron packs. CUDA supports H through F auxiliary data and separately requires an STO-3G target (H through O). Unsupported packs select Hcore. CPU UHF defaults to Hcore. The projected trace can differ from the molecular electron count. |
+| Hcore / MINAO guess | CPU MINAO uses occupied ANO-RCC columns for H through Cl on Cartesian all-electron packs. CUDA supports H through F auxiliary data and separately requires an STO-3G target (H through O). `InitGuess::Auto`, the RHF default, selects Hcore for unsupported packs; `InitGuess::MINAO` refuses them. CPU UHF defaults to Hcore. The projected trace can differ from the molecular electron count. |
 | ASPC density predictor | AIMD warm start |
 | ⟨S²⟩ analysis |  |
 | Spherical (pure) AO | CPU and CUDA RHF use `CartToSph` through g. CUDA normalizes columns in the device overlap metric and transforms each ERI shell block before storage. |

@@ -1,8 +1,7 @@
 /// @file tests/cpu/observe/test_constant_count_gate.cpp
-/// @brief Unit tests of `ATV::cpu::CorrelationInput`
-///        (cpu/observe/constant_count_gate.h): tag-ordered packing of
-///        correlator frames and its refusal of changed atoms or missed
-///        captures.
+/// @brief Unit tests of cpu/observe/constant_count_gate.h: the constant atom
+///        count, and the tag-ordered packing of correlator frames with its
+///        refusal of changed atoms or missed captures.
 
 #include "atomiverse/cpu/observe/constant_count_gate.h"
 
@@ -11,6 +10,14 @@
 #include <vector>
 
 #include <gtest/gtest.h>
+
+TEST(ConstantCountGate, RequireRejectsAnotherAtomCount)
+{
+    ATV::cpu::ConstantCountGate gate;
+    gate.require(3);
+    EXPECT_NO_THROW(gate.require(3));
+    EXPECT_THROW(gate.require(2), std::runtime_error);
+}
 
 // Atoms are packed in tag order whatever their row order; a frame whose
 // atom identities differ from the first frame is refused.

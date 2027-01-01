@@ -38,7 +38,7 @@ namespace ATV
 /// The positions must be continuous across periodic boundaries: the cell is
 /// passed with every frame, so molpy refuses a frame whose step from the
 /// previous one exceeds half the cell height (a wrapped trajectory) and the
-/// refusal is reported at `finalize()`.
+/// run stops with an error.
 ///
 /// Usage:
 /// @code{.cpp}
@@ -81,14 +81,25 @@ class MSD : public cpu::md::AsyncObserver
     void on_snapshot(const cpu::FrameSnapshot& snap) override;
     void finalize() override;
 
-    /// @brief The MSD(t) curve [Å²] over lags `0..=window` (index 0 = 0);
-    /// empty until a successful `finalize()`. For inspection/tests.
-    [[nodiscard]] const std::vector<double>& curve() const { return msd_curve_; }
-    /// @brief Lag times [run time units] of `curve()`.
-    [[nodiscard]] const std::vector<double>& lag_times() const { return lag_times_; }
-    /// @brief Einstein diffusion coefficient D [Å² / run time unit] from the last
-    /// `finalize()`; NaN until one succeeds.
-    [[nodiscard]] double diffusion() const { return d_; }
+    /// @brief The MSD(t) curve [Å²] over lags `0..=window` (index 0 = 0).
+    /// @throws the reason when there is no result: too few frames, or the driver of the run still exists.
+    [[nodiscard]] const std::vector<double>& curve() const
+    {
+        outcome_.require();
+        return msd_curve_;
+    }
+    /// @brief Lag times [run time units] of `curve()`; throws as `curve()`.
+    [[nodiscard]] const std::vector<double>& lag_times() const
+    {
+        outcome_.require();
+        return lag_times_;
+    }
+    /// @brief Einstein diffusion coefficient D [Å² / run time unit]; throws as `curve()`.
+    [[nodiscard]] double diffusion() const
+    {
+        outcome_.require();
+        return d_;
+    }
     [[nodiscard]] int n_frames() const { return n_frames_; }
 
   private:
@@ -97,15 +108,14 @@ class MSD : public cpu::md::AsyncObserver
     int window_;
 
     cpu::CorrelationInput input_;
-    bool invalid_input_ = false;
-    cpu::ConstantCountGate gate_;             ///< constant-atom-count admission gate
-    cpu::RejectedFrames rejected_;            ///< frames the molpy accumulator refused
+    cpu::ConstantCountGate gate_;             ///< every snapshot has the same atoms
+    cpu::Outcome outcome_;                    ///< whether the result below exists
     std::vector<double> scratch_;             ///< reused blocked x|y|z packing buffer
     cpu::compute::CorrelatorAccumulator acc_; ///< molpy streaming MSD state
     int n_frames_ = 0;
     std::vector<double> msd_curve_;
     std::vector<double> lag_times_;
-    double d_; ///< Einstein D from the last finalize() (NaN until then)
+    double d_ = 0; ///< Einstein D [Å² / run time unit]
 };
 
 } // namespace ATV

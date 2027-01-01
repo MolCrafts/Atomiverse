@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import textwrap
 from pathlib import Path
@@ -18,6 +19,7 @@ from atomiverse.cli.build import (
     build_install_command,
     build_molpy_wheel_command,
     build_wheel_command,
+    state_file_in_build,
 )
 from atomiverse.cli.config import (
     BINDING_TABLE,
@@ -35,7 +37,7 @@ from atomiverse.cli.source import (
     package_version,
     resolve_source,
 )
-from atomiverse.cli.status import format_status, run_status
+from atomiverse.cli.status import format_status, load_active_build, run_status
 
 # ── mutual exclusion / empty ─────────────────────────────────────────────────
 
@@ -303,6 +305,20 @@ def test_status_nothing() -> None:
     assert "not installed" in text
     assert "config" in text.lower()
     assert run_status() == 0
+
+
+def test_status_reports_a_damaged_build_state(tmp_path, monkeypatch) -> None:
+    pointer = tmp_path / "active_build.json"
+    monkeypatch.setattr("atomiverse.cli.build.active_build_pointer_path", lambda: pointer)
+    assert load_active_build() is None
+    pointer.write_text("{")
+    with pytest.raises(ConfigError, match="unreadable"):
+        load_active_build()
+    pointer.write_text(json.dumps({"build_dir": str(tmp_path)}))
+    assert load_active_build() is None
+    state_file_in_build(tmp_path).write_text("{")
+    with pytest.raises(ConfigError, match="is damaged"):
+        load_active_build()
 
 
 def test_status_installed_and_active() -> None:

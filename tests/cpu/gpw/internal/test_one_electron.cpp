@@ -260,6 +260,12 @@ TEST(OneElectron, ContractedSTPeriodicMatchesPureSImageSum)
     EXPECT_NEAR(t_fused, t_ref, 1e-12 * std::max(1.0, std::abs(t_ref)));
 }
 
+TEST(OneElectron, PrimOverlapRejectsAnAngularPowerBeyondTheTable)
+{
+    const GridPrimitive high = prim(0.8, 0, 0, 0, 9, 0, 0);
+    EXPECT_THROW((void)prim_overlap(high, high), std::invalid_argument);
+}
+
 // Mixed-angular (p/d) fused Γ periodic S+T vs independent prim_ST image sum.
 TEST(OneElectron, ContractedSTPeriodicMatchesMixedAngularPrimImageSum)
 {
