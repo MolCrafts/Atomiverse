@@ -127,6 +127,17 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     /// @throws std::invalid_argument for a negative or non-finite radius.
     void set_force_switch(double inner);
 
+    /// @brief Potential switch: between `inner` and each pair's LJ cutoff the
+    ///        LJ energy is multiplied by 1 − 10x³ + 15x⁴ − 6x⁵, x = (r − r₁)/
+    ///        (r_c − r₁), and the force is its derivative; below r₁ both are
+    ///        plain LJ (`set_energy_shift` is then moot). Bonded pairs (any
+    ///        special tier) keep the unswitched LJ. Incompatible with
+    ///        `set_force_switch` and `set_tail_correction`.
+    /// @param inner Switch radius r₁ [Å]; 0 (default) disables the switch.
+    ///        `build()` throws unless r₁ is below every active LJ cutoff.
+    /// @throws std::invalid_argument for a negative or non-finite radius.
+    void set_potential_switch(double inner);
+
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
     [[nodiscard]] std::size_t memory_bytes() const override;
@@ -149,7 +160,8 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     double lj12_ = 1.0, lj13_ = 1.0, lj14_ = 1.0;
     double c12_ = 1.0, c13_ = 1.0, c14_ = 1.0;
 
-    double switch_inner_ = 0; ///< Force-switch radius [Å]; 0 = off.
+    double switch_inner_ = 0;     ///< Force-switch radius [Å]; 0 = off.
+    double potential_switch_ = 0; ///< Potential-switch radius [Å]; 0 = off.
     /// Per type pair, laid out like the LJ table; empty when off.
     std::vector<internal::LJForceSwitch> switch_pairs_;
     bool energy_shift_ = true;

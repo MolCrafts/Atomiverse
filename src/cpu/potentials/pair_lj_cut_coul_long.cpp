@@ -70,6 +70,11 @@ void PairLJCutCoulLong::set_force_switch(double inner)
     switch_inner_ = ATV::internal::LJForceSwitch::checked_inner(inner);
 }
 
+void PairLJCutCoulLong::set_potential_switch(double inner)
+{
+    potential_switch_ = ATV::internal::checked_lj_potential_switch(inner);
+}
+
 void PairLJCutCoulLong::build(const BuildContext& ctx)
 {
     // The table must span every type the Frame carries; a type no row
@@ -84,23 +89,30 @@ void PairLJCutCoulLong::build(const BuildContext& ctx)
     }
     if (max_type == std::numeric_limits<int>::max())
         throw std::invalid_argument("PairLJCutCoulLong: type count exceeds the integer range");
-    const bool switched = switch_inner_ > 0;
+    if (switch_inner_ > 0 && potential_switch_ > 0)
+        throw std::invalid_argument("PairLJCutCoulLong: choose the force switch or the potential switch, not both");
+    const bool switched = switch_inner_ > 0 || potential_switch_ > 0;
     if (switched && tail_)
     {
         throw std::invalid_argument("PairLJCutCoulLong: the LJ tail correction "
                                     "assumes a hard cutoff; drop it or the "
-                                    "force switch");
+                                    "switch");
     }
     // The switch polynomial zeroes the energy at the cutoff itself.
     table_.build(max_type + 1, energy_shift_ && !switched, mix_);
     internal::LJForceSwitch::build(table_, switch_inner_, switch_pairs_);
+    if (potential_switch_ > 0)
+    {
+        for (const auto& pair : table_.pairs())
+            (void)ATV::internal::lj_switch_inverse_width(pair, potential_switch_);
+    }
     walk_.build(ctx, {lj12_, lj13_, lj14_}, {c12_, c13_, c14_}, switched);
 }
 void PairLJCutCoulLong::compute(const LaunchContext& ctx)
 {
     walk_.compute(
         ctx, table_, alpha_, cut_coulsq_, cut_sq_, compute_stress_, tail_, [](double r6inv) { return r6inv; },
-        switch_pairs_.empty() ? nullptr : switch_pairs_.data(), switch_inner_);
+        switch_pairs_.empty() ? nullptr : switch_pairs_.data(), switch_inner_, potential_switch_);
 }
 void PairLJCutCoulLong::destroy(const DestroyContext& /*ctx*/) { walk_.destroy(); }
 std::size_t PairLJCutCoulLong::memory_bytes() const

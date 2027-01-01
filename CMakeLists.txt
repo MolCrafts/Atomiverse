@@ -857,6 +857,7 @@ if(ATV_BUILD_GPU)
             src/cuda/dynamics/velocity_verlet.cu
             src/cuda/dynamics/nve_limit.cu
             src/cuda/dynamics/fix_langevin.cu
+            src/cuda/dynamics/langevin_middle.cu
             src/cuda/dynamics/fix_csvr.cu
             src/cuda/dynamics/fix_rattle.cu
             src/cuda/dynamics/fix_freeze.cu

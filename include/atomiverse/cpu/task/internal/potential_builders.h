@@ -165,6 +165,7 @@ Pair make_pair_lj_cut_coul_long(const PairLJCutCoulLongParams& p)
     pair.set_energy_shift(p.energy_shift);
     pair.set_tail_correction(p.tail);
     pair.set_force_switch(p.switch_inner);
+    pair.set_potential_switch(p.potential_switch);
     if (!p.r4.empty())
         pair.set_r4_attraction(p.r4);
     return pair;

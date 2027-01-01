@@ -509,6 +509,58 @@ TEST(PairLJCutCoulLong, BuildRejectsForceSwitchWithTailOrPastCutoff)
     EXPECT_THROW(coul_long(pot_test::typed_dimer(0, 1, 4.0), std::move(switched2)), std::invalid_argument);
 }
 
+// ── Potential switch ──────────────────────────────────────────────────────
+
+namespace
+{
+// U = 4(r⁻¹² − r⁻⁶), r₁ = 2, r_c = 3: x = 1/2, S = 1/2 and S' = −15/8 at r = 2.5.
+cpu::PairLJCutCoulLong potential_switched_coul_long()
+{
+    auto switched = cpu::PairLJCutCoulLong{{{0, 0, 1, 1, 3}}, kAlpha, kCutoff};
+    switched.set_potential_switch(2);
+    return switched;
+}
+} // namespace
+
+TEST(PairLJCutCoulLong, SetPotentialSwitchMultipliesEnergyAndDerivesForce)
+{
+    const double r = 2.5;
+    const double u = 4 * (std::pow(r, -12) - std::pow(r, -6));
+    const double f = 24 * (2 * std::pow(r, -13) - std::pow(r, -7));
+    pot_test::expect_pair(coul_long(pot_test::typed_dimer(0, 0, r), potential_switched_coul_long()), u / 2,
+                          f / 2 + 15.0 / 8.0 * u, r);
+    // Plain LJ without an energy shift below r1, nothing at the cutoff.
+    pot_test::expect_pair(coul_long(pot_test::typed_dimer(0, 0, 1.5), potential_switched_coul_long()), lj(1, 1, 1.5),
+                          lj_force(1, 1, 3, 1.5), 1.5);
+    const auto at = coul_long(pot_test::typed_dimer(0, 0, 3.0), potential_switched_coul_long());
+    EXPECT_EQ(at.energy, 0);
+    EXPECT_EQ(at.fx[1], 0);
+}
+
+TEST(PairLJCutCoulLong, SetPotentialSwitchLeavesBondedPairUnswitched)
+{
+    auto scaled = potential_switched_coul_long();
+    scaled.set_special_bonds(1, 1, 1, 1, 1, 1);
+    pot_test::expect_pair(coul_long(pot_test::typed_dimer(0, 0, 2.5, true), std::move(scaled)), lj(1, 1, 2.5),
+                          lj_force(1, 1, 3, 2.5), 2.5);
+}
+
+TEST(PairLJCutCoulLong, SetPotentialSwitchRejectsBadRadiusTailAndForceSwitch)
+{
+    auto pair = potential_switched_coul_long();
+    EXPECT_THROW(pair.set_potential_switch(-1.0), std::invalid_argument);
+    EXPECT_THROW(pair.set_potential_switch(std::nan("")), std::invalid_argument);
+    auto past = potential_switched_coul_long();
+    past.set_potential_switch(3);
+    EXPECT_THROW(coul_long(pot_test::typed_dimer(0, 0, 2.5), std::move(past)), std::invalid_argument);
+    auto both = potential_switched_coul_long();
+    both.set_force_switch(2);
+    EXPECT_THROW(coul_long(pot_test::typed_dimer(0, 0, 2.5), std::move(both)), std::invalid_argument);
+    auto tail = potential_switched_coul_long();
+    tail.set_tail_correction(true);
+    EXPECT_THROW(coul_long(pot_test::typed_dimer(0, 0, 2.5), std::move(tail)), std::invalid_argument);
+}
+
 // ── Special weights ───────────────────────────────────────────────────────
 
 TEST(PairLJCutCoulLong, SetSpecialBondsScalesLJAndR4)
