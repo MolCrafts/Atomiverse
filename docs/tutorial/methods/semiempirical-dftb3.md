@@ -4,7 +4,7 @@
 
 Use a neutral closed-shell molecule containing H, C, N or O. The molecular
 calculation uses raw distances even when the Frame carries a box. It does
-not include periodic images, spin polarization, cell stress or dispersion.
+not include periodic images, spin polarization or cell stress.
 Supply the published Hubbard derivatives in Hartree explicitly. The table
 is indexed by atomic number. The read-only property `method.hubbard_du_ha`
 returns `None` until you set the table, then returns the supplied values.
@@ -66,6 +66,33 @@ fluctuations and an empty mixing history.
 The stopping criterion is the maximum change in atomic population in e.
 The defaults are `tol = 1e-8`, `max_iter = 50` and `mix_beta = 0.65`
 for 3ob. Exhausting the budget raises an error.
+
+### D3(BJ) dispersion
+
+For a 3ob cluster, add Becke-Johnson damped dispersion to the method above.
+The default `DftbD3()` includes pairs. Set `three_body=True` for the
+Axilrod-Teller-Muto (ATM) term as well.
+
+```python
+se = atv.semiempirical
+method.set_dispersion(se.DftbD3(three_body=True, cutoff=12.0))
+forces = method.calc_forces(frame)
+print(method.dispersion.cutoff, method.last_energy())
+method.set_dispersion(None)
+```
+
+The pair cutoff is in Å. Coordination numbers and all three edges of each
+ATM triangle use the smaller of this cutoff and 40 Bohr. The 3ob defaults
+are `s6=1`, `s8=0.5883`, `a1=0.5719` and `a2=3.6017` Bohr.
+The correction changes total energy and nuclear forces. It leaves the SCC
+charges, quadratic and cubic terms, and vertical excitation energies unchanged.
+
+For a 3ob lattice, pass `periodic=True` to `DftbD3`. The image sum includes
+translated copies of the same atom, at Γ and with k-point sampling.
+Match the dispersion boundary to the Hamiltonian. For either boundary
+configure dispersion before a driver run and register a neighbor list as
+shown below for k-point sampling, using `method.neighbor_cutoff` in Å
+converted to the driver's length unit. Standalone calls prepare the list.
 
 ### Hydrogen damping
 
@@ -153,8 +180,7 @@ Coordinates are fractional in the reciprocal lattice. Weights must be
 finite and nonnegative, with a positive sum. The method normalizes them.
 Use `time_reversal=False` to keep a full regular mesh, or
 `periodic.set_k_points(se.MonkhorstPack())` to return to Γ alone.
-Clusters and the mixed mio set accept only Γ. Spin polarization, stress
-and dispersion are outside this calculation.
+Clusters and the mixed mio set accept only Γ. This calculation excludes spin polarization and stress.
 
 Standalone calls construct the image list from the Frame. For a driver run
 beyond Γ, register a neighbor list that covers `periodic.neighbor_cutoff`

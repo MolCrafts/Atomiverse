@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/units/frame.h"
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 
@@ -39,8 +40,9 @@ void DFTB3::set_k_points(Sampling sampling)
 
 AccReal DFTB3::neighbor_cutoff() const
 {
+    const double cutoff = dispersion_ ? dispersion_->cutoff : 0.;
     if (!mesh_)
-        return 0.;
+        return cutoff;
     static const double reach = [] {
         double radius = internal::Dftb3Lattice::ewald_cutoff;
         for (const auto& a : basis_data::kDftb3obElements)
@@ -50,12 +52,12 @@ AccReal DFTB3::neighbor_cutoff() const
         }
         return std::max(radius * units::kBohrInAngstrom, internal::DftbImages::bond_cutoff());
     }();
-    return reach;
+    return std::max(cutoff, reach);
 }
 
 std::span<const GhostField> DFTB3::declare_ghosts() const
 {
-    if (!mesh_)
+    if (!as_neighbor_consumer())
         return {};
     static constexpr GhostField fields[]{
         GhostField::read_stable(kAtom_tag, "DFTB3"), GhostField::read_each_step(kAtom_x, "DFTB3"),
@@ -107,7 +109,9 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
         from_force = units::convert(1., native.force(), run.force());
         from_charge = units::convert(1., native.charge(), run.charge());
     }
-    if (method.as_neighbor_consumer())
+    if (method.dispersion())
+        dispersion.emplace(f, *method.dispersion(), to_angstrom);
+    if (method.mesh_)
     {
         const Box box(f.box.cell() * (to_angstrom * units::kAngstromInBohr), f.box.periodic());
         if (!(box.volume() > 0.) || !std::isfinite(box.volume()) ||
@@ -144,6 +148,7 @@ double Dftb3Density::prepare_geometry(Frame& f, const DFTB3& method, const std::
                                       const DftbImages* images)
 {
     const auto z = f.span(kAtom_atomic_number);
+    correction = nullptr;
     if (bind_atoms(f) != occ || offset.back() != m)
         throw std::invalid_argument("DFTB3: rebuild after changing basis size or occupancy");
     h0.fill(0.);
@@ -199,6 +204,11 @@ double Dftb3Density::prepare_geometry(Frame& f, const DFTB3& method, const std::
     return rep;
 }
 
+void Dftb3Density::apply_dispersion(const LaunchContext& ctx, bool gradients)
+{
+    correction = &dispersion.value().evaluate(ctx, species, gradients);
+}
+
 void Dftb3Density::shift(const std::vector<double>& q)
 {
     kernel.molecular_potential(q, v);
@@ -252,7 +262,8 @@ Dftb3Density::Energy Dftb3Density::energy_ev(const std::vector<double>& q, doubl
     const double second = kernel.second_order_energy(q) * units::kHartreeInEv;
     const double third = kernel.third_order_energy(q) * units::kHartreeInEv;
     const double band = mesh ? mesh->band_energy() : trace_product(p, h0);
-    return {(band + repulsion_ha) * units::kHartreeInEv + second + third, second, third};
+    const double d3 = correction ? correction->energy * units::kHartreeInEv : 0.;
+    return {(band + repulsion_ha) * units::kHartreeInEv + second + third + d3, second, third};
 }
 
 void Dftb3Density::publish(Frame& f, const std::vector<double>& q, bool want_forces, bool accumulate,
@@ -278,7 +289,11 @@ void Dftb3Density::publish(Frame& f, const std::vector<double>& q, bool want_for
         {
             auto col = f.span(key);
             for (int a = 0; a < n; ++a)
-                col[a] = (accumulate ? col[a] : 0.) + forces[axis][a] * from_force;
+            {
+                const double d3 =
+                    correction ? correction->forces[a][axis] * units::kHartreeInEv * units::kAngstromInBohr : 0.;
+                col[a] = (accumulate ? col[a] : 0.) + (forces[axis][a] + d3) * from_force;
+            }
             ++axis;
         }
     }
@@ -352,6 +367,12 @@ struct DFTB3::Molecular
 
 void DFTB3::build(const BuildContext& ctx) { prepare_(ctx.frame, ctx.runtime.exec.runtime); }
 
+void DFTB3::prepare_neighbor_cell(const Frame& frame) const
+{
+    if (workspace_ && workspace_->density.dispersion)
+        workspace_->density.dispersion->reserve_images(frame);
+}
+
 void DFTB3::prepare_(Frame& frame, Runtime* host)
 {
     if (sk_set_ != DftbSkSet::ThreeOb)
@@ -384,18 +405,37 @@ double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, boo
     auto& w = local ? *local : *workspace_;
     std::optional<FramePairs> snapshot;
     std::optional<internal::DftbImages> rows;
-    if (mesh_)
+    std::optional<LaunchContext> standalone;
+    const auto* neighbors = launch_ctx;
+    if (as_neighbor_consumer())
     {
         const double reach = neighbor_cutoff() / w.density.angstrom_per_length();
-        const double scale = w.density.angstrom_per_length() * units::kAngstromInBohr;
-        const auto& ctx = launch_ctx ? *launch_ctx : snapshot.emplace(f, reach, NeighborListMode::Full).context();
-        rows.emplace(ctx, reach, scale);
+        if (!neighbors)
+        {
+            // A cluster ignores the Frame box, even for a wrapped input.
+            std::optional<Frame> open;
+            if (boundary_ == DftbBoundary::cluster)
+            {
+                open.emplace(f.nlocal());
+                for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+                    std::copy_n(f.span(key).data(), f.nlocal(), open->span(key).data());
+            }
+            const double padding = 16 * std::numeric_limits<StorageReal>::epsilon() * reach;
+            neighbors = &standalone.emplace(
+                snapshot.emplace(open ? *open : f, reach + padding, NeighborListMode::Full).context());
+            if (w.density.dispersion)
+                w.density.dispersion->reserve_images(neighbors->frame);
+        }
+        if (mesh_)
+            rows.emplace(*neighbors, reach, w.density.angstrom_per_length() * units::kAngstromInBohr);
     }
     const auto* images = rows ? &*rows : nullptr;
     const auto [rep, iterations] = w.solve(f, *this, derivatives, images);
     mutable_scc_iterations_() = iterations;
     scc_residual_ = w.residual;
     w.require_convergence();
+    if (dispersion_)
+        w.density.apply_dispersion(*neighbors, want_forces);
     const auto energy = w.density.energy_ev(w.q, rep);
     e2_ = energy.second;
     e3_ = energy.third;

@@ -582,6 +582,10 @@ void bind_semiempirical(nb::module_& m)
         .def_ro("s8", &DftbD3::s8, "C8 scale (dimensionless).")
         .def_ro("a1", &DftbD3::a1, "BJ radius scale (dimensionless).")
         .def_ro("a2", &DftbD3::a2, "BJ radius offset [Bohr].");
+    dftb3
+        .def("set_dispersion", &DFTB3::set_dispersion, nb::arg("d3").none(),
+             "Add D3(BJ) energy and forces for threeob. Match periodic to the boundary. None removes D3.")
+        .def_prop_ro("dispersion", &DFTB3::dispersion, nb::rv_policy::copy, "DftbD3 parameters or None.");
     nb::class_<DFTB0, cpu::Component> dftb0(
         m, "DFTB0",
         "Neutral closed-shell tight binding with mio-1-1 (default) or 3ob-3-1 (clusters only). "

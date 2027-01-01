@@ -18,6 +18,11 @@
 namespace ATV::cpu::semiempirical
 {
 
+namespace internal
+{
+class Dftb3Density;
+}
+
 /// @brief SCC-DFTB3 energy (+ optional analytic nuclear forces) for H/C/N/O.
 ///
 /// Third-order self-consistent-charge DFTB (Gaus et al., J. Chem. Theory
@@ -106,10 +111,23 @@ class DFTB3 : public cpu::Semiempirical,
     void set_k_points(Sampling sampling);
     /// @return Configured sampling, defaulting to Γ alone.
     [[nodiscard]] const Sampling& k_points() const { return sampling_; }
-    /// @return Full image consumer for sampling beyond a single Γ point.
-    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override { return mesh_ ? this : nullptr; }
-    /// @return Required reach for screening, Ewald and orbital images [Å].
+    /// @brief Add geometry-only D3(BJ) energy and forces after 3ob charge convergence.
+    /// @param d3 Damping and cutoff [Å] with the same boundary as the Hamiltonian,
+    ///           or std::nullopt to remove dispersion. Configure before building the driver.
+    void set_dispersion(std::optional<DftbD3> d3);
+    /// @brief Read the 3ob dispersion correction.
+    /// @return Selected dispersion or std::nullopt (default).
+    [[nodiscard]] const std::optional<DftbD3>& dispersion() const { return dispersion_; }
+    /// @return Full neighbor consumer for D3 or sampling beyond a single Γ point.
+    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
+    {
+        return mesh_ || dispersion_ ? this : nullptr;
+    }
+    /// @return Maximum reach of the periodic mesh and dispersion [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
+    /// @brief Reserve converted D3 positions after a halo grows.
+    /// @param frame Driver frame with the current image capacity.
+    void prepare_neighbor_cell(const Frame& frame) const override;
     /// @return Both directions of the periodic image rows.
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
     /// @return Image positions and identities read by the periodic mesh.
@@ -203,6 +221,8 @@ class DFTB3 : public cpu::Semiempirical,
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
   private:
+    friend class internal::Dftb3Density;
+    std::optional<DftbD3> dispersion_;
     Sampling sampling_;
     bool mesh_ = false;
     struct Molecular;

@@ -232,6 +232,9 @@
 ::: ATV::cpu::semiempirical::DFTB2::onsite_correction
 ::: ATV::cpu::semiempirical::DFTB2::set_onsite_correction
 ::: ATV::cpu::semiempirical::DFTB3
+::: ATV::cpu::semiempirical::DFTB3::dispersion
+::: ATV::cpu::semiempirical::DFTB3::prepare_neighbor_cell
+::: ATV::cpu::semiempirical::DFTB3::set_dispersion
 ::: ATV::cpu::semiempirical::DFTB3::td_casida
 ::: ATV::cpu::semiempirical::DftbD3
 ::: ATV::cpu::semiempirical::DftbOnsiteIntegral

@@ -523,6 +523,12 @@ def rhf_sto3g():
     return method
 
 
+def dftb3_d3(periodic=False):
+    method = dftb3_kmesh() if periodic else dftb3()
+    method.set_dispersion(atv.semiempirical.DftbD3(periodic=periodic, three_body=True, cutoff=8.0))
+    return method
+
+
 def dftb3_kmesh():
     se = atv.semiempirical
     method = se.DFTB3(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
@@ -3320,6 +3326,8 @@ METHODS = [
     Method("dftb2-d3-bj", _skew_water, evaluator(lambda: _dftb_d3(False)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d3-atm", _skew_water, evaluator(lambda: _dftb_d3(True)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),
+    Method("dftb3-d3", water, evaluator(dftb3_d3), _ISOLATED, (_SQM,)),
+    Method("dftb3-d3-lattice", water_box, evaluator(lambda: dftb3_d3(True)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb3-fractional", water, evaluator(lambda: dftb3(3.5)), _ISOLATED, (_SQM,)),
     Method("dftb3-kmesh", water_box, evaluator(dftb3_kmesh), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb3-undamped", water, evaluator(lambda: dftb3(None)), _ISOLATED, (_SQM,)),
