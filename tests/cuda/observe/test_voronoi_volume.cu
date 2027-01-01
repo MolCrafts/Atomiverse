@@ -2,6 +2,8 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/voronoi_volume.h"
 #include "atomiverse/cuda/observe/voronoi_volume.h"
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
@@ -10,17 +12,76 @@ TEST(VoronoiVolume, VolumesSplitPeriodicSlabsInRowOrder)
 {
     ATV::cpu::Frame f(3);
     f.box = ATV::cpu::Box::orthorhombic(10, 4, 4);
-    for (int i = 0; i < 3; ++i)
+    constexpr std::array x{15., 0., 2.};
+    constexpr std::array expected{64., 56., 40.};
+    std::array rows{0, 1, 2};
+    do
     {
-        f.span(ATV::kAtom_x)[i] = i == 0 ? 15 : (i == 1 ? 0 : 2);
-        f.span(ATV::kAtom_y)[i] = 0;
+        for (int i = 0; i < 3; ++i)
+        {
+            f.span(ATV::kAtom_x)[i] = x[rows[i]];
+            f.span(ATV::kAtom_y)[i] = 0;
+            f.span(ATV::kAtom_z)[i] = 0;
+        }
+        const auto reference = ATV::cpu::VoronoiVolume{}.volumes(f);
+        const auto v = ATV::cuda::VoronoiVolume{}.volumes(f);
+        ASSERT_EQ(v.size(), 3u);
+        ASSERT_EQ(reference.size(), v.size());
+        for (int i = 0; i < 3; ++i)
+        {
+            EXPECT_NEAR(v[i], expected[rows[i]], 1e-9);
+            EXPECT_NEAR(v[i], reference[i], 1e-9 * reference[i]);
+        }
+        EXPECT_NEAR(v[0] + v[1] + v[2], 160, 1e-10 * 160);
+    } while (std::next_permutation(rows.begin(), rows.end()));
+}
+
+TEST(VoronoiVolume, VolumesKeepBothHalfPeriodImagesInFcc)
+{
+    // FCC sites share a conventional cube equally by translation symmetry.
+    ATV::cpu::Frame f(4);
+    f.box = ATV::cpu::Box::cubic(4.07);
+    for (int i = 0; i < 4; ++i)
+    {
+        f.span(ATV::kAtom_x)[i] = (i & 1) * 2.035;
+        f.span(ATV::kAtom_y)[i] = (i >> 1) * 2.035;
+        f.span(ATV::kAtom_z)[i] = (i == 1 || i == 2) ? 2.035 : 0;
+    }
+    const auto reference = ATV::cpu::VoronoiVolume{}.volumes(f);
+    const auto v = ATV::cuda::VoronoiVolume{}.volumes(f);
+    ASSERT_EQ(v.size(), 4u);
+    ASSERT_EQ(reference.size(), v.size());
+    for (int i = 0; i < 4; ++i)
+    {
+        EXPECT_NEAR(v[i], 16.85478575, 1e-9 * 16.85478575);
+        EXPECT_NEAR(v[i], reference[i], 1e-9 * reference[i]);
+    }
+}
+
+TEST(VoronoiVolume, VolumesUseOriginalDifferencesAcrossPeriodicSeams)
+{
+    ATV::cpu::Frame f(2);
+    f.box = ATV::cpu::Box::orthorhombic(10, 4, 4);
+    for (int i = 0; i < 2; ++i)
+    {
+        f.span(ATV::kAtom_x)[i] = i * (1e17 + 16);
+        f.span(ATV::kAtom_y)[i] = i;
         f.span(ATV::kAtom_z)[i] = 0;
     }
-    auto v = ATV::cuda::VoronoiVolume{}.volumes(f);
-    ASSERT_EQ(v.size(), 3u);
-    EXPECT_NEAR(v[0], 64, 1e-9);
-    EXPECT_NEAR(v[1], 56, 1e-9);
-    EXPECT_NEAR(v[2], 40, 1e-9);
+    for (double value : ATV::cuda::VoronoiVolume{}.volumes(f))
+        EXPECT_NEAR(value, 80, 1e-9);
+    f.span(ATV::kAtom_y)[1] = 0;
+    f.span(ATV::kAtom_x)[0] = 0.1;
+    f.span(ATV::kAtom_x)[1] = -29.900001;
+    const auto reference = ATV::cpu::VoronoiVolume{}.volumes(f);
+    const auto v = ATV::cuda::VoronoiVolume{}.volumes(f);
+    ASSERT_EQ(v.size(), 2u);
+    ASSERT_EQ(reference.size(), v.size());
+    for (int i = 0; i < 2; ++i)
+        EXPECT_NEAR(v[i], reference[i], 1e-9 * reference[i]);
+    f.span(ATV::kAtom_x)[0] = 10;
+    f.span(ATV::kAtom_x)[1] = 1e-6;
+    EXPECT_THROW((void)ATV::cuda::VoronoiVolume{}.volumes(f), std::runtime_error);
 }
 
 TEST(VoronoiVolume, VolumesRejectCoincidentImages)

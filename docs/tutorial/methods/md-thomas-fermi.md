@@ -342,9 +342,13 @@ on axis \(d\). A neighbor image at displacement \(a\) keeps points with
 period toward the origin makes it at least as close to every point in the
 cuboid. This leaves at most eight images per other site.
 
-Periodic bins locate the candidates. The displacement uses the difference
-of the original coordinates before the image translation, so separately
-wrapping the sites cannot round a close pair across the coincidence threshold.
+The search visits each periodic bin at most once per pass. For each
+candidate pair, it subtracts the original coordinates and applies the
+minimum-image convention once. This preserves the sign of small differences
+and avoids rounding separately wrapped sites across the coincidence threshold.
+For a nonzero component \(d\) of the nearest displacement, the other
+possible component is \(d-\operatorname{sign}(d)L\). Combining these
+choices retains both bisectors even at half a period.
 The search radius doubles until it reaches twice the largest remaining
 vertex distance \(R\). Every unseen image then satisfies
 \(a\cdot p \le |a|R \le |a|^2/2\) throughout the cell.
@@ -409,7 +413,10 @@ For a CUDA build, use `VoronoiVolume(device="cuda").volumes(frame)`.
 The default device is `"cpu"`. See the [roadmap](../../roadmap/electrodes.md#4-observers)
 for backend verification. Device clipping uses double precision. Cells
 with unusually many neighbors are retried on the device using larger
-scratch space reserved at setup.
+scratch space reserved at setup. The initial workspace holds 512 planes
+per cell and 64 vertices per face. Retries allow up to \(6+8(N-1)\)
+planes for \(N\) sites. The device must have enough memory for the
+snapshot and the largest retry. A failed allocation raises an error.
 
 Use a nonempty frame with a fully periodic, zero-origin orthorhombic box
 and positive finite edge lengths. Supply `atoms.x`, `atoms.y` and `atoms.z`.

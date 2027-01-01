@@ -31,7 +31,6 @@ using Cell = std::vector<Polygon>;
 
 constexpr double kOnPlaneEps = 1e-9; ///< [Å] point-on-plane classification.
 constexpr double kMergeEps = 1e-7;   ///< [Å] cap-face duplicate merge.
-constexpr double kCoincident = 1e-6; ///< [Å] degenerate site separation.
 
 double dot3(const Vec3& a, const Vec3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
@@ -202,21 +201,21 @@ struct Plane
 /// One linked list per periodic bin.
 struct Bins
 {
-    Vec3 lengths;
+    const Box& box;
     double initial_range;
     std::array<int, 3> shape{};
     std::vector<VoronoiSite> sites;
     std::vector<int> first, next;
 
-    explicit Bins(const Frame& frame) : lengths{frame.box.length(0), frame.box.length(1), frame.box.length(2)}
+    explicit Bins(const Frame& frame) : box(frame.box)
     {
         const int n = frame.nlocal();
-        initial_range = std::max(kCoincident, 2 * std::cbrt(lengths[0] * lengths[1] * lengths[2] / n));
+        initial_range = std::max(VoronoiSite::kCoincident, 2 * std::cbrt(box.volume() / n));
         int count = 1;
         for (int d = 0; d < 3; ++d)
         {
             const int available = n / count;
-            shape[d] = static_cast<int>(std::clamp(lengths[d] / initial_range, 1.0, static_cast<double>(available)));
+            shape[d] = static_cast<int>(std::clamp(box.length(d) / initial_range, 1.0, static_cast<double>(available)));
             count *= shape[d];
         }
         first.assign(count, -1);
@@ -231,7 +230,7 @@ struct Bins
             int key = 0;
             for (int d = 0; d < 3; ++d)
             {
-                sites[i].index(d, position[d], lengths[d], shape[d]);
+                sites[i].index(d, position[d], box.length(d), shape[d]);
                 key = key * shape[d] + sites[i].bin(d);
             }
             next[i] = std::exchange(first[key], i);
@@ -243,51 +242,36 @@ struct Bins
     {
         const auto& origin = sites[i];
         std::array<int, 3> start{};
-        std::array<int, 3> stop{};
+        std::array<int, 3> width{};
         for (int d = 0; d < 3; ++d)
-        {
-            // Include the boundary bin even if a site at a seam rounded up.
-            const double reach = std::min(1.0, outer / lengths[d]) * shape[d];
-            const int span = std::min(shape[d], 1 + static_cast<int>(reach));
-            const int center = origin.bin(d);
-            start[d] = center - span;
-            stop[d] = center + span;
-        }
+            origin.window(d, outer, box.length(d), shape[d], start[d], width[d]);
         planes.clear();
-        for (int a = start[0]; a <= stop[0]; ++a)
+        for (int a = start[0]; a < start[0] + width[0]; ++a)
         {
-            for (int b = start[1]; b <= stop[1]; ++b)
+            for (int b = start[1]; b < start[1] + width[1]; ++b)
             {
-                for (int c = start[2]; c <= stop[2]; ++c)
+                for (int c = start[2]; c < start[2] + width[2]; ++c)
                 {
                     const int index[3] = {a, b, c};
                     int key = 0;
-                    std::array<int, 3> image{};
                     for (int d = 0; d < 3; ++d)
                     {
                         const int offset = index[d] < 0 ? -1 : static_cast<int>(index[d] >= shape[d]);
                         key = key * shape[d] + index[d] - offset * shape[d];
-                        image[d] = offset;
                     }
                     for (int j = first[key]; j >= 0; j = next[j])
                     {
                         if (j == i)
                             continue;
-                        Vec3 dr{};
-                        for (int d = 0; d < 3; ++d)
-                            dr[d] = origin.displacement(sites[j], d, image[d], lengths[d]);
-                        const double r = std::sqrt(dot3(dr, dr));
-                        if (r < kCoincident)
+                        const auto add = [&](double x, double y, double z, double r) {
+                            if (r > inner)
+                                planes.push_back({0.5 * r, {x / r, y / r, z / r}});
+                        };
+                        if (!origin.visit_images(sites[j], box, outer, add))
                         {
                             throw std::runtime_error("VoronoiVolume: coincident sites (rows " + std::to_string(i) +
                                                      ", " + std::to_string(j) + ")");
                         }
-                        // Beyond one period along any axis a closer image
-                        // dominates everywhere in the self-image cuboid.
-                        if (r <= inner || r > outer || std::abs(dr[0]) >= lengths[0] || std::abs(dr[1]) >= lengths[1] ||
-                            std::abs(dr[2]) >= lengths[2])
-                            continue;
-                        planes.push_back({0.5 * r, {dr[0] / r, dr[1] / r, dr[2] / r}});
                     }
                 }
             }
@@ -331,12 +315,12 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
     internal::validate_voronoi_snapshot(frame);
     const int n = frame.nlocal();
     const Bins bins(frame);
-    const auto& lengths = bins.lengths;
+    const auto& box = frame.box;
     std::vector<double> out(n);
     std::vector<Plane> planes;
     for (int i = 0; i < n; ++i)
     {
-        Cell cell = box_cuboid(0.5 * lengths[0], 0.5 * lengths[1], 0.5 * lengths[2]);
+        Cell cell = box_cuboid(0.5 * box.length(0), 0.5 * box.length(1), 0.5 * box.length(2));
         double rmax = max_vertex_norm(cell);
         // A bisector beyond the farthest remaining vertex cannot cut
         // the cell. Expand the search only for sites next to a void.

@@ -5,6 +5,7 @@
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/compat/cub/cub.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/observe/voronoi_volume.h"
 #include <algorithm>
 #include <climits>
@@ -29,8 +30,9 @@ struct Point
 
 struct Grid
 {
-    Point length;
+    BoxGeometry<double> box;
     int bins[3];
+    int sites;
 };
 
 __global__ void index_sites(int n, Grid g, const StorageReal* xyz, VoronoiSite* sites, int* keys, int* rows)
@@ -41,7 +43,7 @@ __global__ void index_sites(int n, Grid g, const StorageReal* xyz, VoronoiSite* 
     int key = 0;
     for (int d = 0; d < 3; ++d)
     {
-        sites[i].index(d, xyz[d * n + i], g.length.v[d], g.bins[d]);
+        sites[i].index(d, xyz[d * n + i], g.box.length(d), g.bins[d]);
         key = key * g.bins[d] + sites[i].bin(d);
     }
     keys[i] = key;
@@ -69,8 +71,8 @@ struct Plane
 
 // Project along the largest normal component. The other two coordinates
 // start in the exact bounding rectangle of the self-image cuboid.
-__device__ double face_volume(const Plane* planes, int count, int face, Point lengths, double& radius2, int* overflow,
-                              double2* scratch, int capacity)
+__device__ double face_volume(const Plane* planes, int count, int face, const BoxGeometry<double>& box, double& radius2,
+                              int* overflow, double2* scratch, int capacity)
 {
     const Plane f = planes[face];
     int k = 0;
@@ -84,8 +86,8 @@ __device__ double face_volume(const Plane* planes, int count, int face, Point le
     const double h = f.half_norm2 / f.a.v[k];
     const double a = f.a.v[u] / f.a.v[k];
     const double b = f.a.v[v] / f.a.v[k];
-    const double x = lengths.v[u] * 0.5;
-    const double y = lengths.v[v] * 0.5;
+    const double x = box.half_l[u];
+    const double y = box.half_l[v];
     double2* polygon[] = {scratch, scratch + capacity};
     polygon[0][0] = {-x, -y};
     polygon[0][1] = {x, -y};
@@ -173,25 +175,19 @@ __device__ void collect_planes(Grid g, double range, const VoronoiSite* sites, c
     int total = 1;
     for (int d = 0; d < 3; ++d)
     {
-        int n = g.bins[d];
-        const double reach = fmin(1., range / g.length.v[d]) * n;
-        const int span = min(n, 1 + static_cast<int>(reach));
-        width[d] = 2 * span + 1;
-        start[d] = origin.bin(d) - span;
+        origin.window(d, range, g.box.length(d), g.bins[d], start[d], width[d]);
         total *= width[d];
     }
     for (int idx = threadIdx.x; idx < total; idx += blockDim.x)
     {
         int q = idx;
         int key = 0;
-        int shift[3];
         for (int d = 0; d < 3; ++d)
         {
             const int bin = start[d] + q % width[d];
             const int n = g.bins[d];
             q /= width[d];
             const int image = bin < 0 ? -1 : static_cast<int>(bin >= n);
-            shift[d] = image;
             key = key * n + bin - image * n;
         }
         for (int pos = begin[key]; pos < end[key]; ++pos)
@@ -199,29 +195,13 @@ __device__ void collect_planes(Grid g, double range, const VoronoiSite* sites, c
             int j = rows[pos];
             if (j == row)
                 continue;
-            Point a;
-            double r2 = 0;
-            for (int d = 0; d < 3; ++d)
-            {
-                const double dx = origin.displacement(sites[j], d, shift[d], g.length.v[d]);
-                a.v[d] = dx;
-                r2 += dx * dx;
-            }
-            if (sqrt(r2) < 1e-6)
-            {
+            const auto add = [&](double x, double y, double z, double r) {
+                const int slot = atomicAdd(count, 1);
+                if (slot < limit)
+                    planes[slot] = {{{x, y, z}}, 0.5 * r * r};
+            };
+            if (!origin.visit_images(sites[j], g.box, range, add))
                 atomicMin(collision + row, j);
-                continue;
-            }
-            // At |dx| >= L, shifting that image one period toward
-            // the origin is at least as close everywhere inside
-            // the self-image cuboid. Exclude even exact tangencies
-            // to avoid spurious sliver faces in thin boxes.
-            if (fabs(a.v[0]) >= g.length.v[0] || fabs(a.v[1]) >= g.length.v[1] || fabs(a.v[2]) >= g.length.v[2] ||
-                r2 > range * range)
-                continue;
-            int slot = atomicAdd(count, 1);
-            if (slot < limit)
-                planes[slot] = {a, 0.5 * r2};
         }
     }
 }
@@ -238,7 +218,7 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
     int lane = threadIdx.x;
     if (lane < 6)
     {
-        double l = g.length.v[lane / 2];
+        double l = g.box.length(lane / 2);
         Plane p{{}, 0.5 * l * l};
         p.a.v[lane / 2] = (lane % 2 ? l : -l);
         planes[lane] = p;
@@ -253,11 +233,18 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
         __syncthreads();
         collect_planes(g, range, sites, begin, end, rows, collision, row, planes, limit, &count);
         __syncthreads();
+        // The final retrieval reports this pair before inspecting volumes.
+        if (collision[row] < g.sites)
+        {
+            if (!lane)
+                out[row] = 0;
+            return;
+        }
         if (count <= limit)
         {
             CellMeasure local{};
             for (int i = lane; i < count; i += lanes)
-                local.volume += face_volume(planes, count, i, g.length, local.radius2, &overflow, polygon, capacity);
+                local.volume += face_volume(planes, count, i, g.box, local.radius2, &overflow, polygon, capacity);
             auto aggregate = Reduce(scratch).Reduce(local, MergeMeasure{});
             if (!lane)
                 cell = aggregate;
@@ -320,14 +307,19 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
 {
     cpu::internal::validate_voronoi_snapshot(frame);
     int n = frame.nlocal();
-    Grid grid{{{frame.box.length(0), frame.box.length(1), frame.box.length(2)}}, {}};
-    const auto& l = grid.length.v;
-    double spacing = std::cbrt(l[0] * l[1] * l[2] / n);
-    double diagonal = std::hypot(l[0], l[1], l[2]);
+    Box box{};
+    double cell[9];
+    for (int i = 0; i < 9; ++i)
+        cell[i] = frame.box.cell()(i / 3, i % 3);
+    box.assign_cell(cell);
+    Grid grid{box, {}, n};
+    double spacing = std::cbrt(box.volume() / n);
+    double diagonal = std::hypot(box.length(0), box.length(1), box.length(2));
     int bins = 1;
     for (int d = 0; d < 3; ++d)
     {
-        grid.bins[d] = std::clamp(static_cast<int>(std::min(static_cast<double>(n), l[d] / spacing)), 1, n / bins);
+        grid.bins[d] =
+            std::clamp(static_cast<int>(std::min(static_cast<double>(n), box.length(d) / spacing)), 1, n / bins);
         bins *= grid.bins[d];
     }
     if (n > (INT_MAX - 10) / 8)
@@ -339,7 +331,8 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
     // Reuse the same arena at every tier. Only the last tier needs to
     // accommodate a cell bounded by all possible image planes.
     const auto largest = stride(max_images, max_images + 4);
-    const auto arena = std::clamp(size_t{128} << 20, largest, largest * n);
+    constexpr size_t budget = size_t{128} << 20;
+    const auto arena = largest >= budget ? largest : std::min(budget, largest * n);
     const auto bytes = n * sizeof(StorageReal);
     unsigned char* data = nullptr;
     ATV_CUDA_CHECK(device_malloc(&data, arena + n * (sizeof(VoronoiSite) + sizeof(double)) + 3 * bytes +
@@ -377,7 +370,7 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
     ATV_CUDA_CHECK(cudaGetLastError());
     // Start with twice the circumradius of a cube of volume V/N.
     // clip_cell expands this bound whenever the actual vertices require it.
-    double range = std::max(1e-6, std::numbers::sqrt3 * spacing);
+    double range = std::max(VoronoiSite::kCoincident, std::numbers::sqrt3 * spacing);
     volumes_kernel<<<n, threads>>>(grid, range, diagonal, sites, begin, end, order, out, collision, queue);
     ATV_CUDA_CHECK(cudaGetLastError());
     auto* next = queue + n + 1;

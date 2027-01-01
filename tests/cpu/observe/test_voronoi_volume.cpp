@@ -137,6 +137,17 @@ TEST(VoronoiVolume, VolumesUseRelativeCoordinatesAtCoincidenceThreshold)
     EXPECT_THROW((void)cpu::VoronoiVolume{}.volumes(f), std::runtime_error);
 }
 
+TEST(VoronoiVolume, VolumesKeepDistinctImagesAfterLargeTranslations)
+{
+    // The period count exceeds 2^53. Adding one to it in double precision
+    // can lose the second image. Inversion exchanges the two cells.
+    const auto f = frame_at({{0, 0, 0}, {1e17 + 16, 1, 0}}, 10, 4, 4);
+    const auto volumes = cpu::VoronoiVolume{}.volumes(f);
+    ASSERT_EQ(volumes.size(), 2u);
+    for (double volume : volumes)
+        EXPECT_NEAR(volume, 80, 1e-9);
+}
+
 TEST(VoronoiVolume, VolumesRejectsCoincidentSites)
 {
     auto f = frame_at({{1.0, 1.0, 1.0}, {1.0, 1.0, 1.0}}, 10.0, 10.0, 10.0);
