@@ -81,11 +81,12 @@ geometry preserves this check across periodic faces. GFN2 uses the
 difference between the atoms' image flags, so moving both atoms by the
 same number of cells leaves the check unchanged.
 
-GFN2 compares the distance in the input length unit with the converted
-cutoff. For example, a listed 1 Å bond fits a 0.1 nm cutoff. Both a
-1.25 Å bond along one axis and a bond with components (0.75, 1, 0) Å
-fit a 0.125 nm cutoff. A smaller cutoff rejects both. The single point
-leaves the input coordinates unchanged.
+When the input and driver use different length units, GFN2 compares
+the unwrapped distance and cutoff in Å. For example, a listed 1 Å bond
+fits a 0.1 nm cutoff. Both a 1.25 Å bond along one axis and a bond with
+components (0.75, 1, 0) Å fit a 0.125 nm cutoff. A smaller cutoff rejects
+both. In the other direction, a 0.125 nm bond fits a 1.25 Å cutoff.
+The single point leaves the input coordinates unchanged.
 
 GFN2 clears its previous results when it starts an evaluation. If the
 driver fails during setup, for example because no neighbor list was
