@@ -3423,6 +3423,7 @@ METHODS = [
     Method("gfn1-orbitals", water, energy_only(_gfn1_gap), frozenset({SYMMETRY}), (_SQM,)),
     Method("gfn1-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
+    Method("gfn2-neighbors", water_pair, classical(6., lambda: atv.semiempirical.GFN2()), frozenset({FORCE, SYMMETRY}), (_SQM, "ATV_BUILD_NEIGHBOR", "ATV_BUILD_EVALUATE")),
     # Doubling a doublet at fixed multiplicity gives the wrong electron parity.
     Method("gfn2-open-shell", lambda: System(
         np.array([6, 1, 1, 1]),

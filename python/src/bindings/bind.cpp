@@ -575,10 +575,10 @@ NB_MODULE(_atomiverse, m)
                 }
 #endif
                 ATV::cpu::internal::evaluate_molpy(
-                    *frame, self.driver.units().name(),
-                    [&](ATV::cpu::Frame& work) {
+                    self.driver, *frame,
+                    [](auto run) {
                         nb::gil_scoped_release release;
-                        self.driver.run(work);
+                        run();
                     },
                     self.qm_mask, views, &self.previous_index, special);
 #ifdef ATV_HAS_POTENTIALS

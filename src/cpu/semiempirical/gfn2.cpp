@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "gfn2_lattice.h"
+#include "gfn2_pairs.h"
 #include "result_units.h"
 #include "xtb_multipoles.h"
 #include "xtb_system.h"
@@ -24,9 +25,13 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/communication/comm.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
+#include "atomiverse/cpu/frame/pbc.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn2_xtb_tables.h"
 #include "atomiverse/cpu/semiempirical/basis_data/xtb_units.h"
@@ -46,9 +51,6 @@ using basis_data::kGfn2AesDmp5;
 using basis_data::kGfn2AesKexp;
 using basis_data::kGfn2AesRmax;
 using basis_data::kGfn2AesShift;
-using basis_data::kGfn2CnKa;
-using basis_data::kGfn2CnKb;
-using basis_data::kGfn2CnShift;
 using basis_data::kGfn2D4A1;
 using basis_data::kGfn2D4A2;
 using basis_data::kGfn2D4S6;
@@ -63,6 +65,8 @@ using basis_data::kGfn2Rexp;
 using basis_data::kGfn2Wexp;
 using basis_data::kXtbEvInHartree;
 
+using internal::cn_count;
+using internal::dcn_count_dr;
 using internal::basis::kPi;
 constexpr double kBohr = units::kAngstromInBohr;
 
@@ -218,34 +222,6 @@ void shell_ints(const Shell& si, const double Ai[3], const Shell& sj, const doub
             }
         }
     }
-}
-
-// GFN2 coordination number CN' (Bannwarth et al. 2019): double-exponential
-// counting f(R) = [1 + e^{-k_a(R0/R - 1)}]^{-1} [1 + e^{-k_b((R0+R_s)/R - 1)}]^{-1}
-// with R0 = 4/3 (R_A^cov + R_B^cov) [Bohr], k_a = 10, k_b = 20, R_s = 2 Bohr.
-double cn_count(double r, double r0)
-{
-    if (r < 1e-12)
-        return 0;
-    const double rco = (4.0 / 3.0) * r0;
-    const double fa = 1.0 / (1.0 + std::exp(-kGfn2CnKa * (rco / r - 1.0)));
-    const double fb = 1.0 / (1.0 + std::exp(-kGfn2CnKb * ((rco + kGfn2CnShift) / r - 1.0)));
-    return fa * fb;
-}
-
-double dcn_count_dr(double r, double r0)
-{
-    if (r < 1e-12)
-        return 0;
-    const double rco = (4.0 / 3.0) * r0;
-    const double ea = std::exp(-kGfn2CnKa * (rco / r - 1.0));
-    const double eb = std::exp(-kGfn2CnKb * ((rco + kGfn2CnShift) / r - 1.0));
-    const double fa = 1.0 / (1.0 + ea);
-    const double fb = 1.0 / (1.0 + eb);
-    // df/dr = -e k R0' / r^2 / (1+e)^2 for each factor.
-    const double dfa = -fa * fa * ea * kGfn2CnKa * rco / (r * r);
-    const double dfb = -fb * fb * eb * kGfn2CnKb * (rco + kGfn2CnShift) / (r * r);
-    return dfa * fb + fa * dfb;
 }
 
 using Grad3 = std::array<double, 3>;
@@ -605,6 +581,33 @@ struct GFN2::Evaluation
     std::vector<int> ao_shell;
     std::vector<int> ao_atom;
     std::vector<double> cn;
+    std::vector<int> partners, seen;
+    std::vector<internal::Gfn2Position> positions;
+    struct Wrap
+    {
+        TagInt tag;
+        internal::Gfn2Position original, wrapped;
+    };
+    std::vector<Wrap> wraps;
+
+    // Sorting can change rows. A displacement while reusing the list
+    // must take precedence over any saved wrap.
+    const Wrap* matching_wrap(TagInt tag, const internal::Gfn2Position& position) const
+    {
+        const auto it = std::ranges::lower_bound(wraps, tag, {}, &Wrap::tag);
+        return it != wraps.end() && it->tag == tag && position == it->wrapped ? &*it : nullptr;
+    }
+
+    // The private model owns its provider. FramePairs borrows it and stores
+    // only positions and image owners, independently of the QM output frame.
+    struct QmPairs
+    {
+        NeighborList<> neighbor;
+        FramePairs pairs;
+
+        QmPairs(const Frame& frame, double reach) : neighbor(reach, 0.), pairs(frame, neighbor) {}
+    };
+    std::optional<QmPairs> qm;
     std::vector<double> selfe;
     std::vector<double> hardness;
     std::vector<double> gam3;
@@ -687,9 +690,9 @@ struct GFN2::Evaluation
     std::optional<Runtime::ScopedFrame> binding;
     SccDriver scc;
     void prepare(const BuildContext& ctx, std::size_t nsh, std::size_t nbf);
-    SolveOut run(const LaunchContext& ctx);
+    SolveOut run(const LaunchContext& ctx, const LaunchContext& rows);
     void assign_basis();
-    void coordination_numbers();
+    void coordination_numbers(const LaunchContext& rows, const Frame& frame);
     void shell_parameters();
     void integrals();
     void coulomb_matrix();
@@ -717,7 +720,6 @@ struct GFN2::Evaluation
     void solve_density();
     double energy();
     void gradient();
-    [[nodiscard]] std::vector<Grad3> coordination_gradient() const;
     void add_band_gradient();
     void add_multipole_gradient();
 };
@@ -785,22 +787,58 @@ void GFN2::Evaluation::assign_basis()
     }
 }
 
-void GFN2::Evaluation::coordination_numbers()
+void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Frame& frame)
 {
-    cn.assign(nat, 0.0);
-    for (int a = 0; a < n_at; ++a)
+    // A private QM molecule can expand without bound. Normalize only the
+    // list coordinates by the padded diagonal D. All distances are then
+    // below one, so the same open cell and full CSR fit every geometry.
+    double scale = 1.;
+    if (qm)
     {
-        const double rca = el[static_cast<std::size_t>(a)]->rcov * kBohr;
-        for (int b = 0; b < n_at; ++b)
+        // Use the same relative geometry as the integrals, in angstroms.
+        const std::array columns{rows.frame.span(kAtom_x), rows.frame.span(kAtom_y), rows.frame.span(kAtom_z)};
+        for (int i = 0; i < n_at; ++i)
         {
-            if (a == b)
-                continue;
-            double dv[3]{};
-            const double r = internal::distance(xyz[a], xyz[b], dv);
-            const double contact = rca + el[static_cast<std::size_t>(b)]->rcov * kBohr;
-            cn[static_cast<std::size_t>(a)] += cn_count(r, contact);
+            for (int d = 0; d < 3; ++d)
+                columns[d][i] = static_cast<StorageReal>(xyz[i][d] / kBohr);
+        }
+        const double reach = molecular_cutoff_(rows.frame, "GFN2");
+        scale = reach / angstrom;
+        for (auto column : columns)
+        {
+            for (int i = 0; i < n_at; ++i)
+                column[i] = static_cast<StorageReal>(1. + column[i] / reach);
+        }
+        qm->neighbor.launch(rows);
+    }
+    double position_scale = 1.;
+    const Box* box = &frame.box;
+    // Recover positions in the original length unit by tag after the list
+    // sorted its rows. A private QM frame has its own geometry.
+    if (const auto* input = rows.runtime.exec.input_geometry; input && !qm)
+    {
+        const auto from =
+            units::PhysicalUnits::from_style(units::frame_profile(*input), units::reduced_reference(*input));
+        box = &input->box;
+        // Convert both lengths to the same native unit. For example,
+        // nm to Å is exactly 10, whereas Å to nm rounds below 1/10.
+        const auto native = units::PhysicalUnits::from_style("electronic").length();
+        position_scale = units::convert(1., from.length(), native);
+        scale = angstrom;
+        const auto tags = frame.span(kAtom_tag);
+        const auto& index = input->meta.get(kTagIndex);
+        const auto x = input->span(kAtom_x);
+        const auto y = input->span(kAtom_y);
+        const auto z = input->span(kAtom_z);
+        const auto image = input->span(kAtom_image);
+        for (int i = 0; i < n_at; ++i)
+        {
+            const int row = index.at(tags[i]);
+            positions[i] = {{x[row], y[row], z[row]}, {image(row, 0), image(row, 1), image(row, 2)}};
         }
     }
+
+    internal::Gfn2Pairs{xyz, el, partners}.coordination(rows, seen, positions, *box, scale, position_scale, cn);
 }
 
 void GFN2::Evaluation::shell_parameters()
@@ -1542,33 +1580,6 @@ double GFN2::Evaluation::energy()
     return e_h0 + e_ies + e3 + e_rep + d4.energy + e_aes + e_field + (polarized() ? spin_energy(m.packed_) : 0.);
 }
 
-/// ∂CN_c/∂R_moved, stored at [moved * n_at + c].
-std::vector<Grad3> GFN2::Evaluation::coordination_gradient() const
-{
-    std::vector<Grad3> dcndr(nat * nat, Grad3{0, 0, 0});
-    for (int a = 0; a < n_at; ++a)
-    {
-        const double rca = el[U(a)]->rcov * kBohr;
-        for (int b = 0; b < a; ++b)
-        {
-            const double rcb = el[U(b)]->rcov * kBohr;
-            double dv[3]{};
-            const double r = internal::distance(xyz[a], xyz[b], dv);
-            if (r < 1e-12)
-                continue;
-            const double dc = dcn_count_dr(r, rca + rcb) / r;
-            for (int k = 0; k < 3; ++k)
-            {
-                dcndr[U(a) * nat + U(a)][U(k)] += dv[k] * dc;
-                dcndr[U(b) * nat + U(a)][U(k)] -= dv[k] * dc;
-                dcndr[U(a) * nat + U(b)][U(k)] += dv[k] * dc;
-                dcndr[U(b) * nat + U(b)][U(k)] -= dv[k] * dc;
-            }
-        }
-    }
-    return dcndr;
-}
-
 /// Overlap, H⁰, anisotropic potential, Coulomb and repulsion terms at fixed P.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel contracts every AO derivative of the pair
 void GFN2::Evaluation::add_band_gradient()
@@ -1858,15 +1869,7 @@ void GFN2::Evaluation::gradient()
         return;
     }
     add_multipole_gradient();
-    const std::vector<Grad3> dcndr = coordination_gradient();
-    for (int moved = 0; moved < n_at; ++moved)
-    {
-        for (int c = 0; c < n_at; ++c)
-        {
-            for (int k = 0; k < 3; ++k)
-                g[U(moved)][U(k)] += dcndr[U(moved) * nat + U(c)][U(k)] * dEdcn[U(c)];
-        }
-    }
+    internal::Gfn2Pairs{xyz, el, partners}.add_gradient(dEdcn, g);
 
     for (int a = 0; a < n_at; ++a)
     {
@@ -2419,6 +2422,13 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
         tensors.resize(nat * nat);
         phases.resize(nat);
     }
+    else
+    {
+        positions.resize(nat);
+        wraps.reserve(nat);
+        partners.resize(nat * (nat - 1));
+        seen.resize(nat);
+    }
     using ATV::scc::Phase;
     using internal::SccStep;
     scc.on(Phase::shift).add(SccStep{Phase::shift, "scc_shift", [this] {
@@ -2442,7 +2452,35 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
     Runtime::ScopedPlan sites(*host, scc.plan());
 }
 
-GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
+void GFN2::before_neighbor_wrap(const Frame& frame) const
+{
+    if (!evaluation_ || evaluation_->lattice || evaluation_->qm)
+        return;
+
+    // Match both the wrapped coordinates and the flags. Reconstructing
+    // either endpoint first can hide a small edit under a large translation.
+    auto& wraps = evaluation_->wraps;
+    wraps.clear();
+    const auto tags = frame.span(kAtom_tag);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    const auto image = frame.span(kAtom_image);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        const internal::Gfn2Position original{{x[i], y[i], z[i]}, {image(i, 0), image(i, 1), image(i, 2)}};
+        auto wrapped = original;
+        Grad3 point{x[i], y[i], z[i]};
+        frame.box.wrap_into(point[0], point[1], point[2], wrapped.image.data());
+        for (int d = 0; d < 3; ++d)
+            wrapped.point[d] = static_cast<StorageReal>(point[d]);
+        if (original != wrapped)
+            wraps.push_back({tags[i], original, wrapped});
+    }
+    std::ranges::sort(wraps, {}, &Evaluation::Wrap::tag);
+}
+
+GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx, const LaunchContext& rows)
 {
     if (n_at != ctx.frame.nlocal())
         throw std::logic_error("GFN2: rebuild after a basis size change");
@@ -2450,17 +2488,46 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
     const auto xA = ctx.frame.span(kAtom_x);
     const auto yA = ctx.frame.span(kAtom_y);
     const auto zA = ctx.frame.span(kAtom_z);
+    const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
+    const auto image = std::as_const(ctx.frame).span(kAtom_image);
+    const bool has_images = !ctx.frame.block("atoms").unset("image");
     for (int a = 0; a < n_at; ++a)
     {
-        xyz[static_cast<std::size_t>(a)] = {static_cast<double>(xA[a]) * angstrom * kBohr,
-                                            static_cast<double>(yA[a]) * angstrom * kBohr,
-                                            static_cast<double>(zA[a]) * angstrom * kBohr};
+        Grad3 position{xA[a], yA[a], zA[a]};
+        if (!lattice)
+        {
+            auto& source = positions[a];
+            source = {{xA[a], yA[a], zA[a]}};
+            if (has_images)
+                source.image = {image(a, 0), image(a, 1), image(a, 2)};
+            if (const auto* wrap = matching_wrap(tags[a], source))
+                source = wrap->original;
+            // Center the moment integrals on atom zero. Subtract image
+            // counters before applying the cell so common translations cancel.
+            const auto& origin = positions.front();
+            Vec3 delta{};
+            for (int d = 0; d < 3; ++d)
+                delta[d] = static_cast<double>(source.image[d]) - origin.image[d];
+            const auto shift = ctx.frame.box.to_cartesian(delta);
+            for (int d = 0; d < 3; ++d)
+                position[d] = static_cast<double>(source.point[d]) - origin.point[d] + shift[d];
+        }
+        for (int d = 0; d < 3; ++d)
+            xyz[a][d] = position[d] * angstrom * kBohr;
     }
 
-    if (lattice)
+    // A uniform translation contributes -Q F.R0 at fixed charge. Keep
+    // that constant out of the SCC potentials and the moment integrals.
+    double origin_energy = 0.;
+    if (m.charge_ != 0 && m.electric_field_ != Grad3{})
     {
-        lattice->update(ctx);
+        const auto& origin = positions.front();
+        const auto shift = cpu::internal::image_offset(ctx.frame.box, origin.image.data(), 0);
+        for (int d = 0; d < 3; ++d)
+            origin_energy -= m.charge_ * m.electric_field_[d] * (origin.point[d] + shift[d]) * angstrom * kBohr;
     }
+    if (lattice)
+        lattice->update(rows);
     assign_basis();
     if (lattice)
     {
@@ -2468,7 +2535,7 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
     }
     else
     {
-        coordination_numbers();
+        coordination_numbers(rows, ctx.frame);
     }
     shell_parameters();
     integrals();
@@ -2513,7 +2580,7 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
         if (std::abs(magnetization - (n_occ - n_paired)) > 1e-8 || std::abs(charge - m.charge_) > 1e-8)
             throw std::runtime_error("GFN2: inconsistent spin or charge after final diagonalization");
     }
-    out.energy_eh = energy();
+    out.energy_eh = energy() + origin_energy;
     if (ctx.forces_requested || (lattice && ctx.stress_requested))
     {
         gradient();
@@ -2527,6 +2594,30 @@ void GFN2::destroy(const DestroyContext& ctx)
 {
     if (evaluation_ && evaluation_->scc.execution_plan())
         evaluation_->scc.destroy_on(evaluation_->local ? *evaluation_->local : *ctx.runtime.exec.runtime);
+    // Evaluate writes its Frame back to the caller, even across repeated
+    // passes. Undo lossy wraps after the last consumer has used the halo.
+    // Time-stepping drivers keep their current coordinates and images.
+    const auto* host = ctx.runtime.exec.runtime;
+    if (evaluation_ && !evaluation_->wraps.empty() && host && host->active_kind() == PhaseKind::Evaluate)
+    {
+        const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
+        const auto x = ctx.frame.span(kAtom_x);
+        const auto y = ctx.frame.span(kAtom_y);
+        const auto z = ctx.frame.span(kAtom_z);
+        const auto image = ctx.frame.span(kAtom_image);
+        for (int i = 0; i < ctx.frame.nlocal(); ++i)
+        {
+            const internal::Gfn2Position position{{x[i], y[i], z[i]}, {image(i, 0), image(i, 1), image(i, 2)}};
+            if (const auto* wrap = evaluation_->matching_wrap(tags[i], position))
+            {
+                x[i] = wrap->original.point[0];
+                y[i] = wrap->original.point[1];
+                z[i] = wrap->original.point[2];
+                for (int d = 0; d < 3; ++d)
+                    image(i, d) = wrap->original.image[d];
+            }
+        }
+    }
     evaluation_.reset();
 }
 
@@ -2550,11 +2641,14 @@ AccReal GFN2::neighbor_cutoff() const
     return evaluation_ && evaluation_->lattice ? internal::Gfn2Lattice::range / kBohr / evaluation_->angstrom : 0.;
 }
 
-std::optional<double> GFN2::native_neighbor_cutoff_() const
+std::optional<double> GFN2::native_neighbor_cutoff_(Frame& frame) const
 {
-    if (!provides_system_stress())
-        return std::nullopt;
-    return internal::Gfn2Lattice::range / kBohr;
+    if (provides_system_stress())
+        return internal::Gfn2Lattice::range / kBohr;
+    if (frame.nlocal() < 1)
+        throw std::invalid_argument("GFN2: empty frame");
+    const cpu::internal::OpenPositions open(frame);
+    return molecular_cutoff_(frame, "GFN2");
 }
 
 std::span<const GhostField> GFN2::declare_ghosts() const
@@ -2590,10 +2684,16 @@ std::array<double, 6> GFN2::calc_stress(Frame& frame)
 
 void GFN2::build(const BuildContext& ctx)
 {
+    clear_results_();
+    if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
+        throw std::invalid_argument("GFN2 requires a full NeighborList");
+    prepare_basis_(ctx);
+}
+
+void GFN2::prepare_basis_(const BuildContext& ctx)
+{
     if (provides_system_stress())
     {
-        if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
-            throw std::invalid_argument("GFN2 lattice requires a full NeighborList");
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
             const auto values = ctx.frame.span(key);
@@ -2652,20 +2752,61 @@ void GFN2::invalidate_inputs(InputChange changes, const BuildContext& ctx)
         evaluation_->lattice->prepare(ctx.frame.box);
 }
 
+void GFN2::prepare(const BuildContext& qm_ctx)
+{
+    clear_results_();
+    Context local;
+    prepare_basis_({local, qm_ctx.frame});
+    if (evaluation_->lattice)
+    {
+        evaluation_->qm.emplace(qm_ctx.frame, neighbor_cutoff());
+    }
+    else
+    {
+        // Size all n(n-1) entries before launch. A fixed, nonperiodic
+        // cell avoids rebuilding the bin grid as the molecule changes.
+        Frame positions(evaluation_->n_at);
+        positions.box = Box(Mat3::diagonal(2., 2., 2.), {false, false, false});
+        evaluation_->qm.emplace(positions, 1.);
+    }
+}
+
+void GFN2::evaluate(const LaunchContext& qm_ctx)
+{
+    clear_results_();
+    if (!evaluation_ || !evaluation_->qm || qm_ctx.frame.nlocal() != evaluation_->n_at)
+        throw std::invalid_argument("GFN2: prepare the QM geometry before evaluation");
+    auto& qm = *evaluation_->qm;
+    const auto rows = qm.pairs.context();
+    if (evaluation_->lattice)
+    {
+        rows.frame.box = qm_ctx.frame.box;
+        const int n = evaluation_->n_at;
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+            std::copy_n(qm_ctx.frame.span(key).data(), n, rows.frame.span(key).data());
+        std::fill_n(rows.frame.span(kAtom_image).data(), 3 * n, ImageInt{0});
+        md::wrap_owned(rows.frame, n);
+        rows.runtime.md.comm->borders(rows);
+        qm.neighbor.launch(rows);
+    }
+    evaluate_with_rows_(qm_ctx, rows);
+}
+
 void GFN2::launch(const LaunchContext& ctx)
 {
-    std::optional<cpu::internal::OpenPositions> open;
-    if (!provides_system_stress())
-        open.emplace(ctx.frame);
-
     clear_results_();
+    if (!evaluation_ || evaluation_->qm)
+        throw std::logic_error("GFN2: build before launch");
+    evaluate_with_rows_(ctx, ctx);
+}
+
+void GFN2::evaluate_with_rows_(const LaunchContext& ctx, const LaunchContext& rows)
+{
     auto& f = ctx.frame;
     if (f.nlocal() < 1)
         throw std::invalid_argument("GFN2: empty frame");
 
-    if (!evaluation_)
-        throw std::logic_error("GFN2: build before launch");
-    const auto out = evaluation_->run(ctx);
+    const auto out = evaluation_->run(ctx, rows);
     set_energy_ev_(out.energy_eh * units::kHartreeInEv);
     scc_residual_ = out.residual;
     mutable_scc_iterations_() = out.iterations;

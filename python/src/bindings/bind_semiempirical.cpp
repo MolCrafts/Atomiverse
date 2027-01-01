@@ -412,6 +412,9 @@ void bind_semiempirical(nb::module_& m)
     nb::class_<GFN2, cpu::Component> gfn2(
         m, "GFN2",
         "H/C/N/O/F/P/S GFN2-xTB at 0 K. Set multiplicity to one plus the number of unpaired electrons. "
+        "Standalone calls supply neighbors. On a driver, register a NeighborList whose cutoff in run units "
+        "covers every unwrapped molecular distance at every step, excluding skin. "
+        "Use positive skin at equality or give the cutoff extra margin. "
         "Use spin_scale=1 for collinear molecular spin polarization. Zero shares spatial orbitals. "
         "Lattice mode requires zero scale and a neutral singlet in a 3D periodic cell at Gamma.");
     gfn2.def(nb::init<int, int, DftbBoundary, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,

@@ -37,6 +37,7 @@ namespace ATV::cpu
 {
 
 class DriverNode;
+class Evaluate;
 class Runtime;
 class ConstraintProvider;
 class NeighborConsumer;
@@ -138,6 +139,12 @@ class Component
 
     /// Nested loop boundary for lifecycle refresh and active-plan contracts.
     [[nodiscard]] virtual DriverNode* nested_node() const { return nullptr; }
+
+    /// @brief Supply a component's own list for a standalone single point.
+    /// Explicit drivers always validate the caller's neighbor provider.
+    /// @param pass One-pass driver owned by single_point.
+    /// @param frame Geometry in run units.
+    virtual void register_standalone_neighbors(Evaluate& /*pass*/, Frame& /*frame*/) {}
 
     [[nodiscard]] virtual const NeighborConsumer* as_neighbor_consumer() const { return nullptr; }
     [[nodiscard]] virtual const NeighborProvider* as_neighbor_provider() const { return nullptr; }

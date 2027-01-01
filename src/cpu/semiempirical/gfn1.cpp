@@ -433,54 +433,16 @@ void GFN1::set_solvation(std::optional<ALPB> model)
     if (work_)
         throw std::logic_error("GFN1: set solvation before build");
     solvation_ = model;
-    reach_.reset();
     clear_results_();
 }
 
 // P16 has no distance cutoff. The standalone driver registers a full list
 // spanning the bounding box in electronic length units.
-void GFN1::prepare_cutoff_(const Frame& frame)
+std::optional<double> GFN1::native_neighbor_cutoff_(Frame& frame) const
 {
-    reach_.reset();
     if (!solvation_ || frame.nlocal() < 1)
-        return;
-    clear_results_();
-    double diameter = 0;
-    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-    {
-        const auto* column = frame.span(key).data();
-        if (!std::all_of(column, column + frame.nlocal(), [](double x) { return std::isfinite(x); }))
-            throw std::invalid_argument("GFN1 ALPB requires finite coordinates");
-        auto [lo, hi] = std::minmax_element(column, column + frame.nlocal());
-        diameter = std::hypot(diameter, *hi - *lo);
-    }
-    if (!std::isfinite(diameter))
-        throw std::invalid_argument("GFN1 ALPB requires finite coordinates");
-    // Bound the number of empty bins in a large box around a small solute.
-    double minimum = 0.;
-    for (int d = 0; d < 3; ++d)
-        minimum = std::max(minimum, frame.box.face_height(d) / 16);
-    if (units::needs_conversion(frame, "electronic"))
-    {
-        const auto from =
-            units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
-        const auto length = units::PhysicalUnits::from_style("electronic").length();
-        diameter = units::convert(diameter, from.length(), length);
-        minimum = units::convert(minimum, from.length(), length);
-    }
-    reach_ = std::max(diameter * 1.001 + .01, minimum);
-}
-
-ATV::electronic::EnergyResult GFN1::calc_energy(Frame& frame)
-{
-    prepare_cutoff_(frame);
-    return Semiempirical::calc_energy(frame);
-}
-
-void GFN1::calc_forces(Frame& frame)
-{
-    prepare_cutoff_(frame);
-    Semiempirical::calc_forces(frame);
+        return std::nullopt;
+    return molecular_cutoff_(frame, "GFN1 ALPB");
 }
 
 double GFN1::last_homo_lumo_gap() const

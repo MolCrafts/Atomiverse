@@ -507,7 +507,9 @@ def test_hessian_uses_the_sto6g_overlaps_of_am1():
 def test_hessian_accepts_the_method(name) -> None:
     method = getattr(atv.semiempirical, name)()
     driver = atv.vibration.Hessian()
-    if name == "GFN0":
+    if name == "GFN2":
+        driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
+    elif name == "GFN0":
         driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))
     driver.set_evaluator(method)
     hessian = driver.run(_make_h2_frame(0.74)).hessian
