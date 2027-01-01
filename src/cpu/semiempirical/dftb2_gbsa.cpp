@@ -66,6 +66,30 @@ void DFTB2::Workspace::add_solvation(const Frame& frame, bool want_forces, bool 
 
 namespace internal::dftb2
 {
+namespace
+{
+// Descreen the sphere of radius a by the neighbour of radius b. In
+// molecular GBSA the cap integral continues down to a even when b encloses
+// a. Its lower limit is fixed, with no separate full-shell contribution.
+template <bool derivative>
+double descreen(double a, double b, double r)
+{
+    if (a >= b - r)
+        return potentials::internal::obc_screen<derivative>(a, b, r);
+
+    const double upper = r + b;
+    const double excess = (upper - a) / a;
+    const double logarithm = std::log1p(excess);
+    if constexpr (derivative)
+    {
+        // -dI/dr. The cap vanishes at the moving upper limit.
+        const double moment = excess * (2 + excess) / (upper * upper);
+        return ((r * r + b * b) * moment - 2 * logarithm) / (8 * r * r);
+    }
+    return (2 * (excess - logarithm) + (b - r) / upper * excess * excess) / (8 * r);
+}
+} // namespace
+
 void ReactionField::reserve(std::size_t n)
 {
     matrix_.resize(n * n);
@@ -177,7 +201,7 @@ void ReactionField::assemble(const Frame& frame, const LaunchContext& ctx, const
             const double d = delta.norm();
             if (!(d > 0.))
                 throw std::invalid_argument("GBSA requires distinct atomic positions");
-            sum += potentials::internal::obc_screen<false>(radius_[i], radius_[j], d);
+            sum += descreen<false>(radius_[i], radius_[j], d);
             if (solvent.smoothing == 0.)
             {
                 cavity_.cover(j, delta, d, radius_[j] + solvent.probe_radius);
@@ -271,14 +295,14 @@ void ReactionField::add_gradient(const Frame& frame, const std::vector<double>& 
         }
     }
 
-    // obc_screen<true> is the negative radial derivative of the descreening integral.
+    // descreen<true> is the negative radial derivative of the descreening integral.
     for (int i = 0; i < n; ++i)
     {
         for (int j : partners(i))
         {
             const auto delta = positions_[i] - positions_[j];
             const double d = delta.norm();
-            const double slope = potentials::internal::obc_screen<true>(radius_[i], radius_[j], d);
+            const double slope = descreen<true>(radius_[i], radius_[j], d);
             const auto f = delta * (partial_[i] * chain_[i] * slope / d);
             forces_[i] = forces_[i] + f;
             forces_[j] = forces_[j] - f;

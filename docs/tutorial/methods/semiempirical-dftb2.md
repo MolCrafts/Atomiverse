@@ -124,8 +124,14 @@ Charges relax in solution, so the total change can differ from the sum
 of the two terms.
 
 For mio and 3ob, the Still kernel uses OBC-II Born radii \(B_i\) with
-unit descreening, unit scale and zero offset. The solute permittivity is
-one. In atomic units,
+unit descreening, unit scale and zero offset. For a sphere of radius
+\(a\) fully inside a neighbour of radius \(b\) at distance \(r\),
+DFTB+ 26.1 GeneralisedBorn extends the spherical cap integral from
+\(a\) to \(r+b\). Molecular GBSA uses this same lower limit for the
+Born radii and their derivatives. It adds no separate full shell between
+\(a\) and \(b-r\).
+
+The solute permittivity is one. In atomic units,
 
 \[
 G_{ij} = \frac{1/\epsilon-1}
