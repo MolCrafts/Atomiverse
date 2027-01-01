@@ -547,6 +547,24 @@ with `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --etemp 300 --acc 0.0001 --iterations
 The maximum shell residual target is 2e-9 e. On AMD EPYC 9655 with one thread each,
 the best of five after warm-up was 68.8326 s for Atomiverse and 72.4271 s for xtb 6.8.0.
 
+For Wiberg bond orders, use the neutral all-trans C440H442 chain in
+`semiempirical.gfn1-wiberg-cpu` (`--variant polyene --size 220 --threads 1`).
+Time Python `GFN1.calc_energy(frame)` followed by `last_bond_orders()` at
+300 K with a 2e-9 e shell tolerance and a limit of 500 iterations. Alternate with
+`xtb mol.xyz --gfn 1 --wbo --etemp 300 --acc 0.0001 --iterations 500 --chrg 0 --uhf 0 --norestart --parallel 1 --json`.
+On an AMD EPYC 9754 the best of five pairs after warm-up took 40.4249 s for
+Atomiverse and 57.3215 s for xtb 6.8.0 (1.42 times as fast). CPU time divided
+by wall time was 0.9998 to 0.9999 for Python and 0.9972 to 0.9984 for xtb,
+with one active thread each. Every pair checked energy, charges, occupations
+and all 883 reported bond orders. The largest bond order error was 2.85e-10.
+
+For the full matrix, a separate comparison on the same AMD EPYC 9754 and chain
+used the Python GFN1-xTB calculator in tblite 0.8.0 with accuracy 0.0001,
+300 K and up to 500 iterations. The best of two alternating pairs after
+warm-up took 62.1394 s for Atomiverse and 103.9610 s for tblite (1.67 times
+as fast). Each used one active thread with CPU time above 99.8% of wall time.
+All 777924 matrix entries agreed within 2.66e-10.
+
 For neutral H-(Gly)120-OH (843 atoms), use the geometry in
 `polyglycine_geometry.h` and the 1 M gas and solution standard state.
 Alternate Python `GFN1.calc_forces(frame)` with
