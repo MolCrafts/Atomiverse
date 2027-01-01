@@ -500,7 +500,7 @@ TdDftbResult DFTB3::td_casida(const Frame& frame, int n_states, int n_occ_window
     density.requested_columns = out.pair_virt.back() + 1;
     w.solve(whole, *this, derivatives, nullptr);
     w.require_convergence();
-    if (density.filling->active_columns() > density.occ)
+    if (density.filling && density.filling->active_columns() > density.occ)
         throw std::runtime_error("DFTB3::td_casida: non-positive orbital gap within the frontier tolerance");
     auto kernel = density.kernel.molecular_hessian(w.q);
     for (double& value : kernel)
