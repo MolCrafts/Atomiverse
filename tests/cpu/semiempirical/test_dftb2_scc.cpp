@@ -337,6 +337,67 @@ struct FieldResult
     void read(atv_test::Reference& in) { in(energy, charges, forces); }
 };
 
+// DFTB+ 26.1 (nompi build 101), parser 12, mio-1-1 then 3ob-3-1.
+// Neutral singlets, 0 K, H=s, C/N/O=p, atomic SCC to 1e-11 e, 400 iterations.
+// set_external_potential(V, grad V) in Ha and Ha/Bohr at the coordinates below [Å].
+// get_energy, get_gross_charges and -get_gradients converted with
+// 27.211386245988 eV/Ha and 1.8897261245650618 Bohr/Å.
+TEST(DFTB2, SetExternalPotentialMatchesMolecularEnergyChargesAndForces)
+{
+    const auto pins = atv_test::Reference::load<std::array<FieldResult, 4>>("dftb2_external_potential");
+    std::size_t index = 0;
+    for (const auto set : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        const auto check = [&](const std::vector<int>& species, const std::vector<Cartesian>& xyz) {
+            SCOPED_TRACE(index);
+            const auto& pin = pins.at(index++);
+            const auto n = species.size();
+            ASSERT_EQ(xyz.size(), n);
+            ASSERT_EQ(pin.forces.size(), n);
+            cpu::Frame frame(static_cast<int>(n));
+            frame.box = cpu::Box::cubic(12.);
+            std::vector<StorageReal> potential(n);
+            std::vector<std::array<StorageReal, 3>> gradient(n);
+            for (std::size_t a = 0; a < n; ++a)
+            {
+                const auto [x, y, z] = xyz[a];
+                frame.span(kAtom_atomic_number)[a] = species[a];
+                frame.span(kAtom_x)[a] = x;
+                frame.span(kAtom_y)[a] = y;
+                frame.span(kAtom_z)[a] = z;
+                potential[a] = .10 * x - .08 * y + .06 * z + .04 * x * y + .03 * (z * z - x * x);
+                gradient[a][0] = .10 + .04 * y - .06 * x;
+                gradient[a][1] = -.08 + .04 * x;
+                gradient[a][2] = .06 + .06 * z;
+            }
+            DFTB2 method{set, DftbBoundary::cluster};
+            method.set_external_potential(potential, gradient);
+            method.set_predictor(0);
+            // Allow for interpolation differences in the independent starting charges.
+            method.set_convergence(1e-6);
+            method.set_max_iter(1);
+            internal::Dftb2PredictorProbe::seed(method, frame, pin.charges);
+            method.calc_forces(frame);
+            ASSERT_EQ(method.last_scc_iterations(), 1);
+            EXPECT_NEAR(method.last_energy(), pin.energy, 1e-5);
+            const std::array force{frame.span(kAtom_fx), frame.span(kAtom_fy), frame.span(kAtom_fz)};
+            for (std::size_t a = 0; a < n; ++a)
+            {
+                EXPECT_NEAR(method.last_charges()[a], pin.charges[a], 1e-5);
+                for (int k = 0; k < 3; ++k)
+                    EXPECT_NEAR(force[k][a], pin.forces[a][k], 1e-4);
+            }
+        };
+        check({8, 1, 1}, {{0, 0, 0}, {.757, 0, .586}, {-.742, .062, .612}});
+        check({6, 8, 7, 1, 1, 1}, {{0, 0, 0},
+                                   {1.22, .03, -.02},
+                                   {-.67, 1.17, .04},
+                                   {-.54, -.96, .05},
+                                   {-1.68, 1.16, -.05},
+                                   {-.18, 2.05, .10}});
+    }
+}
+
 // DFTB+ 26.1, parser 12, molecular SCC 1e-10 e at 0 K, H=s, C/O=p.
 // results.tag extrapolated0_energy, gross_atomic_charges and forces for each geometry
 // below, in order: no field, ElectricField.External ±(0.04,-0.08,0.08) V/Å.
