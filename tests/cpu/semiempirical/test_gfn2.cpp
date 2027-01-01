@@ -477,4 +477,41 @@ TEST_P(GFN2Periodic, CalcForcesMatchesIceAndUreaAcrossCellFaces)
 }
 
 INSTANTIATE_TEST_SUITE_P(Gamma, GFN2Periodic, testing::Range(0, 4));
+
+TEST(GFN2, CalcForcesMatchesPolarIceLayerAcrossFace)
+{
+    // tblite 0.8.0 Calculator("GFN2-xTB"), same settings and units as Crystal.
+    // Repeat distorted ice Ic 1 x 2 x 2 and extend x to 22 Å, keeping all
+    // three axes periodic. The finite charge sum depends on the layer's
+    // position in the cell, even though it spans less than half the x period.
+    const auto ice = atv_test::Reference::load<std::vector<Crystal>>("gfn2_periodic").front();
+    const auto& atoms = ice.motif.atoms;
+    ASSERT_EQ(atoms.size(), 24U);
+    const double y = ice.cell(1, 1);
+    const double z = ice.cell(2, 2);
+    GFN2 method{0, 1, DftbBoundary::lattice};
+    method.set_max_iter(250);
+    method.set_convergence(1e-9);
+    const auto check = [&](double dx, bool wrap, double energy) {
+        SCOPED_TRACE(dx);
+        SCOPED_TRACE(wrap);
+        cpu::Frame frame(96);
+        frame.box = cpu::Box(Mat3::diagonal(22., 2 * y, 2 * z));
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            const auto& atom = atoms[i % 24];
+            const double x = atom[1] + dx;
+            frame.span(kAtom_tag)[i] = i + 1;
+            frame.span(kAtom_atomic_number)[i] = static_cast<int>(atom[0]);
+            frame.span(kAtom_x)[i] = static_cast<StorageReal>(wrap && x < 0 ? x + 22. : x);
+            frame.span(kAtom_y)[i] = static_cast<StorageReal>(atom[2] + (i / 48) * y);
+            frame.span(kAtom_z)[i] = static_cast<StorageReal>(atom[3] + (i / 24 % 2) * z);
+        }
+        method.calc_forces(frame);
+        EXPECT_NEAR(frame.meta.get(kEnergy), energy, 1e-4);
+    };
+    check(6., false, -4412.997576625679);
+    check(-1.32, false, -4412.9973204652015);
+    check(-1.32, true, -4412.9973204652015);
+}
 } // namespace
