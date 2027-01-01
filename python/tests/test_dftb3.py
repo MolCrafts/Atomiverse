@@ -277,6 +277,31 @@ def test_neb_borrows_one_method_per_image(mobile_water):
         assert image.meta["energy"] == pytest.approx(copy.meta["energy"], abs=1e-5, rel=0)
 
 
+@needs("ATV_BUILD_PATH")
+@pytest.mark.parametrize("precharged", [False, True])
+@pytest.mark.parametrize("prescribed", [False, True])
+def test_neb_exports_dftb3_charges_per_image(mobile_water, precharged, prescribed):
+    if precharged:
+        _threeob().calc_energy(mobile_water)
+    end = mobile_water.copy()
+    end["atoms"]["x"][1] += 0.08
+    middle = mobile_water.copy()
+    middle["atoms"]["x"][1] += 0.03
+    band = atv.path.NEB(end, [middle] if prescribed else 3, 2.0)
+    methods = [_threeob() for _ in range(3)]
+    band.set_evaluator(methods)
+    band.run(mobile_water, 1)
+
+    # The endpoints have zero projected forces but still have their own SCC charges.
+    for image, method in zip(band.images, methods, strict=True):
+        reference = image.copy()
+        _threeob().calc_energy(reference)
+        expected = reference["atoms"]["charge"]
+        np.testing.assert_allclose(method.last_charges(), expected, atol=1e-5, rtol=0)
+        assert "charge" in image["atoms"]
+        np.testing.assert_allclose(image["atoms"]["charge"], expected, atol=1e-5, rtol=0)
+
+
 @needs("ATV_BUILD_MC")
 def test_rejected_translation_restores_electronic_state(mobile_water):
     method = _threeob()
