@@ -1150,6 +1150,13 @@ def test_gfn1_phosphorus_sulfur(pin):
     assert method.last_electron_count() == pytest.approx(sum(pin["occupations"]), abs=1e-9, rel=0)
 
 
+def test_gbsa_rejects_wrong_parameter_form():
+    with pytest.raises(ValueError, match="fitted"):
+        atv.semiempirical.GFN2().set_solvation(atv.semiempirical.GBSA(78.4, {1: 1.2}, 0.002))
+    with pytest.raises(ValueError, match="explicit"):
+        atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio).set_solvation(atv.semiempirical.GBSA("water"))
+
+
 def test_gfn2_gbsa():
     frame = _make_h2_frame(0.78)
     method = atv.semiempirical.GFN2()

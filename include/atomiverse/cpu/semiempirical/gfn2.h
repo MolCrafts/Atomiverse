@@ -5,7 +5,6 @@
 #include <array>
 #include <memory>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "atomiverse/cpu/component/neighbor_protocol.h"
@@ -18,21 +17,6 @@
 
 namespace ATV::cpu::semiempirical
 {
-
-/// @brief Generalized Born solvent with a solvent-accessible surface, equal-volume standard state.
-class GBSA
-{
-  public:
-    /// @param solvent Fitted name such as "water" or "acetone".
-    /// @throws std::invalid_argument for an unknown solvent.
-    explicit GBSA(std::string_view solvent);
-    /// @return Canonical solvent name.
-    [[nodiscard]] std::string_view solvent() const { return solvent_; }
-    bool operator==(const GBSA&) const = default;
-
-  private:
-    std::string_view solvent_;
-};
 
 /// @brief GFN2-xTB energy and analytic nuclear forces for H/C/N/O/F/P/S
 ///        (Bannwarth, Ehlert, Grimme, JCTC 2019).

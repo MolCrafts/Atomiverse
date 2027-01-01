@@ -23,6 +23,7 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/complex.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
@@ -403,11 +404,6 @@ void bind_semiempirical(nb::module_& m)
                "3-D lattice: image-summed H0/S/repulsive and, for SCC only, an Ewald-summed "
                "charge kernel.");
 
-    using cpu::semiempirical::GBSA;
-    nb::class_<GBSA>(m, "GBSA", "Implicit solvent in the equal-volume standard state.")
-        .def(nb::init<std::string_view>(), nb::arg("solvent"))
-        .def_prop_ro("solvent", &GBSA::solvent);
-
     using cpu::semiempirical::GFN2;
     nb::class_<GFN2, cpu::Component> gfn2(
         m, "GFN2",
@@ -585,6 +581,19 @@ void bind_semiempirical(nb::module_& m)
     bind_last_results(dftb3);
     bind_last_scc(dftb3);
 
+    using cpu::semiempirical::GBSA;
+    nb::class_<GBSA>(m, "GBSA", "Molecular reaction field and solvent-accessible surface.")
+        .def(nb::init<std::string_view>(), nb::arg("solvent"),
+             "Fitted GFN2 solvent in the equal-volume standard state.")
+        .def_ro("solvent", &GBSA::solvent, "Solvent name for GFN2 or None for DFTB2.")
+        .def(nb::init<double, std::map<int, double>, double, double, double>(), nb::arg("dielectric"), nb::arg("radii"),
+             nb::arg("surface_tension"), nb::arg("probe_radius") = 1.4, nb::arg("smoothing") = 0.)
+        .def_ro("dielectric", &GBSA::dielectric, "Relative solvent permittivity.")
+        .def_ro("radii", &GBSA::radii, "Intrinsic radii by atomic number [Å].")
+        .def_ro("surface_tension", &GBSA::surface_tension, "Surface free energy per area [eV/Å²].")
+        .def_ro("smoothing", &GBSA::smoothing, "Surface half-width [Å]. Zero uses exact patches.")
+        .def_ro("probe_radius", &GBSA::probe_radius, "Probe radius [Å].");
+
     using cpu::semiempirical::DftbD4;
     nb::class_<DftbD4>(m, "DftbD4",
                        "Molecular D4(BJ) with EEQ2019 charges summing to DFTB2.charge. "
@@ -718,25 +727,32 @@ void bind_semiempirical(nb::module_& m)
              "W_pp); shell_resolved uses the full matrices, for open-shell mio "
              "and threeob "
              "clusters. u_eff is the DFTB+U parameter per atomic number [eV], for "
-             "mio at 0 K. For calc_stress with u_eff use a lattice at Gamma. "
-             "The stress includes the response of the SCC charges. For clusters use "
-             "mio at Gamma without stress. An omitted argument is off.")
+             "mio at 0 K. Changing the mesh or u_eff clears corrected results. "
+             "On a mesh, the equal-filling correction applies once to the weighted "
+             "Mulliken populations. Forces use central differences of the corrected energy. "
+             "With u_eff, calc_stress requires a Gamma-only lattice and includes the "
+             "response of the SCC charges. An omitted argument is off.")
         .def_prop_ro("spin_w_ha", &DFTB2::spin_w_ha, "Spin constants per element [Hartree].")
         .def_prop_ro("shell_resolved_spin", &DFTB2::shell_resolved_spin,
                      "Whether open shells resolve the spin by shell.")
         .def_prop_ro("u_eff", &DFTB2::u_eff, "Effective Hubbard parameter per atomic number [eV].")
         .def("set_k_points", &DFTB2::set_k_points, nb::arg("k_points"),
              "Sample the Brillouin zone on a MonkhorstPack mesh. More than Gamma "
-             "for a collinear open shell "
-             "needs mio with boundary=lattice. For threeob or at positive electronic temperature, "
-             "changing the mesh clears the last results and SCC convergence status.")
+             "for a collinear open shell needs mio with boundary=lattice. "
+             "For threeob, with +U or at positive electronic temperature, changing "
+             "the mesh clears the last results and SCC convergence status.")
         .def_prop_ro("k_points", &DFTB2::k_points, nb::rv_policy::copy, "Monkhorst-Pack mesh; Gamma by default.")
+        .def("set_solvation", &DFTB2::set_solvation, nb::arg("solvent").none(),
+             "Couple GBSA to the molecular SCC loop. None restores vacuum.")
+        .def_prop_ro("solvation", &DFTB2::solvation, nb::rv_policy::copy, "GBSA parameters or None.")
+        .def("last_e_gb", &DFTB2::last_e_gb, "Electrostatic reaction energy in Frame energy units.")
+        .def("last_e_surface", &DFTB2::last_e_surface, "Cavity surface energy in Frame energy units.")
         .def(
             "set_dispersion", [](DFTB2& self, DftbD4 d4) { self.set_dispersion(d4); }, nb::arg("d4"),
             "Replace any previous correction with molecular D4(BJ). Read resolved parameters from dispersion.")
         .def("set_dispersion", &DFTB2::set_dispersion, nb::arg("d3").none(),
              "Add the DFT-D3(BJ) correction with the given DftbD3 parameters; None removes it.")
-        .def_prop_ro("dispersion", &DFTB2::dispersion, nb::rv_policy::copy, "DftbD3 parameters, or None.")
+        .def_prop_ro("dispersion", &DFTB2::dispersion, nb::rv_policy::copy, "DftbD3 or DftbD4 parameters, or None.")
         .def("set_electric_field", &DFTB2::set_electric_field, nb::arg("vector"),
              "Apply a uniform field [V/Å] during cluster SCC. The potential is zero at the Cartesian origin. "
              "Pass (0, 0, 0) to turn it off.")
@@ -786,6 +802,7 @@ void bind_semiempirical(nb::module_& m)
         .def("last_e_rep", &DFTB2::last_e_rep,
              "Pair repulsive energy. Without +U, the electronic energy is "
              "d.last_internal_energy() - d.last_e_rep() - d.last_e_disp().")
+        .def("last_e_u", &DFTB2::last_e_u, "Atomic equal-filling correction in the units of last_energy().")
         .def("last_e_disp", &DFTB2::last_e_disp, "D3(BJ) energy including optional ATM; 0 without a correction.")
         .def("last_stress", &DFTB2::last_stress,
              "Intensive cell stress of the last evaluation as returned by "

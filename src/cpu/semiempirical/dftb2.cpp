@@ -107,7 +107,7 @@ void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
     (void)k_points.validate();
     if (boundary_ != DftbBoundary::lattice && !k_points.is_gamma_only())
         throw std::invalid_argument("DFTB2: a cluster has no reciprocal cell; a k mesh needs boundary=lattice");
-    if (k_points_ != k_points && (electronic_temperature_ > 0 || sk_set_ == DftbSkSet::ThreeOb))
+    if (k_points_ != k_points && (electronic_temperature_ > 0 || sk_set_ == DftbSkSet::ThreeOb || has_hubbard_u()))
     {
         workspace_->mesh_3ob.reset();
         workspace_->periodic_filling.reset();
@@ -136,6 +136,8 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
     if (!std::ranges::all_of(u_eff, [](double u) { return u >= 0.0 && std::isfinite(u); }))
         throw std::invalid_argument("DFTB2: u_eff must be finite and >= 0 eV");
     const bool hubbard = std::ranges::any_of(u_eff, [](double u) { return u > 0.0; });
+    if (hubbard && solvation())
+        throw std::invalid_argument("DFTB2: remove GBSA before setting u_eff");
     if (hubbard && onsite_)
         throw std::invalid_argument("DFTB2: on-site correction is incompatible with u_eff");
     if (hubbard && (sk_set_ != DftbSkSet::MioSketch || electronic_temperature_ > 0))
@@ -146,6 +148,8 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
         throw std::invalid_argument("DFTB2: shell-resolved spin needs boundary=cluster");
     spin_w_ha_ = std::move(w_ha);
     shell_resolved_spin_ = shell_resolved;
+    if (u_eff_ != u_eff)
+        invalidate_results();
     u_eff_ = u_eff;
     workspace_->spin_species.clear();
     reset_predictor();
@@ -174,7 +178,9 @@ std::array<double, 6> DFTB2::last_stress() const
 void DFTB2::invalidate_results()
 {
     clear_results_();
+    workspace_->e_gb = workspace_->e_surface = 0.;
     e_disp_ = 0.;
+    e_u_ = 0.;
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
     last_dq_.clear();
@@ -516,40 +522,40 @@ double checked_extent(const Frame& f)
     return extent;
 }
 
-// Coulomb screening tends to 1/R. Shell SCC needs all molecule
-// members, including those beyond the Slater-Koster cutoffs.
+// The molecular Coulomb terms need every atom, even beyond the SK cutoffs.
+// Share one full list on unwrapped positions, separate from periodic images.
 class MolecularRows
 {
   public:
-    MolecularRows(bool resolved, const Frame& frame, double extent, const LaunchContext* mounted)
+    MolecularRows(bool needed, const Frame& frame, const LaunchContext* mounted) : context_(mounted)
     {
-        if (!resolved)
+        if (!needed || mounted)
             return;
-        if (mounted)
+        const int n = frame.nlocal();
+        Frame positions(n);
+        positions.box = Box{};
+        double diameter2 = 0.;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
-            list_ = mounted->runtime.md.full_pair_list;
+            const auto* column = frame.span(key).data();
+            std::copy_n(column, n, positions.span(key).data());
+            const auto [lo, hi] = std::minmax_element(column, column + n);
+            const double span = static_cast<double>(*hi) - *lo;
+            diameter2 += span * span;
         }
-        else
-        {
-            // The open snapshot excludes periodic replicas. With every
-            // component in [-extent, extent], distances are at most sqrt(12) times extent.
-            Frame positions(frame.nlocal());
-            for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
-                std::copy_n(frame.span(key).data(), frame.nlocal(), positions.span(key).data());
-            provider_.emplace(4. * extent + 1., 0.);
-            snapshot_.emplace(positions, *provider_);
-            list_ = snapshot_->context().runtime.md.full_pair_list;
-        }
-        if (!list_)
-            throw std::invalid_argument("DFTB2: shell SCC needs a full NeighborList covering the molecule");
+        provider_.emplace(std::sqrt(diameter2) * 1.001 + .01, .01);
+        snapshot_.emplace(positions, *provider_);
+        context_ = &local_.emplace(snapshot_->context());
     }
 
-    [[nodiscard]] const PairList* list() const { return list_; }
+    [[nodiscard]] const LaunchContext* context() const { return context_; }
+    [[nodiscard]] const PairList* list() const { return context_ ? context_->runtime.md.full_pair_list : nullptr; }
 
   private:
     std::optional<NeighborList<>> provider_;
     std::optional<FramePairs> snapshot_;
-    const PairList* list_ = nullptr;
+    std::optional<LaunchContext> local_;
+    const LaunchContext* context_;
 };
 
 // Both sums borrow the same list. A standalone snapshot owns the wrapped
@@ -614,8 +620,6 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         throw std::invalid_argument("DFTB2: on-site correction does not support stress");
     if (any_u && want_stress && !provides_system_stress())
         throw std::runtime_error("DFTB2+U: stress needs boundary=lattice at Gamma");
-    if (any_u && multi_k)
-        throw std::runtime_error("DFTB2+U: multi-k not supported with u_eff");
 
     last_stress_.fill(0.0);
     e_u_ = 0.0;
@@ -650,8 +654,11 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double* guess_dq = warm ? w.prediction.data() : nullptr;
     const double* guess_spin = warm ? guess_dq + w.charge_count() : nullptr;
 
-    const MolecularRows molecule(shell_resolved_scc_, f, extent, mounted);
-    const auto* neighbors = molecule.list();
+    const bool molecular_scc = shell_resolved_scc_ || (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
+    const MolecularRows molecule(molecular_scc || w.solvent, f, mounted);
+    if (w.solvent)
+        w.reaction.prepare(f, *w.solvent, molecule.context());
+    const auto* neighbors = molecular_scc ? molecule.list() : nullptr;
     const PeriodicRows rows(*this, f, extent, mounted);
     if (sk_set_ == DftbSkSet::ThreeOb)
     {
@@ -662,7 +669,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
             w.prepare_force_3ob(f);
         set_energy_ev_(workspace_->launch_3ob(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, last_dq_,
                                               last_stress_, scc_residual_, mutable_scc_iterations_(), terms, host,
-                                              images ? &*images : nullptr, guess_dq, mounted));
+                                              images ? &*images : nullptr, guess_dq, neighbors));
     }
     else
     {
@@ -671,6 +678,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
             ewald_cutoff_, ewald_accuracy_, guess_dq, guess_spin, spin_w_ev, last_dq_, last_spin_, last_stress_,
             scc_residual_, mutable_scc_iterations_(), terms, host, nullptr, neighbors));
     }
+    w.add_solvation(f, want_forces, want_stress);
     // Keep the accepted predictor input independent of displaced +U probes.
     if (record)
     {
@@ -692,7 +700,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
 
     if (d3() && d3()->periodic)
         open.reset(); // Mounted image displacements use wrapped owned rows.
-    e_disp_ = w.finish_dispersion(f, want_forces, want_stress, rows.context());
+    e_disp_ = w.finish_dispersion(f, want_forces, want_stress, d4() ? molecule.context() : rows.context());
     set_energy_ev_(energy_ev_() + e_disp_);
     internal_energy_ = energy_ev_();
     if (w.periodic_filling)

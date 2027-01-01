@@ -153,11 +153,12 @@ semiempirical.dftb2,semiempirical/dftb2-scc,DFTB+,
 semiempirical.dftb2-hubbard,semiempirical/dftb-u-γ-point-cell-stress,DFTB+,--threads 1 --size 5
 semiempirical.dftb2-d4,semiempirical/molecular-dftb2-d4,DFTB+,--size 176 --threads 1
 semiempirical.dftb2-kpoints,semiempirical/multi-k-periodic-dftb2,DFTB+,
+semiempirical.dftb2-u-kmesh,semiempirical/dftb-u,DFTB+,--size 2 --threads 1
 semiempirical.gfn0-forces,semiempirical/gfn0,xtb,--size 256
 semiempirical.gfn1,semiempirical/gfn1,xtb,--size 88
 semiempirical.gfn1-alpb,semiempirical/gfn1-alpb,xtb,--variant peptide --size 120 --threads 1
 semiempirical.gfn2,semiempirical/gfn2,xtb,
-semiempirical.gfn2-gbsa,semiempirical/gfn2-gbsa,xtb,--size 152 --threads 1
+semiempirical.gfn2-gbsa,semiempirical/gfn2-gbsa,xtb,--size 144 --threads 1
 semiempirical.gfn2-open-shell,semiempirical/gfn2,xtb,--size 384 --threads 1
 semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization,tblite,--variant peptide --size 144 --threads 1
 semiempirical.ipea-forces,semiempirical/ipea-xtb,xtb,--size 256
@@ -368,6 +369,7 @@ scf.romp2-gradient,post-hf/romp2-gradient,PySCF,--size 10 --threads 1
 scf.rks-ts-forces,dft/molecular-pbe-rks-tkatchenko-scheffler-energy,PySCF,--size 2 --threads 1
 scf.rks-d4-forces,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces,PySCF,--size 18 --threads 1
 scf.uks-d4-forces,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces,PySCF,--size 11 --threads 1
+semiempirical.dftb2-gbsa,semiempirical/dftb2-molecular-gbsa,DFTB+,--size 80 --threads 1
 semiempirical.dftb2-onsite,semiempirical/on-site-correction,DFTB+,--size 270 --threads 1
 semiempirical.dftb2-shell-scc,semiempirical/molecular-shell-resolved-scc,DFTB+,--size 5 --threads 1
 component.angle.cosine-shift-exp,force-fields/exponentially-shifted-cosine-angle-cosine-shift-exp,LAMMPS,--size 37 --steps 100 --threads 1

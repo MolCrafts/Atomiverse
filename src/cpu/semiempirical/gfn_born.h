@@ -19,6 +19,8 @@ namespace ATV::cpu::semiempirical::internal
 struct Gfn1System;
 
 double molecular_cutoff(const Frame& frame);
+// Intrinsic solvent radius in Angstrom for a supported GFN atomic number.
+double intrinsic_radius(int number);
 
 // All quantities in atomic units. Geometry factors and their derivatives
 // stay fixed while the SCC charges change.

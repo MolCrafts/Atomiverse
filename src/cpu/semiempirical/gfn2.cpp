@@ -544,13 +544,15 @@ void GFN2::set_spin_polarization(double scale)
 
 void GFN2::set_solvation(std::optional<GBSA> model)
 {
+    if (model && (!model->solvent || *model != GBSA{*model->solvent}))
+        throw std::invalid_argument("GFN2: choose a fitted GBSA solvent by name without changing the parameters");
     if (model == solvation_)
         return;
     if (model && boundary_ != DftbBoundary::cluster)
         throw std::invalid_argument("GFN2 GBSA requires cluster boundary");
     if (evaluation_)
         throw std::logic_error("GFN2: set solvation before build");
-    solvation_ = model;
+    solvation_ = std::move(model);
     reach_.reset();
     clear_results_();
 }
@@ -2693,7 +2695,7 @@ void GFN2::build(const BuildContext& ctx)
     evaluation_ = std::make_shared<Evaluation>(*this, ctx.frame);
     evaluation_->prepare(ctx, shells, nbf);
     if (solvation_)
-        evaluation_->solvent.emplace(solvation_->solvent(), n);
+        evaluation_->solvent.emplace(*solvation_->solvent, n);
 }
 
 void GFN2::invalidate_inputs(InputChange changes, const BuildContext& ctx)

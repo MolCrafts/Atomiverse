@@ -119,15 +119,20 @@ double molecular_cutoff(const Frame& frame)
     return std::max(diameter * 1.001 + .01, minimum);
 }
 
-void GfnBorn::set_site(std::size_t i, int number, int column)
+double intrinsic_radius(int number)
 {
-    auto& site = sites_[i];
-    site.element = column;
     // Intrinsic radii [Angstrom] used in the solvent fits. In particular H
     // differs from half the tabulated D3 pair distance (1.09115 Angstrom).
     constexpr double radii[] = {0.,      1.09155, 0., 0., 0., 0., 1.45515, 1.31125, 1.24085,
                                 1.14980, 0.,      0., 0., 0., 0., 1.75085, 1.65535};
-    site.radius = radii[number] * kAngstromInBohr;
+    return radii[number];
+}
+
+void GfnBorn::set_site(std::size_t i, int number, int column)
+{
+    auto& site = sites_[i];
+    site.element = column;
+    site.radius = intrinsic_radius(number) * kAngstromInBohr;
     site.screened = site.radius * screening_[column];
     site.surface_radius = site.radius + probe_ * kAngstromInBohr;
     site.tension = 4 * std::numbers::pi * 1e-5 * surface_[column];

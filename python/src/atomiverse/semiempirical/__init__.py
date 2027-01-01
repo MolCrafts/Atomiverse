@@ -261,9 +261,11 @@ DftbSkSet = _cpp.DftbSkSet
 
 #: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
 DftbD3 = _cpp.DftbD3
+
+#: Molecular D4(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
 DftbD4 = _cpp.DftbD4
 
-#: Fitted molecular solvent for ``GFN2.set_solvation`` in the equal-volume standard state.
+#: Select a fitted solvent by name for GFN2 or supply explicit cavity parameters for DFTB2.
 GBSA = _cpp.GBSA
 
 #: Shell integrals [Ha] for the molecular on-site correction.

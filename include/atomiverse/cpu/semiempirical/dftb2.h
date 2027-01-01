@@ -3,10 +3,12 @@
 #pragma once
 
 #include <array>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -68,6 +70,37 @@ struct DftbOnsiteIntegral
     int z;                     ///< Atomic number (H, C, N or O).
     std::vector<double> uu_ha; ///< Parallel-spin integrals [Ha].
     std::vector<double> ud_ha; ///< Opposite-spin integrals [Ha].
+};
+
+/// @brief Generalized Born solvent and a solvent-accessible surface for a molecule.
+struct GBSA
+{
+    /// @brief Select a fitted GFN2 solvent in the equal-volume standard state.
+    /// @param name Solvent name such as "water" or "acetone".
+    /// @throws std::invalid_argument if the fit is unavailable.
+    explicit GBSA(std::string_view name);
+    GBSA() : GBSA(0., {}, 0.) {}
+
+    /// @brief Specify the DFTB2 reaction field and surface explicitly.
+    /// @param epsilon Relative permittivity.
+    /// @param intrinsic Intrinsic radii by atomic number [Å].
+    /// @param tension Surface energy density [eV/Å²].
+    /// @param probe Solvent probe radius [Å].
+    /// @param width Surface half-width [Å].
+    GBSA(double epsilon, std::map<int, double> intrinsic, double tension, double probe = 1.4, double width = 0.)
+        : dielectric(epsilon), radii(std::move(intrinsic)), surface_tension(tension), probe_radius(probe),
+          smoothing(width)
+    {
+    }
+
+    bool operator==(const GBSA&) const = default;
+
+    std::optional<std::string> solvent; ///< Name for a fitted solvent, empty for explicit parameters.
+    double dielectric;                  ///< Relative permittivity of the solvent.
+    std::map<int, double> radii;        ///< Intrinsic radii by atomic number [Å].
+    double surface_tension;             ///< DFTB2 surface energy density [eV/Å²]. GFN2 uses element-specific fits.
+    double probe_radius;                ///< Solvent probe radius [Å].
+    double smoothing;                   ///< Surface half-width [Å]. Zero uses exact spherical patches.
 };
 
 /// @brief D3(BJ) dispersion correction of `DFTB2`, with the published
@@ -202,12 +235,12 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return False for on-site corrections or for +U outside a Γ lattice.
     bool provides_system_stress() const override;
 
-    /// @brief Shell SCC, open-shell 3ob and D4 need a full list spanning the molecule.
+    /// @brief GBSA, shell SCC, open-shell 3ob and D4 need a full list spanning the molecule.
     ///        Periodic 3ob and D3 share one full image list.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
         const bool spin_3ob = sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1;
-        return shell_resolved_scc_ || spin_3ob || d4() || neighbor_cutoff() > 0 ? this : nullptr;
+        return solvation() || shell_resolved_scc_ || spin_3ob || d4() || neighbor_cutoff() > 0 ? this : nullptr;
     }
     /// @return Maximum range of periodic 3ob and D3 interactions [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
@@ -288,13 +321,23 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Its parameters; empty without one.
     [[nodiscard]] const std::optional<Dispersion>& dispersion() const { return dispersion_; }
 
+    /// @brief Couple a reaction field to the molecular charge loop.
+    /// @param solvent Dielectric and cavity parameters, or std::nullopt for vacuum.
+    void set_solvation(std::optional<GBSA> solvent);
+    /// @return Solvent parameters, empty in vacuum.
+    [[nodiscard]] const std::optional<GBSA>& solvation() const;
+    /// @return Electrostatic reaction energy at the accepted charges [Frame energy units].
+    [[nodiscard]] double last_e_gb() const;
+    /// @return Surface free energy [Frame energy units].
+    [[nodiscard]] double last_e_surface() const;
+
     /// @brief Sample the Brillouin zone.
     ///
     /// Folding ±k changes neither energy nor forces, because the folded entry
     /// stands for its own conjugate partner (\(P(-k)=\overline{P(k)}\)). The
     /// full mio mesh also arms the imaginary-residue check of the gradient.
-    /// For ThreeOb or at positive electronic temperature, changing the mesh clears the
-    /// previous results and SCC convergence status.
+    /// For ThreeOb, with +U or at positive electronic temperature, a mesh
+    /// change clears the previous results and SCC convergence status.
     /// @param k_points Mesh with at least one point per axis. Default Γ alone,
     ///        which uses the real solver.
     /// @throws std::invalid_argument for an empty axis, or for a cluster with more than Γ.
@@ -344,9 +387,11 @@ class DFTB2 : public cpu::Semiempirical,
     ///   N_A = 2\,n_{\mathrm{AO},A}
     /// \]
     ///
-    /// Its forces are central differences of the total energy. In a Γ
-    /// lattice the stress includes the strain response of the populations
-    /// from two SCC solves with opposite atomic potential shifts.
+    /// On a mesh, sum the Mulliken populations with the k-point weights
+    /// before applying the correction. Forces use central differences of
+    /// the corrected energy with a new SCC at each displacement. Stress
+    /// requires a Γ-only lattice and includes the strain response of the
+    /// populations from two SCC solves with opposite atomic potential shifts.
     /// @param w_ha Spin constants per element [Ha]. An open shell and a triplet
     ///        response need them; empty is allowed otherwise. The published PBE
     ///        table is `basis_data::kDftbSpinConstantsPbeHa`.
@@ -404,6 +449,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param frame Geometry; kStress receives the extensive virial [eV].
     /// @return Intensive Voigt stress in Frame pressure units [eV/Å³ without
     ///         units].
+    /// @throws std::runtime_error for +U outside a Γ-only lattice.
     std::array<double, 6> calc_stress(Frame& frame);
 
     using cpu::Driver<ATV::scc::Phase>::build;
@@ -481,8 +527,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param ctx Driver launch context (non-owning `frame` + services).
     /// @throws std::invalid_argument when an open shell has no spin constants
     ///         or when the Frame is empty.
-    /// @throws std::runtime_error when the SCC does not converge, or for +U
-    ///         on a mesh beyond Γ.
+    /// @throws std::runtime_error when the SCC does not converge.
     void launch(const LaunchContext& ctx) override;
 
     /// @brief `QmEvaluator` name token; same as `name()` (`"dftb2"`).

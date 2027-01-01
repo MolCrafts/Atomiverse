@@ -240,6 +240,7 @@
 ::: ATV::cpu::semiempirical::DFTB3
 ::: ATV::cpu::semiempirical::DFTB3::td_casida
 ::: ATV::cpu::semiempirical::DftbD3
+::: ATV::cpu::semiempirical::GBSA
 ::: ATV::cpu::semiempirical::DftbD4
 ::: ATV::cpu::semiempirical::DftbOnsiteIntegral
 ::: ATV::cpu::semiempirical::GasteigerCharges
@@ -255,7 +256,6 @@
 ::: ATV::cpu::semiempirical::GFN1::last_solvation_energy
 ::: ATV::cpu::semiempirical::GFN1::set_solvation
 ::: ATV::cpu::semiempirical::GFN1::solvation
-::: ATV::cpu::semiempirical::GBSA
 ::: ATV::cpu::semiempirical::GFN2
 ::: ATV::cpu::semiempirical::GFN2::set_solvation
 ::: ATV::cpu::semiempirical::GFN2::solvation
