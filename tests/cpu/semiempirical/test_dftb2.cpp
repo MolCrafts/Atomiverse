@@ -11,6 +11,7 @@
 #include <optional>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -22,6 +23,10 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#ifdef ATV_HAS_EVALUATE
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#endif
 
 #include "cpu/semiempirical/dftb2_helpers.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
@@ -153,6 +158,53 @@ TEST(DFTB2, LastElectronCountClearsAfterFailedDoubletEvaluation)
         EXPECT_EQ(ion.last_electron_count(), 0.);
     }
 }
+
+#ifdef ATV_HAS_EVALUATE
+TEST(DFTB2, LastElectronCountClearsWhenMountedEvaluationRejectsSpecies)
+{
+    // DFTB+ 26.1, mio-1-1 and 3ob-3-1, H2 at 1.06 A. Each H contributes 1 e
+    // to dftbp_get_ref_charges. Subtract 1 e for the doublet cation.
+    for (auto sk : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        SCOPED_TRACE(sk == DftbSkSet::MioSketch ? "mio" : "3ob");
+        for (auto [charge, temperature] : {std::pair{0, 0.}, {0, 300.}, {1, 0.}})
+        {
+            SCOPED_TRACE(charge);
+            SCOPED_TRACE(temperature);
+            DFTB2 method{sk, DftbBoundary::cluster, charge, charge + 1, temperature};
+            if (charge)
+            {
+                auto spin = basis_data::kDftbSpinConstantsPbeHa;
+                std::erase_if(spin, [](const auto& row) { return row.z == 7; });
+                method.set_spin(std::move(spin), true);
+            }
+            auto evaluate = [&](int z) {
+                auto frame = qm::make_h2(1.06);
+                frame.span(kAtom_atomic_number)[1] = z;
+                cpu::Evaluate driver;
+                driver.set_units("metal");
+                if (charge && sk == DftbSkSet::ThreeOb)
+                    driver.set_neighbor(cpu::NeighborList<>{5., 0.2});
+                driver.set_evaluator_ref(method);
+                driver.run(frame);
+            };
+            evaluate(1);
+            EXPECT_NEAR(method.last_electron_count(), 2. - charge, 1e-10);
+            // Switching H to O changes the electron parity at fixed multiplicity.
+            qm::expect_throw_has<std::runtime_error>([&] { evaluate(8); }, {"multiplicity"});
+            EXPECT_EQ(method.last_electron_count(), 0.);
+            evaluate(1);
+            EXPECT_NEAR(method.last_electron_count(), 2. - charge, 1e-10);
+            if (charge)
+            {
+                // NH+ has the right parity but lacks nitrogen spin constants.
+                qm::expect_throw_has<std::invalid_argument>([&] { evaluate(7); }, {"Z=7"});
+                EXPECT_EQ(method.last_electron_count(), 0.);
+            }
+        }
+    }
+}
+#endif
 
 TEST(DFTB2, SetKPointsRejectsEmptyAxisAndClusterMesh)
 {
