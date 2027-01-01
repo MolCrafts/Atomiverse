@@ -116,7 +116,8 @@ the individual probabilities for each spin.
 
 ## Orbital spectrum
 
-Read the levels and occupations from the same converged calculation.
+Return to the phosphine sulfide Frame from the first example. Read the
+levels and occupations from the same converged calculation.
 
 ```python
 method = atv.semiempirical.GFN2(electronic_temperature=300)
