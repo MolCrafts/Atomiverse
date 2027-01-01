@@ -404,6 +404,7 @@ md.qeq-shielded,force-fields/shielded-qeq-for-neutral-reaxff-charges,LAMMPS,--si
 md.qeq-shielded-single,force-fields/shielded-qeq-for-neutral-reaxff-charges,LAMMPS,--size 37 --threads 1 --warmup 1 --repeats 5
 component.dihedral.spherical,force-fields/spherical-coupled-torsions,LAMMPS,--size 36 --steps 200 --threads 1
 semiempirical.ipea-open-shell,semiempirical/ipea-xtb,xtb,--size 160 --threads 1
+semiempirical.ipea-ps,semiempirical/ipea-xtb-phosphorus-and-sulfur,tblite,--size 65 --threads 1
 component.angle.fourier-simple,force-fields/single-fourier-angle-with-real-order,LAMMPS,--size 36 --steps 400 --threads 1
 component.angle.dipole,force-fields/permanent-dipole-angle,LAMMPS,--size 36 --steps 100 --threads 4
 pw.projected-bands,dft/pw-projected-bands-and-löwdin-populations,Quantum ESPRESSO,--variant sic --size 2 --threads 1

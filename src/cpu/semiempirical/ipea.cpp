@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/ipea.cpp
-/// IPEA-xTB energy, analytic nuclear forces, and ΔSCC VIP/VEA (organic H/C/N/O).
+/// IPEA-xTB energy, analytic nuclear forces, and ΔSCC VIP/VEA (H/C/N/O/P/S).
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -46,6 +46,7 @@ using basis_data::kIpeaD3s8;
 using basis_data::kIpeaElements;
 using basis_data::kIpeaEtempK;
 using basis_data::kIpeaGExp;
+using basis_data::kIpeaKd;
 using basis_data::kIpeaKdiff;
 using basis_data::kIpeaKEn;
 using basis_data::kIpeaKp;
@@ -64,17 +65,15 @@ const IpeaElement& element_row(int z)
             return kIpeaElement;
     }
     throw std::runtime_error("IPEA: unsupported element Z=" + std::to_string(z) +
-                             " (static organic tables cover H/C/N/O only; add a row to "
-                             "basis_data/ipea_tables.h)");
+                             ". Use H/C/N/O/P/S or extend basis_data/ipea_tables.h.");
 }
 
 double kshell(int la, int lb)
 {
     if ((la == 0 && lb == 1) || (la == 1 && lb == 0))
         return kIpeaKsp;
-    const double ka = (la == 0) ? kIpeaKs : kIpeaKp;
-    const double kb = (lb == 0) ? kIpeaKs : kIpeaKp;
-    return 0.5 * (ka + kb);
+    constexpr std::array factors{kIpeaKs, kIpeaKp, kIpeaKd};
+    return 0.5 * (factors.at(la) + factors.at(lb));
 }
 
 double hscale_pair(const IpeaElement& ea, int ish, const IpeaElement& eb, int jsh)
