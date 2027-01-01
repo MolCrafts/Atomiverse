@@ -5,6 +5,8 @@
 #include <cmath>
 #include <deque>
 #include <stdexcept>
+#include <utility>
+#include <vector>
 
 #include <xtensor/views/xview.hpp>
 
@@ -14,6 +16,8 @@
 #include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/pulay.h"
 #include "atomiverse/cpu/linalg/pulay_coefficients.h"
+#include "atomiverse/cpu/scf/cart.h"
+#include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/rhf.h"
 #include "geometries.h"
 
@@ -52,11 +56,19 @@ inline Result all_electron(const Frame& frame)
     hf.calc_energy(frame);
     if (!hf.converged())
         throw std::runtime_error("All-electron RHF did not converge");
+    // RHF measures E and the residual before advancing the determinant.
+    // Replay to that input density so the exported projector belongs to E.
+    const int cycles = hf.iterations();
+    const double energy = hf.energy();
+    const double residual = hf.diis_error();
+    hf.set_max_iter(cycles - 1);
+    hf.calc_energy(frame);
+    if (hf.iterations() != cycles - 1)
+        throw std::runtime_error("Could not reproduce the accepted RHF density");
     const auto& det = hf.determinant();
     const auto& eps = det.orbital_energies(alpha);
     const auto occupied = det.n_electrons(alpha);
-    return {hf.energy(), hf.iterations(), hf.diis_error(), eps(occupied) - eps(occupied - 1), det.density_total(), 0, 0,
-            {}};
+    return {energy, cycles, residual, eps(occupied) - eps(occupied - 1), det.density_total(), 0, 0, {}};
 }
 
 // An unmixed update diagonalizes F(P) C = S C eps. With a complete C,
@@ -74,6 +86,60 @@ inline RealMatrix physical_fock(RHF& step, const Frame& frame, const RealMatrix&
     const RealMatrix sc = dot(s, det.coefficients(alpha));
     const RealMatrix weighted = sc * eps;
     return dot(weighted, transpose(sc));
+}
+
+// Cache the linear response G_ij,kl = (ij|kl) - (ik|jl)/2 once per
+// geometry. Each unordered pair of shell pairs needs one integral call.
+inline RealMatrix coulomb_exchange(const std::vector<native::Shell>& shells)
+{
+    const int n = static_cast<int>(shells.size());
+    std::vector<native::ShellBlock> blocks;
+    for (int i = 0; i < n; ++i)
+    {
+        const auto& ao = shells[i];
+        if (ao.cart == 0)
+            blocks.push_back(
+                {ao.n_prim, ao.alpha, ao.coeff, {ao.center[0], ao.center[1], ao.center[2]}, ao.l, n_cart_of(ao.l), i});
+    }
+    std::vector<std::pair<int, int>> pairs;
+    for (int i = 0; i < static_cast<int>(blocks.size()); ++i)
+    {
+        for (int j = 0; j <= i; ++j)
+            pairs.emplace_back(i, j);
+    }
+    xt::xtensor<double, 4> eri = xt::zeros<double>({n, n, n, n});
+    std::vector<double> buffer;
+    for (const auto& [ia, ib] : pairs)
+    {
+        const auto& a = blocks[ia];
+        const auto& b = blocks[ib];
+        for (const auto& [ic, id] : pairs)
+        {
+            if (ic > ia || (ic == ia && id > ib))
+                break;
+            const auto& c = blocks[ic];
+            const auto& d = blocks[id];
+            buffer.assign(static_cast<std::size_t>(a.n_cart) * b.n_cart * c.n_cart * d.n_cart, 0);
+            native::eri_block(a, b, c, d, buffer.data());
+            for (std::size_t t = 0; t < buffer.size(); ++t)
+            {
+                auto index = t;
+                const auto component = [&index](const native::ShellBlock& block) {
+                    const int ao = block.ao_start + static_cast<int>(index % block.n_cart);
+                    index /= block.n_cart;
+                    return ao;
+                };
+                const int l = component(d);
+                const int k = component(c);
+                const int j = component(b);
+                const int i = component(a);
+                eri(i, j, k, l) = eri(j, i, k, l) = eri(i, j, l, k) = eri(j, i, l, k) = buffer[t];
+                eri(k, l, i, j) = eri(l, k, i, j) = eri(k, l, j, i) = eri(l, k, j, i) = buffer[t];
+            }
+        }
+    }
+    const xt::xtensor<double, 4> response = eri - 0.5 * xt::transpose(eri, {0, 2, 1, 3});
+    return xt::reshape_view(response, {n * n, n * n});
 }
 
 struct Iteration
@@ -134,22 +200,26 @@ inline Result frozen_space(const Frame& frame)
     const RealMatrix fc = physical_fock(step, frame, s, pc);
     const RealMatrix h = dot(transpose(a), dot(fc, a));
     const double offset = step.energy();
+    const RealMatrix response = coulomb_exchange(*hf.result_handle().shells);
     std::deque<Iteration> pairs;
     double previous = offset;
     for (int cycle = 0; cycle <= max_cycles; ++cycle)
     {
         // Contract in AO space first. This gives exactly the active Fock
         // without forming a second four-index tensor.
-        const RealMatrix p = pc + dot(a, dot(d, transpose(a)));
-        const RealMatrix f = dot(transpose(a), dot(physical_fock(step, frame, s, p), a));
+        const RealMatrix valence = dot(a, dot(d, transpose(a)));
+        const auto g = dot(response, xt::flatten(valence));
+        const RealMatrix f = h + dot(transpose(a), dot(xt::reshape_view(g, s.shape()), a));
         const double active = 0.5 * xt::sum(d * (h + f))();
         const double total = offset + active;
         const RealMatrix error = linalg::diis_error(f, d, identity, identity);
         const double residual = xt::norm_l2(error)();
-        if (!(std::abs(total - step.energy()) < 1e-9))
-            throw std::runtime_error("AO and frozen-space energies disagree");
         if (cycle > 0 && std::abs(total - previous) < energy_tol && residual < residual_tol)
         {
+            const RealMatrix p = pc + valence;
+            const RealMatrix check = dot(transpose(a), dot(physical_fock(step, frame, s, p), a));
+            if (!(std::abs(total - step.energy()) < 1e-9 && xt::norm_l2(check - f)() < 1e-9))
+                throw std::runtime_error("AO and frozen-space energies or Fock matrices disagree");
             const auto levels = linalg::diagonalize_fock(f, identity).first;
             return {total, cycle, residual, levels(6) - levels(5), p, offset, active, pc, {eps(0), eps(1)}};
         }
