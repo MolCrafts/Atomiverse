@@ -166,6 +166,7 @@ semiempirical.gfn2-fermi,semiempirical/gfn2-molecular-fermi-filling,xtb,--size 2
 semiempirical.gfn2-alpb,semiempirical/gfn2-alpb,xtb,--variant peptide --size 120 --threads 1
 semiempirical.gfn2-multipoles,semiempirical/gfn2-molecular-dipole-and-quadrupole,xtb,--size 128 --threads 1
 semiempirical.gfn2-cpcmx,semiempirical/gfn2-cpcm-x-in-water,xtb,--size 128 --threads 1
+semiempirical.gfn2-gbsa,semiempirical/gfn2-gbsa,xtb,--size 128 --threads 1
 semiempirical.gfn2-open-shell,semiempirical/gfn2,xtb,--size 384 --threads 1
 semiempirical.gfn2-periodic,semiempirical/gfn2-periodic-energy-and-forces,tblite,--size 3 --threads 1
 semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization,tblite,--variant peptide --size 144 --threads 1
@@ -180,6 +181,7 @@ semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells,xtb,--size 960 --
 component.bond.squared-distance,force-fields/harmonic-bond-in-squared-distance,LAMMPS,--size 36 --steps 2000 --threads 1
 scf.hf-diis,hartree-fock/diis,PySCF,--size 88 --variant plus --threads 1
 scf.g0w0-linearized,excited-states/g0w0-spectral,PySCF,--size 16 --threads 1
+semiempirical.dftb3-d3,semiempirical/dftb3-d3-bj-dispersion,DFTB+,--size 76 --threads 1
 semiempirical.dftb3-charge,semiempirical/dftb3-charge,DFTB+,--variant acetate --size 341 --threads 1
 semiempirical.dftb3-damping,semiempirical/dftb3-γ-h-dampxh,DFTB+,--size 56 --steps 1 --threads 1
 semiempirical.dftb3-nve,semiempirical/dftb3-live-evaluators,DFTB+,--size 256 --threads 1
@@ -385,6 +387,7 @@ scf.uks-d4-forces,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forc
 semiempirical.dftb2-gbsa,semiempirical/dftb2-molecular-gbsa,DFTB+,--size 80 --threads 1
 semiempirical.dftb2-onsite,semiempirical/on-site-correction,DFTB+,--size 270 --threads 1
 semiempirical.lc-dftb,semiempirical/molecular-lc-dftb,DFTB+,--size 160 --threads 1
+semiempirical.dftb2-ps,semiempirical/sk-beyond-h-c-n-o,DFTB+,--size 32 --threads 1
 semiempirical.dftb2-shell-scc,semiempirical/molecular-shell-resolved-scc,DFTB+,--size 5 --threads 1
 component.angle.cosine-shift-exp,force-fields/exponentially-shifted-cosine-angle-cosine-shift-exp,LAMMPS,--size 37 --steps 100 --threads 1
 md.nph,molecular-dynamics/nph-lammps-fix-nph,LAMMPS,--variant bath --size 36 --steps 100 --threads 1

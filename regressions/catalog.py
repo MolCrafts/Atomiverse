@@ -563,6 +563,12 @@ def rhf_sto3g():
     return method
 
 
+def dftb3_d3(method):
+    periodic = method.boundary == atv.semiempirical.DftbBoundary.lattice
+    method.set_dispersion(atv.semiempirical.DftbD3(periodic=periodic, three_body=True, cutoff=8.0))
+    return method
+
+
 def dftb3_stress():
     se = atv.semiempirical
     method = se.DFTB3(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
@@ -613,6 +619,12 @@ def gfn2_cpcmx(frame):
     method.set_solvation(atv.semiempirical.CPCMX("water"))
     method.calc_energy(frame)
     return method.last_energy()
+
+
+def gfn2_gbsa():
+    method = atv.semiempirical.GFN2()
+    method.set_solvation(atv.semiempirical.GBSA("water"))
+    return method
 
 
 def gfn2_field():
@@ -3512,6 +3524,7 @@ METHODS = [
     Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2]), frozenset({SYMMETRY}), (_SQM,)),
     Method("lc-dftb", water, energy_only(_lc_dftb), frozenset({SYMMETRY, SIZE}), (_SQM,)),
     Method("dftb2-hubbard", _skew_water, evaluator(_dftb2_hubbard), frozenset({STRESS}), (_SQM,)),
+    Method("dftb2-ps", phosphine_sulfide, evaluator(lambda: dftb2("cluster")), _ISOLATED, (_SQM,), separation=800.0),
     Method("dftb2-gbsa", water, evaluator(dftb2_gbsa), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-shell-scc", water, evaluator(dftb2_shell_scc), _ISOLATED, (_SQM,)),
     # Axial strains keep the laboratory field fixed when the cell is put in triangular form.
@@ -3526,6 +3539,9 @@ METHODS = [
     Method("dftb2-d3-atm", _skew_water, evaluator(lambda: _dftb_d3(True)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),
     Method("dftb3-charge", methanoate, evaluator(lambda: atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, charge=-1)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("dftb3-d3", water, evaluator(lambda: dftb3_d3(dftb3())), _ISOLATED, (_SQM,)),
+    Method("dftb3-d3-lattice", water_box, evaluator(lambda: dftb3_d3(dftb3_kmesh())), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("dftb3-d3-stress", _skew_water, evaluator(lambda: dftb3_d3(dftb3_stress())), frozenset({STRESS}), (_SQM,)),
     Method("dftb3-diagonal", water, evaluator(dftb3_diagonal), _ISOLATED, (_SQM,)),
     Method("dftb3-fermi", water, evaluator(lambda: atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, electronic_temperature=10000)), _ISOLATED, (_SQM,)),
     Method("dftb3-fractional", water, evaluator(lambda: dftb3(3.5)), _ISOLATED, (_SQM,)),
@@ -3557,6 +3573,7 @@ METHODS = [
     Method("gfn2-fermi", lambda: hydrogen(2.5), evaluator(lambda: atv.semiempirical.GFN2(electronic_temperature=10000)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn2-alpb", water, evaluator(gfn2_alpb), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-cpcmx", water_box, energy_only(gfn2_cpcmx), frozenset({SYMMETRY}), (_SQM,)),
+    Method("gfn2-gbsa", water, evaluator(gfn2_gbsa), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-field", water, evaluator(gfn2_field), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-periodic", _skew_water, evaluator(gfn2_lattice), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn2-stress", water_box, evaluator(gfn2_lattice), frozenset({FORCE, STRESS}), (_SQM,)),

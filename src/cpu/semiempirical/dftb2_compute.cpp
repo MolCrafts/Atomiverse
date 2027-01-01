@@ -8,7 +8,6 @@
 #include <cmath>
 #include <cstddef>
 #include <functional>
-#include <limits>
 #include <optional>
 #include <stdexcept>
 
@@ -56,9 +55,7 @@ class PeriodicRows
             return;
         if (!mounted)
         {
-            // Pad only the candidate radius because the cell list has a strict distance bound.
-            const double pad = 16 * std::numeric_limits<StorageReal>::epsilon() * std::max(reach_, extent);
-            snapshot_.emplace(frame, reach_ + pad, NeighborListMode::Full);
+            snapshot_.emplace(frame, internal::DftbImages::snapshot_reach(reach_, extent), NeighborListMode::Full);
             context_ = &local_.emplace(snapshot_->context());
             return;
         }

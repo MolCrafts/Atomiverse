@@ -469,6 +469,27 @@ def test_electric_field(hydrogen):
         lattice.set_electric_field(field)
 
 
+def test_mio_phosphine_sulfide():
+    xyz = np.array([[0, 0, 0], [0.12, -0.08, 1.94], [1.31, 0.03, -0.53], [-0.62, 1.18, -0.44], [-0.71, -1.11, -0.48]])
+    atoms = dict(zip("xyz", xyz.T.copy(), strict=True))
+    atoms["atomic_number"] = np.array([15, 16, 1, 1, 1], dtype=np.uint32)
+    frame = molpy.Frame({"atoms": atoms})
+    frame.box = molpy.Box.cube(12.0)
+    frame.meta["units_style"] = "metal"
+    method = _cluster()
+    forces = method.calc_forces(frame)
+    assert forces.shape == (5, 3)
+    assert method.last_energy() == frame.meta["energy"]
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")]))
+    method.set_shell_resolved_scc(True)
+    with pytest.raises(ValueError, match="atomic SCC"):
+        method.calc_forces(frame)
+    se = atv.semiempirical
+    with pytest.raises(ValueError, match="boundary=cluster"):
+        se.DFTB2(se.DftbSkSet.mio).calc_forces(frame)
+
+
 def test_hubbard_mesh_forces_without_stress(hydrogen):
     se = atv.semiempirical
     method = se.DFTB2(se.DftbSkSet.mio)

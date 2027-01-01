@@ -1274,6 +1274,36 @@ def test_gfn1_bond_orders():
     assert np.isnan(saved[0, 1])
 
 
+def test_gbsa_rejects_wrong_parameter_form():
+    with pytest.raises(ValueError, match="fitted"):
+        atv.semiempirical.GFN2().set_solvation(atv.semiempirical.GBSA(78.4, {1: 1.2}, 0.002))
+    with pytest.raises(ValueError, match="explicit"):
+        atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio).set_solvation(atv.semiempirical.GBSA("water"))
+
+
+def test_gfn2_gbsa():
+    frame = _make_h2_frame(0.78)
+    method = atv.semiempirical.GFN2()
+    assert method.solvation is None
+    method.set_solvation(atv.semiempirical.GBSA("water"))
+    assert method.solvation.solvent == "water"
+    forces = method.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    assert method.last_energy() == frame.meta["energy"]
+    assert np.isfinite(method.last_solvation_energy())
+    with pytest.raises(ValueError, match="solvent"):
+        atv.semiempirical.GBSA("missing")
+    method.set_solvation(atv.semiempirical.GBSA("acetone"))
+    assert np.isnan(method.last_energy())
+    assert method.calc_energy(frame).converged
+    method.set_solvation(None)
+    assert np.isnan(method.last_solvation_energy())
+    assert method.calc_energy(frame).converged
+    assert method.last_solvation_energy() == 0.0
+
+
 def test_gfn1_alpb():
     frame = _make_h2_frame(0.78)
     method = atv.semiempirical.GFN1(electronic_temperature=300)
