@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <ranges>
 #include <stdexcept>
 #include <string>
 #include <utility>
@@ -310,16 +311,11 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
                     if (p.dist * VoronoiShear::kSpanRatio >= 2 * rmax)
                         break;
                     shear.align(p.nrm.data(), p.dist, box);
-                    if (shear.axis() >= 0)
-                        break;
-                }
-                if (shear.axis() >= 0)
-                {
-                    for (auto& face : cell)
-                    {
-                        for (auto& point : face)
-                            point[shear.axis()] += shear.shift(point.data());
-                    }
+                    if (shear.axis() < 0)
+                        continue;
+                    for (auto& point : std::views::join(cell))
+                        point[shear.axis()] += shear.shift(point.data());
+                    break;
                 }
             }
             for (Plane& p : planes)
