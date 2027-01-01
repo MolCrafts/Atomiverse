@@ -299,6 +299,7 @@
 ::: ATV::cpu::semiempirical::GFN2::boundary
 ::: ATV::cpu::semiempirical::GFN2::calc_stress
 ::: ATV::cpu::semiempirical::IPEA
+::: ATV::cpu::semiempirical::NDDODiagonalizer::spectrum_packed
 ::: ATV::cpu::semiempirical::RM1
 ::: ATV::cpu::semiempirical::SlaterKosterSet
 ::: ATV::cpu::xc::evaluate_xc
@@ -349,4 +350,5 @@
 ::: ATV::scf::RTSample
 ::: ATV::scf::RTTrajectory
 ::: ATV::semiempirical::NddoControls
+::: ATV::semiempirical::NDDOResult
 ::: ATV::semiempirical::SccControls

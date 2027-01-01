@@ -118,6 +118,15 @@ class Dftb2ElectronCount(Case):
     needs = ("ATV_BUILD_SEMIEMPIRICAL",)
 
 
+@dataclass(frozen=True)
+class NddoElectronCount(Case):
+    name: str
+    method: str
+    charge: int = 0
+    multiplicity: int = 1
+    needs: tuple[str, ...] = ("ATV_BUILD_SEMIEMPIRICAL",)
+
+
 class ProjectedSolid(Case):
     name = "mass-projection"
     needs = ("ATV_BUILD_MD", "ATV_BUILD_FEM", "ATV_BUILD_POTENTIALS")
@@ -136,6 +145,12 @@ class DrivenNph(Case):
 ROWS = [
     AdiabaticPath(),
     Dftb2ElectronCount(),
+    NddoElectronCount("am1-orbitals", "AM1"),
+    NddoElectronCount("am1-doublet-orbitals", "AM1", 1, 2),
+    NddoElectronCount("am1-triplet-orbitals", "AM1", 0, 3),
+    NddoElectronCount("mndo-orbitals", "MNDO"),
+    NddoElectronCount("pm3-orbitals", "PM3"),
+    NddoElectronCount("rm1-orbitals", "RM1"),
     HeatFlux(),
     Contact("continuum-contact", 0.001),
     ProjectedSolid(),
@@ -189,6 +204,19 @@ def test_sampling_preserves_electrons_per_cell(row, check):
     method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
     method.calc_energy(frame)
     check("electrons_per_cell", abs(method.last_electron_count() - gamma), 1e-10, "e")
+
+
+@cases("row", (row for row in ROWS if isinstance(row, NddoElectronCount)))
+def test_nddo_occupations_conserve_valence_electrons_and_spin(row, check):
+    method = getattr(atv.semiempirical, row.method)(charge=row.charge, multiplicity=row.multiplicity)
+    result = method.calc_energy(water().frame())
+    if row.multiplicity == 1:
+        electrons = result.occupations.sum()
+    else:
+        alpha, beta = result.alpha_occupations.sum(), result.beta_occupations.sum()
+        check("spin_excess", abs(alpha - beta - (row.multiplicity - 1)), 1e-10, "e")
+        electrons = alpha + beta
+    check("valence_electrons", abs(electrons - (6 + 2 - row.charge)), 1e-10, "e")
 
 
 @cases("row", (row for row in ROWS if isinstance(row, VoronoiTessellation)))

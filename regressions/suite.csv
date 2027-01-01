@@ -87,6 +87,9 @@ scf.spin,hartree-fock/uhf-molecular-energy
 scf.wb97m-v,dft/ωb97m-v-ωb97m-no-vv10
 semiempirical.am1,semiempirical/am1
 semiempirical.am1-displacements,semiempirical/fd-hessian-via-vib-hessian
+semiempirical.am1-doublet-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
+semiempirical.am1-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
+semiempirical.am1-triplet-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
 semiempirical.dftb0,semiempirical/dftb0
 semiempirical.dftb2,semiempirical/dftb2-scc
 semiempirical.dftb2-bands,semiempirical/dftb2-fixed-density-band-path
@@ -123,8 +126,11 @@ semiempirical.gfn2-spin-fermi,semiempirical/gfn2-spin-constrained-fermi-filling
 semiempirical.gfn2-spin-doublet,semiempirical/gfn2-spin-polarization
 semiempirical.ipea,semiempirical/ipea-xtb
 semiempirical.mndo,semiempirical/mndo
+semiempirical.mndo-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
 semiempirical.pm3,semiempirical/pm3
+semiempirical.pm3-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
 semiempirical.rm1,semiempirical/rm1
+semiempirical.rm1-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
 potentials.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline
 semiempirical.gfn0-fermi,semiempirical/gfn0-fractional-occupations
 semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells

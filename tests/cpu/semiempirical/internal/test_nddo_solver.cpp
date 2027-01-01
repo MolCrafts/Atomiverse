@@ -413,3 +413,33 @@ TEST(NDDOSolver, ComputeOrbitalsAtFixedReferenceDensities)
             check(beta, system.n_beta);
     }
 }
+
+TEST(NDDOSolver, ComputeOrbitalsSeparatesExchangeAndClearsBothSpinsOnReset)
+{
+    cpu::Frame atom(1);
+    atom.span(kAtom_atomic_number)[0] = 1;
+    atom.span(kAtom_x)[0] = atom.span(kAtom_y)[0] = atom.span(kAtom_z)[0] = 0;
+    NDDOSolver solver{ATV::semiempirical::SemiEmpiricalMethod::AM1, 0, 2};
+    solver.build(atom);
+    solver.scf_prepare(atom);
+    EXPECT_THROW(solver.compute_orbitals(), std::runtime_error);
+    // The initial hydrogen density is exact. Exchange cancels the self
+    // interaction only for the occupied spin, leaving J(1s,1s) for beta.
+    solver.result().converged = true;
+    solver.compute_orbitals();
+    const auto& result = solver.last_result();
+    const auto& h = *solver.system().atoms.front().params;
+    ASSERT_EQ(result.alpha_orbital_energies_ev.size(), 1u);
+    ASSERT_EQ(result.beta_orbital_energies_ev.size(), 1u);
+    EXPECT_NEAR(result.alpha_orbital_energies_ev[0], h.uss, 1e-12);
+    EXPECT_NEAR(result.beta_orbital_energies_ev[0], h.uss + h.gss, 1e-12);
+    EXPECT_TRUE(result.orbital_energies_ev.empty());
+    EXPECT_TRUE(std::isnan(result.alpha_homo_lumo_gap_ev));
+    EXPECT_TRUE(std::isnan(result.beta_homo_lumo_gap_ev));
+    solver.reset_history();
+    EXPECT_FALSE(result.converged);
+    EXPECT_TRUE(result.alpha_orbital_energies_ev.empty());
+    EXPECT_TRUE(result.beta_orbital_energies_ev.empty());
+    EXPECT_TRUE(result.alpha_occupations.empty());
+    EXPECT_TRUE(result.beta_occupations.empty());
+}
