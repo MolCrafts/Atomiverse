@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/gfn0.cpp
-/// GFN0-xTB energy + analytic nuclear gradient (H/C/N/O/P/S): Pracht 2019.
+/// GFN0-xTB energy + analytic nuclear gradient (H/C/N/O/F/P/S/Cl): Pracht 2019.
 #include "atomiverse/cpu/semiempirical/gfn0.h"
 #include "atomiverse/cpu/communication/comm.h"
 #include "atomiverse/cpu/driver/runtime.h"

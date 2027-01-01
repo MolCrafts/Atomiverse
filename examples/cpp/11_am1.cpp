@@ -78,6 +78,11 @@ try
         ATV_INFO("AM1: converged={}  E={:.6f} eV  ΔHf={:.3f} kcal/mol  "
                  "iters={}",
                  r.converged, r.total_energy_ev, r.heat_of_formation_kcal_mol, r.iterations);
+        if (const auto norm = r.dipole_norm_debye(); norm && r.dipole_debye)
+        {
+            const auto& [x, y, z] = *r.dipole_debye;
+            ATV_INFO("Dipole = ({:.6f}, {:.6f}, {:.6f}) D, magnitude = {:.6f} D", x, y, z, *norm);
+        }
     }
 
     // ── 2. Evaluate + forces (public Component path) ──────────────────

@@ -267,10 +267,12 @@ class DFTB2 : public cpu::Semiempirical,
 
     /// @brief Mix orbital Mulliken blocks and include their projected on-site energy and forces.
     /// Reapplying the same integrals in any row order preserves the last results.
+    /// At positive electronic temperature, Fermi occupations enter each block and the forces
+    /// differentiate the Mermin free energy at fixed temperature and electron count.
     /// @param rows One row per species, or nullopt to disable. Each spin matrix is symmetric
     ///        with zero ss, one entry for H and four (ss, sp, ps, pp) otherwise [Ha].
     /// @throws std::invalid_argument for invalid tables or outside restricted mio clusters
-    ///         at 0 K without Hubbard U or periodic dispersion. No stress or TD response.
+    ///         with atomic SCC. Excludes LC, Hubbard U, periodic D3, stress and TD response.
     void set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>> rows);
     /// @brief Current on-site table.
     /// @return Shell integrals [Ha], or nullopt when disabled.

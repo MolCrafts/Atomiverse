@@ -12,9 +12,9 @@
 
 using namespace ATV::cpu::semiempirical::basis_data;
 
-TEST(Gfn2XtbTables, ElementsCoverHcnofps)
+TEST(Gfn2XtbTables, ElementsAreSortedByAtomicNumber)
 {
-    constexpr int numbers[] = {1, 6, 7, 8, 9, 15, 16};
+    constexpr int numbers[] = {1, 5, 6, 7, 8, 9, 15, 16, 17};
     ASSERT_EQ(std::size(kGfn2Elements), std::size(numbers));
     for (std::size_t i = 0; i < std::size(numbers); ++i)
         EXPECT_EQ(kGfn2Elements[i].z, numbers[i]);
@@ -22,22 +22,59 @@ TEST(Gfn2XtbTables, ElementsCoverHcnofps)
 
 TEST(Gfn2XtbTables, ElementsIncludeEmptyPolarizationShells)
 {
-    // GFN2 parametrization (Bannwarth et al. 2019), P and S rows.
+    // GFN2 parametrization (Bannwarth et al. 2019), P, S and Cl rows.
     for (const auto& e : kGfn2Elements)
     {
-        if (e.z != 15 && e.z != 16)
+        if (e.z != 15 && e.z != 16 && e.z != 17)
             continue;
         ASSERT_EQ(e.n_shell, 3);
         EXPECT_EQ(e.refocc[0] + e.refocc[1], e.z - 10);
         EXPECT_EQ(e.refocc[2], 0);
         EXPECT_EQ(e.l[2], 2);
         EXPECT_EQ(e.n_prim[2], 3);
+        if (e.z == 17)
+        {
+            // xtb 6.8.0 param_gfn2-xtb.txt, Z=17, lev (eV).
+            EXPECT_DOUBLE_EQ(e.level[0], -29.278781);
+            EXPECT_DOUBLE_EQ(e.level[1], -12.673758);
+            EXPECT_DOUBLE_EQ(e.level[2], -0.240338);
+            EXPECT_DOUBLE_EQ(e.zeta[2], 2.476089);
+            EXPECT_DOUBLE_EQ(e.kcn[2], 0.1672768);
+            EXPECT_DOUBLE_EQ(e.shpoly[2], 0.38045622);
+            EXPECT_DOUBLE_EQ(e.lgam[2], 1.5);
+            EXPECT_DOUBLE_EQ(e.mpvcn, 1.);
+            continue;
+        }
         EXPECT_DOUBLE_EQ(e.zeta[2], e.z == 15 ? 1.167533 : 1.702555);
         EXPECT_DOUBLE_EQ(e.kcn[2], e.z == 15 ? 0.2429507 : 0.2007690);
         EXPECT_DOUBLE_EQ(e.shpoly[2], e.z == 15 ? 0.26397535 : 0.25993857);
         EXPECT_DOUBLE_EQ(e.lgam[2], e.z == 15 ? 0.65 : 0.75);
         EXPECT_DOUBLE_EQ(e.mpvcn, 3.);
     }
+}
+
+TEST(Gfn2XtbTables, ElementsIncludeBoronValenceShells)
+{
+    for (const auto& row : kGfn2Elements)
+    {
+        if (row.z != 5)
+            continue;
+        ASSERT_EQ(row.n_shell, 2);
+        for (int s = 0; s < 2; ++s)
+        {
+            EXPECT_EQ(row.l[s], s);
+            EXPECT_EQ(row.pqn[s], 2);
+            EXPECT_EQ(row.n_prim[s], 4);
+            EXPECT_EQ(row.refocc[s], 2 - s);
+        }
+        // xtb 6.8.0 param_gfn2-xtb.txt, Z=5, lev (eV).
+        EXPECT_DOUBLE_EQ(row.level[0], -9.224376);
+        EXPECT_DOUBLE_EQ(row.level[1], -7.419002);
+        EXPECT_EQ(row.rcov, 0.77);
+        EXPECT_EQ(row.rpoly, 0.84);
+        return;
+    }
+    FAIL() << "missing boron";
 }
 
 TEST(Gfn2XtbTables, ElementsTabulateOxygenMultipoleKernels)

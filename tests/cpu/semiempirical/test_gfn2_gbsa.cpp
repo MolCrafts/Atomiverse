@@ -74,6 +74,24 @@ TEST(Gfn2Gbsa, ConstructorRejectsUnfittedSolvent)
     EXPECT_THROW(static_cast<void>(GBSA{"ethanol"}), std::invalid_argument);
 }
 
+TEST(Gfn2Gbsa, ConstructorKeepsOnlyFittedWaterRadii)
+{
+    const GBSA water{"water"};
+    constexpr std::array fitted{1, 6, 7, 8, 9, 15, 16};
+    ASSERT_EQ(water.radii.size(), fitted.size());
+    for (int z : fitted)
+        EXPECT_TRUE(water.radii.contains(z));
+
+    for (int z : {5, 17})
+    {
+        auto frame = atv_test::semiempirical::make_h2();
+        frame.span(kAtom_atomic_number)[0] = z;
+        GFN2 method;
+        method.set_solvation(water);
+        EXPECT_THROW(method.calc_forces(frame), std::invalid_argument);
+    }
+}
+
 TEST(GFN2, SetSolvationRejectsLattice)
 {
     GFN2 method(0, 1, DftbBoundary::lattice);

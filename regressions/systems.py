@@ -10,6 +10,7 @@ import numpy as np
 MASS = {
     1: 1.008,
     2: 4.002602,
+    5: 10.81,
     6: 12.011,
     8: 15.999,
     9: 18.998403163,
@@ -242,6 +243,14 @@ def methanoate() -> System:
     return System(
         np.array([6, 8, 8, 1]),
         np.array([[0, 0, 0], [1.22, 0.08, 0.03], [-0.61, 1.12, -0.04], [-0.58, -0.94, 0.08]]),
+    )
+
+
+def chlorofluoromethane() -> System:
+    """Distorted CH2FCl with off-axis C–F and C–Cl bonds."""
+    return System(
+        np.array([6, 17, 9, 1, 1]),
+        np.array([[0, 0, 0], [0.08, -0.06, 1.83], [1.36, 0.09, -0.47], [-0.50, 0.91, -0.33], [-0.57, -0.84, -0.42]]),
     )
 
 

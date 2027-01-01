@@ -39,8 +39,10 @@ The default electronic temperature is 0 K. Above 0 K, mio clusters
 can use separate alpha and beta occupations at fixed multiplicity.
 Mio lattices and threeob clusters, including [molecular ions](#ionic-3ob),
 require a singlet for thermal filling.
-Periodic dispersion, on-site correction, +U and TD-DFTB are incompatible
-with thermal filling. Molecular D3 contributes equally to both energies.
+The [molecular on-site correction](#molecular-on-site-correction) also
+supports thermal filling for restricted mio clusters with atomic SCC.
+Periodic dispersion, +U and TD-DFTB are incompatible with thermal filling.
+Molecular D3 contributes equally to both energies.
 
 `last_electron_count()` gives the total valence electrons [e] of both
 spins per molecule or cell. At 0 K, `last_occupations()` is empty for
@@ -99,7 +101,7 @@ Setting the same mesh keeps the results.
 
 `last_entropy()` reports \(s=S/k_B\). The internal energy
 `last_internal_energy()` and the Mermin free energy
-`last_energy()` use the Frame's energy unit. All three evaluation calls
+`last_energy()` use the Frame's energy unit. Supported evaluation calls
 publish \(F=U-k_BT s\) and the gross atomic charges in electrons. At fixed temperature
 and electron count the occupation term in the derivative is
 \(\mu\,dN=0\). Thus forces are the negative gradient of F, and mechanical

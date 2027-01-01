@@ -4,6 +4,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
+#include "atomiverse/cpu/semiempirical/basis_data/gfn2_gbsa.h"
 #include "xtb_system.h"
 
 #include <algorithm>
@@ -193,8 +194,7 @@ void GfnBorn::update(const LaunchContext& ctx, std::span<const int> numbers, std
 
     // GFN1 always uses H/C/N/O/P/S order for CM5. GFN2 GBSA inserts F before P.
     constexpr std::array cm5_elements{1, 6, 7, 8, 15, 16, 9};
-    constexpr std::array gfn2_gbsa_elements{1, 6, 7, 8, 9, 15, 16};
-    const auto& elements = alpb_ || cm5_ ? cm5_elements : gfn2_gbsa_elements;
+    const auto& elements = alpb_ || cm5_ ? cm5_elements : basis_data::kGfn2GbsaElements;
     for (int i = 0; i < n; ++i)
     {
         const auto* const found = std::ranges::find(elements, numbers[i]);

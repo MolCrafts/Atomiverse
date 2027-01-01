@@ -86,6 +86,7 @@ scf.rks,dft/rks-molecular-gradient
 scf.spin,hartree-fock/uhf-molecular-energy
 scf.wb97m-v,dft/ωb97m-v-ωb97m-no-vv10
 semiempirical.am1,semiempirical/am1
+semiempirical.am1-dipole,semiempirical/nddo-molecular-dipole
 semiempirical.am1-displacements,semiempirical/fd-hessian-via-vib-hessian
 semiempirical.dftb0,semiempirical/dftb0
 semiempirical.dftb2,semiempirical/dftb2-scc
@@ -104,6 +105,7 @@ semiempirical.dftb3-displacements,semiempirical/dftb3-live-evaluators
 semiempirical.dftb3-charge,semiempirical/dftb3-charge
 semiempirical.dftb3-diagonal,semiempirical/dftb3-diagonal-third-order
 semiempirical.gfn0,semiempirical/gfn0
+semiempirical.gfn0-f-cl,semiempirical/gfn0
 semiempirical.gfn0-images,semiempirical/gfn0
 semiempirical.gfn0-neighbors,semiempirical/gfn0
 semiempirical.gfn1,semiempirical/gfn1
@@ -115,6 +117,7 @@ semiempirical.gfn1-wiberg,semiempirical/gfn1-wiberg-bond-orders
 semiempirical.gfn2,semiempirical/gfn2
 semiempirical.gfn2-fermi,semiempirical/gfn2-molecular-fermi-filling
 semiempirical.gfn2-alpb,semiempirical/gfn2-alpb
+semiempirical.gfn2-b-cl,semiempirical/gfn2
 semiempirical.gfn2-multipoles,semiempirical/gfn2-molecular-dipole-and-quadrupole
 semiempirical.gfn2-cpcmx,semiempirical/gfn2-cpcm-x-in-water
 semiempirical.gfn2-gbsa,semiempirical/gfn2-gbsa
@@ -126,8 +129,11 @@ semiempirical.gfn2-spin-fermi,semiempirical/gfn2-spin-constrained-fermi-filling
 semiempirical.gfn2-spin-doublet,semiempirical/gfn2-spin-polarization
 semiempirical.ipea,semiempirical/ipea-xtb
 semiempirical.mndo,semiempirical/mndo
+semiempirical.mndo-dipole,semiempirical/nddo-molecular-dipole
 semiempirical.pm3,semiempirical/pm3
+semiempirical.pm3-dipole,semiempirical/nddo-molecular-dipole
 semiempirical.rm1,semiempirical/rm1
+semiempirical.rm1-dipole,semiempirical/nddo-molecular-dipole
 potentials.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline
 semiempirical.gfn0-fermi,semiempirical/gfn0-fractional-occupations
 semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells
@@ -405,6 +411,7 @@ semiempirical.dftb2-ps,semiempirical/sk-beyond-h-c-n-o
 semiempirical.dftb2-gbsa,semiempirical/dftb2-molecular-gbsa
 semiempirical.dftb2-shell-scc,semiempirical/molecular-shell-resolved-scc
 semiempirical.dftb2-onsite,semiempirical/on-site-correction
+semiempirical.dftb2-onsite-fermi,semiempirical/on-site-correction
 semiempirical.lc-dftb,semiempirical/molecular-lc-dftb
 semiempirical.lc-dftb-forces,semiempirical/molecular-lc-dftb-forces
 potentials.angle-cosine-shift-exp,force-fields/exponentially-shifted-cosine-angle-cosine-shift-exp
@@ -421,6 +428,7 @@ semiempirical.stda-xtb,excited-states/stda-stddft-stda-xtb
 potentials.bond-fene-nm,force-fields/generalized-fene-bond-fene-nm
 semiempirical.dftb0-fermi,semiempirical/dftb0-molecular-fermi-filling
 semiempirical.dftb0-3ob,semiempirical/dftb0
+semiempirical.dftb0-3ob-lattice,semiempirical/dftb0-periodic
 semiempirical.dftb0-charge,semiempirical/dftb0-charge
 scf.rt-tdhf-uhf,excited-states/real-time-tdhf-uhf
 potentials.martini3,force-fields/martini-ibi

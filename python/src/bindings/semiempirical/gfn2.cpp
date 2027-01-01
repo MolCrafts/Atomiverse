@@ -19,7 +19,8 @@ void bind_gfn2(nb::module_& m)
         m, "GFN2",
         "Open shells at finite temperature use separate alpha and beta chemical potentials at spin_scale=0. "
         "Set electronic_temperature [K] for molecular Helmholtz free energy and forces. Default: "
-        "H/C/N/O/F/P/S GFN2-xTB at 0 K. Set multiplicity to one plus the number of unpaired electrons. "
+        "H/B/C/N/O/F/P/S/Cl GFN2-xTB at 0 K. B and Cl require an isolated molecule without solvation "
+        "or spin polarization. Set multiplicity to one plus the number of unpaired electrons. "
         "Standalone calls supply neighbors. On a driver, register a NeighborList whose cutoff in run units "
         "covers every unwrapped molecular distance at every step, excluding skin. "
         "Use positive skin at equality or give the cutoff extra margin. "

@@ -349,5 +349,8 @@
 ::: ATV::pw::kD2DefaultCutoffBohr
 ::: ATV::scf::RTSample
 ::: ATV::scf::RTTrajectory
+::: ATV::semiempirical::NDDOResult
+::: ATV::semiempirical::NDDOResult::dipole_debye
+::: ATV::semiempirical::NDDOResult::dipole_norm_debye
 ::: ATV::semiempirical::NddoControls
 ::: ATV::semiempirical::SccControls

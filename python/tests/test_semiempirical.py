@@ -284,6 +284,53 @@ class TestAM1:
     @pytest.mark.parametrize(
         "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
     )
+    def test_dipole_snapshots_and_failed_solve(self, factory):
+        method = factory()
+        assert method.last_result().dipole_debye is None
+        assert method.last_result().dipole_norm_debye is None
+        method.set_convergence(1e-11, 1e-12)
+        frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), _BOX_MOPAC)
+        energy = method.calc_energy(frame)
+        vector = energy.dipole_debye
+        assert vector.shape == (3,) and vector.dtype == np.float64
+        assert 1 < energy.dipole_norm_debye < 3  # water, in Debye
+        assert energy.dipole_norm_debye == pytest.approx(np.linalg.norm(vector))
+        for name in ("dipole_debye", "dipole_norm_debye"):
+            with pytest.raises(AttributeError):
+                setattr(energy, name, None)
+        vector[:] = 0
+        assert np.linalg.norm(energy.dipole_debye) > 1
+
+        frame.meta["units_style"] = "invalid"
+        with pytest.raises(ValueError, match="unknown style"):
+            method.calc_forces(frame)
+        previous = method.last_result()
+        assert previous.converged
+        np.testing.assert_array_equal(previous.dipole_debye, energy.dipole_debye)
+
+        frame.meta["units_style"] = "real"
+        assert method.calc_forces(frame).shape == (3, 3)
+        forces = method.last_result()
+        np.testing.assert_allclose(forces.dipole_debye, energy.dipole_debye, atol=1e-8, rtol=0)
+        method.set_max_iter(1)
+        with pytest.raises(RuntimeError, match="did not converge"):
+            method.calc_energy(frame)
+        failed = method.last_result()
+        assert not failed.converged and failed.dipole_debye is None and failed.dipole_norm_debye is None
+        assert method.has_density()
+        method.set_max_iter(300)
+        assert method.calc_energy(frame).dipole_debye is not None
+        assert forces.converged and forces.dipole_debye is not None
+        assert failed.dipole_debye is None
+
+        nested = factory()
+        nested.set_convergence(1e-11, 1e-12)
+        atv.Evaluate(units="real").set_evaluator(nested).run(frame)
+        np.testing.assert_allclose(nested.last_result().dipole_debye, energy.dipole_debye, atol=1e-8, rtol=0)
+
+    @pytest.mark.parametrize(
+        "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
+    )
     def test_borrowed_evaluate_keeps_method_alive(self, factory) -> None:
         """Mounting adds an owning Python reference without cloning controls."""
         import sys
@@ -427,7 +474,7 @@ def _ch4_with_stray_carbon() -> molpy.Frame:
     grown = molpy.Block()
     for key, extra in (("x", 0.0), ("y", 0.0), ("z", _STRAY_C_Z), ("mass", 12.011)):
         grown.insert(key, np.append(np.asarray(atoms[key], dtype=np.float64), extra))
-    grown.insert("atomic_number", np.append(np.asarray(atoms["atomic_number"]), 6).astype(np.uint32))
+    grown.insert("atomic_number", np.append(np.asarray(atoms["atomic_number"], dtype=np.uint32), np.uint32(6)))
     frame["atoms"] = grown
     return frame
 
@@ -438,6 +485,7 @@ class TestImpossibleGeometry:
     )
     def test_overlap_refused_before_scf_with_pair_named(self, factory) -> None:
         method = factory()
+        assert method.calc_energy(_make_ch4_frame()).dipole_debye is not None
         with pytest.raises(ValueError, match="before the SCF") as excinfo:
             atv.single_point(_ch4_with_stray_carbon(), method)
         message = str(excinfo.value)
@@ -445,6 +493,8 @@ class TestImpossibleGeometry:
         assert "1 atom pair" in message
         assert "C0-C5 0.640 A (limit 0.912 A)" in message
         assert np.isnan(method.last_energy())
+        assert not method.last_result().converged
+        assert method.last_result().dipole_debye is None
 
     def test_am1bcc_refuses_the_same_geometry(self) -> None:
         mol = molpy.Atomistic()
@@ -946,8 +996,8 @@ def test_gfn2_hydrogen_fluoride():
 
 def test_gfn2_single_point_rejects_unsupported_element():
     frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
-    frame["atoms"]["atomic_number"] = np.array([17, 1, 1], dtype=np.uint32)
-    with pytest.raises(RuntimeError, match="unsupported element Z=17"):
+    frame["atoms"]["atomic_number"] = np.array([35, 1, 1], dtype=np.uint32)
+    with pytest.raises(RuntimeError, match="unsupported element Z=35"):
         atv.single_point(frame, atv.semiempirical.GFN2())
 
 
@@ -1047,7 +1097,19 @@ class TestGFN0:
         driver.run(frame)
         assert frame.meta["energy"] != pytest.approx(energy)
 
-    @pytest.mark.parametrize("z,reason", [(9, "unsupported"), (7, "odd")])
+    def test_calc_energy_and_forces_chlorine_monofluoride(self):
+        frame = _gfn_frame([17, 9], np.array([[0.0, 0.0, 0.0], [1.65, 0.12, -0.08]]))
+        method = atv.semiempirical.GFN0()
+        method.calc_energy(frame)
+        energy = frame.meta["energy"]
+        np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+        forces = method.calc_forces(frame)
+        assert forces.shape == (2, 3)
+        assert np.isfinite(forces).all() and np.any(forces)
+        assert method.last_energy() == pytest.approx(energy)
+        np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+
+    @pytest.mark.parametrize("z,reason", [(10, "unsupported element Z=10"), (7, "odd")])
     def test_single_point_rejects_invalid_molecule(self, z, reason):
         frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
         frame.meta["units_style"] = "metal"
@@ -1213,6 +1275,18 @@ def _gfn_frame(numbers, xyz):
         atoms.insert(key, column.copy())
     frame["atoms"] = atoms
     return frame
+
+
+def test_gfn2_boron_chlorine_frame_results():
+    frame = _gfn_frame([5, 17], np.array([[0.0, 0.0, 0.0], [1.72, 0.08, -0.05]]))
+    method = atv.semiempirical.GFN2()
+    atv.single_point(frame, method)
+    assert frame.meta["units_style"] == "electronic"
+    assert frame.meta["energy"] == method.last_energy()
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+    forces = method.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
 
 
 def test_gfn2_phosphorus_sulfur():

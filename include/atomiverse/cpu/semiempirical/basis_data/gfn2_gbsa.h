@@ -4,9 +4,12 @@
 
 #include "atomiverse/cpu/semiempirical/basis_data/gbsa.h"
 
+#include <array>
+
 namespace ATV::cpu::semiempirical::basis_data
 {
-// Element columns follow kGfn2Elements (H, C, N, O, F, P, S).
+// Column order of the solvent fits, independent of the orbital basis.
+inline constexpr std::array kGfn2GbsaElements{1, 6, 7, 8, 9, 15, 16};
 inline constexpr GbsaSolvent kGfn2GbsaSolvents[] = {
     {"acetone",
      20.70000000,

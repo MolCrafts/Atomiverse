@@ -39,7 +39,7 @@ after the call to avoid a second solve. For energy and charges alone,
 `Evaluate`, DFTB0 adds its energy and requested forces to the other
 contributions and replaces charges.
 
-Select `s.DftbSkSet.threeob` for molecular 3ob-3-1 or omit `sk_set` for
+Select `s.DftbSkSet.threeob` for 3ob-3-1 or omit `sk_set` for
 mio-1-1. Read the choice from `method.sk_set`. Both sets fill the lowest
 orbitals twice at zero temperature. Use a gapped closed shell.
 
@@ -68,24 +68,24 @@ driver.set_evaluator(method).run(frame)
 print(frame.meta["energy"])
 ```
 
-For a neutral mio molecule, `neighbor_cutoff` is zero. For a mio lattice, it is
+For a neutral mio molecule at 0 K, `neighbor_cutoff` is zero. For either lattice, it is
 zero until the method prepares a frame, then reports the cutoff in that
 frame's length units.
 
 ## Periodic cells and bands
 
-With mio-1-1, choose `DftbBoundary.lattice` explicitly, including for Γ alone.
+For either table, choose `DftbBoundary.lattice` explicitly, including for Γ alone.
 The default `DFTB0()` treats a boxed molecule with minimum-image bonds.
 It accepts only Γ, the default 1×1×1 mesh with no shift. The explicit
 `offsets=(0, 0, 0)` above is optional. Even a single shifted point needs
 `DftbBoundary.lattice`. If `set_k_points` rejects a mesh, it raises
 `ValueError` and preserves the current mesh and results.
 
-The lattice calculation needs three periodic directions and an even number
-of valence electrons. It fills the same number of bands at every sampled k.
+A lattice requires three periodic directions, zero charge, 0 K and an even
+number of valence electrons. It fills the same number of bands at every sampled k.
 The lowest unoccupied energy across the mesh must exceed the highest
 occupied energy across the mesh by **more than** \(10^{-8}\) Hartree.
-DFTB0 has no charge feedback, electronic smearing or Ewald charge correction.
+Lattice DFTB0 has no charge feedback, electronic smearing or Ewald charge correction.
 
 ```python
 import atomiverse as atv
@@ -113,10 +113,23 @@ print(m.last_eigenvalues())
 print(m.calc_stress(f))
 ```
 
+To use 3ob-3-1 on the same water cell, select the table when constructing
+the method. The first call uses Γ. The second samples the full mesh.
+
+```python
+m = s.DFTB0(boundary=s.DftbBoundary.lattice, sk_set=s.DftbSkSet.threeob)
+m.calc_energy(f)
+print(m.last_eigenvalues())  # one row at Gamma
+m.set_k_points(s.MonkhorstPack((3, 1, 1), time_reversal=False))
+print(m.calc_forces(f))
+print(m.last_eigenvalues())  # three rows
+print(m.calc_stress(f))
+```
+
 The spectrum has one row per sampled k and one column per band in
-ascending energy order (eV here). The last mesh axis varies fastest.
+ascending energy order (eV here), with no Fermi shift. The last mesh axis varies fastest.
 Time reversal keeps the first point of each pair with their combined
-weight, so the example returns rows for fractional x coordinates −1/3 and
+weight, so the first example returns rows for fractional x coordinates −1/3 and
 0. Set `time_reversal=False` for all three rows. Even axes are shifted
 unless `gamma_centered=True`. A mesh change or failed solve clears the
 spectrum. The default mesh is Γ.
@@ -125,9 +138,17 @@ spectrum. The default mesh is Γ.
 tensor entries xx, yy, zz, xy, xz, yz in Frame pressure units (eV/Å³ here).
 It writes the extensive virial to `f.meta["stress"]`. Read
 `last_stress()` after this call. A subsequent energy or force call
-resets the retained stress to zero. Standalone calls build their own
-image list. For a driver, register a neighbour list covering at least
-10.98 Bohr (6 Å suffices) and keep the whole cell on one process.
+resets the retained stress to zero.
+
+Standalone calls build their own image list. You can supply the atoms in
+either order when a periodic image lies at the table cutoff. In a driver,
+keep the cell on one process and register a full neighbour list.
+Cover at least 10.98 Bohr for mio-1-1 (6 Å suffices) or
+13.98 Bohr for 3ob-3-1 (7.4 Å suffices). A 6 Å list misses 3ob images.
+Set the list cutoff in the driver's length unit. The driver converts the
+table cutoff directly from Bohr, even when you reuse a method with a
+different unit style. After the run, `neighbor_cutoff` uses the new
+Frame's units.
 
 For each bond with displacement \(d=r_b+A n-r_a\), include one of
 \((a,b,n)\) and \((b,a,-n)\). Add its two-centre block with phase
@@ -248,7 +269,14 @@ coordinates in the table above. The snippet mounts the method on `cpu::Evaluate`
 
 ```cpp
 cpu::Frame frame(3);
-// O (0,0,0), H (1.05,0,0), H (-0.26,1.0,0) [Å]; kAtom_atomic_number = Z
+// Off-equilibrium water, positions in Å.
+for (int i = 0; i < 3; ++i)
+{
+    frame.span(kAtom_atomic_number)[i] = i == 0 ? 8 : 1;
+    frame.span(kAtom_x)[i] = std::array{0., 1.05, -0.26}[i];
+    frame.span(kAtom_y)[i] = i == 2 ? 1. : 0.;
+    frame.span(kAtom_z)[i] = 0.;
+}
 frame.box = cpu::Box::cubic(30.0);
 
 cpu::semiempirical::DFTB0 dftb0;
@@ -342,8 +370,8 @@ eV/Å, not \(10^{-5}\).
   and cell stress, see [Periodic cells and bands](#periodic-cells-and-bands).
 - **Radial derivatives.** The mio calculation differences the interpolant.
   The 3ob calculation differentiates the eight-point interpolation polynomial,
-  its quintic continuation and the angular factors analytically. It supports
-  clusters only, without lattice sums, k meshes or cell stress.
+  its quintic continuation and the angular factors analytically for both
+  molecular and periodic bonds.
 
 ## References
 

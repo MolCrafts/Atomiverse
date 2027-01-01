@@ -80,6 +80,10 @@ METHODS = [
     Method("stda-xtb", water, differenced(lambda frame: atv.semiempirical.StdaXtb(frame, 12.0).solve(1).energy_ev[0], step=0.00125), frozenset({SYMMETRY}), (_SQM,)),
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
     Method("gfn2-neighbors", water_pair, classical(6., lambda: atv.semiempirical.GFN2()), frozenset({FORCE, SYMMETRY}), (_SQM, "ATV_BUILD_NEIGHBOR", "ATV_BUILD_EVALUATE")),
+    Method("gfn2-b-cl", lambda: System(
+        np.array([5, 17, 9, 9]),
+        np.array([[0.03, -0.02, 0.06], [1.76, 0.17, -0.11], [-0.74, 1.09, 0.19], [-0.58, -1.23, -0.09]]),
+    ), evaluator(lambda: atv.semiempirical.GFN2()), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     # Doubling a doublet at fixed multiplicity gives the wrong electron parity.
     Method("gfn2-open-shell", lambda: System(
         np.array([6, 1, 1, 1]),

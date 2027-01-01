@@ -74,6 +74,35 @@ def test_bond_orders_follow_both_atom_indices(row, check):
     check("exchange", abs(row.orders(system.swapped(0, 1)) - start[np.ix_(order, order)]), 1e-7, "1")
 
 
+@dataclass(frozen=True)
+class NddoDipole(Case):
+    method: str
+    needs = ("ATV_BUILD_SEMIEMPIRICAL",)
+
+    @property
+    def name(self):
+        return f"{self.method.lower()}-dipole"
+
+
+@cases("row", [NddoDipole(name) for name in ("AM1", "RM1", "MNDO", "PM3")])
+def test_neutral_nddo_dipole_follows_rigid_motion(row, check):
+    def solve(geometry):
+        method = getattr(atv.semiempirical, row.method)()
+        method.set_convergence(1e-11, 1e-12)
+        return method.calc_energy(geometry.frame())
+
+    system = water()
+    start = solve(system)
+    moved = solve(system.moved([0.37, -0.21, 0.53]))
+    turn = _rotation()
+    rotated = solve(system.rotated(turn))
+    # Six AO populations and three s-p terms enter two solves. Allow 1e-8 D
+    # for a 1e-11 density residual amplified by lengths up to 2 Å and 4.81 D/(e Å).
+    check("translation", abs(moved.dipole_debye - start.dipole_debye), 1e-8, "D")
+    check("rotation", abs(rotated.dipole_debye - turn @ start.dipole_debye), 1e-8, "D")
+    check("norm", abs(rotated.dipole_norm_debye - start.dipole_norm_debye), 1e-8, "D")
+
+
 @cases("row", [Gfn2Multipoles()])
 def test_charged_molecular_moments_follow_rotation_and_translation(row, check):
     system = water()

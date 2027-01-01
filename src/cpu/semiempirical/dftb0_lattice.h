@@ -11,9 +11,16 @@
 #include <vector>
 
 #include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/electronic/k_points.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
+#include "atomiverse/cpu/semiempirical/dftb_sk_set.h"
 #include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
+
+namespace ATV::cpu::semiempirical::basis_data
+{
+struct Dftb3obElement;
+}
 
 namespace ATV::cpu::semiempirical::internal
 {
@@ -25,10 +32,10 @@ class Dftb0Lattice
     using Vector = std::array<double, 3>;
     using Tensor = std::array<double, 6>;
     using Row = basis_data::DftbElementRow;
-    Dftb0Lattice(const std::vector<const Row*>& elements, const std::vector<int>& offsets, int occupied,
-                 const ATV::electronic::MonkhorstPack& mesh);
-    void reserve(const Frame& frame, double reach);
-    static double cutoff();
+    Dftb0Lattice(const std::vector<const Row*>& elements, const std::vector<const basis_data::Dftb3obElement*>& threeob,
+                 const std::vector<int>& offsets, int occupied, const ATV::electronic::MonkhorstPack& mesh);
+    void reserve(const Frame& frame, double reach, const PairList* snapshot = nullptr);
+    static double cutoff(DftbSkSet set = DftbSkSet::MioSketch);
     static bool representative(int a, int b, const Image& n);
     // Pack the lower Hermitian triangle into a real directed image density.
     template <class T>
@@ -44,8 +51,9 @@ class Dftb0Lattice
         }
     }
     static void add_virial(Tensor& virial, const Vector& g, const Vector& d);
-    double solve(const LaunchContext& ctx, double length, bool derivatives, std::vector<double>& charges,
-                 std::vector<double>& fx, std::vector<double>& fy, std::vector<double>& fz);
+    double solve(const LaunchContext& ctx, double length, double frame_cutoff, bool derivatives,
+                 std::vector<double>& charges, std::vector<double>& fx, std::vector<double>& fy,
+                 std::vector<double>& fz);
     [[nodiscard]] const auto& bands() const { return bands_; }
     [[nodiscard]] const auto& virial() const { return virial_; }
 
@@ -80,13 +88,15 @@ class Dftb0Lattice
         std::vector<int> iwork;
         void diagonalize(int n, int occupied, double* eps);
     };
-    double assemble(const LaunchContext& ctx, double length);
+    double assemble(const LaunchContext& ctx, double length, double frame_cutoff);
     template <class T>
     void unpack(std::size_t ik, T* h, T* s);
     template <class T>
     void project(std::size_t ik, T* h, T* s, T* p, bool derivatives, std::vector<double>& charges);
     void differentiate(std::vector<double>& fx, std::vector<double>& fy, std::vector<double>& fz);
+    // The populated table and offsets follow the current Frame row order.
     const std::vector<const Row*>& el_;
+    const std::vector<const basis_data::Dftb3obElement*>& threeob_;
     const std::vector<int>& offsets_;
     int occupied_;
     std::vector<cpu::electronic::KPoint> points_;
