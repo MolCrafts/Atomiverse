@@ -113,6 +113,7 @@ semiempirical.gfn1-wiberg,semiempirical/gfn1-wiberg-bond-orders
 semiempirical.gfn2,semiempirical/gfn2
 semiempirical.gfn2-fermi,semiempirical/gfn2-molecular-fermi-filling
 semiempirical.gfn2-alpb,semiempirical/gfn2-alpb
+semiempirical.gfn2-b-cl,semiempirical/gfn2
 semiempirical.gfn2-multipoles,semiempirical/gfn2-molecular-dipole-and-quadrupole
 semiempirical.gfn2-cpcmx,semiempirical/gfn2-cpcm-x-in-water
 semiempirical.gfn2-gbsa,semiempirical/gfn2-gbsa

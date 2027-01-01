@@ -70,7 +70,7 @@ enum class D4Reference
 /// @brief Pairwise and three-body D4 dispersion at fixed atomic charges.
 ///
 /// The charge model takes the published defaults (ga = 3, gc = 2, wf = 6). The
-/// GFN2 reference systems cover H/C/N/O/F/P/S.
+/// GFN2 reference systems cover H/B/C/N/O/F/P/S/Cl.
 /// @param model    Reference systems of the C6 interpolation.
 /// @param Z        Atomic numbers (length N).
 /// @param pos_bohr Positions [Bohr].

@@ -8,6 +8,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 
 #include "cpu/semiempirical/qm_molecule_helpers.h"
@@ -81,7 +82,7 @@ TEST(GFN2, BuildRejectsUnsupportedElement)
     {
         const std::string msg(e.what());
         EXPECT_NE(msg.find("unsupported element Z=10"), std::string::npos);
-        EXPECT_NE(msg.find("H/C/N/O/F/P/S"), std::string::npos);
+        EXPECT_NE(msg.find("H/B/C/N/O/F/P/S/Cl"), std::string::npos);
     }
 }
 
@@ -109,4 +110,33 @@ TEST(GFN2, LaunchRejectsChangedShellCountAtFixedOrbitalCount)
         numbers[i] = 6;
     EXPECT_THROW(method.launch({ctx, f, 0, 0}), std::logic_error);
     EXPECT_NO_THROW(method.build({ctx, f}));
+}
+
+TEST(GFN2, LatticeRejectsMolecularElementsAtBuildAndAfterSpeciesChange)
+{
+    cpu::Context context;
+    cpu::PairList full;
+    full.cutoff = 27.;
+    full.inum = 2;
+    context.md.full_pair_list = &full;
+    auto frame = qm::make_h2();
+    frame.box = cpu::Box::cubic(30.);
+    auto numbers = frame.span(kAtom_atomic_number);
+    for (int z : {1, 6, 7, 8, 9, 15, 16})
+    {
+        GFN2 method(0, 1, DftbBoundary::lattice);
+        numbers[0] = z;
+        EXPECT_NO_THROW(method.build({context, frame}));
+    }
+    for (int z : {5, 17})
+    {
+        GFN2 method(0, 1, DftbBoundary::lattice);
+        numbers[0] = z;
+        EXPECT_THROW(method.build({context, frame}), std::invalid_argument);
+        // Keep the same shell and orbital counts so a size check cannot mask the error.
+        numbers[0] = z == 5 ? 7 : 15;
+        method.build({context, frame});
+        numbers[0] = z;
+        EXPECT_THROW(method.launch({context, frame, 0, 0}), std::invalid_argument);
+    }
 }

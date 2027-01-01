@@ -942,8 +942,8 @@ def test_gfn2_hydrogen_fluoride():
 
 def test_gfn2_single_point_rejects_unsupported_element():
     frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
-    frame["atoms"]["atomic_number"] = np.array([17, 1, 1], dtype=np.uint32)
-    with pytest.raises(RuntimeError, match="unsupported element Z=17"):
+    frame["atoms"]["atomic_number"] = np.array([35, 1, 1], dtype=np.uint32)
+    with pytest.raises(RuntimeError, match="unsupported element Z=35"):
         atv.single_point(frame, atv.semiempirical.GFN2())
 
 
@@ -1208,6 +1208,18 @@ def _gfn_frame(numbers, xyz):
         atoms.insert(key, column.copy())
     frame["atoms"] = atoms
     return frame
+
+
+def test_gfn2_boron_chlorine_frame_results():
+    frame = _gfn_frame([5, 17], np.array([[0.0, 0.0, 0.0], [1.72, 0.08, -0.05]]))
+    method = atv.semiempirical.GFN2()
+    atv.single_point(frame, method)
+    assert frame.meta["units_style"] == "electronic"
+    assert frame.meta["energy"] == method.last_energy()
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+    forces = method.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
 
 
 def test_gfn2_phosphorus_sulfur():

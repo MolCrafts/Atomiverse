@@ -3,7 +3,6 @@
 #include "atomiverse/cpu/semiempirical/basis_data/gfn2_gbsa.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_gbsa.h"
-#include "atomiverse/cpu/semiempirical/basis_data/gfn2_xtb_tables.h"
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 #include "gfn_born.h"
 
@@ -40,8 +39,8 @@ std::map<int, double> GBSA::Dielectric::intrinsic_radii() const
     std::map<int, double> result;
     if (name_)
     {
-        for (const auto& element : basis_data::kGfn2Elements)
-            result.emplace(element.z, internal::intrinsic_radius(element.z));
+        for (int z : basis_data::kGfn2GbsaElements)
+            result.emplace(z, internal::intrinsic_radius(z));
     }
     return result;
 }

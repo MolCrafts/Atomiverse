@@ -23,15 +23,18 @@ using internal::gfn2::kBohr;
 
 namespace
 {
-const Gfn2ElementRow& element_row(int z)
+const Gfn2ElementRow& element_row(int z, DftbBoundary boundary)
 {
     for (const auto& row : kGfn2Elements)
     {
-        if (row.z == z)
-            return row;
+        if (row.z != z)
+            continue;
+        if (boundary == DftbBoundary::lattice && !row.supports_lattice)
+            throw std::invalid_argument("GFN2: element Z=" + std::to_string(z) + " requires the cluster boundary");
+        return row;
     }
     throw std::runtime_error("GFN2: unsupported element Z=" + std::to_string(z) +
-                             " (static tables cover H/C/N/O/F/P/S)");
+                             " (static tables cover H/B/C/N/O/F/P/S/Cl)");
 }
 
 int n_ao_of(const Gfn2ElementRow& e)
@@ -65,7 +68,7 @@ void GFN2::build(const BuildContext& ctx)
     std::size_t shells = 0;
     for (int a = 0; a < n; ++a)
     {
-        const auto& row = element_row(type[a]);
+        const auto& row = element_row(type[a], boundary_);
         n_ao += n_ao_of(row);
         shells += row.n_shell;
     }
@@ -121,7 +124,7 @@ void GFN2::Evaluation::assign_basis()
     double n_elec = -static_cast<double>(m.charge_);
     for (int a = 0; a < n_at; ++a)
     {
-        el[static_cast<std::size_t>(a)] = &element_row(Z[a]);
+        el[static_cast<std::size_t>(a)] = &element_row(Z[a], m.boundary_);
         const auto& e = *el[static_cast<std::size_t>(a)];
         for (int s = 0; s < e.n_shell; ++s)
             n_elec += e.refocc[s];

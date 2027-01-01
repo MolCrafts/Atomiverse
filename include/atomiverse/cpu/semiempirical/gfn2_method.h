@@ -37,9 +37,10 @@ class CPCMX
     bool operator==(const CPCMX&) const = default;
 };
 
-/// @brief GFN2-xTB energy and analytic nuclear forces for H/C/N/O/F/P/S
+/// @brief GFN2-xTB energy and analytic nuclear forces for H/B/C/N/O/F/P/S/Cl
 ///        (Bannwarth, Ehlert, Grimme, JCTC 2019).
 ///
+/// B and Cl require a cluster without a solvent fit or spin polarization.
 /// Molecular Helmholtz free energy with Fermi occupations (integer at 0 K): STO-*n*G valence basis, CN'-shifted H⁰
 /// (double-exponential CN), shell-resolved isotropic SCC, on-site
 /// third-order, anisotropic electrostatics (charge–dipole, dipole–dipole,
