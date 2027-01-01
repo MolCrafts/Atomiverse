@@ -15,6 +15,10 @@ using namespace atv_perf;
 // atv_perf run --case semiempirical.gfn2-periodic-cpu --size 3 --threads 1
 // Zero temperature, neutral singlet, mixing 0.4, 250 iterations,
 // maximum SCC residual 1e-9, tblite accuracy 5e-5.
+// 648 atoms, 1296 orbitals, AMD EPYC 9754. One warm-up and five alternating
+// Python calls per program on fresh inputs. Best calc_forces 24.391907 s,
+// tblite 0.8.0 singlepoint 91.220133 s. One active thread each by CPU ticks,
+// one-minute system load 29.6 to 79.1. The next cube exceeded 120 s in tblite.
 ATV_PERF_CASE(s, {"semiempirical.gfn2-periodic-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
