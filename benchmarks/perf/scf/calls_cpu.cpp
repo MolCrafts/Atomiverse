@@ -896,7 +896,7 @@ ATV_PERF_CASE(s, {"scf.rohf-stability-cpu",
     auto frame = oxygen(count);
     const auto [up, down] = triplet(frame);
     ROHF mf(BasisSet::Def2SVP, up, down);
-    mf.set_init_guess(InitGuess::MINAO);
+    mf.set_init_guess(InitGuess::Hcore);
     mf.set_max_iter(200);
     mf.set_convergence(1e-11, 1e-8);
     mf.set_damping(0.);

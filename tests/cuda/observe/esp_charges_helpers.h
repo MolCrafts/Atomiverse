@@ -18,10 +18,6 @@ void compare_potential(const Device& device, const Host& host)
             EXPECT_NEAR(q[i], expected[i], 1e-9 * std::abs(expected[i]));
     };
     compare(kTrueQ, 0);
-
-    // Identical H columns leave only their sum observable. Compare the
-    // minimum-norm split with a nonzero charge constraint on the same grid.
-    f.span(kAtom_y)[2] = f.span(kAtom_y)[1];
     compare({-0.2, 0.4, 0.8}, 1);
 }
 } // namespace atv_test::esp

@@ -891,7 +891,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     double soscf_start_ = 0.25;
     int soscf_max_micro_ = 12;
     double soscf_trust_ = 0.4;
-    InitGuess init_guess_ = InitGuess::MINAO;
+    InitGuess init_guess_ = InitGuess::Auto;
     MomStyle mom_ = MomStyle::Off;
     RI ri_ = RI::None;
     AuxBasis aux_basis_ = AuxBasis::Def2JKFIT;
@@ -1256,6 +1256,8 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     void cpmd_step_(Frame& frame, bool advance_electrons);
 
     void clear_density_history_();
+    /// @brief Forget the densities of earlier geometries unless @p frame has the same nuclei.
+    void match_history_(const Frame& frame);
 
     // ASPC (density extrapolation across outer MD steps)
     bool use_predictor_ = false;
@@ -1264,6 +1266,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     bool fallback_full_scf_ = true;
     std::unique_ptr<electronic::ASPCPredictor> aspc_alpha_;
     std::unique_ptr<electronic::ASPCPredictor> aspc_beta_;
+    std::vector<int> history_nuclei_; ///< atomic numbers that the densities below belong to.
     bool has_last_density_ = false;
     xt::xtensor<double, 2> last_P_alpha_;
     xt::xtensor<double, 2> last_P_beta_;

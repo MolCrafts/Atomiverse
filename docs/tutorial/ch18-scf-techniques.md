@@ -110,7 +110,7 @@ once the iteration is stable enough for CDIIS.
 
 ## Initial guesses
 
-RHF, RKS and ROKS default to MINAO; UHF, UKS, ROHF and GHF default to Hcore. To inspect the energy of a MINAO start, run one
+RHF, RKS and ROKS default to `"auto"`: MINAO where it is supported, Hcore elsewhere. UHF, UKS, ROHF and GHF default to Hcore. To inspect the energy of a MINAO start, run one
 iteration with zero damping. The first energy uses the input density.
 The orbitals have already advanced when the call returns.
 
@@ -165,9 +165,9 @@ Cartesian or spherical all-electron basis. Each populated UHF spin
 channel starts with half the
 projected density. Ghosts contribute only target orbitals. Projection can
 lose norm, and changing the molecular charge leaves the neutral atomic
-occupations unchanged. ECP targets and spherical
-targets with discarded overlap modes use Hcore. A missing
-auxiliary element also triggers a warning with its atomic number. The
+occupations unchanged. ECP targets, spherical targets with discarded overlap
+modes and elements without auxiliary data are not supported: `"minao"` raises an
+error that names the reason, and `"auto"` uses Hcore. The
 orbital basis must independently cover every atom. See the
 [HF roadmap](../roadmap/hartree-fock.md) for element coverage.
 

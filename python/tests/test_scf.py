@@ -174,7 +174,7 @@ class TestRHF:
         """PySCF 2.15.1 RHF get_init_guess and energy_tot(dm0), neutral water in Å."""
         frame = _make_frame([8, 1, 1], [16, 1, 1], [(0, 0, 0.117), (0, 0.757, -0.468), (0, -0.757, -0.468)])
         method = atv.scf.RHF(basis, max_iter=1)
-        assert method.init_guess == "minao"
+        assert method.init_guess == "auto"
         method.set_init_guess(guess)
         method.set_damping(0.0)
         density, metric = method.initial_density(frame, with_overlap=True)
@@ -533,7 +533,7 @@ class TestUHF:
         for axis, key in enumerate(("fx", "fy", "fz")):
             np.testing.assert_array_equal(frame["atoms"][key], actual[:, axis])
 
-    def test_run_minao_initial_energy(self, capfd):
+    def test_run_minao_initial_energy(self):
         """PySCF 2.15.1, sodium, first UHF input density."""
         frame = _make_frame([11], [22.990], [(0.0, 0.0, 0.0)])
         method = UHF("6-31G", 6, 5, max_iter=1)
@@ -541,9 +541,15 @@ class TestUHF:
         method.set_init_guess("minao")
         method.set_damping(0.0)
         method.calc_energy(frame)
-        assert "MINAO unavailable" not in capfd.readouterr().out
         assert method.iterations() == 1
         assert method.energy() == pytest.approx(-161.78346344062143, abs=1e-9, rel=0)
+
+    def test_minao_refuses_an_element_without_data(self):
+        frame = _make_frame([18], [39.948], [(0.0, 0.0, 0.0)])
+        method = UHF("6-31G", 9, 9, max_iter=1)
+        method.set_init_guess("minao")
+        with pytest.raises(ValueError, match="Z=18"):
+            method.calc_energy(frame)
 
     @pytest.mark.parametrize("guess", ["minao", "hcore"])
     def test_initial_density_respects_frame_units(self, guess):

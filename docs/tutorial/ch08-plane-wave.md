@@ -551,8 +551,7 @@ with restricted or collinear spin. Gaussian and Methfessel–Paxton
 smearing are unavailable with TS.
 
 TS supports only ground-state PW solves. `Bands`, `Dos` and `DfptPhonon`
-reject a PW method configured with TS. On CUDA, use CUDA 12.4 or later
-and keep the built-in resident plan with a positive iteration budget.
+reject a PW method configured with TS. On CUDA, keep the built-in resident plan with a positive iteration budget.
 Adding components or supplying a custom convergence criterion disables
 that plan and causes the TS solve to fail. CUDA TS runs only as a
 standalone method. A parent driver rejects it during setup because

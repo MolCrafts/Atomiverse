@@ -106,6 +106,7 @@ DeviceProduct make_ss(double p, const double pc[3], double weight)
     DeviceProduct q;
     q.p = p;
     q.weight = weight;
+    q.mag = std::abs(weight);
     for (int d = 0; d < 3; ++d)
     {
         q.pc[d] = pc[d];
@@ -194,10 +195,10 @@ std::vector<double> host_integrate(const UniformGrid& grid, const std::vector<De
 double periodic_product_shape(const UniformGrid& grid, const DeviceProduct& q, const double r[3], bool bare)
 {
     const auto desc = to_desc(grid);
-    const double magnitude = bare ? 1.0 : (q.mag > 0 ? q.mag : std::abs(q.weight));
+    const double magnitude = bare ? 1.0 : q.mag;
     if (!(magnitude > 0) || !(q.p > 0))
         return 0;
-    const int angular = q.L_win >= 0 ? q.L_win : q.la[0] + q.la[1] + q.la[2] + q.lb[0] + q.lb[1] + q.lb[2];
+    const int angular = q.L_win;
     const double log_magnitude = std::log(magnitude);
     const double log_eps = std::log(desc.eps_win);
     double radius_squared = std::max(0.0, (log_magnitude - log_eps) / q.p);
@@ -460,7 +461,7 @@ TEST(KsChainDevice, RunMatchesCpuKsGridForPTypeProductPade)
     UniformGrid grid = cubic_grid(16, 8.0);
     DeviceProduct q;
     q.p = 2.0;
-    q.weight = 0.9;
+    q.weight = q.mag = 0.9;
     for (int d = 0; d < 3; ++d)
     {
         q.pc[d] = 4.0;
@@ -469,7 +470,7 @@ TEST(KsChainDevice, RunMatchesCpuKsGridForPTypeProductPade)
         q.la[d] = 0;
         q.lb[d] = 0;
     }
-    q.la[2] = 1;
+    q.la[2] = q.L_win = 1;
     q.ra[2] = 3.85;
     q.rb[2] = 4.15;
     q.pc[2] = 0.5 * (q.ra[2] + q.rb[2]);

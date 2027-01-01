@@ -682,7 +682,7 @@ def water_frame():
     return frame
 
 
-@pytest.mark.parametrize("guess", ["hcore", "minao", "huckel", "sap"])
+@pytest.mark.parametrize("guess", ["auto", "hcore", "minao", "huckel", "sap"])
 def test_init_guess_round_trip_and_invalid_name(guess):
     method = atv.scf.RHF("6-31G")
     method.set_init_guess(guess)

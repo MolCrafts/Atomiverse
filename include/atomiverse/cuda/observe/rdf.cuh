@@ -14,12 +14,11 @@
 
 #include <algorithm>
 #include <array>
-#include <exception>
 #include <stdexcept>
 #include <string>
 #include <vector>
 
-#include "atomiverse/core/log.h"
+#include "atomiverse/cpu/observe/constant_count_gate.h"
 #include "atomiverse/cpu/observe/trajectory_metrics.h"
 #include "atomiverse/cuda/asynchronous/async_consumer.cuh"
 
@@ -73,15 +72,21 @@ class RDF : public AsyncObserver
         return c;
     }
 
-    /// @brief Normalized g(r) curve; empty until the driver destroys its
-    ///        components (its own end, or a run on another Frame).
-    [[nodiscard]] const std::vector<double>& gr() const { return gr_; }
-    /// @brief Bin centers [Å] of `gr()`.
-    [[nodiscard]] const std::vector<double>& bin_centers() const { return bin_centers_; }
+    /// @brief Normalized g(r) curve.
+    /// @throws the reason when there is no result: no frame, or the driver of the run still exists.
+    [[nodiscard]] const std::vector<double>& gr() const
+    {
+        outcome_.require();
+        return gr_;
+    }
+    /// @brief Bin centers [Å] of `gr()`; throws as `gr()`.
+    [[nodiscard]] const std::vector<double>& bin_centers() const
+    {
+        outcome_.require();
+        return bin_centers_;
+    }
     /// @brief Frames accumulated so far [count].
     [[nodiscard]] long long n_frames() const { return acc_.n_frames(); }
-    /// @brief Frames the molpy accumulator refused [count].
-    [[nodiscard]] int n_rejected() const { return n_rejected_; }
 
   protected:
     void consume(const CaptureView& v) override
@@ -93,44 +98,24 @@ class RDF : public AsyncObserver
         std::copy(v.z, v.z + n, pos_.begin() + static_cast<long>(2 * n));
         std::array<double, 9> cell{};
         std::copy(v.cell, v.cell + 9, cell.begin());
-        // A frame molpy refuses (degenerate cell) is a property of the
-        // trajectory: counted for on_destroy(), it does not stop the run.
-        try
-        {
-            acc_.push(pos_, cell);
-        }
-        catch (const std::exception&)
-        {
-            ++n_rejected_;
-        }
+        acc_.push(pos_, cell);
     }
 
     void on_destroy(const DestroyContext& /*ctx*/) override
     {
-        if (n_rejected_ > 0)
-        {
-            ATV_WARN("cuda::RDF: the accumulator rejected {} frame(s) (shape mismatch or degenerate cell)",
-                     n_rejected_);
-        }
-        if (acc_.n_frames() > 0)
-        {
-            try
-            {
-                const cpu::compute::RDFResult result = acc_.finish();
-                gr_ = result.rdf;
-                bin_centers_ = result.bin_centers;
-            }
-            catch (const std::exception& e)
-            {
-                ATV_WARN("cuda::RDF: no result: {}", e.what());
-            }
-        }
+        outcome_.evaluate("cuda::RDF", [this] {
+            if (acc_.n_frames() == 0)
+                throw std::runtime_error("cuda::RDF: the run captured no frame");
+            const cpu::compute::RDFResult result = acc_.finish();
+            gr_ = result.rdf;
+            bin_centers_ = result.bin_centers;
+        });
     }
 
   private:
     int every_;
     cpu::compute::RDFAccumulator acc_; ///< molpy streaming g(r) state
-    int n_rejected_ = 0;               ///< frames the accumulator refused
+    cpu::Outcome outcome_;             ///< whether the result below exists
     std::vector<double> pos_;          ///< blocked x|y|z packing scratch [Å]
     std::vector<double> gr_;           ///< normalized g(r), filled in on_destroy()
     std::vector<double> bin_centers_;

@@ -12,11 +12,9 @@
 /// `active()` ⇔ marker present ∧ marker PID == getpid() ∧ MPI initialized
 /// ∧ world size > 1.
 ///
-/// Never throws; an inconsistent state counts as inactive. A child process spawned from the user
-/// script inherits the marker but has a new PID, and is silently inactive. If the marker matches
-/// our own
-/// PID while MPI is not initialized, it warns once on stderr.
-/// one-time stderr warning for diagnosability.
+/// A child process spawned from the user script inherits the marker but has a new PID, and is
+/// silently inactive. A marker that names this process while MPI is not initialized is an error:
+/// every rank would run the whole task by itself.
 #pragma once
 
 namespace ATV::cpu::task
@@ -26,8 +24,10 @@ namespace ATV::cpu::task
 class LauncherGate
 {
   public:
-    /// @brief Read the marker + MPI state; never throws.
-    LauncherGate() noexcept;
+    /// @brief Read the marker + MPI state.
+    /// @throws std::invalid_argument when the marker is not a process id.
+    /// @throws std::runtime_error when it names this process and MPI is not up.
+    LauncherGate();
 
     /// @brief Whether task dispatch through the launcher protocol applies.
     /// @return True only when this process IS the marker's writer AND a

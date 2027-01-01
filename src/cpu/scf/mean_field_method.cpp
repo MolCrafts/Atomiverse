@@ -16,6 +16,7 @@
 #include <string>
 #include <type_traits>
 #include <utility>
+#include <vector>
 
 #include <omp.h>
 
@@ -310,6 +311,7 @@ void MeanFieldMethod<D>::drive_scf_(Frame& frame, const SCFInitialGuess* guess, 
     }
     if (xc_type_ == xc::XCType::Custom && exact_exchange_.value_or(0.0) > 0)
         throw std::invalid_argument("Custom XC: exact-exchange overrides are unsupported");
+    match_history_(frame);
     SCFInitialGuess density_guess;
     bool predicted = false;
     const SCFInitialGuess* effective_guess = resolve_guess_(guess, opts, density_guess, predicted);
@@ -857,6 +859,27 @@ void MeanFieldMethod<D>::clear_density_history_()
     xl_beta_.reset();
     cpmd_alpha_.reset();
     cpmd_beta_.reset();
+}
+
+template <typename D>
+void MeanFieldMethod<D>::match_history_(const Frame& frame)
+{
+    const int* z = frame.span(kAtom_atomic_number);
+    std::vector<int> nuclei(z, z + frame.nlocal());
+    if (nuclei == history_nuclei_)
+        return;
+    history_nuclei_ = std::move(nuclei);
+    has_last_density_ = false;
+    for (const auto* history : {&aspc_alpha_, &aspc_beta_})
+    {
+        if (*history)
+            (*history)->reset();
+    }
+    for (auto* history : {&xl_alpha_, &xl_beta_})
+    {
+        if (*history)
+            (*history)->reset();
+    }
 }
 
 // The members defined in this file and in the header; each mean_field_*.cpp instantiates its own.

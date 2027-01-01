@@ -18,6 +18,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -111,24 +112,18 @@ void build_minao_ao_list(const internal::IntegralView& integrals, std::vector<Mi
 
 } // namespace
 
-bool minao_supported(const internal::IntegralView& integrals, int* missing_z, bool allow_spherical)
+std::string minao_obstacle(const internal::IntegralView& integrals, bool allow_spherical)
 {
-    if (missing_z)
-        *missing_z = 0;
     // Preserve the HF starting density, which can select the SCF root.
     if (integrals.spherical() && !allow_spherical)
-        return false;
+        return "a spherical basis needs RHF, UHF or Kohn-Sham and full overlap rank";
     // ECP packs: the MINAO reference densities are all-electron; projecting
     // them onto a valence-only pack would over-count the (removed) core.
     if (integrals.has_ecp)
-        return false;
+        return "its densities are all-electron and the basis has an effective core potential";
     const auto missing = std::ranges::find_if(
         integrals.atoms, [](const native::Atom& atom) { return atom.Z != 0 && !minao::has_minao(atom.Z); });
-    if (missing == std::end(integrals.atoms))
-        return true;
-    if (missing_z)
-        *missing_z = missing->Z;
-    return false;
+    return missing == std::end(integrals.atoms) ? "" : "it has no density for Z=" + std::to_string(missing->Z);
 }
 
 RealMatrix build_minao_density(const internal::IntegralView& integrals)

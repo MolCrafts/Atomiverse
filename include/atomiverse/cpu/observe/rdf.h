@@ -39,9 +39,10 @@ namespace ATV
 /// sim.on(md::Phase::force).add(cpu::PairLJCut{0.0104, 3.4, 6.8});
 ///
 /// RDF rdf{5.5, 200, 100};  // r_max, bins, freq
-/// sim.set_observer_ref(rdf);                    // explicit borrow; read gr() after
+/// sim.set_observer_ref(rdf);                    // explicit borrow
 /// sim.build();
 /// sim.run(frame, 1'000'000);
+/// sim.shutdown();  // now rdf.gr() exists
 /// @endcode
 class RDF : public cpu::md::AsyncObserver
 {
@@ -69,18 +70,27 @@ class RDF : public cpu::md::AsyncObserver
     void on_snapshot(const cpu::FrameSnapshot& snap) override;
     void finalize() override;
 
-    /// @brief Normalized g(r) curve; empty until `finalize()` runs.
-    [[nodiscard]] const std::vector<double>& gr() const { return gr_; }
-    /// @brief Bin centers [Å] of `gr()`.
-    [[nodiscard]] const std::vector<double>& bin_centers() const { return bin_centers_; }
+    /// @brief Normalized g(r) curve.
+    /// @throws the reason when there is no result: no frame, or the driver of the run still exists.
+    [[nodiscard]] const std::vector<double>& gr() const
+    {
+        outcome_.require();
+        return gr_;
+    }
+    /// @brief Bin centers [Å] of `gr()`; throws as `gr()`.
+    [[nodiscard]] const std::vector<double>& bin_centers() const
+    {
+        outcome_.require();
+        return bin_centers_;
+    }
     /// @brief Number of snapshots accumulated.
     [[nodiscard]] int n_samples() const { return n_frames_; }
 
   private:
     int freq_;
 
-    cpu::ConstantCountGate gate_;      ///< constant-atom-count admission gate
-    cpu::RejectedFrames rejected_;     ///< frames the molpy accumulator refused
+    cpu::ConstantCountGate gate_;      ///< every snapshot has the same atoms
+    cpu::Outcome outcome_;             ///< whether the result below exists
     std::vector<double> scratch_;      ///< reused blocked x|y|z packing buffer
     cpu::compute::RDFAccumulator acc_; ///< molpy streaming g(r) state
     std::vector<double> gr_;           ///< normalized g(r), filled at finalize()
