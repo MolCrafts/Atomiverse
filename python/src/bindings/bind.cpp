@@ -464,6 +464,7 @@ NB_MODULE(_atomiverse, m)
         .def(
             "run",
             [](EvaluateHandle& self, nb::handle obj) {
+                const ATV::cpu::internal::FrameEvaluation evaluation(self.driver);
 #ifdef ATV_HAS_POTENTIALS
                 ATV::python::SoftRun soft_run(self.soft_terms);
 #endif

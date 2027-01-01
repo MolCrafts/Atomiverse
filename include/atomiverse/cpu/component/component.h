@@ -305,6 +305,12 @@ class Component
     virtual void destroy(const DestroyContext& ctx) { (void)ctx; }
 
   private:
+    friend class Evaluate;
+    // A one-pass driver can fail before build() reaches a mounted method.
+    virtual void invalidate_results() {}
+    // Untagged per-atom results must follow the caller's Frame order.
+    [[nodiscard]] virtual bool requires_stable_rows() const { return false; }
+
     ComponentLifetime lifetime_;
 };
 

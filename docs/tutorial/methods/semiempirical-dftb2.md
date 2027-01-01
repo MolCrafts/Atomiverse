@@ -69,7 +69,9 @@ atom \(j\) loses the same amount. The covalent radii \(R_i\) and separation
 \(r_{ij}\) are in Å and \(\alpha=2.474\) Å⁻¹. The sum stays equal to the
 molecular charge. This step leaves the SCC cycle, energy, forces and
 stress unchanged. The Frame charge column and `last_charges()` still
-give Mulliken charges.
+give Mulliken charges. When you mount DFTB2 alongside other evaluators,
+`Evaluate` keeps the input rows in place so both charge arrays follow the
+same atom order as the returned Frame.
 
 For lattices, `last_cm5_charges()` always returns an empty array.
 See the [DFTB roadmap](../../roadmap/semiempirical.md#2-dftb) for backend coverage.
@@ -101,8 +103,10 @@ time-reversal symmetry on the mesh. Reapplying the same on-site integrals
 in any row order preserves the results. Calling `set_dispersion` or
 `set_solvation` clears results even if the parameters are unchanged.
 
-After a control change or a failed evaluation, including failed driver
-preparation, the method reports the same state as before its first solve.
+After a control change or a failed evaluation, the method reports the
+same state as before its first solve. This includes failures while
+`Evaluate` builds the plan or imports the Frame, such as a missing
+neighbor list or an unknown unit style.
 `last_energy()` returns NaN, both charge arrays are empty and
 `last_scc_iterations()` returns zero. Run the calculation again before
 reading new results. For example, after `method.set_max_iter(88)` on the

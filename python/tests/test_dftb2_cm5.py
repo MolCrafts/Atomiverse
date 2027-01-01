@@ -70,6 +70,62 @@ def test_cm5_cleared_when_frame_import_or_conversion_fails(water, entry, style, 
 
 
 @needs("ATV_BUILD_POTENTIALS")
+def test_cm5_mixed_evaluators_keep_charges_in_frame_order(water):
+    atoms = water["atoms"]
+    # Place the second hydrogen in a different sort bin from the oxygen.
+    for axis, offset in zip("xyz", (5.8, 5.0, 5.0), strict=True):
+        atoms[axis][:] += offset
+    tags = np.array([42, 7, 11], dtype=np.int32)
+    atoms.insert("tag", tags.copy())
+    atoms.insert("type_id", np.arange(3, dtype=np.uint64))
+    atoms.insert("charge", np.zeros(3))
+
+    gb = atv.potentials.GbHct([1.5] * 3, [0.8] * 3)
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(5.0, 0.1))
+    driver.set_evaluator(gb).run(water)
+    assert not np.array_equal(gb.radius_tags, tags)
+
+    method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster)
+    driver.set_evaluator(method).run(water)
+    np.testing.assert_array_equal(water["atoms"]["tag"], tags)
+    np.testing.assert_array_equal(method.last_charges(), water["atoms"]["charge"])
+    standalone = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster)
+    standalone.calc_energy(water)
+    np.testing.assert_array_equal(method.last_charges(), standalone.last_charges())
+    np.testing.assert_array_equal(method.last_cm5_charges(), standalone.last_cm5_charges())
+
+
+@needs("ATV_BUILD_POTENTIALS")
+@pytest.mark.parametrize("failure", ["missing_list", "invalid_units"])
+def test_cm5_mounted_failure_before_preparation_and_recovery(water, failure):
+    method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster)
+    method.set_solvation(se.GBSA(78.4, {1: 1.2, 6: 1.7, 8: 1.52}, 0))
+    method.calc_energy(water)
+    assert method.last_cm5_charges().size == 3
+    water["atoms"]["atomic_number"][0] = 6
+    driver = atv.Evaluate(units="metal").set_evaluator(method)
+    if failure == "missing_list":
+        with pytest.raises(RuntimeError, match="no neighbor list"):
+            driver.run(water)
+        driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.1))
+    else:
+        driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.1))
+        water.meta["units_style"] = "unknown"
+        with pytest.raises(ValueError, match="unknown style"):
+            driver.run(water)
+        water.meta["units_style"] = "metal"
+
+    assert method.last_cm5_charges().size == method.last_charges().size == 0
+    assert np.isnan(method.last_energy())
+    assert method.last_scc_iterations() == 0
+    driver.run(water)
+    assert method.last_cm5_charges().size == method.last_charges().size == 3
+    assert np.isfinite(method.last_energy())
+    assert method.last_scc_iterations() > 0
+    np.testing.assert_array_equal(method.last_charges(), water["atoms"]["charge"])
+
+
+@needs("ATV_BUILD_POTENTIALS")
 def test_cm5_mounted_preparation_failure_and_recovery(water):
     method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster)
     driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(5.0, 0.1)).set_evaluator(method)

@@ -65,6 +65,7 @@
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/frame_evaluation.h"
 #ifdef ATV_HAS_MOLPY
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #endif
@@ -143,10 +144,28 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
         this->on(ATV::evaluate::Phase::prepare).add(cpu::ZeroStress{}, -998);
     }
 
+    /// @brief Compile the plan and invalidate mounted results if validation fails.
+    void build()
+    {
+        const internal::FrameEvaluation evaluation(*this);
+        Driver<ATV::evaluate::Phase>::build();
+    }
+
     /// @brief Run a single evaluation pass through the compiled Plan.
     /// @param frame Host-resident system state, updated in place.
     void run(cpu::Frame& frame)
     {
+        const internal::FrameEvaluation evaluation(*this);
+        // The binding can configure spatial sorting anew on every pass.
+        NeighborProvider* provider = nullptr;
+        bool stable = false;
+        for_each_pending_mut([&](Component& component) {
+            if (auto* list = component.neighbor_provider())
+                provider = list;
+            stable = stable || component.requires_stable_rows();
+        });
+        if (provider && stable)
+            provider->forbid_row_reordering();
         setup_pass(frame);
         EvaluationTransaction::Scope history(this->backend_->evaluation_transaction());
         step_once(0);
@@ -163,6 +182,7 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
 #ifdef ATV_HAS_MOLPY
     void run(molrs::FrameRef& frame)
     {
+        const internal::FrameEvaluation evaluation(*this);
         internal::evaluate_molpy(frame, this->units().name(), [this](Frame& work) { run(work); });
     }
 #endif
@@ -203,6 +223,13 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
         if (!measurements.empty())
             return;
         ATV::evaluate::internal::require_output(this->scan_pending_infra_(), ATV::cpu::Evaluate::throw_missing);
+    }
+
+  private:
+    friend class internal::FrameEvaluation<Evaluate>;
+    void invalidate_results()
+    {
+        for_each_pending_mut([](Component& component) { component.invalidate_results(); });
     }
 };
 
