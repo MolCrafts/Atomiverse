@@ -24,7 +24,7 @@ struct Progress
 {
     long long completed = 0;
     int satisfied = 0;
-    Selection selected;
+    Selection selected{};
     std::int64_t step = 0;
 };
 

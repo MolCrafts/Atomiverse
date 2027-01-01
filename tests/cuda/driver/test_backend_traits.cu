@@ -71,7 +71,7 @@ class RequestNode : public cuda::DriverNode
     int iterations = 1;
     cuda::Context* runtime = nullptr;
     cuda::Frame* device_frame = nullptr;
-    int seen_budget = 0;
+    BigInt seen_budget = 0;
     cuda::ExecServices seen{};
     RequestProbe probe;
     IterationStatus status;

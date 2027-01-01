@@ -996,12 +996,14 @@ TEST(FrozenOperatorVirial, AddProjectedNonlocalDerivativesIncludeLastBandBeyondG
     EXPECT_GT(largest, 1e-6);
 }
 
+namespace
+{
 // Packed α/β orbitals through project_frozen_nonlocal →
 // add_projected_nonlocal_derivatives (one
 // shared scratch contract) equal the sum of independent per-spin launches,
 // the CPU raw full-D reference and finite differences; beta-only and
 // coherent-sum counterfactuals are distinguishable.
-static void expect_packed_spins_match(bool shifted)
+void expect_packed_spins_match(bool shifted)
 {
     using packed::packing_case;
     for (double gauge : {1., std::ldexp(1., 30), std::ldexp(1., -30)})
@@ -1012,6 +1014,7 @@ static void expect_packed_spins_match(bool shifted)
     packing_case(shifted, 1., 2);
     packing_case(shifted, 1., 3);
 }
+} // namespace
 
 TEST(FrozenOperatorVirial, ProjectFrozenNonlocalPackedSpinsMatchIndependentSpinSum)
 {

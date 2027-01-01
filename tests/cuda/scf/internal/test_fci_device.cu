@@ -54,7 +54,7 @@ TEST(FCIDevice, EvaluateDeviceMatchesDenseCiAcrossSolverRoutes)
         cuda::scf::internal::FCIDevice device({ctx.stream, frame, 0});
         device.prepare(ws, nullptr, ctx, frame, false);
         device.evaluate(ws, ctx, frame);
-        EXPECT_NEAR(device.retrieve(ctx).value(), -9, 1e-13);
+        EXPECT_NEAR(device.retrieve(ctx).value_or(0), -9, 1e-13);
         EXPECT_NEAR(device.result().e_fci, expected, 1e-10);
         EXPECT_NEAR(device.result().e_corr, expected + 9, 1e-10);
         cudaFree(ws.C);

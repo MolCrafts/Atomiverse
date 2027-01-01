@@ -107,7 +107,8 @@ ATV_PERF_CASE(s, {"md.multi-gpu-nve-cuda",
     // steps): every reserve holds half as much again.
     constexpr double condensed = 1.5;
     const double extent = side * 1.2;
-    double rows = 1.0, layer = 0.0;
+    double rows = 1.0;
+    double layer = 0.0;
     for (const int d : cuda::SpatialGrid(gpus, extent, extent, extent).dims())
     {
         if (d == 1)

@@ -522,14 +522,19 @@ TEST(Backend, StepRunsBlockingAndDeferrableComponents)
     backend.shutdown();
 }
 
+namespace
+{
 // Graph replay of MD steps is a choice on HIP and always on for CUDA.
 struct GraphReplay
 {
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): no other thread reads the environment
     GraphReplay() { setenv("ATV_HIP_MD_GRAPHS", "1", 1); }
+    // NOLINTNEXTLINE(concurrency-mt-unsafe): no other thread reads the environment
     ~GraphReplay() { unsetenv("ATV_HIP_MD_GRAPHS"); }
     GraphReplay(const GraphReplay&) = delete;
     GraphReplay& operator=(const GraphReplay&) = delete;
 };
+} // namespace
 
 TEST(Backend, StepRecordsComponentSitesOfGraphedSteps)
 {

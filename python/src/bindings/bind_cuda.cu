@@ -1556,8 +1556,10 @@ void bind_cuda(nb::module_& m)
                 }
                 if (p.formula != ATV::minimizer::CGFormula::FletcherReeves ||
                     p.search.mode != cpu::minimizer::LineSearchMode::Fixed)
+                {
                     throw nb::value_error(
                         "CUDA CG requires default Polak-Ribiere+ with strong Wolfe or fixed Fletcher-Reeves");
+                }
                 self.require_no_pair();
                 cuda::minimizer::CG cg{p.params.alpha0, ATV::minimizer::CGFormula::FletcherReeves};
                 cg.set_line_search(cuda::minimizer::LineSearchMode::Fixed);
