@@ -6,10 +6,13 @@
 #include <array>
 #include <cmath>
 #include <cstddef>
+#include <numeric>
 #include <stdexcept>
 #include <vector>
 
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 
 namespace ATV::cpu::semiempirical
@@ -40,8 +43,11 @@ void DFTB2::Workspace::prepare_3ob(const Frame& frame)
         elements_3ob[a] = &internal::element_3ob(species[a]);
         offsets_3ob[a + 1] = offsets_3ob[a] + elements_3ob[a]->n_ao;
     }
-    prepare_gamma(n, offsets_3ob.back(), false);
-    mixer.reset(n, owner->mix_beta());
+    const bool spin = owner->multiplicity_ > 1;
+    prepare_gamma(n, offsets_3ob.back(), spin);
+    if (spin)
+        molecular_gamma.resize({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
+    mixer.reset(mix_in.size(), owner->mix_beta());
     owner->last_dq_.reserve(n);
     owner->last_spin_.reserve(n);
     for (auto& axis : force)
@@ -61,7 +67,7 @@ void DFTB2::Workspace::prepare_3ob(const Frame& frame)
     }
 }
 
-double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images)
+double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images, const PairList* molecule)
 {
     const auto& el = elements_3ob;
     const auto& ao0 = offsets_3ob;
@@ -116,18 +122,34 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images)
             });
             continue;
         }
-        for (int b = a + 1; b < n_at; ++b)
-        {
+        auto direct = [&](int b) {
             const auto& eb = *el[static_cast<std::size_t>(b)];
             double dx = 0;
             double dy = 0;
             double dz = 0;
             const double r = dist(a, b, dx, dy, dz);
+            if (molecule)
+            {
+                if (!(r > 1e-12))
+                    throw std::invalid_argument("DFTB2: coincident molecular atoms");
+                molecular_gamma(a, b) = molecular_gamma(b, a) =
+                    internal::dftb_gamma::gamma_au(r, ea.hubbard_u, eb.hubbard_u);
+            }
             e_repulsive += rep_3ob(pair_3ob(Z[a], Z[b]), r);
             if (r > internal::sk_cutoff_3ob(Z[a], Z[b]))
-                continue;
+                return;
             fill_sk_block_3ob(ea, eb, Z[static_cast<std::size_t>(a)], Z[static_cast<std::size_t>(b)], dx, dy, dz, r, H0,
                               S, ia, ao0[static_cast<std::size_t>(b)]);
+        };
+        if (molecule)
+        {
+            molecular_gamma(a, a) = ea.hubbard_u;
+            internal::molecular_bonds_3ob(*molecule, a, direct);
+        }
+        else
+        {
+            for (int b = a + 1; b < n_at; ++b)
+                direct(b);
         }
     }
 
@@ -140,70 +162,170 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images)
     return e_repulsive;
 }
 
+void DFTB2::Workspace::potentials_3ob()
+{
+    const auto& dq = mix_in;
+    const int n_at = gamma_atoms;
+    const auto& el = elements_3ob;
+    if (gamma_3ob)
+    {
+        for (int a = 0; a < n_at; ++a)
+            dV[a] = gamma_3ob->potential(dq, a) * units::kEvInHartree;
+        return;
+    }
+    if (owner->multiplicity_ > 1)
+    {
+        if (shells)
+        {
+            std::copy(dq.begin() + n_at, dq.end(), shell_in.begin());
+            shells->contract(shell_in);
+        }
+        for (int a = 0; a < n_at; ++a)
+            dV[a] = std::inner_product(dq.begin(), dq.begin() + n_at, &molecular_gamma(0, a), 0.);
+        return;
+    }
+    const auto& [x, y, z] = coordinates_3ob;
+    for (int a = 0; a < n_at; ++a)
+    {
+        double shift = 0.;
+        for (int b = 0; b < n_at; ++b)
+        {
+            const double dx = x[b] - x[a];
+            const double dy = y[b] - y[a];
+            const double dz = z[b] - z[a];
+            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const double g =
+                a == b ? el[a]->hubbard_u : internal::dftb_gamma::gamma_au(r, el[a]->hubbard_u, el[b]->hubbard_u);
+            shift += g * dq[b];
+        }
+        dV[a] = shift;
+    }
+}
+
+double DFTB2::Workspace::magnetic_shift_3ob(int a, int i) const
+{
+    const double ev = shells ? shells->shift[shells->ao_shell[i]] : atomic_w[a] * mix_in[gamma_atoms + a];
+    return ev * units::kEvInHartree;
+}
+
+void DFTB2::Workspace::shift_3ob()
+{
+    const bool unpaired = owner->multiplicity_ > 1;
+    const auto& ao0 = offsets_3ob;
+    potentials_3ob();
+    for (int a = 0; a < gamma_atoms; ++a)
+    {
+        for (int i = ao0[a]; i < ao0[a + 1]; ++i)
+        {
+            const double spin = unpaired ? magnetic_shift_3ob(a, i) : 0.;
+            shift_a[i] = dV[a] + spin;
+            if (unpaired)
+                shift_b[i] = dV[a] - spin;
+        }
+    }
+    if (unpaired)
+        apply_shift(H0, S, shift_b, Hb);
+    apply_shift(H0, S, shift_a, H);
+}
+
+void DFTB2::Workspace::populations_3ob()
+{
+    const bool unpaired = owner->multiplicity_ > 1;
+    const auto& ao0 = offsets_3ob;
+    const int n_ao = ao0.back();
+    const int n_at = gamma_atoms;
+    auto& dq_out = mix_out;
+    ps_diagonal(P, S, n_ao, ps_diag);
+    if (unpaired)
+    {
+        ps_diagonal(Pb, S, n_ao, ps_diag_beta);
+        std::fill(dq_out.begin() + n_at, dq_out.end(), 0.);
+    }
+    for (int a = 0; a < n_at; ++a)
+    {
+        double qa = 0;
+        for (int i = ao0[a]; i < ao0[a + 1]; ++i)
+        {
+            const double beta = unpaired ? ps_diag_beta[i] : 0.;
+            qa += ps_diag[i] + beta;
+            if (unpaired)
+                dq_out[n_at + (shells ? shells->ao_shell[i] : a)] += ps_diag[i] - beta;
+        }
+        dq_out[a] = qa - elements_3ob[a]->n_val;
+    }
+    double scc_residual = 0;
+    for (std::size_t i = 0; i < mix_in.size(); ++i)
+        scc_residual = std::max(scc_residual, std::abs(dq_out[i] - mix_in[i]));
+    set_residual(scc_residual);
+}
+
+double DFTB2::Workspace::spin_energy_3ob()
+{
+    const int n_at = gamma_atoms;
+    const auto& ao0 = offsets_3ob;
+    const auto& dq = mix_in;
+    double e_spin = 0;
+    auto& spins = owner->last_spin_;
+    spins.assign(n_at, 0.);
+    if (owner->multiplicity_ > 1)
+    {
+        // E_spin = m^T W m / 2. Keep the converged AO shifts for the overlap derivative.
+        for (int a = 0; a < n_at; ++a)
+        {
+            for (int i = ao0[a]; i < ao0[a + 1]; ++i)
+                shift_a[i] = magnetic_shift_3ob(a, i);
+            const int first = shells ? shells->offset[a] : a;
+            const int end = shells ? shells->offset[a + 1] : a + 1;
+            for (int i = first; i < end; ++i)
+            {
+                spins[a] += dq[n_at + i];
+                const double shift = shells ? shells->shift[i] * units::kEvInHartree : shift_a[ao0[a]];
+                e_spin += 0.5 * dq[n_at + i] * shift;
+            }
+        }
+    }
+    return e_spin;
+}
+
 Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, double mix_beta, Runtime* host,
-                                       const internal::DftbImages* images, const double* guess)
+                                       const internal::DftbImages* images, const double* guess,
+                                       const PairList* molecule)
 {
     const auto& el = elements_3ob;
     const auto& ao0 = offsets_3ob;
     const int n_at = gamma_atoms;
     const int n_ao = ao0.back();
-    const double e_repulsive = assemble_3ob(images);
-    const auto n = static_cast<std::size_t>(n_at);
+    const double e_repulsive = assemble_3ob(images, molecule);
+    const int unpaired = owner->multiplicity_ - 1;
+    const int n_beta = n_occ - unpaired;
     auto& dq = mix_in;
     auto& dq_out = mix_out;
     if (guess)
     {
-        std::copy_n(guess, n, dq.begin());
+        std::copy_n(guess, mix_in.size(), dq.begin());
     }
     else
     {
         // Scale the initial populations to N, keeping the neutral reference v fixed.
         // The excess sums to -Q since sum(v) = N + Q.
         const double charge = owner->charge_;
-        const double excess = -charge / (2. * n_occ + charge);
+        const double excess = -charge / (2. * n_occ - unpaired + charge);
         for (int a = 0; a < n_at; ++a)
             dq[a] = excess * el[a]->n_val;
+        if (unpaired)
+        {
+            std::fill(dq.begin() + n_at, dq.end(), 0.);
+            for (int a = 0; a < n_at; ++a)
+                dq[n_at + (shells ? shells->offset[a + 1] - 1 : a)] = static_cast<double>(unpaired) / n_at;
+        }
     }
     eigen->factor(S);
     const auto& C = H;
     double e_scc = 0;
-    double scc_residual = 0;
-    int iterations = 0;
-    mixer.reset(n, mix_beta);
+    mixer.reset(mix_in.size(), mix_beta);
 
-    auto potentials = [&] {
-        if (gamma_3ob)
-        {
-            for (int a = 0; a < n_at; ++a)
-                dV[a] = gamma_3ob->potential(dq, a) * units::kEvInHartree;
-            return;
-        }
-        const auto& [x, y, z] = coordinates_3ob;
-        for (int a = 0; a < n_at; ++a)
-        {
-            double shift = 0.;
-            for (int b = 0; b < n_at; ++b)
-            {
-                const double dx = x[b] - x[a];
-                const double dy = y[b] - y[a];
-                const double dz = z[b] - z[a];
-                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                const double g =
-                    a == b ? el[a]->hubbard_u : internal::dftb_gamma::gamma_au(r, el[a]->hubbard_u, el[b]->hubbard_u);
-                shift += g * dq[b];
-            }
-            dV[a] = shift;
-        }
-    };
-    auto& scc = *this;
-    const SccOutcome outcome = scc.solve(
-        host, max_iter, tol,
-        [&] {
-            potentials();
-            for (int a = 0; a < n_at; ++a)
-                std::fill(shift_a.begin() + ao0[a], shift_a.begin() + ao0[a + 1], dV[a]);
-            apply_shift(H0, S, shift_a, H);
-        },
+    const SccOutcome outcome = solve(
+        host, max_iter, tol, [&] { shift_3ob(); },
         [&] {
             // At zero temperature only occupied columns contribute to P and W.
             if (filling)
@@ -214,45 +336,42 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
             {
                 eigen->diagonalize(H, eps, [n_occ](const auto&) { return n_occ; });
             }
-            restricted_density(n_ao, n_occ, 1.);
-        },
-        [&] {
-            ps_diagonal(P, S, n_ao, ps_diag);
-            scc_residual = 0;
-            for (int a = 0; a < n_at; ++a)
+            if (!unpaired)
             {
-                double qa = 0;
-                const int ia = ao0[static_cast<std::size_t>(a)];
-                const int na = el[static_cast<std::size_t>(a)]->n_ao;
-                for (int i = 0; i < na; ++i)
-                    qa += ps_diag[static_cast<std::size_t>(ia) + i];
-                dq_out[static_cast<std::size_t>(a)] = qa - el[static_cast<std::size_t>(a)]->n_val;
-                scc_residual = std::max(
-                    scc_residual, std::abs(dq_out[static_cast<std::size_t>(a)] - dq[static_cast<std::size_t>(a)]));
+                restricted_density(n_ao, n_occ, 1.);
+                return;
             }
-            scc.set_residual(scc_residual);
+            eigen->backtransform(H, n_occ);
+            internal::build_density(H, n_ao, n_occ, 1., P);
+            eigen->diagonalize(Hb, eps_beta, [n_beta](const auto&) { return n_beta; });
+            eigen->backtransform(Hb, n_beta);
+            internal::build_density(Hb, n_ao, n_beta, 1., Pb);
         },
-        [&] { dq = dq_out; }, [&] { dq = mixer.next(dq, dq_out); });
-    iterations = outcome.iterations;
-    scc_residual = outcome.residual;
-    require_scc_converged(outcome.converged, scc_residual, tol, max_iter);
+        [&] { populations_3ob(); }, [&] { dq = dq_out; }, [&] { dq = mixer.next(dq, dq_out); });
+    require_scc_converged(outcome.converged, outcome.residual, tol, max_iter);
 
-    potentials();
+    potentials_3ob();
     for (int a = 0; a < n_at; ++a)
         e_scc += 0.5 * dq[a] * dV[a];
-    const double e_h0 = trace_product(P, H0);
+    const double e_h0 = trace_product(P, H0) + (unpaired ? trace_product(Pb, H0) : 0.);
+    const double e_spin = spin_energy_3ob();
 
     double e_band = 0;
     for (int o = 0; o < (filling ? n_ao : n_occ); ++o)
-        e_band += (filling ? filling->occupations()[o] : 2.) * eps(o);
+        e_band += (filling ? filling->occupations()[o] : (unpaired ? 1. : 2.)) * eps(o);
+    if (unpaired)
+    {
+        for (int o = 0; o < n_beta; ++o)
+            e_band += eps_beta(o);
+    }
 
     Scc3obResult out;
-    out.energy_ha = e_h0 + e_scc + e_repulsive;
+    out.energy_ha = e_h0 + e_scc + e_spin + e_repulsive;
     out.e_band_ha = e_band;
     out.e_scc_ha = e_scc;
     out.e_rep_ha = e_repulsive;
-    out.residual = scc_residual;
-    out.iterations = iterations;
+    out.residual = outcome.residual;
+    out.iterations = outcome.iterations;
     out.C = &C;
     out.eps = &eps;
     out.n_occ = n_occ;
@@ -262,7 +381,8 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
 double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                                     bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
                                     double& out_residual, int& out_iterations, EnergyTerms& out_terms, Runtime* host,
-                                    const internal::DftbImages* images, const double* guess)
+                                    const internal::DftbImages* images, const double* guess,
+                                    const LaunchContext* mounted)
 {
     const int n_at = f.nlocal();
     AccReal* fx = force[0].data();
@@ -283,13 +403,44 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
             coordinates_3ob[k][a] = xyz[k][a] * scale;
     }
     const int n_ao = ao0.back();
-    auto res = scc_3ob(pairs, tol, max_iter, mix_beta, host, images, guess);
+    // The molecular charge kernel has no cutoff. Standalone calls register
+    // a list on the unwrapped positions without any periodic copies.
+    const PairList* molecule = nullptr;
+    std::optional<NeighborList<>> neighbor;
+    std::optional<FramePairs> snapshot;
+    if (owner->multiplicity_ > 1)
+    {
+        if (mounted)
+        {
+            molecule = mounted->runtime.md.full_pair_list;
+        }
+        else
+        {
+            Frame positions(n_at);
+            positions.box = Box{};
+            double diameter2 = 0.;
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            {
+                const auto* column = f.span(key).data();
+                std::copy_n(column, n_at, positions.span(key).data());
+                const auto [lo, hi] = std::minmax_element(column, column + n_at);
+                const double span = static_cast<double>(*hi) - *lo;
+                diameter2 += span * span;
+            }
+            neighbor.emplace(std::sqrt(diameter2) * 1.001 + .01, .01);
+            snapshot.emplace(positions, *neighbor);
+            molecule = snapshot->context().runtime.md.full_pair_list;
+        }
+        if (!molecule || molecule->inum != n_at)
+            throw std::runtime_error("DFTB2: register a full NeighborList covering the entire molecule");
+    }
+    auto res = scc_3ob(pairs, tol, max_iter, mix_beta, host, images, guess, molecule);
     const double energy = res.energy_ha * units::kHartreeInEv;
     out_terms = {res.e_band_ha * units::kHartreeInEv, res.e_scc_ha * units::kHartreeInEv,
                  res.e_rep_ha * units::kHartreeInEv};
     out_residual = res.residual;
     out_iterations = res.iterations;
-    out_dq = mix_in;
+    out_dq.assign(mix_in.begin(), mix_in.begin() + n_at);
 
     // One post-SCC pair contraction serves both F and σ: the virial is the
     // same bond terms as the gradient (no multi-SCC strain-FD product path).
@@ -300,7 +451,25 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
             throw std::invalid_argument("DFTB2(ThreeOb): rebuild after "
                                         "changing the basis or occupation");
         }
-        if (filling)
+        if (molecule)
+        {
+            // Fold the spin part of dH/dS into the Pulay matrix. The shared
+            // pair contraction then needs just P_total and the charge shift.
+            auto& W = force_3ob->W;
+            auto& scratch = force_3ob->scaled;
+            const int n_beta = pairs - (owner->multiplicity_ - 1);
+            internal::weighted_density(Hb, eps_beta, n_ao, n_beta, 1., H0, scratch);
+            internal::weighted_density(H, eps, n_ao, pairs, 1., W, scratch);
+            for (int j = 0; j < n_ao; ++j)
+            {
+                for (int i = 0; i < n_ao; ++i)
+                {
+                    W(i, j) += H0(i, j) - 0.5 * (shift_a[i] + shift_a[j]) * (P(i, j) - Pb(i, j));
+                    P(i, j) += Pb(i, j);
+                }
+            }
+        }
+        else if (filling)
         {
             filling->density(*res.C, force_3ob->W, true);
         }
@@ -310,7 +479,7 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
         }
         analytic_forces_3ob(*force_3ob, n_at, el, ao0, Z, xb, yb, zb, out_dq, fx, fy, fz, with_forces,
                             with_stress ? out_stress.data() : nullptr, f.box.volume(), nullptr, dV, P, nullptr, nullptr,
-                            images);
+                            images, molecule);
         if (gamma_3ob)
         {
             // Bond stress is already intensive. The charge kernel adds a
