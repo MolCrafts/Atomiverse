@@ -33,6 +33,12 @@ ATV_PERF_CASE(s, {"semiempirical.ipea-forces-cpu",
 // MeO–[P(=S)(OMe)–O]n–Me, neutral singlet at 300 K. Compare IPEA.calc_forces
 // with tblite 0.8.0 IPEA1-xTB singlepoint, accuracy 0.01 (1e-8 Eh, 2e-7 e),
 // 250 iterations and damping 0.4. Alternate five calls each after warm-up.
+// Best wall times on one AMD EPYC 9754 thread (99.99% CPU load for both)
+// at 65 repeats (529 atoms, 2562 orbitals): Python 61.4190 s, tblite 0.8.0
+// 86.3636 s. Each pair agreed within 1e-4 eV, 1e-4 e and 1e-3 eV/Å.
+// At 54 repeats (441 atoms), the same comparison also included xtb 6.8.0
+// --gfn 1 --vparam param_ipea-xtb.txt --grad --acc 0.01 --etemp 300 --norestart.
+// Python took 32.6047 s, tblite 0.8.0 took 47.6794 s and xtb 6.8.0 took 34.1439 s.
 ATV_PERF_CASE(s, {"semiempirical.ipea-ps-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
