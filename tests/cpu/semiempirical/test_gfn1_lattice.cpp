@@ -92,4 +92,44 @@ void check_crystal(int copies, bool wrap)
 TEST(Gfn1Lattice, CalcForcesSkewWaterCell) { check_crystal(1, false); }
 TEST(Gfn1Lattice, CalcForcesWrappedHydrogen) { check_crystal(1, true); }
 TEST(Gfn1Lattice, CalcForcesDoubledCell) { check_crystal(2, false); }
+
+TEST(Gfn1Lattice, CalcForcesCountsImagesOnceAtEwaldSplit)
+{
+    // tblite 0.8.0 Calculator("GFN1-xTB"), periodic xyz, neutral singlet,
+    // 0 K, accuracy 5e-5, mixing 0.4, max-iter 250. Energy in Eh times
+    // 27.211386245988, absolute limit 1e-4 eV/cell. Positions in Angstrom.
+    // Seven water spacings put equivalent sites exactly at 40 Bohr.
+    // Each row gives the cell energies just below, at and above the split.
+    constexpr double reference[][3] = {{-3144.899363673143, -3144.899363673206, -3144.899363673269},
+                                       {-3773.879077265952, -3773.879077266029, -3773.879077266106}};
+    constexpr double xyz[][3] = {{1.31, 1.57, 1.84}, {2.234, 1.729, 2.068}, {.958, 2.412, 1.531}};
+    for (int skew : {0, 1})
+    {
+        const int layers = 5 + skew;
+        for (int side : {-1, 0, 1})
+        {
+            SCOPED_TRACE(skew);
+            SCOPED_TRACE(side);
+            const double a = 40. / 7. / 1.8897261245650618 * (1. + side * 1.e-10);
+            Mat3 cell = Mat3::diagonal(2 * a, 2 * a, layers * a);
+            cell(0, 2) = skew * a;
+            cpu::Frame frame(12 * layers);
+            frame.box = cpu::Box(cell);
+            for (int i = 0; i < frame.nlocal(); ++i)
+            {
+                const int water = i / 3;
+                const auto& r = xyz[i % 3];
+                frame.span(kAtom_tag)[i] = i + 1;
+                frame.span(kAtom_atomic_number)[i] = i % 3 == 0 ? 8 : 1;
+                frame.span(kAtom_x)[i] = (r[0] - 1.2) + a * (water / layers / 2);
+                frame.span(kAtom_y)[i] = (r[1] - 1.2) + a * (water / layers % 2);
+                frame.span(kAtom_z)[i] = (r[2] - 1.2) + a * (water % layers);
+            }
+            GFN1 method(0, 1, 0., DftbBoundary::lattice);
+            method.set_convergence(1.e-9);
+            method.calc_forces(frame);
+            EXPECT_NEAR(method.last_energy(), reference[skew][side + 1], 1.e-4);
+        }
+    }
+}
 } // namespace
