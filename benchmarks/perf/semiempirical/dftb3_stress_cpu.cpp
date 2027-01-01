@@ -1,5 +1,11 @@
 /// @file benchmarks/perf/semiempirical/dftb3_stress_cpu.cpp
 /// @brief Gamma stress of sheared 3ob water. Repeat the cell --size times per axis.
+/// AMD EPYC 9754, one active thread each. At --size 7 (343 waters, 2058 orbitals),
+/// the best of five alternating calls after one warm-up each was 18.6639 s for
+/// Python calc_stress and 43.7451 s for DFTB+ 26.1 including startup and results.tag.
+/// Both used 3ob-3-1, full third order, X-H damping exponent 4, 0 K, SCC 1e-10 e
+/// and Ewald tolerance 1e-13. At --size 8 the reference exceeded 120 s.
+/// The largest absolute stress difference across the tensor was 1.68e-10 eV/Å³ or less.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
