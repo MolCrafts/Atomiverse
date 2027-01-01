@@ -411,6 +411,12 @@ void bind_semiempirical(nb::module_& m)
         "Lattice mode requires zero scale and a neutral singlet in a 3D periodic cell at Gamma.");
     gfn2.def(nb::init<int, int, DftbBoundary, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
              nb::arg("boundary") = DftbBoundary::cluster, nb::arg("spin_scale") = 0.)
+        .def(
+            "last_dipole", [](const GFN2& method) { return to_vector_array(method.last_dipole()); },
+            "Converged cluster dipole about the input origin [e·Bohr], x, y, z.")
+        .def(
+            "last_quadrupole", [](const GFN2& method) { return to_vector_array(method.last_quadrupole()); },
+            "Traceless cluster quadrupole about the input origin [e·Bohr²], xx, xy, yy, xz, yz, zz.")
         .def_prop_ro("spin_scale", &GFN2::spin_scale, "Dimensionless shell spin coupling.")
         .def_prop_ro("boundary", &GFN2::boundary)
         .def_prop_ro("multiplicity", &GFN2::multiplicity, "Spin multiplicity 2S+1.")

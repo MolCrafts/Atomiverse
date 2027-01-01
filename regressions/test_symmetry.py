@@ -14,6 +14,7 @@ from catalog import (
     SYMMETRY,
     Case,
     ChargeFit,
+    Gfn2Multipoles,
     GpwBerry,
     OrbitalTransfer,
     cases,
@@ -60,6 +61,25 @@ def test_energy_and_forces_follow_the_symmetry_of_space(method, baseline, check)
             check("torque", abs(torque), allowed * max(1, abs(system.xyz).max()), "eV")
         turn = _rotation()
         same(method(system.rotated(turn), FORCE), "rotation", lambda: start.forces @ turn.T)
+
+
+@cases("row", [Gfn2Multipoles()])
+def test_charged_molecular_moments_follow_rotation_and_translation(row, check):
+    system = water()
+    dipole, quad = row.moments(system)
+    turn = _rotation()
+    rotated_dipole, rotated_quad = row.moments(system.rotated(turn))
+    # A 2e-9 SCC residual enters each atomic moment with up to two factors of length.
+    check("rotation_dipole", abs(rotated_dipole - turn @ dipole), 1e-7, "e Bohr")
+    check("rotation_quadrupole", abs(rotated_quad - turn @ quad @ turn.T), 1e-6, "e Bohr²")
+    shift = np.array([0.37, -0.21, 0.53])
+    moved_dipole, moved_quad = row.moments(system.moved(shift))
+    delta = shift * 1.8897261245650618  # Bohr, net charge +1 e
+    check("translation_dipole", abs(moved_dipole - dipole - delta), 1e-7, "e Bohr")
+    cross = np.outer(delta, dipole)
+    change = cross + cross.T + np.outer(delta, delta)
+    expected = quad + 1.5 * change - 0.5 * np.trace(change) * np.eye(3)
+    check("translation_quadrupole", abs(moved_quad - expected), 1e-6, "e Bohr²")
 
 
 @cases("row", [OrbitalTransfer()])

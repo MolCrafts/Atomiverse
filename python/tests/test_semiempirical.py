@@ -716,6 +716,37 @@ class TestAM1BCCCharges:
             atv.semiempirical.AM1BCCCharges(method=atv.semiempirical.AM1(charge=-1)).assign(molecule)
 
 
+def test_gfn2_molecular_moments_require_a_converged_cluster():
+    method = atv.semiempirical.GFN2()
+    frame = _make_h2_frame(0.92)
+    frame["atoms"]["atomic_number"][1] = 9
+    lattice = atv.semiempirical.GFN2(boundary=atv.semiempirical.DftbBoundary.lattice)
+    for read in (lattice.last_dipole, lattice.last_quadrupole):
+        with pytest.raises(RuntimeError, match="cluster"):
+            read()
+    for read in (method.last_dipole, method.last_quadrupole):
+        with pytest.raises(RuntimeError, match="calc_energy"):
+            read()
+    method.calc_energy(frame)
+    for read, size in ((method.last_dipole, 3), (method.last_quadrupole, 6)):
+        values = read()
+        assert values.shape == (size,)
+        assert np.isfinite(values).all()
+        values.fill(np.nan)
+        assert np.isfinite(read()).all()
+
+    method.set_electric_field([0.0, 0.0, 0.001])
+    with pytest.raises(RuntimeError, match="calc_energy"):
+        method.last_dipole()
+    method.calc_forces(frame)
+    assert np.isfinite(method.last_quadrupole()).all()
+    method.set_max_iter(1)
+    with pytest.raises(RuntimeError, match="did not converge"):
+        method.calc_energy(frame)
+    with pytest.raises(RuntimeError, match="calc_energy"):
+        method.last_quadrupole()
+
+
 # tblite 0.8.0, GFN2-xTB singlepoint on the neutral closed-shell water below (Å).
 # 0 K, max-iter 250, accuracy 5e-4 (RMS 1e-8), molecular-multipoles and
 # electric-field in atomic units. Result.get("energy") relative to zero field,

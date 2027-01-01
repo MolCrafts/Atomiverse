@@ -52,6 +52,16 @@ TEST(GFN2, LaunchRejectsIncompatibleMultiplicityBeforeScc)
     reject(0, std::numeric_limits<int>::max());
 }
 
+TEST(GFN2, LastMomentsRequireConvergedCluster)
+{
+    for (auto boundary : {DftbBoundary::cluster, DftbBoundary::lattice})
+    {
+        const GFN2 method(0, 1, boundary);
+        EXPECT_THROW((void)method.last_dipole(), std::logic_error);
+        EXPECT_THROW((void)method.last_quadrupole(), std::logic_error);
+    }
+}
+
 TEST(GFN2, ElectricFieldDefaultsToZero)
 {
     const GFN2 method;
@@ -334,6 +344,8 @@ TEST_P(GFN2Reference, LaunchMatchesThirdPeriodMolecules)
     frame.meta.get(kEnergy) = 0;
     GFN2 method;
     method.set_max_iter(250);
+    if (molecule.name == "ph3s")
+        method.set_convergence(2e-9);
     cpu::Context context;
     method.build({context, frame});
     method.launch({context, frame, 0, 0, operation != Operation::energy});
@@ -356,6 +368,23 @@ TEST_P(GFN2Reference, LaunchMatchesThirdPeriodMolecules)
         }
     }
     EXPECT_LT(std::abs(total), 1e-12);
+    if (molecule.name == "ph3s")
+    {
+        // xtb 6.8.0 (103e542), ph3s from gfn2_ps.npy before and after the rigid motion above.
+        // --gfn 2 --etemp 0 --acc 0.0001 --iterations 500 --norestart --json --parallel 1
+        // Both "full" rows in atomic units before Fortran output rounding (2e-9 e SCC).
+        const bool moved = operation == Operation::rotated;
+        const auto dipole = moved ? std::array{-1.031368604747257, -1.279317378935511, -1.119837085892446}
+                                  : std::array{-0.089495370884091, 0.057504456436513, -1.985722304332927};
+        const auto quad = moved ? std::array{-4.720001223874460,  -11.206527120544655, 9.096254606502829,
+                                             -16.218443770580844, -10.198814938186063, -4.376253382628368}
+                                : std::array{4.446954214169057,  0.006786075385957, 4.565305167182277,
+                                             -0.427360603368463, 0.298691088805529, -9.012259381351337};
+        for (std::size_t k = 0; k < dipole.size(); ++k)
+            EXPECT_NEAR(method.last_dipole()[k], dipole[k], 1e-4);
+        for (std::size_t k = 0; k < quad.size(); ++k)
+            EXPECT_NEAR(method.last_quadrupole()[k], quad[k], 1e-4);
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(PhosphorusSulfur, GFN2Reference,
