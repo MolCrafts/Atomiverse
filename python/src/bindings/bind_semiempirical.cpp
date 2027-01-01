@@ -461,6 +461,11 @@ void bind_semiempirical(nb::module_& m)
     bind_cell_stress(gfn2);
     bind_last_results(gfn2);
     bind_last_scc(gfn2);
+    gfn2.def(
+            "last_orbital_energies", [](const GFN2& method) { return to_vector_array(method.last_orbital_energies()); },
+            "Ascending levels [eV], alpha for separate spin channels. Owned copy, empty without a result.")
+        .def("last_homo_lumo_gap", &GFN2::last_homo_lumo_gap,
+             "Gap [eV] at the integer alpha count before smearing. NaN without a spectrum or frontier pair.");
     bind_last_thermal(gfn2);
 
     nb::enum_<DftbSkSet>(m, "DftbSkSet",
