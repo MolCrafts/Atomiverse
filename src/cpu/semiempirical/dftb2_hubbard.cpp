@@ -9,8 +9,6 @@
 #include <stdexcept>
 #include <vector>
 
-#include "atomiverse/core/frame_schema.h"
-
 namespace ATV::cpu::semiempirical
 {
 using internal::dftb2::element_row;
@@ -21,7 +19,7 @@ using internal::dftb2::EnergyTerms;
 double DFTB2::Workspace::hubbard_energy(const Frame& f, const std::vector<double>& dq) const
 {
     const int n_at = f.nlocal();
-    const int* type = f.span(kAtom_atomic_number).data();
+    const auto& type = spin_species;
     double eu = 0;
     if (static_cast<int>(dq.size()) != n_at)
         throw std::runtime_error("DFTB2+U: Mulliken Δq size mismatch");
@@ -47,7 +45,7 @@ double DFTB2::Workspace::hubbard_energy(const Frame& f, const std::vector<double
 // Limit the largest perturbation to 1 meV even for large input U.
 double DFTB2::Workspace::hubbard_field(const Frame& f, const std::vector<double>& dq)
 {
-    const auto species = f.span(kAtom_atomic_number);
+    const auto& species = spin_species;
     double largest = 0.;
     for (int a = 0; a < f.nlocal(); ++a)
     {
