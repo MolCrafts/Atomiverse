@@ -107,9 +107,11 @@ in any row order preserves the results. Calling `set_dispersion` or
 After a control change or a failed evaluation, the method reports the
 same state as before its first solve. This includes failures while
 `Evaluate` builds the plan or imports the Frame, such as a missing
-neighbor list or an unknown unit style. In Python, passing `None` as
-the Frame to `Evaluate.run`, `calc_energy`, `calc_forces` or `calc_stress`
-raises `TypeError` and clears the results.
+neighbor list or an unknown unit style. In Python, passing `None` to
+`calc_energy`, `calc_forces` or `calc_stress` raises `TypeError` and clears
+the results. `Evaluate.run(None)` also clears the results and raises an
+exception. Its type depends on the mounted components. For example, with
+an `EwaldGroupGroup` observer, preparing the Frame can raise `AttributeError`.
 `last_energy()` returns NaN, both charge arrays are empty and
 `last_scc_iterations()` returns zero. Run the calculation again before
 reading new results. For example, after `method.set_max_iter(88)` on the
