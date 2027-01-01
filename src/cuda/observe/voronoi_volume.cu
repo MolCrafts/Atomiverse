@@ -312,7 +312,7 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
     for (int i = 0; i < 9; ++i)
         cell[i] = frame.box.cell()(i / 3, i % 3);
     box.assign_cell(cell);
-    Grid grid{box, {}, n};
+    Grid grid{box.as<double>(), {}, n};
     double spacing = std::cbrt(box.volume() / n);
     double diagonal = std::hypot(box.length(0), box.length(1), box.length(2));
     int bins = 1;

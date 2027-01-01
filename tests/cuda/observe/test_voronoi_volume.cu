@@ -33,7 +33,7 @@ TEST(VoronoiVolume, VolumesSplitPeriodicSlabsInRowOrder)
             EXPECT_NEAR(v[i], reference[i], 1e-9 * reference[i]);
         }
         EXPECT_NEAR(v[0] + v[1] + v[2], 160, 1e-10 * 160);
-    } while (std::next_permutation(rows.begin(), rows.end()));
+    } while (std::ranges::next_permutation(rows).found);
 }
 
 TEST(VoronoiVolume, VolumesKeepBothHalfPeriodImagesInFcc)

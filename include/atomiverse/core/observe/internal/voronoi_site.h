@@ -34,7 +34,8 @@ class VoronoiSite
     ATV_VORONOI_HD void window(int d, double range, double length, int bins, int& start, int& width) const
     {
         const double reach = range / length * bins;
-        if (reach >= (bins - 1) / 2)
+        const int full_span = (bins - 1) / 2;
+        if (reach >= full_span)
         {
             start = 0;
             width = bins;
