@@ -180,7 +180,7 @@ void bind_gfn1(nb::module_& m, const char* name, const char* device)
     {
         cls.def("set_solvation", &Method::set_solvation, nb::arg("model").none(),
                 "Use an ALPB solvent during SCC or None for vacuum.")
-            .def_prop_ro("solvation", &Method::solvation)
+            .def_prop_ro("solvation", &Method::solvation, "Independent copy of the ALPB model or None for vacuum.")
             .def("last_solvation_energy", &Method::last_solvation_energy,
                  "Solvent free energy at the accepted density in Frame units.");
         cls.def(

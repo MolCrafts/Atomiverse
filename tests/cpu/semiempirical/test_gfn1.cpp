@@ -6,6 +6,7 @@
 
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <stdexcept>
 
 #include <gtest/gtest.h>
@@ -97,6 +98,33 @@ TEST(Gfn1Alpb, EnergyIncludesShapeTermOnHydronium)
         {{0, 0, .12}, {.98, .04, -.18}, {-.55, .822, -.16}, {-.50, -.806, -.22}}};
     check_solvent<4>({8, 1, 1, 1}, xyz, 1, "water", {-.57409585, .53007582, .52318079, .52083924}, -.138601895051);
     check_solvent<4>({8, 1, 1, 1}, xyz, 1, "acetone", {-.59000943, .53579123, .52830539, .52591282}, -.143078071749);
+}
+
+TEST(GFN1, SolvationReturnsIndependentValue)
+{
+    GFN1 method;
+    EXPECT_FALSE(method.solvation());
+    method.set_solvation(ALPB{"water"});
+    const auto& saved = method.solvation();
+    ASSERT_TRUE(saved);
+    EXPECT_EQ(saved->solvent(), "water");
+
+    method.set_solvation(ALPB{"acetone"});
+    const auto acetone = method.solvation();
+    ASSERT_TRUE(acetone);
+    EXPECT_EQ(acetone->solvent(), "acetone");
+    ASSERT_TRUE(saved);
+    ASSERT_EQ(saved->solvent(), "water");
+
+    method.set_solvation(std::nullopt);
+    EXPECT_FALSE(method.solvation());
+    ASSERT_TRUE(saved);
+    EXPECT_EQ(saved->solvent(), "water");
+
+    method.set_solvation(saved);
+    const auto restored = method.solvation();
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored->solvent(), "water");
 }
 
 TEST(GFN1, BuildRejectsSolventWithoutNeighborList)

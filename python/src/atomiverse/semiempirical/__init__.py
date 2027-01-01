@@ -74,10 +74,15 @@ def GFN1(
     """GFN1-xTB for isolated H/C/N/O molecules, also P and S on CPU.
 
     Use method.set_solvation(ALPB("water")) for an aqueous solution and
-    method.set_solvation(None) for vacuum. ALPB uses equal volumes of ideal gas
-    and solution. The SCC potential acts on CM5 charges. last_charges() gives
-    Mulliken charges in e. last_solvation_energy() gives the solvent contribution
-    at the solution density in Frame units. To include electronic relaxation,
+    method.set_solvation(None) for vacuum. Set the solvent before a driver
+    builds the method. Save the current selection with saved = method.solvation.
+    It stays unchanged when you switch solvents or clear the model. Restore it
+    with method.set_solvation(saved).
+
+    ALPB uses equal volumes of ideal gas and solution. The SCC potential acts
+    on CM5 charges. last_charges() gives Mulliken charges in e.
+    last_solvation_energy() gives the solvent contribution at the solution
+    density in Frame units. To include electronic relaxation,
     subtract the vacuum total energy at the same geometry from the solution total.
     A driver must register a full neighbor list spanning the entire molecule.
 
