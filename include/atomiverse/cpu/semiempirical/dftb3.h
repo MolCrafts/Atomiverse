@@ -199,11 +199,8 @@ class DFTB3 : public cpu::Semiempirical,
     /// @brief Read the 3ob dispersion correction.
     /// @return Selected dispersion or std::nullopt (default).
     [[nodiscard]] const std::optional<DftbD3>& dispersion() const { return dispersion_; }
-    /// @return Full list consumer for open shells, D3, a mesh or diagonal periodic SCC.
-    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
-    {
-        return needs_scc_images_() || dispersion_ || multiplicity_ > 1 ? this : nullptr;
-    }
+    /// @return Full list consumer for open shells, D3, a mesh, diagonal SCC or a bound P/S lattice.
+    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override;
     /// @return Maximum reach of periodic SCC and dispersion [Å].
     ///         Open shells also require coverage of the entire molecule.
     [[nodiscard]] AccReal neighbor_cutoff() const override;
@@ -314,10 +311,7 @@ class DFTB3 : public cpu::Semiempirical,
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
   private:
-    [[nodiscard]] bool needs_scc_images_() const
-    {
-        return mesh_ || (boundary_ == DftbBoundary::lattice && third_order_ == DftbThirdOrder::diagonal);
-    }
+    [[nodiscard]] bool needs_scc_images_() const;
     std::optional<DftbD3> dispersion_;
     Sampling sampling_;
     bool mesh_ = false;
