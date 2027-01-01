@@ -1,8 +1,8 @@
 /// @file benchmarks/perf/semiempirical/dftb2_spin_fermi_cpu.cpp
 /// @brief Neutral conjugated radical C(n)H(n+2), doublet, mio at 3000 K.
 /// AMD EPYC 9754, one thread each, C281H283, SCC 1e-9 e. After one warm pair,
-/// best of five alternating calls for forces and Mermin energy was 32.3971 s
-/// for Python DFTB2.calc_forces and 52.6610 s for DFTB+ 26.1 (results.tag).
+/// best of five alternating calls for forces and Mermin energy was 30.5687 s
+/// for Python DFTB2.calc_forces and 50.0490 s for DFTB+ 26.1 (results.tag).
 /// atv_perf run --case semiempirical.dftb2-spin-fermi-cpu --size 281 --threads 1
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
