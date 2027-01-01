@@ -59,9 +59,13 @@ void polyene(Session& s, bool forces)
     model.set_max_iter(250);
     auto run = [&] {
         if (forces)
+        {
             model.calc_forces(frame);
+        }
         else
+        {
             model.calc_energy(frame);
+        }
     };
     s.warmup(run);
     s.measure(1, "call", run);

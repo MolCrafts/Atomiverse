@@ -320,17 +320,11 @@ double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* cont
     if (pairs > 0 && pairs < n)
         owner->gap_ = eps(pairs) - eps(pairs - 1);
     const double h0 = internal::trace_product(P, H0);
-    if (forces)
-    {
-        if (!force_3ob || !force_3ob->fits(n, pairs))
-            throw std::logic_error("LC-DFTB: prepare force buffers before launch");
-        // H still holds the occupied eigenvectors. The final Fock build reuses H and P.
-        internal::weighted_density(H, eps, n, pairs, 2., force_3ob->W, force_3ob->scaled);
-    }
     d = P;
     for (int i = 0; i < n; ++i)
         d(i, i) -= state.reference[i];
-    fock(d, state.long_range, S, state.product, state.exchange, H, P);
+    // H0 has contributed its energy. Reuse it here to keep the occupied eigenvectors in H.
+    fock(d, state.long_range, S, state.product, state.exchange, H0, P);
     owner->e_exchange_ = 0.5 * internal::trace_product(d, state.exchange);
     if (forces)
         forces_lc(frame, *context, state);
@@ -344,7 +338,10 @@ void DFTB2::Workspace::forces_lc(const Frame& frame, const LaunchContext& contex
     const auto& d = state.delta;
     const auto& g = state.long_range;
     const auto& t = state.product; // S D from the final Fock build.
+    if (!force_3ob || !force_3ob->fits(n, pairs))
+        throw std::logic_error("LC-DFTB: prepare force buffers before launch");
     auto& scratch = *force_3ob;
+    internal::weighted_density(H, eps, n, pairs, 2., scratch.W, scratch.scaled);
 
     // E_x = -sum_ij G_ij [D_ij (SDS)_ij + T_ij T_ji] / 8.
     // Its overlap derivative is -sym[(G*D) T + D (G*T)] / 4, where
@@ -387,8 +384,10 @@ void DFTB2::Workspace::forces_lc(const Frame& frame, const LaunchContext& contex
             // Both directions contribute. The screened interaction extends beyond the SK grids.
             double weight = 0.;
             for (int j = offset[b]; j < offset[b + 1]; ++j)
+            {
                 for (int i = offset[a]; i < offset[a + 1]; ++i)
                     weight += d(i, j) * sds(i, j) + t(i, j) * t(j, i);
+            }
             double radial = dq[a] * dq[b] * dg - 0.25 * weight * dlr;
             double bond[3]{};
             if (r <= ea.r_cut)
@@ -407,8 +406,10 @@ void DFTB2::Workspace::forces_lc(const Frame& frame, const LaunchContext& contex
                         // The neutral reference is diagonal, so P_ij = D_ij on this block.
                         const double ds = shift * d(i, j) - scratch.W(i, j) - 0.125 * (overlap(i, j) + overlap(j, i));
                         for (int k = 0; k < 3; ++k)
+                        {
                             bond[k] += 2. * (d(i, j) * scratch.dH0[k](i - offset[a], j - offset[b]) +
                                              ds * scratch.dS[k](i - offset[a], j - offset[b]));
+                        }
                     }
                 }
             }

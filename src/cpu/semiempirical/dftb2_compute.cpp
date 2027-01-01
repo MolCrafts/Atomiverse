@@ -151,10 +151,10 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         w.reaction.prepare(f, *w.solvent, molecule.context());
     const auto* neighbors = molecular_scc ? molecule.list() : nullptr;
     const PeriodicRows rows(*this, f, extent, mounted);
+    if ((want_forces || want_stress) && !host)
+        w.prepare_force_3ob(f);
     if (range_separation_)
     {
-        if (want_forces && !host)
-            w.prepare_force_3ob(f);
         set_energy_ev_(w.launch_lc(f, molecule.context(), terms, host, want_forces, want_stress));
     }
     else if (sk_set_ != DftbSkSet::MioSketch)
@@ -162,8 +162,6 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         std::optional<internal::DftbImages> images;
         if (lattice_bc)
             images.emplace(*rows.context(), rows.reach());
-        if ((want_forces || want_stress) && !host)
-            w.prepare_force_3ob(f);
         set_energy_ev_(workspace_->launch_3ob(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, last_dq_,
                                               last_stress_, scc_residual_, mutable_scc_iterations_(), terms, host,
                                               images ? &*images : nullptr, guess_dq, neighbors));
