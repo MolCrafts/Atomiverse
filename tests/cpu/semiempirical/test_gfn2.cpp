@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 #include <tuple>
 #include <vector>
@@ -427,8 +428,10 @@ TEST(GFN2, CalcEnergyCpcmxAmmonium)
     auto frame = qm::make_ch4();
     frame.span(kAtom_atomic_number)[0] = 7;
     for (int i = 1; i < 5; ++i)
+    {
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
             frame.span(key)[i] = std::copysign(0.59, frame.span(key)[i]);
+    }
     GFN2 method(1);
     method.set_solvation(CPCMX{"water"});
     method.calc_energy(frame);
@@ -454,26 +457,49 @@ TEST(GFN2, SetSolvationRejectsUnavailableInputs)
     EXPECT_THROW(method.calc_forces(frame), std::invalid_argument);
 }
 
-TEST(GFN2, CalcEnergyCpcmxMethanol)
+TEST(GFN2, CalcEnergyCpcmxOrganicSolutes)
 {
-    // xtb 6.8.0, same CPCM-X 1.1.0 settings as water, Q=0. Coordinates in Angstrom.
-    const std::array<std::array<double, 3>, 6> positions{
-        {{0., 0., 0.}, {1.43, 0., 0.}, {-.38, 1.02, 0.}, {-.38, -.51, .88}, {-.38, -.51, -.88}, {1.74, .90, 0.}}};
-    cpu::Frame frame(6);
-    frame.box = cpu::Box::cubic(20.);
-    for (int i = 0; i < 6; ++i)
+    // xtb 6.8.0, same CPCM-X 1.1.0 settings as water. Input rows are
+    // Z, x, y, z [Angstrom]. Methanol, HCOO- and benzene test the
+    // C-H tension, negative charge and effective ring atom count.
+    auto check = [](int charge, const std::vector<std::array<double, 4>>& atoms, double gas, double screened,
+                    double solution) {
+        cpu::Frame frame(static_cast<LocalInt>(atoms.size()));
+        frame.box = cpu::Box::cubic(25.);
+        for (std::size_t i = 0; i < atoms.size(); ++i)
+        {
+            frame.span(kAtom_atomic_number)[i] = static_cast<int>(atoms[i][0]);
+            frame.span(kAtom_tag)[i] = static_cast<TagInt>(i + 1);
+            frame.span(kAtom_mass)[i] = 1.;
+            frame.span(kAtom_x)[i] = static_cast<StorageReal>(atoms[i][1]);
+            frame.span(kAtom_y)[i] = static_cast<StorageReal>(atoms[i][2]);
+            frame.span(kAtom_z)[i] = static_cast<StorageReal>(atoms[i][3]);
+        }
+        GFN2 method(charge);
+        method.set_solvation(CPCMX{"water"});
+        method.calc_energy(frame);
+        EXPECT_NEAR(method.last_gas_energy(), gas * units::kHartreeInEv, 1e-4);
+        EXPECT_NEAR(method.last_screened_energy(), screened * units::kHartreeInEv, 1e-4);
+        EXPECT_NEAR(method.last_energy(), solution * units::kHartreeInEv, 1e-4);
+    };
+    check(0,
+          {{6, 0., 0., 0.},
+           {8, 1.43, 0., 0.},
+           {1, -.38, 1.02, 0.},
+           {1, -.38, -.51, .88},
+           {1, -.38, -.51, -.88},
+           {1, 1.74, .90, 0.}},
+          -8.223049483418, -8.231084252689, -8.227668957194);
+    check(-1, {{6, 0., 0., 0.}, {8, .62, 1.09, 0.}, {8, .62, -1.09, 0.}, {1, -1.10, 0., 0.}}, -10.991156802350,
+          -11.107776079734, -11.114127150325);
+    std::vector<std::array<double, 4>> benzene;
+    for (const double radius : {1.4, 2.47})
     {
-        frame.span(kAtom_atomic_number)[i] = i == 0 ? 6 : (i == 1 ? 8 : 1);
-        frame.span(kAtom_tag)[i] = i + 1;
-        frame.span(kAtom_mass)[i] = 1.;
-        frame.span(kAtom_x)[i] = static_cast<StorageReal>(positions[i][0]);
-        frame.span(kAtom_y)[i] = static_cast<StorageReal>(positions[i][1]);
-        frame.span(kAtom_z)[i] = static_cast<StorageReal>(positions[i][2]);
+        for (int i = 0; i < 6; ++i)
+        {
+            const double angle = std::numbers::pi * i / 3.;
+            benzene.push_back({radius == 1.4 ? 6. : 1., radius * std::cos(angle), radius * std::sin(angle), 0.});
+        }
     }
-    GFN2 method;
-    method.set_solvation(CPCMX{"water"});
-    method.calc_energy(frame);
-    EXPECT_NEAR(method.last_gas_energy(), -8.223049483418 * units::kHartreeInEv, 1e-4);
-    EXPECT_NEAR(method.last_screened_energy(), -8.231084252689 * units::kHartreeInEv, 1e-4);
-    EXPECT_NEAR(method.last_energy(), -8.227668957194 * units::kHartreeInEv, 1e-4);
+    check(0, benzene, -15.877943162791, -15.882809901725, -15.880115871439);
 }

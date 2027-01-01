@@ -17,7 +17,7 @@ class Conductor
     using Position = std::array<double, 3>;
     explicit Conductor(std::size_t atoms);
     static constexpr double cutoff = 12.; // Angstrom
-    void prepare(const PairList* pairs, const int* owners, double angstrom, std::span<const int> numbers,
+    void prepare(const PairList* pairs, std::span<const int> owners, double angstrom, std::span<const int> numbers,
                  std::span<const Position> xyz);
     double polarize(std::span<const double> q, std::span<double> shift);
     double correction();
@@ -48,7 +48,9 @@ class Conductor
     ChargeMixer mixer_{1., 8};
     double cavity_ = 0.;
     void solve(std::vector<double>& solution, bool transpose);
-    double tension(std::size_t i) const;
+    void index_neighbors(const PairList& pairs, std::span<const int> owners);
+    void add_sphere(std::size_t i);
+    [[nodiscard]] double tension(std::size_t i) const;
     bool cycle(std::size_t start, std::size_t prev, std::size_t atom, int depth);
     int ring_count();
 

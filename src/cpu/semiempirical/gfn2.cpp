@@ -2490,7 +2490,11 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
     screening = conductor.has_value();
     if (!screening)
         return converge(ctx);
-    conductor->prepare(ctx.runtime.md.full_pair_list, ctx.runtime.md.image_owner, angstrom, Z, xyz);
+    const auto& md = ctx.runtime.md;
+    if (ctx.frame.nghost() && (!md.image_owner || md.image_owner_rows != ctx.frame.n_total()))
+        throw std::invalid_argument("GFN2: CPCM-X requires a single-process image owner map");
+    const std::span<const int> owners(md.image_owner, static_cast<std::size_t>(md.image_owner_rows));
+    conductor->prepare(md.full_pair_list, owners, angstrom, Z, xyz);
     const auto screened = converge(ctx);
     const double conductor_energy = screened.energy_eh + conductor->polarize(mom.q, vq);
     const double solution = conductor_energy + conductor->correction();
@@ -2500,6 +2504,7 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
     m.screened_ev_ = conductor_energy * units::kHartreeInEv;
     gas.energy_eh = solution;
     gas.iterations += screened.iterations;
+    gas.residual = std::max(gas.residual, screened.residual);
     return gas;
 }
 
@@ -2620,17 +2625,15 @@ std::array<double, 6> GFN2::calc_stress(Frame& frame)
 
 void GFN2::build(const BuildContext& ctx)
 {
-    if (solvation_ && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
-        throw std::invalid_argument("GFN2: CPCM-X requires a full NeighborList");
-    if (provides_system_stress())
+    if (solvation_ || provides_system_stress())
     {
         if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
-            throw std::invalid_argument("GFN2 lattice requires a full NeighborList");
+            throw std::invalid_argument("GFN2 lattice and CPCM-X require a full NeighborList");
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
             const auto values = ctx.frame.span(key);
             if (!std::all_of(values.data(), values.data() + ctx.frame.nlocal(), is_finite))
-                throw std::invalid_argument("GFN2 lattice requires finite coordinates");
+                throw std::invalid_argument("GFN2 requires finite coordinates");
         }
     }
     const int n = ctx.frame.nlocal();

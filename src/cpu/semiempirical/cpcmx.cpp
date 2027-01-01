@@ -37,8 +37,10 @@ Expansion harmonics(const Vec& r)
         std::array<RealHarmonic, 49> result;
         std::size_t k = 0;
         for (int l = 0; l <= 6; ++l)
+        {
             for (auto& polynomial : real_spherical_harmonics_normalized(l))
                 result[k++] = std::move(polynomial);
+        }
         return result;
     }();
     double powers[3][7]{};
@@ -82,14 +84,18 @@ const auto& cavity_grid()
             do
             {
                 for (int x : {-1, 1})
+                {
                     for (int y : {-1, 1})
+                    {
                         for (int z : {-1, 1})
                         {
                             if ((v[0] == 0 && x < 0) || (v[1] == 0 && y < 0) || (v[2] == 0 && z < 0))
                                 continue;
                             result.at(k++) = {v[0] * x, v[1] * y, v[2] * z, weight};
                         }
-            } while (std::next_permutation(v.begin(), v.end()));
+                    }
+                }
+            } while (std::ranges::next_permutation(v).found);
         };
         auto pair = [&](double a, double b, double w) { orbit({a, b, std::sqrt(1 - a * a - b * b)}, w); };
         orbit({0., 0., 1.}, -.05522639919727325);
@@ -155,35 +161,14 @@ Conductor::Conductor(std::size_t atoms)
     cavity_grid();
 }
 
-void Conductor::prepare(const PairList* pairs, const int* owners, double angstrom, std::span<const int> numbers,
-                        std::span<const Position> xyz)
+void Conductor::prepare(const PairList* pairs, std::span<const int> owners, double angstrom,
+                        std::span<const int> numbers, std::span<const Position> xyz)
 {
     if (!pairs || pairs->inum != static_cast<int>(n_) || !(pairs->cutoff * angstrom >= cutoff))
         throw std::invalid_argument("CPCM-X requires a full NeighborList covering 12 Angstrom");
-    // The list is built before the molecular coordinates are unwrapped.
-    // Fold all images back to their owner, once per central atom.
-    std::ranges::fill(visited_, -1);
-    std::size_t end = 0;
-    for (int i = 0; i < pairs->inum; ++i)
-    {
-        starts_[i] = end;
-        const int first = pairs->firstneigh[i];
-        for (int p = first; p < first + pairs->numneigh[i]; ++p)
-        {
-            const int row = pairs->neighbors[p];
-            if (row >= pairs->inum && !owners)
-                throw std::invalid_argument("CPCM-X requires the image owner map");
-            const int j = row < pairs->inum ? row : owners[row];
-            if (j != i && visited_[j] != i && square(difference(xyz[i], xyz[j])) <= cutoff * cutoff * bohr * bohr)
-            {
-                adjacent_[end++] = j;
-                visited_[j] = i;
-            }
-        }
-    }
-    starts_[n_] = end;
     numbers_ = numbers;
     xyz_ = xyz;
+    index_neighbors(*pairs, owners);
     links_.clear();
     surface_.clear();
     std::ranges::fill(direct_, 0.);
@@ -199,44 +184,7 @@ void Conductor::prepare(const PairList* pairs, const int* owners, double angstro
     for (std::size_t i = 0; i < n_; ++i)
     {
         offsets_[i] = surface_.size();
-        for (std::size_t k = 0; k < nodes; ++k)
-        {
-            const auto& p = grid_110[k];
-            auto point = on_sphere(xyz[i], radii_[i], p);
-            const auto begin = links_.size();
-            double covered = 0;
-            neighbors(i, [&](std::size_t j) {
-                Vec r = difference(point, xyz[j]);
-                const double t2 = square(r) / (radii_[j] * radii_[j]);
-                if (t2 >= 1.)
-                    return;
-                const double h = std::min(1., (1. - std::sqrt(t2)) / .2);
-                const double weight = h * h * h * (10. - h * (15. - 6. * h));
-                covered += weight;
-                for (double& component : r)
-                    component /= radii_[j];
-                auto y = harmonics(r);
-                for (double& coefficient : y)
-                    coefficient *= weight * p.w;
-                if (links_.size() == links_.capacity())
-                    throw std::runtime_error("CPCM-X: too many overlapping spheres, check the geometry");
-                links_.push_back({i * nodes + k, j * order, y});
-            });
-            if (covered >= 1.)
-            {
-                for (auto l = begin; l < links_.size(); ++l)
-                    for (double& coefficient : links_[l].projection)
-                        coefficient /= covered;
-                continue;
-            }
-            const double area = four_pi * p.w * radii_[i] * radii_[i] / (bohr * bohr);
-            auto* row = coulomb_.data() + surface_.size() * n_;
-            // Evaluate the molecular Coulomb potential at an exposed
-            // quadrature point. This field has no real-space cutoff.
-            for (std::size_t j = 0; j < n_; ++j)
-                row[j] = 1. / std::sqrt(square(difference(point, xyz[j])));
-            surface_.push_back({point, i * nodes + k, p.w * (1. - covered), area, 0., 0.});
-        }
+        add_sphere(i);
         // Integral of r^2 times the derivative of the cubic switching
         // polynomial over the radial shell is R^2 + width^2/5.
         const double width = .3 * bohr;
@@ -251,9 +199,13 @@ void Conductor::prepare(const PairList* pairs, const int* owners, double angstro
                         return;
                     const double u = (std::sqrt(square(difference(point, xyz[j]))) - radius[j]) / width;
                     if (u <= -1.)
+                    {
                         exposed = 0.;
+                    }
                     else if (u < 1.)
+                    {
                         exposed *= .5 + u * (.75 - .25 * u * u);
+                    }
                 });
                 if (exposed > 1e-6)
                     sum += p.w * exposed;
@@ -265,6 +217,78 @@ void Conductor::prepare(const PairList* pairs, const int* owners, double angstro
     }
     offsets_[n_] = surface_.size();
     std::copy_n(grid_.begin(), n_, smd_.begin());
+}
+
+void Conductor::index_neighbors(const PairList& pairs, std::span<const int> owners)
+{
+    // The list is built before the molecular coordinates are unwrapped.
+    // Fold all images back to their owner, once per central atom.
+    std::ranges::fill(visited_, -1);
+    std::size_t end = 0;
+    for (int i = 0; i < pairs.inum; ++i)
+    {
+        starts_[i] = end;
+        const int first = pairs.firstneigh[i];
+        for (int p = first; p < first + pairs.numneigh[i]; ++p)
+        {
+            const int row = pairs.neighbors[p];
+            if (row < 0 || (row >= pairs.inum && static_cast<std::size_t>(row) >= owners.size()))
+                throw std::invalid_argument("CPCM-X requires the image owner map");
+            const int j = row < pairs.inum ? row : owners[row];
+            if (j < 0 || j >= pairs.inum)
+                throw std::invalid_argument("CPCM-X requires a local image owner");
+            if (j != i && visited_[j] != i && square(difference(xyz_[i], xyz_[j])) <= cutoff * cutoff * bohr * bohr)
+            {
+                adjacent_[end++] = j;
+                visited_[j] = i;
+            }
+        }
+    }
+    starts_[n_] = end;
+}
+
+void Conductor::add_sphere(std::size_t i)
+{
+    for (std::size_t k = 0; k < nodes; ++k)
+    {
+        const auto& p = grid_110[k];
+        auto point = on_sphere(xyz_[i], radii_[i], p);
+        const auto begin = links_.size();
+        double covered = 0;
+        neighbors(i, [&](std::size_t j) {
+            Vec r = difference(point, xyz_[j]);
+            const double t2 = square(r) / (radii_[j] * radii_[j]);
+            if (t2 >= 1.)
+                return;
+            const double h = std::min(1., (1. - std::sqrt(t2)) / .2);
+            const double weight = h * h * h * (10. - h * (15. - 6. * h));
+            covered += weight;
+            for (double& component : r)
+                component /= radii_[j];
+            auto y = harmonics(r);
+            for (double& coefficient : y)
+                coefficient *= weight * p.w;
+            if (links_.size() == links_.capacity())
+                throw std::runtime_error("CPCM-X: too many overlapping spheres, check the geometry");
+            links_.push_back({i * nodes + k, j * order, y});
+        });
+        if (covered >= 1.)
+        {
+            for (auto l = begin; l < links_.size(); ++l)
+            {
+                for (double& coefficient : links_[l].projection)
+                    coefficient /= covered;
+            }
+            continue;
+        }
+        const double area = four_pi * p.w * radii_[i] * radii_[i] / (bohr * bohr);
+        auto* row = coulomb_.data() + surface_.size() * n_;
+        // Evaluate the molecular Coulomb potential at an exposed
+        // quadrature point. This field has no real-space cutoff.
+        for (std::size_t j = 0; j < n_; ++j)
+            row[j] = 1. / std::sqrt(square(difference(point, xyz_[j])));
+        surface_.push_back({point, i * nodes + k, p.w * (1. - covered), area, 0., 0.});
+    }
 }
 
 void Conductor::solve(std::vector<double>& solution, bool transpose)
@@ -439,14 +463,16 @@ double Conductor::correction()
     constexpr double mass = 2 * 1.00794075 + 15.99940492;
     const double standard = -rt * std::log(998. * (8.314 * temperature / 100.) / mass);
     double restoring = .23040291 * rt * std::log(area) - .13909842 * ring_count();
-    double cds = 0., averaging = 0.;
+    double cds = 0.;
+    double averaging = 0.;
     for (std::size_t i = 0; i < n_; ++i)
     {
         cds += smd_[i] * tension(i);
         for (std::size_t k = offsets_[i]; k < offsets_[i + 1]; ++k)
         {
             const auto& s = surface_[k];
-            std::array<double, 2> numerator{}, denominator{};
+            std::array<double, 2> numerator{};
+            std::array<double, 2> denominator{};
             auto smooth = [&](std::size_t j) {
                 for (std::size_t l = offsets_[j]; l < offsets_[j + 1]; ++l)
                 {
