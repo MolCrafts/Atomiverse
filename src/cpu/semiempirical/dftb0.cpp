@@ -184,7 +184,7 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
     fz.resize(n_at);
     if (method.boundary() == DftbBoundary::lattice)
     {
-        lattice = std::make_unique<internal::Dftb0Lattice>(el, ao0, n_occ, method.k_points());
+        lattice = std::make_unique<internal::Dftb0Lattice>(el, threeob, ao0, n_occ, method.k_points());
     }
     const auto n = static_cast<std::size_t>(n_ao);
     if (method.electronic_temperature() > 0)
@@ -758,8 +758,6 @@ DFTB0::DFTB0(DftbBoundary boundary, DftbSkSet sk_set, int charge, double electro
         throw std::invalid_argument("DFTB0: Fermi filling requires boundary=cluster");
     if (sk_set != DftbSkSet::MioSketch && sk_set != DftbSkSet::ThreeOb)
         throw std::invalid_argument("DFTB0: invalid Slater-Koster set");
-    if (sk_set == DftbSkSet::ThreeOb && boundary == DftbBoundary::lattice)
-        throw std::invalid_argument("DFTB0: 3ob requires boundary=cluster");
     if (boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice)
         throw std::invalid_argument("DFTB0: invalid boundary");
 }
@@ -785,11 +783,9 @@ const NeighborConsumer* DFTB0::as_neighbor_consumer() const
 
 AccReal DFTB0::neighbor_cutoff() const
 {
-    if (sk_set_ == DftbSkSet::ThreeOb)
-        return internal::DftbImages::bond_cutoff();
-    if (charge_ != 0 || electronic_temperature_ > 0)
-        return internal::Dftb0Lattice::cutoff();
-    return workspace_ && workspace_->lattice ? internal::Dftb0Lattice::cutoff() / workspace_->length : 0.;
+    if (boundary_ == DftbBoundary::lattice)
+        return workspace_ ? internal::Dftb0Lattice::cutoff(sk_set_) / workspace_->length : 0.;
+    return as_neighbor_consumer() ? internal::Dftb0Lattice::cutoff(sk_set_) : 0.;
 }
 
 std::span<const GhostField> DFTB0::declare_ghosts() const
