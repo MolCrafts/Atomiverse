@@ -2,6 +2,9 @@
 /// DFTB3 second-/third-order SCC energy + atomic potential (private workspace).
 #include "atomiverse/cpu/semiempirical/internal/dftb3_scc.h"
 
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/nearest_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_damped_gamma.h"
 #include <algorithm>
 #include <cmath>
@@ -52,6 +55,45 @@ Dftb3Scc::Dftb3Scc(int atoms) : n_(atoms)
     pairs_.resize(static_cast<std::size_t>(atoms) * atoms);
 }
 
+void Dftb3Scc::bind_cluster(const Frame& frame)
+{
+    // No images in an isolated molecule. Bound its diameter by the box
+    // diagonal and pad the strict search radius in the input length units.
+    if (frame.nlocal() != n_)
+        throw std::invalid_argument("DFTB3: cluster size mismatch");
+    Frame open(n_);
+    double diameter = 0;
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
+        const auto source = frame.span(key);
+        auto positions = open.span(key);
+        for (int a = 0; a < n_; ++a)
+        {
+            positions[a] = source[a] - source[0];
+            if (!std::isfinite(positions[a]))
+                throw std::invalid_argument("DFTB3: nonfinite distance");
+        }
+        const auto [lo, hi] = std::minmax_element(positions.data(), positions.data() + n_);
+        diameter = std::hypot(diameter, *hi - *lo);
+    }
+    const double reach = diameter > 0 ? 1.01 * diameter : 1.;
+    if (!std::isfinite(reach))
+        throw std::invalid_argument("DFTB3: nonfinite cluster diameter");
+    NeighborList<> neighbor(reach, 0.);
+    FramePairs snapshot(open, neighbor);
+    const NearestPairs pairs(snapshot.context(), NeighborListMode::Full, reach, "DFTB3");
+    // Retain only row identities. The complete graph stays valid through
+    // permutations and motion. Distances are refreshed on every launch.
+    cluster_ = pairs.list();
+}
+
+std::span<const int> Dftb3Scc::cluster_neighbors(int a) const
+{
+    if (cluster_.inum != n_ || cluster_.numneigh[a] != n_ - 1)
+        throw std::runtime_error("DFTB3: a full NeighborList must cover the cluster");
+    return std::span(cluster_.neighbors).subspan(cluster_.firstneigh[a], cluster_.numneigh[a]);
+}
+
 double Dftb3Scc::screening_cutoff(double ua, double ub)
 {
     auto short_range = [&](double r) { return dftb_gamma::exp_gamma_au(r, ua, ub); };
@@ -76,7 +118,7 @@ double Dftb3Scc::screening_cutoff(double ua, double ub)
 }
 
 void Dftb3Scc::refresh(const std::vector<double>& u, const std::vector<double>& du, const std::vector<double>& distance,
-                       const std::vector<int>& species, std::optional<double> exponent)
+                       const std::vector<int>& species, std::optional<double> exponent, bool diagonal)
 {
     if (species.size() != static_cast<std::size_t>(n_) || u.size() != species.size() || du.size() != species.size() ||
         distance.size() != pairs_.size() || pairs_.empty())
@@ -119,7 +161,7 @@ void Dftb3Scc::refresh(const std::vector<double>& u, const std::vector<double>& 
                 pairs_[i] = {inv, -inv * inv, 0, 0};
                 continue;
             }
-            const DampedGamma g(distance[i], u[a], u[b], entry.damping);
+            const DampedGamma g(distance[i], u[a], u[b], entry.damping, diagonal);
             pairs_[i] = {g.value, g.radial, g.u * du[a], g.ur * du[a]};
         }
     }

@@ -523,6 +523,12 @@ def rhf_sto3g():
     return method
 
 
+def dftb3_diagonal():
+    method = dftb3()
+    method.set_third_order(atv.semiempirical.DftbThirdOrder.diagonal)
+    return method
+
+
 def dftb3_kmesh():
     se = atv.semiempirical
     method = se.DFTB3(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
@@ -3320,6 +3326,7 @@ METHODS = [
     Method("dftb2-d3-bj", _skew_water, evaluator(lambda: _dftb_d3(False)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d3-atm", _skew_water, evaluator(lambda: _dftb_d3(True)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),
+    Method("dftb3-diagonal", water, evaluator(dftb3_diagonal), _ISOLATED, (_SQM,)),
     Method("dftb3-fractional", water, evaluator(lambda: dftb3(3.5)), _ISOLATED, (_SQM,)),
     Method("dftb3-kmesh", water_box, evaluator(dftb3_kmesh), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb3-undamped", water, evaluator(lambda: dftb3(None)), _ISOLATED, (_SQM,)),

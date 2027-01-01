@@ -50,8 +50,10 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
                              const std::vector<double>& u, const std::vector<double>& du, std::vector<double>& x,
                              std::vector<double>& y, std::vector<double>& z, linalg::RealMatrix& h,
                              linalg::RealMatrix& s, Dftb3Scc& kernel, std::optional<double> exponent,
-                             const DftbImages* list, Dftb3KMesh* mesh)
+                             const DftbImages* list, Dftb3KMesh* mesh, bool diagonal)
 {
+    if (diagonal && !list)
+        throw std::runtime_error("DFTB3: register a full NeighborList for diagonal lattice SCC");
     const int n = points.size();
     if (!(box.volume() > 0) || !std::isfinite(box.volume()) || box.periodic() != std::array<bool, 3>{true, true, true})
         throw std::invalid_argument("DFTB3: lattice requires a fully periodic 3D cell");
@@ -130,13 +132,13 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
             }
             if (r <= screen)
             {
-                const DampedGamma g(r, u[a], u[b], damping);
+                const DampedGamma g(r, u[a], u[b], damping, diagonal);
                 forward.gamma += g.value - 1 / r;
                 reverse.gamma = forward.gamma;
                 forward.directed += g.u * du[a];
                 if (a != b)
                 {
-                    const DampedGamma other(r, u[b], u[a], damping);
+                    const DampedGamma other(r, u[b], u[a], damping, diagonal);
                     reverse.directed += other.u * du[b];
                     const double dir[] = {vx / r, vy / r, vz / r};
                     for (int d = 0; d < 3; ++d)

@@ -194,3 +194,21 @@ def test_damping_lattice_reuse(water):
         assert np.max(np.abs(method.calc_forces(water) - original)) > 1e-4
     method.set_hydrogen_damping(4.0)
     np.testing.assert_allclose(method.calc_forces(water), original, atol=1e-9, rtol=0)
+
+
+def test_third_order_choice(water):
+    se = atv.semiempirical
+    method = se.DFTB3(se.DftbSkSet.threeob)
+    assert method.third_order == se.DftbThirdOrder.full
+    method.set_third_order(se.DftbThirdOrder.diagonal)
+    with pytest.raises(ValueError, match="set_hubbard_derivatives"):
+        method.calc_forces(water)
+    method.set_hubbard_derivatives(se.k3obHubbardDerivsHa)
+    assert method.calc_forces(water).shape == (3, 3)
+    assert method.third_order == se.DftbThirdOrder.diagonal
+    assert method.hydrogen_damping == 4.0
+    assert np.isfinite(method.last_e3())
+    method.set_third_order(se.DftbThirdOrder.full)
+    assert method.third_order == se.DftbThirdOrder.full
+    with pytest.raises(ValueError, match="ThreeOb"):
+        se.DFTB3(se.DftbSkSet.mio).set_third_order(se.DftbThirdOrder.diagonal)

@@ -535,14 +535,25 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
         }
         else
         {
-            for (int b = a + 1; b < n_at; ++b)
-            {
+            auto molecular_bond = [&](int b) {
+                if (b <= a)
+                    return;
                 double dx = 0;
                 double dy = 0;
                 double dz = 0;
                 const double r = dist(a, b, dx, dy, dz);
                 if (r >= 1e-12)
                     bond(b, dx, dy, dz, r);
+            };
+            if (third)
+            {
+                for (int b : third->cluster_neighbors(a))
+                    molecular_bond(b);
+            }
+            else
+            {
+                for (int b = a + 1; b < n_at; ++b)
+                    molecular_bond(b);
             }
         }
     }

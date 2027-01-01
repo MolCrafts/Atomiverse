@@ -232,9 +232,11 @@
 ::: ATV::cpu::semiempirical::DFTB2::onsite_correction
 ::: ATV::cpu::semiempirical::DFTB2::set_onsite_correction
 ::: ATV::cpu::semiempirical::DFTB3
+::: ATV::cpu::semiempirical::DFTB3::set_third_order
 ::: ATV::cpu::semiempirical::DFTB3::td_casida
 ::: ATV::cpu::semiempirical::DftbD3
 ::: ATV::cpu::semiempirical::DftbOnsiteIntegral
+::: ATV::cpu::semiempirical::DftbThirdOrder
 ::: ATV::cpu::semiempirical::GasteigerCharges
 ::: ATV::cpu::semiempirical::GFN0
 ::: ATV::cpu::semiempirical::GFN1

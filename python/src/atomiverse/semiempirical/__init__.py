@@ -247,6 +247,9 @@ DftbBoundary = _cpp.DftbBoundary
 #: Pass the set first to DFTB2 and DFTB3.
 DftbSkSet = _cpp.DftbSkSet
 
+#: For on-site cubic terms only, call method.set_third_order(DftbThirdOrder.diagonal).
+DftbThirdOrder = _cpp.DftbThirdOrder
+
 #: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
 DftbD3 = _cpp.DftbD3
 
@@ -288,6 +291,7 @@ __all__ = [
     "DftbOnsiteIntegral",
     "DftbSkSet",
     "DftbSpinConstant",
+    "DftbThirdOrder",
     "EnergyResult",
     "GasteigerCharges",
     "KPointList",

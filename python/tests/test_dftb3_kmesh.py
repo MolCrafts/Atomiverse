@@ -60,3 +60,12 @@ def test_evaluate_requires_registered_neighbor_list(method, water):
     assert tuple(method.k_points.mesh) == (3, 1, 1)
     with pytest.raises(RuntimeError, match=r"[Nn]eighbor"):
         atv.Evaluate(units="metal").set_evaluator(method).run(atv.units.convert(water, "metal"))
+
+
+def test_diagonal_lattice_uses_image_rows(method, water):
+    method.set_third_order(se.DftbThirdOrder.diagonal)
+    with pytest.raises(RuntimeError, match=r"[Nn]eighbor"):
+        atv.Evaluate(units="metal").set_evaluator(method).run(atv.units.convert(water, "metal"))
+    assert method.calc_forces(water).shape == (3, 3)
+    method.set_k_points(se.MonkhorstPack((3, 1, 1)))
+    assert method.calc_forces(water).shape == (3, 3)

@@ -18,6 +18,13 @@
 namespace ATV::cpu::semiempirical
 {
 
+/// @brief Terms retained in the cubic charge energy of 3ob.
+enum class DftbThirdOrder
+{
+    full,    ///< Include both directed derivatives of every pair.
+    diagonal ///< Retain only the derivative of each on-site Hubbard parameter.
+};
+
 /// @brief SCC-DFTB3 energy (+ optional analytic nuclear forces) for H/C/N/O.
 ///
 /// Third-order self-consistent-charge DFTB (Gaus et al., J. Chem. Theory
@@ -106,8 +113,20 @@ class DFTB3 : public cpu::Semiempirical,
     void set_k_points(Sampling sampling);
     /// @return Configured sampling, defaulting to Γ alone.
     [[nodiscard]] const Sampling& k_points() const { return sampling_; }
-    /// @return Full image consumer for sampling beyond a single Γ point.
-    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override { return mesh_ ? this : nullptr; }
+    /// @brief Select the cubic charge expansion independently of hydrogen damping.
+    /// @param order Full (default) or diagonal. For electron excess q, diagonal
+    ///        gives E3 = sum(U' q^3)/6 and a local potential U' q^2/2.
+    /// @throws std::invalid_argument for diagonal order with MioSketch.
+    void set_third_order(DftbThirdOrder order);
+    /// @return Selected cubic approximation.
+    [[nodiscard]] DftbThirdOrder third_order() const { return third_order_; }
+
+    /// @return Full image consumer for a mesh or diagonal periodic SCC.
+    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
+    {
+        return mesh_ || (boundary_ == DftbBoundary::lattice && third_order_ == DftbThirdOrder::diagonal) ? this
+                                                                                                         : nullptr;
+    }
     /// @return Required reach for screening, Ewald and orbital images [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
     /// @return Both directions of the periodic image rows.
@@ -124,7 +143,7 @@ class DFTB3 : public cpu::Semiempirical,
 
     /// @brief Set short-range screening for 3ob pairs containing hydrogen, including H–H.
     /// @param exponent Finite positive dimensionless exponent (default 4 for 3ob).
-    ///        std::nullopt disables damping while retaining full third order.
+    ///        std::nullopt disables damping without changing the cubic approximation.
     /// @throws std::invalid_argument for an invalid exponent or enabling damping on MioSketch.
     void set_hydrogen_damping(std::optional<double> exponent);
     /// @brief Hydrogen damping for both charge orders.
@@ -205,6 +224,7 @@ class DFTB3 : public cpu::Semiempirical,
   private:
     Sampling sampling_;
     bool mesh_ = false;
+    DftbThirdOrder third_order_ = DftbThirdOrder::full;
     struct Molecular;
     std::shared_ptr<Molecular> workspace_;
     [[nodiscard]] const std::array<double, 96>& require_derivatives_(const Frame& frame) const;

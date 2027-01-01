@@ -20,6 +20,19 @@
 namespace ATV::cpu::semiempirical
 {
 
+void DFTB3::set_third_order(DftbThirdOrder order)
+{
+    if (order != DftbThirdOrder::full && order != DftbThirdOrder::diagonal)
+        throw std::invalid_argument("DFTB3: select full or diagonal third order");
+    if (order == DftbThirdOrder::diagonal && sk_set_ != DftbSkSet::ThreeOb)
+        throw std::invalid_argument("DFTB3: diagonal third order requires ThreeOb");
+    if (order != third_order_)
+    {
+        third_order_ = order;
+        workspace_.reset();
+    }
+}
+
 void DFTB3::set_k_points(Sampling sampling)
 {
     if (const auto* list = std::get_if<ATV::electronic::KPointList>(&sampling);
@@ -39,7 +52,7 @@ void DFTB3::set_k_points(Sampling sampling)
 
 AccReal DFTB3::neighbor_cutoff() const
 {
-    if (!mesh_)
+    if (!as_neighbor_consumer())
         return 0.;
     static const double reach = [] {
         double radius = internal::Dftb3Lattice::ewald_cutoff;
@@ -55,7 +68,7 @@ AccReal DFTB3::neighbor_cutoff() const
 
 std::span<const GhostField> DFTB3::declare_ghosts() const
 {
-    if (!mesh_)
+    if (!as_neighbor_consumer())
         return {};
     static constexpr GhostField fields[]{
         GhostField::read_stable(kAtom_tag, "DFTB3"), GhostField::read_each_step(kAtom_x, "DFTB3"),
@@ -94,6 +107,8 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
 {
     if (method.boundary() == DftbBoundary::lattice)
         lattice = std::make_unique<Dftb3Lattice>(n);
+    else
+        kernel.bind_cluster(f);
     m = offset.back();
 
     // Convert just the 3ob inputs and outputs. A converted Frame
@@ -167,18 +182,21 @@ double Dftb3Density::prepare_geometry(Frame& f, const DFTB3& method, const std::
             s(i, i) = 1;
         }
     }
+    const bool diagonal = method.third_order() == DftbThirdOrder::diagonal;
     if (lattice)
     {
         const Box box(f.box.cell() * (to_angstrom * units::kAngstromInBohr), f.box.periodic());
         rep = lattice->refresh(box, species, offset, u, du, x, y, bz, h0, s, kernel, method.hydrogen_damping(), images,
-                               mesh ? &*mesh : nullptr);
+                               mesh ? &*mesh : nullptr, diagonal);
     }
     else
     {
         for (int a = 0; a < n; ++a)
         {
-            for (int b = a + 1; b < n; ++b)
+            for (int b : kernel.cluster_neighbors(a))
             {
+                if (b <= a)
+                    continue;
                 const double dx = x[b] - x[a];
                 const double dy = y[b] - y[a];
                 const double dz = bz[b] - bz[a];
@@ -192,7 +210,7 @@ double Dftb3Density::prepare_geometry(Frame& f, const DFTB3& method, const std::
                 rep += rep_3ob(pair_3ob(z[a], z[b]), r);
             }
         }
-        kernel.refresh(u, du, dist, species, method.hydrogen_damping());
+        kernel.refresh(u, du, dist, species, method.hydrogen_damping(), diagonal);
     }
     if (!mesh)
         eigen->factor(s);
@@ -358,7 +376,7 @@ void DFTB3::prepare_(Frame& frame, Runtime* host)
         return;
     const auto* derivatives = boundary_ == DftbBoundary::lattice ? &require_derivatives_(frame) : nullptr;
     workspace_ = std::make_shared<Molecular>(frame, host, *this, true);
-    if (derivatives && !mesh_)
+    if (derivatives && !as_neighbor_consumer())
         workspace_->density.prepare_geometry(frame, *this, *derivatives);
 }
 
@@ -384,7 +402,7 @@ double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, boo
     auto& w = local ? *local : *workspace_;
     std::optional<FramePairs> snapshot;
     std::optional<internal::DftbImages> rows;
-    if (mesh_)
+    if (as_neighbor_consumer())
     {
         const double reach = neighbor_cutoff() / w.density.angstrom_per_length();
         const double scale = w.density.angstrom_per_length() * units::kAngstromInBohr;

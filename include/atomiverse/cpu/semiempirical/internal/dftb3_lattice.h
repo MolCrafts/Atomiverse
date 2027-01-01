@@ -24,7 +24,7 @@ class Dftb3Lattice
                    const std::vector<double>& u, const std::vector<double>& du, std::vector<double>& x,
                    std::vector<double>& y, std::vector<double>& z, linalg::RealMatrix& h, linalg::RealMatrix& s,
                    Dftb3Scc& kernel, std::optional<double> exponent, const DftbImages* list = nullptr,
-                   Dftb3KMesh* mesh = nullptr);
+                   Dftb3KMesh* mesh = nullptr, bool diagonal = false);
     void add_forces(const std::vector<double>& q, AccReal* fx, AccReal* fy, AccReal* fz,
                     const DftbImages* list = nullptr);
     [[nodiscard]] const auto& bonds(int a) const { return rows[a]; }
