@@ -13,7 +13,7 @@ and a matching molpy checkout next to Atomiverse, or set `ATV_MOLPY_PATH`
 to its location. Use a fresh Release build directory.
 
 ```sh
-cmake -S . -B build-hf -G Ninja -DCMAKE_BUILD_TYPE=Release \
+cmake --preset cpu-unit-hf -B build-hf -G Ninja -DCMAKE_BUILD_TYPE=Release \
   -DATV_BUILD_HF=ON -DATV_BUILD_EXAMPLES=ON -DATV_BUILD_TESTS=ON \
   -DATV_BUILD_CUDA=OFF -DATV_BUILD_HIP=OFF
 cmake --build build-hf --target hf_hydrogen_diazene test_hf_hydrogen_diazene --parallel 2
@@ -37,7 +37,12 @@ and degrees for S10/S11. The model is `all` for chains and controls and
 the overlap and `minao` the initial density. The occupied `pairs` have
 occupation two and all other orbitals have occupation zero. `cycles`
 counts the final RHF loop, excluding the two core updates. The gap
-and residual are in Ha and refer to the space that was optimized.
+and residual are in Ha and refer to the space that was optimized. For all-electron RHF the driver tests the
+incoming density, then advances the determinant. To export that accepted
+density, the example replays the cold solve for `cycles − 1` updates.
+The reported count excludes the replay. This extra work is included in
+the wall time. The separate `ao_Ha` and `ao_residual_Ha` checks rebuild
+the physical operator from the exported density.
 
 ## Inputs and what the paper specifies
 
@@ -91,7 +96,11 @@ unmixed step gives the Fock matrix at its input density through
 `F = (SC) diag(ε) (SC)ᵀ`. This identity requires a complete basis.
 Contracting in AO space before projection gives the same active
 two-electron term by linearity of G. This avoids a separate four-index
-transform. The active loop drops the oldest DIIS pair on a singular
+transform. The example calls `native::eri_block` once per unique
+Cartesian shell quartet and uses the eight ERI permutations to fill the
+matrix with entries (ij|kl) − (ik|jl)/2. Multiplication by the flattened
+valence density gives G(A D Aᵀ). For n AOs this costs O(n⁴) memory and
+work per contraction. It suits these small molecules. The active loop drops the oldest DIIS pair on a singular
 solve. Only rotations inside A must be stationary. The program also
 checks the full AO energy at the constrained density to 1e−9 Ha.
 
@@ -119,10 +128,45 @@ use the same input and criteria above with the following PySCF calls.
    Check `ref.energy_tot(dm=Pc + A @ red.make_rdm1() @ A.T)`.
    Use independent fresh RHF instances for the controls.
 
+## Numerical checks
+
+The full comparison requires a unique entry for every geometry and
+model, total-energy differences ≤ 1e−7 Ha and a signed TS separation
+discrepancy ≤ 0.1 mHa. It also checks the active plus constant energy,
+electron trace, idempotency, positive gap, unchanged core and variational
+ordering. The frozen and relaxed occupied projectors must stay within
+1e−3 in Frobenius norm in the overlap metric. This branch check is specific
+to these scans. The independent reference distances range from 5.62e−5 to
+2.72e−4. A change of one occupied orbital can give a distance of order one.
+
+The table reports maxima against the unrounded independent calculation.
+Align AO norms in atom order (N 1s, 2s, 2p x/y/z). Compare occupied
+projectors S¹ᐟ² P S¹ᐟ² / 2, which are insensitive to orbital signs and
+rotations within the occupied space.
+
+| Set | Points | Max absolute total error (Ha) | Max projector distance |
+|---|---:|---:|---:|
+| H6, H8, H10, H12 | 24 | 6.65e−13 | 1.12e−10 |
+| Diazene, fixed core | 18 | 5.97e−13 | 1.06e−7 |
+| Diazene, all-electron control | 18 | 6.26e−13 | 8.83e−11 |
+
+The maximum frozen-projector distance is 1.37e−13. All occupied overlap
+singular values exceed 0.99999999999999. Using the rounded CSV instead
+changes the reported errors by at most 5e−13 Ha per point.
+
+| Sampled maximum | Atomiverse (Ha) | PySCF (Ha) |
+|---|---:|---:|
+| S10 row 5, 95.641° | −108.418133016471 | −108.418133016471 |
+| S11 row 5, 182.0° | −108.450989675652 | −108.450989675652 |
+
+Both separations are +32.85665918 mHa (magnitude 32.85665918 mHa).
+Their unrounded difference is below 2e−10 mHa.
+
 ## Reading the curves
 
 The overlay uses absolute totals for the chains. Every length has its
-lowest **sampled** energy at 0.9 Å. The totals grow less negative on
+lowest **sampled** energy at 0.9 Å (−3.16074336, −4.19917835,
+−5.23857365 and −6.27848980 Ha for H6 through H12, respectively). The totals grow less negative on
 stretching from there. The curves enforce spin pairing even at 2.5 Å,
 so they do not describe dissociation into independent open-shell atoms.
 
@@ -161,9 +205,24 @@ difference.
   incomplete and excluded from the primary comparison.
 * As a separate branch test, project the neighboring converged AO density
   into the current active basis (Aᵀ S Pneighbor S A) and occupy the six
-  largest eigenvectors. Starting S10 row 5 from row 4 can reach a higher
+  largest eigenvectors. Starting S10 row 5 from row 4 in both codes reaches a higher
   restricted solution at −108.410081180 Ha. Combining that point with
   the fresh S11 peak yields 40.908496 mHa, still 0.708496 mHa above
   40.2 mHa. At S10 row 4 the reverse start also reaches a different
   solution. This demonstrates dependence on orbital history. It does
   not identify which determinant the paper used.
+
+
+## Timing boundaries
+
+For a matched comparison, pin both programs to the same single core.
+Use a Release build and `lib.num_threads(1)` in PySCF. Verify the actual
+thread counts. With coordinates in memory, time from fresh Frame or
+molecule construction through the returned total and density. Include
+integrals, both core cycles, active relaxation and any replay. Exclude
+the subsequent AO checks, comparison and plotting. Measure six spacings
+per chain and nine structures per diazene path. Time controls separately.
+Alternate the two programs for five repeats after one warm-up. Sum point
+times in resident processes. In a separate series, measure each sweep
+from launching a fresh process through writing the results and exiting.
+For throughput divide the number of geometries by the median sweep time.
