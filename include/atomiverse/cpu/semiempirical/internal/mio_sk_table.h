@@ -14,11 +14,11 @@
 #pragma once
 
 #include <algorithm>
-#include <array>
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <string>
+#include <vector>
 
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_sk_tables.h"
@@ -211,6 +211,46 @@ class MioSkTable
         return (grid_value(tab, rp) - grid_value(tab, rm)) / (2.0 * h);
     }
 
+    static double poly_interp(const double* xp, const double* yp, int nn, double xx)
+    {
+        std::vector<double> X(static_cast<std::size_t>(nn) + 1);
+        std::vector<double> C(static_cast<std::size_t>(nn) + 1);
+        std::vector<double> D(static_cast<std::size_t>(nn) + 1);
+        for (int i = 1; i <= nn; ++i)
+        {
+            X[static_cast<std::size_t>(i)] = xp[i - 1];
+            C[static_cast<std::size_t>(i)] = yp[i - 1];
+            D[static_cast<std::size_t>(i)] = yp[i - 1];
+        }
+        int iCl = static_cast<int>(std::ceil((xx - X[1]) / std::abs(X[2] - X[1])));
+        iCl = std::max(iCl, 1);
+        iCl = std::min(iCl, nn);
+        double yy = yp[iCl - 1];
+        iCl = iCl - 1;
+        for (int mm = 1; mm <= nn - 1; ++mm)
+        {
+            for (int ii = 1; ii <= nn - mm; ++ii)
+            {
+                double rTmp = X[static_cast<std::size_t>(ii)] - X[static_cast<std::size_t>(ii) + mm];
+                rTmp = (C[static_cast<std::size_t>(ii) + 1] - D[static_cast<std::size_t>(ii)]) / rTmp;
+                C[static_cast<std::size_t>(ii)] = (X[static_cast<std::size_t>(ii)] - xx) * rTmp;
+                D[static_cast<std::size_t>(ii)] = (X[static_cast<std::size_t>(ii) + mm] - xx) * rTmp;
+            }
+            double dyy = 0.0;
+            if (2 * iCl < nn - mm)
+            {
+                dyy = C[static_cast<std::size_t>(iCl) + 1];
+            }
+            else
+            {
+                dyy = D[static_cast<std::size_t>(iCl)];
+                iCl = iCl - 1;
+            }
+            yy += dyy;
+        }
+        return yy;
+    }
+
     double grid_value(const double* tab, double r_bohr) const
     {
         constexpr int nInterNew = 8;
@@ -222,39 +262,31 @@ class MioSkTable
         const int ind = static_cast<int>(std::floor(r_bohr / incr));
         if (r_bohr >= rMax)
             return 0.0;
-        const int last = ind < leng ? std::clamp(ind + nRightInterNew, nInterNew, leng) : leng;
-        const double* values = tab + (last - nInterNew);
-        std::array<double, nInterNew> grid;
-        for (int i = 0; i < nInterNew; ++i)
-            grid[i] = static_cast<double>(last - nInterNew + i + 1) * incr;
-
-        // Both taper samples use the same eight-point Neville stencil.
-        const auto interpolate = [&](double x) {
-            std::array<double, nInterNew> c;
-            std::copy_n(values, nInterNew, c.begin());
-            auto d = c;
-            const int nearest = static_cast<int>(std::ceil((x - grid[0]) / (grid[1] - grid[0])));
-            int j = std::clamp(nearest, 1, nInterNew) - 1;
-            double result = c[j];
-            for (int m = 1; m < nInterNew; ++m)
-            {
-                for (int i = 0; i < nInterNew - m; ++i)
-                {
-                    const double slope = (c[i + 1] - d[i]) / (grid[i] - grid[i + m]);
-                    c[i] = (grid[i] - x) * slope;
-                    d[i] = (grid[i + m] - x) * slope;
-                }
-                result += 2 * j < nInterNew - m ? c[j] : d[--j];
-            }
-            return result;
-        };
         if (ind < leng)
-            return interpolate(r_bohr);
-
+        {
+            int iLast = std::min(leng, ind + nRightInterNew);
+            iLast = std::max(iLast, nInterNew);
+            double xa[nInterNew];
+            double ya[nInterNew];
+            for (int ii = 1; ii <= nInterNew; ++ii)
+            {
+                xa[ii - 1] = static_cast<double>(iLast - nInterNew + ii) * incr;
+                ya[ii - 1] = tab[iLast - nInterNew + ii - 1];
+            }
+            return poly_interp(xa, ya, nInterNew, r_bohr);
+        }
         const double dr = r_bohr - rMax;
-        const double y0 = interpolate(grid.back() - deltaR);
-        const double y2 = interpolate(grid.back() + deltaR);
-        const double y1 = values[nInterNew - 1];
+        const int iLast = leng;
+        double xa[nInterNew];
+        double ya[nInterNew];
+        for (int ii = 1; ii <= nInterNew; ++ii)
+        {
+            xa[ii - 1] = static_cast<double>(iLast - nInterNew + ii) * incr;
+            ya[ii - 1] = tab[iLast - nInterNew + ii - 1];
+        }
+        const double y0 = poly_interp(xa, ya, nInterNew, xa[nInterNew - 1] - deltaR);
+        const double y2 = poly_interp(xa, ya, nInterNew, xa[nInterNew - 1] + deltaR);
+        const double y1 = ya[nInterNew - 1];
         const double y1p = (y2 - y0) / (2.0 * deltaR);
         const double y1pp = (y2 + y0 - 2.0 * y1) / (deltaR * deltaR);
         const double dx = -basis_data::kMioSk_distFudge_Bohr;
