@@ -1,5 +1,12 @@
 /// @file benchmarks/perf/semiempirical/dftb3_d3_cpu.cpp
 /// @brief Stacked uracil, alternating orientation and 3.36 Å layer spacing.
+/// atv_perf run --case semiempirical.dftb3-d3-cpu --size 76 --threads 1 --warmup 0 --repeats 1
+/// AMD EPYC 9754, 76 uracils (912 atoms), one active thread each. Neutral 3ob-3-1,
+/// full third order, hydrogen exponent 4, SCC 1e-10 e, BJ and ATM cutoffs 22 Bohr.
+/// After one warm-up pair, the best of five alternating wall times was 64.9968 s
+/// for Python DFTB3.calc_forces(frame) and 105.7126 s for DFTB+ 26.1 including
+/// input and results.tag output. Each pair checked energy, charges and all forces.
+/// The native case above took 75.019 s in a separate single-call check.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
