@@ -9,6 +9,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/cpu/component/neighbor_protocol.h"
@@ -106,7 +107,21 @@ struct DftbD3
     double a2 = 3.6017;
 };
 
-/// @brief SCC-DFTB2 energy (+ optional D3 dispersion, nuclear forces, cell
+/// @brief Molecular D4(BJ) with EEQ2019 charges constrained to the molecular charge.
+///
+/// Unspecified coefficients take the mio or 3ob fit for the selected terms
+/// (DOI 10.1063/1.5143190). Coordination, pair and triple cutoffs are
+/// 30, 60 and 40 Bohr. The EEQ Coulomb matrix has no distance cutoff.
+struct DftbD4
+{
+    bool three_body = false;  ///< Include neutral Axilrod-Teller-Muto triples (s9 = 1).
+    double s6 = 1.;           ///< C6 scale (dimensionless).
+    std::optional<double> s8; ///< C8 scale (dimensionless).
+    std::optional<double> a1; ///< BJ radius scale (dimensionless).
+    std::optional<double> a2; ///< BJ radius offset [Bohr].
+};
+
+/// @brief SCC-DFTB2 energy (+ optional D3 or D4 dispersion, nuclear forces, cell
 ///        stress) for H/C/N/O.
 ///
 /// Self-consistent-charge DFTB2 (Elstner et al., Phys. Rev. B **58**, 7260
@@ -132,11 +147,18 @@ struct DftbD3
 ///   intensive cell stress is `last_stress()` [eV/Å³], with the extensive
 ///   virial on `kStress` [eV]: the pair virial of the same image bond terms.
 /// - `DftbSkSet::ThreeOb`: `basis_data/dftb_3ob_tables.h` 3ob-3-1 radial H/S +
-///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Closed-shell neutral or ionic
-///   clusters and neutral periodic Γ cells. The latter require 0 K, sum the
+///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Neutral or ionic clusters
+///   support collinear spin at 0 K. Periodic cells must be neutral and closed-shell
+///   at 0 K. They support k meshes beyond Γ, sum the
 ///   undamped second-order charge interaction by Ewald and include self-images
 ///   in the analytic cell stress. An attached run needs a full NeighborList
-///   covering neighbor_cutoff().
+///   covering neighbor_cutoff(). For open-shell clusters it must include
+///   every owned atom pair because the charge interaction has no cutoff.
+///
+/// For a cluster, `set_dispersion(DftbD4{})` adds the D4 energy, analytic
+/// forces (including charge response) and virial after SCC. The Mulliken
+/// charges are unchanged. A mounted calculation needs a full NeighborList
+/// spanning the molecule. Standalone calls provide it automatically.
 ///
 /// Optional **Grimme DFT-D3(BJ)** (`set_dispersion`) is a geometry-only additive
 /// correction using in-tree Grimme tables and the published DFTB3-D3(BJ)
@@ -163,8 +185,7 @@ struct DftbD3
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(dftb));
 /// @endcode
 ///
-/// Periodic cell sampled beyond Γ — energy + analytic forces + analytic stress
-/// (MioSketch only):
+/// Periodic cell sampled beyond Γ — energy + analytic forces + analytic stress:
 /// @code
 ///   cpu::semiempirical::DFTB2 dftb{cpu::semiempirical::DftbSkSet::MioSketch};
 ///   dftb.set_k_points({.mesh = {4, 1, 1}});
@@ -174,7 +195,7 @@ struct DftbD3
 /// `cpu::Semiempirical` (the Component identity) must be the FIRST base: the Python binding upcasts
 /// without a pointer adjustment, so the `Component` subobject must sit at offset zero.
 ///
-/// The SCC tolerance bounds the change in every atomic charge, active spin
+/// The SCC tolerance bounds the change in every active charge site, spin
 /// and independent on-site population matrix element [e]. The default cap
 /// is 50 iterations and the default mixing fraction β is 0.3. Hydrogen-bonded
 /// systems can fail to converge for β ≳ 0.7.
@@ -192,10 +213,12 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return False for on-site corrections or for +U outside a Γ lattice.
     bool provides_system_stress() const override;
 
-    /// @brief Molecular GBSA needs a complete list. Periodic 3ob and D3 share an image list.
+    /// @brief GBSA, shell SCC, open-shell 3ob and D4 need a full list spanning the molecule.
+    ///        Periodic 3ob and D3 share one full image list.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
-        return solvation() || neighbor_cutoff() > 0 ? this : nullptr;
+        const bool spin_3ob = sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1;
+        return solvation() || shell_resolved_scc_ || spin_3ob || d4() || neighbor_cutoff() > 0 ? this : nullptr;
     }
     /// @return Maximum range of periodic 3ob and D3 interactions [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
@@ -205,14 +228,14 @@ class DFTB2 : public cpu::Semiempirical,
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
 
     /// @brief SCC-DFTB2.
-    /// @param sk_set Slater–Koster parameter set. ThreeOb covers closed-shell
-    ///        molecules and neutral closed-shell Γ lattices at 0 K.
+    /// @param sk_set Slater–Koster parameter set. ThreeOb covers neutral and ionic
+    ///        molecules and neutral closed-shell lattices at 0 K.
     /// @param boundary Cluster or lattice Hamiltonian. A Frame always carries
     ///        a Box, so the box alone cannot say whether the caller means a
     ///        crystal or a molecule in a large empty cell. A declared cell
     ///        counts as a lattice; an isolated molecule must say `cluster`.
     /// @param charge Net molecular charge [e]. Positive values remove electrons.
-    ///        For ThreeOb the resulting count must be even and fit the basis.
+    ///        Both spin populations must be integral and fit the basis.
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless), >= 1.
     /// @param electronic_temperature Fermi temperature [K], finite and >= 0.
     ///        A positive value needs a closed shell. Periodic mio uses one
@@ -238,6 +261,16 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Temperature [K].
     [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
 
+    /// @brief Couple a uniform static field to the molecular Mulliken dipole during SCC.
+    /// The potential is zero at the Cartesian origin. Translating an ion of charge Q
+    /// by d changes its energy by -Q E.d. A zero vector switches the field off.
+    /// @param field Cartesian components [V/Å], independent of Frame units.
+    /// @throws std::invalid_argument for nonfinite components or a nonzero lattice field.
+    void set_electric_field(const std::array<double, 3>& field);
+    /// @brief Static field applied to the molecule.
+    /// @return Cartesian components [V/Å], zero by default.
+    [[nodiscard]] const std::array<double, 3>& electric_field() const { return electric_field_; }
+
     /// @brief Set the Ewald sum of the periodic \(\gamma\). A cluster has none.
     ///
     /// The energy does not depend on the cutoff, which only moves work between
@@ -254,15 +287,17 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Accuracy (dimensionless).
     [[nodiscard]] double ewald_accuracy() const { return ewald_accuracy_; }
 
-    /// @brief Add the D3(BJ) correction, or take it away.
-    /// @param d3 Range, damping and terms; std::nullopt for no dispersion,
+    /// @brief Select one dispersion correction, replacing any previous choice.
+    using Dispersion = std::variant<DftbD3, DftbD4>;
+    /// @brief D4 requires the cluster boundary and uses the SK-specific fit by default.
+    /// @param correction D3 or D4 parameters; std::nullopt for no dispersion,
     ///        which is the default.
     /// @throws std::invalid_argument for a non-positive cutoff, a non-finite
     ///         damping value, or a periodic sum with Fermi filling.
-    void set_dispersion(std::optional<DftbD3> d3);
+    void set_dispersion(std::optional<Dispersion> correction);
     /// @brief Dispersion correction.
     /// @return Its parameters; empty without one.
-    [[nodiscard]] const std::optional<DftbD3>& dispersion() const { return dispersion_; }
+    [[nodiscard]] const std::optional<Dispersion>& dispersion() const { return dispersion_; }
 
     /// @brief Couple a reaction field to the molecular charge loop.
     /// @param solvent Dielectric and cavity parameters, or std::nullopt for vacuum.
@@ -278,13 +313,12 @@ class DFTB2 : public cpu::Semiempirical,
     ///
     /// Folding ±k changes neither energy nor forces, because the folded entry
     /// stands for its own conjugate partner (\(P(-k)=\overline{P(k)}\)). The
-    /// full mesh also arms the imaginary-residue check of the gradient.
-    /// At positive electronic temperature, changing the mesh clears the
-    /// previous results and SCC convergence status.
+    /// full mio mesh also arms the imaginary-residue check of the gradient.
+    /// For ThreeOb, with +U or at positive electronic temperature, a mesh
+    /// change clears the previous results and SCC convergence status.
     /// @param k_points Mesh with at least one point per axis. Default Γ alone,
     ///        which uses the real solver.
-    /// @throws std::invalid_argument for an empty axis, or for a cluster or ThreeOb with
-    ///         more than Γ.
+    /// @throws std::invalid_argument for an empty axis, or for a cluster with more than Γ.
     void set_k_points(const ATV::electronic::MonkhorstPack& k_points);
     /// @brief Brillouin-zone sampling.
     /// @return Monkhorst–Pack mesh.
@@ -299,6 +333,16 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Current on-site table.
     /// @return Shell integrals [Ha], or nullopt when disabled.
     [[nodiscard]] const std::optional<std::vector<DftbOnsiteIntegral>>& onsite_correction() const { return onsite_; }
+
+    /// @brief Resolve molecular mio SCC fluctuations by valence shell.
+    /// @param enabled Mix s and p populations separately using mio-1-1 Hubbard
+    ///        energies and neutral occupations. Independent of spin resolution.
+    void set_shell_resolved_scc(bool enabled);
+    /// @return Whether SCC mixes one fluctuation per shell.
+    [[nodiscard]] bool shell_resolved_scc() const { return shell_resolved_scc_; }
+    /// @brief Gross Mulliken electron populations, in atom order and then s, p.
+    /// @return Populations [e], s only for H. Empty without a shell SCC result.
+    [[nodiscard]] const std::vector<double>& last_shell_populations() const { return last_shell_populations_; }
 
     /// @brief Set the on-site parameters that go with the spin and Hubbard terms.
     ///
@@ -321,13 +365,15 @@ class DFTB2 : public cpu::Semiempirical,
     ///   N_A = 2\,n_{\mathrm{AO},A}
     /// \]
     ///
-    /// Its forces are central differences of the total energy. In a Γ
-    /// lattice the stress includes the strain response of the populations
-    /// from two SCC solves with opposite atomic potential shifts.
+    /// On a mesh, sum the Mulliken populations with the k-point weights
+    /// before applying the correction. Forces use central differences of
+    /// the corrected energy with a new SCC at each displacement. Stress
+    /// requires a Γ-only lattice and includes the strain response of the
+    /// populations from two SCC solves with opposite atomic potential shifts.
     /// @param w_ha Spin constants per element [Ha]. An open shell and a triplet
     ///        response need them; empty is allowed otherwise. The published PBE
     ///        table is `basis_data::kDftbSpinConstantsPbeHa`.
-    /// @param shell_resolved Resolve the spins by shell. Needs a MioSketch
+    /// @param shell_resolved Resolve the spins by shell. Needs a molecular
     ///        cluster at 0 K; a closed shell is unaffected.
     /// @param u_eff \(U_{\mathrm{eff}}\) per atomic number [eV], finite and
     ///        >= 0; zero is off. Needs MioSketch at 0 K.
@@ -381,6 +427,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param frame Geometry; kStress receives the extensive virial [eV].
     /// @return Intensive Voigt stress in Frame pressure units [eV/Å³ without
     ///         units].
+    /// @throws std::runtime_error for +U outside a Γ-only lattice.
     std::array<double, 6> calc_stress(Frame& frame);
 
     using cpu::Driver<ATV::scc::Phase>::build;
@@ -458,8 +505,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param ctx Driver launch context (non-owning `frame` + services).
     /// @throws std::invalid_argument when an open shell has no spin constants
     ///         or when the Frame is empty.
-    /// @throws std::runtime_error when the SCC does not converge, or for +U
-    ///         on a mesh beyond Γ.
+    /// @throws std::runtime_error when the SCC does not converge.
     void launch(const LaunchContext& ctx) override;
 
     /// @brief `QmEvaluator` name token; same as `name()` (`"dftb2"`).
@@ -472,7 +518,7 @@ class DFTB2 : public cpu::Semiempirical,
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
     // as_embedding() default nullptr
 
-    /// @brief Last D3(BJ) dispersion energy (0 without a correction).
+    /// @brief Last D3(BJ) or D4(BJ) dispersion energy (0 without a correction).
     ///
     /// This and the other `last_e_*` terms use the units of last_energy().
     double last_e_disp() const { return in_frame_units_(e_disp_); }
@@ -601,12 +647,17 @@ class DFTB2 : public cpu::Semiempirical,
     int charge_;
     int multiplicity_;
     double electronic_temperature_;
+    std::array<double, 3> electric_field_{};
     double ewald_cutoff_ = 10.0;
     double ewald_accuracy_ = 1e-8;
-    std::optional<DftbD3> dispersion_;
+    std::optional<Dispersion> dispersion_;
+    const DftbD3* d3() const { return dispersion_ ? std::get_if<DftbD3>(&*dispersion_) : nullptr; }
+    const DftbD4* d4() const { return dispersion_ ? std::get_if<DftbD4>(&*dispersion_) : nullptr; }
     ATV::electronic::MonkhorstPack k_points_;
     std::vector<basis_data::DftbSpinConstant> spin_w_ha_;
     bool shell_resolved_spin_ = false;
+    bool shell_resolved_scc_ = false;
+    std::vector<double> last_shell_populations_;
     std::array<double, 96> u_eff_{};
     std::optional<std::vector<DftbOnsiteIntegral>> onsite_;
     std::unique_ptr<Workspace> workspace_;

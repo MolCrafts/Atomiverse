@@ -53,11 +53,13 @@ internal::GammaLattice build_gamma(const std::vector<const DftbElementRow*>& el,
 /// Build H0/S at Γ with the same boundary as the SCC kernel.
 void build_h0_s(int n_at, int n_ao, const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
                 const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-                bool periodic, linalg::RealMatrix& H0, linalg::RealMatrix& S);
+                bool periodic, linalg::RealMatrix& H0, linalg::RealMatrix& S,
+                const std::vector<std::vector<int>>& rows = {});
 
 /// Pair repulsive energy [eV] over the same images as `build_h0_s`.
 double repulsive_energy(int n_at, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
-                        const cpu::Box& box, const std::vector<const DftbElementRow*>& el, bool periodic);
+                        const cpu::Box& box, const std::vector<const DftbElementRow*>& el, bool periodic,
+                        const std::vector<std::vector<int>>& rows = {});
 
 /// H = H0 + ½ (V_i + V_j) S with one potential per orbital [eV].
 void apply_shift(const linalg::RealMatrix& H0, const linalg::RealMatrix& S, const std::vector<double>& potential,

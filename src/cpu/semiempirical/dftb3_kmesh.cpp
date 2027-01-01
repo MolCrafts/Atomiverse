@@ -48,7 +48,7 @@ Dftb3KMesh::Dftb3KMesh(int n, int occupied, const std::vector<cpu::electronic::K
 {
     if (occupied < 1 || occupied > n || 1. + 6. * n + 2. * n * n > std::numeric_limits<int>::max())
     {
-        throw std::invalid_argument("DFTB3: invalid Bloch matrix size");
+        throw std::invalid_argument("3ob: invalid Bloch matrix size");
     }
     for (int d = 0; d < 3; ++d)
     {
@@ -70,6 +70,16 @@ Dftb3KMesh::Dftb3KMesh(int n, int occupied, const std::vector<cpu::electronic::K
     }
 }
 
+bool Dftb3KMesh::fits(int n, int occupied, const Box& box, double reach) const
+{
+    for (int d = 0; d < 3; ++d)
+    {
+        if (extent_[d] < 1 + std::ceil(reach / box.face_height(d)))
+            return false;
+    }
+    return n == n_ && occupied == occupied_;
+}
+
 std::size_t Dftb3KMesh::index(Image image) const
 {
     std::size_t idx = 0;
@@ -77,7 +87,7 @@ std::size_t Dftb3KMesh::index(Image image) const
     {
         if (std::abs(image[d]) > extent_[d])
         {
-            throw std::logic_error("DFTB3: rebuild for the new cell");
+            throw std::logic_error("3ob: rebuild for the new cell");
         }
         idx = idx * (2 * extent_[d] + 1) + static_cast<std::size_t>(image[d] + extent_[d]);
     }
@@ -153,7 +163,7 @@ void Dftb3KMesh::factor()
         zpotrf_("L", &n_, reinterpret_cast<double*>(k.lower.data()), &n_, &info);
         if (info)
         {
-            throw std::runtime_error("DFTB3: Bloch overlap is not positive definite");
+            throw std::runtime_error("3ob: Bloch overlap is not positive definite");
         }
 
         // S = L L†. Cache A = L^-1 H0 L^-† once per geometry. Keep the
@@ -165,7 +175,7 @@ void Dftb3KMesh::factor()
                 &n_, &info);
         if (info)
         {
-            throw std::runtime_error("DFTB3: overlap transformation failed");
+            throw std::runtime_error("3ob: overlap transformation failed");
         }
         for (int j = 0; j < n_; ++j)
         {
@@ -304,7 +314,7 @@ void Dftb3KMesh::solve(const std::vector<double>& half_shift)
         }
         if (info || !std::ranges::all_of(k.eps, [](double x) { return std::isfinite(x); }))
         {
-            throw std::runtime_error("DFTB3: complex diagonalization failed");
+            throw std::runtime_error("3ob: complex diagonalization failed");
         }
     }
     fill();
@@ -325,7 +335,7 @@ void Dftb3KMesh::solve(const std::vector<double>& half_shift)
                     reinterpret_cast<double*>(k.tau.data()), c, &n_, work, &lw, &info);
             if (info)
             {
-                throw std::runtime_error("DFTB3: complex orbital transformation failed");
+                throw std::runtime_error("3ob: complex orbital transformation failed");
             }
             constexpr double one[] = {1., 0.};
             ztrsm_("L", "L", "C", "N", &n_, &k.count, one, reinterpret_cast<double*>(k.lower.data()), &n_, c, &n_);
@@ -397,8 +407,19 @@ void Dftb3KMesh::populations(std::vector<double>& diag) const
     const double total = std::accumulate(diag.begin(), diag.end(), 0.);
     if (!std::isfinite(total) || std::abs(total - 2 * occupied_) > 1e-9 * occupied_)
     {
-        throw std::runtime_error("DFTB3: weighted population does not conserve electrons");
+        throw std::runtime_error("3ob: weighted population does not conserve electrons");
     }
+}
+
+double Dftb3KMesh::eigenvalue_sum() const
+{
+    double sum = 0.;
+    for (const auto& k : points_)
+    {
+        for (int i = 0; i < k.count; ++i)
+            sum += 2 * k.weight * k.filling[i] * k.eps(i);
+    }
+    return sum;
 }
 
 double Dftb3KMesh::band_energy() const
@@ -450,9 +471,14 @@ void Dftb3KMesh::project(Image image, int a, int b, int na, int nb, Block& p, Bl
                     for (int j = 0; j < nb; ++j)
                     {
                         const auto index_ab = 4 * i + j;
-                        const double pop = std::real(phase * m.p(b + j, a + i));
+                        // A self-image block straddles the diagonal. Only the
+                        // lower triangle of P and cP-W has been populated.
+                        const int row = std::max(b + j, a + i);
+                        const int col = std::min(b + j, a + i);
+                        const auto factor = b + j < a + i ? std::conj(phase) : phase;
+                        const double pop = std::real(factor * m.p(row, col));
                         p[index_ab] += pop;
-                        w[index_ab] += shift * pop - std::real(phase * m.h0(b + j, a + i));
+                        w[index_ab] += shift * pop - std::real(factor * m.h0(row, col));
                     }
                 }
             },

@@ -89,3 +89,20 @@ def test_gfn2_spin_scale():
     np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
     # GFN2.CalcForcesMatchesSpinPolarizedMolecules pins this energy in eV.
     assert frame.meta["energy"] == pytest.approx(-215.3911930026614, abs=1e-4, rel=0)
+
+
+def test_gfn2_set_spin_polarization():
+    method = atv.semiempirical.GFN2(multiplicity=2)
+    method.set_spin_polarization(scale=1.0)
+    frame = _frame([1], [[0, 0, 0]])
+    assert method.calc_forces(frame).shape == (1, 3)
+    assert method.last_energy() == frame.meta["energy"]
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    with pytest.raises(ValueError, match="finite"):
+        method.set_spin_polarization(np.nan)
+    assert method.spin_scale == 1.0
+    assert method.last_energy() == frame.meta["energy"]
+    method.set_spin_polarization(0.0)
+    assert method.multiplicity == 2
+    assert method.spin_scale == 0.0
+    assert np.isnan(method.last_energy())

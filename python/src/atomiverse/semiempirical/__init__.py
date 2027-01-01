@@ -261,6 +261,11 @@ DftbSkSet = _cpp.DftbSkSet
 
 #: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
 DftbD3 = _cpp.DftbD3
+
+#: Molecular D4(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
+DftbD4 = _cpp.DftbD4
+
+#: Molecular reaction field and surface parameters for ``DFTB2.set_solvation``.
 GBSA = _cpp.GBSA
 
 #: Shell integrals [Ha] for the molecular on-site correction.
@@ -300,6 +305,7 @@ __all__ = [
     "AM1Result",
     "DftbBoundary",
     "DftbD3",
+    "DftbD4",
     "DftbOnsiteIntegral",
     "DftbSkSet",
     "DftbSpinConstant",

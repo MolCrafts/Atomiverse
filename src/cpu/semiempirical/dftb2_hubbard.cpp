@@ -16,6 +16,8 @@ using internal::dftb2::EnergyTerms;
 
 /// Dudarev correction ½ Σ_A U n (1 − n / N_orb), with n shared equally by the
 /// orbitals of the atom [eV]. `dq` is the population minus the valence electrons.
+/// For a Bloch mesh, dq already contains the weighted populations of all k
+/// points. Apply the nonlinear correction only after that sum.
 double DFTB2::Workspace::hubbard_energy(const Frame& f, const std::vector<double>& dq) const
 {
     const int n_at = f.nlocal();
@@ -60,7 +62,8 @@ double DFTB2::Workspace::hubbard_field(const Frame& f, const std::vector<double>
     return step;
 }
 
-void DFTB2::Workspace::hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host)
+void DFTB2::Workspace::hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host,
+                                      const PairList* neighbors)
 {
     const int n_at = f.nlocal();
     // Central FD of E_tot = E_SCC + E_U (full re-SCC at each displaced
@@ -90,7 +93,7 @@ void DFTB2::Workspace::hubbard_forces(const Frame& f, const std::vector<double>&
         double e = launch_mio(f, owner->tol(), owner->max_iter(), owner->mix_beta(), false, false, owner->charge_,
                               owner->multiplicity_, owner->k_points_, owner->boundary_ == DftbBoundary::lattice,
                               owner->ewald_cutoff_, owner->ewald_accuracy_, nullptr, nullptr, spin_w_ev, dq, spin, st,
-                              res, it, probe_terms, host, &probe_positions);
+                              res, it, probe_terms, host, &probe_positions, neighbors);
         e += hubbard_energy(f, dq);
         return e;
     };
