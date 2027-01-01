@@ -16,6 +16,11 @@ TEST(VoronoiVolume, VolumesPreserveObliqueCellsUnderAxisPermutations)
     atv_test::check_oblique_cells<ATV::cuda::VoronoiVolume>();
 }
 
+TEST(VoronoiVolume, VolumesResolveCompetingCutsUnderAxisPermutations)
+{
+    atv_test::check_competing_cuts<ATV::cuda::VoronoiVolume>();
+}
+
 TEST(VoronoiVolume, VolumesGivesQuarterCellForFcc) { atv_test::check_fcc_volumes<ATV::cuda::VoronoiVolume>(); }
 
 TEST(VoronoiVolume, VolumesUseOriginalDifferencesAcrossPeriodicSeams)

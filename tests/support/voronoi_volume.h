@@ -173,6 +173,46 @@ void check_periodic_slabs()
     }
 }
 
+// Python 3.12.12 Fraction, with binary input coordinates in Å. Clip
+// the cuboid by 27 images per other site, rebuild caps by convex hull,
+// sum tetrahedra and round each exact volume (Å³) once.
+template <class Method>
+void check_competing_cuts()
+{
+    using Point = std::array<double, 3>;
+    struct Cell
+    {
+        double length;
+        std::vector<Point> points;
+        std::vector<double> expected;
+    };
+    constexpr double d = 0x1p-19;
+    for (const auto& [length, points, expected] : {
+             Cell{4096,
+                  {{0, 0, 0}, {0, 0, d}, {0, 0, -d}, {d, d, 0}, {-d, -d + 5 * 0x1p-53, 0}},
+                  {2.9802322350493625e-8, 14316557658.166666, 14316557658.166666, 20043180710.666668, 20043180709.0}},
+             Cell{1988,
+                  {{0, 0, 0}, {1.2e-6, 2.4e-6, 3.6e-6}, {-1.2e-6, -2.4e-6, -3.6e-6}, {2.4e-6, -1.2e-6, 1.2e-6}},
+                  {11.06600317996096, 3055446431.395648, 3382815693.007827, 1418600136.530522}},
+         })
+    {
+        ATV::cpu::Frame frame(static_cast<int>(points.size()));
+        frame.box = ATV::cpu::Box::cubic(length);
+        std::array axes{0, 1, 2};
+        do
+        {
+            SCOPED_TRACE(::testing::Message() << length << " Å, axes " << axes[0] << axes[1] << axes[2]);
+            for (std::size_t i = 0; i < points.size(); ++i)
+            {
+                frame.span(ATV::kAtom_x)[i] = points[i][axes[0]];
+                frame.span(ATV::kAtom_y)[i] = points[i][axes[1]];
+                frame.span(ATV::kAtom_z)[i] = points[i][axes[2]];
+            }
+            check_volumes<Method>(frame, expected);
+        } while (std::ranges::next_permutation(axes).found);
+    }
+}
+
 // A close pair cuts a narrow facet near a box edge. Permuting axes
 // must preserve every row as well as the total volume.
 template <class Method>
