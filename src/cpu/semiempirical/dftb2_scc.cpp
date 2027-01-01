@@ -136,6 +136,21 @@ double DFTB2::Workspace::charge_residual(const internal::GammaLattice& gam,
     return error;
 }
 
+double DFTB2::Workspace::spin_residual(const std::vector<int>& ao0, const std::vector<double>& mspin,
+                                       std::vector<double>& output) const
+{
+    std::ranges::fill(output, 0.0);
+    for (int a = 0; a < static_cast<int>(ao0.size()) - 1; ++a)
+    {
+        for (int i = ao0[a]; i < ao0[a + 1]; ++i)
+            output[shells ? shells->ao_shell[i] : a] += ps_diag[i] - ps_diag_beta[i];
+    }
+    double error = 0.;
+    for (std::size_t i = 0; i < mspin.size(); ++i)
+        error = std::max(error, std::abs(output[i] - mspin[i]));
+    return error;
+}
+
 void DFTB2::set_electric_field(const std::array<double, 3>& field)
 {
     for (double component : field)
@@ -356,8 +371,6 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
             mspin[shells ? shells->offset[a + 1] - 1 : a] = m_tot / static_cast<double>(n_at);
     }
 
-    double scc_residual = 0;
-    int iterations = 0;
     // dq and m are coupled by the same density: mix them as one vector.
     mixer.reset(n + ns, mix_beta);
     auto& Pa = P;
@@ -400,16 +413,9 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
         [&] {
             ps_diagonal(Pa, S, n_ao, ps_diag);
             ps_diagonal(Pb, S, n_ao, ps_diag_beta);
-            std::ranges::fill(mspin_out, 0.0);
-            scc_residual = charge_residual(gam, el, ao0, dq, dq_out, true);
-            for (int a = 0; a < n_at; ++a)
-            {
-                for (int i = ao0[a]; i < ao0[a + 1]; ++i)
-                    mspin_out[shells ? shells->ao_shell[i] : a] += ps_diag[i] - ps_diag_beta[i];
-            }
-            for (std::size_t i = 0; i < ns; ++i)
-                scc_residual = std::max(scc_residual, std::abs(mspin_out[i] - mspin[i]));
-            set_residual(scc_residual);
+            const double charge_error = charge_residual(gam, el, ao0, dq, dq_out, true);
+            const double spin_error = spin_residual(ao0, mspin, mspin_out);
+            set_residual(std::max(charge_error, spin_error));
         },
         [&] {
             dq = dq_out;
@@ -424,9 +430,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
             std::copy_n(mixed.begin(), n, dq.begin());
             std::copy_n(mixed.begin() + gam.size(), ns, mspin.begin());
         });
-    iterations = outcome.iterations;
-    scc_residual = outcome.residual;
-    require_scc_converged(outcome.converged, scc_residual, tol, max_iter);
+    require_scc_converged(outcome.converged, outcome.residual, tol, max_iter);
 
     const double e_scc = gam.energy(dq);
     double e_spin = 0;
@@ -455,8 +459,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
     out.e_band = e_band;
     out.e_scc = e_scc;
     out.e_rep = e_rep;
-    out.residual = scc_residual;
-    out.iterations = iterations;
+    out.residual = outcome.residual;
+    out.iterations = outcome.iterations;
     out.dq = std::move(dq);
     if (!shells)
         out.spin = std::move(mspin);

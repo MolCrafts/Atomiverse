@@ -565,6 +565,8 @@ struct DFTB2::Workspace
     double charge_residual(const internal::GammaLattice& gam, const std::vector<const basis_data::DftbElementRow*>& el,
                            const std::vector<int>& ao0, const std::vector<double>& dq, std::vector<double>& output,
                            bool unrestricted) const;
+    double spin_residual(const std::vector<int>& ao0, const std::vector<double>& mspin,
+                         std::vector<double>& output) const;
     internal::dftb2::SccResult scc_energy_restricted(int n_at, int n_ao, int n_occ,
                                                      const std::vector<const basis_data::DftbElementRow*>& el,
                                                      const std::vector<int>& ao0, const int* type, const StorageReal* x,

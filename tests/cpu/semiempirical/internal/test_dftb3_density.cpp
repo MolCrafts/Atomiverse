@@ -453,8 +453,8 @@ TEST(Dftb3Density, PopulationsDistinguishDiagonalAndFullThirdOrder)
     }
     const auto check = [&](DftbBoundary boundary, DftbThirdOrder order, double cubic, const DensityResult& pin) {
         SCOPED_TRACE(cubic);
-        update_density(frame, electronic::KPointList{{{0, 0, 0}}, {1}}, pin, true, nullptr, nullptr, boundary, 0,
-                       order, cubic);
+        update_density(frame, electronic::KPointList{{{0, 0, 0}}, {1}}, pin, true, nullptr, nullptr, boundary, 0, order,
+                       cubic);
         pin.expect_energy_and_charges(frame);
         pin.expect_forces(frame);
     };

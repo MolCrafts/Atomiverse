@@ -26,7 +26,8 @@ ATV_PERF_CASE(s, {"semiempirical.gfn2-wiberg-cpu",
                   1e-5})
 {
     const int pairs = s.size(280);
-    auto frame = polyene(pairs);
+    cpu::Frame frame(4 * pairs + 2);
+    set_polyene(frame);
     cpu::semiempirical::GFN2 method;
     method.set_convergence(2e-9);
     method.set_max_iter(500);
