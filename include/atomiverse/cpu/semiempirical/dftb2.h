@@ -555,6 +555,12 @@ class DFTB2 : public cpu::Semiempirical,
     ///         the last evaluation did not request it.
     std::array<double, 6> last_stress() const;
 
+    /// @brief Molecular CM5 charges from the last successful cluster evaluation.
+    /// @return Net charges [e] in owned Frame order, negative for electron excess.
+    ///         Empty before evaluation, after a failure or control change, and for lattices.
+    ///         Copy before the next evaluation or change of settings.
+    [[nodiscard]] std::span<const double> last_cm5_charges() const;
+
     /// @brief Per-atom Mulliken spin population m_A = Nα−Nβ [e] after last launch.
     const std::vector<double>& last_mulliken_spin() const { return last_spin_; }
 
@@ -639,6 +645,8 @@ class DFTB2 : public cpu::Semiempirical,
     void compute(Frame& frame, bool forces, bool stress, bool history_step, const LaunchContext* mounted);
     void publish(Frame& frame, bool forces, bool stress, bool accumulate) const;
     void accept_units(const Frame& frame);
+    void evaluate(Frame& frame, bool forces, bool stress, const LaunchContext* mounted);
+    void on_controls_changed_() override { invalidate_results(); }
     void invalidate_results();
     [[nodiscard]] bool needs_molecular_scc_rows() const
     {

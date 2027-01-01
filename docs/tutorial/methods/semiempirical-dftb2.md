@@ -31,6 +31,53 @@ cluster and lattice sums with s-dftd3 1.2.1, and the analytic stress of H₂O, O
 and NO with strain differences. There, charge extrapolation (`set_predictor`)
 leaves the energy unchanged and needs at least 1.25 times fewer SCC iterations.
 
+## Molecular CM5 charges
+
+After a cluster calculation with mio or 3ob, use `last_cm5_charges()` to
+read one net charge per atom in Frame order. The unit is the elementary
+charge e. A negative value means an excess of electrons.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+            "x": np.array([0.0, 0.757, -0.742]),
+            "y": np.array([0.0, 0.0, 0.062]),
+            "z": np.array([0.0, 0.586, 0.612]),
+        }
+    }
+)
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)  # Å
+se = atv.semiempirical
+method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster)
+method.calc_energy(frame)
+print(method.last_charges())  # Mulliken charges [e]
+print(method.last_cm5_charges())  # CM5 charges [e]
+```
+
+The [CM5 pair correction](https://doi.org/10.1021/ct200866d) uses the
+continuous molecular geometry, including any image flags. Here its
+starting charges are the converged atomic Mulliken charges. For each
+pair, atom \(i\) gains \(T_{ij}\exp[-\alpha(r_{ij}-R_i-R_j)]\) and
+atom \(j\) loses the same amount. The covalent radii \(R_i\) and separation
+\(r_{ij}\) are in Å and \(\alpha=2.474\) Å⁻¹. The sum stays equal to the
+molecular charge. This step leaves the SCC cycle, energy, forces and
+stress unchanged. The Frame charge column and `last_charges()` still
+give Mulliken charges.
+
+Each Python call returns an independent, writable `float64` array of
+shape `(N,)`. The C++ span borrows the method's storage. Copy it before
+changing settings or evaluating again. The result is empty before a
+successful evaluation, after a failed evaluation or a change of controls,
+and for lattices. See the [DFTB roadmap](../../roadmap/semiempirical.md#2-dftb)
+for backend coverage.
+
 ## Molecular electric field
 
 For a cluster, pass the Cartesian field in V/Å to `set_electric_field`.

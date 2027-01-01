@@ -44,6 +44,8 @@ void DFTB2::set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>>
             }
         }
     }
+    if (rows || onsite_)
+        invalidate_results();
     onsite_ = std::move(rows);
     workspace_->onsite.reset();
     workspace_->spin_species.clear();

@@ -3,6 +3,7 @@
 ///        charge predictor. The physics is in dftb2_hamiltonian, dftb2_scc, dftb2_scc_kmesh,
 ///        dftb2_3ob, dftb2_forces, dftb2_dispersion, dftb2_hubbard and td_dftb2.
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "dftb2_cm5.h"
 #include "dftb2_molecular_rows.h"
 #include "dftb2_workspace.h"
 #include "result_units.h"
@@ -55,6 +56,8 @@ void DFTB2::set_ewald(double cutoff, double accuracy)
         throw std::invalid_argument("DFTB2: the Ewald cutoff must be finite and > 0");
     if (!(accuracy > 0.0 && accuracy < 1.0))
         throw std::invalid_argument("DFTB2: the Ewald accuracy must be in (0, 1)");
+    if (cutoff != ewald_cutoff_ || accuracy != ewald_accuracy_)
+        invalidate_results();
     workspace_->gamma_3ob.reset();
     ewald_cutoff_ = cutoff;
     ewald_accuracy_ = accuracy;
@@ -110,7 +113,7 @@ void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
     (void)k_points.validate();
     if (boundary_ != DftbBoundary::lattice && !k_points.is_gamma_only())
         throw std::invalid_argument("DFTB2: a cluster has no reciprocal cell; a k mesh needs boundary=lattice");
-    if (k_points_ != k_points && (electronic_temperature_ > 0 || sk_set_ == DftbSkSet::ThreeOb || has_hubbard_u()))
+    if (k_points_ != k_points)
     {
         workspace_->mesh_3ob.reset();
         workspace_->periodic_filling.reset();
@@ -151,10 +154,14 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
         throw std::invalid_argument("DFTB2: shell-resolved spin needs 0 K");
     if (shell_resolved && boundary_ != DftbBoundary::cluster)
         throw std::invalid_argument("DFTB2: shell-resolved spin needs boundary=cluster");
+    const auto same_spin = [](const auto& a, const auto& b) {
+        return a.z == b.z && a.n_shell == b.n_shell && std::ranges::equal(a.w_ha[0], b.w_ha[0]) &&
+               std::ranges::equal(a.w_ha[1], b.w_ha[1]);
+    };
+    if (u_eff_ != u_eff || shell_resolved_spin_ != shell_resolved || !std::ranges::equal(spin_w_ha_, w_ha, same_spin))
+        invalidate_results();
     spin_w_ha_ = std::move(w_ha);
     shell_resolved_spin_ = shell_resolved;
-    if (u_eff_ != u_eff)
-        invalidate_results();
     u_eff_ = u_eff;
     workspace_->spin_species.clear();
     reset_predictor();
@@ -180,6 +187,8 @@ std::array<double, 6> DFTB2::last_stress() const
     return stress;
 }
 
+std::span<const double> DFTB2::last_cm5_charges() const { return workspace_->cm5; }
+
 void DFTB2::invalidate_results()
 {
     clear_results_();
@@ -189,6 +198,7 @@ void DFTB2::invalidate_results()
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
     last_dq_.clear();
+    workspace_->cm5.clear();
     last_spin_.clear();
     last_shell_populations_.clear();
     last_stress_.fill(0.);
@@ -255,7 +265,10 @@ void DFTB2::set_predictor(int order)
 {
     if (order < 0)
         throw std::invalid_argument("ASPC order must be non-negative");
+    const bool changed = predictor_order() != order;
     workspace_->weights = electronic::kolafa_aspc_weights(order + 2);
+    if (changed)
+        invalidate_results();
     reset_predictor();
     workspace_->prepare_predictor();
 }
@@ -392,42 +405,15 @@ void DFTB2::destroy(const DestroyContext& ctx)
 
 ATV::electronic::EnergyResult DFTB2::calc_energy(Frame& frame)
 {
-    if (units::needs_conversion(frame, "electronic"))
-    {
-        units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_energy(native); });
-        accept_units(frame);
-        return result_();
-    }
-    workspace_->prepare_dispersion(frame);
-    compute(frame, false, false, true, nullptr);
-    publish(frame, false, false, false);
+    evaluate(frame, false, false, nullptr);
     return result_();
 }
 
-void DFTB2::calc_forces(Frame& frame)
-{
-    if (units::needs_conversion(frame, "electronic"))
-    {
-        units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_forces(native); });
-        accept_units(frame);
-        return;
-    }
-    workspace_->prepare_dispersion(frame);
-    compute(frame, true, false, true, nullptr);
-    publish(frame, true, false, false);
-}
+void DFTB2::calc_forces(Frame& frame) { evaluate(frame, true, false, nullptr); }
 
 std::array<double, 6> DFTB2::calc_stress(Frame& frame)
 {
-    if (units::needs_conversion(frame, "electronic"))
-    {
-        units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_stress(native); });
-        accept_units(frame);
-        return last_stress();
-    }
-    workspace_->prepare_dispersion(frame);
-    compute(frame, false, true, true, nullptr);
-    publish(frame, false, true, false);
+    evaluate(frame, false, true, nullptr);
     return last_stress();
 }
 
@@ -438,23 +424,42 @@ bool DFTB2::provides_system_stress() const
 
 void DFTB2::launch(const LaunchContext& ctx)
 {
-    if (units::needs_conversion(ctx.frame, "electronic"))
-    {
-        units::evaluate_in(ctx.frame, "electronic", [&](Frame& native) {
-            std::optional<Runtime::ScopedFrame> binding;
-            if (ctx.runtime.exec.runtime)
-                binding.emplace(*ctx.runtime.exec.runtime, native);
-            launch({ctx.runtime, native, ctx.stage, ctx.step, ctx.forces_requested, ctx.stress_requested});
-        });
-        accept_units(ctx.frame);
-        return;
-    }
+    evaluate(ctx.frame, ctx.forces_requested, ctx.stress_requested && provides_system_stress(), &ctx);
+}
 
-    const bool force = ctx.forces_requested;
-    const bool stress = ctx.stress_requested && provides_system_stress();
-    compute(ctx.frame, force, stress, !(ctx.runtime.exec.initializing_forces || ctx.runtime.exec.trial_evaluation),
-            &ctx);
-    publish(ctx.frame, force, stress, true);
+void DFTB2::evaluate(Frame& frame, bool forces, bool stress, const LaunchContext* mounted)
+{
+    // Conversion, preparation and publication may also fail outside the SCC solve.
+    bool success = false;
+    const ATV::detail::ScopeExit on_exit([&] {
+        if (!success)
+            invalidate_results();
+    });
+    const auto run = [&](Frame& native, const LaunchContext* ctx) {
+        if (!ctx)
+            workspace_->prepare_dispersion(native);
+        const bool record = !ctx || !(ctx->runtime.exec.initializing_forces || ctx->runtime.exec.trial_evaluation);
+        compute(native, forces, stress, record, ctx);
+        publish(native, forces, stress, ctx != nullptr);
+    };
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        units::evaluate_in(frame, "electronic", [&](Frame& native) {
+            if (!mounted)
+                return run(native, nullptr);
+            std::optional<Runtime::ScopedFrame> binding;
+            if (mounted->runtime.exec.runtime)
+                binding.emplace(*mounted->runtime.exec.runtime, native);
+            const LaunchContext ctx{
+                mounted->runtime,         native, mounted->stage, mounted->step, mounted->forces_requested,
+                mounted->stress_requested};
+            run(native, &ctx);
+        });
+        accept_units(frame);
+    }
+    else
+        run(frame, mounted);
+    success = true;
 }
 
 void DFTB2::publish(Frame& frame, bool forces, bool stress, bool accumulate) const
@@ -542,6 +547,11 @@ void DFTB2::Workspace::require_finite(bool want_forces, bool want_stress) const
     {
         if (!std::isfinite(q))
             throw std::runtime_error("DFTB2: non-finite charge");
+    }
+    for (double q : cm5)
+    {
+        if (!std::isfinite(q))
+            throw std::runtime_error("DFTB2: non-finite CM5 charge");
     }
     if (want_forces)
     {
@@ -666,11 +676,6 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         open.emplace(f);
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
-    bool success = false;
-    const ATV::detail::ScopeExit on_exit([&] {
-        if (!success)
-            invalidate_results();
-    });
     mutable_outer_status().reset();
     for (auto& component : workspace_->force)
         component.assign(static_cast<std::size_t>(f.nlocal()), 0.0);
@@ -763,6 +768,14 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
             w.hubbard_forces(f, spin_w_ev, host, neighbors);
     }
 
+    mutable_charges_().resize(last_dq_.size());
+    std::ranges::transform(last_dq_, mutable_charges_().begin(), std::negate{});
+    if (!lattice_bc)
+    {
+        w.cm5.resize(last_dq_.size());
+        internal::dftb2::cm5_charges(f, w.spin_species, last_charges(), w.cm5);
+    }
+
     if (d3() && d3()->periodic)
         open.reset(); // Mounted image displacements use wrapped owned rows.
     e_disp_ = w.finish_dispersion(f, want_forces, want_stress, rows.context(), partners);
@@ -799,10 +812,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         w.record(warm);
     }
 
-    mutable_charges_().resize(last_dq_.size());
-    std::ranges::transform(last_dq_, mutable_charges_().begin(), std::negate{});
     accept_units(f);
-    success = true;
 }
 
 } // namespace ATV::cpu::semiempirical

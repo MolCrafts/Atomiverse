@@ -330,6 +330,7 @@ struct DFTB2::Workspace
             force_3ob.emplace(orbitals, pairs);
     }
 
+    std::vector<double> cm5;
     std::vector<int> spin_species;
     std::vector<double> atomic_w;
 
@@ -363,6 +364,8 @@ struct DFTB2::Workspace
         if (mixer.depth() != depth)
             mixer.reset(0, owner->mix_beta(), depth);
         prepare_basis(frame);
+        if (owner->boundary_ == DftbBoundary::cluster)
+            cm5.reserve(frame.nlocal());
         if (solvent)
         {
             reaction.reserve(frame.nlocal());

@@ -230,6 +230,7 @@
 ::: ATV::cpu::semiempirical::basis_data::k3obHubbardDerivsHa
 ::: ATV::cpu::semiempirical::DFTB0
 ::: ATV::cpu::semiempirical::DFTB2
+::: ATV::cpu::semiempirical::DFTB2::last_cm5_charges
 ::: ATV::cpu::semiempirical::DFTB2::last_shell_populations
 ::: ATV::cpu::semiempirical::DFTB2::electric_field
 ::: ATV::cpu::semiempirical::DFTB2::onsite_correction

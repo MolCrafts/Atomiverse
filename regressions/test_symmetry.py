@@ -19,6 +19,7 @@ from catalog import (
     _dftb2_d4,
     cases,
     claiming,
+    dftb2_3ob_charge,
     dftb2_3ob_spin,
     dftb2_gbsa,
     dftb2_shell_scc,
@@ -86,6 +87,27 @@ def _check_molecular_translation(check, name, result, reference):
     check(f"{name}_energy", abs(energy - reference[0]), 1e-9, "eV")
     check(f"{name}_charges", abs(charges - reference[1]), 1e-9, "e")
     check(f"{name}_forces", abs(forces - reference[2]), 1e-8, "eV/A")
+
+
+@cases("row", [lookup_method("dftb2-cm5")])
+def test_dftb2_cm5_follows_atoms_across_cell_faces(row, check):
+    system = row.system()
+    method = dftb2_3ob_charge()
+    method.calc_energy(system.frame())
+    reference = method.last_cm5_charges()
+    check("net_charge", abs(reference.sum() + 1), 1e-9, "e")
+
+    # Translate across x = 16 Å, then swap C and H while retaining their tags.
+    moved = system.moved([15.5, 8.0, 8.0]).swapped(0, 3)
+    images = np.floor(moved.xyz / 16).astype(np.int32)
+    columns = {"i" + axis: col for axis, col in zip("xyz", images.T, strict=True)}
+    frame = System(moved.numbers, moved.xyz - 16 * images, 16 * np.eye(3), "metal", columns=columns).frame()
+    frame["atoms"]["tag"][:] = [4, 2, 3, 1]
+    method.calc_forces(frame)
+    order = np.argsort(frame["atoms"]["tag"])
+    charges = method.last_cm5_charges()[order]
+    check("wrapped_charge", abs(charges.sum() + 1), 1e-9, "e")
+    check("cm5_by_tag", abs(charges - reference), 1e-9, "e")
 
 
 @needs("ATV_BUILD_EVALUATE", "ATV_BUILD_NEIGHBOR")

@@ -1,0 +1,126 @@
+"""Molecular CM5 results and their lifetime through the DFTB2 binding."""
+
+import molpy
+import numpy as np
+import pytest
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
+
+import atomiverse as atv
+
+se = atv.semiempirical
+
+
+@pytest.fixture
+def water():
+    atoms = {
+        "atomic_number": np.array([8, 1, 1], dtype=np.uint32),
+        "x": np.array([0.0, 0.757, -0.742]),
+        "y": np.array([0.0, 0.0, 0.062]),
+        "z": np.array([0.0, 0.586, 0.612]),
+    }
+    frame = molpy.Frame({"atoms": atoms})
+    frame.meta["units_style"] = "metal"
+    frame.box = molpy.Box.cube(20.0)
+    return frame
+
+
+@pytest.mark.parametrize("sk", [se.DftbSkSet.mio, se.DftbSkSet.threeob])
+def test_cm5_is_a_snapshot_in_frame_order(sk, water):
+    method = se.DFTB2(sk, boundary=se.DftbBoundary.cluster)
+    empty = method.last_cm5_charges()
+    assert empty.shape == (0,) and empty.dtype == np.float64 and empty.flags["W"]
+    method.calc_energy(water)
+    gross = method.last_charges()
+    saved = method.last_cm5_charges()
+    assert saved.shape == (3,) and saved.dtype == np.float64
+    assert saved[0] < gross[0] < 0
+    assert np.all(saved[1:] > gross[1:])
+    other = method.last_cm5_charges()
+    for values in (saved, gross, water["atoms"]["charge"]):
+        assert not np.shares_memory(other, values)
+    other[:] = 12
+    np.testing.assert_array_equal(method.last_cm5_charges(), saved)
+    np.testing.assert_array_equal(method.last_charges(), gross)
+    np.testing.assert_array_equal(water["atoms"]["charge"], gross)
+    order = [2, 0, 1]
+    for key in ("atomic_number", "x", "y", "z"):
+        water["atoms"][key][:] = water["atoms"][key][order]
+    forces = method.calc_forces(water)
+    np.testing.assert_allclose(method.last_cm5_charges(), saved[order], atol=1e-9, rtol=0)
+    np.testing.assert_allclose(method.last_charges(), gross[order], atol=1e-9, rtol=0)
+    control = se.DFTB2(sk, boundary=se.DftbBoundary.cluster)
+    np.testing.assert_array_equal(forces, control.calc_forces(water))
+    assert method.last_energy() == control.last_energy()
+    assert method.last_scc_iterations() == control.last_scc_iterations()
+    np.testing.assert_array_equal(method.last_charges(), water["atoms"]["charge"])
+
+
+def test_cm5_failure_and_recovery(water):
+    method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster)
+    method.calc_forces(water)
+    saved = method.last_cm5_charges()
+    water["atoms"]["x"][0] = np.nan
+    with pytest.raises(ValueError, match="non-finite coordinate"):
+        method.calc_energy(water)
+    assert method.last_cm5_charges().size == method.last_charges().size == 0
+    water["atoms"]["x"][0] = 0
+    method.set_max_iter(1)
+    with pytest.raises(RuntimeError, match="converg"):
+        method.calc_forces(water)
+    assert method.last_cm5_charges().size == 0
+    method.set_max_iter(50)
+    method.calc_energy(water)
+    np.testing.assert_array_equal(method.last_cm5_charges(), saved)
+
+
+@pytest.mark.parametrize(
+    "setter, value",
+    [
+        ("set_convergence", 1e-10),
+        ("set_max_iter", 300),
+        ("set_mixing", 0.2),
+        ("set_spin", se.kDftbSpinConstantsPbeHa),
+        ("set_predictor", 2),
+        ("set_ewald", 12.0),
+        ("set_electric_field", (0.0, 0.0, 0.01)),
+        ("set_shell_resolved_scc", True),
+        ("set_dispersion", se.DftbD3()),
+        ("set_solvation", se.GBSA(78.4, {1: 1.2, 8: 1.52}, 0)),
+        ("set_onsite_correction", [se.DftbOnsiteIntegral(1, [0], [0])]),
+    ],
+)
+def test_cm5_invalidated_by_control_changes(water, setter, value):
+    method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster)
+    method.calc_energy(water)
+    assert method.last_cm5_charges().size == 3
+    getattr(method, setter)(value)
+    assert method.last_cm5_charges().size == method.last_charges().size == 0
+
+
+def test_cm5_preserved_by_unchanged_or_rejected_controls(water):
+    method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster)
+    method.set_predictor(0)
+    method.calc_forces(water)
+    saved = method.last_cm5_charges()
+    method.set_mixing(method.mix_beta)
+    method.set_max_iter(method.max_iter)
+    method.set_convergence(method.tol)
+    method.set_k_points(method.k_points)
+    method.set_predictor(0)
+    method.reset_predictor()
+    with pytest.raises(ValueError, match="max_iter"):
+        method.set_max_iter(0)
+    with pytest.raises(ValueError, match="reciprocal"):
+        method.set_k_points(se.MonkhorstPack((2, 1, 1)))
+    np.testing.assert_array_equal(method.last_cm5_charges(), saved)
+
+
+def test_lattice_has_only_mulliken_charges(water):
+    method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.lattice)
+    method.calc_energy(water)
+    assert method.last_cm5_charges().shape == (0,)
+    assert method.last_charges().shape == (3,)
+    method.set_k_points(se.MonkhorstPack((2, 1, 1)))
+    assert method.last_charges().size == 0

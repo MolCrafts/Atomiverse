@@ -802,6 +802,11 @@ void bind_semiempirical(nb::module_& m)
         .def("last_stress", &DFTB2::last_stress,
              "Intensive cell stress of the last evaluation as returned by "
              "calc_stress(frame). Zero when stress was not requested.")
+        .def(
+            "last_cm5_charges", [](const DFTB2& self) { return to_vector_array(self.last_cm5_charges()); },
+            "Net molecular CM5 charges [e] in Frame order, negative for electron excess. "
+            "Each call returns a fresh float64 array, empty for lattices or without a valid result. "
+            "last_charges() and the Frame retain Mulliken charges.")
         .def("last_mulliken_spin", &DFTB2::last_mulliken_spin,
              "Per-atom Mulliken spin population m = N_alpha - N_beta [e].");
     bind_scc_controls(dftb2);
