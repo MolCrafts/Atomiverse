@@ -280,7 +280,6 @@ struct ThermalScc
             throw std::invalid_argument("GFN1: invalid SCC budget or tolerance");
         target = tol;
         relaxation = mix_beta;
-        predictor.start(sys, max_iter);
         auto& q = out.q;
         std::ranges::fill(q, 0.);
         mixer->reset(sys.n_sh, mix_beta);
@@ -302,6 +301,7 @@ struct ThermalScc
         }
         if (overlap_band + 128 >= sys.n_ao / 2)
             overlap_band = sys.n_ao - 1;
+        predictor.start(sys, max_iter, solvent ? overlap_band : 0);
         out.residual = 0;
         out.iterations = static_cast<int>(scc.run_nested(host.context(), host.frame(), max_iter));
         if (!scc.converged())
@@ -432,7 +432,7 @@ void GFN1::set_solvation(std::optional<ALPB> model)
         return;
     if (work_)
         throw std::logic_error("GFN1: set solvation before build");
-    solvation_ = std::move(model);
+    solvation_ = model;
     reach_.reset();
     clear_results_();
 }
