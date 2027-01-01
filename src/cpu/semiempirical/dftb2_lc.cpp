@@ -1,5 +1,6 @@
 /// @file src/cpu/semiempirical/dftb2_lc.cpp
 /// @brief Molecular LC-DFTB, Lutsker, Aradi and Niehaus, JCP 143, 184107 (2015).
+#include "dftb2_forces_common.h"
 #include "dftb2_workspace.h"
 
 #include <algorithm>
@@ -23,6 +24,7 @@ namespace ob2 = basis_data::ob2;
 // Integral of exp(-omega*r)/r between normalized spherical Slater densities
 // [atomic units]. In Fourier space each density contributes t^4/(k^2+t^2)^2.
 // Partial fractions give two double poles or one fourth-order pole.
+template <bool Derivative = false>
 double yukawa(double a, double b, double r)
 {
     constexpr double w = ob2::omega;
@@ -35,14 +37,28 @@ double yukawa(double a, double b, double r)
         const double u = da / (a * a);
         const double polynomial = a * u * (0.5 + u * ((1 + x) / 8 + u * (3 + 3 * x + x * x) / 48));
         const double difference = r == 0 ? a - w : (std::exp(-w * r) - std::exp(-x)) / r;
+        if constexpr (Derivative)
+        {
+            // Only off-site terms move. Differentiate in Bohr.
+            const double dp = a * a * u * u * (1. / 8 + u * (3 + 2 * x) / 48);
+            const double dd = (a * std::exp(-x) - w * std::exp(-w * r) - difference) / r;
+            return scale * scale * (dd + std::exp(-x) * (a * polynomial - dp));
+        }
         return scale * scale * (difference - std::exp(-x) * polynomial);
     }
     const auto pole = [r](double t, double other, double d) {
         const double diff = other * other - t * t;
         const double p = t * t * other * other / diff;
-        return p * p * std::exp(-t * r) / d * (0.5 / t + (1 / d - 2 / diff) / r);
+        const double tail = (1 / d - 2 / diff) / r;
+        const double factor = p * p * std::exp(-t * r) / d;
+        if constexpr (Derivative)
+            return factor * (-t * (0.5 / t + tail) - tail / r);
+        return factor * (0.5 / t + tail);
     };
-    return scale * scale * std::exp(-w * r) / r - pole(a, b, da) - pole(b, a, db);
+    double leading = scale * scale * std::exp(-w * r) / r;
+    if constexpr (Derivative)
+        leading *= -w - 1. / r;
+    return leading - pole(a, b, da) - pole(b, a, db);
 }
 
 using linalg::RealMatrix;
@@ -221,8 +237,8 @@ double DFTB2::Workspace::assemble_lc(const Frame& frame, const LaunchContext* mo
 double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* context,
                                    internal::dftb2::EnergyTerms& terms, Runtime* host, bool forces, bool stress)
 {
-    if (forces || stress)
-        throw std::invalid_argument("LC-DFTB supports energy only, without forces or stress");
+    if (stress)
+        throw std::invalid_argument("LC-DFTB does not support stress");
     if (!context || !context->runtime.md.full_pair_list)
         throw std::invalid_argument("LC-DFTB needs a full NeighborList spanning the molecule");
     if (!lc)
@@ -309,8 +325,101 @@ double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* cont
     d = P;
     for (int i = 0; i < n; ++i)
         d(i, i) -= state.reference[i];
-    fock(d, state.long_range, S, state.product, state.exchange, H, P);
+    // H0 has contributed its energy. Reuse it here to keep the occupied eigenvectors in H.
+    fock(d, state.long_range, S, state.product, state.exchange, H0, P);
     owner->e_exchange_ = 0.5 * internal::trace_product(d, state.exchange);
+    if (forces)
+        forces_lc(frame, *context, state);
     return h0 + terms.scc + terms.repulsive + owner->e_exchange_;
+}
+
+void DFTB2::Workspace::forces_lc(const Frame& frame, const LaunchContext& context, LcDensity& state)
+{
+    const auto& offset = state.offsets;
+    const int n = offset.back();
+    const auto& d = state.delta;
+    const auto& g = state.long_range;
+    const auto& t = state.product; // S D from the final Fock build.
+    if (!force_3ob || !force_3ob->fits(n, pairs))
+        throw std::logic_error("LC-DFTB: prepare force buffers before launch");
+    auto& scratch = *force_3ob;
+    internal::weighted_density(H, eps, n, pairs, 2., scratch.W, scratch.scaled);
+
+    // E_x = -sum_ij G_ij [D_ij (SDS)_ij + T_ij T_ji] / 8.
+    // Its overlap derivative is -sym[(G*D) T + D (G*T)] / 4, where
+    // * is elementwise. Reuse the spent Fock and eigensolver buffers.
+    auto& overlap = state.exchange;
+    for (std::size_t i = 0; i < g.size(); ++i)
+        P.data()[i] = g.data()[i] * d.data()[i];
+    linalg::internal::gemm('N', 'N', n, n, n, 1., P.data(), n, t.data(), n, 0., overlap.data(), n);
+    for (std::size_t i = 0; i < g.size(); ++i)
+        P.data()[i] = g.data()[i] * t.data()[i];
+    linalg::internal::gemm('N', 'N', n, n, n, 1., d.data(), n, P.data(), n, 1., overlap.data(), n);
+    auto& sds = H;
+    linalg::internal::gemm('N', 'N', n, n, n, 1., t.data(), n, S.data(), n, 0., sds.data(), n);
+
+    const auto& list = *context.runtime.md.full_pair_list;
+    const auto& dq = owner->last_dq_;
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    std::ranges::fill(state.seen, -1);
+    for (int a = 0; a < frame.nlocal(); ++a)
+    {
+        const auto& ea = ob2::elements[state.element[a]];
+        for (int index = 0; index < list.numneigh[a]; ++index)
+        {
+            const int b = molecular_owner(&context, list.neighbors[list.firstneigh[a] + index], frame.nlocal());
+            if (b <= a || state.seen[b] == a)
+                continue;
+            state.seen[b] = a;
+            const auto& eb = ob2::elements[state.element[b]];
+            const double dx = x[b] - x[a];
+            const double dy = y[b] - y[a];
+            const double dz = z[b] - z[a];
+            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            const double dg = internal::dftb_gamma::dgamma_dr_eV(r, ea.hubbard_u, eb.hubbard_u);
+            const double dlr =
+                dg - units::kHartreePerBohrInEvPerAngstrom * yukawa<true>(3.2 * ea.hubbard_u * units::kEvInHartree,
+                                                                          3.2 * eb.hubbard_u * units::kEvInHartree,
+                                                                          r * units::kAngstromInBohr);
+            // Both directions contribute. The screened interaction extends beyond the SK grids.
+            double weight = 0.;
+            for (int j = offset[b]; j < offset[b + 1]; ++j)
+            {
+                for (int i = offset[a]; i < offset[a + 1]; ++i)
+                    weight += d(i, j) * sds(i, j) + t(i, j) * t(j, i);
+            }
+            double radial = dq[a] * dq[b] * dg - 0.25 * weight * dlr;
+            double bond[3]{};
+            if (r <= ea.r_cut)
+            {
+                constexpr auto stride = std::size(ob2::elements);
+                const internal::MioSkTable ab(ob2::pairs[state.element[a] * stride + state.element[b]]);
+                const internal::MioSkTable ba(ob2::pairs[state.element[b] * stride + state.element[a]]);
+                radial += ab.d_repulsive_dr(r);
+                internal::MioSketchPair(ea, eb).set_block_derivative(dx, dy, dz, r, scratch.dH0, scratch.dS, 0, 0, ab,
+                                                                     ba);
+                const double shift = 0.5 * (shift_a[offset[a]] + shift_a[offset[b]]);
+                for (int j = offset[b]; j < offset[b + 1]; ++j)
+                {
+                    for (int i = offset[a]; i < offset[a + 1]; ++i)
+                    {
+                        // The neutral reference is diagonal, so P_ij = D_ij on this block.
+                        const double ds = shift * d(i, j) - scratch.W(i, j) - 0.125 * (overlap(i, j) + overlap(j, i));
+                        for (int k = 0; k < 3; ++k)
+                        {
+                            bond[k] += 2. * (d(i, j) * scratch.dH0[k](i - offset[a], j - offset[b]) +
+                                             ds * scratch.dS[k](i - offset[a], j - offset[b]));
+                        }
+                    }
+                }
+            }
+            bond[0] += radial * dx / r;
+            bond[1] += radial * dy / r;
+            bond[2] += radial * dz / r;
+            internal::dftb2::add_pair_force(bond, a, b, force[0].data(), force[1].data(), force[2].data());
+        }
+    }
 }
 } // namespace ATV::cpu::semiempirical

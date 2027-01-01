@@ -92,6 +92,7 @@ void DFTB2::build_on(Runtime& rt)
     const Workspace::Preparation preparation(*workspace_);
     workspace_->prepare_dispersion(rt.frame());
     workspace_->prepare_spin(rt.frame());
+    workspace_->prepare_force_3ob(rt.frame());
     cpu::Driver<ATV::scc::Phase>::build_on(rt);
 }
 
@@ -100,6 +101,7 @@ void DFTB2::prepare(const BuildContext& ctx)
     const Workspace::Preparation preparation(*workspace_);
     workspace_->prepare_dispersion(ctx.frame);
     workspace_->prepare_spin(ctx.frame);
+    workspace_->prepare_force_3ob(ctx.frame);
     cpu::Driver<ATV::scc::Phase>::build();
 }
 
@@ -116,7 +118,6 @@ void DFTB2::build(const BuildContext& ctx)
     {
         prepare(ctx);
     }
-    workspace_->prepare_force_3ob(ctx.frame);
 }
 
 void DFTB2::destroy(const DestroyContext& ctx)
@@ -191,7 +192,7 @@ void DFTB2::launch(const LaunchContext& ctx)
     }
 
     if (range_separation_ && ctx.stress_requested)
-        throw std::invalid_argument("LC-DFTB supports energy only, without forces or stress");
+        throw std::invalid_argument("LC-DFTB does not support stress");
     const bool force = ctx.forces_requested;
     const bool stress = ctx.stress_requested && provides_system_stress();
     compute(ctx.frame, force, stress, !(ctx.runtime.exec.initializing_forces || ctx.runtime.exec.trial_evaluation),

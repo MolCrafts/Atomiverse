@@ -32,9 +32,9 @@ inline void DFTB2::Workspace::copy_positions(const Frame& frame)
 
 inline void DFTB2::Workspace::prepare_force_3ob(const Frame& frame)
 {
-    if (owner->sk_set_ == DftbSkSet::MioSketch || frame.nlocal() == 0)
+    if ((!lc && owner->sk_set_ == DftbSkSet::MioSketch) || frame.nlocal() == 0)
         return;
-    const int orbitals = offsets_3ob.back();
+    const int orbitals = lc ? lc->offsets.back() : offsets_3ob.back();
     if (!force_3ob || !force_3ob->fits(orbitals, pairs))
         force_3ob.emplace(orbitals, pairs);
 }
