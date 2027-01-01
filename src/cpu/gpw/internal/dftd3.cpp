@@ -519,11 +519,21 @@ void append_atm_image(AtmWorkspace& work, int i, int j, double r2, const Vec3& r
     list.push_back({j, r2, {-r[0], -r[1], -r[2]}});
 }
 
+// A self-image edge is a lattice vector. Subtracting translated coordinates
+// can put one of the two opposite images just outside the inclusive cutoff.
+Vec3 self_image_bohr(const Box& box, const Vec3& d)
+{
+    const auto s = box.to_fractional(
+        {d[0] * units::kBohrInAngstrom, d[1] * units::kBohrInAngstrom, d[2] * units::kBohrInAngstrom});
+    const auto r = box.to_cartesian({std::round(s[0]), std::round(s[1]), std::round(s[2])});
+    return {r[0] * units::kAngstromInBohr, r[1] * units::kAngstromInBohr, r[2] * units::kAngstromInBohr};
+}
+
 // Three-body term and its derivatives. The BJ traversal already visits each
 // forward image within the common cutoff.
 template <bool Derivatives, bool Molecular = false>
 void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, D3Result& result, std::vector<double>& adjoint,
-                           double scale = 1, const Vec3* positions = nullptr)
+                           double scale = 1, const Vec3* positions = nullptr, const Box* box = nullptr)
 {
     const auto& images = work.images;
     const auto& pairs = work.pairs;
@@ -568,7 +578,6 @@ void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, D3Result& result,
                     const auto& ik = list[next];
                     const int k = ik.atom;
                     std::array<double, 3> d{};
-                    double z = 0;
                     for (int a = 0; a < 3; ++a)
                     {
                         // Match the cutoff decision made when storing the molecular jk edge.
@@ -580,8 +589,10 @@ void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, D3Result& result,
                         {
                             d[a] = ik.displacement[a] - ij.displacement[a];
                         }
-                        z += d[a] * d[a];
                     }
+                    if (box && j == k)
+                        d = self_image_bohr(*box, d);
+                    const double z = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
                     if (z > cutoff2 || (!Molecular && z <= 1e-6))
                         continue;
                     const auto& ac = pairs[pair_slot(i, k, n)];
@@ -622,15 +633,16 @@ void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, D3Result& result,
 }
 } // namespace
 
-void AtmWorkspace::accumulate(double cutoff2, D3Result& result, std::vector<double>& adjoint, bool gradients)
+void AtmWorkspace::accumulate(double cutoff2, D3Result& result, std::vector<double>& adjoint, bool gradients,
+                              const Box* box)
 {
     if (gradients)
     {
-        accumulate_grimme_atm<true>(*this, cutoff2, result, adjoint);
+        accumulate_grimme_atm<true>(*this, cutoff2, result, adjoint, 1., nullptr, box);
     }
     else
     {
-        accumulate_grimme_atm<false>(*this, cutoff2, result, adjoint);
+        accumulate_grimme_atm<false>(*this, cutoff2, result, adjoint, 1., nullptr, box);
     }
 }
 
@@ -1092,12 +1104,14 @@ const D3Result& D3PeriodicWorkspace::evaluate(const LaunchContext& ctx, std::spa
         for (int k = 0; k < list->numneigh[i]; ++k)
         {
             const int row = list->neighbors[start + k];
-            const Vec3 d{(x[i] - x[row]) * units::kAngstromInBohr, (y[i] - y[row]) * units::kAngstromInBohr,
-                         (z[i] - z[row]) * units::kAngstromInBohr};
+            const int j = row < n ? row : owner[row];
+            Vec3 d{(x[i] - x[row]) * units::kAngstromInBohr, (y[i] - y[row]) * units::kAngstromInBohr,
+                   (z[i] - z[row]) * units::kAngstromInBohr};
+            if (i == j)
+                d = self_image_bohr(frame.box, d);
             const double r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
             if (r2 > limit || r2 <= 1e-6)
                 continue;
-            const int j = row < n ? row : owner[row];
             if (j < 0 || j >= n)
                 throw std::runtime_error("Periodic D3 needs a local owner for every image");
             apply(j, d, r2);
@@ -1145,7 +1159,7 @@ const D3Result& D3PeriodicWorkspace::evaluate(const LaunchContext& ctx, std::spa
             std::ranges::sort(atm->images[i], {}, &AtmWorkspace::AtmImage::atom);
     }
     if (atm)
-        atm->accumulate(cn2, result, dedcn, gradients);
+        atm->accumulate(cn2, result, dedcn, gradients, frame.nghost() ? &frame.box : nullptr);
     // Each directed edge contributes to just its centre's CN. This also
     // counts a self-image once for strain, while its endpoint forces cancel.
     if (gradients)

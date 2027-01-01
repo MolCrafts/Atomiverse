@@ -78,7 +78,10 @@ Dftb3Dispersion::Dftb3Dispersion(const Frame& frame, DftbD3 d3, double to_angstr
 void Dftb3Dispersion::reserve_images(const Frame& frame)
 {
     if (d3_.periodic && scale_ != 1.)
+    {
+        positions_.box = Box(frame.box.cell() * scale_, frame.box.periodic());
         positions_.grow(frame.capacity());
+    }
 }
 
 void Dftb3Dispersion::collect_owners(const LaunchContext& ctx)
