@@ -316,6 +316,11 @@ class TestAM1:
         assert forces.converged and forces.dipole_debye is not None
         assert failed.dipole_debye is None
 
+        nested = factory()
+        nested.set_convergence(1e-11, 1e-12)
+        atv.Evaluate(units="real").set_evaluator(nested).run(frame)
+        np.testing.assert_allclose(nested.last_result().dipole_debye, energy.dipole_debye, atol=1e-8, rtol=0)
+
     @pytest.mark.parametrize(
         "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
     )
@@ -462,7 +467,7 @@ def _ch4_with_stray_carbon() -> molpy.Frame:
     grown = molpy.Block()
     for key, extra in (("x", 0.0), ("y", 0.0), ("z", _STRAY_C_Z), ("mass", 12.011)):
         grown.insert(key, np.append(np.asarray(atoms[key], dtype=np.float64), extra))
-    grown.insert("atomic_number", np.append(np.asarray(atoms["atomic_number"]), 6).astype(np.uint32))
+    grown.insert("atomic_number", np.append(np.asarray(atoms["atomic_number"], dtype=np.uint32), np.uint32(6)))
     frame["atoms"] = grown
     return frame
 
@@ -473,6 +478,7 @@ class TestImpossibleGeometry:
     )
     def test_overlap_refused_before_scf_with_pair_named(self, factory) -> None:
         method = factory()
+        assert method.calc_energy(_make_ch4_frame()).dipole_debye is not None
         with pytest.raises(ValueError, match="before the SCF") as excinfo:
             atv.single_point(_ch4_with_stray_carbon(), method)
         message = str(excinfo.value)
@@ -480,6 +486,8 @@ class TestImpossibleGeometry:
         assert "1 atom pair" in message
         assert "C0-C5 0.640 A (limit 0.912 A)" in message
         assert np.isnan(method.last_energy())
+        assert not method.last_result().converged
+        assert method.last_result().dipole_debye is None
 
     def test_am1bcc_refuses_the_same_geometry(self) -> None:
         mol = molpy.Atomistic()
