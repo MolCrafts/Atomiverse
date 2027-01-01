@@ -3,17 +3,21 @@
 #pragma once
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <numeric>
 #include <optional>
 #include <span>
 #include <stdexcept>
 #include <vector>
 
+#include "atomiverse/core/path/internal/compensated_sum.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/electronic/k_points.h"
 #include "atomiverse/cpu/linalg/matrix.h"
+#include "atomiverse/electronic/internal/gfn1_fermi.h"
 #include "atomiverse/electronic/smearing.h"
 
 namespace ATV::cpu::semiempirical::internal
@@ -26,17 +30,19 @@ class Dftb2Filling
   public:
     Dftb2Filling(const ATV::electronic::MonkhorstPack& mesh, int bands, double width_ev)
         : points_(electronic::sample_kpoints(mesh)), full_points_(mesh.validate()), bands_(bands), width_(width_ev),
-          energies_(points_.size() * bands), weights_(energies_.size()), occupations_(energies_.size()),
-          scales_(energies_.size()), active_(points_.size())
+          energies_(points_.size() * bands), occupations_(energies_.size()), scales_(energies_.size()),
+          active_(points_.size())
     {
-        for (std::size_t k = 0; k < points_.size(); ++k)
-            std::fill_n(weights_.data() + k * bands_, bands_, points_[k].weight);
+        if (!std::isfinite(width_) || width_ < 0.)
+            throw std::invalid_argument("DFTB: require a finite nonnegative Fermi width");
+        if (width_ > 0.)
+            levels_.reserve(full_points_ * bands_);
     }
 
     void set_spectrum(std::size_t k, std::span<const double> energies)
     {
         if (k >= points_.size() || energies.size() != static_cast<std::size_t>(bands_))
-            throw std::invalid_argument("DFTB2: inconsistent k-point spectrum");
+            throw std::invalid_argument("DFTB: inconsistent k-point spectrum");
         std::ranges::copy(energies, energies_.data() + k * bands_);
     }
 
@@ -46,74 +52,58 @@ class Dftb2Filling
         constexpr auto fd = ATV::electronic::Smearing::fermi_dirac;
         const double target = 2. * pairs;
         if (!std::isfinite(pairs) || pairs < 0 || pairs > bands_)
-            throw std::invalid_argument("DFTB2: electron count outside orbital capacity");
+            throw std::invalid_argument("DFTB: electron count outside orbital capacity");
         if (std::trunc(target) != target || (width_ == 0. && std::trunc(pairs) != pairs))
             throw std::invalid_argument("DFTB: require whole electrons and, at zero temperature, whole pairs");
-        const bool thermal = width_ != 0. && pairs > 0 && pairs < bands_;
-        double mu = 0;
-        if (!thermal)
+        if (!std::ranges::all_of(energies_, [](double e) { return std::isfinite(e); }))
+            throw std::invalid_argument("DFTB: nonfinite orbital energy");
+
+        std::optional<ATV::electronic::internal::Gfn1Fermi> fermi;
+        if (pairs == 0 || pairs == bands_)
         {
-            if (!std::ranges::all_of(energies_, [](double e) { return std::isfinite(e); }))
-                throw std::invalid_argument("DFTB2: nonfinite orbital energy");
-            if (pairs == 0 || pairs == bands_)
-            {
-                std::ranges::fill(occupations_, pairs == 0 ? 0. : 2.);
-            }
-            else
-            {
-                fill_zero(static_cast<int>(pairs));
-            }
+            std::ranges::fill(occupations_, pairs == 0 ? 0. : 2.);
+        }
+        else if (width_ == 0.)
+        {
+            fill_zero(static_cast<int>(pairs));
         }
         else
         {
-            mu = ATV::electronic::find_fermi_level(energies_, weights_, target, width_, fd);
+            fermi = thermal_level(target);
         }
-
-        // Refine the shared solver's 1e-10 count for tighter SCC thresholds.
-        // dN/dmu = sum w n(1-n/2)/kT. A filled gap may have zero slope.
-        for (int step = 0; step < 4; ++step)
-        {
-            long double count = 0;
-            double slope = 0;
-            for (std::size_t i = 0; i < energies_.size(); ++i)
-            {
-                if (thermal)
-                    occupations_[i] = ATV::electronic::smear_f_band(energies_[i], mu, width_, fd);
-                const double n = occupations_[i];
-                count += weights_[i] * n;
-                slope += weights_[i] * n * (1. - 0.5 * n);
-            }
-            count_ = static_cast<double>(count);
-            const double error = target - count_;
-            if (!thermal || std::abs(error) <= 1e-13 || slope == 0 || step == 3)
-                break;
-            mu += error * width_ / slope;
-        }
-        if (!std::isfinite(count_) || std::abs(target - count_) > 1e-9)
-            throw std::runtime_error("DFTB2: unresolved periodic electron count");
 
         // Only the contractions over k carry quadrature weights. Scaling C
         // by sqrt(n/2) gives P = 2 C C† and W = 2 C diag(epsilon) C†.
+        ATV::path::internal::CompensatedSum count{};
         long double entropy = 0;
         long double band = 0;
         for (std::size_t k = 0; k < points_.size(); ++k)
         {
             active_[k] = 0;
+            const double weight = points_[k].weight;
             for (int o = 0; o < bands_; ++o)
             {
                 const auto i = k * bands_ + o;
+                if (fermi)
+                {
+                    const double x = (energies_[i] - fermi->ref) / width_ - fermi->mu;
+                    occupations_[i] = 2. * ATV::electronic::smear_f_spinless(x, fd);
+                    entropy += weight * ATV::electronic::smear_entropy_band(x, 0., 1., fd);
+                }
                 const double n = occupations_[i];
                 scales_[i] = std::sqrt(0.5 * n);
                 if (n > 0)
                     active_[k] = o + 1;
-                if (thermal)
-                    entropy += weights_[i] * ATV::electronic::smear_entropy_band(energies_[i], mu, width_, fd);
-                band += weights_[i] * n * energies_[i];
+                count += weight * n;
+                band += weight * n * energies_[i];
             }
         }
+        count_ = count.high;
+        if (!std::isfinite(count_) || std::abs(target - count_) > 1e-9)
+            throw std::runtime_error("DFTB: unresolved periodic electron count");
         entropy_ = static_cast<double>(entropy);
         band_ = static_cast<double>(band);
-        return thermal ? std::optional{mu} : std::nullopt;
+        return fermi ? std::optional{fermi->ref + width_ * fermi->mu} : std::nullopt;
     }
 
     [[nodiscard]] const auto& points() const { return points_; }
@@ -152,9 +142,79 @@ class Dftb2Filling
     [[nodiscard]] double band_energy() const { return band_; }
 
   private:
-    // At 0 K a common gap permits the same column count at every point.
-    // Otherwise select the last occupied level on the full mesh. Only
+    ATV::electronic::internal::Gfn1Fermi thermal_level(double target)
+    {
+        // The two frontier levels bracket the transition, even when
+        // the last orbital on the full mesh contains just one electron.
+        const auto electrons = full_points_ * static_cast<std::size_t>(target);
+        const auto last = select_level((electrons - 1) / 2);
+        const double next = electrons % 2 ? *last : *std::min_element(last + 1, levels_.cend());
+        const std::array frontier{*last, next};
+        ATV::electronic::internal::Gfn1Fermi fermi(frontier.data(), 2, 1, width_);
+        if (!std::isfinite(fermi.mu))
+        {
+            // A gap wider than the representable range in units of kT.
+            fermi.ref = std::midpoint(*last, next);
+            fermi.mu = 0.;
+        }
+
+        // Solve for (mu - ref)/kT. Sum deviations from the target at
+        // each point before weighting so full bands cancel exactly.
+        // dN/d(reduced mu) = sum w n(1-n/2). A step outside the
+        // bracket bisects it instead. Retain the best count in a gap.
+        double best = std::numeric_limits<double>::infinity();
+        double best_mu = fermi.mu;
+        for (int step = 0; step < 64; ++step)
+        {
+            ATV::path::internal::CompensatedSum residual{};
+            double slope = 0.;
+            for (std::size_t k = 0; k < points_.size(); ++k)
+            {
+                ATV::path::internal::CompensatedSum local{-target, 0.};
+                for (int o = 0; o < bands_; ++o)
+                {
+                    const double x = (energies_[k * bands_ + o] - fermi.ref) / width_ - fermi.mu;
+                    const double n = 2. * ATV::electronic::smear_f_spinless(x, fd);
+                    local += n;
+                    slope += points_[k].weight * n * (1. - 0.5 * n);
+                }
+                residual += points_[k].weight * local.high;
+            }
+            if (std::abs(residual.high) < best)
+            {
+                best = std::abs(residual.high);
+                best_mu = fermi.mu;
+            }
+            if (best <= 1e-13)
+                break;
+            fermi.advance(residual.high, slope);
+        }
+        if (best > 1e-10)
+            throw std::runtime_error("DFTB: periodic Fermi level did not converge");
+        fermi.mu = best_mu;
+        return fermi;
+    }
+
+    // Select the zero-based rank in expected linear time. Only the
     // eigenvalues need unfolding, never the orbitals or density matrices.
+    std::vector<double>::const_iterator select_level(std::size_t rank)
+    {
+        levels_.clear();
+        levels_.reserve(full_points_ * bands_);
+        for (std::size_t k = 0; k < points_.size(); ++k)
+        {
+            const auto* first = energies_.data() + k * bands_;
+            const auto copies = std::lround(points_[k].weight * static_cast<double>(full_points_));
+            for (long j = 0; j < copies; ++j)
+                levels_.insert(levels_.end(), first, first + bands_);
+        }
+        const auto level = levels_.begin() + static_cast<std::ptrdiff_t>(rank);
+        std::ranges::nth_element(levels_, level);
+        return level;
+    }
+
+    // At 0 K a common gap permits the same column count at every point.
+    // Otherwise select the last occupied level on the full mesh.
     void fill_zero(int pairs)
     {
         constexpr double tol = 1e-12 * units::kHartreeInEv;
@@ -174,19 +234,8 @@ class Dftb2Filling
             return;
         }
 
-        levels_.clear();
-        levels_.reserve(full_points_ * bands_);
-        for (std::size_t k = 0; k < points_.size(); ++k)
-        {
-            const auto* first = energies_.data() + k * bands_;
-            const auto copies = std::lround(points_[k].weight * static_cast<double>(full_points_));
-            for (long j = 0; j < copies; ++j)
-                levels_.insert(levels_.end(), first, first + bands_);
-        }
         const auto target = full_points_ * pairs;
-        const auto last = levels_.begin() + static_cast<std::ptrdiff_t>(target - 1);
-        std::ranges::nth_element(levels_, last);
-        const double mu = *last;
+        const double mu = *select_level(target - 1);
         // Share any partially occupied multiplet equally, including +/-k.
         std::size_t below = 0;
         std::size_t tied = 0;
@@ -211,7 +260,7 @@ class Dftb2Filling
     std::vector<double> levels_;
     int bands_;
     double width_;
-    std::vector<double> energies_, weights_, occupations_, scales_;
+    std::vector<double> energies_, occupations_, scales_;
     std::vector<int> active_;
     double entropy_ = 0, count_ = 0, band_ = 0;
 };

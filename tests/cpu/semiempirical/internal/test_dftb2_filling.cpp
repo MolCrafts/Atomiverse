@@ -65,6 +65,34 @@ TEST(Dftb2Filling, FillHandlesDegenerateGammaAndSaturation)
     }
 }
 
+TEST(Dftb2Filling, FillPreservesAnInsulatingGapOnADenseMesh)
+{
+    // At mu = 0 eV both tails are below 2e-21 electrons per band.
+    // The multiplicities of the folded points must sum to 25^3.
+    Dftb2Filling fill({.mesh = {25, 25, 25}}, 33, 1.);
+    std::array<double, 33> levels;
+    levels.fill(-50.);
+    levels.back() = 50.;
+    for (std::size_t k = 0; k < fill.points().size(); ++k)
+        fill.set_spectrum(k, levels);
+    ASSERT_TRUE(fill.fill(32));
+    EXPECT_NEAR(fill.electron_count(), 64., 1e-13);
+    EXPECT_NEAR(fill.entropy(), 0., 1e-13);
+}
+
+TEST(Dftb2Filling, FillResolvesColdDegenerateFrontier)
+{
+    // Two electrons in three equivalent orbitals, per-spin probability 1/3.
+    // Rounding mu to an absolute energy in eV loses the shift -kT ln(2).
+    Dftb2Filling fill({}, 4, 0.01 * ATV::units::kB_ev_per_k);
+    fill.set_spectrum(0, std::array{-15., -8., -8., -8.});
+    ASSERT_TRUE(fill.fill(2));
+    EXPECT_NEAR(fill.electron_count(), 4., 1e-13);
+    for (int i = 1; i < 4; ++i)
+        EXPECT_NEAR(fill.occupations()[i], 2. / 3., 1e-13);
+    EXPECT_NEAR(fill.entropy(), 6. * std::log(3.) - 4. * std::log(2.), 1e-13);
+}
+
 TEST(Dftb2Filling, FillAcceptsHalfPairsOnlyAtPositiveWidth)
 {
     Dftb2Filling hot({}, 1, .1);
