@@ -513,7 +513,34 @@ void check_lapack(int info, const char* routine)
 
 bool is_finite(double x) { return std::isfinite(x); }
 
+void validate_spin_scale(double scale, DftbBoundary boundary)
+{
+    if (!std::isfinite(scale))
+        throw std::invalid_argument("GFN2: spin_scale must be finite");
+    if (boundary == DftbBoundary::lattice && scale != 0.)
+        throw std::invalid_argument("GFN2 lattice requires zero spin_scale");
+}
+
 } // namespace
+
+void GFN2::clear_results_()
+{
+    Semiempirical::clear_results_();
+    mutable_scc_iterations_() = 0;
+    scc_residual_ = 0;
+}
+
+void GFN2::set_spin_polarization(double scale)
+{
+    validate_spin_scale(scale, boundary_);
+    if (scale == spin_scale_)
+        return;
+    // The second orbital channel and the spin part of the mixer are sized at build.
+    if (evaluation_ && (scale == 0.) != (spin_scale_ == 0.))
+        throw std::logic_error("GFN2: destroy before switching between shared and spin-polarized orbitals");
+    spin_scale_ = scale;
+    clear_results_();
+}
 
 void GFN2::set_solvation(std::optional<GBSA> model)
 {
@@ -526,8 +553,6 @@ void GFN2::set_solvation(std::optional<GBSA> model)
     solvation_ = model;
     reach_.reset();
     clear_results_();
-    mutable_scc_iterations_() = 0;
-    scc_residual_ = 0;
 }
 
 void GFN2::prepare_cutoff_(const Frame& frame)
@@ -562,8 +587,6 @@ void GFN2::set_electric_field(const std::array<double, 3>& field)
         throw std::invalid_argument("GFN2: a nonzero electric field requires cluster boundary");
     electric_field_ = field;
     clear_results_();
-    mutable_scc_iterations_() = 0;
-    scc_residual_ = 0;
 }
 
 struct GFN2::SolveOut
@@ -2557,10 +2580,7 @@ GFN2::GFN2(int charge, int multiplicity, DftbBoundary boundary, double spin_scal
     : SccControls("GFN2", 50, 0.4), charge_(charge), multiplicity_(multiplicity), boundary_(boundary),
       spin_scale_(spin_scale)
 {
-    if (!std::isfinite(spin_scale))
-        throw std::invalid_argument("GFN2: spin_scale must be finite");
-    if (boundary == DftbBoundary::lattice && spin_scale != 0.)
-        throw std::invalid_argument("GFN2 lattice requires zero spin_scale");
+    validate_spin_scale(spin_scale, boundary);
     if (multiplicity < 1)
         throw std::invalid_argument("GFN2: multiplicity must be positive");
     if (boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice)
