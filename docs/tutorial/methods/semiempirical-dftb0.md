@@ -138,9 +138,12 @@ spectrum. The default mesh is Γ.
 tensor entries xx, yy, zz, xy, xz, yz in Frame pressure units (eV/Å³ here).
 It writes the extensive virial to `f.meta["stress"]`. Read
 `last_stress()` after this call. A subsequent energy or force call
-resets the retained stress to zero. Standalone calls build their own
-image list. In a driver, keep the cell on one process and register a full
-neighbour list. Cover at least 10.98 Bohr for mio-1-1 (6 Å suffices) or
+resets the retained stress to zero.
+
+Standalone calls build their own image list. You can supply the atoms in
+either order when a periodic image lies at the table cutoff. In a driver,
+keep the cell on one process and register a full neighbour list.
+Cover at least 10.98 Bohr for mio-1-1 (6 Å suffices) or
 13.98 Bohr for 3ob-3-1 (7.4 Å suffices). A 6 Å list misses 3ob images.
 Set the list cutoff in the driver's length unit. The driver converts the
 table cutoff directly from Bohr, even when you reuse a method with a

@@ -352,6 +352,43 @@ TEST(DFTB0, CalcEnergyThreeObLatticeCO)
     check_lattice(frame, atv_test::Reference::load<LatticePins>("dftb0_3ob_lattice")[0], 8, 5);
 }
 
+TEST(DFTB0, CalcForcesLatticeAcceptsEitherAtomOrderAtImageCutoff)
+{
+    // In each CO cell the two directions of the periodic bond round to
+    // opposite sides of the neighbor cutoff. Keep the coordinates in Angstrom.
+    for (const auto table : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        const bool threeob = table == DftbSkSet::ThreeOb;
+        SCOPED_TRACE(threeob ? "3ob" : "mio");
+        auto co = atv_test::semiempirical::make_h2(threeob ? 1.1033333333333335 : 1.53);
+        co.span(kAtom_x)[0] = threeob ? .05 : .48;
+        co.span(kAtom_atomic_number)[0] = 6;
+        co.span(kAtom_atomic_number)[1] = 8;
+        co.box = cpu::Box::orthorhombic(threeob ? 8.451230741994934 : 6.860365775901601, 16., 16.);
+        auto oc = co;
+        std::swap(oc.span(kAtom_x)[0], oc.span(kAtom_x)[1]);
+        std::swap(oc.span(kAtom_atomic_number)[0], oc.span(kAtom_atomic_number)[1]);
+
+        for (int mesh = 0; mesh < 3; ++mesh)
+        {
+            SCOPED_TRACE(mesh);
+            for (auto* frame : {&co, &oc})
+            {
+                DFTB0 method(DftbBoundary::lattice, table);
+                if (mesh != 0)
+                    method.set_k_points({.mesh = {3, 1, 1}, .time_reversal = mesh == 1});
+                ASSERT_NO_THROW(method.calc_forces(*frame));
+            }
+            EXPECT_NEAR(co.meta.get(kEnergy), oc.meta.get(kEnergy), 1e-5);
+            for (const auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            {
+                for (int i = 0; i < 2; ++i)
+                    EXPECT_NEAR(co.span(key)[i], oc.span(key)[1 - i], 1e-4);
+            }
+        }
+    }
+}
+
 TEST(DFTB0, CalcStressThreeObLatticeFormamide)
 {
     auto frame = formamide(6);

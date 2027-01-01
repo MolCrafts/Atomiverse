@@ -133,8 +133,9 @@ void Dftb0Lattice::reserve(const Frame& frame, double reach, const PairList* sna
         translations *= 1 + 2 * static_cast<std::size_t>(std::ceil(span));
     }
     const auto atoms = offsets_.size() - 1;
-    // A standalone full list already counts both directions of every bond.
-    bonds_.reserve(snapshot ? static_cast<std::size_t>(snapshot->total_pairs) / 2 : copies * atoms * (atoms + 1) / 2);
+    // At the cutoff, rounding can leave just one direction of an image pair
+    // in the snapshot. Each directed entry contributes at most one bond.
+    bonds_.reserve(snapshot ? static_cast<std::size_t>(snapshot->total_pairs) : copies * atoms * (atoms + 1) / 2);
     images_.reserve(translations);
     phases_.reserve(translations);
 }
