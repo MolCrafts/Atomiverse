@@ -1042,7 +1042,19 @@ class TestGFN0:
         driver.run(frame)
         assert frame.meta["energy"] != pytest.approx(energy)
 
-    @pytest.mark.parametrize("z,reason", [(9, "unsupported"), (7, "odd")])
+    def test_calc_energy_and_forces_chlorine_monofluoride(self):
+        frame = _gfn_frame([17, 9], np.array([[0.0, 0.0, 0.0], [1.65, 0.12, -0.08]]))
+        method = atv.semiempirical.GFN0()
+        method.calc_energy(frame)
+        energy = frame.meta["energy"]
+        np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+        forces = method.calc_forces(frame)
+        assert forces.shape == (2, 3)
+        assert np.isfinite(forces).all() and np.any(forces)
+        assert method.last_energy() == pytest.approx(energy)
+        np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+
+    @pytest.mark.parametrize("z,reason", [(10, "unsupported element Z=10"), (7, "odd")])
     def test_single_point_rejects_invalid_molecule(self, z, reason):
         frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
         frame.meta["units_style"] = "metal"
