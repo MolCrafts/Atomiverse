@@ -11,7 +11,10 @@ def GFN1(
     boundary=_cpp.DftbBoundary.cluster,
     device: str = "cpu",
 ):
-    """GFN1-xTB for H/C/N/O molecules and crystals, also P and S on CPU.
+    """GFN1-xTB for molecules and crystals.
+
+    See the [GFN1 roadmap row](https://molcrafts.github.io/Atomiverse/roadmap/semiempirical/#3-extended-tight-binding-xtb)
+    for elements by backend.
 
     The default treats the atoms as an isolated molecule. For a neutral
     three-dimensional periodic cell at Gamma, pass
@@ -35,7 +38,7 @@ def GFN1(
     subtract the vacuum total energy at the same geometry from the solution total.
     A driver must register a full neighbor list spanning the entire molecule.
 
-    On CPU, isolated molecules in vacuum also accept F and Cl. Each adds
+    F and Cl require an isolated molecule in vacuum. Each adds
     seven valence electrons. F contributes four orbitals (2s, 2p).
     P, S and Cl each contribute nine orbitals (3s, 3p, 3d).
     Lattice calculations and both solvent fits are limited to H/C/N/O/P/S.

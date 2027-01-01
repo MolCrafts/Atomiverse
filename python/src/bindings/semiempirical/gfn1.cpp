@@ -15,10 +15,11 @@ namespace
 template <class Method, class... Base>
 void bind_method(nb::module_& m, const char* name, const char* device)
 {
-    nb::class_<Method, Base...> cls(m, name,
-                                    "GFN1-xTB for H/C/N/O, plus P and S on CPU. CPU vacuum clusters also "
-                                    "support F and Cl. The energy is "
-                                    "the electronic Helmholtz free energy.");
+    nb::class_<Method, Base...> cls(
+        m, name,
+        "GFN1-xTB electronic Helmholtz free energy. F and Cl require the cluster boundary "
+        "and vacuum (no GBSA or ALPB). For elements by backend, see the [GFN1 roadmap row]"
+        "(https://molcrafts.github.io/Atomiverse/roadmap/semiempirical/#3-extended-tight-binding-xtb)");
     cls.def_prop_ro("device", [device](const Method&) { return device; })
         .def(nb::init<int, int, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
              nb::arg("electronic_temperature") = 0.)
