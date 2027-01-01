@@ -335,8 +335,10 @@ struct DFTB2::Workspace
                       std::any_of(numbers, numbers + frame.nlocal(), [](int z) { return z == 15 || z == 16; });
         if (has_d_shell && (owner->boundary_ != DftbBoundary::cluster || owner->shell_resolved_scc_ || owner->onsite_ ||
                             (owner->multiplicity_ > 1 && owner->shell_resolved_spin_)))
+        {
             throw std::invalid_argument(
                 "DFTB2: mio P and S need boundary=cluster, atomic SCC and atomic spin without on-site correction");
+        }
         if (owner->shell_resolved_scc_ || has_d_shell)
         {
             reference.clear();

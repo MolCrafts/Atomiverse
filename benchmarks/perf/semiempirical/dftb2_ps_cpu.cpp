@@ -36,7 +36,7 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-ps-cpu",
         {1, 6.81, -1.79, -3.84}, {6, 6.19, 0.76, -0.05},  {8, 6.26, 1.98, -0.17},
     };
     constexpr int count = std::size(repeat);
-    const int n = s.size(8);
+    const int n = s.size(32);
     constexpr double pitch = 7.28;
     cpu::Frame frame(count * n + 3);
     frame.box = cpu::Box::cubic(25.79 + pitch * n);

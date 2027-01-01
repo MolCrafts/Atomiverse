@@ -32,7 +32,8 @@ TEST(MioSketchPair, AddBlockDistinguishesOrderedChannelsOnAxis)
     EXPECT_NEAR(overlap(6, 6), .1238790864481, 1e-13);
     EXPECT_NEAR(overlap(7, 7), -.3225445042764, 1e-13);
     EXPECT_NEAR(overlap(4, 4), .1166184351921, 1e-13);
-    cpu::linalg::RealMatrix dh[3]{h, h, h}, ds[3]{overlap, overlap, overlap};
+    cpu::linalg::RealMatrix dh[3]{h, h, h};
+    cpu::linalg::RealMatrix ds[3]{overlap, overlap, overlap};
     pair.set_block_derivative(0., 0., r, r, dh, ds, 0, 0);
     EXPECT_NEAR(dh[0](0, 7), -std::numbers::sqrt3 * .1492973982744 * ha / r, 1e-12);
     EXPECT_NEAR(ds[0](7, 0), std::numbers::sqrt3 * .2806107522480 / r, 1e-13);
