@@ -122,7 +122,7 @@ struct DftbD3
 ///   virial on `kStress` [eV]: the pair virial of the same image bond terms.
 /// - `DftbSkSet::ThreeOb`: `basis_data/dftb_3ob_tables.h` 3ob-3-1 radial H/S +
 ///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Closed-shell neutral or ionic
-///   clusters and neutral periodic Γ cells. The latter require 0 K, sum the
+///   clusters and neutral periodic cells. The latter require 0 K, sum the
 ///   undamped second-order charge interaction by Ewald and include self-images
 ///   in the analytic cell stress. An attached run needs a full NeighborList
 ///   covering neighbor_cutoff().
@@ -195,7 +195,7 @@ class DFTB2 : public cpu::Semiempirical,
 
     /// @brief SCC-DFTB2.
     /// @param sk_set Slater–Koster parameter set. ThreeOb covers closed-shell
-    ///        molecules and neutral closed-shell Γ lattices at 0 K.
+    ///        molecules and neutral closed-shell lattices at 0 K.
     /// @param boundary Cluster or lattice Hamiltonian. A Frame always carries
     ///        a Box, so the box alone cannot say whether the caller means a
     ///        crystal or a molecule in a large empty cell. A declared cell
@@ -257,13 +257,12 @@ class DFTB2 : public cpu::Semiempirical,
     ///
     /// Folding ±k changes neither energy nor forces, because the folded entry
     /// stands for its own conjugate partner (\(P(-k)=\overline{P(k)}\)). The
-    /// full mesh also arms the imaginary-residue check of the gradient.
-    /// At positive electronic temperature, changing the mesh clears the
+    /// full mio mesh also arms the imaginary-residue check of the gradient.
+    /// For ThreeOb or at positive electronic temperature, changing the mesh clears the
     /// previous results and SCC convergence status.
     /// @param k_points Mesh with at least one point per axis. Default Γ alone,
     ///        which uses the real solver.
-    /// @throws std::invalid_argument for an empty axis, or for a cluster or ThreeOb with
-    ///         more than Γ.
+    /// @throws std::invalid_argument for an empty axis, or for a cluster with more than Γ.
     void set_k_points(const ATV::electronic::MonkhorstPack& k_points);
     /// @brief Brillouin-zone sampling.
     /// @return Monkhorst–Pack mesh.

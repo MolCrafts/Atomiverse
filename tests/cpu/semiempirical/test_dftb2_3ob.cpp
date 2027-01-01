@@ -1,6 +1,8 @@
 /// @file tests/cpu/semiempirical/test_dftb2_3ob.cpp
 /// @brief Unit tests of DFTB2 on the 3ob set (src/cpu/semiempirical/dftb2_3ob.cpp).
 
+#include <array>
+#include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
 
@@ -44,4 +46,23 @@ TEST(DFTB2, CalcEnergyRejectsInvalidThreeObElectronCounts)
         DFTB2 d{DftbSkSet::ThreeOb, DftbBoundary::cluster, charge};
         EXPECT_THROW(d.calc_energy(f), std::runtime_error);
     }
+}
+
+TEST(DFTB2, SetKPointsThreeObShiftedSingletonSamplesTheZoneBoundary)
+{
+    auto frame = qm::make_h2(.74);
+    frame.box = cpu::Box::orthorhombic(3., 20., 20.);
+    auto method = qm::one_cycle(DFTB2{DftbSkSet::ThreeOb});
+    method.calc_energy(frame);
+    const double gamma = method.last_energy();
+    method.set_k_points({.offsets = std::array{1, 0, 0}});
+    EXPECT_EQ(method.last_scc_iterations(), 0);
+    EXPECT_TRUE(std::isnan(method.last_e_band()));
+    method.calc_energy(frame);
+    const double edge = method.last_energy();
+    EXPECT_GT(std::abs(edge - gamma), 1e-4);
+    // For a homonuclear dimer each point is neutral and has one occupied band.
+    method.set_k_points({.mesh = {2, 1, 1}, .gamma_centered = true});
+    method.calc_energy(frame);
+    EXPECT_NEAR(method.last_energy(), .5 * (gamma + edge), 1e-10);
 }
