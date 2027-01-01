@@ -178,7 +178,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return True.
     bool provides_force() const override { return true; }
     /// @brief Declare the cell virial supplied by the configured Hamiltonian.
-    /// @return False for +U, whose cell derivative is not implemented.
+    /// @return False for on-site corrections or for +U outside a Γ lattice.
     bool provides_system_stress() const override;
 
     /// @brief Periodic 3ob and periodic D3 share one full image list.
@@ -300,8 +300,9 @@ class DFTB2 : public cpu::Semiempirical,
     ///   N_A = 2\,n_{\mathrm{AO},A}
     /// \]
     ///
-    /// Its forces are central differences of the total energy. It has no
-    /// stress and works at Γ only.
+    /// Its forces are central differences of the total energy. In a Γ
+    /// lattice the stress includes the strain response of the populations
+    /// from two SCC solves with opposite atomic potential shifts.
     /// @param w_ha Spin constants per element [Ha]. An open shell and a triplet
     ///        response need them; empty is allowed otherwise. The published PBE
     ///        table is `basis_data::kDftbSpinConstantsPbeHa`.
@@ -437,7 +438,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @throws std::invalid_argument when an open shell has no spin constants
     ///         or when the Frame is empty.
     /// @throws std::runtime_error when the SCC does not converge, or for +U
-    ///         with stress or a mesh beyond Γ.
+    ///         on a mesh beyond Γ.
     void launch(const LaunchContext& ctx) override;
 
     /// @brief `QmEvaluator` name token; same as `name()` (`"dftb2"`).
