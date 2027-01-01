@@ -810,8 +810,11 @@ const NeighborConsumer* DFTB0::as_neighbor_consumer() const
 AccReal DFTB0::neighbor_cutoff() const
 {
     if (boundary_ == DftbBoundary::lattice)
-        return workspace_ ? units::convert(as_neighbor_consumer()->neighbor_cutoff(), bohr, workspace_->frame_length)
-                          : 0.;
+    {
+        if (!workspace_)
+            return 0.;
+        return units::convert(as_neighbor_consumer()->neighbor_cutoff(), bohr, workspace_->frame_length);
+    }
     return as_neighbor_consumer() ? internal::Dftb0Lattice::cutoff(sk_set_) : 0.;
 }
 
