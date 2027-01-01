@@ -3,7 +3,6 @@
 #include <gtest/gtest.h>
 #include <limits>
 #include <numeric>
-#include <vector>
 
 using ATV::cpu::semiempirical::internal::Gfn1Filling;
 
@@ -190,28 +189,10 @@ TEST(Gfn1Filling, DensityMatchesFullGramAcrossPanelBoundary)
         C(i, 1) = 1. - C(i, 0);
     }
     f.density(C, full, false);
-    std::vector<int> ends;
-    for (int j = 0; j < n; j += Gfn1Filling::panel_width)
-        ends.push_back(std::min(n, j + Gfn1Filling::panel_width + 4));
-    ends.front() = n;
-    band = full;
-    f.density(C, band, false, ends);
-    EXPECT_EQ(band(n - 1, Gfn1Filling::panel_width), 0.);
-    EXPECT_EQ(band(Gfn1Filling::panel_width, n - 1), 0.);
-    EXPECT_NEAR(full(n - 1, 0), band(n - 1, 0), 1e-14);
-    EXPECT_NEAR(full(0, n - 1), band(0, n - 1), 1e-14);
+    f.density(C, band, false, 4);
     for (int j = 0; j < n; ++j)
     {
         for (int i = std::max(0, j - 4); i < std::min(n, j + 5); ++i)
             EXPECT_NEAR(full(i, j), band(i, j), 1e-14);
     }
-}
-
-TEST(Gfn1Filling, DensityRejectsInvalidPanelExtents)
-{
-    Gfn1Filling f(2, 1, 0.);
-    ATV::cpu::linalg::RealMatrix C = {{1., 0.}, {0., 1.}};
-    ATV::cpu::linalg::RealMatrix result;
-    for (const auto& ends : {std::vector<int>{1}, std::vector<int>{3}, std::vector<int>{2, 2}})
-        EXPECT_THROW(f.density(C, result, false, ends), std::invalid_argument);
 }

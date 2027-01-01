@@ -124,7 +124,6 @@ struct ThermalScc
     std::unique_ptr<internal::Gfn1Filling> filling;
     internal::Gfn1Predictor predictor;
     int overlap_band = 0;
-    std::vector<int> panel_ends;
     double target = 0, tolerance = 0;
     double shell_boost = 0, relaxation = 0;
     internal::SccResidual criterion{out.residual, tolerance};
@@ -134,8 +133,6 @@ struct ThermalScc
     {
         const int n = sys.n_ao;
         predictor.resize(n);
-        constexpr int width = internal::Gfn1Filling::panel_width;
-        panel_ends.reserve((n + width - 1) / width);
         orbitals = std::make_unique<internal::FactoredOrbitals>(n);
         energies.resize({static_cast<std::size_t>(n)});
         for (auto* matrix : {&H, &out.P, &out.W})
@@ -203,7 +200,7 @@ struct ThermalScc
                                                        return filling->active_columns();
                                                    });
                                                    orbitals->backtransform(H, filling->active_columns());
-                                                   filling->density(H, out.P, false, panel_ends);
+                                                   filling->density(H, out.P, false, overlap_band);
                                                }});
         scc.on(Phase::charges).add(SccStep{Phase::charges, "scc_charges", [this] {
                                                auto& q = out.q;
@@ -290,35 +287,21 @@ struct ThermalScc
         shell_boost = 1 - mix_beta; // Neutral relaxation 1 - (1 - β)².
         // S = L L^T is independent of the SCC charge shifts.
         orbitals->factor(sys.S);
-        // Only P(i,j) with nonzero S(i,j) contribute to Mulliken populations.
-        // A distant contact widens just its own panel of the Gram product.
-        // Each iteration costs O(entries * occupied columns) for P = C f C^T.
-        constexpr int width = internal::Gfn1Filling::panel_width;
-        panel_ends.clear();
+        // Measure exact support once. Wide panels cost more than dense SYRK.
         overlap_band = 0;
-        std::size_t entries = 0;
-        for (int first = 0; first < sys.n_ao; first += width)
+        for (int j = 0; j < sys.n_ao; ++j)
         {
-            const int stop = std::min(first + width, sys.n_ao);
-            int end = stop;
-            for (int j = first; j < stop; ++j)
+            for (int i = sys.n_ao - 1; i > j + overlap_band; --i)
             {
-                for (int i = sys.n_ao - 1; i >= end; --i)
+                if (sys.S(i, j) != 0.)
                 {
-                    if (sys.S(i, j) != 0.)
-                    {
-                        end = i + 1;
-                        break;
-                    }
+                    overlap_band = i - j;
+                    break;
                 }
             }
-            panel_ends.push_back(end);
-            overlap_band = std::max(overlap_band, end - first - 1);
-            entries += static_cast<std::size_t>(end - first) * (stop - first);
         }
-        // Dense SYRK computes only one triangle and needs no final rebuild.
-        if (entries >= sys.S.size() / 2)
-            panel_ends.clear();
+        if (overlap_band + 128 >= sys.n_ao / 2)
+            overlap_band = sys.n_ao - 1;
         out.residual = 0;
         out.iterations = static_cast<int>(scc.run_nested(host.context(), host.frame(), max_iter));
         if (!scc.converged())
@@ -329,7 +312,7 @@ struct ThermalScc
         }
 
         // H0 and its derivatives can extend beyond nonzero overlaps.
-        if (!panel_ends.empty())
+        if (overlap_band < sys.n_ao - 1)
             filling->density(H, out.P, false);
         // At fixed N the occupation derivative cancels against -T dS.
         if (want_grad)
