@@ -420,14 +420,17 @@ bool Conductor::cycle(std::size_t start, std::size_t prev, std::size_t atom, int
             return;
         closed = j == start || (depth < 11 && cycle(start, atom, j, depth + 1));
     });
+    // Only the current path is off limits. A shorter path through this
+    // atom can still close a fused ring within the depth limit.
+    visited_[atom] = 0;
     return closed;
 }
 
 int Conductor::ring_count()
 {
+    std::ranges::fill(visited_, 0);
     for (std::size_t i = 0; i < n_; ++i)
     {
-        std::ranges::fill(visited_, 0);
         ring_[i] = 0;
         neighbors(i, [&](std::size_t j) {
             if (!ring_[i] && bonded(numbers_[i], numbers_[j], difference(xyz_[i], xyz_[j])))
