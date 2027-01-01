@@ -294,7 +294,7 @@ TEST(DFTB2, ConstructorMovesParameters)
     original.set_convergence(1e-9);
     const DFTB2 moved{std::move(original)};
     ASSERT_TRUE(moved.dispersion());
-    EXPECT_TRUE(moved.dispersion()->three_body);
+    EXPECT_TRUE(std::get<DftbD3>(*moved.dispersion()).three_body);
     EXPECT_EQ(moved.k_points().mesh[0], 2);
     EXPECT_EQ(moved.multiplicity(), 3);
     EXPECT_FALSE(moved.spin_w_ha().empty());
