@@ -258,7 +258,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// Folding ±k changes neither energy nor forces, because the folded entry
     /// stands for its own conjugate partner (\(P(-k)=\overline{P(k)}\)). The
     /// full mesh also arms the imaginary-residue check of the gradient.
-    /// At positive electronic temperature, changing the mesh clears the
+    /// With +U or at positive electronic temperature, a mesh change clears the
     /// previous results and SCC convergence status.
     /// @param k_points Mesh with at least one point per axis. Default Γ alone,
     ///        which uses the real solver.
@@ -300,8 +300,9 @@ class DFTB2 : public cpu::Semiempirical,
     ///   N_A = 2\,n_{\mathrm{AO},A}
     /// \]
     ///
-    /// Its forces are central differences of the total energy. It has no
-    /// stress and works at Γ only.
+    /// On a mesh, sum the Mulliken populations with the k-point weights
+    /// before applying the correction. Forces use central differences of
+    /// the corrected energy with a new SCC at each displacement. No stress.
     /// @param w_ha Spin constants per element [Ha]. An open shell and a triplet
     ///        response need them; empty is allowed otherwise. The published PBE
     ///        table is `basis_data::kDftbSpinConstantsPbeHa`.
@@ -436,8 +437,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param ctx Driver launch context (non-owning `frame` + services).
     /// @throws std::invalid_argument when an open shell has no spin constants
     ///         or when the Frame is empty.
-    /// @throws std::runtime_error when the SCC does not converge, or for +U
-    ///         with stress or a mesh beyond Γ.
+    /// @throws std::runtime_error when the SCC does not converge.
     void launch(const LaunchContext& ctx) override;
 
     /// @brief `QmEvaluator` name token; same as `name()` (`"dftb2"`).

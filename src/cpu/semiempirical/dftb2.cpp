@@ -86,7 +86,7 @@ void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
         throw std::invalid_argument("DFTB2: a cluster has no reciprocal cell; a k mesh needs boundary=lattice");
     if (sk_set_ == DftbSkSet::ThreeOb && !k_points.is_gamma_only())
         throw std::invalid_argument("DFTB2: periodic ThreeOb supports only Gamma");
-    if (k_points_ != k_points && electronic_temperature_ > 0)
+    if (k_points_ != k_points && (electronic_temperature_ > 0 || has_hubbard_u()))
     {
         workspace_->periodic_filling.reset();
         workspace_->spin_species.clear();
@@ -110,6 +110,8 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
         throw std::invalid_argument("DFTB2: shell-resolved spin needs boundary=cluster");
     spin_w_ha_ = std::move(w_ha);
     shell_resolved_spin_ = shell_resolved;
+    if (u_eff_ != u_eff)
+        invalidate_results();
     u_eff_ = u_eff;
     workspace_->spin_species.clear();
     reset_predictor();
@@ -138,6 +140,7 @@ std::array<double, 6> DFTB2::last_stress() const
 void DFTB2::invalidate_results()
 {
     clear_results_();
+    e_u_ = 0.;
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
     last_dq_.clear();
@@ -532,8 +535,6 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         throw std::invalid_argument("DFTB2: on-site correction does not support stress");
     if (any_u && want_stress)
         throw std::runtime_error("DFTB2+U: stress not supported — cell virial of E_U is not implemented");
-    if (any_u && multi_k)
-        throw std::runtime_error("DFTB2+U: multi-k not supported with u_eff");
 
     last_stress_.fill(0.0);
     e_u_ = 0.0;

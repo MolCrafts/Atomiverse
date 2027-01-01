@@ -720,6 +720,15 @@ def rhf_x2c():
     return method
 
 
+def _dftb2_u_kmesh():
+    method = dftb2("lattice")
+    method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
+    u = [0.0] * 96
+    u[8] = 2.0
+    method.set_spin(u_eff=u)
+    return method
+
+
 def _dftb2_fermi_periodic():
     method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=30000)
     method.set_convergence(1e-11)
@@ -3317,6 +3326,7 @@ METHODS = [
     Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2]), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-onsite", water, evaluator(dftb2_onsite), _ISOLATED, (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
+    Method("dftb2-u-kmesh", water_box, evaluator(_dftb2_u_kmesh), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-d3-bj", _skew_water, evaluator(lambda: _dftb_d3(False)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d3-atm", _skew_water, evaluator(lambda: _dftb_d3(True)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),

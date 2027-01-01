@@ -663,6 +663,9 @@ void bind_semiempirical(nb::module_& m)
              "uses the diagonal of the highest occupied shell (H W_ss, C/N/O "
              "W_pp); shell_resolved uses the full matrices, for open-shell mio "
              "clusters. u_eff is the DFTB+U parameter per atomic number [eV], for "
+             "mio at 0 K without stress. Changing the mesh or u_eff clears corrected results. "
+             "On a mesh, apply the equal-filling correction once to the "
+             "weighted Mulliken populations. Forces use the same energy differences as for "
              "mio at Gamma without stress. An omitted argument is off.")
         .def_prop_ro("spin_w_ha", &DFTB2::spin_w_ha, "Spin constants per element [Hartree].")
         .def_prop_ro("shell_resolved_spin", &DFTB2::shell_resolved_spin,
@@ -721,6 +724,7 @@ void bind_semiempirical(nb::module_& m)
         .def("last_e_rep", &DFTB2::last_e_rep,
              "Pair repulsive energy. Without +U, the electronic energy is "
              "d.last_internal_energy() - d.last_e_rep() - d.last_e_disp().")
+        .def("last_e_u", &DFTB2::last_e_u, "Atomic equal-filling correction in the units of last_energy().")
         .def("last_e_disp", &DFTB2::last_e_disp, "D3(BJ) energy including optional ATM; 0 without a correction.")
         .def("last_stress", &DFTB2::last_stress,
              "Intensive cell stress of the last evaluation as returned by "
