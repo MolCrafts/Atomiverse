@@ -204,8 +204,10 @@ class DFTB2 : public cpu::Semiempirical,
     ///        For ThreeOb the resulting count must be even and fit the basis.
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless), >= 1.
     /// @param electronic_temperature Fermi temperature [K], finite and >= 0.
-    ///        A positive value needs a closed shell. Periodic mio uses one
-    ///        chemical potential across the mesh at fixed electron count.
+    ///        Molecular mio uses separate chemical potentials at fixed alpha
+    ///        and beta counts for open shells. Periodic mio at positive
+    ///        temperature requires a closed shell and shares one chemical
+    ///        potential across the mesh at fixed electron count.
     /// @throws std::invalid_argument for a value out of range or a combination
     ///         that has no implementation.
     explicit DFTB2(DftbSkSet sk_set, DftbBoundary boundary = DftbBoundary::lattice, int charge = 0,
@@ -306,7 +308,7 @@ class DFTB2 : public cpu::Semiempirical,
     ///        response need them; empty is allowed otherwise. The published PBE
     ///        table is `basis_data::kDftbSpinConstantsPbeHa`.
     /// @param shell_resolved Resolve the spins by shell. Needs a MioSketch
-    ///        cluster at 0 K; a closed shell is unaffected.
+    ///        cluster. At positive temperature it requires an open shell.
     /// @param u_eff \(U_{\mathrm{eff}}\) per atomic number [eV], finite and
     ///        >= 0; zero is off. Needs MioSketch at 0 K.
     /// @throws std::invalid_argument for a value out of range or a combination
@@ -323,10 +325,12 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Values [eV]; zero where the correction is off.
     [[nodiscard]] const std::array<double, 96>& u_eff() const { return u_eff_; }
 
-    /// @brief Restricted occupations at Gamma or on a thermal mesh.
+    /// @brief Orbital occupations at Gamma or on a thermal mesh.
     /// @return Unweighted electrons per orbital [0,2] in sampled point order,
-    ///         band index fastest. Empty for open shells and zero-temperature
-    ///         meshes beyond Gamma. Valid until evaluation or mesh change.
+    ///         band index fastest. Thermal open shells report all alpha orbitals
+    ///         followed by all beta orbitals, each in energy order [0,1] e.
+    ///         Empty at 0 K for open shells or meshes beyond Gamma.
+    ///         Valid until evaluation or mesh change.
     std::span<const double> last_occupations() const { return occupations_; }
     /// @brief Sum of the reported occupations with k-point weights.
     /// @return Electron count [e].

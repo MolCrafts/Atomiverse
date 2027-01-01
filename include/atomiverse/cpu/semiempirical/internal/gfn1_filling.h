@@ -9,6 +9,7 @@
 #include "atomiverse/electronic/smearing.h"
 #include <algorithm>
 #include <cmath>
+#include <span>
 #include <stdexcept>
 
 namespace ATV::cpu::semiempirical::internal
@@ -74,11 +75,11 @@ class Gfn1Filling
             return;
         if (!unpaired_)
         {
-            entropy_ = channel(pairs_, 2, occ_);
+            entropy_ = channel(eps_, width_, pairs_, 2, occ_);
             return;
         }
-        entropy_ = channel(pairs_ + unpaired_, 1, alpha_);
-        entropy_ += channel(pairs_, 1, occ_);
+        entropy_ = channel(eps_, width_, pairs_ + unpaired_, 1, alpha_);
+        entropy_ += channel(eps_, width_, pairs_, 1, occ_);
         for (std::size_t i = 0; i < occ_.size(); ++i)
             occ_[i] += alpha_[i];
     }
@@ -142,9 +143,13 @@ class Gfn1Filling
     /// @return Electronic entropy of the last `fill` [k_B].
     [[nodiscard]] double entropy() const { return entropy_; }
 
-  private:
-    double channel(int count, int degeneracy, std::vector<double>& out) const
+    // One sorted spin spectrum and positive kT in the same energy units.
+    // Return S/kB at fixed count per spin, including the given degeneracy.
+    static double channel(std::span<const double> energies, double width, int count, int degeneracy,
+                          std::span<double> out)
     {
+        if (energies.size() != out.size() || count < 0 || count > static_cast<int>(out.size()) || !(width > 0))
+            throw std::invalid_argument("Invalid Fermi channel size, count or width");
         if (count == 0 || count == static_cast<int>(out.size()))
         {
             std::ranges::fill(out, count ? degeneracy : 0);
@@ -153,15 +158,15 @@ class Gfn1Filling
         constexpr auto fd = ATV::electronic::Smearing::fermi_dirac;
         // Sum deviations from integer filling so the residual retains its
         // precision even when one ulp of the total exceeds the SCC gate.
-        ATV::electronic::internal::Gfn1Fermi fermi(eps_.data(), static_cast<int>(eps_.size()), count, width_);
+        ATV::electronic::internal::Gfn1Fermi fermi(energies.data(), static_cast<int>(energies.size()), count, width);
         for (int step = 0; step < 64; ++step)
         {
             ATV::path::internal::CompensatedSum residual{};
             double slope = 0;
             double spin_entropy = 0;
-            for (std::size_t i = 0; i < occ_.size(); ++i)
+            for (std::size_t i = 0; i < out.size(); ++i)
             {
-                const double x = (eps_[i] - fermi.ref) / width_ - fermi.mu;
+                const double x = (energies[i] - fermi.ref) / width - fermi.mu;
                 const double tail = std::abs(x) > 50 ? 0 : ATV::electronic::smear_f_spinless(std::abs(x), fd);
                 out[i] = degeneracy * (x < 0 ? 1 - tail : tail);
                 residual += out[i] - (i < static_cast<std::size_t>(count) ? degeneracy : 0.);
@@ -173,9 +178,10 @@ class Gfn1Filling
                 return spin_entropy;
             fermi.advance(residual.high, slope);
         }
-        throw std::runtime_error("GFN1: Fermi electron count did not converge");
+        throw std::runtime_error("Fermi electron count did not converge");
     }
 
+  private:
     std::vector<double> occ_;
     double entropy_ = 0;
     int pairs_ = 0, unpaired_ = 0;

@@ -72,6 +72,26 @@ def test_thermal_restrictions_and_failed_solve(hydrogen):
     assert np.isnan([d.last_energy(), d.last_internal_energy()]).all()
 
 
+@pytest.mark.parametrize("shell_resolved", [False, True])
+def test_thermal_spin_channels(hydrogen, shell_resolved):
+    d = _cluster(charge=1, multiplicity=2, electronic_temperature=20000)
+    with pytest.raises(ValueError, match="spin constants"):
+        d.calc_forces(hydrogen)
+    d.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa, shell_resolved=shell_resolved)
+    forces = d.calc_forces(hydrogen)
+    assert forces.shape == (2, 3) and np.isfinite(forces).all()
+    assert d.last_internal_energy() > d.last_energy()
+    assert d.last_entropy() > 0
+    alpha, beta = d.last_occupations().reshape(2, 2)
+    assert np.all((alpha > 0) & (alpha < 1))
+    assert not beta.any()
+    assert d.last_electron_count() == pytest.approx(1)
+    hydrogen["atoms"]["atomic_number"] = np.array([6, 1], dtype=np.uint32)
+    with pytest.raises(RuntimeError, match="multiplicity"):
+        d.calc_forces(hydrogen)
+    assert not d.last_occupations().size and not d.last_charges().size
+
+
 @pytest.mark.parametrize("charge", [-2, 2])
 def test_saturated_fermi_spectrum(hydrogen, charge):
     d = _cluster(charge=charge, electronic_temperature=5000)
