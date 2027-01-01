@@ -112,7 +112,8 @@ TEST(Dftb2Cm5, Cm5ChargesMatchMolecularReferences)
         for (std::size_t set = 0; set < 2; ++set)
         {
             SCOPED_TRACE(set == 0 ? "mio-1-1" : "3ob-3-1");
-            std::array<double, N> gross{}, charges{};
+            std::array<double, N> gross{};
+            std::array<double, N> charges{};
             for (std::size_t i = 0; i < N; ++i)
                 gross[i] = atoms[i].gross[set];
             cm5_charges(frame, species, gross, charges);
