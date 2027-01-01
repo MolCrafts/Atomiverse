@@ -261,6 +261,7 @@ DftbSkSet = _cpp.DftbSkSet
 
 #: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
 DftbD3 = _cpp.DftbD3
+GBSA = _cpp.GBSA
 
 #: Shell integrals [Ha] for the molecular on-site correction.
 DftbOnsiteIntegral = _cpp.DftbOnsiteIntegral
@@ -287,6 +288,7 @@ __all__ = [
     "DFTB0",
     "DFTB2",
     "DFTB3",
+    "GBSA",
     "GFN0",
     "GFN1",
     "GFN2",

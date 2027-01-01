@@ -5,6 +5,7 @@
 #include <array>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "atomiverse/cpu/component/neighbor_protocol.h"
@@ -17,6 +18,21 @@
 
 namespace ATV::cpu::semiempirical
 {
+
+/// @brief Generalized Born solvent with a solvent-accessible surface, equal-volume standard state.
+class GBSA
+{
+  public:
+    /// @param solvent Fitted name such as "water" or "acetone".
+    /// @throws std::invalid_argument for an unknown solvent.
+    explicit GBSA(std::string_view solvent);
+    /// @return Canonical solvent name.
+    [[nodiscard]] std::string_view solvent() const { return solvent_; }
+    bool operator==(const GBSA&) const = default;
+
+  private:
+    std::string_view solvent_;
+};
 
 /// @brief GFN2-xTB energy and analytic nuclear forces for H/C/N/O/F/P/S
 ///        (Bannwarth, Ehlert, Grimme, JCTC 2019).
@@ -75,7 +91,7 @@ class GFN2 : public cpu::Semiempirical,
     [[nodiscard]] bool provides_system_stress() const override { return boundary_ == DftbBoundary::lattice; }
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
     {
-        return provides_system_stress() ? this : nullptr;
+        return provides_system_stress() || solvation_ ? this : nullptr;
     }
     // Plan compilation precedes the Frame. Require a full list and check
     // its physical coverage when the length unit is known.
@@ -87,6 +103,19 @@ class GFN2 : public cpu::Semiempirical,
     ///        electron count.
     /// @return Charge [e].
     [[nodiscard]] int charge() const { return charge_; }
+
+    /// @brief Couple molecular Mulliken charges to a solvent during SCC.
+    /// @param model Fitted GBSA solvent or nullopt for vacuum. Set before build.
+    void set_solvation(std::optional<GBSA> model);
+    /// @return Current solvent model or nullopt for vacuum.
+    [[nodiscard]] const std::optional<GBSA>& solvation() const { return solvation_; }
+    /// @brief Solvent free energy at the converged density, including the fitted shift.
+    /// @return Energy in Frame units, zero in vacuum, NaN before success.
+    [[nodiscard]] double last_solvation_energy() const { return in_frame_units_(solvation_ev_); }
+
+    using Semiempirical::calc_energy;
+    ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
+    void calc_forces(Frame& frame) override;
 
     /// @brief Replace the static electric field relative to the input coordinate origin.
     /// @param field Finite Cartesian components [Eh/(e·Bohr)]. Zero removes the field.
@@ -113,6 +142,10 @@ class GFN2 : public cpu::Semiempirical,
 
   private:
     [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
+    void prepare_cutoff_(const Frame& frame);
+    std::optional<double> reach_;
+    std::optional<GBSA> solvation_;
+    double solvation_ev_ = 0;
     struct SolveOut;
     struct Evaluation;
     std::shared_ptr<Evaluation> evaluation_;

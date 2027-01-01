@@ -18,8 +18,8 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 
-#include "../../../src/cpu/semiempirical/gfn1_alpb.h"
 #include "../../../src/cpu/semiempirical/gfn1_geometry.h"
+#include "../../../src/cpu/semiempirical/gfn_born.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 
 using namespace ATV;
@@ -73,7 +73,7 @@ void check_solvent(const std::array<int, N>& z, const std::array<std::array<doub
                                                   z.data(), 1.);
     cpu::NeighborList<> list(5., .01);
     cpu::FramePairs pairs(frame, list);
-    cpu::semiempirical::internal::Gfn1Alpb model(solvent, sys);
+    cpu::semiempirical::internal::GfnBorn model(solvent, sys);
     model.update(pairs.context(), sys, false);
     EXPECT_NEAR(model.energy(excess) * units::kHartreeInEv, gsolv * units::kHartreeInEv, 1e-4);
 }

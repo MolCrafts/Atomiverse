@@ -403,6 +403,11 @@ void bind_semiempirical(nb::module_& m)
                "3-D lattice: image-summed H0/S/repulsive and, for SCC only, an Ewald-summed "
                "charge kernel.");
 
+    using cpu::semiempirical::GBSA;
+    nb::class_<GBSA>(m, "GBSA", "Implicit solvent in the equal-volume standard state.")
+        .def(nb::init<std::string_view>(), nb::arg("solvent"))
+        .def_prop_ro("solvent", &GBSA::solvent);
+
     using cpu::semiempirical::GFN2;
     nb::class_<GFN2, cpu::Component> gfn2(
         m, "GFN2",
@@ -419,6 +424,11 @@ void bind_semiempirical(nb::module_& m)
              "Replace the static Cartesian electric field [Eh/(e·Bohr)] at the input coordinate origin. "
              "Pass (0, 0, 0) to remove it. Nonzero fields require cluster boundary.")
         .def_prop_ro("electric_field", &GFN2::electric_field, "Uniform electric field [Eh/(e·Bohr)], initially zero.");
+    gfn2.def("set_solvation", &GFN2::set_solvation, nb::arg("model").none(),
+             "Use a molecular GBSA solvent during SCC or None for vacuum.")
+        .def_prop_ro("solvation", &GFN2::solvation, nb::rv_policy::copy)
+        .def("last_solvation_energy", &GFN2::last_solvation_energy,
+             "Solvent free energy at the accepted density in Frame units.");
     bind_scc_controls(gfn2);
     bind_entries(gfn2);
     bind_cell_stress(gfn2);

@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "gfn2_lattice.h"
+#include "gfn_born.h"
 #include "result_units.h"
 #include "xtb_multipoles.h"
 #include "xtb_system.h"
@@ -514,6 +515,43 @@ bool is_finite(double x) { return std::isfinite(x); }
 
 } // namespace
 
+void GFN2::set_solvation(std::optional<GBSA> model)
+{
+    if (model == solvation_)
+        return;
+    if (model && boundary_ != DftbBoundary::cluster)
+        throw std::invalid_argument("GFN2 GBSA requires cluster boundary");
+    if (evaluation_)
+        throw std::logic_error("GFN2: set solvation before build");
+    solvation_ = model;
+    reach_.reset();
+    clear_results_();
+    mutable_scc_iterations_() = 0;
+    scc_residual_ = 0;
+}
+
+void GFN2::prepare_cutoff_(const Frame& frame)
+{
+    reach_.reset();
+    if (solvation_ && frame.nlocal() > 0)
+    {
+        clear_results_();
+        reach_ = internal::molecular_cutoff(frame);
+    }
+}
+
+ATV::electronic::EnergyResult GFN2::calc_energy(Frame& frame)
+{
+    prepare_cutoff_(frame);
+    return Semiempirical::calc_energy(frame);
+}
+
+void GFN2::calc_forces(Frame& frame)
+{
+    prepare_cutoff_(frame);
+    Semiempirical::calc_forces(frame);
+}
+
 void GFN2::set_electric_field(const std::array<double, 3>& field)
 {
     if (!std::ranges::all_of(field, is_finite))
@@ -560,6 +598,8 @@ struct GFN2::SolveOut
 struct GFN2::Evaluation
 {
     GFN2& m;
+    std::optional<internal::GfnBorn> solvent;
+    double solvation = 0;
     Evaluation(GFN2& method, const Frame& frame) : m(method), n_at(frame.nlocal()), Z(nat)
     {
         std::copy_n(frame.span(kAtom_atomic_number).data(), n_at, Z.begin());
@@ -1362,6 +1402,8 @@ void GFN2::Evaluation::shift(bool trial)
 {
     aes_eval(mom_in);
     add_field(mom_in);
+    if (solvent)
+        solvent->add_potential(mom_in.q, vq);
     if (!trial || previous <= update_dispersion)
     {
         d4_of(mom_in, false); // neutral ATM has zero charge derivative
@@ -1493,6 +1535,7 @@ double GFN2::Evaluation::energy()
 {
     const double e_aes = aes_eval(mom);
     const double e_field = add_field(mom);
+    solvation = solvent ? solvent->add_potential(mom.q, vq) : 0.;
     d4 = d4_of(mom, true);
     for (int a = 0; a < n_at; ++a)
         vq[U(a)] += dEdq_d4[U(a)];
@@ -1514,7 +1557,8 @@ double GFN2::Evaluation::energy()
     }
     const double e_rep = lattice ? rep : repulsion();
 
-    return e_h0 + e_ies + e3 + e_rep + d4.energy + e_aes + e_field + (polarized() ? spin_energy(m.packed_) : 0.);
+    return e_h0 + e_ies + e3 + e_rep + d4.energy + e_aes + e_field + solvation +
+           (polarized() ? spin_energy(m.packed_) : 0.);
 }
 
 /// ∂CN_c/∂R_moved, stored at [moved * n_at + c].
@@ -1832,6 +1876,8 @@ void GFN2::Evaluation::gradient()
         dispersion->gradient(g, strain);
         return;
     }
+    if (solvent)
+        solvent->add_gradient(xyz, g);
     add_multipole_gradient();
     const std::vector<Grad3> dcndr = coordination_gradient();
     for (int moved = 0; moved < n_at; ++moved)
@@ -2437,6 +2483,8 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
         lattice->update(ctx);
     }
     assign_basis();
+    if (solvent)
+        solvent->update(ctx, el, xyz, ctx.forces_requested);
     if (lattice)
     {
         periodic_geometry();
@@ -2531,7 +2579,7 @@ AccReal GFN2::neighbor_cutoff() const
 std::optional<double> GFN2::native_neighbor_cutoff_() const
 {
     if (!provides_system_stress())
-        return std::nullopt;
+        return reach_;
     return internal::Gfn2Lattice::range / kBohr;
 }
 
@@ -2568,6 +2616,8 @@ std::array<double, 6> GFN2::calc_stress(Frame& frame)
 
 void GFN2::build(const BuildContext& ctx)
 {
+    if (solvation_ && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
+        throw std::invalid_argument("GFN2 GBSA requires a registered full NeighborList");
     if (provides_system_stress())
     {
         if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
@@ -2622,6 +2672,8 @@ void GFN2::build(const BuildContext& ctx)
     mutable_charges_().reserve(n);
     evaluation_ = std::make_shared<Evaluation>(*this, ctx.frame);
     evaluation_->prepare(ctx, shells, nbf);
+    if (solvation_)
+        evaluation_->solvent.emplace(solvation_->solvent(), n);
 }
 
 void GFN2::invalidate_inputs(InputChange changes, const BuildContext& ctx)
@@ -2645,6 +2697,7 @@ void GFN2::launch(const LaunchContext& ctx)
         throw std::logic_error("GFN2: build before launch");
     const auto out = evaluation_->run(ctx);
     set_energy_ev_(out.energy_eh * units::kHartreeInEv);
+    solvation_ev_ = evaluation_->solvation * units::kHartreeInEv;
     scc_residual_ = out.residual;
     mutable_scc_iterations_() = out.iterations;
     mutable_charges_() = output_.q;
