@@ -95,6 +95,7 @@ semiempirical.dftb3,semiempirical/dftb3
 semiempirical.gfn0,semiempirical/gfn0
 semiempirical.gfn1,semiempirical/gfn1
 semiempirical.gfn1-alpb,semiempirical/gfn1-alpb
+semiempirical.gfn1-wiberg,semiempirical/gfn1-wiberg-bond-orders
 semiempirical.gfn2,semiempirical/gfn2
 semiempirical.gfn2-open-shell,semiempirical/gfn2
 semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization

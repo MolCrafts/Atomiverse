@@ -77,4 +77,30 @@ ATV_PERF_CASE(s, {"semiempirical.gfn1-orbitals-cpu",
 {
     gfn1_polyene(s);
 }
+
+ATV_PERF_CASE(s, {"semiempirical.gfn1-wiberg-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "GFN1 energy and Wiberg bond orders on an all-trans polyene, size in double bonds",
+                  {"polyene"}})
+{
+    const int pairs = s.size(220);
+    cpu::Frame frame(4 * pairs + 2);
+    set_polyene(frame);
+    cpu::semiempirical::GFN1 method{0, 1, 300};
+    method.set_convergence(2e-9);
+    method.set_max_iter(500);
+    auto run = [&] {
+        method.calc_energy(frame);
+        return method.last_bond_orders();
+    };
+    s.warmup(run);
+    s.measure(1, "call", run);
+    const auto orders = method.last_bond_orders();
+    const auto n = static_cast<std::size_t>(frame.nlocal());
+    s.metric("scc_iterations", method.last_scc_iterations(), "count");
+    s.check_invariant("shell_residual", method.last_scc_residual(), method.tol(), "e", "Maximum shell SCC residual");
+    s.check_invariant("terminal_symmetry", std::abs(orders[3] - orders[3 * n]), 0., "1",
+                      "The terminal C=C order is symmetric in the two carbon indices");
+}
 } // namespace

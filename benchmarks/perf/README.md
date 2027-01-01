@@ -516,6 +516,7 @@ thread).
 | `semiempirical.gfn1-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `formamide polyene` | SCC and analytic forces. The suite uses 88 formamide molecules on both backends. |
 | `semiempirical.gfn1-alpb-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `peptide` | Aqueous polyglycine forces. `--size` counts residues. Check the SCC residual, total energy and solvent contribution. |
 | `semiempirical.gfn1-orbitals-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `polyene` | SCC and analytic forces. `--size` counts double bonds. Check the level count, shell residual and frontier gap. |
+| `semiempirical.gfn1-wiberg-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `polyene` | Energy and Wiberg bond orders at 300 K. `--size` counts double bonds. Check the shell residual and terminal C=C order. |
 | `semiempirical.nddo-forces-cold-cuda` | `semiempirical/nddo_forces.cu` | CUDA, SEMIEMPIRICAL, EVALUATE, FP64 | `am1 rm1 mndo pm3` | fresh CUDA method, `forces()`; CPU twin, monomer OpenMOPAC pins |
 | `semiempirical.nddo-forces-resident-cuda` | `semiempirical/nddo_forces.cu` | as above | `<method>-fixed|moving` | `--steps` (20) resident Evaluate steps; CPU twin at the final geometry |
 | `semiempirical.nddo-energy-cold-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | fresh CUDA method, `run()` (energy, charges); CPU twin, net charge, monomer pins |

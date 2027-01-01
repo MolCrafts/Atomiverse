@@ -177,6 +177,14 @@ void bind_gfn1(nb::module_& m, const char* name, const char* device)
     bind_last_thermal(cls);
     if constexpr (std::is_same_v<Method, cpu::semiempirical::GFN1>)
     {
+        cls.def(
+            "last_bond_orders",
+            [](const Method& method) {
+                const auto n = method.last_charges().size();
+                return to_matrix_array(method.last_bond_orders(), n, n);
+            },
+            "Dimensionless Wiberg bond orders in Frame order. Symmetric (N, N) copy with zero diagonal, "
+            "or (0, 0) without valid charges.");
         cls.def("set_solvation", &Method::set_solvation, nb::arg("model").none(),
                 "Use an ALPB solvent during SCC or None for vacuum.")
             .def_prop_ro("solvation", &Method::solvation)

@@ -93,6 +93,19 @@ class OrbitalTransfer(Case):
     target = "def2-SVP"
 
 
+class Gfn1Wiberg(Case):
+    """Thermal bond orders in Frame atom order."""
+
+    name = "gfn1-wiberg"
+    needs = ("ATV_BUILD_SEMIEMPIRICAL",)
+
+    def orders(self, system):
+        method = atv.semiempirical.GFN1(electronic_temperature=10000)
+        method.set_convergence(2e-9)
+        method.calc_energy(system.frame())
+        return method.last_bond_orders()
+
+
 class AdiabaticPath(Case):
     """Tully simple avoided crossing at a prescribed speed of 0.02 Bohr per atomic time."""
 
