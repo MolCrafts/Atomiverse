@@ -1169,6 +1169,33 @@ def test_gfn1_alpb():
     assert method.calc_energy(frame).converged
 
 
+def test_gfn1_alpb_saved_value():
+    frame = _make_h2_frame(0.78)
+    method = atv.semiempirical.GFN1(electronic_temperature=300, device="cpu")
+    assert method.solvation is None
+    method.set_solvation(atv.semiempirical.ALPB("water"))
+    saved = method.solvation
+    assert saved.solvent == "water"
+    assert method.calc_energy(frame).converged
+    water_ev = method.last_energy()
+    assert method.solvation.solvent == "water"
+    assert saved.solvent == "water"
+
+    method.set_solvation(atv.semiempirical.ALPB("acetone"))
+    assert method.solvation.solvent == "acetone"
+    assert saved.solvent == "water"
+    method.set_solvation(None)
+    assert method.solvation is None
+    assert saved.solvent == "water"
+
+    method.set_solvation(saved)
+    assert method.solvation.solvent == "water"
+    assert method.calc_energy(frame).converged
+    assert method.solvation.solvent == "water"
+    assert saved.solvent == "water"
+    assert abs(method.last_energy() - water_ev) <= 1e-10
+
+
 @needs("ATV_BUILD_MD")
 def test_gfn1_alpb_md_keeps_basis_order():
     frame = _make_water_frame(np.array([[0, 0, -0.1], [0.96, 0, 0.1], [-0.24, 0.93, 0.1]]), 20.0)
