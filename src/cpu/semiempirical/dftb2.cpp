@@ -370,17 +370,15 @@ const PairList* DFTB2::Workspace::project_molecular_rows(const LaunchContext* mo
 
 void DFTB2::build_on(Runtime& rt)
 {
-    workspace_->prepare_molecular_rows(&rt.frame());
-    workspace_->prepare_dispersion(rt.frame());
-    workspace_->prepare_spin(rt.frame());
+    const cpu::internal::FrameEvaluation evaluation(*this);
+    workspace_->prepare(rt.frame());
     cpu::Driver<ATV::scc::Phase>::build_on(rt);
 }
 
 void DFTB2::prepare(const BuildContext& ctx)
 {
-    workspace_->prepare_molecular_rows(&ctx.frame);
-    workspace_->prepare_dispersion(ctx.frame);
-    workspace_->prepare_spin(ctx.frame);
+    const cpu::internal::FrameEvaluation evaluation(*this);
+    workspace_->prepare(ctx.frame);
     cpu::Driver<ATV::scc::Phase>::build();
 }
 
@@ -394,6 +392,7 @@ void DFTB2::build(const BuildContext& ctx)
     {
         prepare(ctx);
     }
+    const cpu::internal::FrameEvaluation evaluation(*this);
     workspace_->prepare_force_3ob(ctx.frame);
 }
 
@@ -429,12 +428,7 @@ void DFTB2::launch(const LaunchContext& ctx)
 
 void DFTB2::evaluate(Frame& frame, bool forces, bool stress, const LaunchContext* mounted)
 {
-    // Conversion, preparation and publication may also fail outside the SCC solve.
-    bool success = false;
-    const ATV::detail::ScopeExit on_exit([&] {
-        if (!success)
-            invalidate_results();
-    });
+    const cpu::internal::FrameEvaluation evaluation(*this);
     const auto run = [&](Frame& native, const LaunchContext* ctx) {
         if (!ctx)
             workspace_->prepare_dispersion(native);
@@ -464,7 +458,6 @@ void DFTB2::evaluate(Frame& frame, bool forces, bool stress, const LaunchContext
     {
         run(frame, mounted);
     }
-    success = true;
 }
 
 void DFTB2::publish(Frame& frame, bool forces, bool stress, bool accumulate) const

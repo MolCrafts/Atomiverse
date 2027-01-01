@@ -17,6 +17,7 @@
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/frame_evaluation.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/td_dftb2.h"
 #include "atomiverse/electronic/k_points.h"
@@ -28,8 +29,6 @@ namespace ATV::cpu::semiempirical
 namespace internal
 {
 struct Dftb2PredictorProbe;
-template <class Method>
-class FrameEvaluation;
 } // namespace internal
 
 /// @brief Static SK parameter set for DFTB0, DFTB2 and DFTB3.
@@ -317,8 +316,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// Folding ±k changes neither energy nor forces, because the folded entry
     /// stands for its own conjugate partner (\(P(-k)=\overline{P(k)}\)). The
     /// full mio mesh also arms the imaginary-residue check of the gradient.
-    /// For ThreeOb, with +U or at positive electronic temperature, a mesh
-    /// change clears the previous results and SCC convergence status.
+    /// Any mesh change clears the previous results and SCC convergence status.
     /// @param k_points Mesh with at least one point per axis. Default Γ alone,
     ///        which uses the real solver.
     /// @throws std::invalid_argument for an empty axis, or for a cluster with more than Γ.
@@ -328,6 +326,7 @@ class DFTB2 : public cpu::Semiempirical,
     [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
 
     /// @brief Mix orbital Mulliken blocks and include their projected on-site energy and forces.
+    /// Reapplying the same integrals in any row order preserves the last results.
     /// @param rows One row per species, or nullopt to disable. Each spin matrix is symmetric
     ///        with zero ss, one entry for H and four (ss, sp, ps, pp) otherwise [Ha].
     /// @throws std::invalid_argument for invalid tables or outside restricted mio clusters
@@ -656,7 +655,7 @@ class DFTB2 : public cpu::Semiempirical,
     }
     [[nodiscard]] bool has_hubbard_u() const;
     friend struct internal::Dftb2PredictorProbe;
-    friend class internal::FrameEvaluation<DFTB2>;
+    friend class cpu::internal::FrameEvaluation<DFTB2>;
     struct Workspace;
     DftbSkSet sk_set_;
     DftbBoundary boundary_;

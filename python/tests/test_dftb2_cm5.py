@@ -69,6 +69,27 @@ def test_cm5_cleared_when_frame_import_or_conversion_fails(water, entry, style, 
     assert method.last_cm5_charges().size == method.last_charges().size == 0
 
 
+def test_cm5_mounted_preparation_failure_and_recovery(water):
+    method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster)
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(5.0, 0.1)).set_evaluator(method)
+    driver.run(water)
+    gross = method.last_charges()
+    cm5 = method.last_cm5_charges()
+    assert gross.size == cm5.size == 3
+
+    water["atoms"]["atomic_number"][0] = 7  # Neutral NH2 cannot be a singlet.
+    with pytest.raises(RuntimeError, match="valence electron count"):
+        driver.run(water)
+    assert method.last_cm5_charges().size == method.last_charges().size == 0
+    assert np.isnan(method.last_energy())
+    assert method.last_scc_iterations() == 0
+
+    water["atoms"]["atomic_number"][0] = 8
+    driver.run(water)
+    np.testing.assert_array_equal(method.last_charges(), gross)
+    np.testing.assert_array_equal(method.last_cm5_charges(), cm5)
+
+
 def test_cm5_failure_and_recovery(water):
     method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster)
     method.calc_forces(water)
@@ -108,6 +129,8 @@ def test_cm5_invalidated_by_control_changes(water, setter, value):
     method.calc_energy(water)
     assert method.last_cm5_charges().size == 3
     getattr(method, setter)(value)
+    assert np.isnan(method.last_energy())
+    assert method.last_scc_iterations() == 0
     assert method.last_cm5_charges().size == method.last_charges().size == 0
 
 
@@ -129,6 +152,29 @@ def test_cm5_preserved_by_unchanged_or_rejected_controls(water):
     np.testing.assert_array_equal(method.last_cm5_charges(), saved)
 
 
+@pytest.mark.parametrize("parallel", [True, False])
+def test_cm5_onsite_table_changes(water, parallel):
+    method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster)
+    hydrogen = se.DftbOnsiteIntegral(1, [0], [0])
+    oxygen = se.DftbOnsiteIntegral(8, [0] * 4, [0] * 4)
+    method.set_onsite_correction([hydrogen, oxygen])
+    method.calc_energy(water)
+    saved = method.last_cm5_charges()
+    assert saved.size == 3
+    method.set_onsite_correction([hydrogen, oxygen])
+    np.testing.assert_array_equal(method.last_cm5_charges(), saved)
+    method.set_onsite_correction([oxygen, hydrogen])
+    np.testing.assert_array_equal(method.last_cm5_charges(), saved)
+
+    uu, ud = [0.0] * 4, [0.0] * 4
+    if parallel:
+        uu[3] = 0.01
+    else:
+        ud[3] = 0.01
+    method.set_onsite_correction([se.DftbOnsiteIntegral(8, uu, ud), hydrogen])
+    assert method.last_cm5_charges().size == method.last_charges().size == 0
+
+
 def test_lattice_has_only_mulliken_charges(water):
     method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.lattice)
     method.calc_energy(water)
@@ -136,3 +182,5 @@ def test_lattice_has_only_mulliken_charges(water):
     assert method.last_charges().shape == (3,)
     method.set_k_points(se.MonkhorstPack((2, 1, 1)))
     assert method.last_charges().size == 0
+    assert np.isnan(method.last_energy())
+    assert method.last_scc_iterations() == 0

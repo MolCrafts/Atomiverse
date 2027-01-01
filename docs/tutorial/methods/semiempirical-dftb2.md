@@ -71,12 +71,8 @@ molecular charge. This step leaves the SCC cycle, energy, forces and
 stress unchanged. The Frame charge column and `last_charges()` still
 give Mulliken charges.
 
-Each Python call returns an independent, writable `float64` array of
-shape `(N,)`. The C++ span borrows the method's storage. Copy it before
-changing settings or evaluating again. The result is empty before a
-successful evaluation, after a failed evaluation or a change of controls,
-and for lattices. See the [DFTB roadmap](../../roadmap/semiempirical.md#2-dftb)
-for backend coverage.
+For lattices, `last_cm5_charges()` always returns an empty array.
+See the [DFTB roadmap](../../roadmap/semiempirical.md#2-dftb) for backend coverage.
 
 For the water geometry above, the mio-1-1 oxygen charge changes from
 about −0.58745 e (Mulliken) to −0.92119 e (CM5). The reference calculations
@@ -88,6 +84,29 @@ The 3ob parameters are © 2017 Marcus Elstner, Karlsruher Institut für
 Technologie, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 For H, C, N and O, cite [Gaus, Goez and Elstner, J. Chem. Theory Comput.
 9, 338–354 (2013)](https://doi.org/10.1021/ct300849w).
+
+## Saving results and changing controls
+
+Save the values you need before changing settings or evaluating again.
+In Python, `saved = method.last_cm5_charges()` keeps an independent,
+writable `float64` array of shape `(N,)`. The same holds for
+`last_charges()`. In C++, copy the elements of each span into a vector.
+The spans borrow the method's storage.
+
+For both clusters and lattices, changing the SCC tolerance, iteration
+cap, mixing fraction, predictor order, spin parameters, Hubbard U,
+shell resolution, on-site integrals, electric field, Ewald settings or
+k-point mesh clears all previous results. This includes changing
+time-reversal symmetry on the mesh. Reapplying the same on-site integrals
+in any row order preserves the results. Calling `set_dispersion` or
+`set_solvation` clears results even if the parameters are unchanged.
+
+After a control change or a failed evaluation, including failed driver
+preparation, the method reports the same state as before its first solve.
+`last_energy()` returns NaN, both charge arrays are empty and
+`last_scc_iterations()` returns zero. Run the calculation again before
+reading new results. For example, after `method.set_max_iter(88)` on the
+water molecule above, call `method.calc_energy(frame)` again.
 
 ## Molecular electric field
 
