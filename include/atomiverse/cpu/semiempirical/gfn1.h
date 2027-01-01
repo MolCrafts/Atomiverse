@@ -109,6 +109,12 @@ class GFN1 : public cpu::Semiempirical,
     ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
     void calc_forces(Frame& frame) override;
 
+    /// @brief Evaluate analytic lattice stress including D3(BJ), preserving atomic forces.
+    /// @param frame Periodic geometry in run units. Receives energy, charges and extensive virial.
+    /// @return Compression-positive xx, yy, zz, xy, xz, yz tensor entries in Frame pressure units.
+    std::array<double, 6> calc_stress(Frame& frame);
+    [[nodiscard]] bool provides_system_stress() const override { return boundary_ == DftbBoundary::lattice; }
+
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

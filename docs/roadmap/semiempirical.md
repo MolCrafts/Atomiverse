@@ -99,6 +99,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | GFN1 orbital spectrum | ✓ | ○ | Spatial levels and integer-alpha frontier gaps in eV checked against xtb 6.8.0 for water and doublet CH3 at 300 and 10000 K. [evidence](../../python/tests/test_semiempirical.py) |
 | GFN0 fractional occupations | ✓ | ○ | Restricted Fermi filling at fixed spin populations. Occupations, entropy, Helmholtz free energy, EEQ charges and analytic forces for distorted cyclobutadiene at 1200 K and 4000 K against xtb 6.8.0. [evidence](../../tests/cpu/semiempirical/test_gfn0.cpp) |
 | GFN2 periodic stress | ✓ | ○ | Neutral closed-shell H/C/N/O/F at Γ. Triclinic energy, charges, forces and all stress entries against tblite 0.8.0 on 6 and 12 atoms. [evidence](../../python/tests/test_gfn2_stress.py) |
+| GFN1 periodic stress | ✓ | ○ | Neutral cells at Gamma including D3(BJ). All nine stress entries agree with tblite 0.8.0 for a triclinic water crystal and its doubled cell. [evidence](../../tests/cpu/semiempirical/test_gfn1_lattice.cpp) |
 | GFN2 Wiberg bond orders | ✓ | ○ | [evidence](../../tests/cpu/semiempirical/test_gfn2.cpp) |
 | GFN1 periodic | ✓ | ○ | Neutral cells at Γ. Energy, charges and analytic forces agree with tblite 0.8.0 for a skew water crystal, a wrapped image and a doubled cell. [evidence](../../tests/cpu/semiempirical/test_gfn1_lattice.cpp) |
 | GFN2 periodic energy and forces | ✓ | ○ | [evidence](../../tests/cpu/semiempirical/test_gfn2.cpp) |

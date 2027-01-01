@@ -250,6 +250,7 @@
 ::: ATV::cpu::semiempirical::GasteigerCharges
 ::: ATV::cpu::semiempirical::GFN0
 ::: ATV::cpu::semiempirical::GFN1
+::: ATV::cpu::semiempirical::GFN1::calc_stress
 ::: ATV::cpu::semiempirical::GFN1::electric_field
 ::: ATV::cpu::semiempirical::GFN1::last_bond_orders
 ::: ATV::cpu::semiempirical::GFN1::last_electron_count
