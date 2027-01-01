@@ -49,7 +49,8 @@ ATV_PERF_CASE(s, {"semiempirical.gfn1-alpb-cpu",
                   "Aqueous GFN1 ALPB forces on a neutral glycine chain",
                   {"peptide"}})
 {
-    auto frame = polyglycine::geometry(s.size(100), false);
+    const int residues = s.size(120);
+    auto frame = polyglycine::geometry(residues, false);
     cpu::semiempirical::GFN1 model{0, 1, 300};
     model.set_solvation(cpu::semiempirical::ALPB{"water"});
     model.set_convergence(2e-9);
@@ -59,6 +60,12 @@ ATV_PERF_CASE(s, {"semiempirical.gfn1-alpb-cpu",
     s.measure(1, "call", run);
     s.metric("scc_iterations", model.last_scc_iterations(), "count");
     s.metric("solvation_energy", model.last_solvation_energy(), "eV");
+    if (residues == 120)
+    {
+        constexpr auto reference = "xtb 6.8.0 --gfn 1 --alpb water --grad --etemp 300 --acc 0.0001 on H-(Gly)120-OH";
+        s.check_oracle("total", model.last_energy(), -45090.192642927606, 1e-4, 0., "eV", reference);
+        s.check_oracle("solvent", model.last_solvation_energy(), -27.19942089484769, 1e-4, 0., "eV", reference);
+    }
     s.check_invariant("shell_residual", model.last_scc_residual(), model.tol(), "e", "Maximum shell SCC residual");
 }
 
