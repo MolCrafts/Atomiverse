@@ -287,9 +287,13 @@ void Dftb3Density::diagonalize()
     });
     eigen->backtransform(h, orbital_count);
     if (filling)
+    {
         filling->density(h, p, false);
+    }
     else
+    {
         build_density(h, m, occ, 2, p);
+    }
 }
 
 double Dftb3Density::populations(const std::vector<double>& q, std::vector<double>& next)
