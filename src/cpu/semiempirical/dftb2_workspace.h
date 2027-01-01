@@ -100,6 +100,7 @@ struct DFTB2::Workspace
     std::optional<GBSA> solvent;
     internal::dftb2::ReactionField reaction;
     double e_gb = 0., e_surface = 0.;
+    void add_solvation(const Frame& frame, bool want_forces, bool want_stress);
     gpw::AtmWorkspace atm;
     gpw::D3PeriodicWorkspace periodic_d3;
     const dispersion::D3Params* dispersion_params = nullptr;

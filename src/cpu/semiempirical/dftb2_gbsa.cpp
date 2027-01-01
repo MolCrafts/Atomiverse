@@ -50,6 +50,20 @@ double DFTB2::last_e_gb() const { return in_frame_units_(workspace_->e_gb); }
 
 double DFTB2::last_e_surface() const { return in_frame_units_(workspace_->e_surface); }
 
+void DFTB2::Workspace::add_solvation(const Frame& frame, bool want_forces, bool want_stress)
+{
+    if (!solvent)
+        return;
+    e_gb = reaction.energy(owner->last_dq_);
+    e_surface = reaction.surface();
+    owner->set_energy_ev_(owner->energy_ev_() + e_gb + e_surface);
+    if (want_forces || want_stress)
+    {
+        reaction.add_gradient(frame, owner->last_dq_, want_forces ? &force : nullptr,
+                              want_stress ? &owner->last_stress_ : nullptr);
+    }
+}
+
 namespace internal::dftb2
 {
 void ReactionField::reserve(std::size_t n)
@@ -165,13 +179,19 @@ void ReactionField::assemble(const Frame& frame, const LaunchContext& ctx, const
                 throw std::invalid_argument("GBSA requires distinct atomic positions");
             sum += potentials::internal::obc_screen<false>(radius_[i], radius_[j], d);
             if (solvent.smoothing == 0.)
+            {
                 cavity_.cover(j, delta, d, radius_[j] + solvent.probe_radius);
+            }
             else if (d < radius_[i] + radius_[j] + 2 * solvent.probe_radius + solvent.smoothing)
+            {
                 nearby_.push_back(j);
+            }
         }
         if (solvent.surface_tension != 0.)
+        {
             surface_ += solvent.smoothing == 0. ? cavity_.accumulate(i, solvent.surface_tension, forces_)
                                                 : smooth_surface(i, solvent);
+        }
         const auto born = potentials::internal::obc_radius(radius_[i], radius_[i], sum);
         born_[i] = born.radius;
         chain_[i] = born.chain;

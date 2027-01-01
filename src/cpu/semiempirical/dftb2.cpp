@@ -593,15 +593,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
                                               guess_dq, guess_spin, spin_w_ev, last_dq_, last_spin_, last_stress_,
                                               scc_residual_, mutable_scc_iterations_(), terms, host));
     }
-    if (w.solvent)
-    {
-        w.e_gb = w.reaction.energy(last_dq_);
-        w.e_surface = w.reaction.surface();
-        set_energy_ev_(energy_ev_() + w.e_gb + w.e_surface);
-        if (want_forces || want_stress)
-            w.reaction.add_gradient(f, last_dq_, want_forces ? &w.force : nullptr,
-                                    want_stress ? &last_stress_ : nullptr);
-    }
+    w.add_solvation(f, want_forces, want_stress);
     // Keep the accepted predictor input independent of displaced +U probes.
     if (record)
     {
