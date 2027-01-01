@@ -9,6 +9,13 @@ using namespace atv_perf;
 
 // --size counts formamides along each edge. Neutral start, 0 K, DampXH 4,
 // explicit 3ob-3-1 Hubbard derivatives and a charge tolerance of 1e-10 e.
+// AMD EPYC 9754, one active thread per program, one-minute load 35-74.
+// At width 5 (125 formamides, 750 atoms), warm up each Python call once
+// and alternate five pairs on the same coordinates. Best calc_forces with
+// energy and charges took 22.509 s. DFTB+ 26.1 set_geometry, get_energy,
+// get_gross_charges and get_gradients took 34.533 s. Exclude imports and
+// input setup. Check all signed components and charges after each pair.
+// At width 6 the reference exceeded the 120 s limit.
 ATV_PERF_CASE(s, {"semiempirical.dftb3-diagonal-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
