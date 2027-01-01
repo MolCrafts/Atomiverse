@@ -343,7 +343,10 @@ void bind_semiempirical(nb::module_& m)
         m, "GFN0",
         "Non-SCC GFN0-xTB for isolated H/C/N/O/P/S molecules with restricted "
         "orbitals. The energy is the electronic Helmholtz free energy. Every evaluation "
-        "replaces the atom charges with Hamiltonian EEQ charges (e).");
+        "replaces the atom charges with Hamiltonian EEQ charges (e). "
+        "On Evaluate or Hessian register a NeighborList covering 40 Bohr with "
+        "positive skin or extra reach, e.g. NeighborList(22., 0.3) in metal units. "
+        "Standalone calls and private QM models maintain their own lists.");
     gfn0.def(nb::init<int, int, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
              nb::arg("electronic_temperature") = 0.)
         .def_prop_ro("electronic_temperature", &GFN0::electronic_temperature, "Electronic temperature [K].")

@@ -509,6 +509,8 @@ def test_hessian_accepts_the_method(name) -> None:
     driver = atv.vibration.Hessian()
     if name == "GFN2":
         driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
+    elif name == "GFN0":
+        driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))
     driver.set_evaluator(method)
     hessian = driver.run(_make_h2_frame(0.74)).hessian
     assert hessian.shape == (6, 6)
@@ -919,6 +921,7 @@ class TestGFN0:
         frame.meta["units_style"] = "metal"
         method = atv.semiempirical.GFN0(charge=1, multiplicity=2)
         driver = atv.Evaluate(units="metal").set_evaluator(method)
+        driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))
         driver.run(frame)
         energy = method.last_energy()
         force = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])

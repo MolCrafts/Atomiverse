@@ -7,9 +7,11 @@
 #include <cmath>
 #include <cstddef>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/vibration/atomic_masses.h"
 #include "atomiverse/cpu/vibration/nist_constants.h"
 
@@ -27,6 +29,18 @@ void MassWeighting::launch(const cpu::LaunchContext& ctx)
     const auto native = units::PhysicalUnits::from_style("electronic");
     const units::Conversion length(source.length(), native.length());
     const units::Conversion hessian(source.force() / source.length(), native.force() / native.length());
+    // Rigid rotations and moments of inertia use the continuous molecule.
+    // The final pass has restored both the reference rows and their images.
+    if (ctx.frame.has("atoms", "image") && !ctx.frame.block("atoms").unset("image"))
+    {
+        const auto image = std::as_const(ctx.frame).span(kAtom_image);
+        for (int i = 0; i < n; ++i)
+        {
+            const auto shift = cpu::internal::image_offset(ctx.frame.box, image, i);
+            for (int d = 0; d < 3; ++d)
+                ws_->r0[3 * i + d] += shift[d];
+        }
+    }
     for (auto& value : ws_->r0)
         value = length(value);
     for (auto& value : ws_->hessian)
