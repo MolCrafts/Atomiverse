@@ -37,7 +37,7 @@ class Dftb3Density
     };
     [[nodiscard]] Energy energy_ev(const std::vector<double>& q, double repulsion_ha) const;
     void publish(Frame& frame, const std::vector<double>& q, bool want_forces, bool accumulate,
-                 const DftbImages* images);
+                 const DftbImages* images, std::array<double, 6>* stress = nullptr);
 
   private:
     /// @cond

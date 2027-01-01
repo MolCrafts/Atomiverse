@@ -238,6 +238,7 @@
 ::: ATV::cpu::semiempirical::DFTB2::set_shell_resolved_scc
 ::: ATV::cpu::semiempirical::DFTB2::shell_resolved_scc
 ::: ATV::cpu::semiempirical::DFTB3
+::: ATV::cpu::semiempirical::DFTB3::calc_stress
 ::: ATV::cpu::semiempirical::DFTB3::td_casida
 ::: ATV::cpu::semiempirical::DftbD3
 ::: ATV::cpu::semiempirical::GBSA

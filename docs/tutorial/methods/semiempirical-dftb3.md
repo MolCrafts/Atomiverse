@@ -132,6 +132,30 @@ the 3ob default.
 The mixed set `DftbSkSet.mio` uses an undamped finite image sum at Γ.
 Enabling damping on this set raises `ValueError`.
 
+### Stress at Γ
+
+For a 3ob lattice at Γ, request the stress with the same parameters as the
+energy. For example, restore the standard damping on the water cell above.
+
+```python
+periodic.set_hydrogen_damping(4.0)
+xx, yy, zz, xy, xz, yz = periodic.calc_stress(frame)
+print(frame.meta["stress"])
+```
+
+The return values are tensor entries in the Frame pressure unit (eV/Å³
+for electronic units). Positive stress means compression. At fixed
+fractional coordinates, the negative energy derivative with respect to
+strain is the virial. The Frame stores this virial in energy units, equal
+to stress times volume. A symmetric shear changes two matrix entries, so
+its derivative includes twice the corresponding off-diagonal virial.
+
+The calculation updates energy and gross charges and preserves forces.
+It contracts the orbital, overlap, repulsive and short-range charge
+derivatives with the full bond vectors, including periodic translations.
+An atom's own images contribute even when their forces cancel. The
+long-range charge term includes both parts of the Ewald sum.
+
 ### Sampling beyond Γ
 
 For a periodic 3ob cell, use either a regular mesh or an explicit list.
@@ -352,7 +376,7 @@ For homonuclear H₂ at \(r=0.74\) Å, \(\Delta q\equiv 0\) so
 | Item | Status |
 | ---- | ------ |
 | Absolute \(E\) vs DFTB+ for H₂O | use the 3ob method; see the linked record |
-| Spin / cell stress / D3 / TD-DFTB on DFTB3 | not implemented |
+| Spin / cell stress / D3 / TD-DFTB on MioSketch | not implemented |
 
 ## References
 

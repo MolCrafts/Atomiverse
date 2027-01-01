@@ -112,17 +112,18 @@ cpu::Frame periodic_water()
 // or SCC driver participates. Contract the resulting density and output
 // populations, so a wrong update cannot pass by echoing the input charges.
 void update_density(cpu::Frame& frame, const DFTB3::Sampling& sampling, const KMeshResult& expected,
-                    bool want_forces = true, const units::UnitSystem* run = nullptr)
+                    bool want_forces = true, const units::UnitSystem* run = nullptr,
+                    std::array<double, 6>* stress = nullptr)
 {
     ASSERT_EQ(expected.charges.size(), static_cast<std::size_t>(frame.nlocal()));
     DFTB3 method{DftbSkSet::ThreeOb, DftbBoundary::lattice};
     method.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
     method.set_k_points(sampling);
-    cpu::semiempirical::internal::Dftb3Density density(frame, method, want_forces);
+    cpu::semiempirical::internal::Dftb3Density density(frame, method, want_forces || stress != nullptr);
     std::optional<cpu::NeighborList<>> neighbor;
     std::optional<cpu::FramePairs> pairs;
     std::optional<cpu::semiempirical::internal::DftbImages> rows;
-    if (method.as_neighbor_consumer())
+    if (method.as_neighbor_consumer() || stress != nullptr)
     {
         const double reach = method.neighbor_cutoff() / density.angstrom_per_length();
         if (run)
@@ -145,7 +146,7 @@ void update_density(cpu::Frame& frame, const DFTB3::Sampling& sampling, const KM
     density.diagonalize();
     EXPECT_LT(density.populations(input, output), 1e-5);
     frame.meta.get(kEnergy) = density.frame_energy(density.energy_ev(output, repulsion).total);
-    density.publish(frame, output, want_forces, run != nullptr, images);
+    density.publish(frame, output, want_forces, run != nullptr, images, stress);
 }
 } // namespace
 
@@ -229,5 +230,80 @@ TEST(Dftb3Density, PublishUsesFullImageRowsInFrameUnits)
         const auto result = units::convert(frame, "electronic");
         expected.expect_energy_and_charges(result);
         expected.expect_forces(result);
+    }
+}
+
+// DFTB+ 26.1, same settings as kmesh_pins, Gamma only. results.tag stress
+// [Ha/Bohr^3] times 27.211386245988 * 1.8897261245650618^3. The second
+// crystal compresses every lattice vector at fixed Cartesian coordinates.
+TEST(Dftb3Density, PublishMatchesAllStressEntriesInShearedPolarCells)
+{
+    const KMeshResult compressed{-109.9574445944139,
+                                 {-.81026701825885, .41363933145921, .39662768679963},
+                                 {{2.1471912149916, 2.92687228562578, .19119137316295},
+                                  {-2.22478842341809, -.41268436911824, -.07916076245549},
+                                  {.07759720842649, -2.51418791650754, -.11203061070746}}};
+    const auto check = [](double scale, const KMeshResult& pins, const std::array<double, 9>& tensor) {
+        auto frame = periodic_water();
+        frame.box = cpu::Box(frame.box.cell() * scale);
+        std::array<double, 6> stress{};
+        frame.meta.get(kStress).fill(42.);
+        update_density(frame, electronic::MonkhorstPack{}, pins, true, nullptr, &stress);
+        pins.expect_energy_and_charges(frame);
+        pins.expect_forces(frame);
+        constexpr int voigt[]{0, 3, 4, 3, 1, 5, 4, 5, 2};
+        for (int i = 0; i < 9; ++i)
+        {
+            EXPECT_NEAR(stress[voigt[i]], tensor[i], 1e-5) << i;
+            EXPECT_NEAR(frame.meta.get(kStress)[voigt[i]], stress[voigt[i]] * frame.box.volume(), 1e-12);
+        }
+    };
+    check(1., kmesh_pins()[0].gamma,
+          {-.00680607346059, .00174966956444, .00043476845888, .00174966933508, -.01473264318149, -.00165337034597,
+           .00043476848981, -.00165337044524, -.00003690838463});
+    check(.71, compressed,
+          {.04076704276108, .01490464160047, .00145531414458, .01490464074911, -.00281102016791, -.00631119782671,
+           .00145531422060, -.00631119809365, .00790953601047});
+}
+
+TEST(Dftb3Density, PublishPreservesIntensiveStressWhenReplicatingBeyondOrbitalRange)
+{
+    // DFTB+ 26.1, same Gamma deck, lattice below [Å]. Repeating along
+    // a beyond the SK cutoff avoids changing the effective band sampling.
+    const auto water = periodic_water();
+    std::array<double, 6> reference{};
+    for (int copies : {1, 2})
+    {
+        cpu::Frame frame(3 * copies);
+        units::annotate(frame, "electronic");
+        auto cell = water.box.cell() * 2.5;
+        cell(0, 0) = 16. * copies;
+        frame.box = cpu::Box(cell);
+        KMeshResult pins{};
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            frame.span(kAtom_atomic_number)[i] = water.span(kAtom_atomic_number)[i % 3];
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+                frame.span(key)[i] = water.span(key)[i % 3];
+            const int copy = i / 3;
+            frame.span(kAtom_x)[i] += 16. * copy;
+            frame.span(kAtom_fx)[i] = 42.;
+        }
+        for (int i = 0; i < copies; ++i)
+            pins.charges.insert(pins.charges.end(), {-.70422149237589, .35373295437370, .35048853800219});
+        std::array<double, 6> stress{};
+        update_density(frame, electronic::MonkhorstPack{}, pins, false, nullptr, &stress);
+        for (int i = 0; i < frame.nlocal(); ++i)
+            EXPECT_EQ(frame.span(kAtom_fx)[i], 42.);
+        if (copies == 1)
+        {
+            reference = stress;
+            EXPECT_NEAR(stress[0], -.000379331655245, 1e-5);
+        }
+        else
+        {
+            for (int i = 0; i < 6; ++i)
+                EXPECT_NEAR(stress[i], reference[i], 1e-9);
+        }
     }
 }
