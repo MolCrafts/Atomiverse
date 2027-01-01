@@ -34,6 +34,10 @@ repos:
       - id: clang-format
         types_or: [c, c++, cuda]
         exclude: 'basis_data/.*tables\.h$'
+      - id: clang-format
+        name: clang-format (C++ include fragments)
+        types_or: [inc]
+        files: ^include/
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
     rev: v0.17.8
