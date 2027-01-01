@@ -341,3 +341,27 @@ def test_combined_3ob_and_d3_cutoff_in_nanometers(hydrogen, delta):
     driver.set_evaluator(method).run(frame)
     result = atv.units.convert(frame, "electronic")
     np.testing.assert_allclose(result.meta["energy"], expected, atol=1e-10, rtol=0)
+
+
+def test_hubbard_mesh_forces_without_stress(hydrogen):
+    se = atv.semiempirical
+    method = se.DFTB2(se.DftbSkSet.mio)
+    method.set_k_points(se.MonkhorstPack((3, 1, 1)))
+    u = [0.0] * 96
+    u[1] = 2.0
+    method.set_spin(u_eff=u)
+    assert method.calc_forces(hydrogen).shape == (2, 3)
+    assert method.last_charges().shape == (2,)
+    assert method.last_energy() == hydrogen.meta["energy"]
+    assert method.last_e_u() > 0
+    with pytest.raises(RuntimeError, match="stress"):
+        method.calc_stress(hydrogen)
+    assert np.isnan(method.last_e_u())
+    method.calc_energy(hydrogen)
+    method.set_k_points(se.MonkhorstPack((2, 1, 1)))
+    assert len(method.last_charges()) == 0
+    assert np.isnan(method.last_e_u())
+    method.calc_energy(hydrogen)
+    method.set_spin()
+    assert np.isnan(method.last_e_u())
+    assert np.isnan(method.last_energy())

@@ -680,16 +680,18 @@ void bind_semiempirical(nb::module_& m)
              "uses the diagonal of the highest occupied shell (H W_ss, C/N/O "
              "W_pp); shell_resolved uses the full matrices, for open-shell mio "
              "clusters. u_eff is the DFTB+U parameter per atomic number [eV], for "
-             "mio at 0 K. For calc_stress with u_eff use a lattice at Gamma. "
-             "The stress includes the response of the SCC charges. For clusters use "
-             "mio at Gamma without stress. An omitted argument is off.")
+             "mio at 0 K. Changing the mesh or u_eff clears corrected results. "
+             "On a mesh, the equal-filling correction applies once to the weighted "
+             "Mulliken populations. Forces use central differences of the corrected energy. "
+             "With u_eff, calc_stress requires a Gamma-only lattice and includes the "
+             "response of the SCC charges. An omitted argument is off.")
         .def_prop_ro("spin_w_ha", &DFTB2::spin_w_ha, "Spin constants per element [Hartree].")
         .def_prop_ro("shell_resolved_spin", &DFTB2::shell_resolved_spin,
                      "Whether open shells resolve the spin by shell.")
         .def_prop_ro("u_eff", &DFTB2::u_eff, "Effective Hubbard parameter per atomic number [eV].")
         .def("set_k_points", &DFTB2::set_k_points, nb::arg("k_points"),
              "Sample the Brillouin zone on a MonkhorstPack mesh. More than Gamma "
-             "needs mio with boundary=lattice. At positive electronic temperature, changing "
+             "needs mio with boundary=lattice. With +U or at positive electronic temperature, changing "
              "the mesh clears the last results and SCC convergence status.")
         .def_prop_ro("k_points", &DFTB2::k_points, nb::rv_policy::copy, "Monkhorst-Pack mesh; Gamma by default.")
         .def("set_dispersion", &DFTB2::set_dispersion, nb::arg("d3").none(),
@@ -740,6 +742,7 @@ void bind_semiempirical(nb::module_& m)
         .def("last_e_rep", &DFTB2::last_e_rep,
              "Pair repulsive energy. Without +U, the electronic energy is "
              "d.last_internal_energy() - d.last_e_rep() - d.last_e_disp().")
+        .def("last_e_u", &DFTB2::last_e_u, "Atomic equal-filling correction in the units of last_energy().")
         .def("last_e_disp", &DFTB2::last_e_disp, "D3(BJ) energy including optional ATM; 0 without a correction.")
         .def("last_stress", &DFTB2::last_stress,
              "Intensive cell stress of the last evaluation as returned by "

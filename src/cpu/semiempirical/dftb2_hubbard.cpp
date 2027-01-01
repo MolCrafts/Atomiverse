@@ -16,6 +16,8 @@ using internal::dftb2::EnergyTerms;
 
 /// Dudarev correction ½ Σ_A U n (1 − n / N_orb), with n shared equally by the
 /// orbitals of the atom [eV]. `dq` is the population minus the valence electrons.
+/// For a Bloch mesh, dq already contains the weighted populations of all k
+/// points. Apply the nonlinear correction only after that sum.
 double DFTB2::Workspace::hubbard_energy(const Frame& f, const std::vector<double>& dq) const
 {
     const int n_at = f.nlocal();
