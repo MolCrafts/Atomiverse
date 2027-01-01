@@ -49,7 +49,7 @@ enum class DftbSkSet
 inline bool operator==(const std::variant<DftbSkSet, SlaterKosterSet>& set, DftbSkSet builtin)
 {
     const auto* value = std::get_if<DftbSkSet>(&set);
-    return value && *value == builtin;
+    return value != nullptr && *value == builtin;
 }
 
 /// @brief Boundary treatment of the DFTB2 Hamiltonian and its SCC kernel.
@@ -222,8 +222,9 @@ class DFTB2 : public cpu::Semiempirical,
     ///        chemical potential across the mesh at fixed electron count.
     /// @throws std::invalid_argument for a value out of range or a combination
     ///         that has no implementation.
-    explicit DFTB2(std::variant<DftbSkSet, SlaterKosterSet> sk_set, DftbBoundary boundary = DftbBoundary::lattice,
-                   int charge = 0, int multiplicity = 1, double electronic_temperature = 0);
+    explicit DFTB2(const std::variant<DftbSkSet, SlaterKosterSet>& sk_set,
+                   DftbBoundary boundary = DftbBoundary::lattice, int charge = 0, int multiplicity = 1,
+                   double electronic_temperature = 0);
 
     /// @brief Slater–Koster parameter set.
     /// @return Set given at construction.

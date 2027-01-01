@@ -31,8 +31,8 @@ namespace ATV::cpu::semiempirical
 {
 using internal::dftb2::EnergyTerms;
 
-DFTB2::DFTB2(std::variant<DftbSkSet, SlaterKosterSet> sk_set, DftbBoundary boundary, int charge, int multiplicity,
-             double electronic_temperature)
+DFTB2::DFTB2(const std::variant<DftbSkSet, SlaterKosterSet>& sk_set, DftbBoundary boundary, int charge,
+             int multiplicity, double electronic_temperature)
     : SccControls("DFTB2", 50, 0.3), sk_set_(sk_set), boundary_(boundary), charge_(charge), multiplicity_(multiplicity),
       electronic_temperature_(electronic_temperature), workspace_(std::make_unique<Workspace>(*this))
 {
@@ -516,6 +516,30 @@ class PeriodicRows
 };
 } // namespace
 
+void internal::MolecularSkRows::refresh(const Frame& f, const LaunchContext* mounted)
+{
+    if (mounted)
+    {
+        refresh(*mounted);
+        return;
+    }
+    // A standalone cluster has no images. The charge kernel needs
+    // every centre, even outside both the SK and repulsive grids.
+    Frame positions(f.nlocal());
+    double diameter = 0.;
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
+        const auto* begin = f.span(key).data();
+        const auto* end = begin + f.nlocal();
+        std::copy(begin, end, positions.span(key).data());
+        const auto [lo, hi] = std::minmax_element(begin, end);
+        diameter = std::hypot(diameter, *hi - *lo);
+    }
+    NeighborList<> provider(diameter * 1.001 + .01, 0.);
+    FramePairs snapshot(positions, provider);
+    refresh(snapshot.context());
+}
+
 void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_step, const LaunchContext* mounted)
 {
     Runtime* host = mounted ? mounted->runtime.exec.runtime : nullptr;
@@ -579,30 +603,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
 
     const PeriodicRows rows(*this, f, extent, mounted);
     if (imported_set())
-    {
-        if (mounted)
-        {
-            w.molecular.refresh(*mounted);
-        }
-        else
-        {
-            // A standalone cluster has no images. The charge kernel needs
-            // every centre, even outside both the SK and repulsive grids.
-            Frame positions(f.nlocal());
-            double diameter = 0.;
-            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-            {
-                const auto* begin = f.span(key).data();
-                const auto* end = begin + f.nlocal();
-                std::copy(begin, end, positions.span(key).data());
-                const auto [lo, hi] = std::minmax_element(begin, end);
-                diameter = std::hypot(diameter, *hi - *lo);
-            }
-            NeighborList<> provider(diameter * 1.001 + .01, 0.);
-            FramePairs snapshot(positions, provider);
-            w.molecular.refresh(snapshot.context());
-        }
-    }
+        w.molecular.refresh(f, mounted);
     if (sk_set_ != DftbSkSet::MioSketch)
     {
         std::optional<internal::DftbImages> images;

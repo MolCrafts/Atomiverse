@@ -59,7 +59,7 @@ TEST(SlaterKosterSet, ConstructorImportsBothBondDirectionsInOneSccStep)
             EXPECT_NEAR(method.last_energy(), pin.energy * units::kHartreeInEv, 1e-5);
             for (int i = 0; i < 3; ++i)
             {
-                const int j = oxygen == 0 ? i : 2 - i;
+                const auto j = static_cast<std::size_t>(oxygen == 0 ? i : 2 - i);
                 EXPECT_NEAR(method.last_charges()[i], q[i], 1e-5);
                 EXPECT_NEAR(frame.span(kAtom_fx)[i], pin.xy[2 * j] * units::kHartreePerBohrInEvPerAngstrom, 1e-4);
                 EXPECT_NEAR(frame.span(kAtom_fy)[i], pin.xy[2 * j + 1] * units::kHartreePerBohrInEvPerAngstrom, 1e-4);

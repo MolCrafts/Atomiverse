@@ -22,6 +22,7 @@ class MolecularSkRows
     };
     void resize(int n);
     void refresh(const LaunchContext& ctx);
+    void refresh(const Frame& frame, const LaunchContext* mounted);
     std::span<Partner> row(int a) { return std::span(partners_).subspan(static_cast<std::size_t>(a) * width_, width_); }
 
   private:

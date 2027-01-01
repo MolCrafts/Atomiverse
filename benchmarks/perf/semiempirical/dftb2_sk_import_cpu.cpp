@@ -4,8 +4,8 @@
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "urea.h"
 
+#include "atomiverse/core/internal/environment.h"
 #include <cmath>
-#include <cstdlib>
 #include <numeric>
 
 namespace
@@ -21,7 +21,7 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-sk-import-cpu",
                   1e-5})
 {
     using namespace ATV::cpu::semiempirical;
-    const char* directory = std::getenv("ATV_SKF_DIR");
+    const char* directory = ATV::detail::environment("ATV_SKF_DIR");
     if (!directory)
         throw UsageError("Set ATV_SKF_DIR to the directory of 3ob-3-1 SKF files");
     ATV::cpu::Frame frame(8 * s.size(100));

@@ -85,7 +85,7 @@ class Skf
                     if (v[k] != 0.)
                         fail("d channels are unsupported");
                 }
-                if ((p.z_a == 1 || p.z_b == 1) && (v[5] || v[6] || v[15] || v[16]))
+                if ((p.z_a == 1 || p.z_b == 1) && (v[5] != 0 || v[6] != 0 || v[15] != 0 || v[16] != 0))
                     fail("p-p channels require two p shells");
             }
             if (rows < p.n_grid)
@@ -124,8 +124,10 @@ class Skf
     static const char* symbol(int z)
     {
         for (const auto& el : kDftb3obElements)
+        {
             if (el.z == z)
                 return el.sym;
+        }
         throw std::invalid_argument("SKF: unsupported atomic number " + std::to_string(z));
     }
 
@@ -182,8 +184,9 @@ class Skf
             const auto star = token.find('*');
             if (star != std::string_view::npos)
             {
-                const auto result = std::from_chars(token.data(), token.data() + star, repeat);
-                if (result.ec != std::errc{} || result.ptr != token.data() + star || repeat <= 0)
+                const auto prefix = token.substr(0, star);
+                const auto result = std::from_chars(prefix.data(), prefix.data() + prefix.size(), repeat);
+                if (result.ec != std::errc{} || result.ptr != prefix.data() + prefix.size() || repeat <= 0)
                     fail("invalid repeat count");
                 token.remove_prefix(star + 1);
             }
@@ -253,8 +256,10 @@ SlaterKosterSet::SlaterKosterSet(const std::filesystem::path& directory)
             if (forward.grid != reverse.grid || !std::ranges::equal(ab.samples, ba.samples, same) ||
                 forward.rep_a1 != reverse.rep_a1 || forward.rep_a2 != reverse.rep_a2 ||
                 forward.rep_a3 != reverse.rep_a3 || ab.spline != ba.spline)
+            {
                 throw std::invalid_argument(std::string("SKF: inconsistent reverse pair for ") + a.sym + "-" + b.sym +
                                             ".skf");
+            }
         }
     }
 }

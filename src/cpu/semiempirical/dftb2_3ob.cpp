@@ -116,6 +116,26 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images)
     double e_repulsive = 0.;
     H0.fill(0.0);
     S.fill(0.0);
+    const auto* tables = owner->imported_set();
+    auto visit = [&](int a, int b, double* gamma) {
+        const auto& ea = *el[a];
+        const auto& eb = *el[b];
+        double dx = 0;
+        double dy = 0;
+        double dz = 0;
+        const double r = dist(a, b, dx, dy, dz);
+        if (gamma)
+        {
+            if (!(r > 1e-12))
+                throw std::invalid_argument("DFTB2: coincident atoms");
+            *gamma = internal::dftb_gamma::gamma_au(r, ea.hubbard_u, eb.hubbard_u);
+            if (b < a)
+                return;
+        }
+        e_repulsive += rep_3ob(pair_3ob(Z[a], Z[b], tables), r);
+        if (r <= internal::sk_cutoff_3ob(Z[a], Z[b], tables))
+            fill_sk_block_3ob(ea, eb, Z[a], Z[b], dx, dy, dz, r, H0, S, ao0[a], ao0[b], tables);
+    };
 
     for (int a = 0; a < n_at; ++a)
     {
@@ -154,34 +174,15 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images)
             });
             continue;
         }
-        const auto* tables = owner->imported_set();
-        auto visit = [&](int b, double* gamma) {
-            const auto& eb = *el[b];
-            double dx = 0;
-            double dy = 0;
-            double dz = 0;
-            const double r = dist(a, b, dx, dy, dz);
-            if (gamma)
-            {
-                if (!(r > 1e-12))
-                    throw std::invalid_argument("DFTB2: coincident atoms");
-                *gamma = internal::dftb_gamma::gamma_au(r, ea.hubbard_u, eb.hubbard_u);
-                if (b < a)
-                    return;
-            }
-            e_repulsive += rep_3ob(pair_3ob(Z[a], Z[b], tables), r);
-            if (r <= internal::sk_cutoff_3ob(Z[a], Z[b], tables))
-                fill_sk_block_3ob(ea, eb, Z[a], Z[b], dx, dy, dz, r, H0, S, ia, ao0[b], tables);
-        };
         if (tables)
         {
             for (auto& partner : molecular.row(a))
-                visit(partner.atom, &partner.gamma);
+                visit(a, partner.atom, &partner.gamma);
         }
         else
         {
             for (int b = a + 1; b < n_at; ++b)
-                visit(b, nullptr);
+                visit(a, b, nullptr);
         }
     }
 

@@ -288,7 +288,7 @@ struct DFTB2::Workspace
     std::array<std::vector<double>, 3> coordinates_3ob;
     std::optional<internal::GammaLattice> gamma_3ob;
     internal::MolecularSkRows molecular;
-    const basis_data::Dftb3obElement& sk_element(int z) const
+    [[nodiscard]] const basis_data::Dftb3obElement& sk_element(int z) const
     {
         const auto* tables = owner->imported_set();
         return tables ? tables->element(z) : internal::element_3ob(z);

@@ -553,8 +553,10 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
             if (tables)
             {
                 for (const auto& p : molecular->row(a))
+                {
                     if (p.atom > a)
                         visit(p.atom);
+                }
             }
             else
             {
