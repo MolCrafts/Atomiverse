@@ -18,7 +18,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 
-#include "../../../src/cpu/semiempirical/gfn1_alpb.h"
+#include "../../../src/cpu/semiempirical/alpb_field.h"
 #include "../../../src/cpu/semiempirical/gfn1_geometry.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 
@@ -73,8 +73,8 @@ void check_solvent(const std::array<int, N>& z, const std::array<std::array<doub
                                                   z.data(), 1.);
     cpu::NeighborList<> list(5., .01);
     cpu::FramePairs pairs(frame, list);
-    cpu::semiempirical::internal::Gfn1Alpb model(solvent, sys);
-    model.update(pairs.context(), sys, false);
+    cpu::semiempirical::internal::AlpbField model(cpu::semiempirical::internal::AlpbFit::gfn1, solvent, N);
+    model.update(pairs.context(), z, sys.xyz, false);
     EXPECT_NEAR(model.energy(excess) * units::kHartreeInEv, gsolv * units::kHartreeInEv, 1e-4);
 }
 } // namespace
@@ -253,4 +253,81 @@ TEST(Gfn1Basis, KshellRejectsUnknownAngularMomentum)
     namespace basis = cpu::semiempirical::internal::basis;
     EXPECT_THROW(basis::kshell(0, 3), std::invalid_argument);
     EXPECT_THROW(basis::kshell(-1, 2), std::invalid_argument);
+}
+
+TEST(GFN1, SetElectricFieldUsesInputOriginForIon)
+{
+    // Translating H2+ by 1 Angstrom along F costs -Q F dot displacement.
+    // The transverse field breaks the reflection symmetry of the bond.
+    auto frame = qm::make_h2();
+    GFN1 method{1, 2};
+    method.set_electric_field({0., 0., 0.002});
+    method.calc_energy(frame);
+    const double initial = method.last_energy();
+    frame.span(kAtom_z)[0] = frame.span(kAtom_z)[1] = 1.;
+    method.calc_forces(frame);
+    constexpr double net = 0.002 * units::kHartreePerBohrInEvPerAngstrom;
+    EXPECT_NEAR(method.last_energy() - initial, -net, 1e-8);
+    EXPECT_NEAR(frame.span(kAtom_fz)[0] + frame.span(kAtom_fz)[1], net, 1e-8);
+}
+
+TEST(GFN1, CalcForcesMatchesStaticFieldsInBothDirections)
+{
+    // tblite 0.8.0 Calculator("GFN1-xTB"), neutral singlet H2O, 0 K, max-iter 250.
+    // O (0,0,0), H (0.96,0,0), H (-0.24,0.93,0.10) Angstrom, same origin throughout.
+    // add("electric-field", F) in atomic units. Accuracy 5e-4 (1e-8 e RMS,
+    // here max shell residual 1e-8 e), checked again at 5e-5. Result energy
+    // relative to F=0 [eV], charges [e], negative gradient [eV/Angstrom].
+    // 27.211386245988 eV/Eh and 1.8897261245650618 Bohr/Angstrom.
+    struct Reference
+    {
+        std::array<double, 3> field;
+        double shift;
+        double charge[3];
+        double force[3][3];
+    };
+    constexpr Reference cases[] = {{{0.002, 0., 0.},
+                                    -0.03750370999,
+                                    {-0.669267601, 0.336904830, 0.332362770},
+                                    {{0.044281268, 0.480201205, 0.051634538},
+                                     {-0.010910227, -0.161791824, -0.017396970},
+                                     {-0.033371041, -0.318409381, -0.034237568}}},
+                                   {{-0.002, 0., 0.},
+                                    0.03716889860,
+                                    {-0.665650154, 0.331206842, 0.334443312},
+                                    {{0.173138116, 0.491563269, 0.052856265},
+                                     {-0.051020866, -0.152887653, -0.016439533},
+                                     {-0.122117250, -0.338675616, -0.036416733}}},
+                                   {{0., 0.001, 0.002},
+                                    -0.02919979200,
+                                    {-0.668894531, 0.333855973, 0.335038559},
+                                    {{0.105704842, 0.455840626, -0.048948587},
+                                     {-0.029097546, -0.135008668, 0.034466000},
+                                     {-0.076607296, -0.320831958, 0.014482587}}},
+                                   {{0., -0.001, -0.002},
+                                    0.02908980932,
+                                    {-0.666028314, 0.334263646, 0.331764668},
+                                    {{0.112536421, 0.515729107, 0.153119363},
+                                     {-0.033811652, -0.179741348, -0.068351931},
+                                     {-0.078724769, -0.335987759, -0.084767432}}}};
+    auto frame = qm::make_water();
+    frame.span(kAtom_z)[2] = 0.1;
+    GFN1 method;
+    method.calc_energy(frame);
+    const double zero = method.last_energy();
+    for (const auto& ref : cases)
+    {
+        SCOPED_TRACE(::testing::PrintToString(ref.field));
+        method.set_electric_field(ref.field);
+        method.calc_forces(frame);
+        EXPECT_NEAR(method.last_energy() - zero, ref.shift, 1e-4);
+        ASSERT_EQ(method.last_charges().size(), 3u);
+        for (int a = 0; a < 3; ++a)
+        {
+            EXPECT_NEAR(method.last_charges()[a], ref.charge[a], 1e-4);
+            EXPECT_NEAR(frame.span(kAtom_fx)[a], ref.force[a][0], 1e-3);
+            EXPECT_NEAR(frame.span(kAtom_fy)[a], ref.force[a][1], 1e-3);
+            EXPECT_NEAR(frame.span(kAtom_fz)[a], ref.force[a][2], 1e-3);
+        }
+    }
 }

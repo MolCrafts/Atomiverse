@@ -84,6 +84,19 @@ class GpwBerry(Case):
         return berry.compute(method, frame)
 
 
+class Gfn2Wiberg(Case):
+    """Dimensionless bond orders in the two atom indices of the input Frame."""
+
+    name = "gfn2-wiberg"
+    needs = ("ATV_BUILD_SEMIEMPIRICAL",)
+
+    def orders(self, system):
+        method = atv.semiempirical.GFN2()
+        method.set_convergence(2e-9)
+        method.calc_energy(system.frame())
+        return method.last_bond_orders()
+
+
 class OrbitalTransfer(Case):
     """Occupied neutral water orbitals in two different AO spaces."""
 
@@ -532,6 +545,12 @@ def dftb3_stress():
     return method
 
 
+def dftb3_diagonal():
+    method = dftb3()
+    method.set_third_order(atv.semiempirical.DftbThirdOrder.diagonal)
+    return method
+
+
 def dftb3_kmesh():
     se = atv.semiempirical
     method = se.DFTB3(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
@@ -539,6 +558,20 @@ def dftb3_kmesh():
     method.set_k_points(se.MonkhorstPack((3, 1, 1)))
     method.set_convergence(1e-11)
     method.set_max_iter(200)
+    return method
+
+
+def gfn1_field():
+    method = atv.semiempirical.GFN1()
+    method.set_electric_field((0.001, -0.001, 0.0005))
+    return method
+
+
+def gfn2_alpb():
+    # The doublet water cation exercises the net-charge shape derivative.
+    # With aqueous parameters the 0.005 A stencil crosses cavity switch endpoints.
+    method = atv.semiempirical.GFN2(charge=1, multiplicity=2)
+    method.set_solvation(atv.semiempirical.ALPB("acetone"))
     return method
 
 
@@ -755,6 +788,14 @@ def _dftb2_u_kmesh():
     u = [0.0] * 96
     u[8] = 2.0
     method.set_spin(u_eff=u)
+    return method
+
+
+def _dftb2_spin_fermi():
+    se = atv.semiempirical
+    method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster, multiplicity=3, electronic_temperature=20000)
+    method.set_spin(se.kDftbSpinConstantsPbeHa)
+    method.set_convergence(1e-11)
     return method
 
 
@@ -3401,6 +3442,7 @@ METHODS = [
     Method("dftb2-shell-scc", water, evaluator(dftb2_shell_scc), _ISOLATED, (_SQM,)),
     # Axial strains keep the laboratory field fixed when the cell is put in triangular form.
     Method("dftb2-field", water_box, evaluator(_dftb2_field), frozenset({FORCE, STRESS}), (_SQM,), strain="axes"),
+    Method("dftb2-spin-fermi", _tilted_methylene, evaluator(_dftb2_spin_fermi), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-onsite", water, evaluator(dftb2_onsite), _ISOLATED, (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d4", methanoate, evaluator(_dftb2_d4), frozenset({FORCE, SYMMETRY}), (_SQM,)),
@@ -3408,6 +3450,8 @@ METHODS = [
     Method("dftb2-d3-bj", _skew_water, evaluator(lambda: _dftb_d3(False)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d3-atm", _skew_water, evaluator(lambda: _dftb_d3(True)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),
+    Method("dftb3-charge", methanoate, evaluator(lambda: atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, charge=-1)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("dftb3-diagonal", water, evaluator(dftb3_diagonal), _ISOLATED, (_SQM,)),
     Method("dftb3-fractional", water, evaluator(lambda: dftb3(3.5)), _ISOLATED, (_SQM,)),
     Method("dftb3-kmesh", water_box, evaluator(dftb3_kmesh), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb3-stress", _skew_water, evaluator(dftb3_stress), frozenset({STRESS}), (_SQM,)),
@@ -3418,7 +3462,9 @@ METHODS = [
     Method("gfn0-spin", water, evaluator(lambda: atv.semiempirical.GFN0(charge=1, multiplicity=2)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn1", water, evaluator(lambda: atv.semiempirical.GFN1()), _ISOLATED, (_SQM,)),
     Method("gfn1-alpb", water, evaluator(_gfn1_alpb), frozenset({FORCE}), (_SQM,)),
+    Method("gfn1-field", water, evaluator(gfn1_field), frozenset({FORCE}), (_SQM,)),
     Method("gfn1-orbitals", water, energy_only(_gfn1_gap), frozenset({SYMMETRY}), (_SQM,)),
+    Method("gfn1-periodic", water_box, evaluator(lambda: atv.semiempirical.GFN1(boundary=atv.semiempirical.DftbBoundary.lattice)), frozenset({FORCE}), (_SQM,)),
     Method("gfn1-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
     # Doubling a doublet at fixed multiplicity gives the wrong electron parity.
@@ -3430,6 +3476,8 @@ METHODS = [
     Method("gfn2-spin-doublet", water, evaluator(gfn2_spin_doublet), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     # The H3PS dipole interaction falls as R^-3 and still exceeds the energy bound at 400 Å.
     Method("gfn2-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,), separation=800.0),
+    Method("gfn2-fermi", lambda: hydrogen(2.5), evaluator(lambda: atv.semiempirical.GFN2(electronic_temperature=10000)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("gfn2-alpb", water, evaluator(gfn2_alpb), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-field", water, evaluator(gfn2_field), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-stress", water_box, evaluator(gfn2_lattice), frozenset({FORCE, STRESS}), (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),

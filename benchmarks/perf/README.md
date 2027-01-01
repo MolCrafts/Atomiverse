@@ -516,6 +516,8 @@ thread).
 | `semiempirical.gfn1-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `formamide polyene` | SCC and analytic forces. The suite uses 88 formamide molecules on both backends. |
 | `semiempirical.gfn1-alpb-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `peptide` | Aqueous polyglycine forces. `--size` counts residues. Check the SCC residual, total energy and solvent contribution. |
 | `semiempirical.gfn1-orbitals-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `polyene` | SCC and analytic forces. `--size` counts double bonds. Check the level count, shell residual and frontier gap. |
+| `semiempirical.gfn2-alpb-cpu` | `semiempirical/gfn2_alpb_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `peptide` | Aqueous polyglycine forces. `--size` counts residues. Check the SCC residual, total energy and solvent contribution. |
+| `semiempirical.gfn2-fermi-cpu` | `semiempirical/gfn2_fermi_cpu.cpp` | SEMIEMPIRICAL, FP64 | `polyene` | GFN2 free energy and analytic forces at 10000 K. Check the electron count, SCC residual and free energy at 224 double bonds. |
 | `semiempirical.nddo-forces-cold-cuda` | `semiempirical/nddo_forces.cu` | CUDA, SEMIEMPIRICAL, EVALUATE, FP64 | `am1 rm1 mndo pm3` | fresh CUDA method, `forces()`; CPU twin, monomer OpenMOPAC pins |
 | `semiempirical.nddo-forces-resident-cuda` | `semiempirical/nddo_forces.cu` | as above | `<method>-fixed|moving` | `--steps` (20) resident Evaluate steps; CPU twin at the final geometry |
 | `semiempirical.nddo-energy-cold-cuda` | `semiempirical/nddo_energy.cu` | as above | `am1 rm1` | fresh CUDA method, `run()` (energy, charges); CPU twin, net charge, monomer pins |
@@ -524,6 +526,7 @@ thread).
 | `semiempirical.dftb0-3ob-cpu` | `semiempirical/dftb0_3ob_cpu.cpp` | SEMIEMPIRICAL | `urea` | Non-SCC molecular 3ob-3-1 forces and net charge check. `--size` counts molecules in a finite cut of a tetragonal crystal. |
 | `semiempirical.dftb0-charge-cpu` | `semiempirical/dftb0_charge_cpu.cpp` | SEMIEMPIRICAL | `acetate` | Molecular mio-1-1 acetate forces and net charge check. `--size` counts water molecules. |
 | `semiempirical.dftb0-periodic-cpu` | `semiempirical/dftb0_periodic_cpu.cpp` | SEMIEMPIRICAL | `forces diamond` | Neutral mio-1-1 forces and net charge check. Default `forces` uses `--size` waters (128) on a 3×1×1 mesh. For `--variant diamond --size 4`, the size is the number of conventional cells per axis and must divide 8. The mesh has 8/size points per axis before time-reversal folding. |
+| `semiempirical.dftb3-charge-cpu` | `semiempirical/dftb3_charge_cpu.cpp` | SEMIEMPIRICAL | `acetate` | Molecular 3ob-3-1 acetate forces, residual and net charge. `--size` counts waters in alternating layers. |
 | `semiempirical.nddo-forces-cold-cpu` | `semiempirical/nddo_forces_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1 mndo pm3` | fresh CPU method, `forces()`; net force, finite-difference force, monomer pins |
 | `semiempirical.nddo-forces-warm-cpu` | `semiempirical/nddo_forces_cpu.cpp` | SEMIEMPIRICAL | `<method>-fixed|moving` | `--steps` (20) calls on one CPU method; cold restart at the final geometry |
 | `semiempirical.nddo-energy-cold-cpu` | `semiempirical/nddo_energy_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1` | fresh CPU method, `run()`; net charge, monomer pins |
@@ -539,6 +542,19 @@ warm up each program once and alternate five pairs. The best time for
 it was 69.1857 s. GFN0 has no SCC iterations. Both used one active thread,
 verified by per-thread CPU times. Each pair checked free energy, occupations,
 EEQ charges and all Cartesian forces.
+
+For GFN2 at 10000 K, scale the same all-trans chain from 64 and 128 to
+224 double bonds (C448H450, 898 atoms, 2242 orbitals). At that size the
+xtb warm-up took 116.89 s of the 120 s budget. On an AMD EPYC 9754, warm
+up once and alternate five pairs. The best Python `calc_forces(frame)`
+time with `atv.semiempirical.GFN2(electronic_temperature=10000)` was
+58.2451 s. The best time for xtb 6.8.0 was 89.0490 s (1.53× speedup)
+with `xtb chain.xyz --gfn 2 --grad --etemp 10000 --acc 0.0005 --iterations 250 --norestart --parallel 1 --json`.
+Both used one active thread, verified by per-thread CPU times. Set
+`set_max_iter(250)` and `set_convergence(1e-8)` for the maximum shell and
+multipole residual. The xtb thresholds were 1e-8 e and 5e-10 Eh.
+Each pair checked free energy, the entropy term from the occupations,
+orbital occupations, Mulliken charges and every force component.
 
 For all-trans C560H562 (1122 atoms, 3364 spatial levels), alternate
 `atv_perf run --case semiempirical.gfn1-orbitals-cpu --variant polyene --size 280 --threads 1 --warmup 0 --repeats 1`
@@ -556,6 +572,26 @@ in each pair. On an AMD EPYC 9754, the best of five pairs after one warm-up
 was 52.1383 s for Atomiverse and 60.5533 s for xtb 6.8.0 (1.16 times as fast).
 CPU time divided by wall time was 0.999 to 1.000 for Python and 0.997 to
 0.999 for xtb 6.8.0, consistent with one active thread each.
+
+For GFN2 ALPB, use the same neutral chain geometry and 1 M gas and
+solution standard state. Set `ALPB("water")`, 0 K, a maximum shell and
+multipole residual of 2e-9 in atomic units and 500 iterations. Alternate
+Python `GFN2.calc_forces(frame)` with
+`xtb mol.xyz --gfn 2 --alpb water --grad --etemp 0 --acc 0.0001 --iterations 500 --norestart --parallel 1`.
+The reference charge threshold is 2e-9 e. Check the total and solvent
+energies, Mulliken charges and every force component after each pair.
+On an AMD EPYC 9754 with one thread per program, the best times in five
+alternating pairs after warm-up for 100 residues (703 atoms) were
+21.7600 s for Atomiverse and 33.3979 s for xtb 6.8.0.
+
+At 120 residues (843 atoms, 2286 orbitals), the best of five pairs
+after warm-up was 33.5414 s for Atomiverse and 54.5901 s for xtb 6.8.0
+(1.63 times as fast). CPU time divided by wall time was 0.9999 for
+Python and 0.9934 to 0.9977 for xtb 6.8.0. The largest absolute errors
+were 1.57e-8 eV in the total, 2.74e-8 eV in the solvent contribution,
+7.86e-9 e in charge and 3.01e-8 eV/Å in force. In separate sizing runs,
+xtb 6.8.0 reached the 120 s limit at both 120 and 140 residues.
+All five paired measurements at 120 residues finished within 96 s per call.
 
 See [`semiempirical/nddo_forces/README.md`](semiempirical/nddo_forces/README.md)
 and [`semiempirical/nddo_energy/README.md`](semiempirical/nddo_energy/README.md)

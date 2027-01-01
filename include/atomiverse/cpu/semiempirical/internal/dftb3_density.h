@@ -43,7 +43,7 @@ class Dftb3Density
     /// @cond
     friend class ATV::cpu::semiempirical::DFTB3;
     /// @endcond
-    int bind_atoms(Frame& frame);
+    int bind_atoms(Frame& frame, int charge);
     int n, m;
     std::vector<int> species, offset;
     std::vector<const basis_data::Dftb3obElement*> el;

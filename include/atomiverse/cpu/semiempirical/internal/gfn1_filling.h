@@ -149,13 +149,14 @@ class Gfn1Filling
     /// @return Electronic entropy of the last `fill` [k_B].
     [[nodiscard]] double entropy() const { return entropy_; }
 
-  private:
     // One spin population (degeneracy 1) or two equal ones (2). The
     // sorted spectrum and positive thermal width must use the same unit.
     // Return S/kB and write the occupations to a matching output span.
     static double channel(std::span<const double> levels, double width, int count, int degeneracy,
                           std::span<double> out)
     {
+        if (levels.size() != out.size() || count < 0 || count > static_cast<int>(out.size()) || !(width > 0))
+            throw std::invalid_argument("Invalid Fermi channel size, count or width");
         if (count == 0 || count == static_cast<int>(out.size()))
         {
             std::ranges::fill(out, count ? degeneracy : 0);
@@ -187,6 +188,7 @@ class Gfn1Filling
         throw std::runtime_error("Fermi electron count did not converge");
     }
 
+  private:
     std::vector<double> occ_;
     double entropy_ = 0;
     int pairs_ = 0, unpaired_ = 0;

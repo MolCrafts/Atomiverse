@@ -2,36 +2,23 @@
 /// @brief GFN1-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O/P/S).
 #pragma once
 
+#include <array>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/semiempirical/alpb.h"
+#include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/semiempirical/scc_controls.h"
 
 namespace ATV::cpu::semiempirical
 {
-
-/// @brief Analytical linearized Poisson-Boltzmann solvent, equal-volume standard state.
-class ALPB
-{
-  public:
-    /// @param solvent Name of a fitted solvent, such as "water" or "acetone".
-    /// @throws std::invalid_argument if the solvent has no parameters.
-    explicit ALPB(std::string_view solvent);
-    /// @return Name of the solvent.
-    [[nodiscard]] std::string_view solvent() const { return solvent_; }
-    bool operator==(const ALPB&) const = default;
-
-  private:
-    std::string_view solvent_;
-};
 
 /// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O/P/S.
 ///
@@ -68,7 +55,25 @@ class GFN1 : public cpu::Semiempirical,
     /// @param electronic_temperature Finite, nonnegative electronic temperature
     ///        [K]. An open shell uses the thermal constant of the reference
     ///        data, 3.166808578545117e-6 Eh/K.
-    explicit GFN1(int charge = 0, int multiplicity = 1, double electronic_temperature = 0);
+    /// @param boundary Isolated cluster or neutral three-dimensional cell at Gamma.
+    ///        Mounted lattice calculations require a full list covering 50 Bohr
+    ///        and at least one image of every atom from every other atom.
+    explicit GFN1(int charge = 0, int multiplicity = 1, double electronic_temperature = 0,
+                  DftbBoundary boundary = DftbBoundary::cluster);
+
+    /// @brief Boundary used for orbital, electrostatic and dispersion sums.
+    /// @return Cluster or lattice.
+    [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
+
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
+    {
+        return solvation_ || boundary_ == DftbBoundary::lattice ? this : nullptr;
+    }
+    void prepare_neighbor_cell(const Frame& frame) const override;
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return lattice_reach_; }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
 
     /// @brief Net molecular charge, which is subtracted from the valence
     ///        electron count.
@@ -80,6 +85,14 @@ class GFN1 : public cpu::Semiempirical,
     /// @brief Electronic temperature. At or below 0.1 K the filling is integer.
     /// @return Temperature [K].
     [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
+
+    /// @brief Couple the molecular dipole to a uniform field at the input origin.
+    /// The energy includes the charge and atomic dipole contributions. A change clears the last results.
+    /// @param field Finite Cartesian components [Eh/(e Bohr)]. Set all three to zero to disable.
+    void set_electric_field(const std::array<double, 3>& field);
+    /// @brief Applied electric field.
+    /// @return Cartesian components [Eh/(e Bohr)], initially zero.
+    [[nodiscard]] const std::array<double, 3>& electric_field() const { return electric_field_; }
 
     [[nodiscard]] std::string name() const override { return "gfn1"; }
 
@@ -95,9 +108,6 @@ class GFN1 : public cpu::Semiempirical,
     using Semiempirical::calc_energy;
     ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
     void calc_forces(Frame& frame) override;
-    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return solvation_ ? this : nullptr; }
-    [[nodiscard]] AccReal neighbor_cutoff() const override { return 0; }
-    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
@@ -131,11 +141,11 @@ class GFN1 : public cpu::Semiempirical,
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
   private:
+    [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
     void clear_results_() override;
     void on_controls_changed_() override { clear_results_(); }
 
     void prepare_cutoff_(const Frame& frame);
-    [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override { return reach_; }
     std::optional<double> reach_;
     std::optional<ALPB> solvation_;
     double solvation_ev_ = 0;
@@ -149,6 +159,9 @@ class GFN1 : public cpu::Semiempirical,
     int charge_;
     int multiplicity_;
     double electronic_temperature_;
+    std::array<double, 3> electric_field_{};
+    DftbBoundary boundary_;
+    mutable AccReal lattice_reach_ = 0.;
 };
 
 } // namespace ATV::cpu::semiempirical
