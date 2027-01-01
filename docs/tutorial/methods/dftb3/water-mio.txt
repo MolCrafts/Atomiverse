@@ -71,7 +71,15 @@ ParameterSet → SK → H/S → eigen → P → SCC(Hubbard, γ, Γ, Uᵈ) → r
 ### Implementation
 
 ```cpp
-cpu::Frame frame(3);   // geometry above; kAtom_atomic_number = Z
+cpu::Frame frame(3);
+frame.span(kAtom_atomic_number)[0] = 8;
+frame.span(kAtom_atomic_number)[1] = 1;
+frame.span(kAtom_atomic_number)[2] = 1;
+
+// Coordinates start at zero. Set the nonzero H coordinates in Å.
+frame.span(kAtom_x)[1] = 0.96;
+frame.span(kAtom_x)[2] = -0.24;
+frame.span(kAtom_y)[2] = 0.93;
 frame.box = cpu::Box::cubic(20.0);
 
 cpu::semiempirical::DFTB3 dftb3{cpu::semiempirical::DftbSkSet::MioSketch};
