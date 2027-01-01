@@ -3,6 +3,12 @@
 /// 3ob-3-1 with full third order, DampXH exponent 4, PBE shell matrices,
 /// 0 K and SCC 1e-10 e. Use fresh Python calc_forces calls alternating
 /// with DFTB+ 26.1 through results.tag. Check E, charges, spins and forces.
+/// AMD EPYC 9754, GCC 15.2.0 FP64, one active CPU thread each (CPU time / wall time
+/// 0.996 to 1.000). At 112 repeats (785 atoms, 2129 orbitals), warm up both once,
+/// then alternate five pairs. At one-minute load 34 to 77, the best times were
+/// 68.512 s for Atomiverse and 108.050 s for DFTB+ 26.1 (1.58x).
+/// After the spin workspace refactor, two pairs at load 22 to 84 gave
+/// 69.972 s and 113.691 s respectively, with the same result checks.
 #include "../core/perf.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
 #include "radical_peptide.h"
@@ -23,7 +29,7 @@ ATV_PERF_CASE(s, {"semiempirical.dftb3-spin-cpu",
 {
     using namespace ATV;
     using namespace ATV::cpu::semiempirical;
-    const int n = s.size(104);
+    const int n = s.size(112);
     cpu::Frame frame(7 * n + 1);
     place_radical_peptide(frame, n);
     DFTB3 model{DftbSkSet::ThreeOb, 2};
