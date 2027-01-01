@@ -401,6 +401,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2_3ob_lattice.cpp
         src/cpu/semiempirical/dftb2_dispersion.cpp
         src/cpu/semiempirical/dftb2_forces.cpp
+        src/cpu/semiempirical/dftb2_gbsa.cpp
         src/cpu/semiempirical/dftb2_hamiltonian.cpp
         src/cpu/semiempirical/dftb2_hubbard.cpp
         src/cpu/semiempirical/dftb2_onsite.cpp

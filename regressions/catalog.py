@@ -748,6 +748,15 @@ def _dftb2_field():
     return method
 
 
+def _dftb2_u_kmesh():
+    method = dftb2("lattice")
+    method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
+    u = [0.0] * 96
+    u[8] = 2.0
+    method.set_spin(u_eff=u)
+    return method
+
+
 def _dftb2_fermi_periodic():
     method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=30000)
     method.set_convergence(1e-11)
@@ -840,6 +849,12 @@ def _embedded_ion(engine):
     term = atv.scf.QmmmElectrostatic([], 5.0, 5.0)
     term.set_evaluator(engine)
     return term
+
+
+def dftb2_gbsa():
+    method = dftb2("cluster")
+    method.set_solvation(atv.semiempirical.GBSA(78.4, {1: 1.2, 8: 1.52}, 0.002))
+    return method
 
 
 def dftb2_shell_scc():
@@ -3381,6 +3396,7 @@ METHODS = [
     # The third singlet is coupled.
     Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2]), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-hubbard", _skew_water, evaluator(_dftb2_hubbard), frozenset({STRESS}), (_SQM,)),
+    Method("dftb2-gbsa", water, evaluator(dftb2_gbsa), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-shell-scc", water, evaluator(dftb2_shell_scc), _ISOLATED, (_SQM,)),
     # Axial strains keep the laboratory field fixed when the cell is put in triangular form.
     Method("dftb2-field", water_box, evaluator(_dftb2_field), frozenset({FORCE, STRESS}), (_SQM,), strain="axes"),
@@ -3388,6 +3404,7 @@ METHODS = [
     Method("dftb2-sk-import", water, evaluator(_dftb2_sk_import), _ISOLATED, (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d4", methanoate, evaluator(_dftb2_d4), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("dftb2-u-kmesh", water_box, evaluator(_dftb2_u_kmesh), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-d3-bj", _skew_water, evaluator(lambda: _dftb_d3(False)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d3-atm", _skew_water, evaluator(lambda: _dftb_d3(True)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),

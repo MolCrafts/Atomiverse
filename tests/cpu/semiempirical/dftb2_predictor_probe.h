@@ -17,6 +17,7 @@ struct Dftb2PredictorProbe
     static void seed(DFTB2& method, const Frame& frame, std::span<const double> charges)
     {
         ASSERT_EQ(charges.size(), static_cast<std::size_t>(frame.nlocal()));
+        method.reset_predictor();
         auto& w = *method.workspace_;
         w.prepare_spin(frame);
         w.predictor_species = w.spin_species;

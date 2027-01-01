@@ -52,7 +52,6 @@ TEST(SlaterKosterSet, ConstructorImportsBothBondDirectionsInOneSccStep)
                 for (auto key : {kAtom_x, kAtom_y})
                     std::swap(frame.span(key)[0], frame.span(key)[2]);
             }
-            method.reset_predictor();
             internal::Dftb2PredictorProbe::seed(method, frame, q);
             method.calc_forces(frame);
             ASSERT_EQ(method.last_scc_iterations(), 1);

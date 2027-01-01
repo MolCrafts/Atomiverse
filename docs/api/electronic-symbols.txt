@@ -240,6 +240,7 @@
 ::: ATV::cpu::semiempirical::DFTB3
 ::: ATV::cpu::semiempirical::DFTB3::td_casida
 ::: ATV::cpu::semiempirical::DftbD3
+::: ATV::cpu::semiempirical::GBSA
 ::: ATV::cpu::semiempirical::DftbD4
 ::: ATV::cpu::semiempirical::DftbOnsiteIntegral
 ::: ATV::cpu::semiempirical::GasteigerCharges
