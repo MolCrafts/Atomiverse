@@ -323,7 +323,7 @@ eval.run(frame);
 
 | Path | Role |
 | ---- | ---- |
-| `gfn0.h` | Public `GFN0` (`charge`, `multiplicity`) |
+| `gfn0.h` | Public `GFN0` (`charge`, `multiplicity`, `electronic_temperature`) |
 | `basis_data/gfn0_tables.h` | Static H/C/N/O/P/S GFN0 rows + global scales |
 | `src/cpu/semiempirical/gfn0.cpp` | EEQ + EHT + analytic \(\nabla E\) (HF+Pulay, CN/\(q\), rep, D4, SRB) |
 

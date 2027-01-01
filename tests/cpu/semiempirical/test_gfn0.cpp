@@ -213,8 +213,9 @@ TEST(GFN0, LaunchGivesFractionalOccupationsAndFreeEnergyGradient)
 {
     // xtb 6.8.0 (103e542), distorted singlet cyclobutadiene in Å below, gap 0.36282 eV.
     // --gfn 0 --etemp T --grad --json --acc 1.0. Total energy [Eh] from stdout,
-    // gradient [Eh/bohr], partial charges and fractional occupation [e] from xtbout.json.
-    // Entropy in kB from the printed occupations f with p = f/2 for each spin.
+    // Cartesian derivatives [Eh/bohr] from gradient, charges and occupations [e] from xtbout.json.
+    // S/kB = -2 sum[p ln p + (1-p) ln(1-p)] for p = f/2 from each printed occupation f.
+    // U = F + TS, with the fitted kB = 3.166808578545117e-6 Eh/K.
     // Eight decimals of f give < 1e-5 kB rounding uncertainty including the tails.
     constexpr double xyz[][3] = {{0.73, 0.71, 0.02}, {-0.73, 0.71, 0}, {-0.73, -0.71, 0}, {0.73, -0.71, 0},
                                  {1.51, 1.47, 0},    {-1.51, 1.47, 0}, {-1.51, -1.47, 0}, {1.51, -1.47, 0}};
@@ -222,13 +223,15 @@ TEST(GFN0, LaunchGivesFractionalOccupationsAndFreeEnergyGradient)
                                  0.08092525,  0.08092434,  0.08093859,  0.08092427};
     struct Reference
     {
-        double kelvin, energy;
+        double kelvin, energy, entropy, internal;
         double occupations[24];
         double gradient[8][3];
     };
     constexpr Reference cases[] = {
         {1200,
          -10.480553575874,
+         1.67342062,
+         -10.47419430,
          {2, 2, 2, 2, 2, 2, 2, 2, 2, 1.70499180, 0.29500820},
          {{-0.05290930028, 0.04465227855, 0.00221418040},
           {0.05280836453, 0.04475178721, -0.00042769453},
@@ -240,6 +243,8 @@ TEST(GFN0, LaunchGivesFractionalOccupationsAndFreeEnergyGradient)
           {0.00773894218, -0.00571628141, -0.00001470777}}},
         {4000,
          -10.501653769274,
+         2.64215570,
+         -10.46818496,
          {2, 1.99999999, 1.99999999, 1.99999991, 1.99999987, 1.99998277, 1.99995778, 1.99990425, 1.99985079, 1.25738622,
           0.74291315, 0.00000522, 0.00000003, 0.00000001, 0.00000001},
          {{-0.01509108232, 0.00344544792, 0.00206342559},
@@ -270,15 +275,10 @@ TEST(GFN0, LaunchGivesFractionalOccupationsAndFreeEnergyGradient)
             std::fill_n(frame.span(key).data(), 8, 0.);
         method.launch({ctx, frame, 0, 0, true});
         ASSERT_EQ(method.last_occupations().size(), 24u);
-        double entropy = 0;
         for (int i = 0; i < 24; ++i)
-        {
             EXPECT_NEAR(method.last_occupations()[i], ref.occupations[i], 1e-5);
-            const double p = ref.occupations[i] / 2;
-            if (p > 0 && p < 1)
-                entropy -= 2 * (p * std::log(p) + (1 - p) * std::log1p(-p));
-        }
-        EXPECT_NEAR(method.last_entropy(), entropy, 1e-5);
+        EXPECT_NEAR(method.last_entropy(), ref.entropy, 1e-5);
+        EXPECT_NEAR(method.last_internal_energy(), ref.internal * units::kHartreeInEv, 1e-4);
         EXPECT_NEAR(method.last_electron_count(), 20., 1e-12);
         EXPECT_NEAR(method.last_energy(), ref.energy * units::kHartreeInEv, 1e-4);
         for (int i = 0; i < 8; ++i)
@@ -292,4 +292,14 @@ TEST(GFN0, LaunchGivesFractionalOccupationsAndFreeEnergyGradient)
             }
         }
     }
+
+    // Same geometry, xtb 6.8.0 --gfn 0 --chrg 1 --uhf 1 --etemp 4000 --acc 1 --grad --json.
+    // The two different Fermi levels in this doublet change both frontier occupations.
+    GFN0 cation(1, 2, 4000);
+    cation.build({ctx, frame});
+    cation.launch({ctx, frame, 0, 0, false});
+    ASSERT_EQ(cation.last_occupations().size(), 24u);
+    EXPECT_NEAR(cation.last_occupations()[9], 0.64247839, 1e-5);
+    EXPECT_NEAR(cation.last_occupations()[10], 0.37582777, 1e-5);
+    EXPECT_NEAR(cation.last_energy(), -8.764896919753 * units::kHartreeInEv, 1e-4);
 }

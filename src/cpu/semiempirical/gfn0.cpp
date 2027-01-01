@@ -406,48 +406,14 @@ void shell_pairs(const std::vector<const Gfn0Element*>& el, const std::vector<Gr
     }
 }
 
-double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<Grad3>& xyz, int n_at,
-                  std::span<const Gfn0Shell> shells, int nao, internal::Gfn0Filling filling, bool want_grad,
-                  const std::vector<Grad3>& dcndr, const Workspace& work, std::vector<Grad3>& g)
+// Sum occupied levels [Eh]. For forces, replace H and S by the density
+// and energy-weighted density. The entropy correction enters the total once.
+double band_energy(const linalg::GeneralizedEigenSolver& solver, internal::Gfn0Filling filling, bool want_grad,
+                   const Workspace& work, linalg::RealMatrix& H, linalg::RealMatrix& S)
 {
-    linalg::RealMatrix H = xt::zeros<double>({nao, nao});
-    linalg::RealMatrix S = xt::zeros<double>({nao, nao});
-    const int nsh = static_cast<int>(shells.size());
-    // Each shell pair owns both symmetric blocks. Contract its primitive
-    // pairs once, then evaluate all (2l+1)(2l'+1) real harmonics.
-#pragma omp parallel for schedule(static, 1) if (nao > 64)
-    for (int i = 0; i < nsh; ++i)
-    {
-        const auto& u = shells[i];
-        const auto& a = u.contraction->shell;
-        for (int m = 0; m < a.nao; ++m)
-        {
-            const int mu = u.ao0 + m;
-            S(mu, mu) = 1;
-            H(mu, mu) = u.level;
-        }
-        shell_pairs(el, xyz, shells, i,
-                    [&](const Gfn0Shell& v, const ShellOverlap& overlap, const ShellPolynomial& poly, double km,
-                        const double* d, double /*r*/) {
-                        const auto& b = v.contraction->shell;
-                        const double h = 0.5 * km * (u.level + v.level) * poly.a * poly.b;
-                        for (int t = 0; t < b.nao; ++t)
-                        {
-                            const int nu = v.ao0 + t;
-                            for (int m = 0; m < a.nao; ++m)
-                            {
-                                const int mu = u.ao0 + m;
-                                const double sij = overlap.value(m, t, d);
-                                S(mu, nu) = S(nu, mu) = sij;
-                                H(mu, nu) = H(nu, mu) = h * sij;
-                            }
-                        }
-                    });
-    }
-    linalg::GeneralizedEigenSolver solver(nao);
-    solver.solve(H, S);
     const auto& eps = solver.eigenvalues();
     const auto& C = solver.eigenvectors();
+    const int nao = static_cast<int>(eps.size());
     auto& occ = work.occupations;
     occ.resize(nao);
     int n_occ = filling.occupied();
@@ -509,9 +475,59 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
         if (pairs > 0)
             linalg::internal::syrk_lower('N', nao, pairs, 2.0, C.data(), nao, 0.0, P.data(), nao);
         if (pairs < n_occ)
+        {
             linalg::internal::syrk_lower('N', nao, n_occ - pairs, 1.0, &C(0, pairs), nao, pairs > 0 ? 1.0 : 0.0,
                                          P.data(), nao);
+        }
     }
+    return e_ha;
+}
+
+double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<Grad3>& xyz, int n_at,
+                  std::span<const Gfn0Shell> shells, int nao, internal::Gfn0Filling filling, bool want_grad,
+                  const std::vector<Grad3>& dcndr, const Workspace& work, std::vector<Grad3>& g)
+{
+    linalg::RealMatrix H = xt::zeros<double>({nao, nao});
+    linalg::RealMatrix S = xt::zeros<double>({nao, nao});
+    const int nsh = static_cast<int>(shells.size());
+    // Each shell pair owns both symmetric blocks. Contract its primitive
+    // pairs once, then evaluate all (2l+1)(2l'+1) real harmonics.
+#pragma omp parallel for schedule(static, 1) if (nao > 64)
+    for (int i = 0; i < nsh; ++i)
+    {
+        const auto& u = shells[i];
+        const auto& a = u.contraction->shell;
+        for (int m = 0; m < a.nao; ++m)
+        {
+            const int mu = u.ao0 + m;
+            S(mu, mu) = 1;
+            H(mu, mu) = u.level;
+        }
+        shell_pairs(el, xyz, shells, i,
+                    [&](const Gfn0Shell& v, const ShellOverlap& overlap, const ShellPolynomial& poly, double km,
+                        const double* d, double /*r*/) {
+                        const auto& b = v.contraction->shell;
+                        const double h = 0.5 * km * (u.level + v.level) * poly.a * poly.b;
+                        for (int t = 0; t < b.nao; ++t)
+                        {
+                            const int nu = v.ao0 + t;
+                            for (int m = 0; m < a.nao; ++m)
+                            {
+                                const int mu = u.ao0 + m;
+                                const double sij = overlap.value(m, t, d);
+                                S(mu, nu) = S(nu, mu) = sij;
+                                H(mu, nu) = H(nu, mu) = h * sij;
+                            }
+                        }
+                    });
+    }
+    linalg::GeneralizedEigenSolver solver(nao);
+    solver.solve(H, S);
+    const double e_ha = band_energy(solver, filling, want_grad, work, H, S);
+    if (!want_grad)
+        return e_ha;
+    const auto& P = H;
+    const auto& W = S;
 
     // Each pair contributes to both atoms. Reduce the Cartesian, CN and
     // charge derivatives together before the single EEQ adjoint solve.
