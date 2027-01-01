@@ -111,7 +111,11 @@ TEST(DFTB2, SetRangeSeparationRequiresMatchedTablesAndRestrictedCluster)
     EXPECT_THROW(model.set_shell_resolved_scc(true), std::invalid_argument);
     EXPECT_THROW(model.set_electric_field({0.1, 0., 0.}), std::invalid_argument);
     EXPECT_THROW(model.set_dispersion(DftbD4{}), std::invalid_argument);
+    const GBSA solvent{78., {{1, 1.2}}, 0.};
+    EXPECT_THROW(model.set_solvation(solvent), std::invalid_argument);
     model.set_range_separation(std::nullopt);
+    model.set_solvation(solvent);
+    EXPECT_THROW(model.set_range_separation(.3), std::invalid_argument);
     EXPECT_TRUE(model.provides_force());
 }
 

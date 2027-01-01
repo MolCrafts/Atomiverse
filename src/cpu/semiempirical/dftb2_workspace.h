@@ -2,6 +2,7 @@
 /// @brief State of one DFTB2 method: SCC stages, buffers, predictor history.
 #pragma once
 
+#include "dftb2_gbsa.h"
 #include "dftb2_hamiltonian.h"
 #include "dftb2_onsite.h"
 #include "dftb2_scc.h"
@@ -97,6 +98,12 @@ struct DFTB2::Workspace
 {
     using Base = cpu::Driver<ATV::scc::Phase>;
     DFTB2* owner;
+    std::optional<GBSA> solvent;
+    internal::dftb2::ReactionField reaction;
+    std::vector<double> solvent_dq; // Atomic totals when the SCC variables are shell populations.
+    const double* mio_atomic_shift(const std::vector<double>& dq, const double* probe_shift);
+    double e_gb = 0., e_surface = 0.;
+    void add_solvation(const Frame& frame, bool want_forces, bool want_stress);
     gpw::AtmWorkspace atm;
     gpw::D3PeriodicWorkspace periodic_d3;
     const dispersion::D3Params* dispersion_params = nullptr;
@@ -223,8 +230,9 @@ struct DFTB2::Workspace
         else
         {
             // TD-DFTB consumes the virtual orbitals too.
-            eigen->backtransform(
-                H, owner->sk_set_ == DftbSkSet::ThreeOb || onsite || owner->shell_resolved_scc_ ? occupied : n);
+            const bool occupied_only =
+                owner->sk_set_ == DftbSkSet::ThreeOb || onsite || solvent || owner->shell_resolved_scc_;
+            eigen->backtransform(H, occupied_only ? occupied : n);
             internal::build_density(H, n, occupied, 2., P);
         }
     }
@@ -290,8 +298,8 @@ struct DFTB2::Workspace
     std::optional<LcDensity> lc;
     void prepare_lc(const Frame& frame);
     double assemble_lc(const Frame& frame, const LaunchContext* mounted, const PairList& list, LcDensity& state);
-    double launch_lc(const Frame& frame, const LaunchContext* mounted, const PairList& list,
-                     internal::dftb2::EnergyTerms& terms, Runtime* host, bool forces, bool stress);
+    double launch_lc(const Frame& frame, const LaunchContext* context, internal::dftb2::EnergyTerms& terms,
+                     Runtime* host, bool forces, bool stress);
 
     std::optional<internal::dftb2::OnsiteBlocks> onsite;
     internal::ChargeMixer mixer{0.3, internal::dftb2::kSccMixDepth};
@@ -312,7 +320,7 @@ struct DFTB2::Workspace
     std::optional<internal::GammaLattice> gamma_3ob;
     linalg::RealMatrix block_h, block_s, molecular_gamma;
     std::optional<internal::ForceScratch3ob> force_3ob;
-    std::vector<double> dV; // Atomic shifts for the 3ob gradient or the mio +U response.
+    std::vector<double> dV; // Atomic shifts for 3ob, molecular GBSA or the mio +U response.
 
     static Box cell_in_angstrom(const Frame& frame);
     std::optional<internal::Dftb3KMesh> mesh_3ob;
@@ -354,6 +362,13 @@ struct DFTB2::Workspace
             owner->last_shell_populations_.reserve(reference.size());
         }
         prepare_basis(frame);
+        if (solvent)
+        {
+            reaction.reserve(frame.nlocal());
+            dV.resize(frame.nlocal());
+            if (owner->shell_resolved_scc_)
+                solvent_dq.resize(frame.nlocal());
+        }
         if (owner->sk_set_ == DftbSkSet::ThreeOb && frame.nlocal() > 0)
         {
             prepare_filling(frame, internal::element_3ob);
@@ -605,7 +620,7 @@ struct DFTB2::Workspace
     double launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                       bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
                       double& out_residual, int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host,
-                      const internal::DftbImages* images, const double* guess, const LaunchContext* mounted = nullptr);
+                      const internal::DftbImages* images, const double* guess, const PairList* molecule = nullptr);
 };
 
 } // namespace ATV::cpu::semiempirical

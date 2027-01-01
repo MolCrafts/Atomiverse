@@ -67,8 +67,9 @@ double add_field(const std::array<double, 3>& field, const std::vector<double>& 
 /// **Γ-PBC:** walks the same lattice images as `build_h0_s` /
 /// `repulsive_energy`, not min-image. Self-images (\(a=a\), \(T\neq0\)) exert
 /// zero nuclear force but contribute to the virial.
-/// The molecular field [V/Å] and the atomic +U probe shifts [eV] couple
-/// to Mulliken populations and enter the overlap derivative for both spins.
+/// The molecular field [V/Å] and the atomic shift [eV] from GBSA or a +U
+/// probe couple to Mulliken populations and enter the overlap derivative
+/// for both spins.
 template <class Density>
 void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
                             const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
@@ -77,7 +78,7 @@ void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& 
                             const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx, AccReal* fy,
                             AccReal* fz, bool want_forces, double* stress_voigt /* nullable, length 6 */,
                             const Density& Pa, const Density& Pb, const internal::ShellSpin* shells = nullptr,
-                            const std::array<double, 3>& field = {}, const double* probe_shift = nullptr);
+                            const std::array<double, 3>& field = {}, const double* atomic_shift = nullptr);
 
 /// Closed-form nuclear gradient for **multi-k** SCC-DFTB2 at fixed
 /// Δq and fixed Bloch densities. F = −∇E [eV/Å].

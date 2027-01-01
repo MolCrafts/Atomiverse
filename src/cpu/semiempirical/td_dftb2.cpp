@@ -179,6 +179,8 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
 {
     if (range_separation_)
         throw std::invalid_argument("LC-DFTB requires a range-separated response kernel");
+    if (solvation())
+        throw std::invalid_argument("DFTB2: remove GBSA before computing excitations");
     if (shell_resolved_scc_)
         throw std::invalid_argument("DFTB2: TD response needs atomic SCC");
     if (onsite_)

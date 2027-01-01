@@ -92,6 +92,8 @@ void DFTB2::set_range_separation(std::optional<double> omega)
 {
     if (omega)
     {
+        if (solvation())
+            throw std::invalid_argument("LC-DFTB requires vacuum without GBSA");
         if (*omega != ob2::omega)
             throw std::invalid_argument("LC-DFTB: OB2 base requires omega = 0.3 per Bohr");
         if (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster || multiplicity_ != 1 ||
@@ -214,18 +216,20 @@ double DFTB2::Workspace::assemble_lc(const Frame& frame, const LaunchContext* mo
     return repulsive;
 }
 
-double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* mounted, const PairList& list,
+double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* context,
                                    internal::dftb2::EnergyTerms& terms, Runtime* host, bool forces, bool stress)
 {
     if (forces || stress)
         throw std::invalid_argument("LC-DFTB supports energy only, without forces or stress");
+    if (!context || !context->runtime.md.full_pair_list)
+        throw std::invalid_argument("LC-DFTB needs a full NeighborList spanning the molecule");
     if (!lc)
         throw std::logic_error("LC-DFTB: prepare the molecular basis before launch");
     auto& state = *lc;
     const auto& offset = state.offsets;
     const int n = offset.back();
     const int atoms = frame.nlocal();
-    terms.repulsive = assemble_lc(frame, mounted, list, state);
+    terms.repulsive = assemble_lc(frame, context, *context->runtime.md.full_pair_list, state);
     eigen->factor(S);
     auto& dq = owner->last_dq_;
     auto& d = state.delta;

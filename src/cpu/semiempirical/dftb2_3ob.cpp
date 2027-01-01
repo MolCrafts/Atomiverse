@@ -12,8 +12,7 @@
 #include <vector>
 
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/neighbor/frame_pairs.h"
-#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 
 namespace ATV::cpu::semiempirical
@@ -407,16 +406,20 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
     auto field = owner->electric_field_;
     for (double& component : field)
         component *= units::kEvPerAngstromInHartreePerBohr;
-    auto apply_field = [&] {
+    auto apply_fields = [&] {
         const auto& [x, y, z] = coordinates_3ob;
         for (int a = 0; a < n_at; ++a)
+        {
             dV[a] += internal::dftb2::field_shift(field, x[a], y[a], z[a]);
+            if (solvent)
+                dV[a] += reaction.potential(dq, a) * units::kEvInHartree;
+        }
     };
     const SccOutcome outcome = solve(
         host, max_iter, tol,
         [&] {
             potentials_3ob();
-            apply_field();
+            apply_fields();
             shift_3ob();
         },
         [&] {
@@ -453,7 +456,7 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
         e_scc += 0.5 * dq[a] * dV[a];
     // Only the quadratic SCC term carries a factor of 1/2. Keep the full
     // potential for the overlap derivative in analytic_forces_3ob.
-    apply_field();
+    apply_fields();
     double e_h0 = mesh_3ob ? mesh_3ob->band_energy() : trace_product(P, H0);
     if (unpaired)
         e_h0 += trace_product(Pb, H0);
@@ -494,8 +497,7 @@ void DFTB2::Workspace::open_shell_force_densities_3ob(internal::ForceScratch3ob&
 double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                                     bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
                                     double& out_residual, int& out_iterations, EnergyTerms& out_terms, Runtime* host,
-                                    const internal::DftbImages* images, const double* guess,
-                                    const LaunchContext* mounted)
+                                    const internal::DftbImages* images, const double* guess, const PairList* molecule)
 {
     const int n_at = f.nlocal();
     AccReal* fx = force[0].data();
@@ -516,37 +518,8 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
             coordinates_3ob[k][a] = xyz[k][a] * scale;
     }
     const int n_ao = ao0.back();
-    // The molecular charge kernel has no cutoff. Standalone calls register
-    // a list on the unwrapped positions without any periodic copies.
-    const PairList* molecule = nullptr;
-    std::optional<NeighborList<>> neighbor;
-    std::optional<FramePairs> snapshot;
-    if (owner->multiplicity_ > 1)
-    {
-        if (mounted)
-        {
-            molecule = mounted->runtime.md.full_pair_list;
-        }
-        else
-        {
-            Frame positions(n_at);
-            positions.box = Box{};
-            double diameter2 = 0.;
-            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-            {
-                const auto* column = f.span(key).data();
-                std::copy_n(column, n_at, positions.span(key).data());
-                const auto [lo, hi] = std::minmax_element(column, column + n_at);
-                const double span = static_cast<double>(*hi) - *lo;
-                diameter2 += span * span;
-            }
-            neighbor.emplace(std::sqrt(diameter2) * 1.001 + .01, .01);
-            snapshot.emplace(positions, *neighbor);
-            molecule = snapshot->context().runtime.md.full_pair_list;
-        }
-        if (!molecule || molecule->inum != n_at)
-            throw std::runtime_error("DFTB2: register a full NeighborList covering the entire molecule");
-    }
+    if (owner->multiplicity_ > 1 && (!molecule || molecule->inum != n_at))
+        throw std::runtime_error("DFTB2: register a full NeighborList covering the entire molecule");
     auto res = scc_3ob(pairs, tol, max_iter, mix_beta, host, images, guess, molecule);
     const double energy = res.energy_ha * units::kHartreeInEv;
     out_terms = {res.e_band_ha * units::kHartreeInEv, res.e_scc_ha * units::kHartreeInEv,
