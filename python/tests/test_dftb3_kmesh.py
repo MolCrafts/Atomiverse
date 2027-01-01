@@ -115,3 +115,23 @@ def test_diagonal_lattice_uses_image_rows(method, water):
     assert np.asarray(method.calc_stress(water)).shape == (6,)
     method.set_k_points(se.MonkhorstPack((3, 1, 1)))
     assert method.calc_forces(water).shape == (3, 3)
+
+
+@pytest.mark.parametrize("mesh, diagonal", [(2, False), (1, True), (2, True)])
+@pytest.mark.parametrize("cutoff, covered", [(None, False), (12.0, False), (13.0, True), (15.0, True)])
+def test_evaluate_neighbor_coverage_for_water(method, water, mesh, diagonal, cutoff, covered):
+    # A 13 Angstrom list covers the 24 Bohr Ewald radius and all CHNO
+    # screening and orbital ranges. No phosphorus or sulfur is present.
+    method.set_k_points(se.MonkhorstPack((mesh, 1, 1)))
+    if diagonal:
+        method.set_third_order(se.DftbThirdOrder.diagonal)
+    driver = atv.Evaluate(units="metal").set_evaluator(method)
+    if cutoff is not None:
+        driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3))
+    frame = atv.units.convert(water, "metal")
+    if not covered:
+        with pytest.raises(RuntimeError, match=r"[Nn]eighbor|cutoff"):
+            driver.run(frame)
+    else:
+        driver.run(frame)
+        assert np.isfinite(frame.meta["energy"])
