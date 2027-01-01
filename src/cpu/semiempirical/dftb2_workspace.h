@@ -566,6 +566,8 @@ struct DFTB2::Workspace
                                          const ATV::electronic::MonkhorstPack& k_points,
                                          const std::vector<double>& spin_w_ev, Runtime* host = nullptr,
                                          const double* probe_shift = nullptr);
+    void store_mio_populations(const internal::dftb2::SccResult& res, bool displaced, std::vector<double>& out_dq,
+                               std::vector<double>& out_spin);
     double launch_mio(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                       bool with_stress, int charge, int multiplicity, const ATV::electronic::MonkhorstPack& k_points,
                       bool periodic, double ewald_cutoff, double ewald_accuracy, const double* dq_guess,
@@ -575,6 +577,7 @@ struct DFTB2::Workspace
                       const std::array<std::vector<StorageReal>, 3>* positions = nullptr,
                       const PairList* neighbors = nullptr);
     [[nodiscard]] double eigenvalue_sum_3ob(int n_alpha, int n_beta) const;
+    double assemble_periodic_3ob(const internal::DftbImages& images);
     double assemble_3ob(const internal::DftbImages* images, const PairList* molecule = nullptr);
     void potentials_3ob();
     [[nodiscard]] double magnetic_shift_3ob(int a, int i) const;
@@ -584,6 +587,7 @@ struct DFTB2::Workspace
     internal::dftb2::Scc3obResult scc_3ob(int n_occ, double tol, int max_iter, double mix_beta, Runtime* host,
                                           const internal::DftbImages* images, const double* guess,
                                           const PairList* molecule = nullptr);
+    void open_shell_force_densities_3ob(internal::ForceScratch3ob& scratch);
     double launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                       bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
                       double& out_residual, int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host,

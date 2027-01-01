@@ -80,6 +80,58 @@ void DFTB2::Workspace::prepare_3ob(const Frame& frame)
     }
 }
 
+double DFTB2::Workspace::assemble_periodic_3ob(const internal::DftbImages& images)
+{
+    const auto& el = elements_3ob;
+    const auto& ao0 = offsets_3ob;
+    const auto& Z = spin_species;
+    double e_repulsive = 0.;
+    if (mesh_3ob)
+        mesh_3ob->reset(H0);
+    for (int a = 0; a < gamma_atoms; ++a)
+    {
+        const auto& ea = *el[a];
+        const int ia = ao0[a];
+        auto bond = [&](int b, double dx, double dy, double dz, double r, internal::Dftb3KMesh::Image image = {}) {
+            if (!(r > 1e-12))
+                throw std::invalid_argument("DFTB2: coincident periodic atoms");
+            const auto& eb = *el[b];
+            e_repulsive += (mesh_3ob && a != b ? 1. : .5) * rep_3ob(pair_3ob(Z[a], Z[b]), r);
+            if (r > internal::sk_cutoff_3ob(Z[a], Z[b]))
+                return;
+            // The SK writer sets both transposes. Separate the scratch
+            // blocks even for a self-image, and sum only this direction.
+            fill_sk_block_3ob(ea, eb, Z[a], Z[b], dx, dy, dz, r, block_h, block_s, 0, 4);
+            if (mesh_3ob)
+            {
+                mesh_3ob->add_block(image, ia, ao0[b], ea.n_ao, eb.n_ao, block_h, block_s);
+                return;
+            }
+            for (int j = 0; j < eb.n_ao; ++j)
+            {
+                for (int i = 0; i < ea.n_ao; ++i)
+                {
+                    H0(ia + i, ao0[b] + j) += block_h(i, 4 + j);
+                    S(ia + i, ao0[b] + j) += block_s(i, 4 + j);
+                }
+            }
+        };
+        if (mesh_3ob)
+        {
+            images.translated_bonds(a, bond);
+        }
+        else
+        {
+            images.bonds(a, bond);
+        }
+    }
+    if (!gamma_3ob)
+        throw std::logic_error("DFTB2: periodic 3ob kernel was not prepared");
+    const auto& [x, y, z] = coordinates_3ob;
+    gamma_3ob->refresh_points(x.data(), y.data(), z.data(), images.box(), &images);
+    return e_repulsive;
+}
+
 double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images, const PairList* molecule)
 {
     const auto& el = elements_3ob;
@@ -113,48 +165,13 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images, const 
             }
         }
     }
-    if (mesh_3ob)
-        mesh_3ob->reset(H0);
+    if (images)
+        return assemble_periodic_3ob(*images);
+
     for (int a = 0; a < n_at; ++a)
     {
         const auto& ea = *el[a];
         const int ia = ao0[a];
-        if (images)
-        {
-            auto bond = [&](int b, double dx, double dy, double dz, double r, internal::Dftb3KMesh::Image image = {}) {
-                if (!(r > 1e-12))
-                    throw std::invalid_argument("DFTB2: coincident periodic atoms");
-                const auto& eb = *el[b];
-                e_repulsive += (mesh_3ob && a != b ? 1. : .5) * rep_3ob(pair_3ob(Z[a], Z[b]), r);
-                if (r > internal::sk_cutoff_3ob(Z[a], Z[b]))
-                    return;
-                // The SK writer sets both transposes. Separate the scratch
-                // blocks even for a self-image, and sum only this direction.
-                fill_sk_block_3ob(ea, eb, Z[a], Z[b], dx, dy, dz, r, block_h, block_s, 0, 4);
-                if (mesh_3ob)
-                {
-                    mesh_3ob->add_block(image, ia, ao0[b], ea.n_ao, eb.n_ao, block_h, block_s);
-                    return;
-                }
-                for (int j = 0; j < eb.n_ao; ++j)
-                {
-                    for (int i = 0; i < ea.n_ao; ++i)
-                    {
-                        H0(ia + i, ao0[b] + j) += block_h(i, 4 + j);
-                        S(ia + i, ao0[b] + j) += block_s(i, 4 + j);
-                    }
-                }
-            };
-            if (mesh_3ob)
-            {
-                images->translated_bonds(a, bond);
-            }
-            else
-            {
-                images->bonds(a, bond);
-            }
-            continue;
-        }
         auto direct = [&](int b) {
             const auto& eb = *el[static_cast<std::size_t>(b)];
             double dx = 0;
@@ -186,12 +203,6 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images, const 
         }
     }
 
-    if (images)
-    {
-        if (!gamma_3ob)
-            throw std::logic_error("DFTB2: periodic 3ob kernel was not prepared");
-        gamma_3ob->refresh_points(x_b.data(), y_b.data(), z_b.data(), images->box(), images);
-    }
     return e_repulsive;
 }
 
@@ -461,6 +472,25 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
     return out;
 }
 
+void DFTB2::Workspace::open_shell_force_densities_3ob(internal::ForceScratch3ob& scratch)
+{
+    const int n_ao = offsets_3ob.back();
+    // Fold the spin part of dH/dS into the Pulay matrix. The shared
+    // pair contraction then needs just P_total and the charge shift.
+    auto& W = scratch.W;
+    const int n_beta = pairs - (owner->multiplicity_ - 1);
+    internal::weighted_density(Hb, eps_beta, n_ao, n_beta, 1., H0, scratch.scaled);
+    internal::weighted_density(H, eps, n_ao, pairs, 1., W, scratch.scaled);
+    for (int j = 0; j < n_ao; ++j)
+    {
+        for (int i = 0; i < n_ao; ++i)
+        {
+            W(i, j) += H0(i, j) - 0.5 * (shift_a[i] + shift_a[j]) * (P(i, j) - Pb(i, j));
+            P(i, j) += Pb(i, j);
+        }
+    }
+}
+
 double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                                     bool with_stress, std::vector<double>& out_dq, std::array<double, 6>& out_stress,
                                     double& out_residual, int& out_iterations, EnergyTerms& out_terms, Runtime* host,
@@ -540,21 +570,7 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
         }
         else if (molecule)
         {
-            // Fold the spin part of dH/dS into the Pulay matrix. The shared
-            // pair contraction then needs just P_total and the charge shift.
-            auto& W = force_3ob->W;
-            auto& scratch = force_3ob->scaled;
-            const int n_beta = pairs - (owner->multiplicity_ - 1);
-            internal::weighted_density(Hb, eps_beta, n_ao, n_beta, 1., H0, scratch);
-            internal::weighted_density(H, eps, n_ao, pairs, 1., W, scratch);
-            for (int j = 0; j < n_ao; ++j)
-            {
-                for (int i = 0; i < n_ao; ++i)
-                {
-                    W(i, j) += H0(i, j) - 0.5 * (shift_a[i] + shift_a[j]) * (P(i, j) - Pb(i, j));
-                    P(i, j) += Pb(i, j);
-                }
-            }
+            open_shell_force_densities_3ob(*force_3ob);
         }
         else if (filling)
         {

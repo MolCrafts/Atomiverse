@@ -434,6 +434,46 @@ SccResult DFTB2::Workspace::scc_total(int n_at, int n_ao, const Occupancy& occ,
                                    mix_beta, dq_guess, spin_guess, spin_w_ev, host, probe_shift);
 }
 
+void DFTB2::Workspace::store_mio_populations(const SccResult& res, bool displaced, std::vector<double>& out_dq,
+                                             std::vector<double>& out_spin)
+{
+    auto sum_shells = [](const std::vector<int>& offsets, const std::vector<double>& values,
+                         std::vector<double>& totals) {
+        totals.assign(offsets.size() - 1, 0.);
+        for (std::size_t a = 0; a < totals.size(); ++a)
+        {
+            for (int i = offsets[a]; i < offsets[a + 1]; ++i)
+                totals[a] += values[i];
+        }
+    };
+    if (owner->shell_resolved_scc_)
+    {
+        sum_shells(charge_offsets, res.dq, out_dq);
+        if (!displaced)
+        {
+            shell_dq = res.dq;
+            auto& populations = owner->last_shell_populations_;
+            populations.resize(shell_dq.size());
+            for (std::size_t i = 0; i < shell_dq.size(); ++i)
+                populations[i] = shell_dq[i] + reference[i];
+        }
+    }
+    else
+    {
+        out_dq = res.dq;
+    }
+    if (!shells)
+    {
+        out_spin = res.spin;
+    }
+    else if (!displaced)
+    {
+        // Displaced +U probes need only charges. Sum the accepted shell
+        // populations directly into the atomic output reserved at setup.
+        sum_shells(shells->offset, shell_in, out_spin);
+    }
+}
+
 double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                                     bool with_stress, int charge, int multiplicity,
                                     const ATV::electronic::MonkhorstPack& k_points, bool periodic, double ewald_cutoff,
@@ -483,42 +523,7 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
                                            : build_gamma(el, x, y, z, f.box, periodic, ewald_cutoff, ewald_accuracy);
     auto res = scc_total(n_at, n_ao, occ, el, ao0, type, x, y, z, f.box, gam, tol, max_iter, mix_beta, dq_guess,
                          spin_guess, k_points, spin_w_ev, host);
-    if (owner->shell_resolved_scc_)
-    {
-        out_dq.assign(n_at, 0.);
-        for (int a = 0; a < n_at; ++a)
-        {
-            for (int i = charge_offsets[a]; i < charge_offsets[a + 1]; ++i)
-                out_dq[a] += res.dq[i];
-        }
-        if (!positions)
-        {
-            shell_dq = res.dq;
-            auto& populations = owner->last_shell_populations_;
-            populations.resize(shell_dq.size());
-            for (std::size_t i = 0; i < shell_dq.size(); ++i)
-                populations[i] = shell_dq[i] + reference[i];
-        }
-    }
-    else
-    {
-        out_dq = res.dq;
-    }
-    if (!shells)
-    {
-        out_spin = res.spin;
-    }
-    else if (!positions)
-    {
-        // Displaced +U probes need only charges. Sum the accepted shell
-        // populations directly into the atomic output reserved at setup.
-        out_spin.assign(n_at, 0.0);
-        for (int a = 0; a < n_at; ++a)
-        {
-            for (int i = shells->offset[a]; i < shells->offset[a + 1]; ++i)
-                out_spin[a] += shell_in[i];
-        }
-    }
+    store_mio_populations(res, positions != nullptr, out_dq, out_spin);
     out_residual = res.residual;
     out_iterations = res.iterations;
     out_terms = {res.e_band, res.e_scc, res.e_rep};
