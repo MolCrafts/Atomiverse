@@ -39,7 +39,7 @@ TEST(Gfn2Pairs, CoordinationCountsEachOwnerOnceAtContact)
     std::array<double, 2> cn{};
     const Gfn2Pairs pairs(xyz, elements, partners);
     const Gfn2Position input[]{{}, {{1.2, 1.6, 0.}}};
-    pairs.coordination(ctx, seen, input, frame.box, {}, 1., cn);
+    pairs.coordination(ctx, seen, input, frame.box, 1., 1., cn);
     EXPECT_EQ(partners, (std::array{1, 0}));
     const double b = 1. / (1. + std::exp(-20.));
     EXPECT_NEAR(cn[0], .5 * b, 1.e-15);
@@ -77,18 +77,28 @@ TEST(Gfn2Pairs, CoordinationRequiresListedPartnersAndPhysicalCoverage)
     const units::Conversion nm_to_angstrom(units::PhysicalUnits::from_style("nano").length(),
                                            units::PhysicalUnits::from_style("electronic").length());
     const Gfn2Position input[]{{{14., 0., 0.}}, {{15., 0., 0.}}};
-    EXPECT_NO_THROW(pairs.coordination(ctx, seen, input, frame.box, nm_to_angstrom, 1., cn));
+    EXPECT_NO_THROW(pairs.coordination(ctx, seen, input, frame.box, nm_to_angstrom.scale(), 1., cn));
     rows.cutoff = std::nextafter(.1, 0.);
-    EXPECT_THROW(pairs.coordination(ctx, seen, input, frame.box, nm_to_angstrom, 1., cn), std::runtime_error);
+    EXPECT_THROW(pairs.coordination(ctx, seen, input, frame.box, nm_to_angstrom.scale(), 1., cn), std::runtime_error);
     // Binary64 0.15 nm is just below 1.5 Å, though multiplying by
     // ten and rounding to binary64 gives exactly 1.5 Å.
     const Gfn2Position longer[]{{}, {{1.5, 0., 0.}}};
     rows.cutoff = .15;
-    EXPECT_THROW(pairs.coordination(ctx, seen, longer, frame.box, nm_to_angstrom, 1., cn), std::runtime_error);
+    EXPECT_THROW(pairs.coordination(ctx, seen, longer, frame.box, nm_to_angstrom.scale(), 1., cn), std::runtime_error);
     rows.cutoff = std::nextafter(.15, 1.);
-    EXPECT_NO_THROW(pairs.coordination(ctx, seen, longer, frame.box, nm_to_angstrom, 1., cn));
+    EXPECT_NO_THROW(pairs.coordination(ctx, seen, longer, frame.box, nm_to_angstrom.scale(), 1., cn));
+    // The same unit ratio applies when the coordinates are in nm.
+    const Gfn2Position reverse[]{{}, {{.125, 0., 0.}}};
+    rows.cutoff = 1.25;
+    EXPECT_NO_THROW(pairs.coordination(ctx, seen, reverse, frame.box, 1., nm_to_angstrom.scale(), cn));
+    rows.cutoff = std::nextafter(1.25, 0.);
+    EXPECT_THROW(pairs.coordination(ctx, seen, reverse, frame.box, 1., nm_to_angstrom.scale(), cn), std::runtime_error);
+    // Binary64 0.1 nm exceeds 1 Å even though the rounded product is 1.
+    const Gfn2Position beyond[]{{}, {{.1, 0., 0.}}};
+    rows.cutoff = 1.;
+    EXPECT_THROW(pairs.coordination(ctx, seen, beyond, frame.box, 1., nm_to_angstrom.scale(), cn), std::runtime_error);
     rows.cutoff = .1;
     rows.numneigh[0] = 0;
-    EXPECT_THROW(pairs.coordination(ctx, seen, input, frame.box, nm_to_angstrom, 1., cn), std::runtime_error);
+    EXPECT_THROW(pairs.coordination(ctx, seen, input, frame.box, nm_to_angstrom.scale(), 1., cn), std::runtime_error);
 }
 } // namespace

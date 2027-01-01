@@ -805,7 +805,7 @@ void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Fra
         }
         qm->neighbor.launch(rows);
     }
-    units::Conversion run_to_input;
+    double position_scale = 1.;
     const Box* box = &frame.box;
     // Recover positions in the original length unit by tag after the list
     // sorted its rows. A private QM frame has its own geometry.
@@ -814,7 +814,11 @@ void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Fra
         const auto from =
             units::PhysicalUnits::from_style(units::frame_profile(*input), units::reduced_reference(*input));
         box = &input->box;
-        run_to_input = units::Conversion(rows.runtime.units.physical().length(), from.length());
+        // Convert both lengths to the same native unit. For example,
+        // nm to Å is exactly 10, whereas Å to nm rounds below 1/10.
+        const auto native = units::PhysicalUnits::from_style("electronic").length();
+        position_scale = units::convert(1., from.length(), native);
+        scale = angstrom;
         const auto tags = frame.span(kAtom_tag);
         const auto& index = input->meta.get(kTagIndex);
         const auto x = input->span(kAtom_x);
@@ -828,7 +832,7 @@ void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Fra
         }
     }
 
-    internal::Gfn2Pairs{xyz, el, partners}.coordination(rows, seen, positions, *box, run_to_input, scale, cn);
+    internal::Gfn2Pairs{xyz, el, partners}.coordination(rows, seen, positions, *box, scale, position_scale, cn);
 }
 
 void GFN2::Evaluation::shell_parameters()

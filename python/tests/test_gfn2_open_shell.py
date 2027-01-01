@@ -166,15 +166,25 @@ def test_gfn2_cutoff_ignores_common_image(units, cutoff, image):
     assert method.last_scc_iterations() == 0
 
 
-@pytest.mark.parametrize("x, y", [(1.25, 0.0), (0.75, 1.0)])
-def test_gfn2_converted_cutoff_accepts_both_orientations_at_equality(x, y):
+@pytest.mark.parametrize(
+    "source, run, box, x, y, radius",
+    [
+        ("electronic", "nano", 20.0, 1.25, 0.0, 0.125),
+        ("electronic", "nano", 20.0, 0.75, 1.0, 0.125),
+        ("nano", "metal", 2.0, 0.125, 0.0, 1.25),
+        ("nano", "metal", 2.0, 0.09375, 0.125, 1.5625),
+    ],
+)
+def test_gfn2_converted_cutoff_accepts_both_orientations_at_equality(source, run, box, x, y, radius):
     frame = _frame([1, 1], [[0, 0, 0], [x, y, 0]])
-    for cutoff in (0.125, np.nextafter(0.125, 0.0)):
+    frame.meta["units_style"] = source
+    frame.box = molpy.Box.cube(box)
+    for cutoff in (radius, np.nextafter(radius, 0.0)):
         method = atv.semiempirical.GFN2()
-        driver = atv.Evaluate(units="nano")
-        driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.025))
+        driver = atv.Evaluate(units=run)
+        driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.2 * radius))
         driver.set_evaluator(method)
-        if cutoff == 0.125:
+        if cutoff == radius:
             driver.run(frame)
             assert method.last_scc_iterations() > 0
         else:

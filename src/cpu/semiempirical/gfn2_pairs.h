@@ -24,12 +24,12 @@ struct Gfn2Position
     bool operator==(const Gfn2Position&) const = default;
 };
 
-// Compare |a - b + H (ia - ib)|^2 with (radius + tail)^2. The radius
+// Compare |scale (a - b + H (ia - ib))|^2 with (radius + tail)^2. The radius
 // is scaled into [0.5, 1). The error bound selects an exact comparison,
 // never extra reach. With different images the shift can nearly cancel
 // the coordinate difference, so retain all terms in that case too.
-inline bool within_cutoff(const Gfn2Position& a, const Gfn2Position& b, const Box& box, int exponent, double radius,
-                          double tail)
+inline bool within_cutoff(const Gfn2Position& a, const Gfn2Position& b, const Box& box, double scale, int exponent,
+                          double radius, double tail)
 {
     if (a.image == b.image)
     {
@@ -37,7 +37,8 @@ inline bool within_cutoff(const Gfn2Position& a, const Gfn2Position& b, const Bo
         for (int d = 0; d < 3; ++d)
         {
             const double delta = std::scalbn(static_cast<double>(a.point[d]) - b.point[d], -exponent);
-            gap += delta * delta;
+            const double scaled = delta * scale;
+            gap += scaled * scaled;
         }
         if (!std::isfinite(gap) || std::abs(gap) > 8 * std::numeric_limits<double>::epsilon())
             return gap <= 0.;
@@ -46,8 +47,9 @@ inline bool within_cutoff(const Gfn2Position& a, const Gfn2Position& b, const Bo
     // FMA splits each product into two parts. FastTwoSum keeps their
     // nonzero parts in increasing magnitude, so the last gives the sign.
     // Each component has two endpoints and up to three split cell products.
-    // Its square has at most 8 * 9 / 2 products, the cutoff square three.
-    std::array<double, std::size_t{2} * (3 * 36 + 3)> parts{};
+    // Splitting the unit conversion doubles these eight terms. Squaring
+    // needs at most 16 * 17 / 2 products per axis and three for the cutoff.
+    std::array<double, std::size_t{2} * (3 * 136 + 3)> parts{};
     std::size_t size = 0;
     auto add = [&](double term) {
         std::size_t kept = 0;
@@ -73,7 +75,7 @@ inline bool within_cutoff(const Gfn2Position& a, const Gfn2Position& b, const Bo
     };
     for (int d = 0; d < 3; ++d)
     {
-        std::array<double, 8> terms{a.point[d], -b.point[d]};
+        std::array<double, 16> terms{a.point[d], -b.point[d]};
         int n = 2;
         for (int k = 0; k < 3; ++k)
         {
@@ -86,9 +88,17 @@ inline bool within_cutoff(const Gfn2Position& a, const Gfn2Position& b, const Bo
             terms[n++] = shift;
             terms[n++] = std::fma(cell, count, -shift);
         }
+        const int count = n;
+        for (int k = 0; k < count; ++k)
+        {
+            const double value = std::scalbn(terms[k], -exponent);
+            terms[k] = std::fma(value, scale, 0.);
+            const double low = std::fma(value, scale, -terms[k]);
+            if (low != 0.)
+                terms[n++] = low;
+        }
         for (int k = 0; k < n; ++k)
         {
-            terms[k] = std::scalbn(terms[k], -exponent);
             add_product(terms[k], terms[k]);
             for (int l = 0; l < k; ++l)
                 add_product(2. * terms[k], terms[l]);
@@ -164,23 +174,23 @@ class Gfn2Pairs
     }
 
     void coordination(const LaunchContext& rows, std::span<int> seen, std::span<const Gfn2Position> positions,
-                      const Box& box, units::Conversion run_to_input, double scale, std::span<double> cn) const
+                      const Box& box, double cutoff_scale, double position_scale, std::span<double> cn) const
     {
         dftb2::molecular_partners(rows, partners_, seen, "GFN2");
-        const double cutoff = rows.runtime.md.full_pair_list->cutoff * scale;
+        const double cutoff = rows.runtime.md.full_pair_list->cutoff;
         if (!std::isfinite(cutoff) || cutoff <= 0.)
             throw std::runtime_error("GFN2 requires a finite positive NeighborList cutoff");
-        // Compare in the source unit. Split the conversion product before
+        // Split both length conversion products before
         // squaring so even a cutoff rounded up to the bond length stays short.
-        const double converted = std::fma(cutoff, run_to_input.scale(), 0.);
-        const double error = std::fma(cutoff, run_to_input.scale(), -converted);
+        const double converted = std::fma(cutoff, cutoff_scale, 0.);
+        const double error = std::fma(cutoff, cutoff_scale, -converted);
         int exponent = 0;
         const double radius = std::frexp(converted, &exponent);
         const double tail = std::scalbn(error, -exponent);
         std::ranges::fill(cn, 0.);
         for_each([&](int i, int j, const Grad3&, double r, double contact) {
             // A skin entry or a closer periodic copy cannot extend the cutoff.
-            if (!within_cutoff(positions[i], positions[j], box, exponent, radius, tail))
+            if (!within_cutoff(positions[i], positions[j], box, position_scale, exponent, radius, tail))
                 throw std::runtime_error("GFN2: increase the NeighborList cutoff to cover the unwrapped molecule");
             const double count = cn_count(r, contact);
             cn[i] += count;
