@@ -372,10 +372,13 @@ vertices of the new face. This prevents overlap with a nearly parallel
 face. For projected faces the tolerance uses the projected normal so
 that nearly parallel bisectors still resolve narrow cuts.
 To preserve thin slabs in long boxes, both methods solve the cutting
-plane equation for a coordinate that varies along the edge. They choose
-the varying coordinate with the largest absolute normal component
-and interpolate the others. This avoids subtracting two large distances
-to locate an intersection near the middle of a long edge.
+plane equation for the coordinate with the largest absolute normal
+component. If that coordinate is fixed along the edge, they instead
+consider the axis with the largest change in the dot product. For a
+cut \(n\cdot p=c\) with fixed coordinate \(p_j\), they solve for this
+other coordinate only when \(|n_d\Delta p_d|>|c|+|n_jp_j|\).
+For nearly parallel cuts, interpolating along the edge avoids dividing
+a small difference by a small normal component.
 Each clipped CPU face supplies an edge of the new face. Joining those
 edges at their shared endpoints takes at most \(O(k^2)\) comparisons.
 This preserves the boundary order even when distinct vertices on a

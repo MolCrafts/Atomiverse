@@ -28,8 +28,7 @@ class VoronoiSite
     // Adjacent faces traverse a crossing in opposite directions. Start
     // at the closer endpoint (inside on a tie) for identical rounding.
     // Interpolation across a long edge can cancel a thin cell's width.
-    // Solve n.p = h for the largest normal component along which
-    // the edge varies. Fixed coordinates already satisfy the edge.
+    // Solve n.p = h along the largest normal component when possible.
     template <int N>
     ATV_VORONOI_HD static void intersect(const double* a, const double* b, double da, double db, const double* n,
                                          double h, double* p)
@@ -41,8 +40,25 @@ class VoronoiSite
         int axis = 0;
         for (int d = 1; d < N; ++d)
         {
-            if (start[d] != end[d] && (start[axis] == end[axis] || std::abs(n[d]) > std::abs(n[axis])))
+            if (std::abs(n[d]) > std::abs(n[axis]))
                 axis = d;
+        }
+        if (start[axis] == end[axis])
+        {
+            // A fixed coordinate cannot recover a lost strip width.
+            // Solve along the edge only if its projected span dominates
+            // the offset. Otherwise division amplifies cancellation
+            // between the offset and the fixed term on nearly parallel cuts.
+            double scale = std::abs(h) + std::abs(n[axis] * start[axis]);
+            for (int d = 0; d < N; ++d)
+            {
+                const double span = std::abs(n[d] * (end[d] - start[d]));
+                if (span > scale)
+                {
+                    scale = span;
+                    axis = d;
+                }
+            }
         }
         for (int d = 0; d < N; ++d)
         {
@@ -51,7 +67,7 @@ class VoronoiSite
             p[d] = std::fma(t, end[d] - start[d], start[d]);
             h = std::fma(-n[d], p[d], h);
         }
-        p[axis] = h / n[axis];
+        p[axis] = start[axis] == end[axis] ? start[axis] : h / n[axis];
     }
 
     ATV_VORONOI_HD int index(int d, double x, double length, int bins)

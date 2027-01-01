@@ -181,6 +181,7 @@ void check_oblique_cells()
     // Equal x and y displacements can put two distinct intersections
     // at the same rounded polar angle on a long, narrow face.
     for (const auto& [lengths, near, far] : {
+             std::array{Point{100000., 100., 1.}, Point{3e-11, 7e-11, 1.1e-6}, Point{17500., 23., 0.5}},
              std::array{Point{100000., 1., 1.}, Point{1.5e-10, 7e-11, 1.5e-5}, Point{33300., 0.25, 0.75}},
              std::array{Point{1e6, 1e6, 1.}, Point{1e-4, 1e-4, 1e-12}, Point{5e5, 333000., 0.75}},
          })
