@@ -261,7 +261,7 @@ void Dftb3Density::publish(Frame& f, const std::vector<double>& q, bool want_for
 {
     if (stress && (!images || !lattice || mesh))
         throw std::logic_error("DFTB3: Gamma stress requires a full periodic NeighborList");
-    if (want_forces || stress)
+    if (want_forces || stress != nullptr)
     {
         if (!force)
             throw std::logic_error("DFTB3: prepare derivative storage before requesting forces or stress");
@@ -401,7 +401,7 @@ double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, boo
     std::optional<Molecular> local;
     if (!launch_ctx)
     {
-        local.emplace(f, nullptr, *this, want_forces || stress);
+        local.emplace(f, nullptr, *this, want_forces || stress != nullptr);
     }
     else if (!workspace_)
     {
@@ -410,7 +410,7 @@ double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, boo
     auto& w = local ? *local : *workspace_;
     std::optional<FramePairs> snapshot;
     std::optional<internal::DftbImages> rows;
-    if (mesh_ || stress)
+    if (mesh_ || stress != nullptr)
     {
         const double reach = neighbor_cutoff() / w.density.angstrom_per_length();
         const double scale = w.density.angstrom_per_length() * units::kAngstromInBohr;

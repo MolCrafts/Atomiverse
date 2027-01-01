@@ -119,11 +119,11 @@ void update_density(cpu::Frame& frame, const DFTB3::Sampling& sampling, const KM
     DFTB3 method{DftbSkSet::ThreeOb, DftbBoundary::lattice};
     method.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
     method.set_k_points(sampling);
-    cpu::semiempirical::internal::Dftb3Density density(frame, method, want_forces || stress);
+    cpu::semiempirical::internal::Dftb3Density density(frame, method, want_forces || stress != nullptr);
     std::optional<cpu::NeighborList<>> neighbor;
     std::optional<cpu::FramePairs> pairs;
     std::optional<cpu::semiempirical::internal::DftbImages> rows;
-    if (method.as_neighbor_consumer() || stress)
+    if (method.as_neighbor_consumer() || stress != nullptr)
     {
         const double reach = method.neighbor_cutoff() / density.angstrom_per_length();
         if (run)
@@ -285,7 +285,8 @@ TEST(Dftb3Density, PublishPreservesIntensiveStressWhenReplicatingBeyondOrbitalRa
             frame.span(kAtom_atomic_number)[i] = water.span(kAtom_atomic_number)[i % 3];
             for (auto key : {kAtom_x, kAtom_y, kAtom_z})
                 frame.span(key)[i] = water.span(key)[i % 3];
-            frame.span(kAtom_x)[i] += 16. * (i / 3);
+            const int copy = i / 3;
+            frame.span(kAtom_x)[i] += 16. * copy;
             frame.span(kAtom_fx)[i] = 42.;
         }
         for (int i = 0; i < copies; ++i)

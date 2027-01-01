@@ -29,8 +29,10 @@ ATV_PERF_CASE(s, {"semiempirical.dftb3-stress-cpu",
     for (int a = 0; a < frame.nlocal(); ++a)
     {
         const int copy = a / 3;
-        const auto shift = cell * Vec3{static_cast<double>(copy / (n * n)), static_cast<double>(copy / n % n),
-                                       static_cast<double>(copy % n)};
+        const int ix = copy / (n * n);
+        const int iy = copy / n % n;
+        const int iz = copy % n;
+        const auto shift = cell * Vec3{static_cast<double>(ix), static_cast<double>(iy), static_cast<double>(iz)};
         frame.span(kAtom_atomic_number)[a] = a % 3 == 0 ? 8 : 1;
         frame.span(kAtom_x)[a] = xyz[a % 3][0] + shift[0];
         frame.span(kAtom_y)[a] = xyz[a % 3][1] + shift[1];
