@@ -81,6 +81,11 @@ def GFN1(
     list. In a driver, cover 50 Bohr (26.46 Å) and half the longest
     cell diagonal with the neighbor list.
     The returned energy is per cell. Forces follow the Frame units.
+    For a lattice, calc_stress(frame) returns compression-positive
+    (xx, yy, zz, xy, xz, yz) in Frame pressure units (eV/Å³ for electronic).
+    It includes D3(BJ) dispersion and uses tensor shear components.
+    The call writes the cell energy, charges and extensive virial
+    (frame.meta["stress"]). It preserves existing forces.
 
     Use method.set_solvation(ALPB("water")) for an aqueous solution and
     method.set_solvation(None) for vacuum. ALPB uses equal volumes of ideal gas

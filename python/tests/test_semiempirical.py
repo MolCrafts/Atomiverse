@@ -1541,6 +1541,22 @@ def test_gfn1_borrowed_evaluate_retry():
         np.testing.assert_array_equal(frame["atoms"]["x"], xyz[:, 0])
 
 
+@pytest.mark.parametrize("style, scale", [("electronic", 1.0), ("metal", 1.602176634e6)])
+def test_gfn1_periodic_stress(style, scale):
+    frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 6.0)
+    frame.meta["units_style"] = style
+    method = atv.semiempirical.GFN1(boundary=atv.semiempirical.DftbBoundary.lattice)
+    stress = np.asarray(method.calc_stress(frame))
+    assert stress.shape == (6,)
+    assert np.isfinite(stress).all()
+    # 1 eV/Å³ = 1.602176634e6 bar. The Frame stores an extensive virial in eV.
+    np.testing.assert_allclose(stress / scale, np.asarray(frame.meta["stress"]) / 6.0**3, atol=1e-12)
+    assert method.last_energy() == frame.meta["energy"]
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    with pytest.raises(ValueError, match="lattice"):
+        atv.semiempirical.GFN1().calc_stress(frame)
+
+
 def test_gfn1_periodic_frame():
     frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 6.0)
     lattice = atv.semiempirical.DftbBoundary.lattice

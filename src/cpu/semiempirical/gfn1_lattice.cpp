@@ -84,13 +84,13 @@ void weights(const gpw::D3MolecularReference& ref, gpw::D3MolecularWorkspace& d3
 
 Gfn1Lattice::Gfn1Lattice(const Box& box, const Gfn1System& sys, double angstrom)
     : grid_(box, sys.n_at, angstrom), bohr_(angstrom * units::kAngstromInBohr), exponent_(sys.n_sh),
-      dgamma_(sys.gamma.size()), seen_(sys.n_at), sites_(sys.n_at)
+      dgamma_(sys.gamma.size()), gamma_strain_(sys.gamma.size()), seen_(sys.n_at), sites_(sys.n_at)
 {
     for (int i = 0; i < sys.n_sh; ++i)
         exponent_[i] = std::ranges::min_element(sys.sh[i].prim, {}, &basis::Prim::a)->a;
 }
 
-double Gfn1Lattice::dispersion(Gfn1System& sys, gpw::D3MolecularWorkspace& d3, std::vector<Triple>& grad) const
+double Gfn1Lattice::dispersion(Gfn1System& sys, gpw::D3MolecularWorkspace& d3, std::vector<Triple>& grad)
 {
     const auto& ref = gpw::d3_molecular_reference();
     for (int a = 0; a < sys.n_at; ++a)
@@ -124,6 +124,8 @@ double Gfn1Lattice::dispersion(Gfn1System& sys, gpw::D3MolecularWorkspace& d3, s
             sys.dEdcn[a] += factor * da * e;
             sys.dEdcn[b] += factor * db * e;
             scatter(grad, a, b, image.r, factor * c6 * slope);
+            if (stress_)
+                add_dyad(strain_, image.r, image.r, factor * c6 * slope);
         });
     }
     return energy;
@@ -133,6 +135,8 @@ double Gfn1Lattice::geometry(const LaunchContext& ctx, Gfn1System& sys, gpw::D3M
                              std::vector<Triple>& grad, bool derivatives)
 {
     grid_.update(ctx);
+    stress_ = ctx.stress_requested;
+    strain_.fill(0.);
     const auto x = ctx.frame.span(kAtom_x);
     const auto y = ctx.frame.span(kAtom_y);
     const auto z = ctx.frame.span(kAtom_z);
@@ -157,7 +161,10 @@ double Gfn1Lattice::geometry(const LaunchContext& ctx, Gfn1System& sys, gpw::D3M
             const double exponent = std::sqrt(ea.alpha * eb.alpha * r) * r;
             const double energy = weight * ea.zeff * eb.zeff * std::exp(-exponent) / r;
             rep += energy;
-            scatter(grad, a, b, image.r, -energy * (1 + kGfn1RepKExp * exponent) / image.squared);
+            const double slope = -energy * (1 + kGfn1RepKExp * exponent) / image.squared;
+            scatter(grad, a, b, image.r, slope);
+            if (stress_)
+                add_dyad(strain_, image.r, image.r, slope);
         });
     }
     for (int i = 0; i < sys.n_sh; ++i)
@@ -210,7 +217,8 @@ double inverse_hardness_squared(const basis::Shell& i, const basis::Shell& j)
 // Split the first two terms of (r^2+h^2)^(-1/2) into Ewald sums.
 // What remains decays as r^-5. For r <= 40 Bohr combine the direct
 // Gaussian terms with the remainder before subtracting singular powers.
-void real_space(Gfn1System& sys, std::span<Triple> derivative, int a, int b, const Triple& d, double r2, double alpha)
+void real_space(Gfn1System& sys, std::span<Triple> derivative, std::span<Strain> strain, int a, int b, const Triple& d,
+                double r2, double alpha)
 {
     const double r = std::sqrt(r2);
     const double u = alpha == 0 ? 0 : 2 * alpha / std::sqrt(kPi) * std::exp(-alpha * alpha * r2);
@@ -230,6 +238,8 @@ void real_space(Gfn1System& sys, std::span<Triple> derivative, int a, int b, con
                 const double slope = long3 - ko * ko * ko - 1.5 * h2 * long5;
                 for (int k = 0; k < 3; ++k)
                     derivative[ij][k] += slope * d[k];
+                if (!strain.empty())
+                    add_dyad(strain[ij], d, d, slope);
             }
         }
     }
@@ -260,6 +270,8 @@ void Gfn1Lattice::electrostatics(Gfn1System& sys, bool derivatives)
     std::ranges::fill(sys.gamma, 0.);
     auto dg = derivatives ? std::span{dgamma_} : std::span<Triple>{};
     std::ranges::fill(dg, Triple{});
+    if (stress_)
+        std::ranges::fill(gamma_strain_, Strain{});
     for (int a = 0; a < sys.n_at; ++a)
     {
         ewald_block(sys, a, a, dg);
@@ -276,6 +288,7 @@ void Gfn1Lattice::electrostatics(Gfn1System& sys, bool derivatives)
 void Gfn1Lattice::ewald_block(Gfn1System& sys, int a, int b, std::span<Triple> dg)
 {
     const bool derivatives = !dg.empty();
+    auto ds = stress_ ? std::span{gamma_strain_} : std::span<Strain>{};
     const double alpha = grid_.alpha();
     const double volume = grid_.volume();
     const double zero1 = -kPi / (volume * alpha * alpha);
@@ -295,13 +308,15 @@ void Gfn1Lattice::ewald_block(Gfn1System& sys, int a, int b, std::span<Triple> d
         }
         if (a == b && r2 == 0.)
             continue; // The on-site hardness and self correction are added below.
-        real_space(sys, dg, a, b, d, r2, r2 <= 1600. ? alpha : 0.);
+        real_space(sys, dg, ds, a, b, d, r2, r2 <= 1600. ? alpha : 0.);
     }
     const double self = a == b ? 2 * alpha / std::sqrt(kPi) : 0.;
     double sum1 = zero1 - self;
     double sum3 = zero3 - 2. / 3. * alpha * alpha * self;
     Triple d1{};
     Triple d3{};
+    Strain strain1{};
+    Strain strain3{};
     for (const auto& wave : grid_.waves())
     {
         const auto& g = wave.g;
@@ -309,6 +324,13 @@ void Gfn1Lattice::ewald_block(Gfn1System& sys, int a, int b, std::span<Triple> d
         const double c = std::cos(phase);
         sum1 += wave.w * c;
         sum3 += wave.w3 * c;
+        // At fixed fractional coordinates the phase is invariant. Only
+        // the reciprocal vector length and the inverse volume change.
+        if (stress_)
+        {
+            add_dyad(strain1, g, g, wave.slope * c);
+            add_dyad(strain3, g, g, wave.w * c);
+        }
         if (derivatives)
         {
             const double s = std::sin(phase);
@@ -318,6 +340,12 @@ void Gfn1Lattice::ewald_block(Gfn1System& sys, int a, int b, std::span<Triple> d
                 d3[k] -= wave.w3 * s * g[k];
             }
         }
+    }
+    // The zero modes scale with inverse volume. The self corrections do not.
+    for (int k = 0; k < 3; ++k)
+    {
+        strain1[k] -= sum1 + self;
+        strain3[k] -= sum3 + 2. / 3. * alpha * alpha * self;
     }
     for (int i = sys.atom_sh0[a]; i < sys.atom_sh0[a + 1]; ++i)
     {
@@ -333,6 +361,11 @@ void Gfn1Lattice::ewald_block(Gfn1System& sys, int a, int b, std::span<Triple> d
                 for (int k = 0; k < 3; ++k)
                     dg[ij][k] += d1[k] - .5 * h2 * d3[k];
             }
+            if (stress_)
+            {
+                for (std::size_t k = 0; k < strain_.size(); ++k)
+                    ds[ij][k] += strain1[k] - .5 * h2 * strain3[k];
+            }
         }
     }
 }
@@ -342,14 +375,28 @@ void Gfn1Lattice::gradient(Gfn1System& sys, const linalg::RealMatrix& p, const l
 {
     for (int a = 0; a < sys.n_at; ++a)
     {
-        for (int b : sites(a))
-        {
+        const auto contract = [&](int b) {
+            const double weight = Gfn2Lattice::weight(a, b);
             for (int i = sys.atom_sh0[a]; i < sys.atom_sh0[a + 1]; ++i)
             {
                 for (int j = sys.atom_sh0[b]; j < sys.atom_sh0[b + 1]; ++j)
-                    scatter(grad, a, b, dgamma_[static_cast<std::size_t>(i) * sys.n_sh + j], q[i] * q[j]);
+                {
+                    const auto ij = static_cast<std::size_t>(i) * sys.n_sh + j;
+                    const double qq = q[i] * q[j];
+                    if (a != b)
+                        scatter(grad, a, b, dgamma_[ij], qq);
+                    if (stress_)
+                    {
+                        for (std::size_t k = 0; k < strain_.size(); ++k)
+                            strain_[k] += weight * qq * gamma_strain_[ij][k];
+                    }
+                }
             }
-        }
+        };
+        if (stress_)
+            contract(a);
+        for (int b : sites(a))
+            contract(b);
     }
     for (int a = 0; a < sys.n_at; ++a)
     {
@@ -373,12 +420,17 @@ void Gfn1Lattice::gradient(Gfn1System& sys, const linalg::RealMatrix& p, const l
                                     const int nu = sj.ao0 + t;
                                     const double density = p(mu, nu);
                                     chain += density * s;
+                                    const double factor = 2 * (density * (h * scale + shift) - w(mu, nu));
                                     if (a != b)
-                                        scatter(grad, a, b, ds, 2 * (density * (h * scale + shift) - w(mu, nu)));
+                                        scatter(grad, a, b, ds, factor);
+                                    if (stress_)
+                                        add_dyad(strain_, ds, image.r, weight * factor);
                                 }
                             }
                             if (a != b)
                                 scatter(grad, a, b, image.r, 2 * chain * h * slope);
+                            if (stress_)
+                                add_dyad(strain_, image.r, image.r, 2 * weight * chain * h * slope);
                             sys.dEdcn[a] -= weight * chain * scale * si.kcn;
                             sys.dEdcn[b] -= weight * chain * scale * sj.kcn;
                         });
@@ -390,13 +442,14 @@ void Gfn1Lattice::gradient(Gfn1System& sys, const linalg::RealMatrix& p, const l
     {
         grid_.row(a, kShortRangeBohr, [&](const Image& image) {
             const int b = image.atom;
-            if (a == b)
-                return;
             const double r = std::sqrt(image.squared);
             const double rc = basis::d3_rcov_bohr(sys.el[a]->z) + basis::d3_rcov_bohr(sys.el[b]->z);
             const double f = pair_cn(r, rc, kGfn1D3k1);
-            scatter(grad, a, b, image.r,
-                    -(sys.dEdcn[a] + sys.dEdcn[b]) * f * (1 - f) * kGfn1D3k1 * rc / (image.squared * r));
+            const double slope = -(sys.dEdcn[a] + sys.dEdcn[b]) * f * (1 - f) * kGfn1D3k1 * rc / (image.squared * r);
+            if (a != b)
+                scatter(grad, a, b, image.r, slope);
+            if (stress_)
+                add_dyad(strain_, image.r, image.r, Gfn2Lattice::weight(a, b) * slope);
         });
     }
 }

@@ -12,6 +12,7 @@ class Gfn1Lattice
 {
   public:
     Gfn1Lattice(const Box& box, const Gfn1System& sys, double angstrom);
+    [[nodiscard]] const Strain& strain() const { return strain_; }
     void prepare(const Box& box) { grid_.prepare(box); }
     double geometry(const LaunchContext& ctx, Gfn1System& sys, gpw::D3MolecularWorkspace& d3, std::vector<Triple>& grad,
                     bool derivatives);
@@ -23,10 +24,13 @@ class Gfn1Lattice
     double bohr_;
     std::vector<double> exponent_;
     std::vector<Triple> dgamma_;
+    std::vector<Strain> gamma_strain_;
+    Strain strain_{};
+    bool stress_ = false;
     std::vector<int> seen_, sites_;
     std::span<const int> sites(int a);
     void electrostatics(Gfn1System& sys, bool derivatives);
     void ewald_block(Gfn1System& sys, int a, int b, std::span<Triple> dg);
-    double dispersion(Gfn1System& sys, gpw::D3MolecularWorkspace& d3, std::vector<Triple>& grad) const;
+    double dispersion(Gfn1System& sys, gpw::D3MolecularWorkspace& d3, std::vector<Triple>& grad);
 };
 } // namespace ATV::cpu::semiempirical::internal
