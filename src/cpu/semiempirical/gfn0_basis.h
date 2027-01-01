@@ -252,8 +252,10 @@ inline void build_basis(const std::vector<const Gfn0Element*>& el, int n_at, std
         const auto& e = *el[static_cast<std::size_t>(a)];
         // The Cartesian path is restricted independently of the spherical basis.
         if (e.z != 1 && e.z != 6 && e.z != 7 && e.z != 8)
+        {
             throw std::runtime_error("GFN0: unsupported element Z=" + std::to_string(e.z) +
                                      " in the Cartesian s/p basis (H/C/N/O only)");
+        }
         double val_s_a[8] = {};
         double val_s_c[8] = {};
         int val_s_n = 0;

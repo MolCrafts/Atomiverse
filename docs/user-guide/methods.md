@@ -787,8 +787,9 @@ PM3, DFTB0, GFN0 and GFN1.
   an explicit `atv.semiempirical.KPointList` to `method.set_k_points`.
   The default samples Γ alone.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
-  analytic forces and an FD Hessian. GFN0 accepts isolated molecules containing H, C, N, O, P and S.
-  See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn0-xtb.md#phosphine-sulfide).
+  analytic forces and an FD Hessian. GFN0 accepts isolated molecules containing H, C, N, O, F, P, S and Cl.
+  See the [chlorofluoromethane cation](../tutorial/methods/semiempirical-gfn0-xtb.md#chlorofluoromethane-cation)
+  and the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn0-xtb.md#phosphine-sulfide).
   For a radical with one
   unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
   [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).

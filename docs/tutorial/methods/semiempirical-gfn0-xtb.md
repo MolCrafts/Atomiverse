@@ -9,7 +9,7 @@ successor.
 
 ## Energy, charges and forces in Python
 
-Use `atv.semiempirical.GFN0(charge=0, multiplicity=1)` for isolated H/C/N/O/P/S
+Use `atv.semiempirical.GFN0(charge=0, multiplicity=1)` for isolated H/C/N/O/F/P/S/Cl
 molecules. Set the net molecular charge in elementary charges and the spin
 multiplicity \(M=2S+1\) at construction. The default singlet requires an even
 number of valence electrons. For a radical with one unpaired electron,
@@ -126,6 +126,39 @@ print(ion.calc_forces(frame))  # eV/Å
 print(frame.meta["energy"], frame["atoms"]["charge"])  # eV and e
 ```
 
+### Chlorofluoromethane cation
+
+Fluorine and chlorine each contribute seven valence electrons. Fluorine
+uses a 2s shell with four Gaussian primitives and a 2p shell with three.
+Chlorine also has a [3d shell](#real-d-orbitals). The C–F bond contributes
+to the polar-bond short-range correction. The C–Cl bond is outside its
+element range.
+
+Removing one electron from neutral \(\mathrm{CH_2FCl}\) leaves 19 valence
+electrons. Set the charge to +1 e and the multiplicity to 2 for the doublet.
+The coordinates below are in Å. The default temperature is 0 K.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([6, 17, 9, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 0.08, 1.36, -0.50, -0.57]))
+atoms.insert("y", np.array([0.0, -0.06, 0.09, 0.91, -0.84]))
+atoms.insert("z", np.array([0.0, 1.83, -0.47, -0.33, -0.42]))
+frame["atoms"] = atoms
+
+ion = atv.semiempirical.GFN0(charge=1, multiplicity=2)
+forces = ion.calc_forces(frame)
+print(frame.meta["energy"])  # eV
+print(frame["atoms"]["charge"].sum())  # +1 e
+print(forces)  # eV/Å, in the order C, Cl, F, H, H
+```
+
 ## C++ entry points
 
 The concrete method is `cpu::semiempirical::GFN0{charge, multiplicity, electronic_temperature}`
@@ -160,7 +193,7 @@ E = E_{\mathrm{H0}} + E_{\mathrm{rep}} + E_{\mathrm{IES}} + E_{\mathrm{D4}} + E_
 
 Parameter path: static tables → erf coordination numbers → EEQ charges →
 shifted atomic levels \(\varepsilon_{A\ell}\) → \(H/S\) → generalized eigen →
-band energy + classical terms, with static H/C/N/O/P/S tables in
+band energy + classical terms, with static H/C/N/O/F/P/S/Cl tables in
 `basis_data/gfn0_tables.h`.
 Unsupported \(Z\) throws.
 
@@ -187,7 +220,7 @@ then \(\mathrm{CN}_A=\ln(1+e^{\mathrm{CN}_{\max}})-\ln(1+e^{\mathrm{CN}_{\max}-\
 
 ### Real d orbitals
 
-P and S each have a 3s, 3p and 3d shell with four, three and four
+P, S and Cl each have a 3s, 3p and 3d shell with four, three and four
 Gaussian primitives, respectively. They span nine orbitals per atom.
 The d shell enters the valence coupling even though its reference
 population is zero. Relative to a normalized Cartesian square, the
@@ -247,8 +280,8 @@ oracle_version: 6.7.1
 
 ## Limitations
 
-- **H/C/N/O/P/S tables only.** Unsupported \(Z\) throws with a how-to; not a
-  silent skip.
+- **H/C/N/O/F/P/S/Cl tables only.** Other atomic numbers raise an error. See the
+  [roadmap](../../roadmap/semiempirical.md#3-extended-tight-binding-xtb) for backend coverage.
 - **Restricted orbitals.** Both spins see the same Hamiltonian.
 - **Water has no SRB**, so the forces and the Hessian below do not test it.
 - **No PBC / solvent (ALPB/GBSA, CPCM-X) / sTDA.** GFN-FF is a
@@ -324,7 +357,7 @@ eval.run(frame);
 | Path | Role |
 | ---- | ---- |
 | `gfn0.h` | Public `GFN0` (`charge`, `multiplicity`, `electronic_temperature`) |
-| `basis_data/gfn0_tables.h` | Static H/C/N/O/P/S GFN0 rows + global scales |
+| `basis_data/gfn0_tables.h` | Static H/C/N/O/F/P/S/Cl GFN0 rows + global scales |
 | `src/cpu/semiempirical/gfn0.cpp` | EEQ + EHT + analytic \(\nabla E\) (HF+Pulay, CN/\(q\), rep, D4, SRB) |
 
 ### Validation (xtb)
