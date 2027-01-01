@@ -85,6 +85,17 @@ void check_periodic_slabs()
     f.span(ATV::kAtom_x)[2] = 3;
     check_volumes<Method>(f, std::array{40., 56., 64.}, 1e-9);
 
+    // One site is an image of zero. Its two separations straddle the
+    // displacement where one double-precision spacing approaches 1e-6 Å.
+    // The gaps are 2.1, 3.1 and 4.8 Å in either direction of translation.
+    for (const double sign : {-1., 1.})
+    {
+        f.span(ATV::kAtom_x)[0] = sign * 4503599630.;
+        f.span(ATV::kAtom_x)[1] = sign * 2.1;
+        f.span(ATV::kAtom_x)[2] = sign * 5.2;
+        check_volumes<Method>(f, std::array{55.2, 41.6, 63.2}, 1e-9);
+    }
+
     // A common translation preserves the gaps of 2, 3 and 5.1 Å.
     f.box = ATV::cpu::Box::orthorhombic(10.1, 4, 4);
     for (const double shift : {0., 4503599625.})
@@ -160,12 +171,19 @@ void check_periodic_pairs()
     f.span(ATV::kAtom_z)[1] = 1e-6;
     check_volumes<Method>(f, std::array{80., 80.}, 1e-9);
 
+    // Subtracting before reduction would round 1.1e-6 Å down to 2^-20 Å.
+    f.span(ATV::kAtom_x)[0] = 4503599630.;
+    f.span(ATV::kAtom_x)[1] = 10.0000011;
+    f.span(ATV::kAtom_y)[1] = 0;
+    f.span(ATV::kAtom_z)[1] = 0;
+    check_volumes<Method>(f, std::array{80., 80.}, 1e-9);
+    f.span(ATV::kAtom_x)[1] = 10.0000009;
+    EXPECT_THROW((void)Method{}.volumes(f), std::runtime_error);
+
     // Adjacent doubles here are only 2^-20 Å apart, below the cutoff.
     f.box = ATV::cpu::Box::orthorhombic(10.4, 4, 4);
     f.span(ATV::kAtom_x)[0] = 4503599627.370496;
     f.span(ATV::kAtom_x)[1] = 4503599627.370495;
-    f.span(ATV::kAtom_y)[1] = 0;
-    f.span(ATV::kAtom_z)[1] = 0;
     EXPECT_THROW((void)Method{}.volumes(f), std::runtime_error);
 
     f.box = ATV::cpu::Box::orthorhombic(100000, 100000, 1);

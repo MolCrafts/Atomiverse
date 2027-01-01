@@ -342,15 +342,19 @@ on axis \(d\). A neighbor image at displacement \(a\) keeps points with
 period toward the origin makes it at least as close to every point in the
 cuboid. This leaves at most eight images per other site.
 
-The search visits each periodic bin at most once per pass. For each
-candidate pair, it applies the minimum-image convention to the coordinate
-difference. Using the original difference avoids rounding separately
-wrapped sites across the coincidence threshold. Nearby sites retain their
-separation even after a large common translation. If the rounding error
-in the difference can reach the threshold, the search reduces both
-coordinates by whole periods before subtracting them again. This keeps
-a small coordinate from being lost next to a large one.
-The nearest remainder keeps each displacement within half a period.
+The search visits each periodic bin at most once per pass. On each axis
+it places every site in the same interval \([-L/2,L/2]\) before subtracting
+positions. This preserves small gaps even when only one site has moved
+by many box lengths. If the shorter path crosses the seam, the algorithm
+adds the two distances to the seam. Each displacement then lies within
+half a period.
+
+At the 1e-6 Å coincidence cutoff, rounding the original difference and
+wrapping the sites separately can give opposite decisions. Within the
+1e-12 Å plane tolerance of the cutoff, the original difference decides
+when its rounding error is bounded by that tolerance. This decision
+does not move the bisectors.
+
 For a nonzero component \(d\) of the nearest displacement, the other
 possible component is \(d-\operatorname{sign}(d)L\). Combining these
 choices retains both bisectors even at half a period.

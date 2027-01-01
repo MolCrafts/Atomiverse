@@ -12,9 +12,7 @@
 namespace ATV::observe::internal
 {
 
-/// Bins locate candidates. Bisectors use the original relative coordinate:
-/// subtracting two separately wrapped positions can change which side of
-/// the coincidence threshold a pair lies on.
+/// A site in the centred periodic box and its spatial bin.
 class VoronoiSite
 {
   public:
@@ -29,8 +27,10 @@ class VoronoiSite
 
     ATV_VORONOI_HD int index(int d, double x, double length, int bins)
     {
-        const double r = std::fmod(x, length);
-        position_[d] = x;
+        // Reduce once per site, so every bisector uses the same coordinates.
+        const double r = std::remainder(x, length);
+        position_[d] = r;
+        original_[d] = x;
         const double wrapped = r < 0 ? r + length : r;
         const int i = static_cast<int>(wrapped / length * bins);
         bin_[d] = i < bins ? i : bins - 1;
@@ -63,23 +63,31 @@ class VoronoiSite
         double dr[3];
         for (int d = 0; d < 3; ++d)
         {
-            const double length = box.length(d);
-            // Nearby coordinates retain their difference even far from the
-            // origin. If the difference can lose a whole cutoff, reduce
-            // both endpoints so a small partner still contributes.
-            double delta = other.position_[d] - position_[d];
-            if (std::abs(delta) * DBL_EPSILON >= kCoincident)
-                delta = std::remainder(other.position_[d], length) - std::remainder(position_[d], length);
-            // Rounding a quotient can leave the wrong nearest image.
-            dr[d] = delta;
-            if (std::abs(delta) > 0.5 * length)
-            {
-                dr[d] =
-                    std::abs(delta) <= length ? delta - std::copysign(length, delta) : std::remainder(delta, length);
-            }
+            const double half = 0.5 * box.length(d);
+            const double a = position_[d];
+            const double b = other.position_[d];
+            dr[d] = b - a;
+            // Across the seam, subtract the boundary from each endpoint
+            // first. Rounding b - a to a full period would erase the gap.
+            if (std::abs(dr[d]) > half)
+                dr[d] = (b - std::copysign(half, b)) - (a - std::copysign(half, a));
         }
         const double r = distance(dr[0], dr[1], dr[2]);
-        if (r < kCoincident)
+        double separation = r;
+        const double tolerance = plane_tolerance(0, 1);
+        if (std::abs(r - kCoincident) <= tolerance)
+        {
+            // Preserve the input-difference convention at the cutoff only
+            // where subtraction resolves the plane tolerance.
+            double relative[3];
+            for (int d = 0; d < 3; ++d)
+            {
+                const double delta = other.original_[d] - original_[d];
+                relative[d] = std::abs(delta) * DBL_EPSILON <= tolerance ? std::remainder(delta, box.length(d)) : dr[d];
+            }
+            separation = distance(relative[0], relative[1], relative[2]);
+        }
+        if (separation < kCoincident)
             return false;
         if (r > range)
             return true;
@@ -115,6 +123,7 @@ class VoronoiSite
     }
 
     double position_[3];
+    double original_[3];
     int bin_[3];
 };
 
