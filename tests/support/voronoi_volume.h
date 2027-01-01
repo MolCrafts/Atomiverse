@@ -180,10 +180,14 @@ void check_oblique_cells()
         ASSERT_EQ(v.size(), 3u);
         EXPECT_NEAR(std::accumulate(v.begin(), v.end(), 0.), f.box.volume(), 1e-10 * f.box.volume());
         if (original.empty())
+        {
             original = v;
+        }
         else
+        {
             for (std::size_t i = 0; i < v.size(); ++i)
                 EXPECT_NEAR(v[i], original[i], 1e-9 * original[i]);
+        }
         if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
             compare_voronoi_volumes(f, v);
     } while (std::ranges::next_permutation(axes).found);
