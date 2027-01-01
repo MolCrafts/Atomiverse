@@ -278,3 +278,55 @@ TEST(Dftb3Density, PopulationsUseThermalDensityForPolarMolecule)
         pin.expect_forces(frame);
     }
 }
+
+// DFTB+ 26.1 results.tag, isolated 3ob-3-1 H(s), C/O(sp), ThirdOrderFull,
+// DampXH 4, published derivatives, SCC 1e-10 e, Fermi 0 K. Coordinates in
+// Angstrom times 1.8897261245650618 for Bohr input. Neutral charges are
+// stationary by symmetry. Check a single density update without mixing.
+TEST(Dftb3Density, DiagonalizeSharesOnlyTheDegenerateFrontierAtZeroTemperature)
+{
+    const DFTB3 method(DftbSkSet::ThreeOb, 0.);
+    auto check = [&](cpu::Frame& frame, const std::vector<double>& filling, double free_ev, double fx, double fy) {
+        units::annotate(frame, "electronic");
+        cpu::semiempirical::internal::Dftb3Density density(frame, method, true);
+        const double repulsion = density.prepare_geometry(frame, method, basis_data::k3obHubbardDerivsHa);
+        const std::vector<double> neutral(frame.nlocal());
+        std::vector<double> next(neutral.size());
+        density.shift(neutral);
+        density.diagonalize();
+        const auto occ = density.occupations();
+        ASSERT_EQ(occ.size(), filling.size());
+        for (std::size_t i = 0; i < occ.size(); ++i)
+        {
+            EXPECT_NEAR(occ[i], filling[i], 1e-5) << "orbital " << i;
+        }
+        EXPECT_LT(density.populations(neutral, next), 1e-5);
+        EXPECT_NEAR(density.energy_ev(next, repulsion).total, free_ev, 1e-5);
+        density.publish(frame, next, true, false, nullptr);
+        EXPECT_NEAR(frame.span(kAtom_fx)[0], fx, 1e-4);
+        EXPECT_NEAR(frame.span(kAtom_fy)[0], fy, 1e-4);
+    };
+
+    auto hydrogen = qm::make_h2(12.);
+    check(hydrogen, {1., 1.}, -12.985296040154, 0., 0.);
+    auto oxygen = qm::make_h2(1.21);
+    oxygen.span(kAtom_atomic_number)[0] = oxygen.span(kAtom_atomic_number)[1] = 8;
+    check(oxygen, {2., 2., 2., 2., 2., 1., 1., 0.}, -175.475033774800, -.060395580574, 0.);
+    cpu::Frame carbon(1);
+    carbon.span(kAtom_atomic_number)[0] = 6;
+    carbon.span(kAtom_x)[0] = carbon.span(kAtom_y)[0] = carbon.span(kAtom_z)[0] = 0.;
+    check(carbon, {2., .666666668348, .666666668348, .666666668348}, -38.054952141418, 0., 0.);
+
+    // Distort the square along y to lift the twofold degeneracy.
+    cpu::Frame h4(4);
+    for (int i = 0; i < 4; ++i)
+    {
+        h4.span(kAtom_atomic_number)[i] = 1;
+        h4.span(kAtom_x)[i] = i < 2 ? 0. : 1.;
+        h4.span(kAtom_y)[i] = i % 2 ? 1. : 0.;
+        h4.span(kAtom_z)[i] = 0.;
+    }
+    check(h4, {2., 1., 1., 0.}, -28.755446546099, -2.783496135387, -2.783496135387);
+    h4.span(kAtom_y)[1] = h4.span(kAtom_y)[3] = 1.01;
+    check(h4, {2., 2., 0., 0.}, -28.952940017667, 4.432254352338, -9.706102471322);
+}
