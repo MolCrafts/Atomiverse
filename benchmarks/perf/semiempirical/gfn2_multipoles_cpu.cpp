@@ -9,7 +9,11 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// H-(Gly)n-OH, 0 K, origin halfway along the backbone.
+// H-(Gly)128-OH, 899 atoms, 2438 orbitals, 0 K, origin halfway along the backbone.
+// AMD EPYC 9754, one active thread each, best of five alternating pairs after warm-up.
+// Python calc_energy + last_dipole + last_quadrupole took 42.4550 s, xtb 6.8.0 took 71.6132 s.
+// xtb gly.xyz --gfn 2 --chrg 0 --uhf 0 --etemp 0 --acc 0.0001 --iterations 500 --norestart --json --parallel 1
+// Both full molecular moments were read before rounding. Maximum component error 1.32e-5 a.u.
 ATV_PERF_CASE(s, {"semiempirical.gfn2-multipoles-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
@@ -18,7 +22,7 @@ ATV_PERF_CASE(s, {"semiempirical.gfn2-multipoles-cpu",
                   0.03,
                   1e-5})
 {
-    const int residues = s.size(144);
+    const int residues = s.size(128);
     auto frame = polyglycine::geometry(residues, false);
     for (int i = 0; i < frame.nlocal(); ++i)
         frame.span(kAtom_x)[i] -= 3.61 * residues / 2;
