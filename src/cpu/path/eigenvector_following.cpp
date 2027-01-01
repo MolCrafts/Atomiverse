@@ -143,6 +143,7 @@ class EigenvectorFollowing::Step final : public Optimizer
         };
         copy(positions);
         copy(forces);
+        search.write_charges(frame);
         frame.meta.get(kEnergy) = trial.meta.get(kEnergy);
         frame.meta.get(kStress) = trial.meta.get(kStress);
     }

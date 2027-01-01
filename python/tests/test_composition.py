@@ -32,12 +32,13 @@ def test_mean_field_node_registration_keeps_owner(workflow, method):
 
 @pytest.mark.parametrize("workflow", ["md", "minimize", "evaluate"])
 @needs("ATV_BUILD_MD", "ATV_BUILD_MINIMIZER", "ATV_BUILD_SEMIEMPIRICAL")
-def test_dftb_component_registration_keeps_owner(workflow):
+@pytest.mark.parametrize("method, table", [("DFTB2", "mio"), ("DFTB3", "threeob")])
+def test_dftb_component_registration_keeps_owner(workflow, method, table):
     drivers = {"md": lambda: atv.md.MD(dt=0.25), "minimize": atv.minimizer.Minimize, "evaluate": atv.Evaluate}
     driver = drivers[workflow]()
     if workflow == "minimize":
         driver.set_optimizer(atv.minimizer.LBFGS())
-    evaluator = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
+    evaluator = getattr(atv.semiempirical, method)(getattr(atv.semiempirical.DftbSkSet, table))
     before = sys.getrefcount(evaluator)
     driver.set_evaluator(evaluator)
     assert sys.getrefcount(evaluator) > before

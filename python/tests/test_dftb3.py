@@ -4,7 +4,7 @@ from pathlib import Path
 
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
@@ -194,3 +194,171 @@ def test_damping_lattice_reuse(water):
         assert np.max(np.abs(method.calc_forces(water) - original)) > 1e-4
     method.set_hydrogen_damping(4.0)
     np.testing.assert_allclose(method.calc_forces(water), original, atol=1e-9, rtol=0)
+
+
+@pytest.fixture
+def mobile_water(water):
+    water.meta["units_style"] = "metal"
+    atoms = water["atoms"]
+    atoms.insert("tag", np.arange(1, 4, dtype=np.int32))
+    atoms.insert("mass", np.array([15.9994, 1.00794, 1.00794]))
+    for axis in "xyz":
+        atoms[axis] += 5.0
+    return water
+
+
+def _threeob():
+    method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
+    method.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
+    method.set_convergence(1e-10)
+    return method
+
+
+def _check_snapshot(frame):
+    # Compare the driver output with a standalone call at
+    # the exported geometry. Keep the signs of all Cartesian components.
+    copy = frame.copy()
+    expected = _threeob().calc_forces(copy)
+    assert frame.meta["energy"] == pytest.approx(copy.meta["energy"], rel=0, abs=1e-5)
+    np.testing.assert_allclose(frame["atoms"]["charge"], copy["atoms"]["charge"], rtol=0, atol=1e-5)
+    for i, axis in enumerate("xyz"):
+        np.testing.assert_allclose(frame["atoms"]["f" + axis], expected[:, i], rtol=0, atol=1e-4)
+
+
+@needs("ATV_BUILD_MD")
+def test_verlet_continues_after_split_and_failed_setup(mobile_water):
+    split = mobile_water.copy()
+    method = _threeob()
+    driver = atv.md.MD(units="metal")
+    driver.set_integrator(atv.md.integrator.VelocityVerlet(1e-4))  # ps
+    driver.set_evaluator(method)
+    method.set_max_iter(1)
+    with pytest.raises(RuntimeError, match="SCC"):
+        driver.run(split, 0)
+    method.set_max_iter(200)
+    for _ in range(2):
+        driver.run(split, 2)
+        _check_snapshot(split)
+        assert method.last_scc_residual() <= method.tol
+
+    full = atv.md.MD(units="metal")
+    full.set_integrator(atv.md.integrator.VelocityVerlet(1e-4))
+    full.set_evaluator(_threeob())
+    full.run(mobile_water, 4)
+    for key in ("x", "y", "z", "vx", "vy", "vz"):
+        np.testing.assert_allclose(mobile_water["atoms"][key], split["atoms"][key], atol=1e-6, rtol=0)
+
+
+@needs("ATV_BUILD_MINIMIZER")
+def test_relaxation_exports_the_last_geometry(mobile_water):
+    method = _threeob()
+    method.calc_energy(mobile_water)
+    initial = mobile_water.meta["energy"]
+    driver = atv.minimizer.Minimize(units="metal")
+    driver.set_optimizer(atv.minimizer.LBFGS(alpha0=0.01))
+    driver.set_evaluator(method)
+    assert driver.run(mobile_water, 1).iterations == 1
+    assert mobile_water.meta["energy"] < initial
+    _check_snapshot(mobile_water)
+
+
+@needs("ATV_BUILD_PATH")
+def test_neb_borrows_one_method_per_image(mobile_water):
+    end = mobile_water.copy()
+    end["atoms"]["x"][1] += 0.08
+    band = atv.path.NEB(end, 3, 2.0)
+    with pytest.raises(ValueError, match="distinct"):
+        band.set_evaluator(_threeob())
+    band.set_evaluator([_threeob() for _ in range(3)])
+    assert band.run(mobile_water, 1) == 1
+    for image in band.images:
+        copy = image.copy()
+        _threeob().calc_energy(copy)
+        assert image.meta["energy"] == pytest.approx(copy.meta["energy"], abs=1e-5, rel=0)
+
+
+@needs("ATV_BUILD_PATH")
+@pytest.mark.parametrize("precharged", [False, True])
+@pytest.mark.parametrize("prescribed", [False, True])
+def test_neb_exports_dftb3_charges_per_image(mobile_water, precharged, prescribed):
+    if precharged:
+        _threeob().calc_energy(mobile_water)
+    end = mobile_water.copy()
+    end["atoms"]["x"][1] += 0.08
+    middle = mobile_water.copy()
+    middle["atoms"]["x"][1] += 0.03
+    band = atv.path.NEB(end, [middle] if prescribed else 3, 2.0)
+    methods = [_threeob() for _ in range(3)]
+    band.set_evaluator(methods)
+    band.run(mobile_water, 1)
+
+    # The endpoints have zero projected forces but still have their own SCC charges.
+    for image, method in zip(band.images, methods, strict=True):
+        reference = image.copy()
+        _threeob().calc_energy(reference)
+        expected = reference["atoms"]["charge"]
+        np.testing.assert_allclose(method.last_charges(), expected, atol=1e-5, rtol=0)
+        assert "charge" in image["atoms"]
+        np.testing.assert_allclose(image["atoms"]["charge"], expected, atol=1e-5, rtol=0)
+
+
+@needs("ATV_BUILD_MC")
+def test_rejected_translation_restores_electronic_state(mobile_water):
+    method = _threeob()
+    driver = atv.montecarlo.MC(1.0, seed=42, units="metal")
+    driver.set_mover(atv.montecarlo.TranslateMove(0.4))
+    driver.set_evaluator(method)
+    before = mobile_water.copy()
+    _threeob().calc_energy(before)
+    driver.run(mobile_water, 1)
+    assert driver.attempts() == 1 and driver.accepts() == 0
+    for axis in "xyz":
+        np.testing.assert_array_equal(mobile_water["atoms"][axis], before["atoms"][axis])
+    assert driver.current_energy() == pytest.approx(before.meta["energy"], abs=1e-5, rel=0)
+    assert method.last_energy() == pytest.approx(driver.current_energy(), abs=1e-5, rel=0)
+    np.testing.assert_allclose(method.last_charges(), before["atoms"]["charge"], rtol=0, atol=1e-5)
+    np.testing.assert_allclose(mobile_water["atoms"]["charge"], before["atoms"]["charge"], rtol=0, atol=1e-5)
+
+
+@needs("ATV_BUILD_VIB")
+def test_hessian_uses_borrowed_method(mobile_water):
+    method = _threeob()
+    driver = atv.vibration.Hessian()
+    driver.set_evaluator(method)
+    result = driver.run(mobile_water)
+    assert result.hessian.shape == (9, 9)
+    assert len(result.frequencies) == 3
+    assert 0 < method.last_scc_iterations() <= method.max_iter
+
+
+@needs("ATV_BUILD_PATH")
+def test_string_preserves_each_evaluated_charge_column(mobile_water):
+    end = mobile_water.copy()
+    end["atoms"]["x"][1] += 0.08
+    path = atv.path.StringMethod(3, max_iter=1)
+    path.set_evaluator(_threeob())
+    path.run(mobile_water, end)
+    for i in range(3):
+        _check_snapshot(path.image(i))
+
+
+@needs("ATV_BUILD_PATH")
+def test_eigenvector_following_exports_charges_before_hessian_probes(mobile_water):
+    search = atv.path.EigenvectorFollowing()
+    search.set_evaluator(_threeob())
+    search.run(mobile_water, 0)
+    _check_snapshot(mobile_water)
+
+
+@needs("ATV_BUILD_PATH")
+def test_irc_retains_charges_for_each_bent_water(mobile_water):
+    # Both signs of the bend lower the energy of linear water.
+    atoms = mobile_water["atoms"]
+    atoms["x"][:] = [5.0, 5.96, 4.04]
+    atoms["y"][:] = atoms["z"][:] = 5.0
+    path = atv.path.Irc(max_steps=1)
+    path.set_evaluator(_threeob())
+    path.run(mobile_water, np.array([0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0]))
+    for image in (path.forward_image, path.backward_image):
+        _check_snapshot(image(0))
+        _check_snapshot(image(1))
