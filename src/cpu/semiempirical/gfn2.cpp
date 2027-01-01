@@ -2539,7 +2539,9 @@ std::vector<double> GFN2::last_bond_orders() const
     };
     // 2 (Wα + Wβ) includes the spin density even for shared orbitals.
     if (spin_scale_ == 0. && n_occ_ == n_paired_)
+    {
         accumulate(alpha_, n_occ_, 4.);
+    }
     else
     {
         accumulate(alpha_, n_occ_, 2.);

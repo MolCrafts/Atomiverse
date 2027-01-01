@@ -35,6 +35,11 @@ ATV_PERF_CASE(s, {"semiempirical.gfn2-wiberg-cpu",
     s.measure(1, "call", run);
     s.metric("scc_iterations", method.last_scc_iterations(), "count");
     s.check_invariant("scc", method.last_scc_residual(), method.tol(), "e", "Maximum shell and multipole residual");
+    if (pairs == 280)
+    {
+        s.check_oracle("terminal_ch", orders.at(2), 0.9794181750605534, 1e-5, 0., "1",
+                       "xtb 6.8.0 wbo entry 1,3 on C560H562 at 0 K with --acc 0.0001");
+    }
     const auto n = static_cast<std::size_t>(frame.nlocal());
     s.check_invariant("terminal_symmetry", std::abs(orders.at(3) - orders.at(3 * n)), 0., "1",
                       "Exchanging the atom indices leaves the terminal C=C order unchanged");
