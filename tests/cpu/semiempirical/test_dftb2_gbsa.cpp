@@ -13,6 +13,30 @@ namespace
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
 
+// Check the public expressions without making a missing form break the whole test executable.
+template <class Solvent>
+void check_explicit_cavities(DFTB2& method)
+{
+    // A zero surface term leaves just the electrostatic reaction field.
+    EXPECT_TRUE((requires { method.set_solvation(Solvent{78.4, {{1, 1.2}}}); }));
+    // Request smoothing while keeping the default probe radius.
+    EXPECT_TRUE((requires {
+        method.set_solvation(
+            Solvent{.dielectric = 78.4, .radii = {{1, 1.2}}, .surface_tension = .002, .smoothing = .3});
+    }));
+}
+
+TEST(DFTB2, SetSolvationAcceptsExplicitCavityWithDefaults)
+{
+    DFTB2 method(DftbSkSet::MioSketch, DftbBoundary::cluster);
+    check_explicit_cavities<GBSA>(method);
+    EXPECT_NO_THROW(method.set_solvation(GBSA{78.4, {{1, 1.2}}, .002}));
+    EXPECT_NO_THROW(method.set_solvation(GBSA{78.4, {{1, 1.2}}, .002, 1.4}));
+    EXPECT_NO_THROW(method.set_solvation(GBSA{78.4, {{1, 1.2}}, .002, 1.4, .3}));
+    EXPECT_THROW(method.set_solvation(GBSA{78.4, {}, .002}), std::invalid_argument);
+    EXPECT_THROW(method.set_solvation(GBSA{78.4, {{1, 1.2}}, -.002}), std::invalid_argument);
+}
+
 TEST(DFTB2, LaunchGbsaRequiresCompleteMolecularList)
 {
     auto frame = atv_test::semiempirical::make_h2();
