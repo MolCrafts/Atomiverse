@@ -272,7 +272,7 @@ struct DFTB2::Workspace
 
     struct LcDensity
     {
-        std::vector<int> offsets, element;
+        std::vector<int> offsets, element, seen;
         std::vector<double> reference, input, output;
         linalg::RealMatrix gamma, long_range, delta, product, exchange;
     };

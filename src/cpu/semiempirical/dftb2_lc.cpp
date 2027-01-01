@@ -98,6 +98,7 @@ void DFTB2::Workspace::prepare_lc(const Frame& frame)
     const auto species = frame.span(kAtom_atomic_number);
     const auto atoms = static_cast<std::size_t>(frame.nlocal());
     state.element.resize(atoms);
+    state.seen.resize(atoms);
     state.offsets.assign(1, 0);
     state.reference.clear();
     double electrons = -static_cast<double>(owner->charge_);
@@ -168,6 +169,7 @@ double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* moun
     H0.fill(0.);
     S.fill(0.);
     terms.repulsive = 0.;
+    std::ranges::fill(state.seen, -1);
     auto set_kernel = [&](int a, int b, double r) {
         const double ua = ob2::elements[state.element[a]].hubbard_u;
         const double ub = ob2::elements[state.element[b]].hubbard_u;
@@ -191,9 +193,20 @@ double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* moun
         int count = 0;
         for (int index = 0; index < list->numneigh[a]; ++index)
         {
-            const int b = list->neighbors[list->firstneigh[a] + index];
-            if (b >= atoms || b == a)
+            // The parent list may contain only a periodic image of a
+            // partner, or several. Use each owner once, at its open position.
+            int b = list->neighbors[list->firstneigh[a] + index];
+            if (b >= atoms)
+            {
+                if (!mounted || !mounted->runtime.md.image_owner || b >= mounted->runtime.md.image_owner_rows)
+                    throw std::runtime_error("LC-DFTB requires local owners for every image");
+                b = mounted->runtime.md.image_owner[b];
+            }
+            if (b < 0 || b >= atoms)
+                throw std::runtime_error("LC-DFTB requires all atoms on one process");
+            if (b == a || state.seen[b] == a)
                 continue;
+            state.seen[b] = a;
             ++count;
             const double dx = x[b] - x[a], dy = y[b] - y[a], dz = z[b] - z[a];
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
