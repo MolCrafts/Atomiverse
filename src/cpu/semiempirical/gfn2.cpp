@@ -1372,7 +1372,9 @@ void GFN2::Evaluation::diagonalize(Channel& channel, int columns)
             entropy *= 2.;
         }
         else
+        {
             entropy += internal::Gfn1Filling::channel(levels, width_eh, n_paired, 1, beta);
+        }
         for (int i = 0; i < n_ao; ++i)
             occupations[U(i)] = alpha[U(i)] + beta[U(i)];
         active = active_columns(occupations);
@@ -1481,7 +1483,8 @@ void GFN2::Evaluation::thermal_response()
     };
     // P holds ΔH C. Project just the lower triangle in column panels.
     constexpr int panel = 128;
-    std::array<double, 2> trace{}, susceptibility{};
+    std::array<double, 2> trace{};
+    std::array<double, 2> susceptibility{};
     for (int j = 0; j < n_ao; j += panel)
     {
         const int count = std::min(n_ao - j, panel);
@@ -1507,8 +1510,10 @@ void GFN2::Evaluation::thermal_response()
     // Each spin has its own chemical potential. A full or empty channel has zero response.
     std::array<double, 2> shifts{};
     for (std::size_t spin = 0; spin < 2; ++spin)
+    {
         if (susceptibility[spin] != 0.)
             shifts[spin] = trace[spin] / susceptibility[spin];
+    }
     // Store half the diagonal so C L Cᵀ plus its transpose gives P + δP.
     for (int i = 0; i < n_ao; ++i)
     {
@@ -2731,8 +2736,10 @@ std::vector<double> GFN2::last_bond_orders() const
         {
             const double occupation = f[static_cast<std::size_t>(j)];
             if (occupation != 1.)
+            {
                 for (int i = 0; i < dim; ++i)
                     sc(i, j) *= occupation;
+            }
         }
         gemm('N', 'T', dim, dim, occupied, 1., c.data(), dim, sc.data(), dim, 0., ps.data(), dim);
         for (std::size_t mu = 0; mu < n; ++mu)
