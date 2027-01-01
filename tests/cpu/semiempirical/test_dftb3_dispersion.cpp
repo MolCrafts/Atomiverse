@@ -57,7 +57,8 @@ void check_stack(bool periodic, bool atm, const Pin& pin)
     internal::Dftb3Density density(frame, method, true);
     const double rep = density.prepare_geometry(frame, method, basis_data::k3obHubbardDerivsHa);
     // One charge update at the independent fixed point.
-    std::vector<double> q(24), next(24);
+    std::vector<double> q(24);
+    std::vector<double> next(24);
     std::ranges::transform(pin.charges, q.begin(), std::negate{});
     density.shift(q);
     density.diagonalize();

@@ -29,7 +29,7 @@ class Dftb3Density
                             const DftbImages* images = nullptr);
 
     // Evaluate once outside the charge map, before energy_ev and publish.
-    void apply_dispersion(const LaunchContext& ctx, bool forces);
+    void apply_dispersion(const LaunchContext& ctx, bool gradients);
 
     // q and next are electron excesses [e], opposite in sign to gross charges.
     void shift(const std::vector<double>& q);

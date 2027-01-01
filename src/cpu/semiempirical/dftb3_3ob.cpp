@@ -206,7 +206,9 @@ double Dftb3Density::prepare_geometry(Frame& f, const DFTB3& method, const std::
 
 void Dftb3Density::apply_dispersion(const LaunchContext& ctx, bool gradients)
 {
-    correction = &dispersion.value().evaluate(ctx, species, gradients);
+    if (!dispersion)
+        throw std::logic_error("DFTB3: set dispersion before building the evaluator");
+    correction = &dispersion->evaluate(ctx, species, gradients);
 }
 
 void Dftb3Density::shift(const std::vector<double>& q)

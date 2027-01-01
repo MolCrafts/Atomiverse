@@ -84,6 +84,8 @@ void Dftb3Dispersion::reserve_images(const Frame& frame)
 void Dftb3Dispersion::collect_owners(const LaunchContext& ctx)
 {
     const auto& list = *ctx.runtime.md.full_pair_list;
+    if (list.n_rows < owned_.inum || list.inum != owned_.inum)
+        throw std::runtime_error("DFTB3 D3 requires a full NeighborList for all owned atoms");
     std::ranges::fill(seen_, -1);
     int count = 0;
     for (int i = 0; i < owned_.inum; ++i)
