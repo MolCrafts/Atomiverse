@@ -79,7 +79,11 @@ an error if a pair is missing from the list or exceeds the cutoff, even if
 a closer periodic copy is listed. Repeating `Evaluate.run` on the same
 geometry preserves this check across periodic faces. GFN2 uses the
 difference between the atoms' image flags, so moving both atoms by the
-same number of cells leaves the check unchanged.
+same number of cells leaves the check unchanged. The molecular integrals
+use positions relative to the first atom. A common image shift therefore
+preserves the energy and forces in zero field. In a [static electric
+field](#static-electric-field), a charged molecule retains the energy
+contribution from its position relative to the input origin.
 
 When the input and driver use different length units, GFN2 compares
 the unwrapped distance and cutoff in Å. For example, a listed 1 Å bond

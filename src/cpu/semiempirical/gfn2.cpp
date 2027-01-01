@@ -795,14 +795,16 @@ void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Fra
     double scale = 1.;
     if (qm)
     {
-        scale = molecular_cutoff_(frame, "GFN2") / angstrom;
-        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
-        {
-            const auto* source = frame.span(key).data();
-            auto* target = rows.frame.span(key).data();
+        // Use the same relative geometry as the integrals, in angstroms.
+        const std::array columns{rows.frame.span(kAtom_x), rows.frame.span(kAtom_y), rows.frame.span(kAtom_z)};
+        for (int i = 0; i < n_at; ++i)
+            for (int d = 0; d < 3; ++d)
+                columns[d][i] = static_cast<StorageReal>(xyz[i][d] / kBohr);
+        const double reach = molecular_cutoff_(rows.frame, "GFN2");
+        scale = reach / angstrom;
+        for (auto column : columns)
             for (int i = 0; i < n_at; ++i)
-                target[i] = static_cast<StorageReal>(1. + (source[i] - source[0]) / scale);
-        }
+                column[i] = static_cast<StorageReal>(1. + column[i] / reach);
         qm->neighbor.launch(rows);
     }
     double position_scale = 1.;
@@ -2496,14 +2498,30 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx, const LaunchConte
                 source.image = {image(a, 0), image(a, 1), image(a, 2)};
             if (const auto* wrap = matching_wrap(tags[a], source))
                 source = wrap->original;
-            const auto shift = cpu::internal::image_offset(ctx.frame.box, source.image.data(), 0);
+            // Center the moment integrals on atom zero. Subtract image
+            // counters before applying the cell so common translations cancel.
+            const auto& origin = positions.front();
+            Vec3 delta{};
             for (int d = 0; d < 3; ++d)
-                position[d] = source.point[d] + shift[d];
+                delta[d] = static_cast<double>(source.image[d]) - origin.image[d];
+            const auto shift = ctx.frame.box.to_cartesian(delta);
+            for (int d = 0; d < 3; ++d)
+                position[d] = static_cast<double>(source.point[d]) - origin.point[d] + shift[d];
         }
         for (int d = 0; d < 3; ++d)
             xyz[a][d] = position[d] * angstrom * kBohr;
     }
 
+    // A uniform translation contributes -Q F.R0 at fixed charge. Keep
+    // that constant out of the SCC potentials and the moment integrals.
+    double origin_energy = 0.;
+    if (m.charge_ != 0 && m.electric_field_ != Grad3{})
+    {
+        const auto& origin = positions.front();
+        const auto shift = cpu::internal::image_offset(ctx.frame.box, origin.image.data(), 0);
+        for (int d = 0; d < 3; ++d)
+            origin_energy -= m.charge_ * m.electric_field_[d] * (origin.point[d] + shift[d]) * angstrom * kBohr;
+    }
     if (lattice)
         lattice->update(rows);
     assign_basis();
@@ -2558,7 +2576,7 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx, const LaunchConte
         if (std::abs(magnetization - (n_occ - n_paired)) > 1e-8 || std::abs(charge - m.charge_) > 1e-8)
             throw std::runtime_error("GFN2: inconsistent spin or charge after final diagonalization");
     }
-    out.energy_eh = energy();
+    out.energy_eh = energy() + origin_energy;
     if (ctx.forces_requested || (lattice && ctx.stress_requested))
     {
         gradient();
@@ -2780,10 +2798,6 @@ void GFN2::launch(const LaunchContext& ctx)
 
 void GFN2::evaluate_with_rows_(const LaunchContext& ctx, const LaunchContext& rows)
 {
-    std::optional<cpu::internal::OpenPositions> open;
-    if (evaluation_->qm && !evaluation_->lattice)
-        open.emplace(ctx.frame);
-
     auto& f = ctx.frame;
     if (f.nlocal() < 1)
         throw std::invalid_argument("GFN2: empty frame");

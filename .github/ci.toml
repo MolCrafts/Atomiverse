@@ -13,7 +13,7 @@ run = "python3 .github/check.py versions"
 
 [check.test]
 paths = [
-    "include/*", "src/*", "tests/*", "examples/*", "app/*", "benchmarks/*",
+    "include/*", "src/*", "tests/*", "integration/*", "examples/*", "app/*", "benchmarks/*",
     "cmake/*", "CMakeLists.txt", "CMakePresets.json", "python/*", "regressions/*",
     "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
     ".github/workflows/test.yml", ".pre-commit-config.yaml",

@@ -12,6 +12,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
@@ -138,6 +139,39 @@ TEST(GFN2, LaunchChecksInputDistanceAcrossPeriodicFace)
                     EXPECT_TRUE(std::isfinite(method.last_energy()));
                 }
             }
+        }
+    }
+}
+
+TEST(GFN2, LaunchPreservesEnergyAndForcesUnderCommonImageShift)
+{
+    for (int charge : {0, 1})
+    {
+        SCOPED_TRACE(charge);
+        GFN2 method(charge, charge + 1);
+        if (charge)
+            method.set_electric_field({0.001, 0., 0.});
+        auto reference = qm::make_h2(1.);
+        method.calc_forces(reference);
+        for (ImageInt cells : {1, 1048576, 10000000})
+        {
+            SCOPED_TRACE(cells);
+            auto frame = qm::make_h2(1.);
+            for (int i = 0; i < 2; ++i)
+                frame.span(kAtom_image)(i, 0) = cells;
+            cpu::Evaluate driver;
+            driver.set_units("metal");
+            driver.set_neighbor(cpu::NeighborList<>(1., .3));
+            driver.on(evaluate::Phase::evaluate).add_ref(method);
+            driver.run(frame);
+
+            // A rigid translation t changes only the field energy by -Q F.t.
+            const double shift = cells * frame.box.cell()(0, 0) * units::kHartreePerBohrInEvPerAngstrom;
+            EXPECT_NEAR(frame.meta.get(kEnergy),
+                        reference.meta.get(kEnergy) - charge * method.electric_field()[0] * shift, 1e-8);
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                for (int i = 0; i < 2; ++i)
+                    EXPECT_NEAR(frame.span(key)[i], reference.span(key)[i], 1e-8);
         }
     }
 }
