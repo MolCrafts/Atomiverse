@@ -491,6 +491,10 @@ struct NEB
         for (int i = 0; i < count; ++i)
         {
             result.write(i, initial);
+            // Each pass retains the physical state at its last evaluated geometry,
+            // including the endpoints whose projected forces vanish.
+            if (image_terms)
+                passes[i]->write_charges(initial);
             output.append(nb::cast<NebImage&>(slots[i]).export_frame(initial));
         }
         images = nb::tuple(output);

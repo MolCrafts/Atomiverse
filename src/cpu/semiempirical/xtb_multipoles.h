@@ -1,10 +1,12 @@
 /// @file src/cpu/semiempirical/xtb_multipoles.h
 /// @brief Contracted Gaussian multipoles through real d shells.
 #pragma once
+#include "xtb_basis.h"
 #include "xtb_d_overlap.h"
 #include <array>
 #include <cmath>
 #include <numbers>
+#include <ranges>
 
 namespace ATV::cpu::semiempirical::internal
 {
@@ -87,20 +89,21 @@ struct AxisMoments
 
 // Global moments in the order 1, x,y,z, xx,xy,yy,xz,yz,zz.
 // The gradient block stores an additional xyz triple per moment.
-template <bool Gradient>
+template <bool Gradient, bool Quadrupole = true>
 struct MultipoleBlock
 {
     static constexpr int kOverlap = 0;
     static constexpr int kDipole = kOverlap + 1;
     static constexpr int kQuadrupole = kDipole + 3;
-    static constexpr int kMomentCount = kQuadrupole + 6;
+    static constexpr int kMomentCount = kQuadrupole + (Quadrupole ? 6 : 0);
 
     static constexpr int derivative_offset(int moment) { return kMomentCount + 3 * moment; }
 
     using Entry = std::array<double, Gradient ? derivative_offset(kMomentCount) : kMomentCount>;
     Entry ao[5][5];
 
-    void contract(const Gfn2Shell& left, const double A[3], const Gfn2Shell& right, const double B[3], double r2)
+    template <class Shell>
+    void contract(const Shell& left, const double A[3], const Shell& right, const double B[3], double r2)
     {
         static constexpr int powers[][3] = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {2, 0, 0},
                                             {1, 1, 0}, {0, 2, 0}, {1, 0, 1}, {0, 1, 1}, {0, 0, 2}};
@@ -109,17 +112,15 @@ struct MultipoleBlock
         const int na = (la + 1) * (la + 2) / 2;
         const int nb = (lb + 1) * (lb + 2) / 2;
         Entry cart[6][6]{};
-        for (int u = 0; u < left.n_prim; ++u)
+        for (const auto& [a, ca] : primitives(left))
         {
-            for (int v = 0; v < right.n_prim; ++v)
+            for (const auto& [b, cb] : primitives(right))
             {
-                const double a = left.alpha[u];
-                const double b = right.alpha[v];
                 const double exponent = a * b * r2 / (a + b);
                 if (exponent > kMultipoleCutoff)
                     continue;
                 const double t = std::numbers::pi / (a + b);
-                const double weight = left.coeff[u] * right.coeff[v] * t * std::sqrt(t) * std::exp(-exponent);
+                const double weight = ca * cb * t * std::sqrt(t) * std::exp(-exponent);
                 AxisMoments axis[3];
                 for (int k = 0; k < 3; ++k)
                     axis[k].evaluate<Gradient>(a, b, A[k], B[k], la, lb);
@@ -162,6 +163,13 @@ struct MultipoleBlock
     }
 
   private:
+    static const auto& primitives(const basis::Shell& sh) { return sh.prim; }
+    static auto primitives(const Gfn2Shell& sh)
+    {
+        return std::views::iota(0, sh.n_prim) |
+               std::views::transform([&sh](int i) { return basis::Prim{sh.alpha[i], sh.coeff[i]}; });
+    }
+
     static void transform(int l, auto input, auto output)
     {
         if (l < 2)

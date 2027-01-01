@@ -94,10 +94,17 @@ semiempirical.dftb2-hubbard,semiempirical/dftb-u-γ-point-cell-stress
 semiempirical.dftb2-periodic,semiempirical/γ-point-periodic-dftb2
 semiempirical.dftb2-u-kmesh,semiempirical/dftb-u
 semiempirical.dftb3,semiempirical/dftb3
+semiempirical.dftb3-displacements,semiempirical/dftb3-live-evaluators
+semiempirical.dftb3-charge,semiempirical/dftb3-charge
+semiempirical.dftb3-diagonal,semiempirical/dftb3-diagonal-third-order
 semiempirical.gfn0,semiempirical/gfn0
 semiempirical.gfn1,semiempirical/gfn1
 semiempirical.gfn1-alpb,semiempirical/gfn1-alpb
+semiempirical.gfn1-periodic,semiempirical/gfn1-periodic
+semiempirical.gfn1-wiberg,semiempirical/gfn1-wiberg-bond-orders
 semiempirical.gfn2,semiempirical/gfn2
+semiempirical.gfn2-fermi,semiempirical/gfn2-molecular-fermi-filling
+semiempirical.gfn2-alpb,semiempirical/gfn2-alpb
 semiempirical.gfn2-open-shell,semiempirical/gfn2
 semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization
 semiempirical.gfn2-spin-doublet,semiempirical/gfn2-spin-polarization
@@ -276,6 +283,7 @@ scf.periodic-oniom,multiscale/periodic-pme-qm-mm
 scf.uadc-cvs-ip,excited-states/unrestricted-cvs-ip-adc-2
 potentials.mbar-reduced,sampling/mbar-absolute-solvation-bar-campaigns
 scf.dhf,hartree-fock/dhf-gaussian-nuclei
+semiempirical.gfn2-wiberg,semiempirical/gfn2-wiberg-bond-orders
 semiempirical.gfn2-stress,semiempirical/gfn2-periodic-stress
 montecarlo.mixture-gcmc,sampling/gcmc-μvt
 minimizer.qmmm-opt-electrostatic,multiscale/qm-mm-geometry-opt
@@ -360,6 +368,7 @@ scf.uks-rew,excited-states/rew-tddft
 potentials.angle-nanotube-bend,force-fields/carbon-nanotube-bending-and-buckling
 potentials.angle-gaussian,force-fields/gaussian-mixture-angle
 scf.rks-exchange,dft/rks-uks-exact-exchange-override
+semiempirical.gfn1-field,semiempirical/gfn1-static-electric-field
 semiempirical.gfn2-field,semiempirical/gfn2-static-electric-field
 potentials.partial-hessian,molecular-dynamics/fixed-environment-partial-hessian-and-normal-modes
 scf.d3bj-atm,dft/molecular-d3-bj-and-d3-0-three-body-atm
@@ -439,6 +448,7 @@ potentials.hybrid-bonded,force-fields/hybrid-bonded-styles
 scf.gks-multicollinear-pbe,dft/molecular-dft-u-δscf-dft-gks
 semiempirical.dftb2-fermi-periodic,semiempirical/multi-k-periodic-dftb2
 semiempirical.dftb2-field,semiempirical/dftb2-molecular-electric-field
+semiempirical.dftb2-spin-fermi,semiempirical/dftb2-molecular-fermi-filling
 potentials.angle-cross,force-fields/stretch-stretch-and-stretch-bend-angle-cross
 potentials.bond-nonlinear,force-fields/nonlinear-bond
 scf.mbd-forces,dft/molecular-mbd-rsscs

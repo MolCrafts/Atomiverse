@@ -433,8 +433,10 @@ if(ATV_BUILD_SEMIEMPIRICAL)
     endif()
     list(
         APPEND ATOMIVERSE_SRCS
+        src/cpu/semiempirical/alpb_field.cpp
         src/cpu/semiempirical/gfn1.cpp
         src/cpu/semiempirical/gfn1_alpb.cpp
+        src/cpu/semiempirical/gfn1_lattice.cpp
         src/cpu/semiempirical/gfn2.cpp
         src/cpu/semiempirical/gfn2_lattice.cpp
         src/cpu/semiempirical/ipea.cpp

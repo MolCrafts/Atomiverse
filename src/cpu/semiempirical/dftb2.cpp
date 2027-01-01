@@ -39,8 +39,9 @@ DFTB2::DFTB2(DftbSkSet sk_set, DftbBoundary boundary, int charge, int multiplici
         throw std::invalid_argument("DFTB2: multiplicity must be >= 1");
     if (!std::isfinite(electronic_temperature) || electronic_temperature < 0)
         throw std::invalid_argument("DFTB2: electronic_temperature must be finite and >= 0 K");
-    if (electronic_temperature > 0 && multiplicity != 1)
-        throw std::invalid_argument("DFTB2: a positive electronic_temperature needs a closed shell");
+    if (electronic_temperature > 0 && multiplicity != 1 &&
+        (sk_set != DftbSkSet::MioSketch || boundary != DftbBoundary::cluster))
+        throw std::invalid_argument("DFTB2: above 0 K, use a closed shell or a mio cluster");
     if (sk_set == DftbSkSet::ThreeOb && boundary == DftbBoundary::lattice && electronic_temperature > 0)
         throw std::invalid_argument("DFTB2: periodic ThreeOb requires zero electronic temperature");
     if (sk_set == DftbSkSet::ThreeOb && boundary == DftbBoundary::lattice && (multiplicity != 1 || charge != 0))
@@ -145,8 +146,8 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
         throw std::invalid_argument("DFTB2: on-site correction is incompatible with u_eff");
     if (hubbard && (sk_set_ != DftbSkSet::MioSketch || electronic_temperature_ > 0))
         throw std::invalid_argument("DFTB2: u_eff needs MioSketch at 0 K");
-    if (shell_resolved && electronic_temperature_ > 0)
-        throw std::invalid_argument("DFTB2: shell-resolved spin needs 0 K");
+    if (shell_resolved && electronic_temperature_ > 0 && multiplicity_ == 1)
+        throw std::invalid_argument("DFTB2: shell-resolved spin above 0 K needs an open shell");
     if (shell_resolved && boundary_ != DftbBoundary::cluster)
         throw std::invalid_argument("DFTB2: shell-resolved spin needs boundary=cluster");
     workspace_->band_frame.reset();
@@ -720,6 +721,12 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         entropy_ = w.filling->entropy();
         set_energy_ev_(energy_ev_() - w.filling->ts_eh() * units::kHartreeInEv);
         occupations_ = w.filling->occupations();
+    }
+    else if (!w.spin_occupations.empty())
+    {
+        entropy_ = w.spin_entropy;
+        occupations_ = w.spin_occupations;
+        set_energy_ev_(internal_energy_ - electronic_temperature_ * units::kB_ev_per_k * entropy_);
     }
     else if (!multi_k && multiplicity_ == 1)
     {

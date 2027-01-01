@@ -22,7 +22,7 @@ Gfn2Lattice::Gfn2Lattice(const Box& box, int atoms, double angstrom) : angstrom_
 void Gfn2Lattice::prepare(const Box& box)
 {
     if (!(box.volume() > 0) || !std::isfinite(box.volume()) || box.periodic() != std::array<bool, 3>{true, true, true})
-        throw std::invalid_argument("GFN2 lattice needs a finite three-dimensional periodic cell");
+        throw std::invalid_argument("xTB lattice needs a finite three-dimensional periodic cell");
     reciprocal(box, true);
 }
 
@@ -45,11 +45,11 @@ void Gfn2Lattice::update(const LaunchContext& ctx)
     if (!list_ || ctx.frame.nlocal() != n_ || list_->inum != n_ ||
         !(list_->cutoff * angstrom_ >= range / units::kAngstromInBohr))
     {
-        throw std::runtime_error("GFN2 lattice requires a registered full NeighborList covering 50 Bohr");
+        throw std::runtime_error("xTB lattice requires a registered full NeighborList covering 50 Bohr");
     }
     if (ctx.frame.nghost() && (!owners_ || ctx.runtime.md.image_owner_rows != ctx.frame.n_total()))
     {
-        throw std::runtime_error("GFN2 lattice needs the single-process image owner map");
+        throw std::runtime_error("xTB lattice needs the single-process image owner map");
     }
     for (int a = 0; a < 3; ++a)
     {
@@ -82,7 +82,7 @@ void Gfn2Lattice::reciprocal(const Box& run_box, bool reserve)
     const std::size_t padding = reserve ? 1U : 0U;
     const auto shells = [](double x) {
         if (!(x >= 0 && x < std::numeric_limits<int>::max() / 2. - 2))
-            throw std::length_error("GFN2: invalid lattice extent");
+            throw std::length_error("xTB: invalid lattice extent");
         return static_cast<int>(std::ceil(x));
     };
     for (int d = 0; d < 3; ++d)
@@ -95,7 +95,7 @@ void Gfn2Lattice::reciprocal(const Box& run_box, bool reserve)
         // integer translations per atom. Allow one extra layer at setup.
         const auto width = static_cast<std::size_t>(shells(50. / height)) + 1 + padding;
         if (images > short_row_.max_size() / width)
-            throw std::length_error("GFN2: too many lattice images");
+            throw std::length_error("xTB: too many lattice images");
         images *= width;
     }
 
@@ -107,7 +107,7 @@ void Gfn2Lattice::reciprocal(const Box& run_box, bool reserve)
         {
             const auto width = 2 * (static_cast<std::size_t>(extent) + padding) + 1;
             if (size > std::numeric_limits<std::size_t>::max() / width)
-                throw std::length_error("GFN2: lattice grid overflow");
+                throw std::length_error("xTB: lattice grid overflow");
             size *= width;
         }
         return size;
@@ -119,7 +119,7 @@ void Gfn2Lattice::reciprocal(const Box& run_box, bool reserve)
         }
         else if (size > buffer.capacity())
         {
-            throw std::length_error("GFN2: cell exceeds prepared lattice capacity, restart the run with this cell");
+            throw std::length_error("xTB: cell exceeds prepared lattice capacity, restart the run with this cell");
         }
     };
     ensure(origins_, 27);
