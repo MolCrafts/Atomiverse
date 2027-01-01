@@ -2,6 +2,7 @@
 /// @brief GFN2 molecular Wiberg bond orders.
 
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <vector>
@@ -84,6 +85,20 @@ TEST(GFN2, LastBondOrdersIncludesSpinDensity)
     method.set_convergence(2e-9);
     method.calc_forces(frame);
     EXPECT_NEAR(method.last_bond_orders().at(1), 2., 1e-5);
+}
+
+TEST(GFN2, LastBondOrdersWeightsPartiallyOccupiedOrbitals)
+{
+    // H2+ has only alpha electrons. The even and odd orbitals contribute
+    // opposite signs to (P S)_12 = (f_even - f_odd)/2 by symmetry.
+    auto frame = qm::make_h2(2.5);
+    GFN2 ion{1, 2, DftbBoundary::cluster, 0., 10000.};
+    ion.calc_energy(frame);
+    const auto alpha = ion.last_alpha_occupations();
+    EXPECT_GT(alpha[1], 0.);
+    EXPECT_EQ(ion.last_beta_occupations()[0], 0.);
+    EXPECT_EQ(ion.last_beta_occupations()[1], 0.);
+    EXPECT_NEAR(ion.last_bond_orders()[1], .5 * std::pow(alpha[0] - alpha[1], 2), 1e-12);
 }
 
 TEST(GFN2, LastBondOrdersClearsOnInputChangeOrFailure)

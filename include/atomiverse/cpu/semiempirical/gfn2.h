@@ -73,7 +73,7 @@ class GFN2 : public cpu::Semiempirical,
     /// @param boundary Isolated cluster or neutral three-dimensional singlet lattice at Gamma.
     /// @param spin_scale Finite, dimensionless shell spin coupling. Zero shares spatial orbitals.
     /// @param electronic_temperature Electronic temperature [K]. Above 0.1 K, use
-    ///        Fermi filling for isolated singlets with shared spatial orbitals.
+    ///        Fermi filling at fixed alpha and beta counts on shared molecular orbitals.
     /// @throws std::invalid_argument for negative or nonfinite temperature, unsupported
     ///         thermal filling, invalid multiplicity or scale, or a lattice
     ///         with charge, unpaired electrons or nonzero spin coupling.
@@ -97,6 +97,14 @@ class GFN2 : public cpu::Semiempirical,
     /// @return Electrons per orbital [e], empty without a result.
     [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
 
+    /// @brief Alpha occupations in order of increasing orbital energy.
+    /// @return Electrons per orbital [e], empty without a result.
+    [[nodiscard]] std::span<const double> last_alpha_occupations() const { return alpha_occupations_; }
+
+    /// @brief Beta occupations in order of increasing orbital energy.
+    /// @return Electrons per orbital [e], empty without a result.
+    [[nodiscard]] std::span<const double> last_beta_occupations() const { return beta_occupations_; }
+
     /// @brief Integrated orbital occupations.
     /// @return Electron count [e].
     [[nodiscard]] double last_electron_count() const;
@@ -112,7 +120,7 @@ class GFN2 : public cpu::Semiempirical,
     /// @brief Replace the collinear spin interaction without changing the multiplicity.
     /// @param scale Finite, dimensionless multiplier of the shell spin constants.
     ///        One gives the full interaction. Zero restores shared spatial orbitals.
-    /// @throws std::invalid_argument for a nonfinite scale or nonzero lattice coupling.
+    /// @throws std::invalid_argument for a nonfinite scale or nonzero coupling on a lattice or with Fermi filling.
     /// @throws std::logic_error if switching orbital layouts between build and destroy.
     void set_spin_polarization(double scale);
 
@@ -260,7 +268,7 @@ class GFN2 : public cpu::Semiempirical,
     double spin_scale_;
     double electronic_temperature_;
     std::vector<double> orbital_energies_;
-    std::vector<double> occupations_;
+    std::vector<double> occupations_, alpha_occupations_, beta_occupations_;
     double entropy_ = 0, internal_energy_ = 0;
     std::array<double, 3> electric_field_{};
 };
