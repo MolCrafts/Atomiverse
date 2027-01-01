@@ -26,7 +26,7 @@ inline void molecular_partners(const LaunchContext& ctx, std::span<int> partners
     const int n = ctx.frame.nlocal();
     const int total = ctx.frame.n_total();
     const auto size = static_cast<std::size_t>(n);
-    if (!list || list->inum != n || list->n_rows < n || list->firstneigh.size() < size ||
+    if (!list || list->inum != n || list->n_rows < n || list->ilist.size() < size || list->firstneigh.size() < size ||
         list->numneigh.size() < size || list->total_pairs < 0 ||
         static_cast<std::size_t>(list->total_pairs) > list->neighbors.size())
         throw Error(std::string(method) + " requires a full NeighborList covering the entire molecule");
@@ -34,6 +34,14 @@ inline void molecular_partners(const LaunchContext& ctx, std::span<int> partners
         throw std::logic_error(std::string(method) + ": prepare molecular rows for the current atom count");
 
     std::ranges::fill(seen, -1);
+    // A full provider may permute centres. Each must occur exactly once.
+    for (int ii = 0; ii < n; ++ii)
+    {
+        const int center = list->ilist[ii];
+        if (center < 0 || center >= n || seen[center] != -1)
+            throw Error(std::string(method) + ": invalid full NeighborList center");
+        seen[center] = -2;
+    }
     std::size_t count = 0;
     for (int i = 0; i < n; ++i)
     {

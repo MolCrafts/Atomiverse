@@ -269,17 +269,21 @@ TEST(DFTB2, MolecularPartnersRequireDistinctOwners)
     ASSERT_GE(copies.size(), 2u);
     cpu::PairList list;
     list.inum = list.n_rows = 3;
-    list.ilist = {0, 1, 2};
+    list.ilist = {2, 0, 1};
     list.firstneigh = {0, 5, 7};
     list.numneigh = {5, 2, 2};
     list.neighbors = {self, copies[0], 1, copies[1], 2, 2, 0, 0, 1};
     list.total_pairs = 9;
     md.full_pair_list = &list;
-    std::vector<int> partners(6), seen(3);
+    std::vector<int> partners(6);
+    std::vector<int> seen(3);
     using ATV::cpu::semiempirical::internal::dftb2::molecular_partners;
     molecular_partners(ctx, partners, seen, "DFTB2");
     EXPECT_EQ(partners, (std::vector<int>{1, 2, 2, 0, 0, 1}));
 
+    list.ilist[0] = 1;
+    EXPECT_THROW(molecular_partners(ctx, partners, seen, "DFTB2"), std::runtime_error);
+    list.ilist[0] = 2;
     list.neighbors[4] = 1;
     EXPECT_THROW(molecular_partners(ctx, partners, seen, "DFTB2"), std::runtime_error);
     list.neighbors[4] = -1;
