@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "atomiverse/core/stage.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/gfn0.h"
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 #include "atomiverse/cpu/semiempirical/gfn2.h"
@@ -24,6 +25,8 @@ void expect_build_accepts_force_method(const char* label)
     SCOPED_TRACE(label);
     Method method;
     ATV::cpu::vib::Hessian hess(298.15, 1.01325, 1, 1, "", "");
+    if (method.as_neighbor_consumer())
+        hess.set_neighbor(ATV::cpu::NeighborList<>{22., 0.3});
     hess.on(ATV::vib::Phase::force).add(std::move(method));
     EXPECT_NO_THROW(hess.build());
 }

@@ -6,14 +6,21 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numbers>
+#include <numeric>
 
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/component/context.h"
+#include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/gfn0.h"
+#include "atomiverse/cpu/semiempirical/internal/gfn0_pairs.h"
+#include "atomiverse/cpu/units/frame.h"
 
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 
@@ -25,13 +32,20 @@ namespace qm = atv_test::semiempirical;
 TEST(GFN0, LaunchRejectsUnsupportedElement)
 {
     GFN0 gfn0;
-    qm::expect_launch_rejects_fluorine(gfn0, {"unsupported"});
+    auto f = qm::make_fluorine_atom();
+    f.box = {};
+    cpu::FramePairs pairs(f, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
+    gfn0.build({ctx, f});
+    qm::expect_throw_has<std::runtime_error>([&] { gfn0.launch({ctx, f, 0, 0}); }, {"unsupported"});
 }
 
 TEST(GFN0, LaunchGivesFiniteNegativeWaterEnergy)
 {
     auto f = qm::make_water();
-    cpu::Context ctx;
+    f.box = {};
+    cpu::FramePairs pairs(f, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     GFN0 gfn0;
     gfn0.build({ctx, f});
     gfn0.launch({ctx, f, 0, 0});
@@ -44,7 +58,9 @@ TEST(GFN0, LaunchGivesFiniteNegativeWaterEnergy)
 TEST(GFN0, LaunchRetainsDispersionBeyondOrbitalOverlap)
 {
     auto f = qm::make_h2(25.0);
-    cpu::Context ctx;
+    f.box = {};
+    cpu::FramePairs pairs(f, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     GFN0 method;
     method.build({ctx, f});
     method.launch({ctx, f, 0, 0});
@@ -56,7 +72,9 @@ TEST(GFN0, LaunchRetainsDispersionBeyondOrbitalOverlap)
 TEST(GFN0, LaunchReplacesChargesWithConstrainedEEQ)
 {
     auto f = qm::make_water();
-    cpu::Context ctx;
+    f.box = {};
+    cpu::FramePairs pairs(f, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     GFN0 gfn0{2};
     gfn0.build({ctx, f});
     for (bool forces : {false, true})
@@ -71,7 +89,9 @@ TEST(GFN0, LaunchReplacesChargesWithConstrainedEEQ)
 TEST(GFN0, LaunchRejectsInvalidOccupation)
 {
     auto f = qm::make_water();
-    cpu::Context ctx;
+    f.box = {};
+    cpu::FramePairs pairs(f, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     for (int charge : {1, 8, -10})
     {
         GFN0 gfn0{charge};
@@ -83,23 +103,26 @@ TEST(GFN0, LaunchRejectsInvalidOccupation)
 
 TEST(GFN0, LaunchClearsResponseAfterGeometryAndForceChanges)
 {
-    cpu::Context ctx;
     GFN0 method;
     auto water = qm::make_water();
+    water.box = {};
+    cpu::FramePairs pairs(water, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     method.build({ctx, water});
     method.launch({ctx, water, 0, 0});
 
     auto stretched = qm::make_stretched_water();
-    method.launch({ctx, stretched, 0, 1, false});
+    stretched.box = {};
+    cpu::FramePairs moved(stretched, 22., cpu::NeighborListMode::Full);
+    method.launch({moved.context().runtime, stretched, 0, 1, false});
     EXPECT_EQ(stretched.span(kAtom_fx)[1], 0);
     const double energy = method.last_energy();
-    method.launch({ctx, stretched, 0, 2});
+    method.launch({moved.context().runtime, stretched, 0, 2});
     EXPECT_DOUBLE_EQ(method.last_energy(), energy);
 
     auto reference = qm::make_stretched_water();
     GFN0 fresh;
-    fresh.build({ctx, reference});
-    fresh.launch({ctx, reference, 0, 0});
+    fresh.calc_forces(reference);
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
     {
         for (int i = 0; i < 3; ++i)
@@ -109,11 +132,15 @@ TEST(GFN0, LaunchClearsResponseAfterGeometryAndForceChanges)
 
 TEST(GFN0, BuildResizesResponseForLargerFrame)
 {
-    cpu::Context ctx;
     GFN0 method;
     auto hydrogen = qm::make_h2();
     auto water = qm::make_water();
-    method.build({ctx, hydrogen});
+    hydrogen.box = {};
+    cpu::FramePairs initial(hydrogen, 22., cpu::NeighborListMode::Full);
+    method.build({initial.context().runtime, hydrogen});
+    water.box = {};
+    cpu::FramePairs pairs(water, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     EXPECT_THROW(method.launch({ctx, water, 0, 0}), std::logic_error);
     method.build({ctx, water});
     method.launch({ctx, water, 0, 0});
@@ -133,7 +160,9 @@ TEST(GFN0, ConstructorValidatesMultiplicity)
 TEST(GFN0, LaunchRejectsIncompatibleSpinAndExtremeCharge)
 {
     auto water = qm::make_water();
-    cpu::Context ctx;
+    water.box = {};
+    cpu::FramePairs pairs(water, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     for (int multiplicity : {2, 11, std::numeric_limits<int>::max()})
     {
         GFN0 method(0, multiplicity);
@@ -150,7 +179,9 @@ TEST(GFN0, LaunchGivesOneElectronEnergyAndForce)
     // xTB 6.8.0, H2+ along x at 0.74 Å, --gfn 0 --uhf 1 --chrg 1 --etemp 0 --grad --acc 1.0.
     // gradient: SCF energy [Eh] and first H x derivative [Eh/bohr]. No paired columns.
     auto f = qm::make_h2();
-    cpu::Context ctx;
+    f.box = {};
+    cpu::FramePairs pairs(f, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     GFN0 ion(1, 2);
     ion.build({ctx, f});
     ion.launch({ctx, f, 0, 0});
@@ -163,7 +194,9 @@ TEST(GFN0, LaunchReusesBasisForPhosphineSulfideDoublet)
     // xtb 6.8.0, coordinates below in Å, --gfn 0 --grad --chrg 1 --uhf 1 --etemp 0 --acc 1.
     // gradient SCF energy and negative P z derivative, in eV and eV/Å.
     auto f = qm::make_ch4();
-    cpu::Context ctx;
+    f.box = {};
+    cpu::FramePairs pairs(f, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     GFN0 ion(1, 2);
     ion.build({ctx, f});
     ion.launch({ctx, f, 0, 0, false});
@@ -178,7 +211,8 @@ TEST(GFN0, LaunchReusesBasisForPhosphineSulfideDoublet)
         f.span(kAtom_y)[i] = static_cast<StorageReal>(xyz[i][1]);
         f.span(kAtom_z)[i] = static_cast<StorageReal>(xyz[i][2]);
     }
-    ion.launch({ctx, f, 0, 1});
+    cpu::FramePairs moved(f, 22., cpu::NeighborListMode::Full);
+    ion.launch({moved.context().runtime, f, 0, 1});
     EXPECT_NEAR(ion.last_energy(), -151.5273209708051, 1e-4);
     EXPECT_NEAR(f.span(kAtom_fz)[0], -0.38278442051096573, 1e-3);
 }
@@ -255,9 +289,7 @@ TEST(GFN0, LaunchGivesFractionalOccupationsAndFreeEnergyGradient)
           {-0.00773671959, 0.00571938760, -0.00003122765},
           {-0.00773760947, -0.00571800357, 0.00016196738},
           {0.00773914244, -0.00571700162, -0.00000507569}}}};
-    cpu::Context ctx;
     cpu::Frame frame(8);
-    frame.box = cpu::Box::cubic(20.);
     for (int i = 0; i < 8; ++i)
     {
         frame.span(kAtom_tag)[i] = i + 1;
@@ -266,6 +298,9 @@ TEST(GFN0, LaunchGivesFractionalOccupationsAndFreeEnergyGradient)
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
             frame.span(key)[i] = static_cast<StorageReal>(xyz[i][axis++]);
     }
+    frame.box = {};
+    cpu::FramePairs pairs(frame, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     for (const auto& ref : cases)
     {
         SCOPED_TRACE(ref.kelvin);

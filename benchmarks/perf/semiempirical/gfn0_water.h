@@ -2,8 +2,11 @@
 #pragma once
 #include <cmath>
 #include <numeric>
+#include <type_traits>
 #include <utility>
 
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "nddo_water.h"
 
 namespace atv_perf
@@ -21,6 +24,8 @@ void gfn0_water(Session& s)
 
     auto setup = [](Driver& eval) {
         eval.set_units("metal");
+        if constexpr (std::is_same_v<Driver, cpu::Evaluate>)
+            eval.set_neighbor(cpu::NeighborList<>{22., 0.3});
         Method method;
         eval.on(evaluate::Phase::evaluate).add(std::move(method));
         eval.build();

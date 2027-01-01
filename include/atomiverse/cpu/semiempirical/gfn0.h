@@ -8,6 +8,7 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -27,15 +28,21 @@ namespace ATV::cpu::semiempirical
 /// and the polar-bond short-range correction. Not SCC-DFTB; not GFN1/GFN2.
 /// Static tables: `basis_data/gfn0_tables.h` (H/C/N/O/P/S). Unsupported Z throws.
 ///
+/// Standalone calls and private QM models own their lists. On a driver register
+/// a full list covering 40 Bohr with skin or extra reach for the inclusive endpoint.
+/// The list supplies molecular coordination, repulsion and short-range bonds.
+/// Coulomb, orbital screening and dispersion retain their own ranges.
+///
 /// Units on the public surface: energy [eV], positions [Å], forces [eV/Å].
 ///
 /// @code
 ///   cpu::semiempirical::GFN0 gfn0;
 ///   gfn0.calc_forces(frame);
+///   eval.set_neighbor(cpu::NeighborList<>{22., 0.3}); // metal lengths in Å
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn0));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode
-class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator
+class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::NeighborConsumer
 {
   public:
     /// @brief Restricted GFN0-xTB with fixed spin populations.
@@ -75,14 +82,31 @@ class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator
 
     [[nodiscard]] std::string name() const override { return "gfn0"; }
 
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    /// @brief Inclusive interaction radius for molecular pairs.
+    /// @return Radius [Å], before conversion to the provider's length unit.
+    [[nodiscard]] AccReal neighbor_cutoff() const override;
+    [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override
+    {
+        return run.length_from_angstrom;
+    }
+
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
     [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
-    void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
-    void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
+    /// @brief Prepare a dedicated full list on the QM geometry.
+    /// @param qm_ctx Private model with link atoms in electronic units.
+    void prepare(const BuildContext& qm_ctx) override;
+    /// @brief Refresh the model list and evaluate the private geometry.
+    /// @param qm_ctx Model receiving energy [eV], charges [e] and requested forces [eV/Å].
+    void evaluate(const LaunchContext& qm_ctx) override;
 
   private:
+    [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
+    void initialize_(const Frame& frame);
+    void compute_(Frame& frame, const LaunchContext& pairs, bool forces);
     void clear_results_() override;
     std::vector<double> occupations_, scaled_;
     double entropy_ = 0, internal_energy_ = 0;
