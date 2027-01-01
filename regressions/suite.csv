@@ -101,6 +101,7 @@ semiempirical.mndo,semiempirical/mndo
 semiempirical.pm3,semiempirical/pm3
 semiempirical.rm1,semiempirical/rm1
 potentials.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline
+semiempirical.gfn0-fermi,semiempirical/gfn0-fractional-occupations
 semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells
 fem.enhanced-hex8,finite-elements/linear-hexahedron-8-nodes
 potentials.born-solvent-gbn,multiscale/gbn-generalized-born-with-ace

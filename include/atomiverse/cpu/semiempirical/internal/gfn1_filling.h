@@ -9,6 +9,7 @@
 #include "atomiverse/electronic/smearing.h"
 #include <algorithm>
 #include <cmath>
+#include <span>
 #include <stdexcept>
 
 namespace ATV::cpu::semiempirical::internal
@@ -72,15 +73,21 @@ class Gfn1Filling
         entropy_ = 0;
         if (width_ == 0)
             return;
-        if (!unpaired_)
-        {
-            entropy_ = channel(pairs_, 2, occ_);
-            return;
-        }
-        entropy_ = channel(pairs_ + unpaired_, 1, alpha_);
-        entropy_ += channel(pairs_, 1, occ_);
-        for (std::size_t i = 0; i < occ_.size(); ++i)
-            occ_[i] += alpha_[i];
+        entropy_ = thermal_occupations(eps_, width_, pairs_, pairs_ + unpaired_, occ_, alpha_);
+    }
+
+    // Sorted levels and positive width in the same energy unit. The two
+    // spin counts are conserved separately on the common spectrum.
+    static double thermal_occupations(std::span<const double> levels, double width, int beta, int alpha,
+                                      std::span<double> occ, std::span<double> scratch)
+    {
+        if (alpha == beta)
+            return channel(levels, width, beta, 2, occ);
+        double entropy = channel(levels, width, alpha, 1, scratch);
+        entropy += channel(levels, width, beta, 1, occ);
+        for (std::size_t i = 0; i < occ.size(); ++i)
+            occ[i] += scratch[i];
+        return entropy;
     }
 
     [[nodiscard]] int active_columns() const
@@ -143,7 +150,11 @@ class Gfn1Filling
     [[nodiscard]] double entropy() const { return entropy_; }
 
   private:
-    double channel(int count, int degeneracy, std::vector<double>& out) const
+    // One spin population (degeneracy 1) or two equal ones (2). The
+    // sorted spectrum and positive thermal width must use the same unit.
+    // Return S/kB and write the occupations to a matching output span.
+    static double channel(std::span<const double> levels, double width, int count, int degeneracy,
+                          std::span<double> out)
     {
         if (count == 0 || count == static_cast<int>(out.size()))
         {
@@ -153,15 +164,15 @@ class Gfn1Filling
         constexpr auto fd = ATV::electronic::Smearing::fermi_dirac;
         // Sum deviations from integer filling so the residual retains its
         // precision even when one ulp of the total exceeds the SCC gate.
-        ATV::electronic::internal::Gfn1Fermi fermi(eps_.data(), static_cast<int>(eps_.size()), count, width_);
+        ATV::electronic::internal::Gfn1Fermi fermi(levels.data(), static_cast<int>(levels.size()), count, width);
         for (int step = 0; step < 64; ++step)
         {
             ATV::path::internal::CompensatedSum residual{};
             double slope = 0;
             double spin_entropy = 0;
-            for (std::size_t i = 0; i < occ_.size(); ++i)
+            for (std::size_t i = 0; i < levels.size(); ++i)
             {
-                const double x = (eps_[i] - fermi.ref) / width_ - fermi.mu;
+                const double x = (levels[i] - fermi.ref) / width - fermi.mu;
                 const double tail = std::abs(x) > 50 ? 0 : ATV::electronic::smear_f_spinless(std::abs(x), fd);
                 out[i] = degeneracy * (x < 0 ? 1 - tail : tail);
                 residual += out[i] - (i < static_cast<std::size_t>(count) ? degeneracy : 0.);
@@ -173,7 +184,7 @@ class Gfn1Filling
                 return spin_entropy;
             fermi.advance(residual.high, slope);
         }
-        throw std::runtime_error("GFN1: Fermi electron count did not converge");
+        throw std::runtime_error("Fermi electron count did not converge");
     }
 
     std::vector<double> occ_;

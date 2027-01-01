@@ -333,13 +333,16 @@ void bind_semiempirical(nb::module_& m)
     nb::class_<GFN0, cpu::Component> gfn0(
         m, "GFN0",
         "Non-SCC GFN0-xTB for isolated H/C/N/O/P/S molecules with restricted "
-        "integer occupations at 0 K. Set multiplicity to one plus the number of unpaired electrons. Every evaluation "
+        "orbitals. The energy is the electronic Helmholtz free energy. Every evaluation "
         "replaces the atom charges with Hamiltonian EEQ charges (e).");
-    gfn0.def(nb::init<int, int>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
+    gfn0.def(nb::init<int, int, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
+             nb::arg("electronic_temperature") = 0.)
+        .def_prop_ro("electronic_temperature", &GFN0::electronic_temperature, "Electronic temperature [K].")
         .def_prop_ro("charge", &GFN0::charge, "Net molecular charge (e).")
         .def_prop_ro("multiplicity", &GFN0::multiplicity, "Spin multiplicity 2S+1.");
     bind_entries(gfn0);
     bind_last_results(gfn0);
+    bind_last_thermal(gfn0);
 
     using cpu::semiempirical::IPEA;
     nb::class_<IPEA, cpu::Component> ipea(m, "IPEA",

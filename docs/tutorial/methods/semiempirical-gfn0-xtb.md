@@ -72,13 +72,38 @@ triangle of \(P\). A single product forms \(W\). Both contractions cost
 \(O(m^2a)\) for \(m\) basis functions and reuse the Hamiltonian and
 overlap storage after diagonalization.
 
+### Fractional occupations
+
+On a molecule with a small orbital gap, set the electronic temperature in
+kelvin to distribute electrons across nearby levels. It defaults to 0 K.
+The integer filling above applies through 0.1 K.
+
+```python
+warm = atv.semiempirical.GFN0(electronic_temperature=4000)
+forces = warm.calc_forces(frame)  # eV/Å for the metal Frame above
+print(warm.last_energy(), warm.last_internal_energy())  # eV
+print(warm.last_entropy())  # in units of k_B
+print(warm.last_occupations(), warm.last_electron_count())  # e
+```
+
+Above 0.1 K each spin population has a Fermi level chosen to keep its
+electron count fixed. The occupations include both spins and run from
+the lowest to the highest energy orbital. The EEQ charges at fixed
+geometry and net charge are independent of temperature.
+
+The Frame energy is the Helmholtz free energy \(F=U-TS\).
+Here \(U\) uses the fractional occupations in the band sum. For a spin
+orbital with occupation \(p\), the contribution to \(S/k_\mathrm{B}\)
+is \(-p\ln p-(1-p)\ln(1-p)\). The occupation changes in the band sum
+cancel the derivative of \(TS\) at fixed temperature and spin counts.
+The forces are therefore \(-\nabla F\) with the fractional occupations
+in both \(P\) and \(W\).
+
 ### Phosphine sulfide
 
 Phosphorus contributes five valence electrons and sulfur contributes six.
 Neutral \(\mathrm{H_3PS}\) has fourteen, so the default singlet occupies
 seven orbitals twice. Removing an electron gives the doublet below.
-Fractional occupations and finite electronic temperatures are outside
-this model.
 
 ```python
 import atomiverse as atv
@@ -103,8 +128,8 @@ print(frame.meta["energy"], frame["atoms"]["charge"])  # eV and e
 
 ## C++ entry points
 
-The concrete method is `cpu::semiempirical::GFN0{charge, multiplicity}` (defaults
-0 and 1). Call `calc_energy(frame)` or `calc_forces(frame)`, or mount it on
+The concrete method is `cpu::semiempirical::GFN0{charge, multiplicity, electronic_temperature}`
+(defaults 0 e, 1 and 0 K). Call `calc_energy(frame)` or `calc_forces(frame)`, or mount it on
 `cpu::Evaluate` at `evaluate::Phase::evaluate`, and on
 `cpu::vib::Hessian` at `vib::Phase::force` for the finite-difference Hessian.
 Energies land on `kEnergy` [eV], forces on `kAtom_f*` [eV/Å]. The sections
@@ -224,7 +249,7 @@ oracle_version: 6.7.1
 
 - **H/C/N/O/P/S tables only.** Unsupported \(Z\) throws with a how-to; not a
   silent skip.
-- **Restricted integer occupations only.** No spin-dependent potential or thermal smearing.
+- **Restricted orbitals.** Both spins see the same Hamiltonian.
 - **Water has no SRB**, so the forces and the Hessian below do not test it.
 - **No PBC / solvent (ALPB/GBSA, CPCM-X) / sTDA.** GFN-FF is a
   classical force field and outside this method.
@@ -298,7 +323,7 @@ eval.run(frame);
 
 | Path | Role |
 | ---- | ---- |
-| `gfn0.h` | Public `GFN0` (`charge`, `multiplicity`) |
+| `gfn0.h` | Public `GFN0` (`charge`, `multiplicity`, `electronic_temperature`) |
 | `basis_data/gfn0_tables.h` | Static H/C/N/O/P/S GFN0 rows + global scales |
 | `src/cpu/semiempirical/gfn0.cpp` | EEQ + EHT + analytic \(\nabla E\) (HF+Pulay, CN/\(q\), rep, D4, SRB) |
 

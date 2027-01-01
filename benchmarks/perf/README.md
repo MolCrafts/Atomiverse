@@ -512,6 +512,7 @@ thread).
 
 | Case | Source | Gate | Variants | One sample; checks |
 | --- | --- | --- | --- | --- |
+| `semiempirical.gfn0-fermi-cpu` | `semiempirical/gfn0_fermi_cpu.cpp` | SEMIEMPIRICAL, FP64 | `polyene` | Free energy and analytic forces at 4000 K. Check the electron count and the free energy at 448 double bonds. |
 | `semiempirical.gfn1-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `formamide polyene` | SCC and analytic forces. The suite uses 88 formamide molecules on both backends. |
 | `semiempirical.gfn1-orbitals-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `polyene` | SCC and analytic forces. `--size` counts double bonds. Check the level count, shell residual and frontier gap. |
 | `semiempirical.nddo-forces-cold-cuda` | `semiempirical/nddo_forces.cu` | CUDA, SEMIEMPIRICAL, EVALUATE, FP64 | `am1 rm1 mndo pm3` | fresh CUDA method, `forces()`; CPU twin, monomer OpenMOPAC pins |
@@ -525,6 +526,17 @@ thread).
 | `semiempirical.nddo-forces-warm-cpu` | `semiempirical/nddo_forces_cpu.cpp` | SEMIEMPIRICAL | `<method>-fixed|moving` | `--steps` (20) calls on one CPU method; cold restart at the final geometry |
 | `semiempirical.nddo-energy-cold-cpu` | `semiempirical/nddo_energy_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1` | fresh CPU method, `run()`; net charge, monomer pins |
 | `semiempirical.nddo-energy-warm-cpu` | `semiempirical/nddo_energy_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1` | `--steps` (20) `run()` calls on one CPU method; cold restart, net charge, monomer pins |
+
+For GFN0, `--size 448` gives neutral all-trans C896H898 (1794 atoms).
+After trials at 128, 256 and 384 double bonds, 448 fit both the 4 GiB
+memory budget and the 120 s limit per call. On one AMD EPYC 9754 thread,
+warm up each program once and alternate five pairs. The best time for
+`atv.semiempirical.GFN0(electronic_temperature=4000)` calling
+`calc_forces(frame)` was 42.8712 s. For xtb 6.8.0 with
+`xtb chain.xyz --gfn 0 --etemp 4000 --acc 1 --grad --norestart --json`
+it was 69.1857 s. GFN0 has no SCC iterations. Both used one active thread,
+verified by per-thread CPU times. Each pair checked free energy, occupations,
+EEQ charges and all Cartesian forces.
 
 For all-trans C560H562 (1122 atoms, 3364 spatial levels), alternate
 `atv_perf run --case semiempirical.gfn1-orbitals-cpu --variant polyene --size 280 --threads 1 --warmup 0 --repeats 1`

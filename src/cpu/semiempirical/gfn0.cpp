@@ -8,6 +8,7 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
+#include <numeric>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -23,6 +24,7 @@
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/scf/dftd4.h"
 #include "atomiverse/cpu/semiempirical/internal/gfn0_filling.h"
+#include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 #include "gfn0_basis.h"
 #include "xtb_system.h"
 
@@ -140,6 +142,8 @@ void coordination_numbers(const std::vector<const Gfn0Element*>& el, const std::
     }
 }
 
+constexpr int kDensityBlock = 128;
+
 struct Workspace
 {
     std::span<double> lu;
@@ -149,6 +153,10 @@ struct Workspace
     std::span<Gfn0Shell> shells;
     const std::array<Contraction, 3>* contractions;
     std::vector<const Gfn0Element*>& elements;
+    double width_ha;
+    std::span<double> scaled;
+    std::vector<double>& occupations;
+    double& entropy;
 };
 
 void eeq_charges(const std::vector<const Gfn0Element*>& el, const std::vector<Grad3>& xyz, int n_at, int chrg,
@@ -398,6 +406,83 @@ void shell_pairs(const std::vector<const Gfn0Element*>& el, const std::vector<Gr
     }
 }
 
+// Sum occupied levels [Eh]. For forces, replace H and S by the density
+// and energy-weighted density. The entropy correction enters the total once.
+double band_energy(const linalg::GeneralizedEigenSolver& solver, internal::Gfn0Filling filling, bool want_grad,
+                   const Workspace& work, linalg::RealMatrix& H, linalg::RealMatrix& S)
+{
+    const auto& eps = solver.eigenvalues();
+    const auto& C = solver.eigenvectors();
+    const int nao = static_cast<int>(eps.size());
+    auto& occ = work.occupations;
+    occ.resize(nao);
+    int n_occ = filling.occupied();
+    if (work.width_ha > 0)
+    {
+        // The eigensolver retains C. Borrow the first column of H for alpha.
+        work.entropy =
+            internal::Gfn1Filling::thermal_occupations({eps.data(), eps.size()}, work.width_ha / kXtbEvInHartree,
+                                                       filling.pairs(), n_occ, occ, {H.data(), eps.size()});
+        n_occ = nao;
+        while (n_occ && occ[n_occ - 1] == 0)
+            --n_occ;
+    }
+    else
+    {
+        for (int o = 0; o < nao; ++o)
+            occ[o] = filling.occupation(o);
+    }
+    double e_ev = 0;
+    for (int o = 0; o < n_occ; ++o)
+        e_ev += occ[o] * eps(o);
+    const double e_ha = e_ev * kXtbEvInHartree;
+    if (!want_grad)
+        return e_ha;
+
+    // H and S are dead after diagonalization. Reuse their storage for
+    // C_occ diag(f eps in Hartree) and its product W with C_occ^T.
+    auto& weighted = H;
+    auto& W = S;
+    for (int o = 0; o < n_occ; ++o)
+    {
+        const double weight = occ[o] * eps(o) * kXtbEvInHartree;
+        for (int mu = 0; mu < nao; ++mu)
+            weighted(mu, o) = weight * C(mu, o);
+    }
+    linalg::internal::gemm('N', 'T', nao, nao, n_occ, 1.0, weighted.data(), nao, C.data(), nao, 0.0, W.data(), nao);
+    // The gradient reads only P(mu, nu) for nu <= mu. Once W is complete,
+    // overwrite the weighted coefficients with that triangle of C diag(f) C^T.
+    auto& P = H;
+    // The occupation response cancels d(TS) at fixed spin counts. Both
+    // densities therefore use the same f, including the virtual tails.
+    if (work.width_ha > 0)
+    {
+        for (int first = 0; first < n_occ; first += kDensityBlock)
+        {
+            const int count = std::min(kDensityBlock, n_occ - first);
+            for (int j = 0; j < count; ++j)
+            {
+                const double weight = std::sqrt(occ[first + j]);
+                for (int mu = 0; mu < nao; ++mu)
+                    work.scaled[j * nao + mu] = weight * C(mu, first + j);
+            }
+            linalg::internal::syrk_lower('N', nao, count, 1., work.scaled.data(), nao, first ? 1. : 0., P.data(), nao);
+        }
+    }
+    else
+    {
+        const int pairs = filling.pairs();
+        if (pairs > 0)
+            linalg::internal::syrk_lower('N', nao, pairs, 2.0, C.data(), nao, 0.0, P.data(), nao);
+        if (pairs < n_occ)
+        {
+            linalg::internal::syrk_lower('N', nao, n_occ - pairs, 1.0, &C(0, pairs), nao, pairs > 0 ? 1.0 : 0.0,
+                                         P.data(), nao);
+        }
+    }
+    return e_ha;
+}
+
 double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<Grad3>& xyz, int n_at,
                   std::span<const Gfn0Shell> shells, int nao, internal::Gfn0Filling filling, bool want_grad,
                   const std::vector<Grad3>& dcndr, const Workspace& work, std::vector<Grad3>& g)
@@ -438,38 +523,11 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
     }
     linalg::GeneralizedEigenSolver solver(nao);
     solver.solve(H, S);
-    const auto& eps = solver.eigenvalues();
-    const auto& C = solver.eigenvectors();
-    const int n_occ = filling.occupied();
-    double e_ev = 0;
-    for (int o = 0; o < n_occ; ++o)
-        e_ev += filling.occupation(o) * eps(o);
-    const double e_ha = e_ev * kXtbEvInHartree;
+    const double e_ha = band_energy(solver, filling, want_grad, work, H, S);
     if (!want_grad)
         return e_ha;
-
-    // H and S are dead after diagonalization. Reuse their storage for
-    // C_occ diag(f eps in Hartree) and its product W with C_occ^T.
-    auto& weighted = H;
-    auto& W = S;
-    for (int o = 0; o < n_occ; ++o)
-    {
-        const double weight = filling.occupation(o) * eps(o) * kXtbEvInHartree;
-        for (int mu = 0; mu < nao; ++mu)
-            weighted(mu, o) = weight * C(mu, o);
-    }
-    linalg::internal::gemm('N', 'T', nao, nao, n_occ, 1.0, weighted.data(), nao, C.data(), nao, 0.0, W.data(), nao);
-    // The gradient reads only P(mu, nu) for nu <= mu. Once W is complete,
-    // overwrite the weighted coefficients with that triangle of C diag(f) C^T.
-    auto& P = H;
-    const int pairs = filling.pairs();
-    if (pairs > 0)
-        linalg::internal::syrk_lower('N', nao, pairs, 2.0, C.data(), nao, 0.0, P.data(), nao);
-    if (pairs < n_occ)
-    {
-        linalg::internal::syrk_lower('N', nao, n_occ - pairs, 1.0, &C(0, pairs), nao, pairs > 0 ? 1.0 : 0.0, P.data(),
-                                     nao);
-    }
+    const auto& P = H;
+    const auto& W = S;
 
     // Each pair contributes to both atoms. Reduce the Cartesian, CN and
     // charge derivatives together before the single EEQ adjoint solve.
@@ -635,15 +693,31 @@ struct GFN0::Basis
     std::vector<const Gfn0Element*> elements;
 };
 
-GFN0::GFN0(int charge, int multiplicity) : charge_(charge), multiplicity_(multiplicity)
+GFN0::GFN0(int charge, int multiplicity, double electronic_temperature)
+    : charge_(charge), multiplicity_(multiplicity), electronic_temperature_(electronic_temperature)
 {
+    if (!std::isfinite(electronic_temperature) || electronic_temperature < 0)
+        throw std::invalid_argument("GFN0: electronic temperature must be finite and nonnegative [K]");
     if (multiplicity < 1)
         throw std::invalid_argument("GFN0: multiplicity must be positive");
+}
+
+double GFN0::last_electron_count() const { return std::accumulate(occupations_.begin(), occupations_.end(), 0.); }
+
+void GFN0::clear_results_()
+{
+    Semiempirical::clear_results_();
+    occupations_.clear();
+    entropy_ = 0;
 }
 
 void GFN0::build(const BuildContext& ctx)
 {
     const auto n = static_cast<std::size_t>(ctx.frame.nlocal());
+    // Up to nine orbitals (s, p and d) per atom, even after a change of species.
+    occupations_.reserve(9 * n);
+    if (electronic_temperature_ > 0.1)
+        scaled_.resize(9 * n * std::min<std::size_t>(9 * n, kDensityBlock));
     eeq_lu_.resize((n + 1) * (n + 1));
     eeq_pivots_.resize(n + 1);
     residual_derivative_.resize(n * n);
@@ -706,11 +780,15 @@ void GFN0::launch(const LaunchContext& ctx)
 
     const bool do_f = ctx.forces_requested;
     std::vector<Grad3> grad;
-    const double e_ha = energy_gfn0(mutable_charges_(), x, y, z, type, n_at, charge_, multiplicity_, do_f, grad,
-                                    {eeq_lu_, eeq_pivots_, residual_derivative_, gradient_, cn_gradient_, lambda_,
-                                     basis_->shells, basis_->contractions, basis_->elements});
+    const double width =
+        electronic_temperature_ > 0.1 ? electronic_temperature_ * internal::Gfn1Filling::reference_kb_eh : 0.;
+    const double e_ha =
+        energy_gfn0(mutable_charges_(), x, y, z, type, n_at, charge_, multiplicity_, do_f, grad,
+                    {eeq_lu_, eeq_pivots_, residual_derivative_, gradient_, cn_gradient_, lambda_, basis_->shells,
+                     basis_->contractions, basis_->elements, width, scaled_, occupations_, entropy_});
     std::ranges::copy(last_charges(), f.span(kAtom_charge).data());
-    set_energy_ev_(e_ha * units::kHartreeInEv);
+    internal_energy_ = e_ha * units::kHartreeInEv;
+    set_energy_ev_((e_ha - width * entropy_) * units::kHartreeInEv);
     accept_results_(f);
     f.meta.get(kEnergy) += energy_ev_();
     f.meta.get(kEnergyElectronic) += energy_ev_();
