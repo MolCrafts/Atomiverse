@@ -2505,13 +2505,13 @@ void GFN2::before_neighbor_wrap(const Frame& frame) const
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         std::array<ImageInt, 3> flags{image(i, 0), image(i, 1), image(i, 2)};
-        const auto shift = cpu::internal::image_offset(frame.box, flags.data(), 0);
+        const auto shift = cpu::internal::image_offset(frame.box, image.data(), i);
         Grad3 wrapped{x[i], y[i], z[i]};
         const Grad3 input{x[i] + shift[0], y[i] + shift[1], z[i] + shift[2]};
         frame.box.wrap_into(wrapped[0], wrapped[1], wrapped[2], flags.data());
         const auto offset = cpu::internal::image_offset(frame.box, flags.data(), 0);
         for (int d = 0; d < 3; ++d)
-            wrapped[d] = static_cast<StorageReal>(wrapped[d]) + offset[d];
+            wrapped[d] = static_cast<StorageReal>(static_cast<StorageReal>(wrapped[d]) + offset[d]);
         if (input != wrapped)
             wraps.push_back({tags[i], input, wrapped});
     }
@@ -2526,7 +2526,7 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx, const LaunchConte
     const auto xA = ctx.frame.span(kAtom_x);
     const auto yA = ctx.frame.span(kAtom_y);
     const auto zA = ctx.frame.span(kAtom_z);
-    const auto tags = ctx.frame.span(kAtom_tag);
+    const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
     for (int a = 0; a < n_at; ++a)
     {
         Grad3 position{xA[a], yA[a], zA[a]};
