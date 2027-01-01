@@ -131,15 +131,24 @@ double OnsiteBlocks::populations(const linalg::RealMatrix& density, const linalg
     std::size_t k = 0;
     for (std::size_t a = 0; a < blocks_.size(); ++a)
     {
+        const auto& b = blocks_[a];
         double trace_change = 0;
         const std::size_t first = k;
         for (int j = ao0[a]; j < ao0[a + 1]; ++j)
         {
             for (int i = ao0[a]; i <= j; ++i, ++k)
             {
+                const bool s = i == ao0[a];
+                const bool active = !fll_ || (j == ao0[a] ? b.ss : (s ? b.sp : b.pp)) != 0.;
+                if (!active && i != j)
+                {
+                    output_[k] = 0.;
+                    continue;
+                }
                 output_[k] = i == j ? ps(i, j) : 0.5 * (ps(i, j) + ps(j, i));
                 const double change = output_[k] - input_[k];
-                residual = std::max(residual, std::abs(change));
+                if (active || (shell_scc_ && s))
+                    residual = std::max(residual, std::abs(change));
                 if (i == j)
                     trace_change += change;
             }
@@ -153,6 +162,23 @@ double OnsiteBlocks::populations(const linalg::RealMatrix& density, const linalg
 
 void OnsiteBlocks::update(std::span<double> dq, ChargeMixer* mixer)
 {
+    // A degenerate, uncorrected p shell can rotate between iterations. Only
+    // its trace enters SCC. Mix just the total atom population if neither
+    // shell is resolved. Keep the accepted output intact for reporting.
+    if (mixer && fll_)
+    {
+        for (const auto& b : blocks_)
+        {
+            if (b.orbitals == 1 || b.pp != 0.)
+                continue;
+            for (auto* v : {input_.data() + b.start, output_.data() + b.start})
+            {
+                const double p = v[2] + v[5] + v[9];
+                v[2] = v[5] = v[9] = 0.;
+                v[shell_scc_ || b.ss != 0. ? 2 : 0] += p;
+            }
+        }
+    }
     input_ = mixer ? mixer->next(input_, output_) : output_;
     std::size_t site = 0;
     for (std::size_t a = 0; a < blocks_.size(); ++a)

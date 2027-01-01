@@ -149,9 +149,12 @@ The local block \(Q\) of \((PS+SP)/2\) counts both spins. Each spin has
 occupation \(Q/2\), giving a correction of
 \((U-J)\operatorname{Tr}(Q-Q^2/2)/2\). Its derivative enters the Hamiltonian
 at every SCC iteration and the overlap contribution to forces and stress.
-The SCC tolerance applies to matrix entries and atomic populations.
+The SCC tolerance applies to atomic populations and to matrix entries
+in blocks with nonzero interaction. Rotations among degenerate orbitals
+in an inactive shell leave its population unchanged.
 `set_shell_resolved_scc(True)` also resolves the Coulomb interaction by
-shell. A direct call builds the full molecular neighbor list. In a driver,
+shell and checks each shell population for convergence.
+A direct call builds the full molecular neighbor list. In a driver,
 provide a full list covering the molecule. FLL excludes on-site integrals,
 the equal-filling correction in `set_spin` and TD response.
 
