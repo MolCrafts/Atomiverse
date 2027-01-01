@@ -539,6 +539,12 @@ def gfn2_field():
     return method
 
 
+def gfn2_spin_doublet():
+    method = atv.semiempirical.GFN2(charge=1, multiplicity=2)
+    method.set_spin_polarization(1.0)
+    return method
+
+
 def gfn2_lattice():
     method = atv.semiempirical.GFN2(boundary=atv.semiempirical.DftbBoundary.lattice)
     method.set_convergence(1e-10)
@@ -751,6 +757,15 @@ def _uhf_x2c():
     return method
 
 
+def dftb2_3ob_spin():
+    se = atv.semiempirical
+    method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster, multiplicity=3)
+    method.set_spin(se.kDftbSpinConstantsPbeHa, shell_resolved=True)
+    method.set_convergence(1e-10)
+    method.set_max_iter(300)
+    return method
+
+
 def dftb2_3ob_charge():
     se = atv.semiempirical
     method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster, charge=-1)
@@ -807,12 +822,24 @@ def _embedded_ion(engine):
     return term
 
 
+def dftb2_shell_scc():
+    method = dftb2("cluster")
+    method.set_shell_resolved_scc(True)
+    return method
+
+
 def dftb2_onsite():
     method = dftb2("cluster")
     row = atv.semiempirical.DftbOnsiteIntegral
     method.set_onsite_correction(
         [row(1, [0], [0]), row(8, [0, 0.08672, 0.08672, -0.00523], [0, 0.14969, 0.14969, 0.03834])]
     )
+    return method
+
+
+def dftb2_3ob_kmesh():
+    method = dftb2_3ob_periodic()
+    method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
     return method
 
 
@@ -3318,13 +3345,16 @@ METHODS = [
     Method("dftb0-periodic", water_box, evaluator(lambda: atv.semiempirical.DFTB0(atv.semiempirical.DftbBoundary.lattice)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2", water, evaluator(lambda: dftb2("cluster")), _ISOLATED, (_SQM,)),
     Method("dftb2-3ob-charge", methanoate, evaluator(dftb2_3ob_charge), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("dftb2-3ob-kmesh", water_box, evaluator(dftb2_3ob_kmesh), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-3ob-periodic", water_box, evaluator(dftb2_3ob_periodic), _CRYSTAL - {SIZE}, (_SQM,)),
+    Method("dftb2-3ob-spin", _tilted_methylene, evaluator(dftb2_3ob_spin), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("stda-xtb", water, differenced(lambda frame: atv.semiempirical.StdaXtb(frame, 12.0).solve(1).energy_ev[0], step=0.00125), frozenset({SYMMETRY}), (_SQM,)),
     Method("td-dftb-kpoints", hydrogen_cell, energy_only(_td_dftb_mesh), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-fermi-periodic", hydrogen_cell, evaluator(_dftb2_fermi_periodic), frozenset({FORCE, STRESS}), (_SQM,)),
     # The third singlet is coupled.
     Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2]), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-hubbard", _skew_water, evaluator(_dftb2_hubbard), frozenset({STRESS}), (_SQM,)),
+    Method("dftb2-shell-scc", water, evaluator(dftb2_shell_scc), _ISOLATED, (_SQM,)),
     Method("dftb2-onsite", water, evaluator(dftb2_onsite), _ISOLATED, (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d3-bj", _skew_water, evaluator(lambda: _dftb_d3(False)), _CRYSTAL - {SIZE}, (_SQM,)),
@@ -3347,6 +3377,7 @@ METHODS = [
         np.array([[0, 0, 0], [1.09, 0.03, 0.02], [-0.56, 0.94, -0.04], [-0.51, -0.96, 0.05]]),
     ), evaluator(lambda: atv.semiempirical.GFN2(multiplicity=2)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn2-spin", _tilted_methylene, evaluator(lambda: atv.semiempirical.GFN2(multiplicity=3, spin_scale=1.0)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("gfn2-spin-doublet", water, evaluator(gfn2_spin_doublet), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     # The H3PS dipole interaction falls as R^-3 and still exceeds the energy bound at 400 Å.
     Method("gfn2-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,), separation=800.0),
     Method("gfn2-field", water, evaluator(gfn2_field), frozenset({FORCE}), (_SQM,)),

@@ -120,6 +120,38 @@ stress with respect to \(\lambda\) therefore gives the +U stress correction.
 Two opposite shifts of at most 1 meV give the central difference. The
 reported charges and energy belong to the unshifted system.
 
+## Resolve molecular charge by shell
+
+The default SCC model assigns one potential to each atom. In a mio-1-1
+cluster you can instead resolve the s and p populations. This lets an atom
+redistribute charge between shells even when its net charge stays fixed.
+
+```python
+import atomiverse as atv
+
+se = atv.semiempirical
+method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster)
+method.set_shell_resolved_scc(True)
+forces = method.calc_forces(frame)  # eV/Å in metal units
+populations = method.last_shell_populations()  # electrons
+charges = method.last_charges()  # e
+```
+
+Each atom contributes its gross s population followed by the sum over
+its three p orbitals. Hydrogen contributes only s. The neutral references
+are H (1), C (2, 2), N (2, 3) and O (2, 4) electrons. The SCC kernel
+uses the Hubbard energy of each shell, including the interaction between
+s and p on the same atom. The convergence tolerance bounds the largest
+change in any shell population. Atomic charge is the neutral count minus
+the sum of the gross populations.
+
+Spin resolution and the additive Dudarev correction remain separate settings.
+The on-site correction and TD response require atomic SCC. A driver must
+provide a full neighbor list spanning the molecule because the Coulomb
+interaction has no finite cutoff. A direct call prepares this list for you.
+Calling `set_shell_resolved_scc(False)` restores atomic SCC and clears
+the predictor history and the last shell populations.
+
 ## Molecular on-site correction
 
 The [Domínguez, Niehaus and Frauenheim correction](https://doi.org/10.1021/acs.jpca.5b01732)
@@ -494,8 +526,10 @@ At fixed charge and temperature, `last_energy()` gives the free energy
 
 Use a fully periodic cell of positive volume, with lattice vectors in
 columns. The 3ob Hamiltonian requires neutral closed-shell H/C/N/O with
-an even valence count. Its lattice calculation uses Γ and integer
-occupations at 0 K. Select `cluster` explicitly for an isolated molecule.
+an even valence count at 0 K. The default is Γ alone. For a mesh,
+the electrons fill the lowest bands across all points using the point
+weights. Degenerate levels at the Fermi energy share the same filling.
+Select `cluster` explicitly for an isolated molecule.
 
 ```python
 import atomiverse as atv
@@ -519,6 +553,7 @@ method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
 method.set_convergence(1e-11)
 method.set_max_iter(300)
 method.set_ewald(12.0, 1e-12)
+method.set_k_points(se.MonkhorstPack((3, 1, 1)))
 forces = method.calc_forces(frame)
 stress = method.calc_stress(frame)
 print(frame.meta["energy"], frame["atoms"]["charge"], forces, stress)
@@ -548,8 +583,11 @@ list cutoff and skin in the driver's length unit. Here 15.75 Å is
 about 29.76 Bohr, so a 30 Bohr list covers the interactions without
 counting the skin. All image owners must be on the same rank.
 
-Each translated Slater–Koster block enters the Γ matrices once per
-direction. The repulsion and bond virial take half the sum over directed
+Each translated Slater–Koster block contributes its Bloch phase at
+each sampled point. The inverse phase projects the weighted density and
+energy-weighted density onto the same image for forces and stress.
+Use `time_reversal=False` in `MonkhorstPack` to keep both members of
+each ±k pair. The repulsion and bond virial take half the sum over directed
 images. Self-images carry strain even though their atomic forces cancel.
 The quadratic SCC interaction uses Ewald point charges and undamped
 Slater screening, with no third-order or hydrogen correction. The matrix
@@ -950,8 +988,8 @@ sampled by `cpu::electronic::sample_kpoints`):
 closed-shell densities. The default mesh `{1,1,1}` keeps the real Γ solver.
 For this example Γ carries weight 1/3 and the folded pair at ±1/3
 carries 2/3. The DFTB+ 26.1 reference uses all three points explicitly.
-The multi-k method also accepts collinear spin with spin constants.
-ThreeOb and DFTB2+U require the Γ mesh.
+Multi-k mio also accepts collinear spin with spin constants.
+[Periodic 3ob](#periodic-3ob) uses closed shells at 0 K. DFTB2+U requires Γ.
 
 ## dftb2-periodic-forces — Γ-PBC SCC-DFTB2 analytic forces — off-eq 1-D C chain {#dftb2-periodic-forces}
 

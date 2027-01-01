@@ -57,7 +57,7 @@ TEST(DFTB2, ConstructorRejectsUnsupportedThreeObSystem)
     EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::lattice, 0, 1, 300), std::invalid_argument);
     EXPECT_NO_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, 1));
     EXPECT_NO_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, -1));
-    EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, 0, 3), std::invalid_argument);
+    EXPECT_NO_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, 0, 3));
 }
 
 TEST(DFTB2, ConstructorRejectsMultiplicityBelowOne)
@@ -120,7 +120,7 @@ TEST(DFTB2, SetKPointsRejectsEmptyAxisAndClusterMesh)
     DFTB2 cluster{DftbSkSet::MioSketch, DftbBoundary::cluster};
     EXPECT_THROW(cluster.set_k_points({.mesh = {1, 2, 1}}), std::invalid_argument);
     EXPECT_THROW(cluster.set_k_points({.offsets = std::array{1, 0, 0}}), std::invalid_argument);
-    DFTB2 threeob{DftbSkSet::ThreeOb};
+    DFTB2 threeob{DftbSkSet::ThreeOb, DftbBoundary::cluster};
     EXPECT_THROW(threeob.set_k_points({.mesh = {2, 1, 1}}), std::invalid_argument);
     EXPECT_THROW(threeob.set_k_points({.offsets = std::array{0, 0, 1}}), std::invalid_argument);
 }

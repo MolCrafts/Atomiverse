@@ -184,6 +184,7 @@ md.rigid-nvt,molecular-dynamics/general-rigid-bodies,LAMMPS,--size 40 --steps 10
 scf.wb97x,dft/molecular-ωb97x,PySCF,--size 14 --threads 4
 md.wall-harmonic,force-fields/fixed-harmonic-wall-wall-harmonic,LAMMPS,
 component.bond.reaxff,force-fields/reaxff-corrected-bond-orders-and-bond-energy,LAMMPS,--threads 1
+semiempirical.dftb2-3ob-kmesh,semiempirical/multi-k-periodic-dftb2,DFTB+,--size 4 --threads 1
 semiempirical.dftb2-3ob-lattice,semiempirical/γ-point-periodic-dftb2,DFTB+,--size 5 --threads 1
 md.adaptive-timestep,molecular-dynamics/adaptive-timestep,LAMMPS,--threads 1
 md.pair-born-gauss,force-fields/born-mayer-with-gaussian-attraction,LAMMPS,--threads 1
@@ -302,6 +303,7 @@ semiempirical.gfn0-ps,semiempirical/gfn0,xtb,--size 192 --threads 1
 scf.uhf-x2c,hartree-fock/x2c-one-electron,PySCF,--size 5 --threads 1
 observe.resp-two-stage,multiscale/two-stage-resp-with-equivalent-and-frozen-sites,AmberTools,--size 220 --threads 1
 semiempirical.dftb2-3ob-charge,semiempirical/dftb2-scc,DFTB+,--size 460 --threads 1
+semiempirical.dftb2-3ob-spin,semiempirical/molecular-3ob-spin-dftb2,DFTB+,--size 104 --threads 1
 md.ewald-slab,force-fields/direct-ewald-pme-spme,LAMMPS,--threads 1
 md.gb-hct,multiscale/hct-generalized-born-with-ace,OpenMM,--size 37 --threads 1
 component.improper.umbrella,force-fields/umbrella-improper,LAMMPS,--size 36 --steps 100 --threads 1
@@ -363,6 +365,7 @@ scf.rks-ts-forces,dft/molecular-pbe-rks-tkatchenko-scheffler-energy,PySCF,--size
 scf.rks-d4-forces,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces,PySCF,--size 18 --threads 1
 scf.uks-d4-forces,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces,PySCF,--size 11 --threads 1
 semiempirical.dftb2-onsite,semiempirical/on-site-correction,DFTB+,--size 270 --threads 1
+semiempirical.dftb2-shell-scc,semiempirical/molecular-shell-resolved-scc,DFTB+,--size 5 --threads 1
 component.angle.cosine-shift-exp,force-fields/exponentially-shifted-cosine-angle-cosine-shift-exp,LAMMPS,--size 37 --steps 100 --threads 1
 md.nph,molecular-dynamics/nph-lammps-fix-nph,LAMMPS,--variant bath --size 36 --steps 100 --threads 1
 component.angle.class2-p6,force-fields/sixth-order-class-ii-bend-with-bondbond-and-bondangle,LAMMPS,--size 36 --steps 600 --threads 1
