@@ -87,6 +87,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | GFN1 ALPB | ✓ | ○ | Molecular solution free energies and forces at equal gas and solution volumes. The reaction field uses CM5 charges in the shell SCC loop. [evidence](../../tests/cpu/semiempirical/test_gfn1.cpp) |
 | GFN2 ALPB | ✓ | ○ | Molecular SCC, solvent free energy and analytic forces at equal gas and solution volumes. The reaction field uses Mulliken charges. [evidence](../../tests/cpu/semiempirical/test_gfn2.cpp) |
 | GFN1 integer open shells | ✓ | ○ | H/C/N/O doublets and triplets. Shared orbitals through 0.1 K; above it both spin populations are conserved with separate Fermi levels. CUDA requires multiplicity 1. [evidence](../../tests/cpu/semiempirical/test_gfn1.cpp) |
+| GFN1 Wiberg bond orders | ✓ | ○ | Full symmetric matrix from converged total and spin densities. Benzene and thermal water checked against tblite 0.8.0, triplet oxygen against xtb 6.8.0. [evidence](../../tests/cpu/semiempirical/test_gfn1.cpp) |
 | GFN2 static electric field | ✓ | ○ | [evidence](../../python/tests/test_semiempirical.py) |
 | GFN1 static electric field | ✓ | ○ | [evidence](../../tests/cpu/semiempirical/test_gfn1.cpp) |
 | GFN2 molecular Fermi filling | ✓ | ○ | Molecular singlets with shared spatial orbitals. Occupations, entropy, free energy, charges and analytic forces compared with xtb 6.8.0 on a narrow-gap hydrogen chain at 0, 300 and 10000 K. [evidence](../../tests/cpu/semiempirical/test_gfn2.cpp) |

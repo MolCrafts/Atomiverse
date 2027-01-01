@@ -143,6 +143,16 @@ class Gfn1Filling
         linalg::internal::gemm('N', 'T', n, n, active, 1., scaled_.data(), n, C.data(), n, 0., result.data(), n);
     }
 
+    // Alpha minus beta on the common spatial orbitals.
+    [[nodiscard]] double spin_occupation(int j) const
+    {
+        if (!unpaired_)
+            return 0.;
+        if (width_ == 0.)
+            return j >= pairs_ && j < pairs_ + unpaired_ ? 1. : 0.;
+        return 2. * alpha_[j] - occ_[j];
+    }
+
     [[nodiscard]] double ts_eh() const { return width_ * entropy_; }
     /// @return Electrons per orbital, both spins together.
     [[nodiscard]] const std::vector<double>& occupations() const { return occ_; }

@@ -159,6 +159,20 @@ void bind_scc_controls(Class& cls)
         .def_prop_ro("mix_beta", &Method::mix_beta, "Mixing fraction.");
 }
 
+template <class Class>
+void bind_last_bond_orders(Class& cls)
+{
+    using Method = Class::Type;
+    cls.def(
+        "last_bond_orders",
+        [](const Method& self) {
+            const auto n = self.last_charges().size();
+            return to_matrix_array(self.last_bond_orders(), n, n);
+        },
+        "Dimensionless Wiberg bond orders in Frame order. Returns a symmetric (N, N) copy with zero diagonal, "
+        "or an empty (0, 0) array when no converged result is available.");
+}
+
 template <class Method, class... Base>
 void bind_gfn1(nb::module_& m, const char* name, const char* device)
 {
@@ -178,6 +192,7 @@ void bind_gfn1(nb::module_& m, const char* name, const char* device)
     bind_last_thermal(cls);
     if constexpr (std::is_same_v<Method, cpu::semiempirical::GFN1>)
     {
+        bind_last_bond_orders(cls);
         cls.def(nb::init<int, int, double, cpu::semiempirical::DftbBoundary>(), nb::arg("charge"),
                 nb::arg("multiplicity"), nb::arg("electronic_temperature"), nb::arg("boundary"))
             .def_prop_ro("boundary", &Method::boundary, "Isolated cluster or neutral periodic cell at Gamma.")
@@ -435,14 +450,7 @@ void bind_semiempirical(nb::module_& m)
              "Replace the static Cartesian electric field [Eh/(e·Bohr)] at the input coordinate origin. "
              "Pass (0, 0, 0) to remove it. Nonzero fields require cluster boundary.")
         .def_prop_ro("electric_field", &GFN2::electric_field, "Uniform electric field [Eh/(e·Bohr)], initially zero.");
-    gfn2.def(
-        "last_bond_orders",
-        [](const GFN2& self) {
-            const auto n = self.last_charges().size();
-            return to_matrix_array(self.last_bond_orders(), n, n);
-        },
-        "Dimensionless Wiberg bond orders in Frame order. Returns a symmetric (N, N) copy with zero diagonal, "
-        "or an empty (0, 0) array when no converged result is available.");
+    bind_last_bond_orders(gfn2);
     gfn2.def("set_solvation", nb::overload_cast<std::optional<cpu::semiempirical::ALPB>>(&GFN2::set_solvation),
              nb::arg("model").none(), "Use a molecular ALPB solvent during SCC or None for vacuum.")
         .def_prop_ro("solvation", &GFN2::solvation)
