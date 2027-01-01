@@ -23,9 +23,13 @@ const MioDPair* MioSkTable::lookup_d(int za, int zb)
     using namespace basis_data;
     for (const auto group : {std::span<const MioDPair>(kMioPPairs), std::span<const MioDPair>(kMioSPairs),
                              std::span<const MioDPair>(kMioPSPairs)})
+    {
         for (const auto& pair : group)
+        {
             if (pair.sp.za == za && pair.sp.zb == zb)
                 return &pair;
+        }
+    }
     throw std::runtime_error("MioSkTable: no mio-1-1 table for pair Z=" + std::to_string(za) + "-" +
                              std::to_string(zb));
 }
@@ -36,7 +40,7 @@ namespace
 // product rule here lets the same rotation supply both H/S and their forces.
 struct BondScalar
 {
-    double value;
+    double value = 0.;
     std::array<double, 3> gradient{};
 };
 
