@@ -62,7 +62,7 @@ DFTB2::~DFTB2()
 DFTB2::DFTB2(DFTB2&& other) noexcept(false)
     : cpu::Semiempirical(static_cast<cpu::Semiempirical&&>(other)),
       cpu::Driver<ATV::scc::Phase>(static_cast<cpu::Driver<ATV::scc::Phase>&&>(other)),
-      SccControls(static_cast<SccControls&&>(other)), sk_set_(other.sk_set_), boundary_(other.boundary_),
+      SccControls(static_cast<SccControls&&>(other)), sk_set_(std::move(other.sk_set_)), boundary_(other.boundary_),
       charge_(other.charge_), multiplicity_(other.multiplicity_),
       electronic_temperature_(other.electronic_temperature_), electric_field_(other.electric_field_),
       ewald_cutoff_(other.ewald_cutoff_), ewald_accuracy_(other.ewald_accuracy_), dispersion_(other.dispersion_),
