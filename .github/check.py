@@ -517,11 +517,17 @@ def check_tidy_diff() -> None:
     skipped += [":!*cuda/*", ":!*portable/*", ":!examples/extensions/*", ":!tests/cpu/xc/oracle/*", ":!tests/mpi/*"]
     # Published tables, and generated kernels that their includer configures with macros.
     skipped += [":!*basis_data/*", ":!*lebedev_data.h", ":!src/cpu/xc/wb97m/*"]
-    names = subprocess.check_output([*changed, "--name-only", "--", "*.cpp", "*.h", *skipped], cwd=ROOT, text=True)
+    names = subprocess.check_output(
+        [*changed, "--name-only", "--", "*.cpp", "*.h", "include/*.inc", *skipped], cwd=ROOT, text=True
+    )
     if not names:
         return
     tree = tidy_tree()
     built = compiled(tree)
+    # Class fragments in <name>/*.inc need the enclosing class from <name>.h.
+    headers = {Path(name).parent.with_suffix(".h") for name in names.splitlines() if name.endswith(".inc")}
+    if headers:
+        run(*tidy_command(tree), "-p", tree, *sorted(headers))
     files = [name for name in names.splitlines() if name.endswith(".h") or str(ROOT / name) in built]
     if files:
         diff = subprocess.check_output([*changed, "--", *files], cwd=ROOT, text=True)

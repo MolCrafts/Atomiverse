@@ -2,8 +2,6 @@
 
 #include <array>
 #include <memory>
-#include <optional>
-#include <span>
 #include <string>
 #include <vector>
 
@@ -80,13 +78,7 @@ class GFN2 : public cpu::Semiempirical,
     /// @return Compression-positive tensor stress in Frame pressure units, xx, yy, zz, xy, xz, yz.
     std::array<double, 6> calc_stress(Frame& frame);
 
-    [[nodiscard]] inline bool provides_system_stress() const override;
-    [[nodiscard]] inline const NeighborConsumer* as_neighbor_consumer() const override;
-    // Plan compilation precedes the Frame. Require a full list and check
-    // its physical coverage when the length unit is known.
-    [[nodiscard]] AccReal neighbor_cutoff() const override;
-    [[nodiscard]] inline NeighborListMode neighbor_list_mode() const override;
-    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
+#include "gfn2/lattice.inc"
 
     /// @brief Net molecular charge, which is subtracted from the valence
     ///        electron count.
@@ -102,47 +94,12 @@ class GFN2 : public cpu::Semiempirical,
     /// @return Cartesian components [Eh/(e·Bohr)], initially zero.
     [[nodiscard]] const std::array<double, 3>& electric_field() const { return electric_field_; }
 
-    [[nodiscard]] inline std::string name() const override;
-
-    void build(const BuildContext& ctx) override;
-    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
-    void launch(const LaunchContext& ctx) override;
-    void destroy(const DestroyContext& ctx) override;
-
-    [[nodiscard]] inline std::string qm_evaluator_name() const override;
-    inline void prepare(const BuildContext& qm_ctx) override;
-    inline void evaluate(const LaunchContext& qm_ctx) override;
+#include "gfn2/evaluator.inc"
 
     /// @brief Last SCC residual (populations and multipoles).
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
-  private:
-    void clear_results_() override;
-    [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
-    struct SolveOut;
-    struct Evaluation;
-    std::shared_ptr<Evaluation> evaluation_;
-
-    linalg::RealMatrix cholesky_;
-    std::vector<double> off_diagonal_, reflectors_, work_;
-    std::vector<int> iwork_;
-    linalg::RealMatrix overlap_, core_, density_;
-    struct Moments
-    {
-        std::vector<double> q;                 // physical charge [e]
-        std::vector<std::array<double, 3>> mu; // [e·Bohr]
-        std::vector<std::array<double, 6>> th; // packed [e·Bohr²]
-    };
-    Moments input_, output_;
-    std::vector<std::array<double, 3>> dip_, vmu_;
-    std::vector<std::array<double, 6>> quad_, vth_;
-    std::vector<double> dn_in_, dn_, vsh_, vq_, dEdq_d4_, packed_;
-    double scc_residual_ = 0;
-    int charge_;
-    int multiplicity_;
-    DftbBoundary boundary_;
-    double spin_scale_;
-    std::array<double, 3> electric_field_{};
+#include "gfn2/scc_workspace.inc"
 };
 
 } // namespace ATV::cpu::semiempirical
