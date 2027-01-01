@@ -25,8 +25,8 @@ def check_density(row, electrons):
     """Return the occupied projector in an orthonormal basis."""
     p = np.asarray(row["P"])
     s = np.asarray(row["S"])
-    l = np.linalg.cholesky(s)
-    occupied = l.T @ p @ l / 2
+    factor = np.linalg.cholesky(s)
+    occupied = factor.T @ p @ factor / 2
     if not (
         0 < row["cycles"] <= 300
         and 0 <= row["residual_Ha"] < 1e-8
@@ -36,7 +36,7 @@ def check_density(row, electrons):
     ):
         raise ValueError(f"Invalid RHF result for {row['series']} {row['scan']}")
     if row["model"] == "frozen":
-        core = l.T @ np.asarray(row["Pc"]) @ l / 2
+        core = factor.T @ np.asarray(row["Pc"]) @ factor / 2
         if not (
             abs(np.trace(core) - 2) < 1e-9
             and np.linalg.norm(core @ core - core) < 1e-9
