@@ -63,6 +63,8 @@ struct SccResult
     const linalg::RealVector* eps = nullptr;
     int n_occ = 0;
     // Unrestricted-path orbitals (α/β) for collinear open-shell analytic F.
+    // At positive temperature the columns include sqrt(occupation),
+    // and n_alpha and n_beta count the contributing columns.
     const linalg::RealMatrix* Ca = nullptr;
     const linalg::RealMatrix* Cb = nullptr;
     const linalg::RealVector* eps_a = nullptr;

@@ -161,6 +161,8 @@ struct DFTB2::Workspace
     std::optional<internal::Dftb2Filling> periodic_filling;
     internal::dftb2::TrialCharges trial;
     std::vector<double> scaled;
+    std::vector<double> spin_occupations;
+    double spin_entropy = 0;
     int pairs = -1;
     template <class Lookup>
     void prepare_filling(const Frame& frame, Lookup lookup)
@@ -210,6 +212,9 @@ struct DFTB2::Workspace
         }
         pairs = occupied;
     }
+    // Return the number of contributing columns retained for the Pulay term.
+    int spin_density(linalg::RealMatrix& h, linalg::RealVector& spectrum, linalg::RealMatrix& density, int count,
+                     int offset);
     void restricted_density(int n, int occupied, double to_ha)
     {
         if (periodic_filling)
@@ -290,7 +295,11 @@ struct DFTB2::Workspace
     }
 
     std::optional<internal::dftb2::OnsiteBlocks> onsite;
-    internal::ChargeMixer mixer{0.3, internal::dftb2::kSccMixDepth};
+    // Independent thermal spin populations introduce additional slowly
+    // relaxing modes. Retain more charge/spin residuals for their coupled
+    // Anderson solve. The mixer drops linearly dependent history itself.
+    internal::ChargeMixer mixer{
+        0.3, owner->multiplicity_ > 1 && owner->electronic_temperature_ > 0 ? 24 : internal::dftb2::kSccMixDepth};
 
     // Gamma-point scientific buffers survive geometries and SCC iterations.
     // H0 and S are rebuilt for each geometry. Only the dimensions of
@@ -413,6 +422,15 @@ struct DFTB2::Workspace
         {
             throw std::invalid_argument(std::string("DFTB2: an open shell needs spin constants") +
                                         internal::dftb2::kDftbSpinHowto);
+        }
+        if (owner->electronic_temperature_ > 0)
+        {
+            std::size_t orbitals = 0;
+            for (int a = 0; a < n; ++a)
+                orbitals += internal::dftb2::element_row(species[a]).n_ao;
+            spin_occupations.resize(2 * orbitals);
+            owner->occupations_.reserve(2 * orbitals);
+            scaled.reserve(orbitals * orbitals);
         }
         if (!owner->shell_resolved_spin_)
         {
