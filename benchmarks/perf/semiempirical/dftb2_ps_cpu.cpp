@@ -47,8 +47,11 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-ps-cpu",
         frame.span(kAtom_y)[i] = a.y;
         frame.span(kAtom_z)[i] = a.z;
     };
-    for (int i = 0; i < count * n; ++i)
-        atom(i, repeat[i % count], pitch * static_cast<double>(i / count));
+    for (int copy = 0; copy < n; ++copy)
+    {
+        for (int i = 0; i < count; ++i)
+            atom(copy * count + i, repeat[i], pitch * copy);
+    }
     atom(count * n, {1, -.86, .54, .02}, 0.);
     atom(count * n + 1, {8, 0., 0., 0.}, pitch * n);
     atom(count * n + 2, {1, .79, .57, .01}, pitch * n);
