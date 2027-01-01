@@ -438,7 +438,9 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/gfn1_alpb.cpp
         src/cpu/semiempirical/gfn1_lattice.cpp
         src/cpu/semiempirical/gfn2.cpp
+        src/cpu/semiempirical/gfn2_gbsa.cpp
         src/cpu/semiempirical/gfn2_lattice.cpp
+        src/cpu/semiempirical/gfn_born.cpp
         src/cpu/semiempirical/ipea.cpp
     )
     if(NOT ATV_BUILD_PW)

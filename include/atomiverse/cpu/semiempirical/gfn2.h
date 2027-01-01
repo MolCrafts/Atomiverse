@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/cpu/component/neighbor_protocol.h"
@@ -101,11 +102,13 @@ class GFN2 : public cpu::Semiempirical,
     /// @return Cluster or lattice.
     [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
 
-    /// @brief Couple a molecular ALPB reaction field to the SCC Mulliken charges.
+    /// @brief Select one fitted molecular reaction field.
+    using Solvation = std::variant<GBSA, ALPB>;
+    /// @brief Couple ALPB or GBSA to the SCC Mulliken charges.
     /// @param model Fitted solvent or nullopt for vacuum. Set before build.
-    void set_solvation(std::optional<ALPB> model);
+    void set_solvation(std::optional<Solvation> model);
     /// @return Current solvent model or nullopt for vacuum.
-    [[nodiscard]] const std::optional<ALPB>& solvation() const { return solvation_; }
+    [[nodiscard]] const std::optional<Solvation>& solvation() const { return solvation_; }
     /// @brief Solvent free energy at the accepted density, including the fitted shift.
     /// @return Energy in Frame units, zero in vacuum, NaN before success.
     [[nodiscard]] double last_solvation_energy() const { return in_frame_units_(solvation_ev_); }
@@ -169,7 +172,7 @@ class GFN2 : public cpu::Semiempirical,
     [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
     void prepare_cutoff_(const Frame& frame);
     std::optional<double> reach_;
-    std::optional<ALPB> solvation_;
+    std::optional<Solvation> solvation_;
     double solvation_ev_ = 0;
     struct SolveOut;
     struct Evaluation;

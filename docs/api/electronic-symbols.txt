@@ -269,6 +269,9 @@
 ::: ATV::cpu::semiempirical::GFN2::last_entropy
 ::: ATV::cpu::semiempirical::GFN2::last_internal_energy
 ::: ATV::cpu::semiempirical::GFN2::last_occupations
+::: ATV::cpu::semiempirical::GFN2::set_solvation
+::: ATV::cpu::semiempirical::GFN2::solvation
+::: ATV::cpu::semiempirical::GFN2::last_solvation_energy
 ::: ATV::cpu::semiempirical::GFN2::electric_field
 ::: ATV::cpu::semiempirical::GFN2::last_bond_orders
 ::: ATV::cpu::semiempirical::GFN2::set_electric_field

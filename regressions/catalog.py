@@ -588,6 +588,12 @@ def gfn2_alpb():
     return method
 
 
+def gfn2_gbsa():
+    method = atv.semiempirical.GFN2()
+    method.set_solvation(atv.semiempirical.GBSA("water"))
+    return method
+
+
 def gfn2_field():
     method = atv.semiempirical.GFN2()
     method.set_electric_field((0.001, -0.001, 0.0005))
@@ -3500,6 +3506,7 @@ METHODS = [
     Method("gfn2-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,), separation=800.0),
     Method("gfn2-fermi", lambda: hydrogen(2.5), evaluator(lambda: atv.semiempirical.GFN2(electronic_temperature=10000)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn2-alpb", water, evaluator(gfn2_alpb), frozenset({FORCE}), (_SQM,)),
+    Method("gfn2-gbsa", water, evaluator(gfn2_gbsa), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-field", water, evaluator(gfn2_field), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-stress", water_box, evaluator(gfn2_lattice), frozenset({FORCE, STRESS}), (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),

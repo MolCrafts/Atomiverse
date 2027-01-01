@@ -317,6 +317,22 @@ void bind_semiempirical(nb::module_& m)
     nb::class_<cpu::semiempirical::ALPB>(m, "ALPB", "Implicit solvent in the equal-volume standard state.")
         .def(nb::init<std::string_view>(), nb::arg("solvent"))
         .def_prop_ro("solvent", &cpu::semiempirical::ALPB::solvent);
+
+    using cpu::semiempirical::GBSA;
+    nb::class_<GBSA>(m, "GBSA", "Molecular reaction field and solvent-accessible surface.")
+        .def(nb::init<std::string_view>(), nb::arg("solvent"),
+             "Fitted GFN2 solvent in the equal-volume standard state.")
+        .def_ro("solvent", &GBSA::solvent, "Solvent name for GFN2 or None for DFTB2.")
+        .def(nb::init<double, std::map<int, double>, double, double, double>(), nb::arg("dielectric"), nb::arg("radii"),
+             nb::arg("surface_tension"), nb::arg("probe_radius") = 1.4, nb::arg("smoothing") = 0.)
+        .def_prop_ro(
+            "dielectric", [](const GBSA& model) -> double { return model.dielectric; },
+            "Relative solvent permittivity.")
+        .def_ro("radii", &GBSA::radii, "Intrinsic radii by atomic number [Å].")
+        .def_ro("surface_tension", &GBSA::surface_tension, "Surface free energy per area [eV/Å²].")
+        .def_ro("smoothing", &GBSA::smoothing, "Surface half-width [Å]. Zero uses exact patches.")
+        .def_ro("probe_radius", &GBSA::probe_radius, "Probe radius [Å].");
+
     bind_energy_result(m);
     bind_gfn1<cpu::semiempirical::GFN1, cpu::Component>(m, "GFN1", "cpu");
 #ifdef ATV_HAS_CUDA
@@ -452,9 +468,9 @@ void bind_semiempirical(nb::module_& m)
              "Pass (0, 0, 0) to remove it. Nonzero fields require cluster boundary.")
         .def_prop_ro("electric_field", &GFN2::electric_field, "Uniform electric field [Eh/(e·Bohr)], initially zero.");
     bind_last_bond_orders(gfn2);
-    gfn2.def("set_solvation", nb::overload_cast<std::optional<cpu::semiempirical::ALPB>>(&GFN2::set_solvation),
-             nb::arg("model").none(), "Use a molecular ALPB solvent during SCC or None for vacuum.")
-        .def_prop_ro("solvation", &GFN2::solvation)
+    gfn2.def("set_solvation", &GFN2::set_solvation, nb::arg("model").none(),
+             "Use a molecular ALPB or GBSA solvent during SCC or None for vacuum.")
+        .def_prop_ro("solvation", &GFN2::solvation, nb::rv_policy::copy)
         .def("last_solvation_energy", &GFN2::last_solvation_energy,
              "Solvent free energy at the accepted density in Frame units.");
     bind_scc_controls(gfn2);
@@ -625,16 +641,6 @@ void bind_semiempirical(nb::module_& m)
     bind_cell_stress(dftb3);
     bind_last_results(dftb3);
     bind_last_scc(dftb3);
-
-    using cpu::semiempirical::GBSA;
-    nb::class_<GBSA>(m, "GBSA", "Molecular reaction field and solvent-accessible surface.")
-        .def(nb::init<double, std::map<int, double>, double, double, double>(), nb::arg("dielectric"), nb::arg("radii"),
-             nb::arg("surface_tension"), nb::arg("probe_radius") = 1.4, nb::arg("smoothing") = 0.)
-        .def_ro("dielectric", &GBSA::dielectric, "Relative solvent permittivity.")
-        .def_ro("radii", &GBSA::radii, "Intrinsic radii by atomic number [Å].")
-        .def_ro("surface_tension", &GBSA::surface_tension, "Surface free energy per area [eV/Å²].")
-        .def_ro("smoothing", &GBSA::smoothing, "Surface half-width [Å]. Zero uses exact patches.")
-        .def_ro("probe_radius", &GBSA::probe_radius, "Probe radius [Å].");
 
     using cpu::semiempirical::DftbD4;
     nb::class_<DftbD4>(m, "DftbD4",

@@ -19,6 +19,8 @@ void DFTB2::set_solvation(std::optional<GBSA> solvent)
 {
     if (solvent)
     {
+        if (solvent->solvent)
+            throw std::invalid_argument("DFTB2: supply explicit GBSA dielectric, radii and surface tension");
         if (boundary_ != DftbBoundary::cluster || has_hubbard_u())
             throw std::invalid_argument("DFTB2: GBSA needs boundary=cluster without u_eff");
         if (!std::isfinite(solvent->dielectric) || solvent->dielectric < 1.)
