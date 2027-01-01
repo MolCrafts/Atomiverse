@@ -454,7 +454,7 @@ void RHFFockDevice::build(const SolverContext& ctx, SCFWorkspace& ws, PolarRespo
 
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_overlap_values_, n * sizeof(prec_t)));
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_overlap_info_, 2 * sizeof(int)));
-    overlap_solver_.build(n, scf.X, d_overlap_values_, stream);
+    overlap_solver_.build(n, stream);
 
     response_ = response;
     if (response)

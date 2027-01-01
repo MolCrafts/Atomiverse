@@ -19,6 +19,7 @@
 #include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/driver/internal/device_verdict.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
+#include "atomiverse/cuda/linalg/batched_eigen.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_fock.cuh"
 #include "atomiverse/cuda/semiempirical/nddo_method.cuh"
 #include "atomiverse/semiempirical/nddo_result.h"
@@ -148,7 +149,7 @@ struct NddoWorkspace
     void record_energy(double energy);
     void stage(cudaStream_t stream);
     void setup_solver();
-    void diagonalize_restricted(cudaStream_t stream) const;
+    void diagonalize_restricted(cudaStream_t stream);
     void setup_observers(const Plan<cuda::Component>& plan, int cap);
     // A completed submission exposes its mapped record to Check components.
     NddoMetrics *checks = nullptr, *device_checks = nullptr;
@@ -229,7 +230,7 @@ struct NddoWorkspace
     void invalidate_graph() noexcept;
     cudaGraphExec_t graph = nullptr, response_graph = nullptr;
     void rotate(const cuda::Frame& frame, cudaStream_t stream, cudaGraphConditionalHandle loop);
-    cusolverDnParams_t solver_params = nullptr;
+    linalg::BatchedEigen batched;
     syevjInfo_t pivot_params = nullptr;
     std::size_t eigen_bytes = 0;
     const void *x = nullptr, *y = nullptr, *z = nullptr;
@@ -270,8 +271,6 @@ struct NddoWorkspace
     bool accepted = false, results_on_host = false, forces_valid = false;
     bool pending = false;
     int unpaired = 0, beta_occupied = 0;
-    cusolverDnParams_t spin_params = nullptr;
-    std::size_t spin_bytes = 0;
     double* spin_history = nullptr;
     double* host_output = nullptr;
     int n_atoms = 0, n = 0, occupied = 0;

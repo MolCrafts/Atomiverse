@@ -207,7 +207,7 @@ struct GFN0::Workspace
         library(cublasSetWorkspace(blas, allocate<char>(blas_bytes), blas_bytes));
         library(cusolverDnCreate(&solver));
         library(cusolverDnSetStream(solver, stream));
-        eigen.build(m, s.p, s.eps, stream);
+        eigen.build(m, stream);
     }
 
     // Two independent indefinite bordered systems in a single pivoted batch.

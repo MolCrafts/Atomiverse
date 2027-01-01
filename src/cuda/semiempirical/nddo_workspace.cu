@@ -550,13 +550,7 @@ void NddoWorkspace::release(bool keep_observers) noexcept
     if (pivot_params)
         cusolverDnDestroySyevjInfo(pivot_params);
     pivot_params = nullptr;
-    if (solver_params)
-        cusolverDnDestroyParams(solver_params);
-    solver_params = nullptr;
-    if (spin_params)
-        cusolverDnDestroyParams(spin_params);
-    spin_params = nullptr;
-    spin_bytes = 0;
+    batched.destroy();
     host_output = nullptr;
     if (solver)
         cusolverDnDestroy(solver);
@@ -725,15 +719,7 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream, bool t
             check_solver(cusolverDnSetStream(solver, stream));
             if (unpaired)
             {
-                check_solver(cusolverDnCreateParams(&spin_params));
-                std::size_t host_bytes = 0;
-                check_solver(cusolverDnXsyevBatched_bufferSize(solver, spin_params, CUSOLVER_EIG_MODE_VECTOR,
-                                                               CUBLAS_FILL_MODE_LOWER, n, CUDA_R_64F, c, n, CUDA_R_64F,
-                                                               eigenvalues, CUDA_R_64F, &spin_bytes, &host_bytes, 2));
-                if (host_bytes)
-                    throw std::runtime_error("CUDA AM1 UHF requires a device-only eigensolver");
-                auto bytes = std::max(sizeof(double), spin_bytes);
-                ATV_CUDA_CHECK(ATV::cuda::device_malloc(&eigen_work, bytes));
+                batched.reserve(solver, false, n, 2);
             }
             else
             {
@@ -866,9 +852,7 @@ void NddoWorkspace::diagonalize(cudaStream_t stream)
         }
         safe_planes<<<grid_size(2 * n * n), kDefaultBlock, 0, stream>>>(n, f, c, metrics);
         ATV_CUDA_CHECK(cudaGetLastError());
-        check_solver(cusolverDnXsyevBatched(solver, spin_params, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n,
-                                            CUDA_R_64F, c, n, CUDA_R_64F, eigenvalues, CUDA_R_64F, eigen_work,
-                                            spin_bytes, nullptr, 0, metrics->spin_info, 2));
+        batched.launch(solver, n, c, eigenvalues, metrics->spin_info, stream);
         if (projectors_ready)
         {
             form_spin_projectors(stream);

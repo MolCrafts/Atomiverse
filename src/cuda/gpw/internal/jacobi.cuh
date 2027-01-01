@@ -11,8 +11,7 @@ namespace ATV::cuda::gpw::internal
 namespace
 {
 
-// XsyevBatched can switch to a host norm check even with zero reported
-// host workspace. Keep only small projected problems on the batched path.
+// The library solves projected problems up to this order, the cooperative Jacobi kernel larger ones.
 constexpr int batched_rank_limit = 256;
 
 __device__ double adjoint(double v) { return v; }

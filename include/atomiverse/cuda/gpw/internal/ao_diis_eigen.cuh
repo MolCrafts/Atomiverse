@@ -17,6 +17,7 @@
 /// `occ_factor=1` each).
 #pragma once
 
+#include "atomiverse/cuda/linalg/batched_eigen.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace ATV::cuda::gpw::internal
@@ -179,7 +180,7 @@ class AoDiisEigenDevice
     int* d_info_ = nullptr;
     size_t sy_lwork_ = 0;
     int jacobi_blocks_ = 0;
-    void* solver_params_ = nullptr;
+    linalg::BatchedEigen batched_;
 };
 
 } // namespace ATV::cuda::gpw::internal

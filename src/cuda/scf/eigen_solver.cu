@@ -11,11 +11,11 @@ void EigenSolver::build(const SolverContext& ctx, SCFWorkspace& ws)
 {
     if (d_info_)
         throw std::logic_error("CUDA SCF eigensolver: build called twice");
-    if (!ws.H)
-        throw std::invalid_argument("CUDA SCF eigensolver: missing H");
+    if (!ws.H || !ws.C || !ws.eig)
+        throw std::invalid_argument("CUDA SCF eigensolver: missing H, C or levels");
     try
     {
-        solver_.build(ws.n, ws.C, ws.eig, static_cast<cudaStream_t>(ctx.stream));
+        solver_.build(ws.n, static_cast<cudaStream_t>(ctx.stream));
         ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_info_, 2 * sizeof(int)));
     }
     catch (...)

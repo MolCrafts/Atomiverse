@@ -57,8 +57,7 @@ __global__ void add_vote(NddoMetrics* m, std::size_t index, bool required, bool 
     }
 }
 
-// CUDA 13.0 XsyevBatched synchronizes its stream above this order,
-// even when the reported host workspace is empty. rocSOLVER never does.
+// The library solves larger matrices with a wait on the host. rocSOLVER never does.
 #ifdef ATV_GPU_HIP
 constexpr int capture_limit = INT_MAX;
 #else
@@ -390,14 +389,7 @@ void NddoWorkspace::setup_solver()
     std::size_t total = 0;
     if (n <= capture_limit)
     {
-        check_solver(cusolverDnCreateParams(&solver_params));
-        std::size_t host_bytes = 0;
-        check_solver(cusolverDnXsyevBatched_bufferSize(solver, solver_params, CUSOLVER_EIG_MODE_VECTOR,
-                                                       CUBLAS_FILL_MODE_LOWER, n, CUDA_R_64F, c, n, CUDA_R_64F,
-                                                       eigenvalues, CUDA_R_64F, &eigen_bytes, &host_bytes, 1));
-        total = eigen_bytes;
-        if (host_bytes)
-            throw std::runtime_error("CUDA NDDO requires a device-only eigensolver");
+        batched.reserve(solver, false, n, 1);
     }
     else
     {
@@ -421,14 +413,12 @@ void NddoWorkspace::setup_solver()
         ATV_CUDA_CHECK(device_malloc(&eigen_work, total));
 }
 
-void NddoWorkspace::diagonalize_restricted(cudaStream_t stream) const
+void NddoWorkspace::diagonalize_restricted(cudaStream_t stream)
 {
     if (n <= capture_limit)
     {
         ATV_CUDA_CHECK(cudaMemcpyAsync(c, f, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
-        check_solver(cusolverDnXsyevBatched(solver, solver_params, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n,
-                                            CUDA_R_64F, c, n, CUDA_R_64F, eigenvalues, CUDA_R_64F, eigen_work,
-                                            eigen_bytes, nullptr, 0, &metrics->eigen_info, 1));
+        batched.launch(solver, n, c, eigenvalues, &metrics->eigen_info, stream);
         return;
     }
     const std::size_t eigen_size = eigen_bytes / sizeof(double);

@@ -1,6 +1,7 @@
 /// @file cuda/linalg/eigen_solver.cuh
 /// @brief Dense symmetric FP64 eigensolve on caller-owned column-major matrices.
 #pragma once
+#include "batched_eigen.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstddef>
 
@@ -11,7 +12,7 @@ class EigenSolver
   public:
     // Molecular HF four-index limit. Resident two-index solves can exceed it.
     static constexpr int jacobi_limit = 215;
-    // Above one warp CUDA 13 batched syevj reads back the norm per sweep.
+    // The library solves up to this order, the Jacobi kernels above it.
     static constexpr int library_limit = 32;
     // Cooperative shared-memory path for library_limit < n <= jacobi_limit.
     // NPA reuses caller scratch (n*n + blocks doubles) without sorting.
@@ -24,7 +25,7 @@ class EigenSolver
     ~EigenSolver() { destroy(); }
 
     // Reserve scratch at setup.
-    void build(int n, double* vectors, double* values, cudaStream_t stream);
+    void build(int n, cudaStream_t stream);
     // Read the lower triangle. status holds two per-call device words.
     // Initialize first_error to zero once per run, separately from status.
     void launch(int n, const double* matrix, double* vectors, double* values, cudaStream_t stream, int* status,
@@ -34,11 +35,11 @@ class EigenSolver
 
   private:
     void* cusolver_handle_ = nullptr;   ///< cuSOLVER handle.
-    void* jacobi_params_ = nullptr;     ///< Parameters for the small cuSOLVER path.
-    void* d_work_ = nullptr;            ///< Library scratch or custom Jacobi matrix.
+    cudaStream_t stream_ = nullptr;     ///< Stream of the cuSOLVER handle.
+    BatchedEigen library_;              ///< Small matrices.
+    void* d_work_ = nullptr;            ///< Matrix of the Jacobi kernels.
     std::size_t device_work_bytes_ = 0; ///< Reserved device workspace [bytes].
     int blocks_ = 0;                    ///< Cooperatively resident Jacobi blocks.
-    int library_work_elements_ = 0;     ///< Small-matrix library scratch length.
     int n_ = 0;                         ///< Matrix order reserved in build.
 };
 } // namespace ATV::cuda::linalg

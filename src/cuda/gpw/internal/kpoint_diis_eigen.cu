@@ -248,13 +248,7 @@ void KpointDiisEigenDevice::destroy()
         cudaFree(d_blas_work_);
         d_blas_work_ = nullptr;
     }
-#ifndef ATV_GPU_HIP
-    if (solver_params_)
-    {
-        cusolverDnDestroyParams(static_cast<cusolverDnParams_t>(solver_params_));
-        solver_params_ = nullptr;
-    }
-#endif
+    batched_.destroy();
     if (cusolver_)
     {
         cusolverDnDestroy(static_cast<cusolverDnHandle_t>(cusolver_));
@@ -321,8 +315,8 @@ void KpointDiisEigenDevice::upload_SX_k(int ik, const Cplx* S_host, const Cplx* 
     if (m_k < 1 || m_k > max_m_)
         throw std::invalid_argument("KpointDiisEigenDevice::upload_SX_k: m_k out of range");
 #ifndef ATV_GPU_HIP
-    reserve_eigen<thrust::complex<double>>(static_cast<cusolverDnHandle_t>(cusolver_), solver_params_, CUDA_C_64F, m_k,
-                                           d_Cp_[ik], d_eig_[ik], d_sy_work_, sy_lwork_, jacobi_blocks_);
+    reserve_eigen<thrust::complex<double>>(static_cast<cusolverDnHandle_t>(cusolver_), batched_, m_k, d_sy_work_,
+                                           sy_lwork_, jacobi_blocks_);
 #endif
     m_k_[static_cast<size_t>(ik)] = m_k;
     host_rm_to_dev_cm_(S_host, d_S_[static_cast<size_t>(ik)], n_, n_);
@@ -476,11 +470,7 @@ void KpointDiisEigenDevice::diagonalize_and_density_k_(int ik, ScfControl* contr
     }
     else
     {
-        check_cusolver(cusolverDnXsyevBatched(sol, static_cast<cusolverDnParams_t>(solver_params_),
-                                              CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, m, CUDA_C_64F, d_Cp, m,
-                                              CUDA_R_64F, levels, CUDA_C_64F, d_sy_work_, sy_lwork_, nullptr, 0,
-                                              d_info_, 1),
-                       "XsyevBatched");
+        batched_.launch(sol, m, d_Cp, levels, d_info_, stream_);
     }
 #endif
     if (control)

@@ -13,6 +13,7 @@
 /// The bordered Pulay solve runs on device. Domain-local to `cuda::gpw::internal`.
 #pragma once
 
+#include "atomiverse/cuda/linalg/batched_eigen.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <complex>
 #include <vector>
@@ -144,7 +145,7 @@ class KpointDiisEigenDevice
     int* d_info_ = nullptr;
     size_t sy_lwork_ = 0;
     int jacobi_blocks_ = 0;
-    void* solver_params_ = nullptr;
+    linalg::BatchedEigen batched_;
 
     // Host staging for layout convert (reused).
     mutable std::vector<std::complex<double>> stage_;

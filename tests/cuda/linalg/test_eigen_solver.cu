@@ -10,8 +10,7 @@ using ATV::cuda::linalg::EigenSolver;
 TEST(EigenSolver, BuildRejectsMatrixIndexOverflow)
 {
     EigenSolver solver;
-    double dummy = 0.0;
-    EXPECT_THROW(solver.build(46341, &dummy, &dummy, nullptr), std::invalid_argument);
+    EXPECT_THROW(solver.build(46341, nullptr), std::invalid_argument);
 }
 
 TEST(EigenSolver, LaunchSolvesOrthogonalizedGeneralizedProblem)
@@ -25,7 +24,7 @@ TEST(EigenSolver, LaunchSolvesOrthogonalizedGeneralizedProblem)
     ATV_CUDA_CHECK(cudaMalloc(&info, 2 * sizeof(int)));
     ATV_CUDA_CHECK(cudaMemcpy(data, host, sizeof(host), cudaMemcpyHostToDevice));
     EigenSolver solver;
-    solver.build(2, data + 4, data + 8, nullptr);
+    solver.build(2, nullptr);
     solver.launch(2, data, data + 4, data + 8, nullptr, info);
     ATV_CUDA_CHECK(cudaMemcpy(host, data, sizeof(host), cudaMemcpyDeviceToHost));
     for (int j = 0; j < 2; ++j)
@@ -66,7 +65,7 @@ TEST(EigenSolver, LaunchResolvesRepeatedIllConditionedPairsBeyondHfRange)
     auto* vectors = data + n * n;
     auto* values = vectors + n * n;
     EigenSolver solver;
-    solver.build(n, vectors, values, nullptr);
+    solver.build(n, nullptr);
     ATV_CUDA_CHECK(cudaMemcpy(data, h.data(), n * n * sizeof(double), cudaMemcpyHostToDevice));
     solver.launch(n, data, vectors, values, nullptr, info);
     int status[2];
@@ -108,7 +107,7 @@ TEST(EigenSolver, LaunchKeepsFirstErrorUntilIndependentRun)
         ATV_CUDA_CHECK(cudaMalloc(&info, 3 * sizeof(int)));
         auto* vectors = data + n * n;
         auto* values = vectors + n * n;
-        solver.build(n, vectors, values, nullptr);
+        solver.build(n, nullptr);
         std::vector<double> h(n * n);
         for (int i = 0; i < n; ++i)
             h[i * (n + 1)] = n - i;

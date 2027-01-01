@@ -823,6 +823,7 @@ if(ATV_BUILD_GPU)
     endif()
     list(
         APPEND ATOMIVERSE_SRCS
+        src/cuda/linalg/batched_eigen.cu
         src/cuda/linalg/eigen_solver.cu
         src/cuda/linalg/eigen_solver_jacobi.cu
     )
