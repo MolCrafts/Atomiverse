@@ -253,7 +253,7 @@ TEST(Dftb3Density, PublishUsesFullImageRowsInFrameUnits)
     }
 }
 
-// DFTB+ 26.1, same settings as kmesh_pins, Gamma only. results.tag stress
+// DFTB+ 26.1, same settings as kmesh_pins. results.tag stress
 // [Ha/Bohr^3] times 27.211386245988 * 1.8897261245650618^3. The second
 // crystal compresses every lattice vector at fixed Cartesian coordinates.
 TEST(Dftb3Density, PublishMatchesAllStressEntriesInShearedPolarCells)
@@ -263,12 +263,13 @@ TEST(Dftb3Density, PublishMatchesAllStressEntriesInShearedPolarCells)
                                    {{2.1471912149916, 2.92687228562578, .19119137316295},
                                     {-2.22478842341809, -.41268436911824, -.07916076245549},
                                     {.07759720842649, -2.51418791650754, -.11203061070746}}};
-    const auto check = [](double scale, const DensityResult& pins, const std::array<double, 9>& tensor) {
+    const auto check = [](double scale, const DensityResult& pins, const std::array<double, 9>& tensor,
+                          const electronic::MonkhorstPack& mesh = {}) {
         auto frame = periodic_water();
         frame.box = cpu::Box(frame.box.cell() * scale);
         std::array<double, 6> stress{};
         frame.meta.get(kStress).fill(42.);
-        update_density(frame, electronic::MonkhorstPack{}, pins, true, nullptr, &stress);
+        update_density(frame, mesh, pins, true, nullptr, &stress);
         pins.expect_energy_and_charges(frame);
         pins.expect_forces(frame);
         constexpr int voigt[]{0, 3, 4, 3, 1, 5, 4, 5, 2};
@@ -284,6 +285,23 @@ TEST(Dftb3Density, PublishMatchesAllStressEntriesInShearedPolarCells)
     check(.71, compressed,
           {.04076704276108, .01490464160047, .00145531414458, .01490464074911, -.00281102016791, -.00631119782671,
            .00145531422060, -.00631119809365, .00790953601047});
+
+    // DFTB+ 26.1 KPointsAndWeights: all eight triples (±1/4, ±1/4, ±1/4)
+    // with equal weights, or just the four with negative first component.
+    // The compressed cell brings oxygen self-images inside the orbital cutoff.
+    const DensityResult shifted{-110.95162476087377,
+                                {-.759060900393974, .382357080716533, .376703819677440},
+                                {{.280684920167553, 1.787209039701422, .214864731542478},
+                                 {-.602907993848327, -.288334776339789, -.017932610956340},
+                                 {.322223073680792, -1.498874263361632, -.196932120586136}}};
+    for (bool folded : {false, true})
+    {
+        SCOPED_TRACE(folded);
+        check(.71, shifted,
+              {-.027837477094923, .004685645535242, .001079841240449, .004685644929396, -.046826132719619,
+               -.003622684772476, .001079841324419, -.003622685041144, -.000418858138010},
+              electronic::MonkhorstPack{{2, 2, 2}, false, folded});
+    }
 }
 
 TEST(Dftb3Density, PublishPreservesIntensiveStressWhenReplicatingBeyondOrbitalRange)
