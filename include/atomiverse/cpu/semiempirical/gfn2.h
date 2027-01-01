@@ -143,7 +143,7 @@ class GFN2 : public cpu::Semiempirical,
     int charge_;
     int multiplicity_;
     DftbBoundary boundary_;
-    double spin_scale_ = 0.;
+    double spin_scale_;
     std::array<double, 3> electric_field_{};
 };
 

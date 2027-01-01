@@ -269,8 +269,10 @@ TEST(GFN2, CalcForcesMatchesSpinPolarizedMolecules)
         EXPECT_DOUBLE_EQ(method.last_energy(), common.last_energy());
         EXPECT_TRUE(std::ranges::equal(method.last_charges(), common.last_charges()));
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        {
             for (std::size_t i = 0; i < molecule.atoms.size(); ++i)
                 EXPECT_DOUBLE_EQ(frame.span(key)[i], shared_frame.span(key)[i]);
+        }
     };
     check(2, -96.92236607057697, -0.385492362061413,
           {"CH3",
