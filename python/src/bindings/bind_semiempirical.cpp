@@ -578,11 +578,12 @@ void bind_semiempirical(nb::module_& m)
         .value("diagonal", DftbThirdOrder::diagonal, "On-site cubic terms only.");
     m.attr("k3obHubbardDerivsHa") = nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3> dftb3(m, "DFTB3",
-                            "For 3ob ions pass charge in e (positive removes electrons). The published Hubbard "
-                            "derivatives are preset for ions. Default with charge zero: "
-                            "Neutral closed-shell CHNO. Choose threeob for cluster "
-                            "(default) or lattice Ewald (Gamma by default) and call set_hubbard_derivatives. "
-                            "Both use hydrogen damping with exponent 4.0 by default. "
+                            "Closed-shell CHNO. Choose threeob for a cluster (default) or lattice Ewald "
+                            "(Gamma by default). For ions pass charge in e (positive removes electrons). "
+                            "For a neutral molecule pass electronic_temperature [K] to obtain Mermin free "
+                            "energy and its forces. Ions and clusters with an explicit temperature use the "
+                            "published Hubbard derivatives. Otherwise call set_hubbard_derivatives. "
+                            "Both 3ob boundaries use hydrogen damping with exponent 4.0 by default. "
                             "MD, Minimize, MC and Hessian borrow the method via set_evaluator. "
                             "Give NEB one method per image. "
                             "Call set_hydrogen_damping(3.5) or set_hydrogen_damping(None). Pass the "
@@ -591,7 +592,11 @@ void bind_semiempirical(nb::module_& m)
         .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"), nb::arg("boundary"))
         .def(nb::init<DftbSkSet, int>(), nb::arg("sk_set"), nb::arg("charge"))
         .def(nb::init<DftbSkSet, DftbBoundary, int>(), nb::arg("sk_set"), nb::arg("boundary"), nb::arg("charge"))
+        .def(nb::init<DftbSkSet, double>(), nb::arg("sk_set"), nb::kw_only(), nb::arg("electronic_temperature"))
+        .def(nb::init<DftbSkSet, DftbBoundary, double>(), nb::arg("sk_set"), nb::arg("boundary"), nb::kw_only(),
+             nb::arg("electronic_temperature"))
         .def_prop_ro("charge", &DFTB3::charge, "Total molecular charge in e. Positive removes electrons.")
+        .def_prop_ro("electronic_temperature", &DFTB3::electronic_temperature, "Electronic temperature [K].")
         .def_prop_ro("sk_set", &DFTB3::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB3::boundary, "Cluster or periodic lattice. MioSketch requires Gamma.")
         .def_prop_ro("neighbor_cutoff", &DFTB3::neighbor_cutoff, "Required periodic mesh neighbor cutoff [Å].")
@@ -621,7 +626,7 @@ void bind_semiempirical(nb::module_& m)
                 return self.td_casida(work, n_states, n_occ_window, n_virt_window);
             },
             nb::arg("frame"), nb::arg("n_states"), nb::arg("n_occ_window") = 0, nb::arg("n_virt_window") = 0,
-            "Return the lowest neutral closed-shell threeob cluster singlets [eV] with the full SCC charge Hessian. "
+            "Return the lowest neutral closed-shell threeob singlets [eV] at 0 K with the full SCC charge Hessian. "
             "Uses Frame lengths and preserves the Frame and last results. Windows count frontier orbitals "
             "(0 means all, 512 pairs maximum). A zero or negative squared excitation energy raises RuntimeError.")
         .def("last_e2", &DFTB3::last_e2, "Quadratic SCC energy in the units of last_energy().")
@@ -631,6 +636,7 @@ void bind_semiempirical(nb::module_& m)
     bind_cell_stress(dftb3);
     bind_last_results(dftb3);
     bind_last_scc(dftb3);
+    bind_last_thermal(dftb3);
 
     using cpu::semiempirical::GBSA;
     nb::class_<GBSA>(m, "GBSA", "Molecular reaction field and solvent-accessible surface.")

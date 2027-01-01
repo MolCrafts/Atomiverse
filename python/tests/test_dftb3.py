@@ -399,3 +399,26 @@ def test_third_order_choice(water):
     assert method.third_order == se.DftbThirdOrder.full
     with pytest.raises(ValueError, match="ThreeOb"):
         se.DFTB3(se.DftbSkSet.mio).set_third_order(se.DftbThirdOrder.diagonal)
+
+
+def test_thermal_cluster():
+    se = atv.semiempirical
+    frame = _molecule([1, 1], [[0.0, 0.0, 0.0], [3.5, 0.0, 0.0]])
+    frame.meta["units_style"] = "real"
+    method = se.DFTB3(se.DftbSkSet.threeob, electronic_temperature=300)
+    assert method.electronic_temperature == 300
+    assert method.calc_forces(frame).shape == (2, 3)
+    assert method.last_occupations().shape == (2,)
+    assert method.last_electron_count() == pytest.approx(method.last_occupations().sum())
+    assert method.last_entropy() > 0
+    assert method.last_internal_energy() > method.last_energy() == pytest.approx(frame.meta["energy"])
+    with pytest.raises(ValueError, match="zero electronic temperature"):
+        method.td_casida(frame, 1)
+    cold = se.DFTB3(se.DftbSkSet.threeob, se.DftbBoundary.cluster, electronic_temperature=0.0)
+    cold.calc_energy(frame)
+    assert cold.last_internal_energy() == cold.last_energy()
+    for invalid in (-1.0, np.nan, np.inf):
+        with pytest.raises(ValueError, match="electronic_temperature"):
+            se.DFTB3(se.DftbSkSet.threeob, electronic_temperature=invalid)
+    with pytest.raises(ValueError, match="cluster"):
+        se.DFTB3(se.DftbSkSet.threeob, se.DftbBoundary.lattice, electronic_temperature=300)

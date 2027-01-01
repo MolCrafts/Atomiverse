@@ -5,10 +5,11 @@
 Use a closed-shell molecule or ion containing H, C, N or O. The molecular
 calculation uses raw distances even when the Frame carries a box. It does
 not include periodic images, spin polarization, cell stress or dispersion.
-For neutral molecules, supply the Hubbard derivatives in Hartree explicitly.
-[Molecular ions](#molecular-ions) use the published table by default.
-The read-only property `method.hubbard_du_ha` returns the table indexed
-by atomic number, or `None` if no table is set.
+[Molecular ions](#molecular-ions) and molecules with an explicit
+[electronic temperature](#electronic-temperature) use the published
+Hubbard derivatives by default. For other neutral molecules, supply the
+derivatives in Hartree explicitly. The read-only property `method.hubbard_du_ha`
+returns the table indexed by atomic number, or `None` if no table is set.
 An absent table, a nonfinite entry or a zero
 for a required element in a partially filled table raises an error. For
 a 3ob cluster, `method.set_hubbard_derivatives([0.0] * 96)` explicitly
@@ -61,12 +62,38 @@ print(frame.meta["energy"], frame["atoms"]["charge"], frame["atoms"]["fx"])
 
 The driver reuses the molecular workspace across geometry changes and atom
 reordering. Start a new driver run if the atom count, basis size or number
-of occupied orbitals changes. Each evaluation starts with an empty mixing
+of electrons changes. Each evaluation starts with an empty mixing
 history and distributes the total charge equally among the atoms.
 
 The stopping criterion is the maximum change in atomic population in e.
 The defaults are `tol = 1e-8`, `max_iter = 50` and `mix_beta = 0.65`
 for 3ob. Exhausting the budget raises an error.
+
+### Electronic temperature
+
+For a small orbital gap, set a finite electronic temperature in K. A 3ob
+cluster then uses the published Hubbard derivatives. You can override them
+with `set_hubbard_derivatives`. Passing `electronic_temperature=0.0` selects
+the same table at zero temperature. Levels below a gap are doubly occupied.
+If the frontier is degenerate within 1e-12 Ha, its orbitals share the remaining
+electrons equally.
+
+```python
+threeob = atv.semiempirical.DftbSkSet.threeob
+warm = atv.semiempirical.DFTB3(threeob, electronic_temperature=300.0)
+forces = warm.calc_forces(frame)
+print(warm.last_occupations(), warm.last_electron_count())  # e
+print(warm.last_internal_energy(), warm.last_energy())  # Frame energy units
+print(warm.last_entropy())  # units of k_B
+```
+
+At each SCC step the chemical potential fixes the total electron count.
+Each spatial orbital can hold up to two electrons. The resulting density
+determines the charges and internal energy \(E\). The Frame and
+`last_energy()` report the Mermin free energy \(F=E-TS\).
+Forces are the negative gradient of \(F\) at fixed temperature and electron count.
+The temperature argument requires a neutral 3ob molecule. For `td_casida`,
+use zero temperature.
 
 ### Hydrogen damping
 
@@ -114,9 +141,9 @@ The count must be positive, even and at most twice the number of orbitals.
 The gross charges sum to `method.charge` in elementary charges.
 
 A nonzero charge selects the published `k3obHubbardDerivsHa` table.
-You can replace it with `set_hubbard_derivatives`. The neutral default
-(`charge=0`) still requires an explicit table. Periodic calculations and
-`td_casida` require a neutral system.
+You can replace it with `set_hubbard_derivatives`. For `charge=0`, supply
+the table unless you set an electronic temperature. Periodic calculations
+and `td_casida` require a neutral system.
 
 ## Periodic 3ob-3-1
 
