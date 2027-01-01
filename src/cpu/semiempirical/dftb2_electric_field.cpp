@@ -18,6 +18,8 @@ void DFTB2::set_electric_field(const std::array<double, 3>& field)
     }
     if (field == electric_field_)
         return;
+    if (range_separation_)
+        throw std::invalid_argument("LC-DFTB does not support an external electric field");
     if (boundary_ != DftbBoundary::cluster)
         throw std::invalid_argument("DFTB2: a uniform electric field needs boundary=cluster");
     electric_field_ = field;

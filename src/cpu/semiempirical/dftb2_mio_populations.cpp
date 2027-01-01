@@ -67,6 +67,21 @@ double DFTB2::Workspace::charge_residual(const internal::GammaLattice& gam,
     return error;
 }
 
+double DFTB2::Workspace::spin_residual(const std::vector<int>& ao0, const std::vector<double>& mspin,
+                                       std::vector<double>& output) const
+{
+    std::ranges::fill(output, 0.0);
+    for (int a = 0; a < static_cast<int>(ao0.size()) - 1; ++a)
+    {
+        for (int i = ao0[a]; i < ao0[a + 1]; ++i)
+            output[shells ? shells->ao_shell[i] : a] += ps_diag[i] - ps_diag_beta[i];
+    }
+    double error = 0.;
+    for (std::size_t i = 0; i < mspin.size(); ++i)
+        error = std::max(error, std::abs(output[i] - mspin[i]));
+    return error;
+}
+
 void DFTB2::Workspace::store_mio_populations(const SccResult& res, bool displaced, std::vector<double>& out_dq,
                                              std::vector<double>& out_spin)
 {
