@@ -99,6 +99,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | GFN2 periodic stress | ✓ | ○ | Neutral closed-shell H/C/N/O/F at Γ. Triclinic energy, charges, forces and all stress entries against tblite 0.8.0 on 6 and 12 atoms. [evidence](../../python/tests/test_gfn2_stress.py) |
 | GFN2 Wiberg bond orders | ✓ | ○ | [evidence](../../tests/cpu/semiempirical/test_gfn2.cpp) |
 | GFN1 periodic | ✓ | ○ | Neutral cells at Γ. Energy, charges and analytic forces agree with tblite 0.8.0 for a skew water crystal, a wrapped image and a doubled cell. [evidence](../../tests/cpu/semiempirical/test_gfn1_lattice.cpp) |
+| GFN2 periodic energy and forces | ✓ | ○ | [evidence](../../tests/cpu/semiempirical/test_gfn2.cpp) |
 | GFN2 spin polarization | ✓ | ○ | [evidence](../../tests/cpu/semiempirical/test_gfn2.cpp) |
 | GFN2 CPCM-X in water | ✓ | ○ | [evidence](../../tests/cpu/semiempirical/test_gfn2.cpp) |
 | GFN0 integer open shells | ✓ | ○ | Restricted integer occupations at 0 K. Doublet CH3 and triplet CH2 energies, EEQ charges and analytic forces checked against xTB 6.8.0. [evidence](../../python/tests/test_semiempirical.py) |

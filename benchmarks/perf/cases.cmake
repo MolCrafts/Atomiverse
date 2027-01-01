@@ -266,6 +266,7 @@ atv_perf_cases(SOURCES semiempirical/gfn2_cpcmx_cpu.cpp REQUIRES SEMIEMPIRICAL E
 atv_perf_cases(SOURCES semiempirical/gfn2_field_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/gfn2_multipoles_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/gfn2_open_shell_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
+atv_perf_cases(SOURCES semiempirical/gfn2_periodic_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/gfn2_spin_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/gfn2_stress_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/gfn2_wiberg_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
