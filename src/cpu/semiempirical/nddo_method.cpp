@@ -113,9 +113,13 @@ void NddoMethod::rebuild_(const cpu::Frame& reference, bool sto6g)
     invalidate_result();
     engine_ = std::make_unique<NDDOSolver>(method(), charge(), multiplicity(), sto6g);
     if (units::needs_conversion(reference, "electronic"))
+    {
         engine_->build(units::convert(reference, "electronic"));
+    }
     else
+    {
         engine_->build(reference);
+    }
 }
 
 void NddoMethod::invalidate_result()

@@ -71,6 +71,6 @@ const MNDOResult& MNDO::last_result() const
     }
     return engine()->last_result();
 }
-bool MNDO::built() const noexcept { return engine() && engine()->built(); }
-bool MNDO::has_density() const noexcept { return engine() && engine()->has_density(); }
+bool MNDO::built() const noexcept { return engine() != nullptr && engine()->built(); }
+bool MNDO::has_density() const noexcept { return engine() != nullptr && engine()->has_density(); }
 } // namespace ATV::cpu::semiempirical

@@ -51,9 +51,9 @@ const AM1Result& AM1::last_result() const
     return engine()->last_result();
 }
 
-bool AM1::built() const noexcept { return engine() && engine()->built(); }
+bool AM1::built() const noexcept { return engine() != nullptr && engine()->built(); }
 
-bool AM1::has_density() const noexcept { return engine() && engine()->has_density(); }
+bool AM1::has_density() const noexcept { return engine() != nullptr && engine()->has_density(); }
 
 void AM1::validate_nested_() const
 {

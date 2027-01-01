@@ -66,8 +66,8 @@ const RM1Result& RM1::last_result() const
     }
     return engine()->last_result();
 }
-bool RM1::built() const noexcept { return engine() && engine()->built(); }
-bool RM1::has_density() const noexcept { return engine() && engine()->has_density(); }
+bool RM1::built() const noexcept { return engine() != nullptr && engine()->built(); }
+bool RM1::has_density() const noexcept { return engine() != nullptr && engine()->has_density(); }
 const NDDOSystem& RM1::system() const
 {
     if (!engine())

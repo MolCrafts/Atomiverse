@@ -70,6 +70,6 @@ const PM3Result& PM3::last_result() const
     }
     return engine()->last_result();
 }
-bool PM3::built() const noexcept { return engine() && engine()->built(); }
-bool PM3::has_density() const noexcept { return engine() && engine()->has_density(); }
+bool PM3::built() const noexcept { return engine() != nullptr && engine()->built(); }
+bool PM3::has_density() const noexcept { return engine() != nullptr && engine()->has_density(); }
 } // namespace ATV::cpu::semiempirical
