@@ -518,6 +518,7 @@ thread).
 | `semiempirical.gfn1-orbitals-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `polyene` | SCC and analytic forces. `--size` counts double bonds. Check the level count, shell residual and frontier gap. |
 | `semiempirical.gfn1-wiberg-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `polyene` | Energy and Wiberg bond orders at 300 K. `--size` counts double bonds. Check the shell residual and terminal C=C order. |
 | `semiempirical.gfn2-alpb-cpu` | `semiempirical/gfn2_alpb_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `peptide` | Aqueous polyglycine forces. `--size` counts residues. Check the SCC residual, total energy and solvent contribution. |
+| `semiempirical.gfn2-orbitals-cpu` | `semiempirical/gfn2_orbitals_cpu.cpp` | SEMIEMPIRICAL, FP64 | `polyene` | GFN2 energy and orbital spectrum at 0 K. Check the orbital and electron counts, SCC residual and frontier gap. |
 | `semiempirical.gfn2-fermi-cpu` | `semiempirical/gfn2_fermi_cpu.cpp` | SEMIEMPIRICAL, FP64 | `polyene` | GFN2 free energy and analytic forces at 10000 K. Check the electron count, SCC residual and free energy at 224 double bonds. |
 | `semiempirical.nddo-forces-cold-cuda` | `semiempirical/nddo_forces.cu` | CUDA, SEMIEMPIRICAL, EVALUATE, FP64 | `am1 rm1 mndo pm3` | fresh CUDA method, `forces()`; CPU twin, monomer OpenMOPAC pins |
 | `semiempirical.nddo-forces-resident-cuda` | `semiempirical/nddo_forces.cu` | as above | `<method>-fixed|moving` | `--steps` (20) resident Evaluate steps; CPU twin at the final geometry |
