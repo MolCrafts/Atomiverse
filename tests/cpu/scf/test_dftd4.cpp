@@ -108,8 +108,10 @@ TEST(Dftd4, FixedChargeDispersionMatchesBoronAndChlorineMolecules)
     auto check = [](const std::vector<int>& z, std::vector<std::array<double, 3>> xyz, const std::vector<double>& q,
                     double reference) {
         for (auto& position : xyz)
+        {
             for (double& coordinate : position)
                 coordinate *= units::kAngstromInBohr;
+        }
         std::vector<double> shift;
         const auto result = fixed_charge_dispersion(D4Reference::GFN2, z, xyz, q, 1, 2.7, 0.52, 5, 5, shift);
         // Charges are printed to eight decimals and the dispersion energy to twelve.
