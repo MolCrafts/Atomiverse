@@ -503,7 +503,7 @@ TEST(GFN2, SetSolvationRestoresVacuumAfterSolventChange)
     auto frame = qm::make_stretched_water();
     method.calc_forces(frame);
     const auto vacuum = frame;
-    for (auto solvent : {"water", "acetone"})
+    for (const auto* solvent : {"water", "acetone"})
     {
         method.set_solvation(ALPB{solvent});
         EXPECT_TRUE(method.last_charges().empty());

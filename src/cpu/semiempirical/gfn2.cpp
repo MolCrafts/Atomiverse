@@ -552,7 +552,9 @@ void GFN2::prepare_cutoff_(const Frame& frame)
         reach_ = internal::molecular_cutoff(frame);
     }
     else
+    {
         reach_.reset();
+    }
 }
 
 ATV::electronic::EnergyResult GFN2::calc_energy(Frame& frame)
