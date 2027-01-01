@@ -106,9 +106,13 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
       occ(bind_atoms(f)), orbital_count(occ)
 {
     if (method.boundary() == DftbBoundary::lattice)
+    {
         lattice = std::make_unique<Dftb3Lattice>(n);
+    }
     else
+    {
         kernel.bind_cluster(f);
+    }
     m = offset.back();
 
     // Convert just the 3ob inputs and outputs. A converted Frame

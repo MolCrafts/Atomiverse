@@ -126,7 +126,8 @@ TEST(Dftb3Scc, RefreshDiagonalRetainsOnlyLocalCubicResponse)
 {
     internal::Dftb3Scc kernel(2);
     EXPECT_THROW((void)kernel.cluster_neighbors(0), std::runtime_error);
-    const std::vector<double> u{.4195, .4954}, du{-.1857, -.1575};
+    const std::vector<double> u{.4195, .4954};
+    const std::vector<double> du{-.1857, -.1575};
     const std::vector<double> q{-.2, .2};
     kernel.refresh(u, du, {0, 2, 2, 0}, {1, 8}, std::nullopt, true);
     const auto response = kernel.molecular_hessian(q);
