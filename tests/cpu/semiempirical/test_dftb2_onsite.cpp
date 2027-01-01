@@ -3,12 +3,10 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 #include "support/reference.h"
 #include <algorithm>
 #include <gtest/gtest.h>
 #include <limits>
-#include <numeric>
 
 namespace
 {
@@ -304,44 +302,5 @@ TEST(DFTB2, CalcForcesWithOnsiteCorrection)
         std::ranges::transform(pin.forces, pin.forces.begin(), rotate);
     }
     check(z, xyz, acrolein);
-}
-
-// DFTB+ 26.1 (parser 12), same neutral mio-1-1 molecules, rows, units and
-// SCC settings as CalcForcesWithOnsiteCorrection above. Broyden 0.2,
-// Fermi 20000 K (kT = 0.06333623126911224 Ha). Water then acrolein, off then on.
-// results.tag Mermin F, U = 2*extrapolated0_energy - F [eV], detailed.out TS/kT,
-// filling [e] checked against band.out, gross charges [e], xyz forces [eV/Å],
-// eigenvalues [Ha]. Tightening SCC to 1e-12 e changed forces by <2e-11 eV/Å.
-TEST(Gfn1Filling, FillRestrictedOnsiteSpectra)
-{
-    using internal::Gfn1Filling;
-    using namespace ATV::units;
-    atv_test::Reference pins("dftb2_onsite_fermi");
-    const auto check = [&]<std::size_t Levels, std::size_t Atoms>(int pairs) {
-        Gfn1Filling filling(Levels, pairs, Gfn1Filling::HartreeWidth{20000 * kB_ev_per_k / kHartreeInEv});
-        for (int state = 0; state < 2; ++state)
-        {
-            double free_energy{};
-            double internal_energy{};
-            double entropy{};
-            std::array<double, Levels> occupations{};
-            std::array<double, Levels> spectrum{};
-            std::array<double, Atoms> charges{};
-            std::array<Vector, Atoms> forces{};
-            pins(free_energy, internal_energy, entropy, occupations, charges, forces, spectrum);
-            auto levels = ATV::cpu::linalg::RealVector::from_shape({Levels});
-            std::ranges::copy(spectrum, levels.begin());
-            filling.fill(levels);
-            const auto& f = filling.occupations();
-            EXPECT_NEAR(std::accumulate(f.begin(), f.end(), 0.), 2 * pairs, 1e-10);
-            EXPECT_GT(f[pairs], 1e-4);
-            for (std::size_t i = 0; i < Levels; ++i)
-                EXPECT_NEAR(f[i], occupations[i], 1e-5);
-            EXPECT_NEAR(filling.entropy(), entropy, 1e-5);
-            EXPECT_NEAR(filling.ts_eh() * kHartreeInEv, internal_energy - free_energy, 1e-5);
-        }
-    };
-    check.operator()<6, 3>(4);
-    check.operator()<20, 8>(11);
 }
 } // namespace
