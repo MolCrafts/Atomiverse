@@ -612,5 +612,17 @@ void check_periodic_pairs()
     f.span(ATV::kAtom_y)[1] = 1e-10;
     f.span(ATV::kAtom_z)[1] = 1e-5;
     check_volumes<Method>(f, std::array{5e9, 5e9}, 5e9 * 1e-9);
+
+    // Two periodic cuts move a face by less than 1e-12 Å. Inversion
+    // still gives each site half the volume, at either scale.
+    for (double scale : {1., 100.})
+    {
+        f.box = ATV::cpu::Box::orthorhombic(1e-5 * scale, 2e-9 * scale, 1e-5 * scale);
+        f.span(ATV::kAtom_x)[1] = 2e-6 * scale;
+        f.span(ATV::kAtom_y)[1] = 5e-10 * scale;
+        f.span(ATV::kAtom_z)[1] = 0;
+        const double half = 0.5 * f.box.volume();
+        check_volumes<Method>(f, std::array{half, half});
+    }
 }
 } // namespace atv_test

@@ -341,7 +341,7 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
     {
         Cell cell = box_cuboid(0.5 * box.length(0), 0.5 * box.length(1), 0.5 * box.length(2));
         double rmax = 0.5 * diagonal;
-        bool refine = VoronoiSite::needs_refinement(shortest, diagonal);
+        bool refine = VoronoiSite::needs_distance_refinement(shortest, diagonal);
         // A bisector beyond the farthest remaining vertex cannot cut
         // the cell. Expand the search only for sites next to a void.
         double inner = 0;
@@ -349,7 +349,7 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
         do
         {
             bins.collect(i, inner, outer, planes);
-            if (!planes.empty() && VoronoiSite::needs_refinement(2 * planes.front().offset, diagonal))
+            if (!planes.empty() && VoronoiSite::needs_distance_refinement(2 * planes.front().offset, diagonal))
                 refine = true;
             inner = outer;
             if (refine)

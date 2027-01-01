@@ -71,7 +71,8 @@ struct VoronoiPlane
 class VoronoiSite
 {
   public:
-    static constexpr double kCoincident = 1e-6; ///< Minimum site separation [Å].
+    static constexpr double kCoincident = 1e-6;    ///< Minimum site separation [Å].
+    static constexpr double kCutTolerance = 1e-12; ///< Absolute normal displacement [Å].
 
     // Beyond 18 bits of cancellation the rounding of box-scale vertices
     // can approach the volume error budget. Test self images as well.
@@ -92,11 +93,20 @@ class VoronoiSite
         return axis;
     }
 
+    // A cell with closest image at distance d contains a ball of
+    // radius d/2. Moving all faces out by the cut tolerance is bounded
+    // by scaling the cell by 1 + 2 * tolerance / d. Refine when the
+    // first-order volume change reaches the 1e-10 conservation limit.
+    [[nodiscard]] ATV_VORONOI_HD static bool needs_distance_refinement(double d, double diagonal)
+    {
+        return needs_refinement(d, diagonal) || 6 * kCutTolerance >= 1e-10 * d;
+    }
+
     // For n.p = h, allow 1e-12 Å along the normal and account for
     // rounding of the dot product and offset on distant faces.
     [[nodiscard]] ATV_VORONOI_HD static double plane_tolerance(double h, double normal)
     {
-        return 1e-12 * normal + 8 * DBL_EPSILON * std::abs(h);
+        return kCutTolerance * normal + 8 * DBL_EPSILON * std::abs(h);
     }
 
     // Adjacent faces traverse a crossing in opposite directions. Start

@@ -106,7 +106,7 @@ __device__ bool collect_planes(Grid g, double range, double diagonal, const Voro
                 if (slot < limit)
                     planes[slot] = {{x, y, z}, T(0.5) * (x * x + y * y + z * z)};
                 if constexpr (std::is_same_v<T, double>)
-                    close = close || VoronoiSite::needs_refinement(r, diagonal);
+                    close = close || VoronoiSite::needs_distance_refinement(r, diagonal);
             };
             if (!origin.visit_images<T>(sites[j], g.box, range, add))
                 atomicMin(collision + row, j);
@@ -116,7 +116,7 @@ __device__ bool collect_planes(Grid g, double range, double diagonal, const Voro
     {
         for (int d = 0; d < 3; ++d)
         {
-            close = close || VoronoiSite::needs_refinement(g.box.length(d), diagonal);
+            close = close || VoronoiSite::needs_distance_refinement(g.box.length(d), diagonal);
         }
     }
     // Publish planes and collision reports even on a wide retry.
