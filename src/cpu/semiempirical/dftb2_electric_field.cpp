@@ -16,6 +16,8 @@ void DFTB2::set_electric_field(const std::array<double, 3>& field)
         if (!std::isfinite(component))
             throw std::invalid_argument("DFTB2: electric field components must be finite [V/Å]");
     }
+    if (range_separation_ && field != std::array<double, 3>{})
+        throw std::invalid_argument("LC-DFTB does not support an electric field");
     if (field == electric_field_)
         return;
     if (range_separation_)

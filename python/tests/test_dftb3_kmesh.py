@@ -88,6 +88,19 @@ def test_calc_stress_recovers_gamma_after_explicit_sampling(method, water):
     np.testing.assert_allclose(method.calc_stress(water), gamma, atol=1e-12, rtol=0)
 
 
+@pytest.mark.parametrize("atm", [False, True])
+def test_calc_stress_includes_periodic_dispersion(method, water, atm):
+    bare = np.asarray(method.calc_stress(water))
+    method.set_dispersion(se.DftbD3(periodic=True, three_body=atm, cutoff=8.0))
+    forces = method.calc_forces(water).copy()
+    charges = water["atoms"]["charge"].copy()
+    stress = np.asarray(method.calc_stress(water))
+    assert np.any(stress != bare)
+    np.testing.assert_allclose(water.meta["stress"], stress * (4.8 * 4.9 * 5.1), atol=1e-12, rtol=0)
+    np.testing.assert_allclose(water["atoms"]["charge"], charges, atol=1e-10, rtol=0)
+    np.testing.assert_array_equal(np.column_stack([water["atoms"]["f" + axis] for axis in "xyz"]), forces)
+
+
 def test_calc_stress_requires_threeob_lattice(water):
     for invalid in (se.DFTB3(se.DftbSkSet.threeob), se.DFTB3(se.DftbSkSet.mio)):
         with pytest.raises(ValueError, match="ThreeOb lattice"):

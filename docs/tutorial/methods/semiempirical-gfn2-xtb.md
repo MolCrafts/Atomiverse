@@ -75,10 +75,11 @@ explains how the reference was checked.
 
 ## Electronic temperature
 
-Use Fermi–Dirac occupations for a molecular singlet with shared spatial
+Use Fermi–Dirac occupations for a molecule with shared spatial
 orbitals (`spin_scale=0`). The temperature is in kelvin. The default is
 0 K and occupations remain integers through 0.1 K. The molecular charge
-fixes the electron count.
+fixes the electron count. The multiplicity fixes the difference between
+the alpha and beta counts.
 
 ```python
 warm = atv.semiempirical.GFN2(electronic_temperature=300)
@@ -94,6 +95,46 @@ determines the charges, multipoles and D4 interaction includes the thermal
 occupations. The forces are the negative gradient of \(A\) at fixed temperature.
 The change of occupations cancels the entropy derivative, so the same
 occupations weight the orbital energies in the overlap force.
+
+For the [methyl radical](#open-shell-molecules), set both arguments on
+the same method and use the methyl Frame from that example.
+
+```python
+radical = atv.semiempirical.GFN2(multiplicity=2, electronic_temperature=10000)
+forces = radical.calc_forces(frame)
+alpha = radical.last_alpha_occupations()  # e per orbital
+beta = radical.last_beta_occupations()  # e per orbital
+print(alpha.sum(), beta.sum())  # 4 e and 3 e
+```
+
+The two spins share the orbital energies but have separate chemical
+potentials. For \(N\) valence electrons and multiplicity \(M\), each SCC
+step fills \((N+M-1)/2\) alpha and \((N-M+1)/2\) beta electrons. Heating
+redistributes each population among the orbitals while preserving both
+counts. The sum of the two arrays is `last_occupations()`. Entropy uses
+the individual probabilities for each spin.
+
+## Orbital spectrum
+
+Read the levels and occupations from the same converged calculation.
+
+```python
+method = atv.semiempirical.GFN2(electronic_temperature=300)
+method.calc_energy(frame)
+levels = method.last_orbital_energies()  # eV
+occupations = method.last_occupations()  # electrons per level
+print(method.last_homo_lumo_gap())  # eV
+```
+
+The arrays are independent copies in ascending energy order, including
+repeated and unoccupied levels. Levels and gaps stay in eV for every Frame
+unit style. The gap is the spacing across the integer alpha electron count
+before thermal smearing. For separate spin channels, the levels and gap
+refer to alpha, while occupations sum both channels by level index.
+
+Before a successful calculation, after a failed solve or after changing
+settings, the arrays are empty and the gap is NaN. The gap is also NaN if
+there is no occupied level or no higher level.
 
 ## Molecular ALPB solvation
 
@@ -123,12 +164,44 @@ Standalone calls register a full neighbor list spanning the molecule.
 For a driver, set the solvent before building and provide a full list
 covering every pair throughout the run. Lattice boundaries are unsupported.
 
+## GBSA in solution
+
+For the molecule above, compare the solution and vacuum energies at the
+same geometry. Select the model before building a driver.
+
+```python
+method.set_solvation(None)
+method.calc_energy(frame)
+vacuum = method.last_energy()
+method.set_solvation(atv.semiempirical.GBSA("water"))
+forces = method.calc_forces(frame)
+print(method.last_energy() - vacuum, method.last_solvation_energy())  # eV
+method.set_solvation(None)
+```
+
+The first value includes relaxation of the electron density. The second is
+the solvent term at the converged solution density. Both refer to equal
+volumes of gas and solution (1 mol/L in each phase). The fitted constant
+is included once per molecule. No pressure correction is added.
+
+GBSA couples Mulliken charges to the Still reaction field and the
+charge-dependent hydrogen bond term at each SCC step. The surface term uses
+a 230-point angular grid per atom. Forces include the response of the
+surface and the Born radii to nuclear motion. Standalone calls register a
+full neighbor list automatically. In a driver, supply a full list spanning
+the molecule throughout its motion.
+
+Use a fitted name in lowercase. The choices are `acetone`, `acetonitrile`,
+`benzene`, `ch2cl2`, `chcl3`, `cs2`, `dmf`, `dmso`, `ether`, `hexane`,
+`methanol`, `thf`, `toluene` and `water`. An unknown name raises
+`ValueError`. Use `set_solvation(None)` to restore vacuum.
+
 ## Free energy in water
 
 For an isolated neutral molecule or ion, use [CPCM-X](https://doi.org/10.1021/acs.jpca.3c04382)
 to transfer the solute from a 1 mol/L ideal gas to a 1 mol/L solution at
 298.15 K. Keep the electronic temperature at 0 K. CPCM-X requires
-integer occupations and replaces any ALPB model selected earlier.
+integer occupations and replaces any ALPB or GBSA model selected earlier.
 
 ```python
 method = atv.semiempirical.GFN2(charge=0)
@@ -627,13 +700,14 @@ Atomiverse matches FD of xtb’s own energies, rotated-frame xtb and tblite
 - **Spin populations.** Both \(b\) and \(u\) must be
   nonnegative integers and \(b+u\) must fit the basis. An odd electron
   count with the default singlet raises an error. Set the spin multiplicity
-  explicitly for open shells. Thermal smearing requires a molecular singlet
-  with shared spatial orbitals. The symmetric singlet initial guess does
+  explicitly for open shells. Thermal smearing requires an isolated
+  molecule with shared spatial orbitals. The symmetric singlet initial guess does
   not seed broken spin symmetry.
 - **No dipole–quadrupole / quadrupole–quadrupole pair ranks** (not GFN2
   terms).
-- No GBSA or sTDA. GFN-FF is a classical force field and
-  outside this method.
+- ALPB, GBSA and CPCM-X require an isolated molecule. CPCM-X provides
+  energies only, in water with integer occupations.
+- sTDA is outside this method. GFN-FF is a separate classical force field.
 
 Sibling methods: GFN0 is [`gfn0-xtb-forces`](semiempirical-gfn0-xtb.md#gfn0-xtb-forces) /
 [`gfn0-xtb-analytic-hessian`](semiempirical-gfn0-xtb.md#gfn0-xtb-analytic-hessian);

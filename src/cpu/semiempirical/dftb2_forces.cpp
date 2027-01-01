@@ -77,12 +77,12 @@ void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& 
         eps_at_b[static_cast<std::size_t>(a)] = shift - vs;
     }
 
-    // One SK block spans at most 4×4 AOs (s + p). Sizing this scratch by the
+    // One SK block spans at most 9×9 AOs (s + p + d). Sizing this scratch by the
     // whole basis and re-zeroing it per pair-image made the force walk
     // O(N²·n_ao²): 141 MB of memset for every bond in a 1088-atom cell.
     // `set_block_derivative` assigns every element it reads back, so the
     // scratch needs neither the size nor the zeroing.
-    constexpr int kSkBlock = 4;
+    constexpr int kSkBlock = 9;
     linalg::RealMatrix dH0[3] = {xt::zeros<double>({kSkBlock, kSkBlock}), xt::zeros<double>({kSkBlock, kSkBlock}),
                                  xt::zeros<double>({kSkBlock, kSkBlock})};
     linalg::RealMatrix dS[3] = {xt::zeros<double>({kSkBlock, kSkBlock}), xt::zeros<double>({kSkBlock, kSkBlock}),
