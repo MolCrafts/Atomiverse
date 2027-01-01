@@ -552,6 +552,10 @@ void bind_semiempirical(nb::module_& m)
     bind_monkhorst_pack(m);
     bind_k_point_list(m);
     using cpu::semiempirical::DFTB3;
+    using cpu::semiempirical::DftbThirdOrder;
+    nb::enum_<DftbThirdOrder>(m, "DftbThirdOrder")
+        .value("full", DftbThirdOrder::full, "On-site and off-site cubic terms.")
+        .value("diagonal", DftbThirdOrder::diagonal, "On-site cubic terms only.");
     m.attr("k3obHubbardDerivsHa") = nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3> dftb3(m, "DFTB3",
                             "For 3ob ions pass charge in e (positive removes electrons). The published Hubbard "
@@ -574,6 +578,9 @@ void bind_semiempirical(nb::module_& m)
         .def("set_k_points", &DFTB3::set_k_points, nb::arg("sampling"),
              "Sample periodic threeob at 0 K with a MonkhorstPack mesh or a KPointList of nonnegative weights.")
         .def_prop_ro("k_points", &DFTB3::k_points, nb::rv_policy::copy, "Configured sampling, Gamma by default.")
+        .def("set_third_order", &DFTB3::set_third_order, nb::arg("order"),
+             "Select full (default) or diagonal third order for 3ob. Hydrogen damping is independent.")
+        .def_prop_ro("third_order", &DFTB3::third_order, "Cubic charge approximation.")
         .def("set_hydrogen_damping", &DFTB3::set_hydrogen_damping, nb::arg("exponent").none(),
              "Set a finite positive exponent for 3ob X-H and H-H screening (default 4.0) in clusters or lattices. "
              "Pass None to keep full third order without damping. MioSketch accepts only None.")

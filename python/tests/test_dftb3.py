@@ -381,3 +381,21 @@ def test_molecular_charge_and_closed_shell_errors():
         se.DFTB3(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice, charge=-1)
     with pytest.raises(TypeError):
         se.DFTB3(se.DftbSkSet.threeob, charge=-0.5)
+
+
+def test_third_order_choice(water):
+    se = atv.semiempirical
+    method = se.DFTB3(se.DftbSkSet.threeob)
+    assert method.third_order == se.DftbThirdOrder.full
+    method.set_third_order(se.DftbThirdOrder.diagonal)
+    with pytest.raises(ValueError, match="set_hubbard_derivatives"):
+        method.calc_forces(water)
+    method.set_hubbard_derivatives(se.k3obHubbardDerivsHa)
+    assert method.calc_forces(water).shape == (3, 3)
+    assert method.third_order == se.DftbThirdOrder.diagonal
+    assert method.hydrogen_damping == 4.0
+    assert np.isfinite(method.last_e3())
+    method.set_third_order(se.DftbThirdOrder.full)
+    assert method.third_order == se.DftbThirdOrder.full
+    with pytest.raises(ValueError, match="ThreeOb"):
+        se.DFTB3(se.DftbSkSet.mio).set_third_order(se.DftbThirdOrder.diagonal)

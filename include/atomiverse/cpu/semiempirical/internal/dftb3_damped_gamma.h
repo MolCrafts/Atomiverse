@@ -39,7 +39,7 @@ struct DampedGamma
 {
     double value, radial, u, ur;
 
-    DampedGamma(double r, double a, double b, const std::optional<HydrogenDamping>& damping)
+    DampedGamma(double r, double a, double b, const std::optional<HydrogenDamping>& damping, bool diagonal = false)
     {
         const double inv = 1 / r;
         value = inv;
@@ -47,6 +47,14 @@ struct DampedGamma
         u = ur = 0;
         const double g = dftb_gamma::exp_gamma_au(r, a, b);
         const double gr = dftb_gamma::exp_gamma_prime_au(r, a, b);
+        // Diagonal SCC keeps the screened interaction and its radial
+        // derivative, even between an atom and its own translated images.
+        const double h = damping ? std::exp(-damping->k * r * r) : 1.;
+        const double hr = damping ? -2 * damping->k * r * h : 0.;
+        value -= g * h;
+        radial -= gr * h + g * hr;
+        if (diagonal)
+            return;
         double gu = 0;
         double gur = 0;
         const double mean = (a + b) * 0.5;
@@ -86,19 +94,13 @@ struct DampedGamma
         }
         if (!damping)
         {
-            value -= g;
-            radial -= gr;
             u = -gu;
             ur = -gur;
             return;
         }
-        const auto [k, c] = *damping;
-        const double h = std::exp(-k * r * r);
-        const double hr = -2 * k * r * h;
+        const double c = damping->c;
         const double hu = -c * r * r * h;
         const double hur = -c * r * (2 * h + r * hr);
-        value -= g * h;
-        radial -= gr * h + g * hr;
         u = -(gu * h + g * hu);
         ur = -(gur * h + gu * hr + gr * hu + g * hur);
     }

@@ -243,6 +243,7 @@ atv_perf_cases(SOURCES semiempirical/dftb2_spin_fermi_cpu.cpp REQUIRES SEMIEMPIR
 atv_perf_cases(SOURCES semiempirical/dftb3_charge_cpu.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES semiempirical/dftb3_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/dftb3_nve_cpu.cpp REQUIRES SEMIEMPIRICAL MD PYTHON FP64)
+atv_perf_cases(SOURCES semiempirical/dftb3_diagonal_cpu.cpp REQUIRES SEMIEMPIRICAL PYTHON FP64)
 atv_perf_cases(SOURCES semiempirical/dftb3_kmesh_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/dftb3_stress_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/dftb_d3_triclinic_cpu.cpp REQUIRES SEMIEMPIRICAL)
