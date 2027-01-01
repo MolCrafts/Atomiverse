@@ -27,8 +27,10 @@ const basis_data::Gfn1Solvent& parameters(std::string_view name)
     const auto& data = basis_data::kGfn1Solvents;
     const auto* found = std::ranges::find(data, name, &basis_data::Gfn1Solvent::name);
     if (found == std::end(data))
+    {
         throw std::invalid_argument("ALPB: unknown solvent '" + std::string(name) +
                                     "'. Use a fitted name such as water");
+    }
     return *found;
 }
 
@@ -77,7 +79,8 @@ const auto& grid()
         auto planar = [&](double x, double weight) { orbit({0, x, std::sqrt(1 - x * x)}, weight); };
         planar(.5823842309715585, .004231083095357343);
         planar(.3545877390518688, .005198069864064399);
-        constexpr double x = .2272181808998187, y = .4864661535886647;
+        constexpr double x = .2272181808998187;
+        constexpr double y = .4864661535886647;
         orbit({x, y, std::sqrt(1 - x * x - y * y)}, .004695720972568883);
         return result;
     }();
@@ -102,17 +105,17 @@ double descreen(double r, double radius, double rho, double& slope)
 }
 } // namespace
 
-ALPB::ALPB(std::string solvent) : solvent_(parameters(solvent).name) {}
+ALPB::ALPB(std::string_view solvent) : solvent_(parameters(solvent).name) {}
 
 namespace internal
 {
 Gfn1Alpb::Gfn1Alpb(std::string_view solvent, const Gfn1System& sys)
     : solvent_(parameters(solvent)), sites_(sys.n_at), pairs_(sites_.size() * (sys.n_at - 1)), seen_(sys.n_at),
-      close_(sys.n_at), active_(sys.n_at), slopes_(sys.n_at), potential_(sys.n_at)
+      close_(sys.n_at), active_(sys.n_at), slopes_(sys.n_at), potential_(sys.n_at),
+      dielectric_factor_((1 - solvent_.dielectric) / (solvent_.dielectric + .571412))
 {
     // D3 homoatomic half-distances in Angstrom.
     constexpr double radii[] = {1.09155, 1.45515, 1.31125, 1.24085, 1.75085, 1.65535};
-    dielectric_factor_ = (1 - solvent_.dielectric) / (solvent_.dielectric + .571412);
     for (int i = 0; i < sys.n_at; ++i)
     {
         auto& site = sites_[i];
@@ -191,8 +194,10 @@ void Gfn1Alpb::surface(int i, std::span<const Point> xyz, bool derivatives)
         const double area = (radius * radius + width * width / 5) * direction.weight * open;
         site.area += area;
         for (int k = 0; k < active; ++k)
+        {
             for (int d = 0; d < 3; ++d)
                 neighbors[active_[k]].area_gradient[d] += area * slopes_[k][d];
+        }
     }
 }
 
@@ -221,8 +226,10 @@ void Gfn1Alpb::shape(std::span<const Point> xyz)
             moment += v[d] * v[d];
         }
         for (int d = 0; d < 3; ++d)
+        {
             for (int k = 0; k < 3; ++k)
                 inertia(d, k) += r * r * r * ((d == k ? moment : 0.) - v[d] * v[k]);
+        }
     }
     const double radius = std::sqrt(std::cbrt(inertia.det()) / (.4 * volume));
     shape_ = dielectric_factor_ * .571412 / (solvent_.dielectric * radius);
@@ -282,7 +289,8 @@ void Gfn1Alpb::update(const LaunchContext& ctx, const Gfn1System& sys, bool deri
             // CM5, Marenich et al., JCTC 8, 527 (2012). The four light
             // elements have pair fits, the rest use atomic differences.
             constexpr double atomic[] = {.0056, -.0446, -.1072, -.0802, -.0756, -.0565};
-            const int a = site.element, b = other.element;
+            const int a = site.element;
+            const int b = other.element;
             const double coefficient = a < 4 && b < 4 ? basis_data::kStdaCm5[a][b] : atomic[a] - atomic[b];
             pair.cm5 = coefficient * std::exp(-cm5_decay * (r - kAngstromInBohr * (sys.el[i]->rad + sys.el[j]->rad)));
             site.cm5 += pair.cm5;

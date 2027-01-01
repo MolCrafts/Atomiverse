@@ -458,7 +458,7 @@ void GFN1::prepare_cutoff_(const Frame& frame)
     // Bound the number of empty bins in a large box around a small solute.
     double minimum = 0.;
     for (int d = 0; d < 3; ++d)
-        minimum = std::max(minimum, static_cast<double>(frame.box.face_height(d)) / 16);
+        minimum = std::max(minimum, frame.box.face_height(d) / 16);
     if (units::needs_conversion(frame, "electronic"))
     {
         const auto from =

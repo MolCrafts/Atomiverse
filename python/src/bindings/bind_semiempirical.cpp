@@ -293,7 +293,7 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::basis_data::DftbSpinConstant;
 
     nb::class_<cpu::semiempirical::ALPB>(m, "ALPB", "Implicit solvent in the equal-volume standard state.")
-        .def(nb::init<std::string>(), nb::arg("solvent"))
+        .def(nb::init<std::string_view>(), nb::arg("solvent"))
         .def_prop_ro("solvent", &cpu::semiempirical::ALPB::solvent);
     bind_energy_result(m);
     bind_gfn1<cpu::semiempirical::GFN1, cpu::Component>(m, "GFN1", "cpu");

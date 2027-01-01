@@ -24,13 +24,13 @@ class ALPB
   public:
     /// @param solvent Name of a fitted solvent, such as "water" or "acetone".
     /// @throws std::invalid_argument if the solvent has no parameters.
-    explicit ALPB(std::string solvent);
+    explicit ALPB(std::string_view solvent);
     /// @return Name of the solvent.
-    [[nodiscard]] const std::string& solvent() const { return solvent_; }
+    [[nodiscard]] std::string_view solvent() const { return solvent_; }
     bool operator==(const ALPB&) const = default;
 
   private:
-    std::string solvent_;
+    std::string_view solvent_;
 };
 
 /// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O/P/S.
