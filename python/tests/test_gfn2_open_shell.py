@@ -145,3 +145,38 @@ def test_gfn2_converted_cutoff_tracks_wrapped_input_edits():
     with pytest.raises(RuntimeError, match="unwrapped molecule"):
         driver.run(frame)
     assert method.last_scc_iterations() == 0
+
+
+@pytest.mark.parametrize("units, cutoff", [("metal", 1.0), ("nano", 0.1)])
+@pytest.mark.parametrize("image", [0, 1])
+def test_gfn2_cutoff_ignores_common_image(units, cutoff, image):
+    frame = _frame([1, 1], [[0, 0, 0], [1, 0, 0]])
+    for key, flag in zip(("ix", "iy", "iz"), (image, 0, 0), strict=True):
+        frame["atoms"].insert(key, np.full(2, flag, dtype=np.int32))
+    method = atv.semiempirical.GFN2()
+    driver = atv.Evaluate(units=units)
+    driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3 * cutoff))
+    driver.set_evaluator(method)
+    driver.run(frame)
+    assert method.last_scc_iterations() > 0
+    frame["atoms"].insert("x", np.array([0.0, 1.000000000000001]))
+    with pytest.raises(RuntimeError, match="unwrapped molecule"):
+        driver.run(frame)
+    assert method.last_scc_iterations() == 0
+
+
+@pytest.mark.parametrize("x, y", [(1.25, 0.0), (0.75, 1.0)])
+def test_gfn2_converted_cutoff_accepts_both_orientations_at_equality(x, y):
+    frame = _frame([1, 1], [[0, 0, 0], [x, y, 0]])
+    for cutoff in (0.125, np.nextafter(0.125, 0.0)):
+        method = atv.semiempirical.GFN2()
+        driver = atv.Evaluate(units="nano")
+        driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.025))
+        driver.set_evaluator(method)
+        if cutoff == 0.125:
+            driver.run(frame)
+            assert method.last_scc_iterations() > 0
+        else:
+            with pytest.raises(RuntimeError, match="unwrapped molecule"):
+                driver.run(frame)
+            assert method.last_scc_iterations() == 0

@@ -77,10 +77,15 @@ stretching and for all displacements in a finite-difference Hessian.
 GFN2 checks the unwrapped distances before each SCC calculation. It raises
 an error if a pair is missing from the list or exceeds the cutoff, even if
 a closer periodic copy is listed. Repeating `Evaluate.run` on the same
-geometry preserves this check across periodic faces. If the input and
-driver use different length units, GFN2 converts the displacement between
-atoms for this check. For example, a listed 1 Å bond fits a 0.1 nm cutoff
-at any origin. The single point leaves the input coordinates unchanged.
+geometry preserves this check across periodic faces. GFN2 uses the
+difference between the atoms' image flags, so moving both atoms by the
+same number of cells leaves the check unchanged.
+
+GFN2 compares the distance in the input length unit with the converted
+cutoff. For example, a listed 1 Å bond fits a 0.1 nm cutoff. Both a
+1.25 Å bond along one axis and a bond with components (0.75, 1, 0) Å
+fit a 0.125 nm cutoff. A smaller cutoff rejects both. The single point
+leaves the input coordinates unchanged.
 
 GFN2 clears its previous results when it starts an evaluation. If the
 driver fails during setup, for example because no neighbor list was

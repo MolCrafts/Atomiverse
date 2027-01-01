@@ -582,22 +582,20 @@ struct GFN2::Evaluation
     std::vector<int> ao_atom;
     std::vector<double> cn;
     std::vector<int> partners, seen;
-    std::vector<Grad3> positions; ///< Continuous coordinates before length conversion.
+    std::vector<internal::Gfn2Position> positions;
     struct Wrap
     {
         TagInt tag;
-        Grad3 input, reconstructed;
-        std::array<StorageReal, 3> original;
-        std::array<ImageInt, 3> image;
+        internal::Gfn2Position original, wrapped;
     };
     std::vector<Wrap> wraps;
 
     // Sorting can change rows. A displacement while reusing the list
     // must take precedence over any saved wrap.
-    const Wrap* matching_wrap(TagInt tag, const Grad3& position) const
+    const Wrap* matching_wrap(TagInt tag, const internal::Gfn2Position& position) const
     {
         const auto it = std::ranges::lower_bound(wraps, tag, {}, &Wrap::tag);
-        return it != wraps.end() && it->tag == tag && position == it->reconstructed ? &*it : nullptr;
+        return it != wraps.end() && it->tag == tag && position == it->wrapped ? &*it : nullptr;
     }
 
     // The private model owns its provider. FramePairs borrows it and stores
@@ -808,12 +806,14 @@ void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Fra
         qm->neighbor.launch(rows);
     }
     units::Conversion run_to_input;
+    const Box* box = &frame.box;
     // Recover positions in the original length unit by tag after the list
     // sorted its rows. A private QM frame has its own geometry.
     if (const auto* input = rows.runtime.exec.input_geometry; input && !qm)
     {
         const auto from =
             units::PhysicalUnits::from_style(units::frame_profile(*input), units::reduced_reference(*input));
+        box = &input->box;
         run_to_input = units::Conversion(rows.runtime.units.physical().length(), from.length());
         const auto tags = frame.span(kAtom_tag);
         const auto& index = input->meta.get(kTagIndex);
@@ -824,12 +824,11 @@ void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Fra
         for (int i = 0; i < n_at; ++i)
         {
             const int row = index.at(tags[i]);
-            const auto shift = cpu::internal::image_offset(input->box, image.data(), row);
-            positions[i] = {x[row] + shift[0], y[row] + shift[1], z[row] + shift[2]};
+            positions[i] = {{x[row], y[row], z[row]}, {image(row, 0), image(row, 1), image(row, 2)}};
         }
     }
 
-    internal::Gfn2Pairs{xyz, el, partners}.coordination(rows, seen, positions, run_to_input, scale, cn);
+    internal::Gfn2Pairs{xyz, el, partners}.coordination(rows, seen, positions, *box, run_to_input, scale, cn);
 }
 
 void GFN2::Evaluation::shell_parameters()
@@ -2448,8 +2447,8 @@ void GFN2::before_neighbor_wrap(const Frame& frame) const
     if (!evaluation_ || evaluation_->lattice || evaluation_->qm)
         return;
 
-    // Adding a cell vector can round away low bits. Save only positions
-    // that would change after OpenPositions undoes this particular wrap.
+    // Match both the wrapped coordinates and the flags. Reconstructing
+    // either endpoint first can hide a small edit under a large translation.
     auto& wraps = evaluation_->wraps;
     wraps.clear();
     const auto tags = frame.span(kAtom_tag);
@@ -2459,16 +2458,14 @@ void GFN2::before_neighbor_wrap(const Frame& frame) const
     const auto image = frame.span(kAtom_image);
     for (int i = 0; i < frame.nlocal(); ++i)
     {
-        std::array<ImageInt, 3> flags{image(i, 0), image(i, 1), image(i, 2)};
-        const auto shift = cpu::internal::image_offset(frame.box, image.data(), i);
-        Grad3 wrapped{x[i], y[i], z[i]};
-        const Grad3 input{x[i] + shift[0], y[i] + shift[1], z[i] + shift[2]};
-        frame.box.wrap_into(wrapped[0], wrapped[1], wrapped[2], flags.data());
-        const auto offset = cpu::internal::image_offset(frame.box, flags.data(), 0);
+        const internal::Gfn2Position original{{x[i], y[i], z[i]}, {image(i, 0), image(i, 1), image(i, 2)}};
+        auto wrapped = original;
+        Grad3 point{x[i], y[i], z[i]};
+        frame.box.wrap_into(point[0], point[1], point[2], wrapped.image.data());
         for (int d = 0; d < 3; ++d)
-            wrapped[d] = static_cast<StorageReal>(static_cast<StorageReal>(wrapped[d]) + offset[d]);
-        if (input != wrapped)
-            wraps.push_back({tags[i], input, wrapped, {x[i], y[i], z[i]}, {image(i, 0), image(i, 1), image(i, 2)}});
+            wrapped.point[d] = static_cast<StorageReal>(point[d]);
+        if (original != wrapped)
+            wraps.push_back({tags[i], original, wrapped});
     }
     std::ranges::sort(wraps, {}, &Evaluation::Wrap::tag);
 }
@@ -2482,14 +2479,22 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx, const LaunchConte
     const auto yA = ctx.frame.span(kAtom_y);
     const auto zA = ctx.frame.span(kAtom_z);
     const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
+    const auto image = std::as_const(ctx.frame).span(kAtom_image);
+    const bool has_images = !ctx.frame.block("atoms").unset("image");
     for (int a = 0; a < n_at; ++a)
     {
         Grad3 position{xA[a], yA[a], zA[a]};
         if (!lattice)
         {
-            if (const auto* wrap = matching_wrap(tags[a], position))
-                position = wrap->input;
-            positions[a] = position;
+            auto& source = positions[a];
+            source = {{xA[a], yA[a], zA[a]}};
+            if (has_images)
+                source.image = {image(a, 0), image(a, 1), image(a, 2)};
+            if (const auto* wrap = matching_wrap(tags[a], source))
+                source = wrap->original;
+            const auto shift = cpu::internal::image_offset(ctx.frame.box, source.image.data(), 0);
+            for (int d = 0; d < 3; ++d)
+                position[d] = source.point[d] + shift[d];
         }
         for (int d = 0; d < 3; ++d)
             xyz[a][d] = position[d] * angstrom * kBohr;
@@ -2576,16 +2581,14 @@ void GFN2::destroy(const DestroyContext& ctx)
         const auto image = ctx.frame.span(kAtom_image);
         for (int i = 0; i < ctx.frame.nlocal(); ++i)
         {
-            const auto shift = cpu::internal::image_offset(ctx.frame.box, image.data(), i);
-            const Grad3 position{static_cast<StorageReal>(x[i] + shift[0]), static_cast<StorageReal>(y[i] + shift[1]),
-                                 static_cast<StorageReal>(z[i] + shift[2])};
+            const internal::Gfn2Position position{{x[i], y[i], z[i]}, {image(i, 0), image(i, 1), image(i, 2)}};
             if (const auto* wrap = evaluation_->matching_wrap(tags[i], position))
             {
-                x[i] = wrap->original[0];
-                y[i] = wrap->original[1];
-                z[i] = wrap->original[2];
+                x[i] = wrap->original.point[0];
+                y[i] = wrap->original.point[1];
+                z[i] = wrap->original.point[2];
                 for (int d = 0; d < 3; ++d)
-                    image(i, d) = wrap->image[d];
+                    image(i, d) = wrap->original.image[d];
             }
         }
     }
@@ -2774,7 +2777,7 @@ void GFN2::launch(const LaunchContext& ctx)
 void GFN2::evaluate_with_rows_(const LaunchContext& ctx, const LaunchContext& rows)
 {
     std::optional<cpu::internal::OpenPositions> open;
-    if (!provides_system_stress())
+    if (evaluation_->qm && !evaluation_->lattice)
         open.emplace(ctx.frame);
 
     auto& f = ctx.frame;

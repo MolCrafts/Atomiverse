@@ -15,6 +15,7 @@
 using namespace ATV;
 using cpu::semiempirical::basis_data::Gfn2ElementRow;
 using cpu::semiempirical::internal::Gfn2Pairs;
+using cpu::semiempirical::internal::Gfn2Position;
 
 namespace
 {
@@ -37,7 +38,8 @@ TEST(Gfn2Pairs, CoordinationCountsEachOwnerOnceAtContact)
     std::array<int, 2> seen{};
     std::array<double, 2> cn{};
     const Gfn2Pairs pairs(xyz, elements, partners);
-    pairs.coordination(ctx, seen, xyz, {}, 1., cn);
+    const Gfn2Position input[]{{}, {{1.2, 1.6, 0.}}};
+    pairs.coordination(ctx, seen, input, frame.box, {}, 1., cn);
     EXPECT_EQ(partners, (std::array{1, 0}));
     const double b = 1. / (1. + std::exp(-20.));
     EXPECT_NEAR(cn[0], .5 * b, 1.e-15);
@@ -74,12 +76,19 @@ TEST(Gfn2Pairs, CoordinationRequiresListedPartnersAndPhysicalCoverage)
     const Gfn2Pairs pairs(xyz, elements, partners);
     const units::Conversion nm_to_angstrom(units::PhysicalUnits::from_style("nano").length(),
                                            units::PhysicalUnits::from_style("electronic").length());
-    const Point input[]{{14., 0., 0.}, {15., 0., 0.}};
-    EXPECT_NO_THROW(pairs.coordination(ctx, seen, input, nm_to_angstrom, 1., cn));
+    const Gfn2Position input[]{{{14., 0., 0.}}, {{15., 0., 0.}}};
+    EXPECT_NO_THROW(pairs.coordination(ctx, seen, input, frame.box, nm_to_angstrom, 1., cn));
     rows.cutoff = std::nextafter(.1, 0.);
-    EXPECT_THROW(pairs.coordination(ctx, seen, input, nm_to_angstrom, 1., cn), std::runtime_error);
+    EXPECT_THROW(pairs.coordination(ctx, seen, input, frame.box, nm_to_angstrom, 1., cn), std::runtime_error);
+    // Binary64 0.15 nm is just below 1.5 Å, though multiplying by
+    // ten and rounding to binary64 gives exactly 1.5 Å.
+    const Gfn2Position longer[]{{}, {{1.5, 0., 0.}}};
+    rows.cutoff = .15;
+    EXPECT_THROW(pairs.coordination(ctx, seen, longer, frame.box, nm_to_angstrom, 1., cn), std::runtime_error);
+    rows.cutoff = std::nextafter(.15, 1.);
+    EXPECT_NO_THROW(pairs.coordination(ctx, seen, longer, frame.box, nm_to_angstrom, 1., cn));
     rows.cutoff = .1;
     rows.numneigh[0] = 0;
-    EXPECT_THROW(pairs.coordination(ctx, seen, input, nm_to_angstrom, 1., cn), std::runtime_error);
+    EXPECT_THROW(pairs.coordination(ctx, seen, input, frame.box, nm_to_angstrom, 1., cn), std::runtime_error);
 }
 } // namespace
