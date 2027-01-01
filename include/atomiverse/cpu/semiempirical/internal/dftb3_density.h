@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
 #include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
+#include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -33,9 +34,13 @@ class Dftb3Density
     double populations(const std::vector<double>& q, std::vector<double>& next);
     struct Energy
     {
-        double total, second, third;
+        double total, second, third, internal, entropy;
     };
     [[nodiscard]] Energy energy_ev(const std::vector<double>& q, double repulsion_ha) const;
+    [[nodiscard]] std::span<const double> occupations() const
+    {
+        return filling ? filling->occupations() : integer_occupations;
+    }
     void publish(Frame& frame, const std::vector<double>& q, bool want_forces, bool accumulate,
                  const DftbImages* images);
 
@@ -44,6 +49,7 @@ class Dftb3Density
     friend class ATV::cpu::semiempirical::DFTB3;
     /// @endcond
     int bind_atoms(Frame& frame);
+    PairList molecular_pairs;
     int n, m;
     std::vector<int> species, offset;
     std::vector<const basis_data::Dftb3obElement*> el;
@@ -54,6 +60,8 @@ class Dftb3Density
     std::optional<Dftb3KMesh> mesh;
     int occ;
     int orbital_count;
+    std::optional<Gfn1Filling> filling;
+    std::vector<double> integer_occupations;
     linalg::RealVector eps;
     std::unique_ptr<FactoredOrbitals> eigen;
     std::unique_ptr<ForceScratch3ob> force;

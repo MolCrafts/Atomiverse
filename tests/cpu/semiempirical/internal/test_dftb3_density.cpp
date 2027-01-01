@@ -1,5 +1,5 @@
 /// @file tests/cpu/semiempirical/internal/test_dftb3_density.cpp
-/// @brief Periodic 3ob density and forces at fixed reference charges.
+/// @brief Molecular and periodic 3ob density and forces at fixed reference charges.
 
 #include <algorithm>
 #include <array>
@@ -111,13 +111,10 @@ cpu::Frame periodic_water()
 // One application of the charge map at the external fixed point. No mixer
 // or SCC driver participates. Contract the resulting density and output
 // populations, so a wrong update cannot pass by echoing the input charges.
-void update_density(cpu::Frame& frame, const DFTB3::Sampling& sampling, const KMeshResult& expected,
-                    bool want_forces = true, const units::UnitSystem* run = nullptr)
+void update_density(cpu::Frame& frame, const DFTB3& method, const KMeshResult& expected, bool want_forces,
+                    const units::UnitSystem* run, std::optional<double> internal_ev = std::nullopt)
 {
     ASSERT_EQ(expected.charges.size(), static_cast<std::size_t>(frame.nlocal()));
-    DFTB3 method{DftbSkSet::ThreeOb, DftbBoundary::lattice};
-    method.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
-    method.set_k_points(sampling);
     cpu::semiempirical::internal::Dftb3Density density(frame, method, want_forces);
     std::optional<cpu::NeighborList<>> neighbor;
     std::optional<cpu::FramePairs> pairs;
@@ -144,8 +141,22 @@ void update_density(cpu::Frame& frame, const DFTB3::Sampling& sampling, const KM
     density.shift(input);
     density.diagonalize();
     EXPECT_LT(density.populations(input, output), 1e-5);
-    frame.meta.get(kEnergy) = density.frame_energy(density.energy_ev(output, repulsion).total);
+    const auto energy = density.energy_ev(output, repulsion);
+    if (internal_ev)
+    {
+        EXPECT_NEAR(energy.internal, *internal_ev, 1e-5);
+    }
+    frame.meta.get(kEnergy) = density.frame_energy(energy.total);
     density.publish(frame, output, want_forces, run != nullptr, images);
+}
+
+void update_density(cpu::Frame& frame, const DFTB3::Sampling& sampling, const KMeshResult& expected,
+                    bool want_forces = true, const units::UnitSystem* run = nullptr)
+{
+    DFTB3 method{DftbSkSet::ThreeOb, DftbBoundary::lattice};
+    method.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
+    method.set_k_points(sampling);
+    update_density(frame, method, expected, want_forces, run);
 }
 } // namespace
 
@@ -229,5 +240,41 @@ TEST(Dftb3Density, PublishUsesFullImageRowsInFrameUnits)
         const auto result = units::convert(frame, "electronic");
         expected.expect_energy_and_charges(result);
         expected.expect_forces(result);
+    }
+}
+
+// DFTB+ 26.1 results.tag, isolated 3ob-3-1 H(s) O(sp), ThirdOrderFull,
+// DampXH 4, H/O derivatives -0.1857/-0.1575 Ha, SCC 1e-10 e, Fermi k_B T in Ha.
+// One density update from the reference gross charges. Units as for the mesh pins.
+// Internal energy = 2 extrapolated0_energy - mermin_energy.
+TEST(Dftb3Density, PopulationsUseThermalDensityForPolarMolecule)
+{
+    const KMeshResult cold{-110.722190495745,
+                           {-.703461959231, .353554036475, .349907922756},
+                           {{.749113544646, 2.176550561287, .227920615126},
+                            {-.920878408740, -.338247111326, -.008888086820},
+                            {.171764864094, -1.838303449961, -.219032528306}}};
+    const KMeshResult hot{-110.722417644410,
+                          {-.703388288182, .353527556872, .349860731310},
+                          {{.747327349747, 2.171515585873, .227395127792},
+                           {-.918594981457, -.337539515311, -.008881267463},
+                           {.171267631710, -1.833976070562, -.218513860330}}};
+    for (double temperature : {0., 300., 10000.})
+    {
+        SCOPED_TRACE(temperature);
+        auto frame = qm::make_water();
+        units::annotate(frame, "electronic");
+        constexpr double xyz[3][3] = {{0., 0., 0.}, {.98, .02, -.03}, {-.26, .96, .12}};
+        for (int a = 0; a < 3; ++a)
+        {
+            frame.span(kAtom_x)[a] = xyz[a][0];
+            frame.span(kAtom_y)[a] = xyz[a][1];
+            frame.span(kAtom_z)[a] = xyz[a][2];
+        }
+        const auto& pin = temperature == 10000. ? hot : cold;
+        DFTB3 method(DftbSkSet::ThreeOb, temperature);
+        update_density(frame, method, pin, true, nullptr, temperature == 10000. ? -110.719941708018 : cold.energy);
+        pin.expect_energy_and_charges(frame);
+        pin.expect_forces(frame);
     }
 }

@@ -5,9 +5,9 @@
 Use a neutral closed-shell molecule containing H, C, N or O. The molecular
 calculation uses raw distances even when the Frame carries a box. It does
 not include periodic images, spin polarization, cell stress or dispersion.
-Supply the published Hubbard derivatives in Hartree explicitly. The table
-is indexed by atomic number. The read-only property `method.hubbard_du_ha`
-returns `None` until you set the table, then returns the supplied values.
+When you omit the electronic temperature, supply the Hubbard derivatives
+in Hartree explicitly. The read-only property `method.hubbard_du_ha` returns
+the current table indexed by atomic number, or `None` if none was supplied.
 An absent table, a nonfinite entry or a zero
 for a required element in a partially filled table raises an error. For
 a 3ob cluster, `method.set_hubbard_derivatives([0.0] * 96)` explicitly
@@ -66,6 +66,30 @@ fluctuations and an empty mixing history.
 The stopping criterion is the maximum change in atomic population in e.
 The defaults are `tol = 1e-8`, `max_iter = 50` and `mix_beta = 0.65`
 for 3ob. Exhausting the budget raises an error.
+
+### Electronic temperature
+
+For a small orbital gap, set a finite electronic temperature in K. A 3ob
+cluster then uses the published Hubbard derivatives. You can override them
+with `set_hubbard_derivatives`. Passing `electronic_temperature=0.0` selects
+the same table with integer occupations.
+
+```python
+threeob = atv.semiempirical.DftbSkSet.threeob
+warm = atv.semiempirical.DFTB3(threeob, electronic_temperature=300.0)
+forces = warm.calc_forces(frame)
+print(warm.last_occupations(), warm.last_electron_count())  # e
+print(warm.last_internal_energy(), warm.last_energy())  # Frame energy units
+print(warm.last_entropy())  # units of k_B
+```
+
+At each SCC step the chemical potential fixes the total electron count.
+Each spatial orbital can hold up to two electrons. The resulting density
+determines the charges and internal energy \(E\). The Frame and
+`last_energy()` report the Mermin free energy \(F=E-TS\).
+Forces are the negative gradient of \(F\) at fixed temperature and electron count.
+The temperature argument requires a molecular 3ob calculation. For
+`td_casida`, use zero temperature.
 
 ### Hydrogen damping
 

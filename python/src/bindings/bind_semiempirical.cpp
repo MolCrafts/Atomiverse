@@ -529,6 +529,8 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::DFTB3;
     m.attr("k3obHubbardDerivsHa") = nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3> dftb3(m, "DFTB3",
+                            "With electronic_temperature [K], a threeob cluster uses the published Hubbard derivatives "
+                            "and reports Mermin free energy and its forces. Without that argument, supply the table. "
                             "Neutral closed-shell CHNO. Choose threeob for cluster "
                             "(default) or lattice Ewald (Gamma by default) and call set_hubbard_derivatives. "
                             "Both use hydrogen damping with exponent 4.0 by default. "
@@ -536,6 +538,10 @@ void bind_semiempirical(nb::module_& m)
                             "method to Evaluate.set_evaluator for a driver run.");
     dftb3.def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
         .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"), nb::arg("boundary"))
+        .def(nb::init<DftbSkSet, double>(), nb::arg("sk_set"), nb::kw_only(), nb::arg("electronic_temperature"))
+        .def(nb::init<DftbSkSet, DftbBoundary, double>(), nb::arg("sk_set"), nb::arg("boundary"), nb::kw_only(),
+             nb::arg("electronic_temperature"))
+        .def_prop_ro("electronic_temperature", &DFTB3::electronic_temperature, "Electronic temperature [K].")
         .def_prop_ro("sk_set", &DFTB3::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB3::boundary, "Cluster or periodic lattice. MioSketch requires Gamma.")
         .def_prop_ro("neighbor_cutoff", &DFTB3::neighbor_cutoff, "Required periodic mesh neighbor cutoff [Å].")
@@ -571,6 +577,7 @@ void bind_semiempirical(nb::module_& m)
     bind_entries(dftb3);
     bind_last_results(dftb3);
     bind_last_scc(dftb3);
+    bind_last_thermal(dftb3);
 
     using cpu::semiempirical::DftbD3;
     nb::class_<DftbD3>(m, "DftbD3",

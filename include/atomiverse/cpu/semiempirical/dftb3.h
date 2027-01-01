@@ -4,9 +4,12 @@
 
 #include <array>
 #include <memory>
+#include <numeric>
 #include <optional>
+#include <span>
 #include <string>
 #include <variant>
+#include <vector>
 
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
@@ -26,7 +29,7 @@ namespace ATV::cpu::semiempirical
 /// third-order charge fluctuation (\(U^{\mathrm{d}}\), \(\Gamma_{AB}\)) +
 /// pair repulsive. Integrals, onsite energies and Hubbard \(U\) come from
 /// static 3ob-3-1 or mio-style tables. Third-order Hubbard derivatives
-/// \(U^{\mathrm d}=dU/dq\) are **not** in those tables: supply them explicitly.
+/// \(U^{\mathrm d}=dU/dq\) are separate. The temperature overload supplies the published table.
 /// An unsupported element or missing pair throws.
 ///
 /// The SCC potential is the exact derivative
@@ -93,6 +96,37 @@ class DFTB3 : public cpu::Semiempirical,
             throw std::invalid_argument("DFTB3: unsupported boundary for SK set");
     }
 
+    /// @brief Use the published derivatives for a restricted 3ob molecule.
+    /// @param sk_set ThreeOb parameter set.
+    /// @param electronic_temperature Fermi temperature [K], finite and nonnegative.
+    DFTB3(DftbSkSet sk_set, double electronic_temperature)
+        : DFTB3(sk_set, DftbBoundary::cluster, electronic_temperature)
+    {
+    }
+
+    /// @brief Use Fermi occupations in every molecular SCC step.
+    /// @param sk_set ThreeOb parameter set.
+    /// @param boundary Must be cluster.
+    /// @param electronic_temperature Temperature [K]. Zero restores integer occupations.
+    DFTB3(DftbSkSet sk_set, DftbBoundary boundary, double electronic_temperature);
+
+    /// @return Electronic temperature [K], zero by default.
+    [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
+    /// @return Molecular occupations in energy order [e], empty without a molecular result.
+    [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
+    /// @return Electrons in the last molecular density [e], zero without molecular occupations.
+    [[nodiscard]] double last_electron_count() const
+    {
+        return std::accumulate(occupations_.begin(), occupations_.end(), 0.);
+    }
+    /// @return Electronic entropy in units of the Boltzmann constant.
+    [[nodiscard]] double last_entropy() const { return entropy_; }
+    /// @return Internal energy before subtracting TS, in the units of last_energy().
+    [[nodiscard]] double last_internal_energy() const
+    {
+        return electronic_temperature_ > 0 ? in_frame_units_(internal_energy_) : last_energy();
+    }
+
     /// @brief Slater–Koster parameter set.
     /// @return Set given at construction.
     [[nodiscard]] DftbSkSet sk_set() const { return sk_set_; }
@@ -132,7 +166,7 @@ class DFTB3 : public cpu::Semiempirical,
     [[nodiscard]] std::optional<double> hydrogen_damping() const { return hydrogen_damping_; }
 
     /// @brief Set the Hubbard derivatives \(U^{\mathrm d}=dU/dq\). Every
-    ///        element of an evaluated Frame needs one; there is no default.
+    ///        element of an evaluated Frame needs one. The temperature overload starts with the published table.
     /// @param derivatives_ha Value per atomic number [Ha], finite. Zero marks
     ///        an element without a value, except that an explicit all-zero table
     ///        selects the second-order limit for a ThreeOb cluster. The published 3ob-3-1 table is
@@ -159,7 +193,7 @@ class DFTB3 : public cpu::Semiempirical,
 
     /// @brief Replace the energy and gross charges, preserving forces.
     /// @param frame Atomic numbers and positions in Frame units.
-    /// @return Total energy [Hartree] and iterations of the converged solve.
+    /// @return Mermin free energy [Hartree] and iterations of the converged solve.
     ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
     using cpu::Semiempirical::calc_energy;
     /// @brief Replace energy, gross charges and nuclear forces.
@@ -176,7 +210,7 @@ class DFTB3 : public cpu::Semiempirical,
 
     /// @brief One SCC-DFTB3 evaluation; adds `kEnergy` in Frame units.
     ///
-    /// A force request also adds \(F=-\nabla E\) in Frame units.
+    /// A force request also adds \(F=-\nabla (E-TS)\) in Frame units.
     ///
     /// @param ctx Driver launch context (non-owning `frame` + services).
     /// @throws std::invalid_argument when an element has no Hubbard
@@ -212,6 +246,10 @@ class DFTB3 : public cpu::Semiempirical,
     void evaluate_(Frame& frame, bool want_forces, const LaunchContext* launch_ctx);
     double molecular(Frame& frame, const std::array<double, 96>& derivatives, bool want_forces,
                      const LaunchContext* launch_ctx);
+    double electronic_temperature_ = 0;
+    double internal_energy_ = 0;
+    double entropy_ = 0;
+    std::vector<double> occupations_;
     double e2_ = 0;
     double e3_ = 0;
     double scc_residual_ = 0;
