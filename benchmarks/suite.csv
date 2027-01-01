@@ -167,6 +167,7 @@ semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells,xtb,--size 960 --
 component.bond.squared-distance,force-fields/harmonic-bond-in-squared-distance,LAMMPS,--size 36 --steps 2000 --threads 1
 scf.hf-diis,hartree-fock/diis,PySCF,--size 88 --variant plus --threads 1
 scf.g0w0-linearized,excited-states/g0w0-spectral,PySCF,--size 16 --threads 1
+semiempirical.dftb3-charge,semiempirical/dftb3-charge,DFTB+,--variant acetate --size 341 --threads 1
 semiempirical.dftb3-damping,semiempirical/dftb3-γ-h-dampxh,DFTB+,--size 56 --steps 1 --threads 1
 scf.open-casscf,post-hf/casscf,PySCF,--size 10 --threads 1
 component.pair.coul-slater-cut,force-fields/cutoff-slater-charge-distributions,LAMMPS,--threads 1 --size 36 --steps 10

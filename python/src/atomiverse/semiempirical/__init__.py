@@ -225,7 +225,8 @@ StdaXtbResult = _cpp.StdaXtbResult
 TdDftbChannel = _cpp.TdDftbChannel
 TdDftbResult = _cpp.TdDftbResult
 
-#: Neutral closed-shell DFTB3. Call set_hubbard_derivatives before a run.
+#: Closed-shell DFTB3. A nonzero molecular charge [e] selects the 3ob derivative table.
+#: For neutral systems call set_hubbard_derivatives before a run.
 DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa

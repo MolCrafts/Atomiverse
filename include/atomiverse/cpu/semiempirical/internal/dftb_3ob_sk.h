@@ -1,6 +1,7 @@
 #pragma once
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/linalg/matrix.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_scc.h"
 
@@ -52,5 +53,6 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
                          AccReal* fx, AccReal* fy, AccReal* fz, bool want_forces,
                          double* stress_voigt /* nullable, length 6 */, double vol_a3, const Dftb3Scc* third,
                          const std::vector<double>& dV, const linalg::RealMatrix& P, Dftb3Lattice* lattice = nullptr,
-                         const Dftb3KMesh* mesh = nullptr, const DftbImages* images = nullptr);
+                         const Dftb3KMesh* mesh = nullptr, const DftbImages* images = nullptr,
+                         const PairList* molecular_pairs = nullptr);
 } // namespace ATV::cpu::semiempirical::internal

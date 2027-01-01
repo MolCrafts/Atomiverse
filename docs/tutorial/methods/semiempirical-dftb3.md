@@ -2,10 +2,10 @@
 
 ## Molecular 3ob-3-1
 
-Use a neutral closed-shell molecule containing H, C, N or O. The molecular
+Use a closed-shell molecule or ion containing H, C, N or O. The molecular
 calculation uses raw distances even when the Frame carries a box. It does
 not include periodic images, spin polarization, cell stress or dispersion.
-Supply the published Hubbard derivatives in Hartree explicitly. The table
+For neutral molecules, supply the published Hubbard derivatives in Hartree explicitly. The table
 is indexed by atomic number. The read-only property `method.hubbard_du_ha`
 returns `None` until you set the table, then returns the supplied values.
 An absent table, a nonfinite entry or a zero
@@ -60,8 +60,8 @@ print(frame.meta["energy"], frame["atoms"]["charge"], frame["atoms"]["fx"])
 
 The driver reuses the molecular workspace across geometry changes and atom
 reordering. Start a new driver run if the atom count, basis size or number
-of occupied orbitals changes. Each evaluation starts with zero charge
-fluctuations and an empty mixing history.
+of occupied orbitals changes. Each evaluation starts with an empty mixing
+history and distributes the total charge equally among the atoms.
 
 The stopping criterion is the maximum change in atomic population in e.
 The defaults are `tol = 1e-8`, `max_iter = 50` and `mix_beta = 0.65`
@@ -101,6 +101,21 @@ q_Aq_B\left[\partial_R\gamma_{AB}+
 
 The force uses the negative gradient, including the derivatives of the
 orbital, overlap and repulsive terms.
+
+## Molecular ions
+
+Pass the net charge as an integer in elementary charges. For example,
+with an acetate Frame use
+`atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, charge=-1).calc_forces(frame)`.
+This adds one electron to the 23 valence electrons of neutral CH₃COO.
+For ammonium, `charge=1` removes one electron from NH₄ and leaves eight.
+The count must be positive, even and at most twice the number of orbitals.
+The gross charges sum to `method.charge` in elementary charges.
+
+A nonzero charge selects the published `k3obHubbardDerivsHa` table.
+You can replace it with `set_hubbard_derivatives`. The neutral default
+(`charge=0`) still requires an explicit table. Periodic calculations and
+`td_casida` require a neutral system.
 
 ## Periodic 3ob-3-1
 

@@ -1,0 +1,43 @@
+/// @file benchmarks/perf/semiempirical/dftb3_charge_cpu.cpp
+/// @brief 3ob-3-1 hydrated acetate at 0 K, full third order, DampXH exponent 4.
+#include "../core/perf.h"
+#include "atomiverse/cpu/semiempirical/dftb3.h"
+#include "hydrated_acetate.h"
+
+#include <cmath>
+#include <numeric>
+
+namespace
+{
+using namespace atv_perf;
+ATV_PERF_CASE(s, {"semiempirical.dftb3-charge-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Acetate forces, --size in water molecules",
+                  {"acetate"},
+                  0.03,
+                  1e-5})
+{
+    using namespace ATV;
+    using namespace ATV::cpu::semiempirical;
+    const int waters = s.size(341);
+    cpu::Frame frame(7 + 3 * waters);
+    hydrate_acetate(frame, true);
+    DFTB3 method(DftbSkSet::ThreeOb, -1);
+    method.set_convergence(1e-10);
+    method.set_max_iter(200);
+    auto call = [&] { method.calc_forces(frame); };
+    s.warmup(call);
+    const auto calls = s.steps(1);
+    s.measure(calls, "call", [&] {
+        for (BigInt i = 0; i < calls; ++i)
+            call();
+    });
+    s.metric("energy", method.last_energy(), "eV");
+    s.metric("scc_iterations", method.last_scc_iterations(), "count");
+    s.check_invariant("charge_residual", method.last_scc_residual(), method.tol(), "e", "Maximum SCC residual");
+    const auto q = method.last_charges();
+    s.check_invariant("charge_error", std::abs(std::accumulate(q.begin(), q.end(), 0.) + 1.), 1e-5, "e",
+                      "Acetate contributes one extra electron and each water is neutral.");
+}
+} // namespace

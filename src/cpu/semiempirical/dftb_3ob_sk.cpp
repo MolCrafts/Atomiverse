@@ -418,8 +418,10 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
                          AccReal* fx, AccReal* fy, AccReal* fz, bool want_forces,
                          double* stress_voigt /* nullable, length 6 */, double vol_a3, const Dftb3Scc* third,
                          const std::vector<double>& dV, const linalg::RealMatrix& P, Dftb3Lattice* lattice,
-                         const Dftb3KMesh* mesh, const DftbImages* images)
+                         const Dftb3KMesh* mesh, const DftbImages* images, const PairList* molecular_pairs)
 {
+    if (third && !lattice && !molecular_pairs)
+        throw std::logic_error("DFTB3: molecular forces require a complete NeighborList");
     auto dist = [&](int i, int j, double& dx, double& dy, double& dz) {
         dx = x_b[static_cast<std::size_t>(j)] - x_b[static_cast<std::size_t>(i)];
         dy = y_b[static_cast<std::size_t>(j)] - y_b[static_cast<std::size_t>(i)];
@@ -535,8 +537,13 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
         }
         else
         {
-            for (int b = a + 1; b < n_at; ++b)
+            const int count = molecular_pairs ? molecular_pairs->numneigh[a] : n_at - a - 1;
+            for (int j = 0; j < count; ++j)
             {
+                const int b =
+                    molecular_pairs ? molecular_pairs->neighbors[molecular_pairs->firstneigh[a] + j] : a + 1 + j;
+                if (b <= a)
+                    continue;
                 double dx = 0;
                 double dy = 0;
                 double dz = 0;
