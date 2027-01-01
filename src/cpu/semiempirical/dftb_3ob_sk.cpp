@@ -420,6 +420,8 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
                          const std::vector<double>& dV, const linalg::RealMatrix& P, Dftb3Lattice* lattice,
                          const Dftb3KMesh* mesh, const DftbImages* images, const PairList* molecule)
 {
+    if (third && !lattice && !molecule)
+        throw std::logic_error("DFTB3: molecular forces require a complete NeighborList");
     auto dist = [&](int i, int j, double& dx, double& dy, double& dz) {
         dx = x_b[static_cast<std::size_t>(j)] - x_b[static_cast<std::size_t>(i)];
         dy = y_b[static_cast<std::size_t>(j)] - y_b[static_cast<std::size_t>(i)];

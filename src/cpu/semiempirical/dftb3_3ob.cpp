@@ -6,6 +6,8 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/nearest_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_density.h"
@@ -14,6 +16,7 @@
 #include "atomiverse/cpu/semiempirical/scc_method.h"
 #include "atomiverse/cpu/units/frame.h"
 #include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -68,12 +71,12 @@ namespace internal
 {
 // A driver may reorder atoms between force calls. Rebind AO ranges to
 // the current rows while retaining storage for the same basis size.
-int Dftb3Density::bind_atoms(Frame& f)
+int Dftb3Density::bind_atoms(Frame& f, int charge)
 {
     if (f.nlocal() != n)
         throw std::invalid_argument("DFTB3: rebuild after changing atom count");
     const auto z = f.span(kAtom_atomic_number);
-    int electrons = 0;
+    std::int64_t electrons = -static_cast<std::int64_t>(charge);
     for (int a = 0; a < n; ++a)
     {
         el[a] = &element_3ob(z[a]);
@@ -82,16 +85,18 @@ int Dftb3Density::bind_atoms(Frame& f)
         u[a] = el[a]->hubbard_u;
         species[a] = z[a];
     }
+    if (electrons <= 0 || electrons > 2 * static_cast<std::int64_t>(offset.back()))
+        throw std::invalid_argument("DFTB3: charge must leave a positive electron count within the basis capacity");
     if (electrons % 2)
         throw std::invalid_argument("DFTB3: closed shell requires even electron count");
 
-    return electrons / 2;
+    return static_cast<int>(electrons / 2);
 }
 
 Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
     : n(f.nlocal()), species(n), offset(n + 1), el(n), u(n), du(n), x(n), y(n), bz(n),
       dist(method.boundary() == DftbBoundary::cluster ? static_cast<size_t>(n) * n : 0), v(n), kernel(n),
-      occ(bind_atoms(f)), orbital_count(occ)
+      occ(bind_atoms(f, method.charge())), orbital_count(occ)
 {
     if (method.boundary() == DftbBoundary::lattice)
         lattice = std::make_unique<Dftb3Lattice>(n);
@@ -107,6 +112,42 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
         from_ev = units::convert(1., native.energy(), run.energy());
         from_force = units::convert(1., native.force(), run.force());
         from_charge = units::convert(1., native.charge(), run.charge());
+    }
+    if (!lattice)
+    {
+        // The Coulomb tail needs every molecular partner, even beyond the SK cutoff.
+        // Keep only the complete row topology. It survives reordering and motion
+        // because every launch recomputes displacements in open space.
+        Frame positions(n);
+        double diameter2 = 0.;
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            const auto source = f.span(key);
+            auto column = positions.span(key);
+            double lo = 0.;
+            double hi = 0.;
+            for (int a = 0; a < n; ++a)
+            {
+                const double value = (source[a] - source[0]) * to_angstrom;
+                if (!std::isfinite(value))
+                    throw std::invalid_argument("DFTB3: nonfinite position");
+                column[a] = static_cast<StorageReal>(value);
+                lo = std::min(lo, value);
+                hi = std::max(hi, value);
+            }
+            diameter2 += (hi - lo) * (hi - lo);
+        }
+        const double reach = std::sqrt(diameter2) * 1.001 + .01;
+        NeighborList<> neighbor(reach, 0.);
+        FramePairs snapshot(positions, neighbor);
+        molecular_pairs = NearestPairs(snapshot.context(), NeighborListMode::Full, reach, "DFTB3").list();
+        for (int a = 0; a < n; ++a)
+        {
+            if (molecular_pairs.numneigh[a] != n - 1)
+                throw std::runtime_error("DFTB3 requires a complete molecular NeighborList");
+            auto first = molecular_pairs.neighbors.begin() + molecular_pairs.firstneigh[a];
+            std::sort(first, first + molecular_pairs.numneigh[a]);
+        }
     }
     if (method.as_neighbor_consumer())
     {
@@ -145,7 +186,7 @@ double Dftb3Density::prepare_geometry(Frame& f, const DFTB3& method, const std::
                                       const DftbImages* images)
 {
     const auto z = f.span(kAtom_atomic_number);
-    if (bind_atoms(f) != occ || offset.back() != m)
+    if (bind_atoms(f, method.charge()) != occ || offset.back() != m)
         throw std::invalid_argument("DFTB3: rebuild after changing basis size or occupancy");
     h0.fill(0.);
     s.fill(0.);
@@ -176,23 +217,21 @@ double Dftb3Density::prepare_geometry(Frame& f, const DFTB3& method, const std::
     }
     else
     {
-        for (int a = 0; a < n; ++a)
-        {
-            for (int b = a + 1; b < n; ++b)
-            {
-                const double dx = x[b] - x[a];
-                const double dy = y[b] - y[a];
-                const double dz = bz[b] - bz[a];
-                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                dist[a * species.size() + b] = dist[b * species.size() + a] = r;
-                if (!std::isfinite(r))
-                    throw std::invalid_argument("DFTB3: nonfinite distance");
-                if (r > sk_cutoff_3ob(z[a], z[b]))
-                    continue;
-                fill_sk_block_3ob(*el[a], *el[b], z[a], z[b], dx, dy, dz, r, h0, s, offset[a], offset[b]);
-                rep += rep_3ob(pair_3ob(z[a], z[b]), r);
-            }
-        }
+        molecular_pairs.for_each_pair([&](int a, int b) {
+            if (b <= a)
+                return;
+            const double dx = x[b] - x[a];
+            const double dy = y[b] - y[a];
+            const double dz = bz[b] - bz[a];
+            const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
+            dist[a * species.size() + b] = dist[b * species.size() + a] = r;
+            if (!std::isfinite(r))
+                throw std::invalid_argument("DFTB3: nonfinite distance");
+            if (r > sk_cutoff_3ob(z[a], z[b]))
+                return;
+            fill_sk_block_3ob(*el[a], *el[b], z[a], z[b], dx, dy, dz, r, h0, s, offset[a], offset[b]);
+            rep += rep_3ob(pair_3ob(z[a], z[b]), r);
+        });
         kernel.refresh(u, du, dist, species, method.hydrogen_damping());
     }
     if (!mesh)
@@ -278,7 +317,7 @@ void Dftb3Density::publish(Frame& f, const std::vector<double>& q, bool want_for
         const double volume = f.box.volume() * to_angstrom * to_angstrom * to_angstrom;
         analytic_forces_3ob(*force, n, el, offset, species, x, y, bz, q, forces[0].data(), forces[1].data(),
                             forces[2].data(), want_forces, stress ? stress->data() : nullptr, volume, &kernel, v, p,
-                            lattice.get(), mesh ? &*mesh : nullptr, images);
+                            lattice.get(), mesh ? &*mesh : nullptr, images, lattice ? nullptr : &molecular_pairs);
         if (stress)
         {
             std::array<double, 6> strain{};
@@ -362,7 +401,7 @@ struct DFTB3::Molecular
                                  const internal::DftbImages* images)
     {
         const double rep = density.prepare_geometry(f, method, derivatives, images);
-        std::ranges::fill(q, 0.);
+        std::ranges::fill(q, -static_cast<double>(method.charge()) / static_cast<double>(q.size()));
         mixer.reset(q.size(), method.mix_beta());
         tolerance = method.tol();
         const auto iterations = driver.run_nested(host->context(), host->frame(), method.max_iter());
@@ -436,6 +475,8 @@ TdDftbResult DFTB3::td_casida(const Frame& frame, int n_states, int n_occ_window
 {
     if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::cluster)
         throw std::invalid_argument("DFTB3::td_casida requires a ThreeOb cluster");
+    if (charge_ != 0)
+        throw std::invalid_argument("DFTB3::td_casida requires a neutral cluster");
     const auto& derivatives = require_derivatives_(frame);
     Frame whole = units::needs_conversion(frame, "electronic") ? units::convert(frame, "electronic") : Frame(frame);
     const cpu::internal::OpenPositions open(whole);

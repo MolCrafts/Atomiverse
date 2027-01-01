@@ -533,6 +533,8 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::DFTB3;
     m.attr("k3obHubbardDerivsHa") = nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3> dftb3(m, "DFTB3",
+                            "For 3ob ions pass charge in e (positive removes electrons). The published Hubbard "
+                            "derivatives are preset for ions. Default with charge zero: "
                             "Neutral closed-shell CHNO. Choose threeob for cluster "
                             "(default) or lattice Ewald (Gamma by default) and call set_hubbard_derivatives. "
                             "Both use hydrogen damping with exponent 4.0 by default. "
@@ -540,6 +542,9 @@ void bind_semiempirical(nb::module_& m)
                             "method to Evaluate.set_evaluator for a driver run.");
     dftb3.def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
         .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"), nb::arg("boundary"))
+        .def(nb::init<DftbSkSet, int>(), nb::arg("sk_set"), nb::arg("charge"))
+        .def(nb::init<DftbSkSet, DftbBoundary, int>(), nb::arg("sk_set"), nb::arg("boundary"), nb::arg("charge"))
+        .def_prop_ro("charge", &DFTB3::charge, "Total molecular charge in e. Positive removes electrons.")
         .def_prop_ro("sk_set", &DFTB3::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB3::boundary, "Cluster or periodic lattice. MioSketch requires Gamma.")
         .def_prop_ro("neighbor_cutoff", &DFTB3::neighbor_cutoff, "Required periodic mesh neighbor cutoff [Å].")

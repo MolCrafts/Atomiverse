@@ -26,7 +26,7 @@ namespace ATV::cpu::semiempirical
 /// third-order charge fluctuation (\(U^{\mathrm{d}}\), \(\Gamma_{AB}\)) +
 /// pair repulsive. Integrals, onsite energies and Hubbard \(U\) come from
 /// static 3ob-3-1 or mio-style tables. Third-order Hubbard derivatives
-/// \(U^{\mathrm d}=dU/dq\) are **not** in those tables: supply them explicitly.
+/// \(U^{\mathrm d}=dU/dq\) are **not** in those tables. Neutral calculations require an explicit table.
 /// An unsupported element or missing pair throws.
 ///
 /// The SCC potential is the exact derivative
@@ -48,7 +48,8 @@ namespace ATV::cpu::semiempirical
 /// **ThreeOb:** The default cluster ignores the Frame cell. Select
 /// DftbBoundary::lattice for full 3D sampling (Γ by default), Ewald electrostatics,
 /// image-summed orbitals and repulsion, and configurable DampXH. Both use
-/// neutral closed shells and publish gross Mulliken charges.
+/// closed shells and publish gross Mulliken charges. Only a cluster
+/// accepts a nonzero total charge, with the published 3ob derivatives by default.
 ///
 /// **MioSketch PBC:** Γ-point lattice-image walk for H⁰/S, γ/Γ, repulsive, and analytic
 /// forces (same shape as DFTB2 MioSketch). Closed shell only; no multi-k,
@@ -75,23 +76,36 @@ class DFTB3 : public cpu::Semiempirical,
     ///        cluster, or MioSketch in its image sum. MioSketch with the 3ob
     ///        \(U^{\mathrm d}\) mixes two sets and matches no published
     ///        parameterization.
-    explicit DFTB3(DftbSkSet sk_set)
-        : DFTB3(sk_set, sk_set == DftbSkSet::MioSketch ? DftbBoundary::lattice : DftbBoundary::cluster)
+    /// @param charge Net molecular charge [e]. Positive removes electrons.
+    explicit DFTB3(DftbSkSet sk_set, int charge = 0)
+        : DFTB3(sk_set, sk_set == DftbSkSet::MioSketch ? DftbBoundary::lattice : DftbBoundary::cluster, charge)
     {
     }
 
     /// @brief Select a 3ob cluster or three-dimensional lattice with Ewald SCC.
     /// @param sk_set Slater–Koster set.
     /// @param boundary Spatial boundary. MioSketch only accepts lattice.
-    DFTB3(DftbSkSet sk_set, DftbBoundary boundary)
-        : SccControls("DFTB3", 50, sk_set == DftbSkSet::ThreeOb ? 0.65 : 0.3), sk_set_(sk_set), boundary_(boundary)
+    /// @param charge Net charge [e]. A ThreeOb cluster must retain a positive even
+    ///        electron count within the basis capacity. A lattice requires zero.
+    DFTB3(DftbSkSet sk_set, DftbBoundary boundary, int charge = 0)
+        : SccControls("DFTB3", 50, sk_set == DftbSkSet::ThreeOb ? 0.65 : 0.3), sk_set_(sk_set), boundary_(boundary),
+          charge_(charge)
     {
         if (sk_set == DftbSkSet::ThreeOb)
             hydrogen_damping_ = 4.0;
         if ((boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice) ||
             (sk_set == DftbSkSet::MioSketch && boundary != DftbBoundary::lattice))
             throw std::invalid_argument("DFTB3: unsupported boundary for SK set");
+        if (charge != 0)
+        {
+            if (sk_set != DftbSkSet::ThreeOb || boundary != DftbBoundary::cluster)
+                throw std::invalid_argument("DFTB3: nonzero charge requires a ThreeOb cluster");
+            hubbard_du_ha_ = basis_data::k3obHubbardDerivsHa;
+        }
     }
+
+    /// @return Net molecular charge [e].
+    [[nodiscard]] int charge() const { return charge_; }
 
     /// @brief Slater–Koster parameter set.
     /// @return Set given at construction.
@@ -132,7 +146,7 @@ class DFTB3 : public cpu::Semiempirical,
     [[nodiscard]] std::optional<double> hydrogen_damping() const { return hydrogen_damping_; }
 
     /// @brief Set the Hubbard derivatives \(U^{\mathrm d}=dU/dq\). Every
-    ///        element of an evaluated Frame needs one; there is no default.
+    ///        element of an evaluated Frame needs one. Ions start with the published 3ob table.
     /// @param derivatives_ha Value per atomic number [Ha], finite. Zero marks
     ///        an element without a value, except that an explicit all-zero table
     ///        selects the second-order limit for a ThreeOb cluster. The published 3ob-3-1 table is
@@ -228,6 +242,7 @@ class DFTB3 : public cpu::Semiempirical,
     bool warned_mixed_set_ = false;
     DftbSkSet sk_set_;
     DftbBoundary boundary_;
+    int charge_;
     std::optional<double> hydrogen_damping_;
     std::optional<std::array<double, 96>> hubbard_du_ha_;
 };
