@@ -1,5 +1,14 @@
 /// @file benchmarks/perf/semiempirical/dftb2_d4_cpu.cpp
 /// @brief Antiparallel formamide stack, 3.46 Å spacing, --size molecules.
+/// atv_perf run --case semiempirical.dftb2-d4-cpu --size 176 --threads 1
+/// AMD EPYC 9754, 1056 atoms, one active thread each (per-thread CPU ticks).
+/// mio-1-1 at 0 K, SCC 1e-10 e, EEQ, BJ pairs only, s6=1, s8=1.1948145,
+/// a1=0.6074567, a2=4.9336133 Bohr. Pair cutoff 60 Bohr, CN 30 Bohr,
+/// EEQ CN 25 Bohr. Fresh starts, checking energy, charges and forces.
+/// After scaling through 32, 96, 144 and 176 molecules, best of five
+/// alternating pairs at 176 after warm-up, one-minute load 24-63:
+/// Python calc_forces 70.8646 s, DFTB+ 26.1 executable 91.4038 s.
+/// A separate cold native check took 138.24 s without warm-up.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
@@ -20,7 +29,7 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-d4-cpu",
 {
     using namespace ATV;
     using namespace ATV::cpu::semiempirical;
-    const int n = s.size(160);
+    const int n = s.size(176);
     cpu::Frame frame(6 * n);
     frame.box = cpu::Box(Mat3::diagonal(30., 30., n * 3.46 + 30.));
     for (int i = 0; i < n; ++i)
