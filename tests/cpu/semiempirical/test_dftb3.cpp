@@ -228,3 +228,17 @@ TEST(DFTB3, BuildRejectsInvalidChargedOccupations)
     EXPECT_NO_THROW(filled.build({ctx, frame}));
     EXPECT_THROW((void)filled.td_casida(frame, 1), std::invalid_argument);
 }
+
+TEST(DFTB3, CalcForcesFillsTheOnlyOrbitalOfHydride)
+{
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 1;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0.;
+    DFTB3 method{DftbSkSet::ThreeOb, -1};
+    // The initial population is exact on one site. No partner can exert a force.
+    method.set_max_iter(1);
+    method.calc_forces(frame);
+    EXPECT_NEAR(frame.span(kAtom_charge)[0], -1., 1e-12);
+    for (const auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        EXPECT_EQ(frame.span(key)[0], 0.);
+}

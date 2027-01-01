@@ -123,7 +123,8 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
         {
             const auto source = f.span(key);
             auto column = positions.span(key);
-            double lo = 0., hi = 0.;
+            double lo = 0.;
+            double hi = 0.;
             for (int a = 0; a < n; ++a)
             {
                 const double value = (source[a] - source[0]) * to_angstrom;

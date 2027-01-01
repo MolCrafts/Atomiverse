@@ -5,9 +5,10 @@
 Use a closed-shell molecule or ion containing H, C, N or O. The molecular
 calculation uses raw distances even when the Frame carries a box. It does
 not include periodic images, spin polarization, cell stress or dispersion.
-For neutral molecules, supply the published Hubbard derivatives in Hartree explicitly. The table
-is indexed by atomic number. The read-only property `method.hubbard_du_ha`
-returns `None` until you set the table, then returns the supplied values.
+For neutral molecules, supply the Hubbard derivatives in Hartree explicitly.
+[Molecular ions](#molecular-ions) use the published table by default.
+The read-only property `method.hubbard_du_ha` returns the table indexed
+by atomic number, or `None` if no table is set.
 An absent table, a nonfinite entry or a zero
 for a required element in a partially filled table raises an error. For
 a 3ob cluster, `method.set_hubbard_derivatives([0.0] * 96)` explicitly

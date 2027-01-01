@@ -33,6 +33,9 @@ ATV_PERF_CASE(s, {"semiempirical.dftb3-charge-cpu",
         for (BigInt i = 0; i < calls; ++i)
             call();
     });
+    if (waters == 341)
+        s.check_oracle("energy", method.last_energy(), -38155.76280693382, 1e-5, 0., "eV",
+                       "DFTB+ 26.1, 3ob-3-1 acetate with 341 waters, Charge -1, ThirdOrderFull, DampXH 4, SCC 1e-10 e");
     s.metric("energy", method.last_energy(), "eV");
     s.metric("scc_iterations", method.last_scc_iterations(), "count");
     s.check_invariant("charge_residual", method.last_scc_residual(), method.tol(), "e", "Maximum SCC residual");
