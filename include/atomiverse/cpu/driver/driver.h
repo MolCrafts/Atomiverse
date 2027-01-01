@@ -66,6 +66,7 @@
 #include "atomiverse/cpu/driver/backend_traits.h"
 #include "atomiverse/cpu/driver/dof.h"
 #include "atomiverse/cpu/driver/outcome_policy.h"
+#include "atomiverse/cpu/frame/internal/frame_evaluation.h"
 #include "atomiverse/cpu/record/thermo.h"
 
 namespace ATV::cpu
@@ -263,6 +264,7 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     void build()
     {
         this->require_mutable_();
+        const internal::FrameEvaluation evaluation(*this);
         install_defaults();
         // The skin follows the unit style: a list without an explicit skin
         // takes the run style's default before anything validates it.
@@ -1846,6 +1848,16 @@ class Driver : public ATV::Driver<PhaseEnum, cpu::device_tag>, public cpu::Drive
     std::unordered_set<cpu::Component*> built_plugins_;
 
   private:
+    template <class>
+    friend class internal::FrameEvaluation;
+
+    // Validation can fail before a plan exists. Visit the live mount table.
+    void invalidate_results()
+        requires std::is_same_v<PhaseEnum, ATV::evaluate::Phase>
+    {
+        for_each_pending_mut([](Component& component) { component.invalidate_results(); });
+    }
+
     bool launching_ = false;          ///< True only inside `step_once`.
     cpu::Frame* frame_ptr_ = nullptr; ///< Frame bound by the live run.
     /// Constraint components, captured at `build()` while the pending list still

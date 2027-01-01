@@ -306,6 +306,8 @@ class Component
 
   private:
     friend class Evaluate;
+    template <typename>
+    friend class Driver;
     // A one-pass driver can fail before build() reaches a mounted method.
     virtual void invalidate_results() {}
     // Untagged per-atom results must follow the caller's Frame order.

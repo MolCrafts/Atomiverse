@@ -144,13 +144,6 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
         this->on(ATV::evaluate::Phase::prepare).add(cpu::ZeroStress{}, -998);
     }
 
-    /// @brief Compile the plan and invalidate mounted results if validation fails.
-    void build()
-    {
-        const internal::FrameEvaluation evaluation(*this);
-        Driver<ATV::evaluate::Phase>::build();
-    }
-
     /// @brief Run a single evaluation pass through the compiled Plan.
     /// @param frame Host-resident system state, updated in place.
     void run(cpu::Frame& frame)
@@ -223,13 +216,6 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
         if (!measurements.empty())
             return;
         ATV::evaluate::internal::require_output(this->scan_pending_infra_(), ATV::cpu::Evaluate::throw_missing);
-    }
-
-  private:
-    friend class internal::FrameEvaluation<Evaluate>;
-    void invalidate_results()
-    {
-        for_each_pending_mut([](Component& component) { component.invalidate_results(); });
     }
 };
 
