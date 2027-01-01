@@ -40,11 +40,37 @@ def _frame(xyz):
     return frame
 
 
-def test_constructor_selects_cluster_tables():
+def test_constructor_selects_tables():
     assert s.DFTB0().sk_set == s.DftbSkSet.mio
     assert s.DFTB0(sk_set=s.DftbSkSet.mio).sk_set == s.DftbSkSet.mio
-    with pytest.raises(ValueError, match="boundary=cluster"):
-        s.DFTB0(boundary=s.DftbBoundary.lattice, sk_set=s.DftbSkSet.threeob)
+    for args in ({"charge": 2}, {"electronic_temperature": 300.0}):
+        with pytest.raises(ValueError, match="boundary=cluster"):
+            s.DFTB0(boundary=s.DftbBoundary.lattice, sk_set=s.DftbSkSet.threeob, **args)
+
+
+def test_threeob_lattice_mesh_results_and_invalidation():
+    method = s.DFTB0(boundary=s.DftbBoundary.lattice, sk_set=s.DftbSkSet.threeob)
+    assert method.sk_set == s.DftbSkSet.threeob
+    assert method.neighbor_cutoff == 0
+    frame = _frame(A + np.array([2.2, 1.7, 1.8]))
+    frame.box = molpy.Box.cube(5.0)
+    method.calc_energy(frame)
+    assert method.last_eigenvalues().shape == (1, 15)
+    for folded, rows in ((True, 2), (False, 3)):
+        method.set_k_points(s.MonkhorstPack((3, 1, 1), time_reversal=folded))
+        assert method.last_eigenvalues().size == 0
+        assert method.calc_forces(frame).shape == A.shape
+        assert method.last_eigenvalues().shape == (rows, 15)
+        assert method.last_energy() == frame.meta["energy"]
+        np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+        assert len(method.calc_stress(frame)) == 6
+    for axis in "xyz":
+        frame["atoms"][axis][1] = frame["atoms"][axis][0]
+    with pytest.raises(ValueError, match="coincident"):
+        method.calc_energy(frame)
+    assert np.isnan(method.last_energy())
+    assert method.last_eigenvalues().size == method.last_charges().size == 0
+    np.testing.assert_array_equal(method.last_stress(), np.zeros(6))
 
 
 def test_calc_forces_threeob():

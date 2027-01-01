@@ -19,8 +19,8 @@
 #ifdef ATV_HAS_EVALUATE
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
-#include "atomiverse/cpu/units/frame.h"
 #endif
+#include "atomiverse/cpu/units/frame.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 #include "support/reference.h"
 #include "support/wrapped_molecule.h"
@@ -385,6 +385,102 @@ TEST(DFTB0, CalcForcesThreeObLatticeDiamondWithSelfImages)
         frame.span(kAtom_z)[i] = a * basis[i][2] + .031 * std::sin(.37 * t);
     }
     check_lattice(frame, atv_test::Reference::load<LatticePins>("dftb0_3ob_lattice")[2], 32, 16);
+}
+
+TEST(DFTB0, CalcForcesThreeObLatticeRefreshesWrappedReorderedBasisInBohr)
+{
+    DFTB0 method(DftbBoundary::lattice, DftbSkSet::ThreeOb);
+    method.set_k_points({.mesh = {3, 1, 1}});
+    EXPECT_EQ(method.neighbor_cutoff(), 0.);
+    auto frame = formamide(6);
+    frame.box = cpu::Box::cubic(5.);
+    units::annotate(frame, "electronic");
+    method.calc_forces(frame);
+    const double reach = method.neighbor_cutoff();
+    EXPECT_GT(reach, 6.);
+    EXPECT_LE(reach, 7.4);
+    const auto bands = method.last_eigenvalues();
+
+    auto reversed = formamide(6, true);
+    reversed.box = frame.box;
+    reversed.span(kAtom_x)[0] += 5.;
+    units::annotate(reversed, "electronic");
+    auto bohr = units::convert(reversed, "electron");
+    method.calc_forces(bohr);
+    EXPECT_NEAR(method.neighbor_cutoff(), reach * bohr.box.face_height(0) / 5., 1e-12);
+    const auto converted = units::convert(bohr, "electronic");
+    EXPECT_NEAR(converted.meta.get(kEnergy), frame.meta.get(kEnergy), 1e-5);
+    const auto scaled = method.last_eigenvalues();
+    ASSERT_EQ(scaled.size(), bands.size());
+    const auto electron = units::PhysicalUnits::from_style("electron");
+    const auto electronic = units::PhysicalUnits::from_style("electronic");
+    const double ev = units::convert(1., electron.energy(), electronic.energy());
+    EXPECT_NEAR(method.last_energy() * ev, frame.meta.get(kEnergy), 1e-5);
+    for (std::size_t k = 0; k < bands.size(); ++k)
+    {
+        ASSERT_EQ(scaled[k].size(), bands[k].size());
+        for (std::size_t i = 0; i < bands[k].size(); ++i)
+            EXPECT_NEAR(scaled[k][i] * ev, bands[k][i], 1e-4);
+    }
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        const int j = frame.nlocal() - i - 1;
+        EXPECT_NEAR(converted.span(kAtom_charge)[j], frame.span(kAtom_charge)[i], 1e-5);
+        for (const auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            EXPECT_NEAR(converted.span(key)[j], frame.span(key)[i], 1e-4);
+    }
+}
+
+TEST(DFTB0, LaunchThreeObLatticeRequiresFullRowsCoveringTheTable)
+{
+    auto frame = atv_test::semiempirical::make_water();
+    for (const auto& [mode, reach] :
+         {std::pair{cpu::NeighborListMode::Full, 6.}, std::pair{cpu::NeighborListMode::Half, 7.4}})
+    {
+        DFTB0 method(DftbBoundary::lattice, DftbSkSet::ThreeOb);
+        cpu::FramePairs pairs(frame, reach, mode);
+        auto ctx = pairs.context();
+        for (int i = 0; i < frame.nlocal(); ++i)
+            ctx.frame.span(kAtom_atomic_number)[i] = frame.span(kAtom_atomic_number)[i];
+        method.build({ctx.runtime, ctx.frame});
+        atv_test::semiempirical::expect_throw_has<std::runtime_error>([&] { method.launch(ctx); },
+                                                                      {"full NeighborList"});
+    }
+}
+
+TEST(DFTB0, CalcEnergyThreeObLatticeRejectsUnsupportedCellsAndFilling)
+{
+    using atv_test::semiempirical::expect_throw_has;
+    DFTB0 method(DftbBoundary::lattice, DftbSkSet::ThreeOb);
+    auto atom = atv_test::semiempirical::make_fluorine_atom();
+    expect_throw_has<std::runtime_error>([&] { method.calc_energy(atom); }, {"unsupported element"});
+    atom.span(kAtom_atomic_number)[0] = 1;
+    atom.box = cpu::Box::orthorhombic(2.2, 12., 12.);
+    expect_throw_has<std::invalid_argument>([&] { method.calc_energy(atom); }, {"odd electron"});
+    atom.span(kAtom_atomic_number)[0] = 6;
+    atom.box = cpu::Box(Mat3::diagonal(12., 12., 12.), {true, true, false});
+    EXPECT_THROW(method.calc_energy(atom), std::invalid_argument);
+    // Isolated C has a partially filled, exactly degenerate p shell.
+    atom.box = cpu::Box::cubic(12.);
+    expect_throw_has<std::runtime_error>([&] { method.calc_energy(atom); }, {"global insulating gap"});
+}
+
+TEST(DFTB0, CalcEnergyThreeObLatticeClearsFailedResults)
+{
+    DFTB0 method(DftbBoundary::lattice, DftbSkSet::ThreeOb);
+    auto frame = atv_test::semiempirical::make_h2();
+    method.calc_stress(frame);
+    const auto energy = method.last_energy();
+    EXPECT_THROW(method.set_k_points({.mesh = {0, 1, 1}}), std::invalid_argument);
+    EXPECT_EQ(method.last_energy(), energy);
+    frame.span(kAtom_x)[1] = frame.span(kAtom_x)[0];
+    EXPECT_THROW(method.calc_energy(frame), std::invalid_argument);
+    EXPECT_EQ(frame.meta.get(kEnergy), energy);
+    EXPECT_TRUE(std::isnan(method.last_energy()));
+    EXPECT_TRUE(method.last_charges().empty());
+    EXPECT_TRUE(method.last_eigenvalues().empty());
+    EXPECT_TRUE(method.last_occupations().empty());
+    EXPECT_EQ(method.last_stress(), (std::array<double, 6>{}));
 }
 
 TEST(DFTB0, CalcForcesMatchesFormamideInEitherOrder)
