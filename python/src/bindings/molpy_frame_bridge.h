@@ -39,6 +39,9 @@ inline const std::string& molpy_frameref_capsule_name()
 /// @throws std::runtime_error on a malformed or foreign frame capsule.
 inline ::rust::Box<molrs::FrameRef> borrow_molpy_frame(nb::handle frame_obj)
 {
+    // Result owners accept None at dispatch so their failure guards run.
+    if (frame_obj.is_none())
+        throw nb::type_error("expected a molpy.Frame, got None");
     if (!nb::hasattr(frame_obj, "_ffi_frameref_capsule"))
     {
         throw std::runtime_error("expected a molpy.Frame: object has no _ffi_frameref_capsule(). "

@@ -223,6 +223,9 @@ GFN0 = _cpp.GFN0
 #: periodic: `boundary` chooses between an isolated molecule and a 3-D lattice
 #: with an Ewald-summed charge kernel. On the mio-1-1 parameter set it
 #: agrees with the reference energies to ~1e-8 eV/atom.
+#: For a cluster, call ``last_cm5_charges()`` after evaluation for a copy of
+#: the CM5 charges [e]. The Frame and ``last_charges()`` keep Mulliken charges.
+#: Lattices and methods without a valid result return an empty CM5 array.
 #:
 #: Example::
 #:

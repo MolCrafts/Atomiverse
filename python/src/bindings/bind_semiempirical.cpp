@@ -125,6 +125,7 @@ void bind_cell_stress(Class& cls)
     cls.def(
         "calc_stress",
         [](Class::Type& self, nb::object frame_obj) {
+            const cpu::internal::FrameEvaluation evaluation(self);
             require_no_launcher();
             auto fref = borrow_molpy_frame(std::move(frame_obj));
             auto work = cpu::from_molpy(*fref);
@@ -136,7 +137,7 @@ void bind_cell_stress(Class& cls)
             publish_energy(work, *fref);
             return stress;
         },
-        nb::arg("frame"),
+        nb::arg("frame").none(),
         "Write energy, charges and extensive virial in Frame units. "
         "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
         "Frame pressure unit (eV/A^3 for electronic units). "
@@ -715,7 +716,8 @@ void bind_semiempirical(nb::module_& m)
         .def("set_onsite_correction", &DFTB2::set_onsite_correction, nb::arg("rows").none(),
              "Supply DftbOnsiteIntegral rows for every element or None to disable. Restricted mio clusters at 0 K "
              "without U, periodic D3, stress or TD response. Both ss entries must be zero. "
-             "The SCC tolerance applies to each block entry and each atomic charge (block trace change).")
+             "The SCC tolerance applies to each block entry and each atomic charge (block trace change). "
+             "Reapplying the same integrals in any row order preserves the last results.")
         .def_prop_ro("onsite_correction", &DFTB2::onsite_correction, nb::rv_policy::copy,
                      "Copy of the on-site integral rows [Hartree], or None.")
         .def("set_spin", &DFTB2::set_spin, nb::arg("w_ha") = std::vector<DftbSpinConstant>{},
@@ -740,8 +742,7 @@ void bind_semiempirical(nb::module_& m)
         .def("set_k_points", &DFTB2::set_k_points, nb::arg("k_points"),
              "Sample the Brillouin zone on a MonkhorstPack mesh. More than Gamma "
              "for a collinear open shell needs mio with boundary=lattice. "
-             "For threeob, with +U or at positive electronic temperature, changing "
-             "the mesh clears the last results and SCC convergence status.")
+             "Any mesh change clears the last results and SCC convergence status.")
         .def_prop_ro("k_points", &DFTB2::k_points, nb::rv_policy::copy, "Monkhorst-Pack mesh; Gamma by default.")
         .def("set_solvation", &DFTB2::set_solvation, nb::arg("solvent").none(),
              "Couple GBSA to the molecular SCC loop. None restores vacuum.")
@@ -808,6 +809,11 @@ void bind_semiempirical(nb::module_& m)
         .def("last_stress", &DFTB2::last_stress,
              "Intensive cell stress of the last evaluation as returned by "
              "calc_stress(frame). Zero when stress was not requested.")
+        .def(
+            "last_cm5_charges", [](const DFTB2& self) { return to_vector_array(self.last_cm5_charges()); },
+            "Net molecular CM5 charges [e] in Frame order, negative for electron excess. "
+            "Each call returns a fresh float64 array, empty for lattices or without a valid result. "
+            "last_charges() and the Frame retain Mulliken charges.")
         .def("last_mulliken_spin", &DFTB2::last_mulliken_spin,
              "Per-atom Mulliken spin population m = N_alpha - N_beta [e].");
     bind_scc_controls(dftb2);

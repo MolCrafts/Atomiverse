@@ -17,6 +17,7 @@
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/frame_evaluation.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/td_dftb2.h"
 #include "atomiverse/electronic/k_points.h"
@@ -28,7 +29,7 @@ namespace ATV::cpu::semiempirical
 namespace internal
 {
 struct Dftb2PredictorProbe;
-}
+} // namespace internal
 
 /// @brief Static SK parameter set for DFTB0, DFTB2 and DFTB3.
 ///
@@ -315,8 +316,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// Folding ±k changes neither energy nor forces, because the folded entry
     /// stands for its own conjugate partner (\(P(-k)=\overline{P(k)}\)). The
     /// full mio mesh also arms the imaginary-residue check of the gradient.
-    /// For ThreeOb, with +U or at positive electronic temperature, a mesh
-    /// change clears the previous results and SCC convergence status.
+    /// Any mesh change clears the previous results and SCC convergence status.
     /// @param k_points Mesh with at least one point per axis. Default Γ alone,
     ///        which uses the real solver.
     /// @throws std::invalid_argument for an empty axis, or for a cluster with more than Γ.
@@ -326,6 +326,7 @@ class DFTB2 : public cpu::Semiempirical,
     [[nodiscard]] const ATV::electronic::MonkhorstPack& k_points() const { return k_points_; }
 
     /// @brief Mix orbital Mulliken blocks and include their projected on-site energy and forces.
+    /// Reapplying the same integrals in any row order preserves the last results.
     /// @param rows One row per species, or nullopt to disable. Each spin matrix is symmetric
     ///        with zero ss, one entry for H and four (ss, sp, ps, pp) otherwise [Ha].
     /// @throws std::invalid_argument for invalid tables or outside restricted mio clusters
@@ -555,6 +556,12 @@ class DFTB2 : public cpu::Semiempirical,
     ///         the last evaluation did not request it.
     std::array<double, 6> last_stress() const;
 
+    /// @brief Molecular CM5 charges from the last successful cluster evaluation.
+    /// @return Net charges [e] in owned Frame order, negative for electron excess.
+    ///         Empty before evaluation, after a failure or control change, and for lattices.
+    ///         Copy before the next evaluation or change of settings.
+    [[nodiscard]] std::span<const double> last_cm5_charges() const;
+
     /// @brief Per-atom Mulliken spin population m_A = Nα−Nβ [e] after last launch.
     const std::vector<double>& last_mulliken_spin() const { return last_spin_; }
 
@@ -639,13 +646,17 @@ class DFTB2 : public cpu::Semiempirical,
     void compute(Frame& frame, bool forces, bool stress, bool history_step, const LaunchContext* mounted);
     void publish(Frame& frame, bool forces, bool stress, bool accumulate) const;
     void accept_units(const Frame& frame);
-    void invalidate_results();
+    void evaluate(Frame& frame, bool forces, bool stress, const LaunchContext* mounted);
+    void on_controls_changed_() override { invalidate_results(); }
+    void invalidate_results() noexcept override;
+    [[nodiscard]] bool requires_stable_rows() const override { return true; }
     [[nodiscard]] bool needs_molecular_scc_rows() const
     {
         return shell_resolved_scc_ || (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
     }
     [[nodiscard]] bool has_hubbard_u() const;
     friend struct internal::Dftb2PredictorProbe;
+    friend class cpu::internal::FrameEvaluation<DFTB2>;
     struct Workspace;
     DftbSkSet sk_set_;
     DftbBoundary boundary_;
