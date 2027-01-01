@@ -862,6 +862,21 @@ class TestGFN0:
         with pytest.raises(ValueError, match="multiplicity"):
             GFN0(multiplicity=0)
 
+    def test_thermal_results(self):
+        method = atv.semiempirical.GFN0(electronic_temperature=4000)
+        assert method.electronic_temperature == 4000
+        with pytest.raises(AttributeError):
+            method.electronic_temperature = 0
+        with pytest.raises(ValueError, match="temperature"):
+            atv.semiempirical.GFN0(electronic_temperature=-1)
+        frame = _make_h2_frame(3.0)
+        assert method.calc_forces(frame).shape == (2, 3)
+        assert method.last_occupations().shape == (4,)
+        assert method.last_electron_count() == pytest.approx(2)
+        assert method.last_entropy() > 0
+        assert method.last_energy() == pytest.approx(frame.meta["energy"])
+        assert method.last_internal_energy() > method.last_energy()
+
     # xTB 6.8.0, neutral CH2 (Å): --gfn 0 --chrg 0 --uhf 2 --etemp 0 --acc 1.0 --grad --json --norestart
     # SCF energy (Eh) and negative gradients (Eh/bohr), converted to eV and eV/Å; partial charges (e).
     def test_triplet(self):

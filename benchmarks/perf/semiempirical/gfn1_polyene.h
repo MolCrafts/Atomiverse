@@ -9,11 +9,10 @@
 namespace atv_perf
 {
 // Planar all-trans C(2p)H(2p+2), p double bonds, lengths in angstrom.
-inline void gfn1_polyene(Session& s)
+inline void set_polyene(ATV::cpu::Frame& frame)
 {
     using namespace ATV;
-    const int pairs = s.size(280);
-    cpu::Frame frame(4 * pairs + 2);
+    const int pairs = (frame.nlocal() - 2) / 4;
     frame.box = cpu::Box::cubic(10. * pairs + 20.);
     int row = 0;
     auto atom = [&](int z, double x, double y) {
@@ -38,7 +37,14 @@ inline void gfn1_polyene(Session& s)
         x += cos30 * r;
         y += sign * 0.5 * r;
     }
+}
 
+inline void gfn1_polyene(Session& s)
+{
+    using namespace ATV;
+    const int pairs = s.size(280);
+    cpu::Frame frame(4 * pairs + 2);
+    set_polyene(frame);
     cpu::semiempirical::GFN1 model{0, 1, 300};
     model.set_convergence(2e-9);
     model.set_max_iter(500);

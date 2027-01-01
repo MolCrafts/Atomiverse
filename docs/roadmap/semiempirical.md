@@ -75,6 +75,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | GFN1 integer open shells | ✓ | ○ | H/C/N/O doublets and triplets. Shared orbitals through 0.1 K; above it both spin populations are conserved with separate Fermi levels. CUDA requires multiplicity 1. [evidence](../../tests/cpu/semiempirical/test_gfn1.cpp) |
 | GFN2 static electric field | ✓ | ○ | [evidence](../../python/tests/test_semiempirical.py) |
 | GFN1 orbital spectrum | ✓ | ○ | Spatial levels and integer-alpha frontier gaps in eV checked against xtb 6.8.0 for water and doublet CH3 at 300 and 10000 K. [evidence](../../python/tests/test_semiempirical.py) |
+| GFN0 fractional occupations | ✓ | ○ | Restricted Fermi filling at fixed spin populations. Occupations, entropy, Helmholtz free energy, EEQ charges and analytic forces for distorted cyclobutadiene at 1200 K and 4000 K against xtb 6.8.0. [evidence](../../tests/cpu/semiempirical/test_gfn0.cpp) |
 | GFN2 periodic stress | ✓ | ○ | Neutral closed-shell H/C/N/O/F at Γ. Triclinic energy, charges, forces and all stress entries against tblite 0.8.0 on 6 and 12 atoms. [evidence](../../python/tests/test_gfn2_stress.py) |
 | GFN2 spin polarization | ✓ | ○ | [evidence](../../tests/cpu/semiempirical/test_gfn2.cpp) |
 | GFN0 integer open shells | ✓ | ○ | Restricted integer occupations at 0 K. Doublet CH3 and triplet CH2 energies, EEQ charges and analytic forces checked against xTB 6.8.0. [evidence](../../python/tests/test_semiempirical.py) |

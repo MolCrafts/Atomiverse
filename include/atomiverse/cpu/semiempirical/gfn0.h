@@ -4,6 +4,7 @@
 
 #include <array>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -37,19 +38,40 @@ namespace ATV::cpu::semiempirical
 class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator
 {
   public:
-    /// @brief GFN0-xTB with restricted integer occupations at zero temperature.
+    /// @brief Restricted GFN0-xTB with fixed spin populations.
     /// @param charge Net molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless), at least one.
-    /// @throws std::invalid_argument if multiplicity is nonpositive.
-    explicit GFN0(int charge = 0, int multiplicity = 1);
+    /// @param electronic_temperature Electronic temperature [K]. Integer occupations through 0.1 K.
+    /// @throws std::invalid_argument for nonpositive multiplicity or negative or nonfinite temperature.
+    explicit GFN0(int charge = 0, int multiplicity = 1, double electronic_temperature = 0);
 
     /// @brief Net molecular charge, the constraint of the charge equilibration.
     /// @return Charge [e].
     [[nodiscard]] int charge() const { return charge_; }
 
     /// @brief Spin multiplicity.
-    /// @return One plus the number of singly occupied orbitals.
+    /// @return One plus the difference between alpha and beta electron counts.
     [[nodiscard]] int multiplicity() const { return multiplicity_; }
+
+    /// @brief Electronic temperature for Fermi filling.
+    /// @return Temperature [K].
+    [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
+
+    /// @brief Spin-summed occupations in ascending orbital energy order.
+    /// @return Electrons per orbital until the next evaluation, empty without a result.
+    [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
+
+    /// @brief Integrated occupation of both spin populations.
+    /// @return Electron count [e].
+    [[nodiscard]] double last_electron_count() const;
+
+    /// @brief Electronic entropy of both spin populations.
+    /// @return Entropy in units of the Boltzmann constant.
+    [[nodiscard]] double last_entropy() const { return entropy_; }
+
+    /// @brief Total energy before the electronic entropy correction.
+    /// @return Internal energy in the units of last_energy(), the Helmholtz free energy.
+    [[nodiscard]] double last_internal_energy() const { return in_frame_units_(internal_energy_); }
 
     [[nodiscard]] std::string name() const override { return "gfn0"; }
 
@@ -61,6 +83,9 @@ class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
 
   private:
+    void clear_results_() override;
+    std::vector<double> occupations_, scaled_;
+    double entropy_ = 0, internal_energy_ = 0;
     std::vector<double> eeq_lu_;
     std::vector<int> eeq_pivots_;
     std::vector<std::array<double, 3>> residual_derivative_;
@@ -69,6 +94,7 @@ class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator
     std::vector<double> gradient_, cn_gradient_, lambda_;
     int charge_;
     int multiplicity_;
+    double electronic_temperature_;
 };
 
 } // namespace ATV::cpu::semiempirical
