@@ -44,6 +44,33 @@ The empty d shell still uses valence scaling and participates in the
 self-consistent charge calculation. For an energy and charge calculation
 alone, call `method.calc_energy(frame)`.
 
+## Save and restore an ALPB solvent
+
+GFN1 starts in vacuum. The read-only `method.solvation` property returns
+an independent ALPB value or `None` for vacuum. You can save that value
+and pass it back to `set_solvation` after changing or clearing the solvent.
+
+```python
+import atomiverse as atv
+
+method = atv.semiempirical.GFN1(electronic_temperature=300, device="cpu")
+method.set_solvation(atv.semiempirical.ALPB("water"))
+saved = method.solvation
+method.set_solvation(atv.semiempirical.ALPB("acetone"))
+assert method.solvation.solvent == "acetone"
+method.set_solvation(None)
+assert method.solvation is None
+assert saved.solvent == "water"
+method.set_solvation(saved)
+assert method.solvation.solvent == "water"
+```
+
+You can switch solvents between standalone `calc_energy` or `calc_forces`
+calls. Changing the solvent clears the previous results. When using a driver,
+choose the solvent before the driver builds the method and register a full
+neighbor list spanning the molecule. See the GFN1 ALPB row in the
+[backend roadmap](../../roadmap/semiempirical.md#3-extended-tight-binding-xtb).
+
 ## Electronic temperature
 
 Use `cpu::semiempirical::GFN1{charge, multiplicity, electronic_temperature}`
@@ -329,7 +356,7 @@ Build with `ATV_BUILD_SEMIEMPIRICAL`, and `ATV_BUILD_EVALUATE` for
 - CUDA requires a singlet.
 - **Halogen-bond correction** (xtb term) is not implemented; it is identically
   0 on CH₄ and H₂O.
-- No ALPB/GBSA, CPCM-X/ddCOSMO, PBC, spin polarization or sTDA. GFN-FF is
+- No GBSA, CPCM-X/ddCOSMO, PBC, spin polarization or sTDA. GFN-FF is
   classical and outside this method.
 
 Sibling methods: GFN0 is [`gfn0-xtb-forces`](semiempirical-gfn0-xtb.md#gfn0-xtb-forces);
