@@ -655,7 +655,7 @@ struct GFN2::Evaluation
         Grad3 field{};
         std::array<double, 6> hessian{};
     };
-    std::optional<internal::Conductor> conductor;
+    std::unique_ptr<internal::Conductor> conductor;
     bool screening = false;
     SolveOut converge(const LaunchContext& ctx);
     std::unique_ptr<internal::Gfn2Lattice> lattice{};
@@ -2413,7 +2413,7 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
         force_scale = units::convert(1., native.force(), run.force());
     }
     if (m.solvation_)
-        conductor.emplace(nat);
+        conductor = std::make_unique<internal::Conductor>(nat);
     if (m.provides_system_stress())
     {
         lattice = std::make_unique<internal::Gfn2Lattice>(ctx.frame.box, n_at, angstrom);
@@ -2487,7 +2487,7 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
     }
     factor_overlap();
 
-    screening = conductor.has_value();
+    screening = conductor != nullptr;
     if (!screening)
         return converge(ctx);
     const auto& md = ctx.runtime.md;
