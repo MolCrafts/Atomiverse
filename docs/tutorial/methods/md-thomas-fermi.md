@@ -379,16 +379,21 @@ cut \(n\cdot p=c\) with fixed coordinate \(p_j\), they solve for this
 other coordinate only when \(|n_d\Delta p_d|>|c|+|n_jp_j|\).
 For nearly parallel cuts, interpolating along the edge avoids dividing
 a small difference by a small normal component.
-Each clipped CPU face supplies an edge of the new face. Joining those
-edges at their shared endpoints takes at most \(O(k^2)\) comparisons.
+On each clipped CPU face, an exit from the retained half-space connects
+to the next entry in boundary order. Rounding near a corner can produce
+more than two crossings. Following each connecting edge in reverse on
+the new face keeps the two boundaries closed. Joining these edges at
+their shared endpoints takes at most \(O(k^2)\) comparisons.
 This preserves the boundary order even when distinct vertices on a
 long, thin face have the same rounded polar angle.
 
 A thin oblique cell can lose its width when a vertex lies far from
-the site. Let \(n\cdot p=c\) be the closest neighbor plane and choose
-\(j\) with largest \(|n_j|\). When both \(|n_j|L_j\) and
+the site. For a candidate plane \(n\cdot p=c\), choose \(j\) with
+largest \(|n_j|\). When both \(|n_j|L_j\) and
 \(\sum_{i\ne j}|n_i|L_i\) exceed \(2^{20}c\), cancellation can cost
-about 20 bits of precision. Replace \(p_j\) by \(n\cdot p/n_j\).
+over 20 bits of precision. Choose the nearest candidate satisfying
+both bounds, even if an axial neighbor is closer. Replace \(p_j\)
+by \(n\cdot p/n_j\).
 This shear has determinant one, so it preserves the volume and lets
 the algorithm store the small distance to the bisector directly.
 The search still uses the original distances. Transforming each plane

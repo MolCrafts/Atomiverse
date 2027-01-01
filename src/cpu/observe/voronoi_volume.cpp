@@ -85,8 +85,7 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
     for (const Polygon& poly : cell)
     {
         Polygon np;
-        Edge edge;
-        bool pending = false;
+        bool ends_with_exit = false;
         const std::size_t m = poly.size();
         for (std::size_t k = 0; k < m; ++k)
         {
@@ -104,18 +103,21 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
 
             // Reuse a retained endpoint exactly, including on the cap.
             Vec3 p = da == 0 ? a : b;
-            if (da != 0 && db != 0)
-            {
+            const bool interior = da != 0 && db != 0;
+            if (interior)
                 VoronoiSite::intersect<3>(a.data(), b.data(), da, db, nrm.data(), h, p.data());
+            // The clipped face connects each exit to the next entry.
+            // Near a corner, rounding can give more than two crossings.
+            // Reverse each such edge for the cap, including the one
+            // across the loop boundary if the face started outside.
+            if (da > 0 && !np.empty() && p != np.back())
+                edges.emplace_back(p, np.back());
+            ends_with_exit = da <= 0;
+            if (interior)
                 np.push_back(p);
-            }
-            // A clipped face runs from the exit to the entry along the
-            // cut. The cap shares that edge in the opposite direction.
-            (da > 0 ? edge.first : edge.second) = p;
-            if (pending && edge.first != edge.second)
-                edges.push_back(edge);
-            pending = !pending;
         }
+        if (ends_with_exit && np.front() != np.back())
+            edges.emplace_back(np.front(), np.back());
         if (np.size() >= 3)
             out.push_back(std::move(np));
     }
@@ -299,9 +301,18 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
         do
         {
             bins.collect(i, inner, outer, planes);
-            if (inner == 0 && !planes.empty())
+            if (inner == 0)
             {
-                shear.align(planes.front().nrm.data(), planes.front().dist, box);
+                // An axial neighbor can be closer than the thin strip.
+                // No projected box span exceeds the box diagonal.
+                for (const Plane& p : planes)
+                {
+                    if (p.dist * VoronoiShear::kSpanRatio >= 2 * rmax)
+                        break;
+                    shear.align(p.nrm.data(), p.dist, box);
+                    if (shear.axis() >= 0)
+                        break;
+                }
                 if (shear.axis() >= 0)
                 {
                     for (auto& face : cell)

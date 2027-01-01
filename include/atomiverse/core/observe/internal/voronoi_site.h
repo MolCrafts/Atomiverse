@@ -18,6 +18,8 @@ namespace ATV::observe::internal
 class VoronoiShear
 {
   public:
+    static constexpr double kSpanRatio = 0x1p20;
+
     [[nodiscard]] ATV_VORONOI_HD int axis() const { return k_; }
 
     // Compensated determinant. In particular, identical components
@@ -52,7 +54,7 @@ class VoronoiShear
             if (d != axis)
                 span += std::abs(n[d]) * box.length(d);
         }
-        if (span <= 0x1p20 * h || std::abs(n[axis]) * box.length(axis) <= 0x1p20 * h)
+        if (span <= kSpanRatio * h || std::abs(n[axis]) * box.length(axis) <= kSpanRatio * h)
             return;
         k_ = axis;
         for (int d = 0; d < 3; ++d)

@@ -205,6 +205,56 @@ void check_oblique_cells()
             compare_voronoi_volumes(f, v);
     }
 
+    // Adding one axial site clips the strip to height L/2. Two at
+    // +/-s clip it to height s. The axial site can be the nearest.
+    // Independent outer volumes (Å³) from Python 3.12.12 Fraction:
+    // in units of 1e-7 Å intersect every triple of image bisectors,
+    // retain vertices inside all half-spaces and sum face pyramids.
+    struct Strip
+    {
+        double side;
+        ATV::StorageReal d;
+        ATV::StorageReal axial;
+        int sites;
+        double oblique_volume;
+        double axial_volume;
+    };
+    for (const auto& [side, d, axial, sites, oblique_volume, axial_volume] : {
+             Strip{180, 1.2e-6, 1.2e-6, 4, 2308499.9740800005, 1215000.0129599997},
+             Strip{831, 2.2e-6, 4.4e-6, 5, 95642699.51282279, 191285395.9871772},
+             Strip{1988, 2.7e-6, 2.7e-6, 5, 2291584827.9994845, 1636846308.0005152},
+         })
+    {
+        ATV::cpu::Frame frame(sites);
+        frame.box = ATV::cpu::Box::cubic(side);
+        const std::array points{Point{}, Point{d, d, 0}, Point{-d, -d, 0}, Point{0, 0, axial}, Point{0, 0, -axial}};
+        const double area = d * (2 * side - 5. * d + 6. * d * d / side);
+        const double height = sites == 4 ? side / 2 : axial;
+        const std::array expected{height * area, oblique_volume, oblique_volume, axial_volume, axial_volume};
+        std::array axes{0, 1, 2};
+        do
+        {
+            int component = 0;
+            for (auto key : {ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z})
+            {
+                auto x = frame.span(key);
+                for (int row = 0; row < sites; ++row)
+                    x[row] = points[row][axes[component]];
+                ++component;
+            }
+            const auto v = Method{}.volumes(frame);
+            ASSERT_EQ(v.size(), static_cast<std::size_t>(sites));
+            for (std::size_t row = 0; row < v.size(); ++row)
+            {
+                EXPECT_GT(v[row], 0);
+                EXPECT_NEAR(v[row], expected[row], 1e-9 * expected[row]);
+            }
+            EXPECT_NEAR(std::accumulate(v.begin(), v.end(), 0.), frame.box.volume(), 1e-10 * frame.box.volume());
+            if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
+                compare_voronoi_volumes(frame, v);
+        } while (std::ranges::next_permutation(axes).found);
+    }
+
     // Equal x and y displacements can put two distinct intersections
     // at the same rounded polar angle on a long, narrow face.
     for (const auto& [lengths, near, far] : {

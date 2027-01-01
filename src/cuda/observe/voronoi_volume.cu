@@ -193,13 +193,13 @@ struct MergeMeasure
 };
 
 template <int lanes>
-__device__ void collect_planes(Grid g, double range, const VoronoiSite* sites, const int* begin, const int* end,
-                               const int* rows, int* collision, int row, Plane* planes, int limit, int* count,
-                               int* closest)
+__device__ void collect_planes(Grid g, double range, double diagonal, const VoronoiSite* sites, const int* begin,
+                               const int* end, const int* rows, int* collision, int row, Plane* planes, int limit,
+                               int* count, int* closest)
 {
     using Minimum = cub::BlockReduce<cub::KeyValuePair<int, double>, lanes>;
     __shared__ typename Minimum::TempStorage nearest;
-    cub::KeyValuePair<int, double> best(0, DBL_MAX);
+    cub::KeyValuePair<int, double> best(-1, 2 * diagonal / VoronoiShear::kSpanRatio);
     const auto& origin = sites[row];
     int width[3];
     int start[3];
@@ -230,8 +230,15 @@ __device__ void collect_planes(Grid g, double range, const VoronoiSite* sites, c
                 if (slot < limit)
                 {
                     planes[slot] = {{{x, y, z}}, 0.5 * r * r};
+                    // Only oblique cuts can lose width to cancellation.
+                    // An axial neighbor must not win the reduction.
                     if (r < best.value)
-                        best = {slot, r};
+                    {
+                        VoronoiShear candidate;
+                        candidate.align(planes[slot].a.v, planes[slot].half_norm2, g.box);
+                        if (candidate.axis() >= 0)
+                            best = {slot, r};
+                    }
                 }
             };
             if (!origin.visit_images(sites[j], g.box, range, add))
@@ -268,7 +275,8 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
             overflow = 0;
         }
         __syncthreads();
-        collect_planes<lanes>(g, range, sites, begin, end, rows, collision, row, planes, limit, &count, &closest);
+        collect_planes<lanes>(g, range, diagonal, sites, begin, end, rows, collision, row, planes, limit, &count,
+                              &closest);
         __syncthreads();
         // The final retrieval reports this pair before inspecting volumes.
         if (collision[row] < g.sites)
@@ -280,7 +288,7 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
         if (count <= limit)
         {
             VoronoiShear shear;
-            if (count > 6)
+            if (closest >= 0)
                 shear.align(planes[closest].a.v, planes[closest].half_norm2, g.box);
             if (shear.axis() >= 0)
             {
