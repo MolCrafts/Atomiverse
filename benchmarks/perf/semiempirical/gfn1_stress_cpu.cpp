@@ -10,6 +10,12 @@ using namespace atv_perf;
 // atv_perf run --case semiempirical.gfn1-stress-cpu --threads 1 --size 5
 // Distorted Gamma water crystal, 0 K, 250 iterations, mixing 0.4,
 // SCC threshold 1e-9 e (tblite 0.8.0 GFN1-xTB accuracy 5e-5).
+// AMD EPYC 9754, 750 atoms (5 x 5 x 5). The next cube exceeded 120 s in tblite.
+// After one warm-up each, alternate five pairs of fresh Python calls.
+// Best GFN1.calc_stress 40.887537 s, tblite 0.8.0 Calculator.singlepoint
+// with negative virial divided by volume 66.097809 s. One computing thread
+// each (CPU time / wall time 0.9999 for both). Check energy, charges and
+// all nine stress entries for every pair.
 ATV_PERF_CASE(s, {"semiempirical.gfn1-stress-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
