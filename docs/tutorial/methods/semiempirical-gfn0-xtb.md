@@ -437,7 +437,9 @@ H_{ij}
 \]
 
 For \(N=3\) this is a fixed **\(6N=18\)** force budget plus one finalize
-pass (restore \(R_0\), mass-weight, TR-project, diagonalize). The driver
+pass (restore \(R_0\), mass-weight, TR-project, diagonalize). Each displacement
+starts with the reference image flags. The projection uses the continuous
+molecule, even when the neighbor list wraps an atom across a face. The driver
 is `cpu::vib::Hessian` (`Driver<vib::Phase>`); stages
 `setup → displace → force → accumulate → diagonalize → thermochem →
 end_of_step`. Masses for \(\omega\) come from IUPAC-2013 `mass_amu(Z)`

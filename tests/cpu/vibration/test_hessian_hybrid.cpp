@@ -65,7 +65,9 @@ TEST(Hessian, GFN0KeepsTheMoleculeWholeAcrossNeighborRebuilds)
         for (int i = 0; i < 3; ++i)
             EXPECT_NEAR(boxed.frequencies(i), reference.frequencies(i), 1.e-6); // cm^-1
         for (int i = 0; i < 9; ++i)
+        {
             for (int j = 0; j < 9; ++j)
                 EXPECT_NEAR(boxed.hessian(i, j), reference.hessian(i, j), 1.e-8); // eV/Angstrom^2
+        }
     }
 }
