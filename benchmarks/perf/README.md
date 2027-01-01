@@ -540,6 +540,19 @@ it was 69.1857 s. GFN0 has no SCC iterations. Both used one active thread,
 verified by per-thread CPU times. Each pair checked free energy, occupations,
 EEQ charges and all Cartesian forces.
 
+For GFN2 at 10000 K, scale the same all-trans chain from 64 and 128 to
+224 double bonds (C448H450, 898 atoms, 2242 orbitals). At that size the
+xtb warm-up took 116.89 s of the 120 s budget. On an AMD EPYC 9754, warm
+up once and alternate five pairs. The best Python `calc_forces(frame)`
+time with `atv.semiempirical.GFN2(electronic_temperature=10000)` was
+58.2451 s. The best time for xtb 6.8.0 was 89.0490 s (1.53× speedup)
+with `xtb chain.xyz --gfn 2 --grad --etemp 10000 --acc 0.0005 --iterations 250 --norestart --parallel 1 --json`.
+Both used one active thread, verified by per-thread CPU times. Set
+`set_max_iter(250)` and `set_convergence(1e-8)` for the maximum shell and
+multipole residual. The xtb thresholds were 1e-8 e and 5e-10 Eh.
+Each pair checked free energy, the entropy term from the occupations,
+orbital occupations, Mulliken charges and every force component.
+
 For all-trans C560H562 (1122 atoms, 3364 spatial levels), alternate
 `atv_perf run --case semiempirical.gfn1-orbitals-cpu --variant polyene --size 280 --threads 1 --warmup 0 --repeats 1`
 with `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --etemp 300 --acc 0.0001 --iterations 500 --norestart --grad --json`.
