@@ -2521,6 +2521,7 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
     if (width_eh > 0.)
         mixer = internal::ChargeMixer(m.mix_beta(), internal::gfn1_history_depth(static_cast<int>(nsh)));
     occupations.resize(nbf);
+    m.orbital_energies_.reserve(nbf);
     m.occupations_.reserve(nbf);
     if (m.solvation_)
         solvent.emplace(internal::AlpbFit::gfn2, m.solvation_->solvent(), n_at);
@@ -2865,12 +2866,21 @@ void GFN2::invalidate_inputs(InputChange changes, const BuildContext& ctx)
         evaluation_->lattice->prepare(ctx.frame.box);
 }
 
+double GFN2::last_homo_lumo_gap() const
+{
+    const auto alpha = static_cast<std::size_t>(n_occ_);
+    if (alpha == 0 || alpha >= orbital_energies_.size())
+        return std::numeric_limits<double>::quiet_NaN();
+    return orbital_energies_[alpha] - orbital_energies_[alpha - 1];
+}
+
 double GFN2::last_electron_count() const { return std::accumulate(occupations_.begin(), occupations_.end(), 0.); }
 
 void GFN2::clear_results_()
 {
     Semiempirical::clear_results_();
     mutable_scc_iterations_() = 0;
+    orbital_energies_.clear();
     occupations_.clear();
     entropy_ = 0.;
     scc_residual_ = 0.;
@@ -2890,6 +2900,11 @@ void GFN2::launch(const LaunchContext& ctx)
     if (!evaluation_)
         throw std::logic_error("GFN2: build before launch");
     const auto out = evaluation_->run(ctx);
+    // The final diagonalization gives every level even when only occupied
+    // vectors were back-transformed. Undo the parameter conversion for spectra.
+    const auto& levels = evaluation_->alpha_channel.energies;
+    orbital_energies_.resize(levels.size());
+    std::ranges::transform(levels, orbital_energies_.begin(), [](double eh) { return eh / kXtbEvInHartree; });
     occupations_ = evaluation_->occupations;
     entropy_ = evaluation_->entropy;
     internal_energy_ = out.energy_eh * units::kHartreeInEv;
