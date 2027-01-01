@@ -390,6 +390,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/nddo_method.cpp
         src/cpu/semiempirical/scc_method.cpp
         src/cpu/semiempirical/semiempirical.cpp
+        src/cpu/semiempirical/slater_koster_set.cpp
         src/cpu/semiempirical/am1.cpp
         src/cpu/semiempirical/gasteiger.cpp
         src/cpu/semiempirical/rm1.cpp

@@ -220,7 +220,7 @@ struct DFTB2::Workspace
         else
         {
             // TD-DFTB consumes the virtual orbitals too.
-            eigen->backtransform(H, owner->sk_set_ == DftbSkSet::ThreeOb || onsite ? occupied : n);
+            eigen->backtransform(H, owner->sk_set_ != DftbSkSet::MioSketch || onsite ? occupied : n);
             internal::build_density(H, n, occupied, 2., P);
         }
     }
@@ -287,6 +287,12 @@ struct DFTB2::Workspace
     std::vector<int> offsets_3ob;
     std::array<std::vector<double>, 3> coordinates_3ob;
     std::optional<internal::GammaLattice> gamma_3ob;
+    internal::MolecularSkRows molecular;
+    const basis_data::Dftb3obElement& sk_element(int z) const
+    {
+        const auto* tables = owner->imported_set();
+        return tables ? tables->element(z) : internal::element_3ob(z);
+    }
     linalg::RealMatrix block_h, block_s;
     std::optional<internal::ForceScratch3ob> force_3ob;
     std::vector<double> dV; // Atomic shifts for the 3ob gradient or the mio +U response.
@@ -295,7 +301,7 @@ struct DFTB2::Workspace
     void prepare_3ob(const Frame& frame);
     void prepare_force_3ob(const Frame& frame)
     {
-        if (owner->sk_set_ != DftbSkSet::ThreeOb || frame.nlocal() == 0)
+        if (owner->sk_set_ == DftbSkSet::MioSketch || frame.nlocal() == 0)
             return;
         const int orbitals = offsets_3ob.back();
         if (!force_3ob || !force_3ob->fits(orbitals, pairs))
@@ -336,9 +342,9 @@ struct DFTB2::Workspace
             shells.reset();
         if (owner->multiplicity_ == 1)
         {
-            if (owner->sk_set_ == DftbSkSet::ThreeOb && n > 0)
+            if (owner->sk_set_ != DftbSkSet::MioSketch && n > 0)
             {
-                prepare_filling(frame, internal::element_3ob);
+                prepare_filling(frame, [this](int z) -> const auto& { return sk_element(z); });
                 prepare_3ob(frame);
             }
             else if (owner->electronic_temperature_ > 0 && n > 0 && owner->sk_set_ == DftbSkSet::MioSketch)
@@ -406,7 +412,7 @@ struct DFTB2::Workspace
         }
         ps_diag.resize(nao);
         ps_diag_beta.resize(unrestricted ? nao : 0);
-        if (owner->sk_set_ == DftbSkSet::ThreeOb)
+        if (owner->sk_set_ != DftbSkSet::MioSketch)
             dV.resize(n_at);
         shift_a.resize(nao);
         shift_b.resize(unrestricted ? nao : 0);

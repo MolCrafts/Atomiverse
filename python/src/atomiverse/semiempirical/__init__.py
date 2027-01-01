@@ -259,6 +259,11 @@ DftbBoundary = _cpp.DftbBoundary
 #: Pass the set first to DFTB2 and DFTB3.
 DftbSkSet = _cpp.DftbSkSet
 
+#: Directory of simple A-B.skf tables for a complete subset of H(s), C/N/O(s,p).
+#: Both directions and self pairs need spline repulsion. The set owns the data.
+#: Use DFTB2(sk_set=SlaterKosterSet(directory), boundary=DftbBoundary.cluster).
+SlaterKosterSet = _cpp.SlaterKosterSet
+
 #: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
 DftbD3 = _cpp.DftbD3
 
@@ -308,6 +313,7 @@ __all__ = [
     "MonkhorstPack",
     "PM3Result",
     "RM1Result",
+    "SlaterKosterSet",
     "StdaXtb",
     "StdaXtbResult",
     "TdDftbChannel",

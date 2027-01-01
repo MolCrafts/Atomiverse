@@ -863,6 +863,7 @@ atv_unit_test(cpu/semiempirical/test_nddo_two_electron.cpp REQUIRES SEMIEMPIRICA
 atv_unit_test(cpu/semiempirical/test_rm1.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_scc_method.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_semiempirical.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cpu/semiempirical/test_slater_koster_set.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_stda_xtb.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_stda_xtb_orbitals.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_td_dftb2.cpp REQUIRES SEMIEMPIRICAL)

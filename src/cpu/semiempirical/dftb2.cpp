@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/dftb2.cpp
-/// @brief SCC-DFTB2 on the mio-1-1 and 3ob sets: parameters, lifecycle, results and the
+/// @brief SCC-DFTB2 on compiled and imported SK sets: parameters, lifecycle, results and the
 ///        charge predictor. The physics is in dftb2_hamiltonian, dftb2_scc, dftb2_scc_kmesh,
 ///        dftb2_3ob, dftb2_forces, dftb2_dispersion, dftb2_hubbard and td_dftb2.
 #include "atomiverse/cpu/semiempirical/dftb2.h"
@@ -25,15 +25,19 @@
 #include "atomiverse/cpu/electronic/aspc_predictor.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 
 namespace ATV::cpu::semiempirical
 {
 using internal::dftb2::EnergyTerms;
 
-DFTB2::DFTB2(DftbSkSet sk_set, DftbBoundary boundary, int charge, int multiplicity, double electronic_temperature)
+DFTB2::DFTB2(std::variant<DftbSkSet, SlaterKosterSet> sk_set, DftbBoundary boundary, int charge, int multiplicity,
+             double electronic_temperature)
     : SccControls("DFTB2", 50, 0.3), sk_set_(sk_set), boundary_(boundary), charge_(charge), multiplicity_(multiplicity),
       electronic_temperature_(electronic_temperature), workspace_(std::make_unique<Workspace>(*this))
 {
+    if (imported_set() && (boundary != DftbBoundary::cluster || multiplicity != 1))
+        throw std::invalid_argument("DFTB2: imported SKF tables require a closed shell and boundary=cluster");
     if (multiplicity < 1)
         throw std::invalid_argument("DFTB2: multiplicity must be >= 1");
     if (!std::isfinite(electronic_temperature) || electronic_temperature < 0)
@@ -263,6 +267,8 @@ void DFTB2::prepare(const BuildContext& ctx)
 
 void DFTB2::build(const BuildContext& ctx)
 {
+    if (imported_set() && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
+        throw std::invalid_argument("DFTB2: register a full molecular NeighborList");
     if (ctx.runtime.exec.runtime)
     {
         build_on(*ctx.runtime.exec.runtime);
@@ -572,7 +578,32 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double* guess_spin = warm ? guess_dq + n_at_launch : nullptr;
 
     const PeriodicRows rows(*this, f, extent, mounted);
-    if (sk_set_ == DftbSkSet::ThreeOb)
+    if (imported_set())
+    {
+        if (mounted)
+        {
+            w.molecular.refresh(*mounted);
+        }
+        else
+        {
+            // A standalone cluster has no images. The charge kernel needs
+            // every centre, even outside both the SK and repulsive grids.
+            Frame positions(f.nlocal());
+            double diameter = 0.;
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            {
+                const auto* begin = f.span(key).data();
+                const auto* end = begin + f.nlocal();
+                std::copy(begin, end, positions.span(key).data());
+                const auto [lo, hi] = std::minmax_element(begin, end);
+                diameter = std::hypot(diameter, *hi - *lo);
+            }
+            NeighborList<> provider(diameter * 1.001 + .01, 0.);
+            FramePairs snapshot(positions, provider);
+            w.molecular.refresh(snapshot.context());
+        }
+    }
+    if (sk_set_ != DftbSkSet::MioSketch)
     {
         std::optional<internal::DftbImages> images;
         if (lattice_bc)
