@@ -501,10 +501,11 @@ TEST(GFN2, CalcForcesMatchesPolarIceLayerAcrossFace)
         {
             const auto& atom = atoms[i % 24];
             const double x = atom[1] + dx;
+            const int layer = i / 48;
             frame.span(kAtom_tag)[i] = i + 1;
             frame.span(kAtom_atomic_number)[i] = static_cast<int>(atom[0]);
             frame.span(kAtom_x)[i] = static_cast<StorageReal>(wrap && x < 0 ? x + 22. : x);
-            frame.span(kAtom_y)[i] = static_cast<StorageReal>(atom[2] + (i / 48) * y);
+            frame.span(kAtom_y)[i] = static_cast<StorageReal>(atom[2] + layer * y);
             frame.span(kAtom_z)[i] = static_cast<StorageReal>(atom[3] + (i / 24 % 2) * z);
         }
         method.calc_forces(frame);
