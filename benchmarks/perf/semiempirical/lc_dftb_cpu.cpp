@@ -1,5 +1,14 @@
 /// @file benchmarks/perf/semiempirical/lc_dftb_cpu.cpp
 /// @brief Planar all-trans H2N-(CH=CH)n-CN, 4n+5 atoms and 10n+14 orbitals.
+/// atv_perf run --case semiempirical.lc-dftb-cpu --size 160 --threads 1
+/// AMD EPYC 9754, GCC 15.2.0 Release, 645 atoms and 1614 orbitals. One CPU
+/// per process, CPU/wall 0.996 to 1.000, sampled one-minute load 27 to 124.
+/// After one warm-up each, alternate five fresh Python calc_energy calls
+/// with DFTB+ 26.1 processes. Best wall times were 45.739 s and 67.489 s.
+/// Both used OB2 1-1 base, 0 K, SCC 1e-10 e, no restart and full matrix
+/// exchange. Give DFTB+ coordinates in Bohr (Angstrom times 1.8897261245650618)
+/// to avoid the different Bohr radius used for GenFormat input. Each pair
+/// checked total and exchange energies, frontier gap and atomic charges.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
