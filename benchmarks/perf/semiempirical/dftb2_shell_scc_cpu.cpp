@@ -1,6 +1,14 @@
 /// @file benchmarks/perf/semiempirical/dftb2_shell_scc_cpu.cpp
 /// @brief Polar molecular formamide cluster, n copies along each axis.
 /// atv_perf run --case semiempirical.dftb2-shell-scc-cpu --size 5 --threads 1
+/// Alternating layers of 125 formamides (750 atoms, 1875 orbitals), mio-1-1,
+/// 0 K, mixing fraction 0.3, SCC tolerance 1e-10 e, no restart. Pass the
+/// coordinates in Bohr (1 Angstrom = 1.8897261245650618 Bohr) to DFTB+.
+/// AMD EPYC 9754, one busy thread per program, one-minute load 24 to 44.
+/// After a warm pair, best of five alternating Python calc_forces calls
+/// and DFTB+ 26.1 ShellResolvedSCC runs with force output and results.tag
+/// was 50.824 s and 60.847 s respectively. Each pair checked energy,
+/// shell populations, atomic charges and all signed force components.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
