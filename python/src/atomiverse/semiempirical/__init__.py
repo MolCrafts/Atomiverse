@@ -264,7 +264,9 @@ DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 
-#: GFN2-xTB for H/C/N/O/F/P/S at 0 K. The default is an isolated singlet.
+#: GFN2-xTB for H/C/N/O/F/P/S. The default is an isolated singlet at 0 K.
+#: Set electronic_temperature in kelvin for molecular singlet free energy
+#: and forces with shared orbitals. last_entropy() is in units of k_B.
 #: Set multiplicity=2 for a doublet or multiplicity=3 for a triplet.
 #: Isolated molecules accept spin_scale=1 for collinear spin polarization.
 #: Zero (default) shares spatial orbitals and is required on a lattice.
