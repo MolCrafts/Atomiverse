@@ -4,6 +4,7 @@
 
 #include <array>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -39,7 +40,26 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
     /// @brief Construct the neutral closed-shell method.
     /// @param boundary Minimum-image molecule (default) or a three-dimensional insulating lattice.
     /// @param sk_set Slater–Koster parameters. Only mio-1-1 supports a lattice.
-    explicit DFTB0(DftbBoundary boundary = DftbBoundary::cluster, DftbSkSet sk_set = DftbSkSet::MioSketch);
+    /// @param electronic_temperature Electronic temperature [K]. Positive values select molecular
+    ///        Fermi-Dirac filling at fixed electron count. The reported energy is then the Mermin
+    ///        free energy and forces are its negative gradient at constant temperature.
+    explicit DFTB0(DftbBoundary boundary = DftbBoundary::cluster, DftbSkSet sk_set = DftbSkSet::MioSketch,
+                   double electronic_temperature = 0.);
+    /// @brief Electronic temperature for orbital filling.
+    /// @return Temperature [K].
+    [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
+    /// @brief Occupations in the order of last_eigenvalues(), without k weights.
+    /// @return Electrons per orbital, flattened by k point, empty without a result.
+    [[nodiscard]] std::span<const double> last_occupations() const;
+    /// @brief Electron count of the last density.
+    /// @return Electrons [e], zero without a result.
+    [[nodiscard]] double last_electron_count() const;
+    /// @brief Electronic entropy including both spins.
+    /// @return Entropy [k_B], zero without a result.
+    [[nodiscard]] double last_entropy() const;
+    /// @brief Band plus repulsive energy before the entropy correction.
+    /// @return Energy in Frame units, NaN without a result.
+    [[nodiscard]] double last_internal_energy() const;
     /// @brief Parameter tables used for all evaluations.
     /// @return The selected Slater–Koster set.
     [[nodiscard]] DftbSkSet sk_set() const { return sk_set_; }
@@ -65,7 +85,7 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override;
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
     /// @brief Interaction reach for the registered neighbor list.
-    /// @return 3ob cutoff in Å, bound mio lattice cutoff in run units, or zero.
+    /// @return Cluster cutoff in Å for 3ob or thermal filling, bound lattice cutoff in run units, or zero.
     [[nodiscard]] AccReal neighbor_cutoff() const override;
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
     /// @brief Release the retained numerical workspace.
@@ -112,10 +132,11 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
   private:
     [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override
     {
-        return sk_set_ == DftbSkSet::ThreeOb ? run.length_from_angstrom : units::Conversion{};
+        return boundary_ == DftbBoundary::cluster ? run.length_from_angstrom : units::Conversion{};
     }
     DftbSkSet sk_set_;
     DftbBoundary boundary_;
+    double electronic_temperature_;
     ATV::electronic::MonkhorstPack mesh_;
     std::array<double, 6> stress_{};
     struct Workspace;
