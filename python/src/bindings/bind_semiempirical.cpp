@@ -455,7 +455,7 @@ void bind_semiempirical(nb::module_& m)
     nb::class_<GFN2, cpu::Component> gfn2(
         m, "GFN2",
         "Open shells at finite temperature use separate alpha and beta chemical potentials at spin_scale=0. "
-        "Set electronic_temperature [K] for molecular singlet Helmholtz free energy and forces. Default: "
+        "Set electronic_temperature [K] for molecular Helmholtz free energy and forces. Default: "
         "H/C/N/O/F/P/S GFN2-xTB at 0 K. Set multiplicity to one plus the number of unpaired electrons. "
         "Use spin_scale=1 for collinear molecular spin polarization. Zero shares spatial orbitals. "
         "Lattice mode requires zero scale and a neutral singlet in a 3D periodic cell at Gamma.");
