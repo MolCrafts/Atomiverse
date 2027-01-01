@@ -189,14 +189,24 @@ class DFTB3 : public cpu::Semiempirical,
     /// @return Selected cubic approximation.
     [[nodiscard]] DftbThirdOrder third_order() const { return third_order_; }
 
-    /// @return Full list consumer for open shells, a mesh or diagonal periodic SCC.
+    /// @brief Add geometry-only D3(BJ) energy, forces and lattice stress after 3ob charge convergence.
+    /// @param d3 Damping and cutoff [Å] with the same boundary as the Hamiltonian,
+    ///           or std::nullopt to remove dispersion. Configure before building the driver.
+    void set_dispersion(std::optional<DftbD3> d3);
+    /// @brief Read the 3ob dispersion correction.
+    /// @return Selected dispersion or std::nullopt (default).
+    [[nodiscard]] const std::optional<DftbD3>& dispersion() const { return dispersion_; }
+    /// @return Full list consumer for open shells, D3, a mesh or diagonal periodic SCC.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
-        const bool diagonal_lattice = boundary_ == DftbBoundary::lattice && third_order_ == DftbThirdOrder::diagonal;
-        return mesh_ || diagonal_lattice || multiplicity_ > 1 ? this : nullptr;
+        return needs_scc_images_() || dispersion_ || multiplicity_ > 1 ? this : nullptr;
     }
-    /// @return Required reach for screening, Ewald and orbital images [Å].
+    /// @return Maximum reach of periodic SCC and dispersion [Å].
+    ///         Open shells also require coverage of the entire molecule.
     [[nodiscard]] AccReal neighbor_cutoff() const override;
+    /// @brief Reserve converted D3 positions after a halo grows.
+    /// @param frame Driver frame with the current image capacity.
+    void prepare_neighbor_cell(const Frame& frame) const override;
     /// @return Both directions of each molecular or periodic pair.
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
     /// @return Image positions and identities read by the periodic mesh.
@@ -300,6 +310,11 @@ class DFTB3 : public cpu::Semiempirical,
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
   private:
+    [[nodiscard]] bool needs_scc_images_() const
+    {
+        return mesh_ || (boundary_ == DftbBoundary::lattice && third_order_ == DftbThirdOrder::diagonal);
+    }
+    std::optional<DftbD3> dispersion_;
     Sampling sampling_;
     bool mesh_ = false;
     DftbThirdOrder third_order_ = DftbThirdOrder::full;

@@ -645,7 +645,8 @@ void bind_semiempirical(nb::module_& m)
         .def("last_mulliken_spin", &DFTB3::last_mulliken_spin, "Atomic alpha minus beta populations [e].")
         .def_prop_ro("sk_set", &DFTB3::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB3::boundary, "Cluster or periodic lattice. MioSketch requires Gamma.")
-        .def_prop_ro("neighbor_cutoff", &DFTB3::neighbor_cutoff, "Required periodic mesh neighbor cutoff [Å].")
+        .def_prop_ro("neighbor_cutoff", &DFTB3::neighbor_cutoff,
+                     "Periodic SCC and D3 cutoff [Å]. Open shells also need a list spanning the molecule.")
         .def("set_k_points", &DFTB3::set_k_points, nb::arg("sampling"),
              "Sample periodic threeob at 0 K with a MonkhorstPack mesh or a KPointList of nonnegative weights.")
         .def_prop_ro("k_points", &DFTB3::k_points, nb::rv_policy::copy, "Configured sampling, Gamma by default.")
@@ -700,7 +701,7 @@ void bind_semiempirical(nb::module_& m)
 
     using cpu::semiempirical::DftbD3;
     nb::class_<DftbD3>(m, "DftbD3",
-                       "D3(BJ) dispersion of DFTB2; the defaults are the published "
+                       "D3(BJ) dispersion for DFTB2 and DFTB3. The defaults are the published "
                        "DFTB3-D3(BJ) damping for an isolated cluster.")
         .def(
             "__init__",
@@ -717,6 +718,10 @@ void bind_semiempirical(nb::module_& m)
         .def_ro("s8", &DftbD3::s8, "C8 scale (dimensionless).")
         .def_ro("a1", &DftbD3::a1, "BJ radius scale (dimensionless).")
         .def_ro("a2", &DftbD3::a2, "BJ radius offset [Bohr].");
+    dftb3
+        .def("set_dispersion", &DFTB3::set_dispersion, nb::arg("d3").none(),
+             "Add D3(BJ) energy, forces and lattice stress for threeob. Match periodic to the boundary or pass None.")
+        .def_prop_ro("dispersion", &DFTB3::dispersion, nb::rv_policy::copy, "DftbD3 parameters or None.");
     nb::class_<DFTB0, cpu::Component> dftb0(
         m, "DFTB0",
         "Neutral closed-shell tight binding with mio-1-1 (default) or 3ob-3-1 (clusters only). "

@@ -325,7 +325,7 @@ DftbThirdOrder = _cpp.DftbThirdOrder
 #: Use DFTB2(sk_set=SlaterKosterSet(directory), boundary=DftbBoundary.cluster).
 SlaterKosterSet = _cpp.SlaterKosterSet
 
-#: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
+#: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion`` and ``DFTB3.set_dispersion``.
 DftbD3 = _cpp.DftbD3
 
 #: Molecular D4(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
