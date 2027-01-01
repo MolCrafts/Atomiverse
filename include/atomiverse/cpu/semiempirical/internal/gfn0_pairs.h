@@ -117,7 +117,7 @@ class Gfn0Count
   public:
     Gfn0Count(double r, double r0) : scale_(7.5 / r0), t_(scale_ * (r - r0)) {}
     [[nodiscard]] double value() const { return 0.5 * (1. + std::erf(-t_)); }
-    [[nodiscard]] double slope() const { return -scale_ * std::exp(-t_ * t_) / std::numbers::sqrt_pi; }
+    [[nodiscard]] double slope() const { return -scale_ * std::exp(-t_ * t_) * std::numbers::inv_sqrtpi; }
 
   private:
     double scale_, t_;

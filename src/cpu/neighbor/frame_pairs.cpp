@@ -59,8 +59,9 @@ struct FramePairs::State
 
 FramePairs::FramePairs(const Frame& frame, NeighborList<>& neighbor)
 {
-    (void)neighbor.validated_skin();
+    const double skin = neighbor.validated_skin();
     state_ = std::make_unique<State>(frame, neighbor.neighbor_reach());
+    state_->context.md.neighbor_skin = skin;
     neighbor.configure_lists(false, true);
     state_->provider = &neighbor;
     neighbor.build({state_->context, state_->positions});
