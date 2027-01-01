@@ -301,12 +301,41 @@ try
             std::optional<Runtime::ScopedFrame> binding;
             if (attached_runtime_)
                 binding.emplace(*attached_runtime_, native);
-            publish_(solver, native, forces_requested, accumulate);
+            publish_native_(solver, native, forces_requested, accumulate);
         });
         energy_scale_ = internal::energy_per_ev(frame);
-        return;
+    }
+    else
+    {
+        publish_native_(solver, frame, forces_requested, accumulate);
     }
 
+    // Accept only after the complete requested evaluation has succeeded.
+    // Forces use the current SCF state, independently of the accepted guess.
+    if (accept_history_)
+    {
+        auto* transaction = host_runtime_ ? host_runtime_->context().exec.evaluation_transaction : nullptr;
+        if (transaction && transaction->active())
+        {
+            transaction->enlist(*this);
+            pending_solver_ = &solver;
+            solver.stage_density();
+        }
+        else
+        {
+            solver.commit_density();
+        }
+    }
+}
+catch (...)
+{
+    solver.invalidate_result();
+    clear_results_();
+    throw;
+}
+
+void NddoMethod::publish_native_(NDDOSolver& solver, cpu::Frame& frame, bool forces_requested, bool accumulate)
+{
     // NDDO has no lattice sums.
     const cpu::internal::OpenPositions open(frame);
     auto& result = drive_(solver, frame);
@@ -358,28 +387,6 @@ try
             }
         }
     }
-    // Accept only after the complete requested evaluation has succeeded.
-    // Forces use the current SCF state, independently of the accepted guess.
-    if (accept_history_)
-    {
-        auto* transaction = host_runtime_ ? host_runtime_->context().exec.evaluation_transaction : nullptr;
-        if (transaction && transaction->active())
-        {
-            transaction->enlist(*this);
-            pending_solver_ = &solver;
-            solver.stage_density();
-        }
-        else
-        {
-            solver.commit_density();
-        }
-    }
-}
-catch (...)
-{
-    solver.invalidate_result();
-    clear_results_();
-    throw;
 }
 
 void NddoMethod::commit_evaluation() noexcept

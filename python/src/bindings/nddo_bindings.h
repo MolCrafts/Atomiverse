@@ -46,8 +46,10 @@ void bind_nddo_method(nb::module_& m, const char* name, const char* device, bool
             "Write energy, charges and analytic forces; return the (N, 3) "
             "forces in Frame units.");
     if (std::string_view(device) == "cpu")
+    {
         cls.def("last_result", &Method::last_result, nb::rv_policy::copy,
                 "Snapshot of the latest evaluation, including a force or nested call. Check converged before use.");
+    }
     bind_last_results(cls);
     bind_last_scc(cls);
     cls.def("last_heat_of_formation", &Method::last_heat_of_formation,

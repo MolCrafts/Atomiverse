@@ -165,8 +165,10 @@ TEST(NddoDipole, NddoDipoleReproducesPointChargesAndTotalFromPackedDensity)
         const auto point = cpu::semiempirical::internal::nddo_dipole(system, density, charges, x, y, z);
         std::size_t k = 0;
         for (const auto& atom : system.atoms)
+        {
             for (int p = atom.first_ao + 1; p <= atom.last_ao; ++p)
                 density[packed_index(p, atom.first_ao)] = pin.sp.at(k++);
+        }
         ASSERT_EQ(k, pin.sp.size());
         ATV::semiempirical::NDDOResult result;
         result.dipole_debye = cpu::semiempirical::internal::nddo_dipole(system, density, charges, x, y, z);
@@ -176,7 +178,9 @@ TEST(NddoDipole, NddoDipoleReproducesPointChargesAndTotalFromPackedDensity)
             EXPECT_NEAR(point[j], pin.point[j], 6e-4);
             EXPECT_NEAR((*result.dipole_debye)[j], pin.sum[j], 6e-4);
         }
-        EXPECT_NEAR(result.dipole_norm_debye().value(), pin.norm, 1e-5);
+        const auto norm = result.dipole_norm_debye();
+        ASSERT_TRUE(norm.has_value());
+        EXPECT_NEAR(*norm, pin.norm, 1e-5);
         EXPECT_GT(std::hypot(point[0] - pin.sum[0], point[1] - pin.sum[1], point[2] - pin.sum[2]), .75);
     }
 }
@@ -193,6 +197,6 @@ TEST(NddoDipole, NddoDipoleDistinguishesNeutralHydrogenPairFromMissingResult)
     result.dipole_debye = cpu::semiempirical::internal::nddo_dipole(system, density, charges, frame.span(kAtom_x),
                                                                     frame.span(kAtom_y), frame.span(kAtom_z));
     EXPECT_EQ(result.dipole_debye.value(), Moment{});
-    EXPECT_EQ(result.dipole_norm_debye().value(), 0.);
+    EXPECT_EQ(result.dipole_norm_debye(), 0.);
 }
 } // namespace
