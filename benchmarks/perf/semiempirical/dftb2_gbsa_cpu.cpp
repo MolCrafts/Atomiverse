@@ -1,5 +1,15 @@
 /// @file benchmarks/perf/semiempirical/dftb2_gbsa_cpu.cpp
 /// @brief Molecular SCC forces on H-(Gly)n-OH with one water per residue.
+/// atv_perf run --case semiempirical.dftb2-gbsa-cpu --size 80 --threads 1
+/// AMD EPYC 9754, 80 residues and 80 waters (803 atoms), mio-1-1 at 0 K.
+/// One warm-up then five alternating fresh solves at SCC 1e-10 e. Best Python
+/// calc_forces 45.106 s, DFTB+ 26.1 executable 53.780 s (1.19x). One active
+/// thread each by CPU/wall time, one-minute load 46.8 to 66.9. The reference
+/// exceeded 120 s at 92 residues. Input preparation precedes both timers.
+/// Still, OBC-II with unity descreening and no offset, 1200 Bohr cutoff
+/// covering the molecule, SASA with 302 points and zero area tolerance.
+/// SurfaceTension 2.05817166406476 in units of 1e-5 Ha/Bohr² gives 0.002 eV/Å².
+/// Maximum differences were 1.19e-7 eV, 6.58e-10 e and 1.22e-7 eV/Å per component.
 #include "../polyglycine_geometry.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include <algorithm>
