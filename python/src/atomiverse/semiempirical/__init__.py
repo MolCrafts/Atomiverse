@@ -243,6 +243,23 @@ TdDftbChannel = _cpp.TdDftbChannel
 TdDftbResult = _cpp.TdDftbResult
 
 #: Neutral closed-shell DFTB3. Call set_hubbard_derivatives before a run.
+#:
+#: For 3ob-3-1 molecular dynamics, supply atomic numbers, masses in amu and
+#: coordinates in angstroms on a metal-style Frame. The driver keeps the
+#: method alive. Read its SCC diagnostics after a run::
+#:
+#:     se = atv.semiempirical
+#:     method = se.DFTB3(se.DftbSkSet.threeob)
+#:     method.set_hubbard_derivatives(se.k3obHubbardDerivsHa)
+#:     md = atv.md.MD(units="metal")
+#:     md.set_integrator(atv.md.integrator.VelocityVerlet(0.0001))  # ps
+#:     md.set_evaluator(method)
+#:     md.run(frame, 4)
+#:     print(method.last_scc_residual())  # e
+#:
+#: Minimize, MC and vibration.Hessian also borrow a configured method via
+#: set_evaluator. For path.NEB pass a list with a distinct method per image,
+#: including the endpoints. Each image owns a separate charge iteration.
 DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa

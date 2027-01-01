@@ -14,6 +14,7 @@ from catalog import (
     PolarSpectrum,
     _methylene,
     cases,
+    dftb3,
     differenced,
     energy_only,
     evaluator,
@@ -63,6 +64,12 @@ def _mp2(system):
 
 def _ump2(system):
     return atv.scf.MP2Hessian(ump2()).run(system.frame())
+
+
+def _dftb3(system):
+    driver = atv.vibration.Hessian()
+    driver.set_evaluator(dftb3())
+    return driver.run(system.frame()).hessian
 
 
 def _am1(system):
@@ -257,6 +264,7 @@ ROWS = [
     Curvature("mp2-analytic", water, _mp2, method("mp2"), (), 1e-4),
     Curvature("ump2-hessian", water, _ump2, method("ump2"), (), 1e-4),
     Curvature("am1-displacements", water, _am1, method("am1"), ("ATV_BUILD_VIB",), 1e-3),
+    Curvature("dftb3-displacements", water, _dftb3, method("dftb3"), ("ATV_BUILD_VIB",), 1e-3),
     Curvature("partial-hessian", chain, _rrho_springs, method("rrho-springs"), ("ATV_BUILD_VIB",), 1e-8, (1, 2, 3)),
     Curvature("rrho-springs", chain, _rrho_springs, method("rrho-springs"), ("ATV_BUILD_VIB",), 1e-8),
     # r = √16.34 stays above 4 Å within √2 h. Each inverse power has its

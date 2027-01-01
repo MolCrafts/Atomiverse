@@ -164,6 +164,11 @@ class Irc::Path
         };
         append(internal::kPosition);
         append(internal::kForce);
+        if (irc_.writes_charges())
+        {
+            const auto charges = frame_.span(kAtom_charge);
+            branch.charges.insert(branch.charges.end(), charges.data(), charges.data() + n_);
+        }
         const auto image = static_cast<BigInt>(branch.energies.size()) - 1;
         irc_.measure(frame_, image == 0);
         branch.max_force = irc_.metrics().max_force;
@@ -312,6 +317,8 @@ void Irc::image_(const Branch& branch, BigInt i, cpu::Frame& out) const
     };
     extract(internal::kPosition);
     extract(internal::kForce);
+    if (!branch.charges.empty())
+        std::copy_n(branch.charges.data() + image * n, n, out.span(kAtom_charge).data());
 }
 
 void Irc::run(const cpu::Frame& saddle, std::span<const double> mode)
