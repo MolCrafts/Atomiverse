@@ -3,7 +3,7 @@
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
@@ -69,6 +69,7 @@ def test_cm5_cleared_when_frame_import_or_conversion_fails(water, entry, style, 
     assert method.last_cm5_charges().size == method.last_charges().size == 0
 
 
+@needs("ATV_BUILD_POTENTIALS")
 def test_cm5_mounted_preparation_failure_and_recovery(water):
     method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster)
     driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(5.0, 0.1)).set_evaluator(method)
