@@ -139,9 +139,13 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images)
                 }
             };
             if (mesh_3ob)
+            {
                 images->translated_bonds(a, bond);
+            }
             else
+            {
                 images->bonds(a, bond);
+            }
             continue;
         }
         for (int b = a + 1; b < n_at; ++b)
@@ -166,6 +170,17 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images)
         gamma_3ob->refresh_points(x_b.data(), y_b.data(), z_b.data(), images->box(), images);
     }
     return e_repulsive;
+}
+
+double DFTB2::Workspace::eigenvalue_sum_3ob(int n_occ) const
+{
+    if (mesh_3ob)
+        return mesh_3ob->eigenvalue_sum();
+    const int count = filling ? offsets_3ob.back() : n_occ;
+    double sum = 0.;
+    for (int o = 0; o < count; ++o)
+        sum += (filling ? filling->occupations()[o] : 2.) * eps(o);
+    return sum;
 }
 
 Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, double mix_beta, Runtime* host,
@@ -193,9 +208,13 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
             dq[a] = excess * el[a]->n_val;
     }
     if (mesh_3ob)
+    {
         mesh_3ob->factor();
+    }
     else
+    {
         eigen->factor(S);
+    }
     const auto& C = H;
     double e_scc = 0;
     double scc_residual = 0;
@@ -255,9 +274,13 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
         },
         [&] {
             if (mesh_3ob)
+            {
                 mesh_3ob->populations(ps_diag);
+            }
             else
+            {
                 ps_diagonal(P, S, n_ao, ps_diag);
+            }
             scc_residual = 0;
             for (int a = 0; a < n_at; ++a)
             {
@@ -282,18 +305,9 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
         e_scc += 0.5 * dq[a] * dV[a];
     const double e_h0 = mesh_3ob ? mesh_3ob->band_energy() : trace_product(P, H0);
 
-    double e_band = 0;
-    if (mesh_3ob)
-        e_band = mesh_3ob->eigenvalue_sum();
-    else
-    {
-        for (int o = 0; o < (filling ? n_ao : n_occ); ++o)
-            e_band += (filling ? filling->occupations()[o] : 2.) * eps(o);
-    }
-
     Scc3obResult out;
     out.energy_ha = e_h0 + e_scc + e_repulsive;
-    out.e_band_ha = e_band;
+    out.e_band_ha = eigenvalue_sum_3ob(n_occ);
     out.e_scc_ha = e_scc;
     out.e_rep_ha = e_repulsive;
     out.residual = scc_residual;

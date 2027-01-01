@@ -529,6 +529,7 @@ struct DFTB2::Workspace
                       std::vector<double>& out_spin, std::array<double, 6>& out_stress, double& out_residual,
                       int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host = nullptr,
                       const std::array<std::vector<StorageReal>, 3>* positions = nullptr);
+    [[nodiscard]] double eigenvalue_sum_3ob(int n_occ) const;
     double assemble_3ob(const internal::DftbImages* images);
     internal::dftb2::Scc3obResult scc_3ob(int n_occ, double tol, int max_iter, double mix_beta, Runtime* host,
                                           const internal::DftbImages* images, const double* guess);

@@ -527,9 +527,13 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
         if (images && !lattice)
         {
             if (mesh)
+            {
                 images->translated_bonds(a, bond);
+            }
             else
+            {
                 images->bonds(a, bond);
+            }
         }
         else if (lattice)
         {
