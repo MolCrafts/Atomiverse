@@ -187,7 +187,10 @@ TEST(DFTB2, BuildOnPreparesRangeSeparatedForces)
     runtime.set_frame(frame);
     runtime.build_components();
     cpu::FramePairs full(frame, 2., cpu::NeighborListMode::Full);
-    runtime.context().md.full_pair_list = full.context().runtime.md.full_pair_list;
+    const auto& rows = full.context().runtime.md;
+    runtime.context().md.full_pair_list = rows.full_pair_list;
+    runtime.context().md.image_owner = rows.image_owner;
+    runtime.context().md.image_owner_rows = rows.image_owner_rows;
     DFTB2 model{DftbSkSet::MioSketch, DftbBoundary::cluster};
     model.set_range_separation(.3);
     model.build_on(runtime);
