@@ -23,7 +23,7 @@ namespace ATV::cpu::semiempirical
 /// H0/S from static in-tree tables, generalized eigen, band energy + pair
 /// repulsive. Forces are the closed-form non-SCC gradient (Hellmann–Feynman + Pulay + repulsive),
 /// with no Hubbard / γ / Δq term (contrast @ref DFTB2). Tables:
-/// all ordered H/C/N/O pairs from mio-1-1 or molecular 3ob-3-1. Supported Z: 1, 6, 7, 8; any other element throws.
+/// all ordered H/C/N/O pairs from mio-1-1 or 3ob-3-1. Supported Z: 1, 6, 7, 8; any other element throws.
 ///
 /// For a neutral homonuclear diatomic the Mulliken fluctuations vanish by symmetry, so
 /// DFTB2 reduces to DFTB0 and both give the same energy. Frame values and
@@ -39,7 +39,8 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
   public:
     /// @brief Construct a closed-shell method.
     /// @param boundary Minimum-image molecule (default) or a three-dimensional insulating lattice.
-    /// @param sk_set Slater–Koster parameters. Only mio-1-1 supports a lattice.
+    /// @param sk_set Slater–Koster parameters for either boundary. A lattice requires 0 K and a
+    ///        global gap above 1e-8 Hartree at Gamma or across the selected mesh.
     /// @param charge Molecular charge [e]. Positive removes electrons. A lattice must be neutral.
     /// @param electronic_temperature Electronic temperature [K]. Positive values select molecular
     ///        Fermi-Dirac filling at fixed electron count. The reported energy is then the Mermin
@@ -88,7 +89,9 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
     [[nodiscard]] std::array<double, 6> last_stress() const { return stress_; }
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override;
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
-    /// @brief Interaction reach for the registered neighbor list.
+    /// @brief Interaction reach for the full neighbor list. In a lattice, cover
+    ///        10.98 Bohr for mio-1-1 or 13.98 Bohr for 3ob-3-1 (6 Å or 7.4 Å suffices).
+    ///        The lattice reach is zero until a Frame supplies the length unit.
     /// @return Cluster cutoff in Å for ions, 3ob or thermal filling, bound lattice cutoff in run units, or zero.
     [[nodiscard]] AccReal neighbor_cutoff() const override;
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;

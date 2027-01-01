@@ -69,8 +69,8 @@ void bind_semiempirical_types(nb::module_& m)
                "DFTB.org mio-1-1 H/C/N/O — onsite energies, Hubbard U, the "
                "two-centre grids and the spline repulsive.")
         .value("threeob", DftbSkSet::ThreeOb,
-               "DFTB.org 3ob-3-1 organic CHNO. DFTB0 accepts neutral closed-shell clusters. "
-               "DFTB0 also accepts closed-shell ions. "
+               "DFTB.org 3ob-3-1 organic CHNO. DFTB0 accepts closed-shell molecules and ions, "
+               "and neutral insulating lattices at 0 K. "
                "DFTB3 also includes phosphorus and sulfur with d orbitals. "
                "DFTB2 accepts closed-shell molecules and ions, and open-shell clusters at 0 K with set_spin. "
                "For neutral closed-shell DFTB2 lattices at 0 K, set_k_points selects a mesh beyond Gamma.");
