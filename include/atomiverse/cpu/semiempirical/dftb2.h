@@ -562,7 +562,7 @@ class DFTB2 : public cpu::Semiempirical,
     void prepare_neighbor_cell(const Frame& frame) const override;
     /// Solves @p frame, which is in the electronic unit profile. A cluster is made whole meanwhile.
     void compute(Frame& frame, bool forces, bool stress, bool history_step, const LaunchContext* mounted);
-    void publish(Frame& frame, bool forces, bool stress, bool accumulate) const;
+    void publish(Frame& frame, bool forces, bool stress, bool accumulate);
     void accept_units(const Frame& frame);
     void invalidate_results();
     [[nodiscard]] bool has_hubbard_u() const;

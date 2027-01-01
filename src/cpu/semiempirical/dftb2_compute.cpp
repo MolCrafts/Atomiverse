@@ -9,7 +9,6 @@
 #include <cstddef>
 #include <functional>
 #include <limits>
-#include <numeric>
 #include <optional>
 #include <stdexcept>
 
@@ -267,14 +266,6 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     mutable_charges_().resize(last_dq_.size());
     std::ranges::transform(last_dq_, mutable_charges_().begin(), std::negate{});
     accept_units(f);
-    // At 0 K the filling fixes N_alpha - N_beta = multiplicity - 1 even
-    // when no individual occupations are retained for the converged state.
-    if (electronic_temperature_ == 0)
-        w.electron_count = 2. * w.pairs - (multiplicity_ - 1);
-    else if (w.periodic_filling)
-        w.electron_count = w.periodic_filling->electron_count();
-    else
-        w.electron_count = std::accumulate(occupations_.begin(), occupations_.end(), 0.);
     success = true;
 }
 
