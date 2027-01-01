@@ -218,7 +218,10 @@ class DFTB2 : public cpu::Semiempirical,
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
         const bool spin_3ob = sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1;
-        return solvation() || shell_resolved_scc_ || spin_3ob || d4() || neighbor_cutoff() > 0 ? this : nullptr;
+        return solvation() || shell_resolved_scc_ || !hubbard_correction_.empty() || spin_3ob || d4() ||
+                       neighbor_cutoff() > 0
+                   ? this
+                   : nullptr;
     }
     /// @return Maximum range of periodic 3ob and D3 interactions [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
@@ -334,6 +337,15 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Shell integrals [Ha], or nullopt when disabled.
     [[nodiscard]] const std::optional<std::vector<DftbOnsiteIntegral>>& onsite_correction() const { return onsite_; }
 
+    /// @brief Select local orbital blocks for self-consistent fully localized limit (FLL) +U.
+    /// @param blocks Atomic number to ("s", "p" or "sp", U-J in eV). Empty disables FLL.
+    ///        A joint sp block includes the s-p coherences. Hydrogen has only s.
+    /// @throws std::invalid_argument Outside restricted mio clusters at 0 K, for invalid
+    ///         blocks or in combination with on-site integrals or equal-filling U.
+    void set_hubbard_correction(std::map<int, std::pair<std::string, double>> blocks);
+    /// @return FLL shell blocks and U-J [eV] by atomic number.
+    [[nodiscard]] const auto& hubbard_correction() const { return hubbard_correction_; }
+
     /// @brief Resolve molecular mio SCC fluctuations by valence shell.
     /// @param enabled Mix s and p populations separately using mio-1-1 Hubbard
     ///        energies and neutral occupations. Independent of spin resolution.
@@ -341,7 +353,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Whether SCC mixes one fluctuation per shell.
     [[nodiscard]] bool shell_resolved_scc() const { return shell_resolved_scc_; }
     /// @brief Gross Mulliken electron populations, in atom order and then s, p.
-    /// @return Populations [e], s only for H. Empty without a shell SCC result.
+    /// @return Populations [e], s only for H. Available with shell SCC or FLL.
     [[nodiscard]] const std::vector<double>& last_shell_populations() const { return last_shell_populations_; }
 
     /// @brief Set the on-site parameters that go with the spin and Hubbard terms.
@@ -542,7 +554,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// `last_internal_energy() - last_e_rep() - last_e_disp()`.
     double last_e_rep() const { return in_frame_units_(e_rep_); }
 
-    /// @brief Last DFTB+U Dudarev correction (0 when all `u_eff` are 0).
+    /// @brief Last FLL or equal-filling correction in frame energy units.
     double last_e_u() const { return in_frame_units_(e_u_); }
 
     /// @brief Largest absolute SCC input-output change at exit [e] over atomic
@@ -659,6 +671,7 @@ class DFTB2 : public cpu::Semiempirical,
     bool shell_resolved_scc_ = false;
     std::vector<double> last_shell_populations_;
     std::array<double, 96> u_eff_{};
+    std::map<int, std::pair<std::string, double>> hubbard_correction_;
     std::optional<std::vector<DftbOnsiteIntegral>> onsite_;
     std::unique_ptr<Workspace> workspace_;
     std::vector<double> occupations_;

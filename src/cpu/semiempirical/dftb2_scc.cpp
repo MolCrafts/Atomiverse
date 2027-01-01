@@ -94,7 +94,7 @@ void sum_shells(const std::vector<int>& offsets, const std::vector<double>& valu
 
 const double* DFTB2::Workspace::mio_atomic_shift(const std::vector<double>& dq, const double* probe_shift)
 {
-    // GBSA and +U are mutually exclusive. Both shift every shell on an atom equally.
+    // GBSA and the equal-filling probe shift every shell on an atom equally.
     if (!solvent)
         return probe_shift;
     if (owner->shell_resolved_scc_)
@@ -267,7 +267,16 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     // leaves a spurious Σ_A V_A q⁰_A which is linear in Δq.
     out.energy = trace_product(P, H0) + e_scc + e_rep;
     if (onsite)
-        out.energy += onsite->energy();
+    {
+        const double correction = onsite->energy();
+        out.energy += correction;
+        if (!owner->hubbard_correction_.empty())
+        {
+            owner->e_u_ = correction;
+            if (!owner->shell_resolved_scc_)
+                onsite->shell_populations(owner->last_shell_populations_);
+        }
+    }
     out.e_band = e_band;
     out.e_scc = e_scc;
     out.e_rep = e_rep;
@@ -536,9 +545,10 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
         throw std::runtime_error("DFTB2: no basis functions");
 
     const Occupancy occ = resolve_occupancy(n_elec, multiplicity);
-    if (owner->shell_resolved_scc_ && !neighbors)
-        throw std::invalid_argument("DFTB2: shell SCC needs a full molecular NeighborList");
-    const internal::GammaLattice gam = owner->shell_resolved_scc_
+    const bool molecular = owner->shell_resolved_scc_ || !owner->hubbard_correction_.empty();
+    if (molecular && !neighbors)
+        throw std::invalid_argument("DFTB2: shell SCC or FLL needs a full molecular NeighborList");
+    const internal::GammaLattice gam = molecular
                                            ? internal::GammaLattice(charge_offsets, hubbard, x, y, z, *neighbors)
                                            : build_gamma(el, x, y, z, f.box, periodic, ewald_cutoff, ewald_accuracy);
     auto res = scc_total(n_at, n_ao, occ, el, ao0, type, x, y, z, f.box, gam, tol, max_iter, mix_beta, dq_guess,

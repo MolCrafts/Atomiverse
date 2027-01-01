@@ -25,6 +25,7 @@
 #include <nanobind/stl/complex.h>
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
+#include <nanobind/stl/pair.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
 #include <nanobind/stl/variant.h>
@@ -703,6 +704,11 @@ void bind_semiempirical(nb::module_& m)
         .def_prop_ro("shell_resolved_scc", &DFTB2::shell_resolved_scc, "Whether SCC resolves valence shells.")
         .def("last_shell_populations", &DFTB2::last_shell_populations,
              "Gross Mulliken populations [e] by atom, s then p (only s for H). Empty without a shell SCC result.")
+        .def("set_hubbard_correction", &DFTB2::set_hubbard_correction, nb::arg("blocks"),
+             "Self-consistent FLL for restricted mio clusters at 0 K. Map atomic number to "
+             "('s', 'p' or 'sp', U-J in eV). Use {} to disable. Enables last_shell_populations().")
+        .def_prop_ro("hubbard_correction", &DFTB2::hubbard_correction, nb::rv_policy::copy,
+                     "Selected FLL blocks and U-J [eV] by atomic number.")
         .def("set_onsite_correction", &DFTB2::set_onsite_correction, nb::arg("rows").none(),
              "Supply DftbOnsiteIntegral rows for every element or None to disable. Restricted mio clusters at 0 K "
              "without U, periodic D3, stress or TD response. Both ss entries must be zero. "

@@ -181,6 +181,8 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
         throw std::invalid_argument("DFTB2: remove GBSA before computing excitations");
     if (shell_resolved_scc_)
         throw std::invalid_argument("DFTB2: TD response needs atomic SCC");
+    if (!hubbard_correction_.empty())
+        throw std::invalid_argument("DFTB2: TD response does not support FLL");
     if (onsite_)
         throw std::invalid_argument("DFTB2: TD response does not support on-site correction");
     if (electronic_temperature_ > 0)

@@ -365,6 +365,30 @@ def test_combined_3ob_and_d3_cutoff_in_nanometers(hydrogen, delta):
     np.testing.assert_allclose(result.meta["energy"], expected, atol=1e-10, rtol=0)
 
 
+def test_hubbard_correction_blocks(hydrogen):
+    method = _cluster()
+    hydrogen["atoms"]["atomic_number"] = np.array([7, 7], dtype=np.uint32)
+    hydrogen["atoms"]["x"] = np.array([0.0, 1.11])
+    hydrogen.meta["units_style"] = "metal"
+    for block in ("p", "sp"):
+        method.set_hubbard_correction({7: (block, 2.0)})
+        assert method.hubbard_correction == {7: (block, 2.0)}
+        assert not method.last_shell_populations()
+        forces = method.calc_forces(hydrogen)
+        assert len(method.last_shell_populations()) == 4
+        assert method.last_energy() == hydrogen.meta["energy"]
+        assert np.isfinite(method.last_e_u())
+        np.testing.assert_array_equal(method.last_charges(), hydrogen["atoms"]["charge"])
+        np.testing.assert_array_equal(forces, np.column_stack([hydrogen["atoms"][key] for key in ("fx", "fy", "fz")]))
+    for invalid in ({1: ("p", 1.0)}, {7: ("d", 1.0)}, {7: ("s", -1.0)}, {7: ("sp", np.nan)}):
+        with pytest.raises(ValueError, match="FLL"):
+            method.set_hubbard_correction(invalid)
+    assert method.hubbard_correction == {7: ("sp", 2.0)}
+    method.set_hubbard_correction({})
+    assert not method.last_shell_populations()
+    assert not len(method.last_charges())
+
+
 def test_shell_scc_populations_and_toggle(hydrogen):
     hydrogen["atoms"]["atomic_number"] = np.array([6, 8], dtype=np.uint32)
     hydrogen["atoms"]["x"] = np.array([0.0, 1.14])

@@ -10,7 +10,8 @@ sums, analytic nuclear forces and analytic cell stress. The concrete method
 is `cpu::semiempirical::DFTB2`. Its constructor fixes the physical system: SK
 set, boundary, charge, multiplicity and electronic temperature. The setters
 `set_convergence`, `set_max_iter`, `set_mixing`, `set_spin` (spin constants and
-+U), `set_shell_resolved_scc`, `set_k_points`, `set_dispersion`, `set_solvation`,
+equal-filling +U), `set_hubbard_correction`, `set_shell_resolved_scc`,
+`set_k_points`, `set_dispersion`, `set_solvation`,
 `set_electric_field`, `set_ewald` and `set_predictor` tune the calculation.
 `calc_energy(frame)` overwrites energy [eV] and charges [e] and preserves
 forces. `calc_forces(frame)` also overwrites forces [eV/Å]. In electronic
@@ -120,6 +121,39 @@ The BJ defaults are `s6 = 1`, `s8 = 0.5883`, `a1 = 0.5719`
 and `a2 = 3.6017` Bohr. Changing them leaves the ATM scale at one.
 Subtract `last_e_disp()` from a two-body solve at the same geometry and
 cutoff from the combined result to isolate the ATM energy.
+
+## Self-consistent orbital +U
+
+For a restricted mio molecule at 0 K, select one orbital block per element.
+This example applies a fully localized limit (FLL) correction to the p
+orbitals of every nitrogen atom. The key is the atomic number and the
+value gives the block and the effective interaction \(U-J\) in eV.
+
+```python
+import atomiverse as atv
+
+se = atv.semiempirical
+method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster)
+method.set_hubbard_correction({7: ("p", 2.0)})
+forces = method.calc_forces(frame)  # eV/Å in metal units
+populations = method.last_shell_populations()  # electrons, s then p on each atom
+correction = method.last_e_u()  # already included in last_energy()
+```
+
+Choose `"sp"` to include the s orbital and its coherences with p in one
+block, or `"s"` for the s orbital alone. H has only s. An omitted element
+or a zero interaction contributes no correction. Pass `{}` to turn off
+the orbital calculation and clear the stored results.
+
+The local block \(Q\) of \((PS+SP)/2\) counts both spins. Each spin has
+occupation \(Q/2\), giving a correction of
+\((U-J)\operatorname{Tr}(Q-Q^2/2)/2\). Its derivative enters the Hamiltonian
+at every SCC iteration and the overlap contribution to forces and stress.
+The SCC tolerance applies to matrix entries and atomic populations.
+`set_shell_resolved_scc(True)` also resolves the Coulomb interaction by
+shell. A direct call builds the full molecular neighbor list. In a driver,
+provide a full list covering the molecule. FLL excludes on-site integrals,
+the equal-filling correction in `set_spin` and TD response.
 
 ## Equal-filling +U stress
 

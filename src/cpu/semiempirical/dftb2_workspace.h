@@ -328,7 +328,7 @@ struct DFTB2::Workspace
 
     void prepare_spin(const Frame& frame)
     {
-        if (owner->shell_resolved_scc_)
+        if (owner->shell_resolved_scc_ || !owner->hubbard_correction_.empty())
         {
             const auto species = frame.span(kAtom_atomic_number);
             reference.clear();
@@ -337,9 +337,9 @@ struct DFTB2::Workspace
             for (int a = 0; a < frame.nlocal(); ++a)
             {
                 const auto& el = internal::dftb2::element_row(species[a]);
-                reference.push_back(el.n_ao == 1 ? el.n_val : 2.);
+                reference.push_back(owner->shell_resolved_scc_ && el.n_ao > 1 ? 2. : el.n_val);
                 hubbard.push_back(el.hubbard_u);
-                if (el.n_ao > 1)
+                if (owner->shell_resolved_scc_ && el.n_ao > 1)
                 {
                     reference.push_back(el.n_val - 2.);
                     hubbard.push_back(el.hubbard_p);
@@ -347,7 +347,7 @@ struct DFTB2::Workspace
                 charge_offsets.push_back(static_cast<int>(reference.size()));
             }
             shell_dq.resize(reference.size());
-            owner->last_shell_populations_.reserve(reference.size());
+            owner->last_shell_populations_.reserve(2 * static_cast<std::size_t>(frame.nlocal()));
         }
         prepare_basis(frame);
         if (solvent)
@@ -399,11 +399,15 @@ struct DFTB2::Workspace
             }
             // Both molecular SK sets have at most four orbitals per atom.
             owner->occupations_.reserve(4 * static_cast<std::size_t>(n));
-            if (owner->onsite_)
+            if (owner->onsite_ || !owner->hubbard_correction_.empty())
             {
                 if (!onsite)
                     onsite.emplace();
-                onsite->prepare({species, static_cast<std::size_t>(n)}, *owner->onsite_);
+                std::span<const DftbOnsiteIntegral> rows;
+                if (owner->onsite_)
+                    rows = *owner->onsite_;
+                onsite->prepare({species, static_cast<std::size_t>(n)}, rows, owner->hubbard_correction_,
+                                owner->shell_resolved_scc_);
                 mixer.reset(onsite->packed_size(), owner->mix_beta());
             }
             atomic_w.assign(n, 0.0);
