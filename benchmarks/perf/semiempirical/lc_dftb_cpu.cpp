@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 
 #include <cmath>
+#include <stdexcept>
 
 namespace
 {
@@ -19,7 +20,7 @@ ATV_PERF_CASE(s, {"semiempirical.lc-dftb-cpu",
 {
     using namespace ATV;
     using namespace ATV::cpu::semiempirical;
-    const int n = s.size(100);
+    const int n = s.size(160);
     cpu::Frame frame(4 * n + 5);
     frame.box = cpu::Box::cubic(4. * n + 50.);
     int a = 0;
@@ -57,8 +58,16 @@ ATV_PERF_CASE(s, {"semiempirical.lc-dftb-cpu",
     s.measure(1, "call", run);
     s.metric("energy", model.last_energy(), "eV");
     s.metric("exchange", model.last_e_exchange(), "eV");
-    s.metric("gap", model.last_homo_lumo_gap().value(), "eV");
+    const auto gap = model.last_homo_lumo_gap();
+    if (!gap)
+        throw std::runtime_error("LC-DFTB polyene is missing a frontier orbital");
+    s.metric("gap", *gap, "eV");
     s.metric("scc_iterations", model.last_scc_iterations(), "count");
+    if (n == 160)
+    {
+        s.check_oracle("energy", model.last_energy(), -22253.42866330748, 1e-5, 0., "eV",
+                       "DFTB+ 26.1 OB2 1-1 base, matrix LC, SCC 1e-10 e, coordinates in Bohr");
+    }
     s.check_invariant("residual", model.last_scc_residual(), model.tol(), "e", "Maximum charge or density change");
 }
 } // namespace

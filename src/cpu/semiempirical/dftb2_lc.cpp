@@ -67,8 +67,25 @@ void fock(const RealMatrix& d, const RealMatrix& g, const RealMatrix& s, RealMat
         v.data()[i] += 2 * g.data()[i] * t.data()[i];
     multiply(v, s, u);
     for (int j = 0; j < n; ++j)
+    {
         for (int i = j; i < n; ++i)
             k(j, i) = k(i, j) = -0.125 * (g(i, j) * k(i, j) + 0.5 * (u(i, j) + u(j, i)));
+    }
+}
+
+// The parent list may contain only a periodic image of a partner, or
+// several. Each owner contributes once, at its unwrapped position.
+int molecular_owner(const LaunchContext* mounted, int row, int atoms)
+{
+    if (row >= atoms)
+    {
+        if (!mounted || !mounted->runtime.md.image_owner || row >= mounted->runtime.md.image_owner_rows)
+            throw std::runtime_error("LC-DFTB requires local owners for every image");
+        row = mounted->runtime.md.image_owner[row];
+    }
+    if (row < 0 || row >= atoms)
+        throw std::runtime_error("LC-DFTB requires all atoms on one process");
+    return row;
 }
 } // namespace
 
@@ -81,8 +98,10 @@ void DFTB2::set_range_separation(std::optional<double> omega)
         if (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster || multiplicity_ != 1 ||
             electronic_temperature_ > 0 || onsite_ || has_hubbard_u() || shell_resolved_spin_ || !spin_w_ha_.empty() ||
             predictor_order() || (dispersion_ && dispersion_->periodic))
+        {
             throw std::invalid_argument("LC-DFTB: switch from a restricted mio cluster at 0 K without spin, on-site "
                                         "terms, u_eff, periodic D3 or predictor");
+        }
     }
     range_separation_ = omega;
     workspace_->lc.reset();
@@ -130,12 +149,9 @@ void DFTB2::Workspace::prepare_lc(const Frame& frame)
     owner->last_spin_.reserve(atoms);
 }
 
-double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* mounted,
-                                   internal::dftb2::EnergyTerms& terms, Runtime* host)
+double DFTB2::Workspace::assemble_lc(const Frame& frame, const LaunchContext* mounted, LcDensity& state)
 {
-    auto& state = *lc;
     const auto& offset = state.offsets;
-    const int n = offset.back();
     const int atoms = frame.nlocal();
     // Gamma has no radial cutoff. Standalone calls register a full list
     // on the unwrapped molecule without generating any periodic images.
@@ -168,7 +184,7 @@ double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* moun
     const auto z = frame.span(kAtom_z);
     H0.fill(0.);
     S.fill(0.);
-    terms.repulsive = 0.;
+    double repulsive = 0.;
     std::ranges::fill(state.seen, -1);
     auto set_kernel = [&](int a, int b, double r) {
         const double ua = ob2::elements[state.element[a]].hubbard_u;
@@ -193,22 +209,14 @@ double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* moun
         int count = 0;
         for (int index = 0; index < list->numneigh[a]; ++index)
         {
-            // The parent list may contain only a periodic image of a
-            // partner, or several. Use each owner once, at its open position.
-            int b = list->neighbors[list->firstneigh[a] + index];
-            if (b >= atoms)
-            {
-                if (!mounted || !mounted->runtime.md.image_owner || b >= mounted->runtime.md.image_owner_rows)
-                    throw std::runtime_error("LC-DFTB requires local owners for every image");
-                b = mounted->runtime.md.image_owner[b];
-            }
-            if (b < 0 || b >= atoms)
-                throw std::runtime_error("LC-DFTB requires all atoms on one process");
+            const int b = molecular_owner(mounted, list->neighbors[list->firstneigh[a] + index], atoms);
             if (b == a || state.seen[b] == a)
                 continue;
             state.seen[b] = a;
             ++count;
-            const double dx = x[b] - x[a], dy = y[b] - y[a], dz = z[b] - z[a];
+            const double dx = x[b] - x[a];
+            const double dy = y[b] - y[a];
+            const double dz = z[b] - z[a];
             const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
             if (!(r > 1e-10))
                 throw std::invalid_argument("LC-DFTB requires distinct atom positions");
@@ -221,11 +229,26 @@ double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* moun
             internal::MioSketchPair(row, ob2::elements[state.element[b]])
                 .add_block(dx, dy, dz, r, H0, S, offset[a], offset[b], ab, ba);
             if (b > a)
-                terms.repulsive += ab.repulsive(r);
+                repulsive += ab.repulsive(r);
         }
         if (count != atoms - 1)
             throw std::runtime_error("LC-DFTB needs a full NeighborList spanning the molecule");
     }
+    return repulsive;
+}
+
+double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* mounted,
+                                   internal::dftb2::EnergyTerms& terms, Runtime* host, bool forces, bool stress)
+{
+    if (forces || stress)
+        throw std::invalid_argument("LC-DFTB supports energy only, without forces or stress");
+    if (!lc)
+        throw std::logic_error("LC-DFTB: prepare the molecular basis before launch");
+    auto& state = *lc;
+    const auto& offset = state.offsets;
+    const int n = offset.back();
+    const int atoms = frame.nlocal();
+    terms.repulsive = assemble_lc(frame, mounted, state);
     eigen->factor(S);
     auto& dq = owner->last_dq_;
     auto& d = state.delta;
@@ -243,16 +266,20 @@ double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* moun
     auto populations = [&](const RealMatrix& density, bool absolute) {
         internal::ps_diagonal(density, S, n, ps_diag);
         for (int a = 0; a < atoms; ++a)
+        {
             dq[a] = std::accumulate(ps_diag.begin() + offset[a], ps_diag.begin() + offset[a + 1], 0.) -
                     (absolute ? ob2::elements[state.element[a]].n_val : 0.);
+        }
     };
     const auto result = solve(
         host, owner->max_iter(), owner->tol(),
         [&] {
             std::size_t index = 0;
             for (int j = 0; j < n; ++j)
+            {
                 for (int i = j; i < n; ++i)
                     d(j, i) = d(i, j) = state.input[index++];
+            }
             populations(d, false);
             potentials();
             fock(d, state.long_range, S, state.product, state.exchange, H, P);
@@ -269,12 +296,14 @@ double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* moun
             double error = 0.;
             std::size_t index = 0;
             for (int j = 0; j < n; ++j)
+            {
                 for (int i = j; i < n; ++i)
                 {
                     state.output[index] = P(i, j) - (i == j ? state.reference[i] : 0.);
                     error = std::max(error, std::abs(state.output[index] - state.input[index]));
                     ++index;
                 }
+            }
             mix_in = dq;
             populations(P, true);
             for (int a = 0; a < atoms; ++a)

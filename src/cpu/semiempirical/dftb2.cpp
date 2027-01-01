@@ -543,8 +543,6 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
 
     const bool any_u = has_hubbard_u();
     const bool multi_k = !k_points_.is_gamma_only();
-    if (range_separation_ && (want_forces || want_stress))
-        throw std::invalid_argument("LC-DFTB supports energy only, without forces or stress");
     if (onsite_ && want_stress)
         throw std::invalid_argument("DFTB2: on-site correction does not support stress");
     if (any_u && want_stress && !provides_system_stress())
@@ -588,7 +586,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const PeriodicRows rows(*this, f, extent, mounted);
     if (range_separation_)
     {
-        set_energy_ev_(w.launch_lc(f, mounted, terms, host));
+        set_energy_ev_(w.launch_lc(f, mounted, terms, host, want_forces, want_stress));
     }
     else if (sk_set_ == DftbSkSet::ThreeOb)
     {

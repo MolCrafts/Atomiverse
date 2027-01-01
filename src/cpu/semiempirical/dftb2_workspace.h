@@ -278,8 +278,9 @@ struct DFTB2::Workspace
     };
     std::optional<LcDensity> lc;
     void prepare_lc(const Frame& frame);
+    double assemble_lc(const Frame& frame, const LaunchContext* mounted, LcDensity& state);
     double launch_lc(const Frame& frame, const LaunchContext* mounted, internal::dftb2::EnergyTerms& terms,
-                     Runtime* host);
+                     Runtime* host, bool forces, bool stress);
 
     std::optional<internal::dftb2::OnsiteBlocks> onsite;
     internal::ChargeMixer mixer{0.3, internal::dftb2::kSccMixDepth};

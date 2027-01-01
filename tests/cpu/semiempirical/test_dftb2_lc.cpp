@@ -43,8 +43,9 @@ void check(DFTB2& model, const std::vector<Site>& sites, double total, double ex
     EXPECT_LT(model.last_scc_residual(), 1e-10);
     EXPECT_NEAR(model.last_energy(), total * units::kHartreeInEv, 1e-5);
     EXPECT_NEAR(model.last_e_exchange(), exchange * units::kHartreeInEv, 1e-5);
-    ASSERT_TRUE(model.last_homo_lumo_gap());
-    EXPECT_NEAR(*model.last_homo_lumo_gap(), (lumo - homo) * units::kHartreeInEv, 1e-5);
+    const auto gap = model.last_homo_lumo_gap();
+    ASSERT_TRUE(gap.has_value());
+    EXPECT_NEAR(*gap, (lumo - homo) * units::kHartreeInEv, 1e-5);
     ASSERT_EQ(model.last_charges().size(), charges.size());
     for (std::size_t i = 0; i < charges.size(); ++i)
         EXPECT_NEAR(model.last_charges()[i], charges[i], 1e-5);
