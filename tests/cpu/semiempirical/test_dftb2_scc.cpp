@@ -3,6 +3,7 @@
 
 #include <array>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
 #include <vector>
 
@@ -115,7 +116,7 @@ TEST(DFTB2, SetElectricFieldMatchesMolecularEnergyShiftsChargesAndForces)
             const auto n = species.size();
             ASSERT_EQ(xyz.size(), n);
             cpu::Frame frame(static_cast<int>(n));
-            frame.box = cpu::Box::cubic(20.);
+            frame.box = cpu::Box::cubic(6.);
             for (std::size_t a = 0; a < n; ++a)
             {
                 frame.span(kAtom_atomic_number)[a] = species[a];
@@ -123,7 +124,7 @@ TEST(DFTB2, SetElectricFieldMatchesMolecularEnergyShiftsChargesAndForces)
                 frame.span(kAtom_y)[a] = xyz[a][1];
                 frame.span(kAtom_z)[a] = xyz[a][2];
             }
-            double baseline = 0.;
+            std::optional<double> baseline;
             for (int state : {0, 1, 2, 0})
             {
                 SCOPED_TRACE(state);
@@ -133,10 +134,9 @@ TEST(DFTB2, SetElectricFieldMatchesMolecularEnergyShiftsChargesAndForces)
                 method.calc_forces(frame);
                 const double energy = method.last_energy();
                 EXPECT_NEAR(energy, pin.energy, 1e-5);
-                if (state == 0)
+                if (!baseline)
                     baseline = energy;
-                else
-                    EXPECT_NEAR(energy - baseline, pin.energy - refs[0].energy, 1e-5);
+                EXPECT_NEAR(energy - *baseline, pin.energy - refs[0].energy, 1e-5);
                 ASSERT_EQ(pin.charges.size(), n);
                 ASSERT_EQ(pin.forces.size(), n);
                 for (std::size_t a = 0; a < n; ++a)

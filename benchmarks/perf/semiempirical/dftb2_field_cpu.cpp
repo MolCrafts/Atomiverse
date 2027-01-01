@@ -10,6 +10,14 @@ namespace
 {
 using namespace atv_perf;
 
+// Python DFTB2.calc_forces vs DFTB+ 26.1, mio-1-1, 0 K, SCC 1e-10 e from
+// neutral atoms. Both used (0.02, -0.01, 0.02) V/Å at the Cartesian origin.
+// Scale --size through 4, 6, 7 and 8. At 8 (512 waters, 3072 orbitals) the
+// next cube projects above 120 s with cubic diagonalization cost.
+// AMD EPYC 9754, one active thread each by CPU ticks, one-minute load 10-39.
+// Best of five alternating pairs after warm-up: Python 91.8485 s, DFTB+ 26.1
+// 107.5489 s. Each pair checked energy, atomic charges and signed forces.
+// The native case defaults to 7 because a cold call at 8 exceeded 120 s.
 ATV_PERF_CASE(s, {"semiempirical.dftb2-field-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
@@ -50,7 +58,9 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-field-cpu",
     s.measure(1, "call", run);
     s.metric("energy", method.last_energy(), "eV");
     s.metric("scc_iterations", method.last_scc_iterations(), "count");
-    double fx = 0., fy = 0., fz = 0.;
+    double fx = 0.;
+    double fy = 0.;
+    double fz = 0.;
     for (int atom = 0; atom < a; ++atom)
     {
         fx += frame.span(kAtom_fx)[atom];
