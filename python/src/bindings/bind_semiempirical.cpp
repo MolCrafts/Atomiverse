@@ -600,6 +600,7 @@ void bind_semiempirical(nb::module_& m)
                             "For a neutral molecule pass electronic_temperature [K] to obtain Mermin free "
                             "energy and its forces. Ions and clusters with an explicit temperature use the "
                             "published Hubbard derivatives. Otherwise call set_hubbard_derivatives. "
+                            "For a lattice, calc_stress uses the sampling set by set_k_points. "
                             "Both 3ob boundaries use hydrogen damping with exponent 4.0 by default. "
                             "MD, Minimize, MC and Hessian borrow the method via set_evaluator. "
                             "Give NEB one method per image. "

@@ -656,8 +656,8 @@ void DFTB3::calc_forces(Frame& frame) { evaluate_(frame, true, nullptr); }
 
 std::array<double, 6> DFTB3::calc_stress(Frame& frame)
 {
-    if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice || mesh_)
-        throw std::invalid_argument("DFTB3: stress requires a ThreeOb lattice at Gamma");
+    if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice)
+        throw std::invalid_argument("DFTB3: stress requires a ThreeOb lattice");
     std::array<double, 6> stress{};
     evaluate_(frame, false, nullptr, &stress);
     return stress;
