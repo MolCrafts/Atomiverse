@@ -98,6 +98,7 @@ semiempirical.gfn1-alpb,semiempirical/gfn1-alpb
 semiempirical.gfn2,semiempirical/gfn2
 semiempirical.gfn2-open-shell,semiempirical/gfn2
 semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization
+semiempirical.gfn2-spin-doublet,semiempirical/gfn2-spin-polarization
 semiempirical.ipea,semiempirical/ipea-xtb
 semiempirical.mndo,semiempirical/mndo
 semiempirical.pm3,semiempirical/pm3
@@ -137,6 +138,7 @@ md.rigid-nvt-translation,molecular-dynamics/general-rigid-bodies
 scf.wb97x,dft/molecular-ωb97x
 md.wall-harmonic,force-fields/fixed-harmonic-wall-wall-harmonic
 potentials.reaxff-bonds,force-fields/reaxff-corrected-bond-orders-and-bond-energy
+semiempirical.dftb2-3ob-kmesh,semiempirical/multi-k-periodic-dftb2
 semiempirical.dftb2-3ob-periodic,semiempirical/γ-point-periodic-dftb2
 md.adaptive-timestep,molecular-dynamics/adaptive-timestep
 potentials.pair-born-gauss,force-fields/born-mayer-with-gaussian-attraction
@@ -266,6 +268,7 @@ potentials.pair-morse-smooth-linear,force-fields/force-shifted-morse-morse-smoot
 potentials.electrode-slab-field,electrodes/normal-field-in-open-z-gaussian-electrode-cells
 semiempirical.dftb2-d3-atm,semiempirical/dftb-d3-triclinic-cell
 semiempirical.dftb2-d3-bj,semiempirical/dftb-d3-triclinic-cell
+semiempirical.dftb2-d4,semiempirical/molecular-dftb2-d4
 scf.periodic-oniom,multiscale/periodic-pme-qm-mm
 scf.uadc-cvs-ip,excited-states/unrestricted-cvs-ip-adc-2
 potentials.mbar-reduced,sampling/mbar-absolute-solvation-bar-campaigns
@@ -299,6 +302,7 @@ semiempirical.gfn0-ps,semiempirical/gfn0
 scf.uhf-x2c,hartree-fock/x2c-one-electron
 scf.resp-two-stage,multiscale/two-stage-resp-with-equivalent-and-frozen-sites
 semiempirical.dftb2-3ob-charge,semiempirical/dftb2-scc
+semiempirical.dftb2-3ob-spin,semiempirical/molecular-3ob-spin-dftb2
 potentials.ewald-direct-slab,force-fields/direct-ewald-pme-spme
 potentials.born-solvent-hct,multiscale/hct-generalized-born-with-ace
 md.electrode-aspc,electrodes/charge-aspc-predictor
@@ -365,6 +369,7 @@ scf.dhf-gaunt,hartree-fock/dhf-gaunt
 scf.romp2-gradient,post-hf/romp2-gradient
 scf.rks-d4,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces
 scf.uks-d4,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces
+semiempirical.dftb2-shell-scc,semiempirical/molecular-shell-resolved-scc
 semiempirical.dftb2-onsite,semiempirical/on-site-correction
 potentials.angle-cosine-shift-exp,force-fields/exponentially-shifted-cosine-angle-cosine-shift-exp
 md.nph,molecular-dynamics/nph-lammps-fix-nph
@@ -378,6 +383,7 @@ potentials.lj-phonon-polarizations,dft/phonon-dynamical-matrices-and-complex-pol
 potentials.tersoff-mod-c,force-fields/modified-tersoff-with-cutoff-weighted-repulsion-offset
 semiempirical.stda-xtb,excited-states/stda-stddft-stda-xtb
 potentials.bond-fene-nm,force-fields/generalized-fene-bond-fene-nm
+semiempirical.dftb0-fermi,semiempirical/dftb0-molecular-fermi-filling
 semiempirical.dftb0-3ob,semiempirical/dftb0
 semiempirical.dftb0-charge,semiempirical/dftb0-charge
 scf.rt-tdhf-uhf,excited-states/real-time-tdhf-uhf
@@ -428,6 +434,7 @@ potentials.improper-cosine-squared,force-fields/cosine-squared-improper
 potentials.hybrid-bonded,force-fields/hybrid-bonded-styles
 scf.gks-multicollinear-pbe,dft/molecular-dft-u-δscf-dft-gks
 semiempirical.dftb2-fermi-periodic,semiempirical/multi-k-periodic-dftb2
+semiempirical.dftb2-field,semiempirical/dftb2-molecular-electric-field
 potentials.angle-cross,force-fields/stretch-stretch-and-stretch-bend-angle-cross
 potentials.bond-nonlinear,force-fields/nonlinear-bond
 scf.mbd-forces,dft/molecular-mbd-rsscs
