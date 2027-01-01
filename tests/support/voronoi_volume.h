@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <gtest/gtest.h>
+#include <limits>
 #include <numeric>
 #include <random>
 #include <span>
@@ -34,14 +35,15 @@ inline void compare_voronoi_volumes(const ATV::cpu::Frame& frame, std::span<cons
 }
 
 template <class Method>
-void check_volumes(const ATV::cpu::Frame& frame, std::span<const double> expected, double tolerance)
+void check_volumes(const ATV::cpu::Frame& frame, std::span<const double> expected,
+                   double absolute_limit = std::numeric_limits<double>::max())
 {
     const auto v = Method{}.volumes(frame);
     ASSERT_EQ(v.size(), expected.size());
     for (std::size_t i = 0; i < v.size(); ++i)
     {
         EXPECT_GT(v[i], 0);
-        EXPECT_NEAR(v[i], expected[i], tolerance);
+        EXPECT_NEAR(v[i], expected[i], std::min(absolute_limit, 1e-9 * expected[i]));
     }
     if constexpr (std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
     {
@@ -196,13 +198,7 @@ void check_oblique_cells()
             x[1] = axis++ == fixed ? 0 : gap;
             x[2] = -x[1];
         }
-        const auto v = Method{}.volumes(f);
-        ASSERT_EQ(v.size(), 3u);
-        EXPECT_NEAR(v[0], central, 1e-9 * central);
-        EXPECT_NEAR(v[1], outer, 1e-9 * outer);
-        EXPECT_NEAR(v[2], outer, 1e-9 * outer);
-        if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
-            compare_voronoi_volumes(f, v);
+        check_volumes<Method>(f, std::array{central, outer, outer});
     }
 
     // Adding one axial site clips the strip to height L/2. Two at
@@ -242,16 +238,7 @@ void check_oblique_cells()
                     x[row] = points[row][axes[component]];
                 ++component;
             }
-            const auto v = Method{}.volumes(frame);
-            ASSERT_EQ(v.size(), static_cast<std::size_t>(sites));
-            for (std::size_t row = 0; row < v.size(); ++row)
-            {
-                EXPECT_GT(v[row], 0);
-                EXPECT_NEAR(v[row], expected[row], 1e-9 * expected[row]);
-            }
-            EXPECT_NEAR(std::accumulate(v.begin(), v.end(), 0.), frame.box.volume(), 1e-10 * frame.box.volume());
-            if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
-                compare_voronoi_volumes(frame, v);
+            check_volumes<Method>(frame, std::span(expected).first(sites));
         } while (std::ranges::next_permutation(axes).found);
     }
 
@@ -282,15 +269,8 @@ void check_oblique_cells()
                 x[1] = offset[axes[d++]] * unit;
                 x[2] = -x[1];
             }
-            const auto v = Method{}.volumes(f);
-            ASSERT_EQ(v.size(), 3u);
-            EXPECT_NEAR(v[0], volume, 1e-9 * volume);
             const double outside = (f.box.volume() - volume) / 2;
-            EXPECT_NEAR(v[1], outside, 1e-9 * outside);
-            EXPECT_NEAR(v[2], outside, 1e-9 * outside);
-            EXPECT_NEAR(std::accumulate(v.begin(), v.end(), 0.), f.box.volume(), 1e-10 * f.box.volume());
-            if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
-                compare_voronoi_volumes(f, v);
+            check_volumes<Method>(f, std::array{volume, outside, outside});
         } while (std::ranges::next_permutation(axes).found);
     }
 
