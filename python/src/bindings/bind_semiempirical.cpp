@@ -496,6 +496,11 @@ void bind_semiempirical(nb::module_& m)
     bind_cell_stress(gfn2);
     bind_last_results(gfn2);
     bind_last_scc(gfn2);
+    gfn2.def(
+            "last_orbital_energies", [](const GFN2& method) { return to_vector_array(method.last_orbital_energies()); },
+            "Ascending levels [eV], alpha for separate spin channels. Owned copy, empty without a result.")
+        .def("last_homo_lumo_gap", &GFN2::last_homo_lumo_gap,
+             "Gap [eV] at the integer alpha count before smearing. NaN without a spectrum or frontier pair.");
     bind_last_thermal(gfn2);
 
     nb::class_<SlaterKosterSet>(m, "SlaterKosterSet",
@@ -762,6 +767,8 @@ void bind_semiempirical(nb::module_& m)
                             "integrals, with the atomic charges relaxed self-consistently. Costs "
                             "roughly a thousandth of a Gaussian-basis DFT solve and agrees with "
                             "reference energies on the same parameter set.\n\n"
+                            "For mio clusters with atomic SCC and atomic spin, P and S use s, p and d orbitals. "
+                            "See required mio-1-1 citations in benchmarks/perf/semiempirical/MIO.md.\n\n"
                             "SK set, boundary, charge, multiplicity and temperature are given at "
                             "construction, the other settings through the set_* methods. The same "
                             "object is a force source for MD and geometry optimisation.");

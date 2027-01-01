@@ -84,6 +84,15 @@ class GFN2 : public cpu::Semiempirical,
     /// @return Temperature [K].
     [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
 
+    /// @brief Accepted SCC eigenvalues in ascending order, including virtual levels.
+    /// @return Spatial levels [eV] (alpha for separate spin channels), empty without a result.
+    ///         Valid until the next evaluation or change of settings.
+    [[nodiscard]] std::span<const double> last_orbital_energies() const { return orbital_energies_; }
+
+    /// @brief Level spacing at the integer alpha electron count before thermal smearing.
+    /// @return Gap [eV], or NaN without a result or when either frontier level is absent.
+    [[nodiscard]] double last_homo_lumo_gap() const;
+
     /// @brief Spin-summed occupations, by level index within each spin channel.
     /// @return Electrons per orbital [e], empty without a result.
     [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
@@ -250,6 +259,7 @@ class GFN2 : public cpu::Semiempirical,
     DftbBoundary boundary_;
     double spin_scale_;
     double electronic_temperature_;
+    std::vector<double> orbital_energies_;
     std::vector<double> occupations_;
     double entropy_ = 0, internal_energy_ = 0;
     std::array<double, 3> electric_field_{};

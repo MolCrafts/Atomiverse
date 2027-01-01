@@ -20,7 +20,7 @@ using Cplx = std::complex<double>;
 using linalg::CplxMatrix;
 
 /// Row of the mio element table.
-/// @throws std::runtime_error for an element outside H/C/N/O.
+/// @throws std::runtime_error for an element outside H/C/N/O/P/S.
 const DftbElementRow& element_row(int z);
 
 /// mio-1-1 pair cutoff [Å] (SK grid + distFudge).

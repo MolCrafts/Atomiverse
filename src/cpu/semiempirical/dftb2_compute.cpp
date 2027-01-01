@@ -81,6 +81,13 @@ class PeriodicRows
 };
 } // namespace
 
+bool DFTB2::molecular_scc_rows() const
+{
+    // The basis is known after build, before the runtime configures full rows.
+    return range_separation_ || imported_set() != nullptr || shell_resolved_scc_ || workspace_->has_d_shell ||
+           (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
+}
+
 void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_step, const LaunchContext* mounted)
 {
     workspace_->band_frame.reset();

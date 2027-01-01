@@ -240,6 +240,9 @@ DFTB0 = _cpp.DFTB0
 GFN0 = _cpp.GFN0
 
 #: SCC-DFTB2 for H/C/N/O — Elstner et al., Phys. Rev. B 58, 7260 (1998).
+#: Molecular mio also includes P and S with all nine s, p and d orbitals.
+#: Use ``boundary=atv.semiempirical.DftbBoundary.cluster`` and atomic SCC.
+#: See ``benchmarks/perf/semiempirical/MIO.md`` for the required citations.
 #:
 #: A tight-binding valence Hamiltonian built from tabulated two-centre
 #: integrals with the atomic charges relaxed self-consistently. Like AM1 it
