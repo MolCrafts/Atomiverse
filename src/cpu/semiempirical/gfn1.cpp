@@ -123,8 +123,7 @@ struct ThermalScc
     std::unique_ptr<internal::FactoredOrbitals> orbitals;
     std::unique_ptr<internal::Gfn1Filling> filling;
     internal::Gfn1Predictor predictor;
-    std::vector<internal::Gfn1Filling::OverlapRange> support;
-    bool panel_density = false;
+    int overlap_band = 0;
     double target = 0, tolerance = 0;
     double shell_boost = 0, relaxation = 0;
     internal::SccResidual criterion{out.residual, tolerance};
@@ -139,7 +138,6 @@ struct ThermalScc
         for (auto* matrix : {&H, &out.P, &out.W})
             matrix->resize(sys.S.shape());
         ao_shift.resize(n);
-        support.resize(n);
         q_out.resize(sys.n_sh);
         q_at.resize(sys.n_at);
         out.V.resize(sys.n_sh);
@@ -202,14 +200,7 @@ struct ThermalScc
                                                        return filling->active_columns();
                                                    });
                                                    orbitals->backtransform(H, filling->active_columns());
-                                                   if (panel_density)
-                                                   {
-                                                       filling->density(H, out.P, false, support);
-                                                   }
-                                                   else
-                                                   {
-                                                       filling->density(H, out.P, false);
-                                                   }
+                                                   filling->density(H, out.P, false, overlap_band);
                                                }});
         scc.on(Phase::charges).add(SccStep{Phase::charges, "scc_charges", [this] {
                                                auto& q = out.q;
@@ -221,14 +212,9 @@ struct ThermalScc
                                                    for (int ia = 0; ia < si.nao; ++ia)
                                                    {
                                                        const int mu = si.ao0 + ia;
-                                                       const auto [first, end] = support[mu];
-                                                       for (int nu = first; nu < end; ++nu)
-                                                       {
-                                                           // A gap between contacts can lie outside the reflected panel.
-                                                           const double overlap = sys.S(nu, mu);
-                                                           if (overlap != 0.)
-                                                               pop += out.P(nu, mu) * overlap;
-                                                       }
+                                                       const int end = std::min(sys.n_ao, mu + overlap_band + 1);
+                                                       for (int nu = std::max(0, mu - overlap_band); nu < end; ++nu)
+                                                           pop += out.P(nu, mu) * sys.S(nu, mu);
                                                    }
                                                    out.electron_count += pop;
                                                    // Electron excess Δn = pop − n0 (DFTB2 / GFN2 SCC).
@@ -301,28 +287,21 @@ struct ThermalScc
         shell_boost = 1 - mix_beta; // Neutral relaxation 1 - (1 - β)².
         // S = L L^T is independent of the SCC charge shifts.
         orbitals->factor(sys.S);
-        // A distant contact widens only its own panel. Compare the number
-        // of dot products for these rectangles with the dense lower triangle.
-        const int n = sys.n_ao;
-        constexpr int width = internal::Gfn1Filling::panel_width;
-        int entries = 0;
-        for (int j = 0; j < n; j += width)
+        // Measure exact support once. Wide panels cost more than dense SYRK.
+        overlap_band = 0;
+        for (int j = 0; j < sys.n_ao; ++j)
         {
-            const int limit = std::min(n, j + width);
-            int last = limit;
-            for (int k = j; k < limit; ++k)
+            for (int i = sys.n_ao - 1; i > j + overlap_band; --i)
             {
-                auto& range = support[k];
-                range = {0, n};
-                while (range.first < k && sys.S(range.first, k) == 0.)
-                    ++range.first;
-                while (range.end > k + 1 && sys.S(range.end - 1, k) == 0.)
-                    --range.end;
-                last = std::max(last, range.end);
+                if (sys.S(i, j) != 0.)
+                {
+                    overlap_band = i - j;
+                    break;
+                }
             }
-            entries += (limit - j) * (last - j);
         }
-        panel_density = entries < n * (n + 1) / 2;
+        if (overlap_band + 128 >= sys.n_ao / 2)
+            overlap_band = sys.n_ao - 1;
         out.residual = 0;
         out.iterations = static_cast<int>(scc.run_nested(host.context(), host.frame(), max_iter));
         if (!scc.converged())
@@ -333,7 +312,7 @@ struct ThermalScc
         }
 
         // H0 and its derivatives can extend beyond nonzero overlaps.
-        if (panel_density)
+        if (overlap_band < sys.n_ao - 1)
             filling->density(H, out.P, false);
         // At fixed N the occupation derivative cancels against -T dS.
         if (want_grad)
