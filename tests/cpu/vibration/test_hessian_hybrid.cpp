@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "atomiverse/core/stage.h"
+#include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/pbc.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/gfn0.h"
@@ -55,6 +56,7 @@ TEST(Hessian, DisplaceStepRestoresReferenceImagesAfterWrapping)
     auto water = atv_test::semiempirical::make_water();
     cpu::md::wrap_owned(water, water.nlocal());
     cpu::Context ctx;
+    ctx.units = units::from_style("metal");
     cpu::vib::HessianWorkspace ws;
     ws.allocate(water.nlocal());
     cpu::vib::ReferenceGeometry{&ws}.launch({ctx, water});
@@ -77,6 +79,7 @@ TEST(Hessian, MassWeightingUsesContinuousPositionsForRotationProjection)
     water.span(kAtom_x)[2] = -0.25;
     cpu::md::wrap_owned(water, water.nlocal());
     cpu::Context ctx;
+    ctx.units = units::from_style("metal");
     cpu::vib::HessianWorkspace ws;
     ws.allocate(water.nlocal());
     cpu::vib::ReferenceGeometry{&ws}.launch({ctx, water});
