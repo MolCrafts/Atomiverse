@@ -193,7 +193,26 @@ TEST(GFN1, BuildRejectsSolventWithoutNeighborList)
 TEST(GFN1, LaunchRejectsUnsupportedElement)
 {
     GFN1 g;
-    qm::expect_launch_rejects_fluorine(g, {"Z=9", "H/C/N/O"});
+    auto frame = qm::make_h2();
+    frame.span(kAtom_atomic_number)[1] = 35;
+    cpu::Context ctx;
+    g.build({ctx, frame});
+    qm::expect_throw_has<std::runtime_error>([&] { g.launch({ctx, frame, 0, 0}); },
+                                             {"unsupported element Z=35", "H/C/N/O/F/P/S/Cl"});
+}
+
+TEST(GFN1, LaunchRejectsFluorineAndChlorineOnLattice)
+{
+    for (int z : {9, 17})
+    {
+        auto frame = qm::make_h2();
+        frame.span(kAtom_atomic_number)[1] = z;
+        cpu::Context ctx;
+        GFN1 method(0, 1, 300, DftbBoundary::lattice);
+        method.build({ctx, frame});
+        qm::expect_throw_has<std::invalid_argument>([&] { method.launch({ctx, frame, 0, 0}); },
+                                                    {"GFN1 lattice", "cluster boundary"});
+    }
 }
 
 TEST(GFN1, LaunchRejectsIncompatibleSpin)
@@ -314,6 +333,40 @@ TEST(Gfn1, PrepareBasisCountsThirdPeriodOrbitalsAndValenceElectrons)
     }
 }
 
+TEST(Gfn1, PrepareBasisAssignsHalogenShellsAndElectronExcessParameters)
+{
+    // Grimme et al., JCTC 2017. The GFN1 cubic coefficient uses positive charge.
+    namespace detail = cpu::semiempirical::internal;
+    detail::Gfn1System sys;
+    const int z[] = {9, 17};
+    detail::prepare_basis(sys, z, 2, 0, 1);
+    ASSERT_EQ(sys.n_sh, 5);
+    EXPECT_EQ(sys.n_ao, 13);
+    EXPECT_EQ(sys.n_occ, 7);
+    EXPECT_EQ(sys.sh[2].ao0, 4);
+    for (int first : {0, 2})
+    {
+        const auto& s = sys.sh[first];
+        const auto& p = sys.sh[first + 1];
+        EXPECT_EQ(s.prim.size(), 6u);
+        EXPECT_EQ(p.prim.size(), 6u);
+        EXPECT_EQ(s.n0, 2.);
+        EXPECT_EQ(p.n0, 5.);
+        EXPECT_TRUE(s.valence);
+        EXPECT_TRUE(p.valence);
+        EXPECT_DOUBLE_EQ(s.gam3, first == 0 ? -0.1615037 : -0.1);
+        EXPECT_EQ(s.gam3, p.gam3);
+    }
+    EXPECT_DOUBLE_EQ(sys.sh[1].hardness, 0.788194 * 0.9172648);
+    EXPECT_DOUBLE_EQ(sys.sh[3].hardness, 0.519712 * 0.5518159);
+    const auto& d = sys.sh[4];
+    EXPECT_DOUBLE_EQ(d.hardness, 0.519712);
+    EXPECT_EQ(d.prim.size(), 4u);
+    EXPECT_EQ(d.nao, 5);
+    EXPECT_EQ(d.n0, 0.);
+    EXPECT_TRUE(d.valence);
+}
+
 TEST(Gfn1Basis, HscalePairIncludesValenceAndPolarizationCouplingsToD)
 {
     // GFN1 Hamiltonian, Grimme et al. JCTC 2017. Equal electronegativities
@@ -327,6 +380,9 @@ TEST(Gfn1Basis, HscalePairIncludesValenceAndPolarizationCouplingsToD)
     EXPECT_DOUBLE_EQ(basis::hscale_pair(p, 2, p, 2), 2.);
     EXPECT_DOUBLE_EQ(basis::hscale_pair(s, 2, h, 1), 2.425);
     EXPECT_DOUBLE_EQ(basis::hscale_pair(h, 1, p, 2), 2.425);
+    const auto& f = basis::element_row(9);
+    const auto& cl = basis::element_row(17);
+    EXPECT_DOUBLE_EQ(basis::hscale_pair(f, 1, cl, 2), 2.125 * (1. - 0.007 * 0.82 * 0.82));
     EXPECT_DOUBLE_EQ(basis::hscale_pair(p, 2, s, 2), 2. * (1. - 0.007 * 0.39 * 0.39));
 }
 
