@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -53,7 +54,7 @@ inline bool operator==(const std::variant<DftbSkSet, SlaterKosterSet>& set, Dftb
 ///   (`basis_data/dftb_mio_sk_tables.h`).
 ///   For a cluster with atomic SCC and atomic spin, P and S add a full
 ///   s/p/d basis. Use a full NeighborList spanning the molecule when mounted.
-///   On-site corrections and TD response require the s/p basis.
+///   On-site corrections, orbital FLL and TD response require the s/p basis.
 ///   **Γ-point PBC** (`DftbBoundary::lattice`): lattice-summed H⁰/S and
 ///   repulsive within the SK cutoffs, and an **Ewald-summed** γ, since the 1/R
 ///   half of the SCC kernel is only conditionally convergent. Use
@@ -138,10 +139,10 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return True, including analytic forces for molecular LC-DFTB.
     bool provides_force() const override { return true; }
     /// @brief Declare the cell virial supplied by the configured Hamiltonian.
-    /// @return False for LC, on-site corrections or for +U outside a Γ lattice.
+    /// @return False for LC, on-site corrections or for equal-filling +U outside a Γ lattice.
     bool provides_system_stress() const override;
 
-    /// @brief LC, imported SKF, GBSA, shell SCC, mio P/S, open-shell 3ob and D4 need a full list spanning the molecule.
+    /// @brief LC, imported SKF, GBSA, shell SCC, FLL, mio P/S, open-shell 3ob and D4 need a full molecular list.
     ///        Periodic 3ob and D3 share one full image list.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
@@ -272,6 +273,15 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Shell integrals [Ha], or nullopt when disabled.
     [[nodiscard]] const std::optional<std::vector<DftbOnsiteIntegral>>& onsite_correction() const { return onsite_; }
 
+    /// @brief Select local orbital blocks for self-consistent fully localized limit (FLL) +U.
+    /// @param blocks Atomic number to ("s", "p" or "sp", U-J in eV). Empty disables FLL.
+    ///        A joint sp block includes the s-p coherences. Hydrogen has only s.
+    /// @throws std::invalid_argument Outside restricted mio H/C/N/O clusters at 0 K, for invalid
+    ///         blocks or in combination with LC, on-site integrals or equal-filling U.
+    void set_hubbard_correction(std::map<int, std::pair<std::string, double>> blocks);
+    /// @return FLL shell blocks and U-J [eV] by atomic number.
+    [[nodiscard]] const auto& hubbard_correction() const { return hubbard_correction_; }
+
     /// @brief Resolve molecular mio SCC fluctuations by valence shell.
     /// @param enabled Mix s and p populations separately using mio-1-1 Hubbard
     ///        energies and neutral occupations. Independent of spin resolution.
@@ -279,7 +289,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Whether SCC mixes one fluctuation per shell.
     [[nodiscard]] bool shell_resolved_scc() const { return shell_resolved_scc_; }
     /// @brief Gross Mulliken electron populations, in atom order and then s, p.
-    /// @return Populations [e], s only for H. Empty without a shell SCC result.
+    /// @return Populations [e], s only for H. Available with shell SCC or FLL.
     [[nodiscard]] const std::vector<double>& last_shell_populations() const { return last_shell_populations_; }
 
     /// @brief Set the on-site parameters that go with the spin and Hubbard terms.
@@ -369,7 +379,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param frame Geometry; kStress receives the extensive virial [eV].
     /// @return Intensive Voigt stress in Frame pressure units [eV/Å³ without
     ///         units].
-    /// @throws std::runtime_error for +U outside a Γ-only lattice.
+    /// @throws std::runtime_error for equal-filling +U outside a Γ-only lattice.
     std::array<double, 6> calc_stress(Frame& frame);
 
     using cpu::Driver<ATV::scc::Phase>::build;
@@ -506,7 +516,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// `last_internal_energy() - last_e_rep() - last_e_disp()`.
     double last_e_rep() const { return in_frame_units_(e_rep_); }
 
-    /// @brief Last DFTB+U Dudarev correction (0 when all `u_eff` are 0).
+    /// @brief Last FLL or equal-filling correction in frame energy units.
     double last_e_u() const { return in_frame_units_(e_u_); }
 
     /// @brief Largest absolute SCC input-output change at exit [e] over atomic
@@ -625,6 +635,7 @@ class DFTB2 : public cpu::Semiempirical,
     bool shell_resolved_scc_ = false;
     std::vector<double> last_shell_populations_;
     std::array<double, 96> u_eff_{};
+    std::map<int, std::pair<std::string, double>> hubbard_correction_;
     std::optional<std::vector<DftbOnsiteIntegral>> onsite_;
     std::optional<double> range_separation_;
     double e_exchange_ = 0;

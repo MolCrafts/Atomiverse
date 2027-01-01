@@ -156,6 +156,7 @@ semiempirical.dftb2-d4,semiempirical/molecular-dftb2-d4,DFTB+,--size 176 --threa
 semiempirical.dftb2-kpoints,semiempirical/multi-k-periodic-dftb2,DFTB+,
 semiempirical.dftb2-sk-import,semiempirical/dftb2-molecular-skf-import,DFTB+,--size 100 --threads 1
 semiempirical.dftb2-u-kmesh,semiempirical/dftb-u,DFTB+,--size 2 --threads 1
+semiempirical.dftb2-u-shell,semiempirical/molecular-orbital-dftb-u,DFTB+,--size 272 --threads 1
 semiempirical.gfn0-forces,semiempirical/gfn0,xtb,--size 256
 semiempirical.gfn1,semiempirical/gfn1,xtb,--size 88
 semiempirical.gfn1-alpb,semiempirical/gfn1-alpb,xtb,--variant peptide --size 120 --threads 1
