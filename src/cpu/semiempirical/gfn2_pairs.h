@@ -47,7 +47,7 @@ inline bool within_cutoff(const Gfn2Position& a, const Gfn2Position& b, const Bo
     // nonzero parts in increasing magnitude, so the last gives the sign.
     // Each component has two endpoints and up to three split cell products.
     // Its square has at most 8 * 9 / 2 products, the cutoff square three.
-    std::array<double, 2 * (3 * 36 + 3)> parts{};
+    std::array<double, std::size_t{2} * (3 * 36 + 3)> parts{};
     std::size_t size = 0;
     auto add = [&](double term) {
         std::size_t kept = 0;
