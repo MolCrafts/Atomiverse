@@ -3,6 +3,16 @@
 /// Coordinates in Angstrom. For DFTB+ 26.1 use Bohr (multiply by 1.8897261245650618),
 /// mio-1-1 v1.1.0, H=s, C/N/O=p, P/S=d, SCC at 0 K, mixing 0.3, tolerance 1e-10 e,
 /// CalculateForces and WriteResultsTag. See MIO.md for data attribution.
+///
+/// At --size 32 the chain has 867 atoms and 2726 orbitals. Scaling in
+/// four-repeat increments projected 145 s for the next size (120 s limit).
+/// AMD EPYC 9754, GCC 15.2.0 Release FP64, one active thread per program
+/// verified by CPU time and affinity. One-minute load samples ranged from
+/// 38 to 73 during measurement. After one warm pair, the best of five
+/// alternating Python DFTB2.calc_forces calls and DFTB+ 26.1 processes
+/// took 85.335 s and 96.281 s respectively. Each pair started from neutral
+/// atoms and checked energy, all atomic charges and signed force components
+/// within 1e-5 eV, 1e-5 e and 1e-4 eV/Angstrom.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
