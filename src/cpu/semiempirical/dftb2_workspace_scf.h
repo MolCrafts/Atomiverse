@@ -132,6 +132,23 @@ class DFTB2::Workspace::BlockVariables final : public internal::dftb2::ScfVariab
     internal::dftb2::OnsiteBlocks& blocks_;
 };
 
+/// Iterates the density matrix minus the neutral atoms. The charges in `mix_in` follow from it.
+class DFTB2::Workspace::DensityVariables final : public internal::dftb2::ScfVariables
+{
+  public:
+    DensityVariables(Workspace& workspace, internal::dftb2::DensityChange& density, double mix);
+    [[nodiscard]] internal::dftb2::ScfPopulations populations() const override;
+    double measure(internal::dftb2::ScfOrbitals& orbitals) override;
+    void accept() override;
+    void mix(internal::dftb2::ScfOrbitals& orbitals) override;
+
+  private:
+    void charges(const linalg::RealMatrix& change, std::vector<double>& out);
+
+    Workspace& w_;
+    internal::dftb2::DensityChange& density_;
+};
+
 /// The charge loop with the terms of one geometry.
 class DFTB2::Workspace::Scf
 {
@@ -178,6 +195,7 @@ class DFTB2::Workspace::Scf
     std::vector<std::unique_ptr<internal::dftb2::ScfTerm>> owned_;
     std::vector<internal::dftb2::ScfTerm*> terms_;
     internal::dftb2::ScfTerm* charge_;
+    internal::dftb2::ScfTerm* exchange_ = nullptr;
     std::unique_ptr<internal::dftb2::ScfVariables> variables_;
     internal::dftb2::ScfPotential potential_;
 };

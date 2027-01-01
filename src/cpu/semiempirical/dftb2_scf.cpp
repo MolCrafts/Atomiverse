@@ -1,6 +1,7 @@
 /// @file src/cpu/semiempirical/dftb2_scf.cpp
 /// @brief The DFTB2 charge loop and the populations that it iterates.
 #include "dftb2_term_charge.h"
+#include "dftb2_term_exchange.h"
 #include "dftb2_term_external.h"
 #include "dftb2_term_onsite.h"
 #include "dftb2_term_solvent.h"
@@ -16,6 +17,7 @@ namespace ATV::cpu::semiempirical
 {
 using internal::dftb2::ChargeTerm;
 using internal::dftb2::EnergyTerms;
+using internal::dftb2::ExchangeTerm;
 using internal::dftb2::ExternalTerm;
 using internal::dftb2::FieldTerm;
 using internal::dftb2::OnsiteTerm;
@@ -38,6 +40,8 @@ DFTB2::Workspace::Scf::Scf(Workspace& workspace, ScfOrbitals& orbitals, const in
         add<SolventTerm>(w_.reaction);
     if (w_.onsite)
         add<OnsiteTerm>(*w_.onsite);
+    if (w_.lc)
+        exchange_ = add<ExchangeTerm>(gamma, w_.hubbard, w_.lc->density, w_.S, w_.lc->exchange, x, y, z);
     if (probe)
         add<ExternalTerm>(*probe);
 
@@ -86,7 +90,11 @@ void DFTB2::Workspace::Scf::start(const double* guess)
 SccOutcome DFTB2::Workspace::Scf::run(const internal::dftb2::SccLimits& limits, const double* guess, Runtime* host)
 {
     start(guess);
-    if (w_.onsite)
+    if (w_.lc)
+    {
+        variables_ = std::make_unique<DensityVariables>(w_, w_.lc->density, limits.mix);
+    }
+    else if (w_.onsite)
     {
         variables_ = std::make_unique<BlockVariables>(w_, *w_.onsite, limits.mix);
     }
@@ -116,6 +124,8 @@ double DFTB2::Workspace::Scf::energy(EnergyTerms& parts)
         total += part;
         if (term == charge_)
             parts.scc = part;
+        if (term == exchange_)
+            parts.exchange = part;
     }
     parts.band = orbitals_.band_energy();
     return total;

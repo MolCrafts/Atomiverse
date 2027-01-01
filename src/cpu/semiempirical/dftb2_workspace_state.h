@@ -8,6 +8,7 @@
 #include "dftb2_pairs.h"
 #include "dftb2_scc.h"
 #include "dftb2_scf.h"
+#include "dftb2_term_exchange.h"
 #include "dftb2_trial_charges.h"
 
 #include <array>
@@ -104,6 +105,7 @@ struct DFTB2::Workspace
     class PackedBlochSpace;
     class SiteVariables;
     class BlockVariables;
+    class DensityVariables;
     class Scf;
     internal::dftb2::ScfBasis basis;
     void prepare_scf_basis(std::span<const int> first, std::span<const double> valence, bool spins);
@@ -145,18 +147,14 @@ struct DFTB2::Workspace
     std::array<internal::SccStep, 5> stages;
     internal::SccResidual criterion;
 
-    struct LcDensity
+    /// State of LC-DFTB, which iterates the density matrix.
+    struct LcState
     {
-        std::vector<int> offsets, element, seen;
-        std::vector<double> reference, input, output;
-        linalg::RealMatrix gamma, long_range, delta, product, exchange;
+        internal::dftb2::DensityChange density;
+        internal::dftb2::ExchangeTerm::Storage exchange;
     };
-    std::optional<LcDensity> lc;
+    std::optional<LcState> lc;
     void prepare_lc(const Frame& frame);
-    double assemble_lc(const Frame& frame, const LaunchContext* mounted, const PairList& list, LcDensity& state);
-    void forces_lc(const Frame& frame, const LaunchContext& context, LcDensity& state);
-    double launch_lc(const Frame& frame, const LaunchContext* context, internal::dftb2::EnergyTerms& terms,
-                     Runtime* host, bool forces, bool stress);
 
     std::optional<internal::dftb2::OnsiteBlocks> onsite;
     // Independent thermal spin populations introduce additional slowly
@@ -191,7 +189,6 @@ struct DFTB2::Workspace
         return tables ? tables->element(z) : internal::element_3ob(z);
     }
     linalg::RealMatrix block_h, block_s;
-    std::optional<internal::ForceScratch3ob> force_3ob;
     std::vector<double> dV; // Potential of the mio +U response for each atom.
     static Box cell_in_angstrom(const Frame& frame);
     std::optional<internal::Dftb3KMesh> mesh_3ob;

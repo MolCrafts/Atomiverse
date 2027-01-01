@@ -165,8 +165,12 @@ GammaLattice::GammaLattice(std::vector<int> offsets, std::vector<double> hubbard
         block(a, 0.);
         for (int b : row)
         {
-            if (b > a)
-                block(b, std::hypot(x_[b] - x_[a], y_[b] - y_[a], z_[b] - z_[a]));
+            if (b < a)
+                continue;
+            const double r = std::hypot(x_[b] - x_[a], y_[b] - y_[a], z_[b] - z_[a]);
+            if (!(r > 1e-10))
+                throw std::invalid_argument("DFTB2: two atoms have the same position");
+            block(b, r);
         }
     }
 }

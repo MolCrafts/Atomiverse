@@ -40,15 +40,19 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, bool with_forces, bool 
     }
     prepare_scf_basis(first, valence, unpaired > 0);
     const double repulsive = assemble_3ob(images, molecule);
+    std::array<std::vector<double>, 3> angstrom;
+    for (int k = 0; k < 3; ++k)
+        angstrom[k].assign(xyz[k].data(), xyz[k].data() + n_at);
+    const auto& [x, y, z] = angstrom;
     std::optional<internal::GammaLattice> cluster;
     if (gamma_3ob)
     {
-        gamma_3ob->refresh_points(xyz[0].data(), xyz[1].data(), xyz[2].data(), images->box(), images);
+        gamma_3ob->refresh_points(x.data(), y.data(), z.data(), images->box(), images);
     }
     else
     {
         const Box open;
-        cluster.emplace(n_at, hardness.data(), xyz[0].data(), xyz[1].data(), xyz[2].data(), open, false, 1., 0.5);
+        cluster.emplace(n_at, hardness.data(), x.data(), y.data(), z.data(), open, false, 1., 0.5);
     }
     const auto& gamma = gamma_3ob ? *gamma_3ob : *cluster;
 

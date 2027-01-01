@@ -28,7 +28,8 @@
 namespace ATV::cpu::semiempirical::internal::dftb2
 {
 
-/// Atoms with their rows of the mio tables. Borrows species and positions [Å].
+/// Atoms with their rows of the mio tables, or of the ob2 tables in the same format.
+/// Borrows species and positions [Å].
 struct MioSystem
 {
     std::vector<const DftbElementRow*> elements;
@@ -38,9 +39,15 @@ struct MioSystem
     const StorageReal* y = nullptr;
     const StorageReal* z = nullptr;
     const cpu::Box* box = nullptr;
+    bool ob2 = false;
 
     MioSystem(int atoms, const int* numbers, const StorageReal* px, const StorageReal* py, const StorageReal* pz,
-              const cpu::Box& cell);
+              const cpu::Box& cell, bool long_range = false);
+    /// Table of the ordered pair of atoms.
+    [[nodiscard]] MioSkTable table(int a, int b) const
+    {
+        return ob2 ? ob2_table(species[a], species[b]) : MioSkTable(species[a], species[b]);
+    }
     [[nodiscard]] int atoms() const { return static_cast<int>(elements.size()); }
     [[nodiscard]] int orbitals() const { return first.back(); }
     [[nodiscard]] double valence() const;
@@ -65,17 +72,16 @@ class MioPairs
         if (gamma_.periodic())
             walk(a, a, 0.5, visit);
     }
-    [[nodiscard]] double cutoff(int a, int b) const { return table(a, b).cutoff(); }
+    [[nodiscard]] double cutoff(int a, int b) const { return system_.table(a, b).cutoff(); }
     void derivative(int a, int b, double dx, double dy, double dz, double r, linalg::RealMatrix (&dh)[3],
                     linalg::RealMatrix (&ds)[3]) const
     {
-        MioSketchPair{*system_.elements[a], *system_.elements[b]}.set_block_derivative(dx, dy, dz, r, dh, ds, 0, 0);
+        MioSketchPair{*system_.elements[a], *system_.elements[b]}.set_block_derivative(
+            dx, dy, dz, r, dh, ds, 0, 0, system_.table(a, b), system_.table(b, a));
     }
-    [[nodiscard]] double repulsive_slope(int a, int b, double r) const { return table(a, b).d_repulsive_dr(r); }
+    [[nodiscard]] double repulsive_slope(int a, int b, double r) const { return system_.table(a, b).d_repulsive_dr(r); }
 
   private:
-    [[nodiscard]] MioSkTable table(int a, int b) const { return {system_.species[a], system_.species[b]}; }
-
     template <class Visit>
     void walk(int a, int b, double weight, Visit& visit) const
     {

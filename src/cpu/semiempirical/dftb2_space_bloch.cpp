@@ -35,7 +35,6 @@ using internal::dftb2::Cplx;
 using internal::dftb2::CplxMatrix;
 using internal::dftb2::lattice_images_for;
 using internal::dftb2::MioSystem;
-using internal::dftb2::pair_rcut_A;
 using internal::dftb2::ScfPotential;
 using internal::dftb2::ScfTerms;
 
@@ -88,7 +87,6 @@ void build_h0_s_k(const MioSystem& system, const double kappa[3], CplxMatrix& H0
     const int n_ao = system.orbitals();
     const auto& el = system.elements;
     const auto& ao0 = system.first;
-    const auto* type = system.species;
     const auto* x = system.x;
     const auto* y = system.y;
     const auto* z = system.z;
@@ -126,7 +124,7 @@ void build_h0_s_k(const MioSystem& system, const double kappa[3], CplxMatrix& H0
             const auto xb = static_cast<double>(x[b]);
             const auto yb = static_cast<double>(y[b]);
             const auto zb = static_cast<double>(z[b]);
-            const double rcut = pair_rcut_A(ea, eb, type[a], type[b]);
+            const double rcut = system.table(a, b).cutoff();
             for (const auto& T : images)
             {
                 const double dx = xb + T.tx - xa;

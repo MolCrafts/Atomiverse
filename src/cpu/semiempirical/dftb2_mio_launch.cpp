@@ -13,19 +13,18 @@
 namespace ATV::cpu::semiempirical
 {
 using internal::dftb2::build_gamma;
-using internal::dftb2::element_row;
 using internal::dftb2::MioPairs;
 using internal::dftb2::MioSystem;
 using internal::dftb2::resolve_occupancy;
 
 internal::dftb2::MioSystem::MioSystem(int atoms, const int* numbers, const StorageReal* px, const StorageReal* py,
-                                      const StorageReal* pz, const cpu::Box& cell)
-    : first(1, 0), species(numbers), x(px), y(py), z(pz), box(&cell)
+                                      const StorageReal* pz, const cpu::Box& cell, bool long_range)
+    : first(1, 0), species(numbers), x(px), y(py), z(pz), box(&cell), ob2(long_range)
 {
     elements.reserve(atoms);
     for (int a = 0; a < atoms; ++a)
     {
-        elements.push_back(&element_row(numbers[a]));
+        elements.push_back(ob2 ? &ob2_row(numbers[a]) : &element_row(numbers[a]));
         first.push_back(first.back() + elements.back()->n_ao);
     }
 }
@@ -64,7 +63,8 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, bool with_forces, bool 
     }
     const MioSystem system(n_at, spin_species.data(), positions ? (*positions)[0].data() : f.span(kAtom_x).data(),
                            positions ? (*positions)[1].data() : f.span(kAtom_y).data(),
-                           positions ? (*positions)[2].data() : f.span(kAtom_z).data(), f.box);
+                           positions ? (*positions)[2].data() : f.span(kAtom_z).data(), f.box,
+                           method.range_separation_.has_value());
     const auto occupancy = resolve_occupancy(system.valence() - method.charge_, method.multiplicity_);
     pairs = occupancy.n_alpha;
     if (method.molecular_scc_rows() && !neighbors)
@@ -107,6 +107,9 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, bool with_forces, bool 
              [&](Scf& scf, const SccOutcome& outcome) {
                  out.terms.repulsive = repulsive;
                  energy = scf.energy(out.terms) + repulsive;
+                 owner->e_exchange_ = out.terms.exchange;
+                 if (lc && pairs > 0 && pairs < system.orbitals())
+                     owner->gap_ = eps(pairs) - eps(pairs - 1);
                  out.residual = outcome.residual;
                  out.iterations = outcome.iterations;
                  store_populations(displaced, out.dq, out.spin);

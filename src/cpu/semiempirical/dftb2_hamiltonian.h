@@ -24,13 +24,10 @@ using linalg::CplxMatrix;
 /// @throws std::runtime_error for an element outside H/C/N/O/P/S.
 const DftbElementRow& element_row(int z);
 
-/// mio-1-1 pair cutoff [Å] (SK grid + distFudge).
-inline double pair_rcut_A(const DftbElementRow& ea, const DftbElementRow& eb, int za, int zb)
-{
-    (void)ea;
-    (void)eb;
-    return internal::MioSkTable{za, zb}.cutoff();
-}
+/// Row and tables of the ob2 set, which LC-DFTB uses with the mio grid format.
+/// @throws std::invalid_argument for an element outside H/C/N/O.
+const DftbElementRow& ob2_row(int z);
+MioSkTable ob2_table(int za, int zb);
 
 struct LatVec
 {

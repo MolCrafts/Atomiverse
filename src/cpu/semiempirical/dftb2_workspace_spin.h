@@ -35,14 +35,15 @@ inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
         throw std::invalid_argument(
             "DFTB2: mio P and S need boundary=cluster, atomic SCC and atomic spin without on-site correction or FLL");
     }
-    if (owner->shell_resolved_scc_ || has_d_shell || fll)
+    if (owner->shell_resolved_scc_ || has_d_shell || fll || owner->range_separation_)
     {
         reference.clear();
         hubbard.clear();
         charge_offsets.assign(1, 0);
         for (int a = 0; a < frame.nlocal(); ++a)
         {
-            const auto& el = internal::dftb2::element_row(numbers[a]);
+            const auto& el = owner->range_separation_ ? internal::dftb2::ob2_row(numbers[a])
+                                                      : internal::dftb2::element_row(numbers[a]);
             reference.push_back(!owner->shell_resolved_scc_ || el.n_ao == 1 ? el.n_val : 2.);
             hubbard.push_back(el.hubbard_u);
             if (owner->shell_resolved_scc_ && el.n_ao > 1)

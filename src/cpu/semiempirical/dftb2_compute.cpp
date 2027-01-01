@@ -109,6 +109,8 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const bool multi_k = !k_points_.is_gamma_only();
     if (onsite_ && want_stress)
         throw std::invalid_argument("DFTB2: on-site correction does not support stress");
+    if (range_separation_ && want_stress)
+        throw std::invalid_argument("LC-DFTB does not support stress");
     if (any_u && want_stress && !provides_system_stress())
         throw std::runtime_error("DFTB2+U: stress needs boundary=lattice at Gamma");
 
@@ -153,11 +155,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const PeriodicRows rows(*this, f, extent, mounted);
     if ((want_forces || want_stress) && !host)
         w.prepare_force(f);
-    if (range_separation_)
-    {
-        set_energy_ev_(w.launch_lc(f, molecule.context(), terms, host, want_forces, want_stress));
-    }
-    else if (sk_set_ != DftbSkSet::MioSketch)
+    if (sk_set_ != DftbSkSet::MioSketch)
     {
         std::optional<internal::DftbImages> images;
         if (lattice_bc)

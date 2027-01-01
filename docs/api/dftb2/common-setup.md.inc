@@ -29,8 +29,11 @@ once the SCC shift is double-count subtracted.
 Hellmann–Feynman on \(\partial H^0\), Pulay energy-weighted density on
 \(\partial S\) plus the SCC (and spin) shift on \(\partial S\), the
 fixed-\(\Delta q\) \(\gamma\) gradient, and the repulsive derivative — in one
-spin-resolved assembly (`analytic_forces_stress` in
-`src/cpu/semiempirical/dftb2_forces.cpp`) that also emits the pair virial. A
+walk over the bonds (`add_pair_gradient` in
+`src/cpu/semiempirical/dftb2_pairs.h`) that also gives the strain derivative.
+Every further interaction (spin, field, solvent, on-site, long-range exchange) is
+one term in its own header `dftb2_term_<name>.h` with its potential, energy and
+gradient. The charge loop (`dftb2_scf.cpp`) does not name the parameter set. A
 converged SCC-DFTB2 density is stationary, so no coupled-perturbed term is
 needed and analytic vs re-SCC central FD is exact up to truncation. This is
 the DFTB+ force-module boundary (Hourahine et al., *J. Chem. Phys.* **152**,

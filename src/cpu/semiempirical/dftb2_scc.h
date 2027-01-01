@@ -34,6 +34,7 @@ struct EnergyTerms
     double band = 0;      ///< Σ_i n_i ε_i , band energy
     double scc = 0;       ///< ½ Σ γ Δq Δq , SCC energy
     double repulsive = 0; ///< pair repulsive energy
+    double exchange = 0;  ///< long-range exchange of LC-DFTB
 };
 
 /// Restricted Bloch orbitals from the accepted SCC iterate.

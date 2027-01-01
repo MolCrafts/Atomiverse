@@ -34,14 +34,14 @@ inline void DFTB2::Workspace::prepare_force(const Frame& frame)
 {
     if (frame.nlocal() == 0)
         return;
-    if (!lc)
+    if (owner->sk_set_ != DftbSkSet::MioSketch)
     {
-        if (owner->sk_set_ != DftbSkSet::MioSketch)
-            scaled.reserve(static_cast<std::size_t>(offsets_3ob.back()) * pairs);
-        return;
+        scaled.reserve(static_cast<std::size_t>(offsets_3ob.back()) * pairs);
     }
-    if (!force_3ob || !force_3ob->fits(lc->offsets.back(), pairs))
-        force_3ob.emplace(lc->offsets.back(), pairs);
+    else if (lc)
+    {
+        scaled.reserve(lc->density.reference.size() * pairs);
+    }
 }
 
 } // namespace ATV::cpu::semiempirical

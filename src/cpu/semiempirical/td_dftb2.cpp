@@ -25,9 +25,7 @@
 
 namespace ATV::cpu::semiempirical
 {
-using basis_data::DftbElementRow;
 using internal::dftb2::build_gamma;
-using internal::dftb2::element_row;
 using internal::dftb2::kDftbSpinHowto;
 using internal::dftb2::Occupancy;
 using internal::dftb2::resolve_occupancy;
