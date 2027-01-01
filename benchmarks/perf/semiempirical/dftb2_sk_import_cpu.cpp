@@ -1,5 +1,14 @@
 /// @file benchmarks/perf/semiempirical/dftb2_sk_import_cpu.cpp
 /// @brief Isolated urea, 0 K, atomic SCC 1e-10 e. Set ATV_SKF_DIR to the 3ob-3-1 directory.
+///
+/// On an AMD EPYC 9754, 100 urea molecules (800 atoms, 2000 orbitals), one
+/// active thread each. Best of five alternating pairs after one warm-up pair.
+/// Python SKF import, DFTB2 construction, calc_forces and reading energy and
+/// charges took 36.1726 s. DFTB+ 26.1 with Type2FileNames and results.tag
+/// took 47.8673 s including process startup. CPU time / wall time for the
+/// best calls was 0.997 and 0.994 respectively. Both used 3ob-3-1 without
+/// third order or dispersion. Each pair checked energy, charges and forces.
+/// atv_perf run --case semiempirical.dftb2-sk-import-cpu --size 100 --threads 1
 #include "../core/perf.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "urea.h"
