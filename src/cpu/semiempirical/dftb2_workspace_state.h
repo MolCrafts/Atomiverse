@@ -147,6 +147,7 @@ struct DFTB2::Workspace
     std::optional<LcDensity> lc;
     void prepare_lc(const Frame& frame);
     double assemble_lc(const Frame& frame, const LaunchContext* mounted, const PairList& list, LcDensity& state);
+    void forces_lc(const Frame& frame, const LaunchContext& context, LcDensity& state);
     double launch_lc(const Frame& frame, const LaunchContext* context, internal::dftb2::EnergyTerms& terms,
                      Runtime* host, bool forces, bool stress);
 

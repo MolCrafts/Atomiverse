@@ -74,6 +74,11 @@ class MioSketchPair
     void set_block_derivative(double dx, double dy, double dz, double r, linalg::RealMatrix (&dh0)[3],
                               linalg::RealMatrix (&ds)[3], int ia0, int ib0) const;
 
+    /// @brief Differentiate the same supplied forward and reverse grids as add_block.
+    void set_block_derivative(double dx, double dy, double dz, double r, linalg::RealMatrix (&dh0)[3],
+                              linalg::RealMatrix (&ds)[3], int ia0, int ib0, const MioSkTable& ab,
+                              const MioSkTable& ba) const;
+
   private:
     const basis_data::DftbElementRow& a_;
     const basis_data::DftbElementRow& b_;

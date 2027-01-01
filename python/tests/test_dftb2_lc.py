@@ -1,4 +1,4 @@
-"""LC-DFTB settings and energy units at the public interface."""
+"""LC-DFTB settings, energy and forces at the public interface."""
 
 import molpy
 import numpy as np
@@ -34,8 +34,13 @@ def test_range_separation():
     assert model.last_e_exchange() < 0
     assert model.last_homo_lumo_gap() > 0
     np.testing.assert_array_equal(frame["atoms"]["charge"], model.last_charges())
-    with pytest.raises(ValueError, match="energy only"):
-        model.calc_forces(frame)
+    forces = model.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")]))
+    assert frame.meta["energy"] == pytest.approx(energy.energy_ha * 27.211386245988)
+    np.testing.assert_array_equal(frame["atoms"]["charge"], model.last_charges())
+    with pytest.raises(ValueError, match="stress"):
+        model.calc_stress(frame)
     model.set_range_separation(None)
     assert model.range_separation is None
     model.calc_energy(frame)

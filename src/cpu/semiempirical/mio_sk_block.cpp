@@ -236,13 +236,17 @@ void MioSketchPair::add_block(double dx, double dy, double dz, double r, linalg:
 void MioSketchPair::set_block_derivative(double dx, double dy, double dz, double r, linalg::RealMatrix (&dh0)[3],
                                          linalg::RealMatrix (&ds)[3], int ia0, int ib0) const
 {
+    set_block_derivative(dx, dy, dz, r, dh0, ds, ia0, ib0, MioSkTable(a_.z, b_.z), MioSkTable(b_.z, a_.z));
+}
+
+void MioSketchPair::set_block_derivative(double dx, double dy, double dz, double r, linalg::RealMatrix (&dh0)[3],
+                                         linalg::RealMatrix (&ds)[3], int ia0, int ib0, const MioSkTable& ab,
+                                         const MioSkTable& ba) const
+{
     if (r < 1e-12)
         return;
     const double inv_r = 1.0 / r;
     const double dir[3] = {dx * inv_r, dy * inv_r, dz * inv_r};
-
-    const MioSkTable ab(a_.z, b_.z);
-    const MioSkTable ba(b_.z, a_.z);
 
     const double Hsp_ab = ab.hopping_sp(r);
     const double Hsp_ba = ba.hopping_sp(r);
