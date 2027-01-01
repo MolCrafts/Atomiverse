@@ -163,7 +163,7 @@ template <class Method, class... Base>
 void bind_gfn1(nb::module_& m, const char* name, const char* device)
 {
     nb::class_<Method, Base...> cls(m, name,
-                                    "Molecular GFN1-xTB for H/C/N/O, plus P and S on CPU. The energy is "
+                                    "GFN1-xTB for H/C/N/O, plus P and S on CPU. The energy is "
                                     "the electronic Helmholtz free energy.");
     cls.def_prop_ro("device", [device](const Method&) { return device; })
         .def(nb::init<int, int, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
@@ -178,8 +178,11 @@ void bind_gfn1(nb::module_& m, const char* name, const char* device)
     bind_last_thermal(cls);
     if constexpr (std::is_same_v<Method, cpu::semiempirical::GFN1>)
     {
-        cls.def("set_solvation", &Method::set_solvation, nb::arg("model").none(),
-                "Use an ALPB solvent during SCC or None for vacuum.")
+        cls.def(nb::init<int, int, double, cpu::semiempirical::DftbBoundary>(), nb::arg("charge"),
+                nb::arg("multiplicity"), nb::arg("electronic_temperature"), nb::arg("boundary"))
+            .def_prop_ro("boundary", &Method::boundary, "Isolated cluster or neutral periodic cell at Gamma.")
+            .def("set_solvation", &Method::set_solvation, nb::arg("model").none(),
+                 "Use an ALPB solvent during molecular SCC or None for vacuum.")
             .def_prop_ro("solvation", &Method::solvation)
             .def("last_solvation_energy", &Method::last_solvation_energy,
                  "Solvent free energy at the accepted density in Frame units.");

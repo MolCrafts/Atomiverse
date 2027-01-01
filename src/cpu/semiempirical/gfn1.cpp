@@ -7,6 +7,7 @@
 #include "atomiverse/electronic/internal/gfn1_range.h"
 #include "gfn1_alpb.h"
 #include "gfn1_geometry.h"
+#include "gfn1_lattice.h"
 #include "gfn1_mixing.h"
 #include "gfn1_predictor.h"
 #include "gfn1_symmetry.h"
@@ -358,6 +359,7 @@ struct ThermalScc
 struct GFN1::Workspace
 {
     ThermalScc thermal;
+    std::optional<internal::Gfn1Lattice> lattice;
     gpw::D3MolecularWorkspace d3;
     std::vector<std::array<double, 3>> forces, grad_ha_bohr;
     std::optional<Runtime> local;
@@ -376,16 +378,31 @@ struct GFN1::Workspace
             throw std::runtime_error("GFN1: rebuild after changing species");
         auto& sys = thermal.sys;
         const auto& field = method.electric_field();
-        update_geometry(sys, f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z), type, length, field);
-        if (thermal.solvent)
-            thermal.solvent->update(ctx, sys, want_grad);
-        // q_at is electron excess. Its conjugate potential +F dot R enters
-        // both the SCC Hamiltonian and the overlap derivative through out.V.
-        // The remaining dipole about the AO midpoint is already in H0.
-        for (int a = 0; a < n_at; ++a)
-            thermal.field_shift[a] = std::inner_product(field.begin(), field.end(), sys.xyz[a].begin(), 0.);
+        double pair_energy = 0;
+        if (lattice)
+        {
+            pair_energy = lattice->geometry(ctx, sys, d3, grad_ha_bohr, want_grad);
+        }
+        else
+        {
+            update_geometry(sys, f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z), type, length, field);
+            if (thermal.solvent)
+                thermal.solvent->update(ctx, sys, want_grad);
+            // q_at is electron excess. Its conjugate potential +F dot R enters
+            // both the SCC Hamiltonian and the overlap derivative through out.V.
+            // The remaining dipole about the AO midpoint is already in H0.
+            for (int a = 0; a < n_at; ++a)
+                thermal.field_shift[a] = std::inner_product(field.begin(), field.end(), sys.xyz[a].begin(), 0.);
+        }
         thermal.solve(local ? *local : *ctx.runtime.exec.runtime, method.max_iter(), method.tol(), method.mix_beta(),
                       want_grad);
+        if (lattice)
+        {
+            const auto& out = thermal.out;
+            if (want_grad)
+                lattice->gradient(sys, out.P, out.W, out.V, out.q, grad_ha_bohr);
+            return (out.energy_eh + pair_energy) * units::kHartreeInEv;
+        }
         const double e_rep = repulsive_energy(sys, kPairTerms);
         // The compact table lacks C and N. Use the full molecular BJ
         // references.
@@ -430,10 +447,14 @@ struct GFN1::Workspace
     }
 };
 
-GFN1::GFN1(int charge, int multiplicity, double electronic_temperature)
+GFN1::GFN1(int charge, int multiplicity, double electronic_temperature, DftbBoundary boundary)
     : SccControls("GFN1", 250, 0.4), charge_(charge), multiplicity_(multiplicity),
-      electronic_temperature_(electronic_temperature)
+      electronic_temperature_(electronic_temperature), boundary_(boundary)
 {
+    if (boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice)
+        throw std::invalid_argument("GFN1: unknown boundary");
+    if (boundary == DftbBoundary::lattice && charge != 0)
+        throw std::invalid_argument("GFN1 lattice requires a neutral cell");
     electronic::internal::Gfn1Fermi::width(electronic_temperature);
 }
 
@@ -441,6 +462,8 @@ void GFN1::set_solvation(std::optional<ALPB> model)
 {
     if (solvation_ == model)
         return;
+    if (model && boundary_ == DftbBoundary::lattice)
+        throw std::invalid_argument("GFN1 ALPB requires the cluster boundary");
     if (work_)
         throw std::logic_error("GFN1: set solvation before build");
     solvation_ = model;
@@ -498,11 +521,12 @@ void GFN1::set_electric_field(const std::array<double, 3>& field)
 {
     if (!std::ranges::all_of(field, [](double x) { return std::isfinite(x); }))
         throw std::invalid_argument("GFN1: electric field components must be finite");
-    if (field != electric_field_)
-    {
-        electric_field_ = field;
-        clear_results_();
-    }
+    if (field == electric_field_)
+        return;
+    if (boundary_ == DftbBoundary::lattice)
+        throw std::invalid_argument("GFN1: a nonzero electric field requires the cluster boundary");
+    electric_field_ = field;
+    clear_results_();
 }
 
 double GFN1::last_homo_lumo_gap() const
@@ -522,6 +546,46 @@ void GFN1::clear_results_()
     electron_count_ = 0;
     entropy_ = 0;
     scc_residual_ = 0;
+}
+
+void GFN1::prepare_neighbor_cell(const Frame& frame) const
+{
+    if (boundary_ != DftbBoundary::lattice)
+        return;
+    // Every displacement has an image in the centred parallelepiped.
+    // Include its farthest corner and pad for the strict CSR cutoff.
+    double radius = 0.;
+    for (double j : {-0.5, 0.5})
+    {
+        for (double k : {-0.5, 0.5})
+            radius = std::max(radius, frame.box.to_cartesian({0.5, j, k}).norm());
+    }
+    const double length = work_ ? work_->length : 1.;
+    lattice_reach_ = std::max(kPairRangeBohr / units::kAngstromInBohr / length,
+                              radius * (1 + 16 * std::numeric_limits<StorageReal>::epsilon()));
+}
+
+std::optional<double> GFN1::native_neighbor_cutoff_() const
+{
+    if (boundary_ == DftbBoundary::lattice)
+        return kPairRangeBohr / units::kAngstromInBohr;
+    return reach_;
+}
+
+std::span<const GhostField> GFN1::declare_ghosts() const
+{
+    static constexpr std::array fields{GhostField::read_each_step(kAtom_x, "GFN1"),
+                                       GhostField::read_each_step(kAtom_y, "GFN1"),
+                                       GhostField::read_each_step(kAtom_z, "GFN1")};
+    if (boundary_ != DftbBoundary::lattice)
+        return {};
+    return fields;
+}
+
+void GFN1::invalidate_inputs(InputChange changes, const BuildContext& ctx)
+{
+    if (work_ && work_->lattice && has_input_change(changes, InputChange::Cell))
+        work_->lattice->prepare(ctx.frame.box);
 }
 
 void GFN1::build(const BuildContext& ctx)
@@ -563,13 +627,28 @@ void GFN1::build(const BuildContext& ctx)
         w.charge = units::convert(1., to.charge(), from.charge());
         w.force = units::convert(1., to.force(), from.force());
     }
-    if (solvation_)
+    if (as_neighbor_consumer())
     {
         // The orbital basis and its shell offsets belong to the build order.
-        // A full molecular list gains no locality from spatial reordering.
         if (auto* sort = ctx.runtime.md.atom_sort)
             sort->disable();
+    }
+    if (solvation_)
+    {
         w.thermal.solvent.emplace(solvation_->solvent(), w.thermal.sys);
+    }
+    else if (boundary_ == DftbBoundary::lattice)
+    {
+        if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
+            throw std::invalid_argument("GFN1 lattice requires a full NeighborList");
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            const auto values = f.span(key);
+            if (!std::all_of(values.data(), values.data() + n, [](double v) { return std::isfinite(v); }))
+                throw std::invalid_argument("GFN1 lattice requires finite coordinates");
+        }
+        prepare_neighbor_cell(f);
+        w.lattice.emplace(f.box, w.thermal.sys, w.length);
     }
     w.thermal.prepare();
     w.d3.resize(n);
@@ -596,12 +675,15 @@ void GFN1::destroy(const DestroyContext& ctx)
     if (work_ && work_->thermal.scc.execution_plan())
         work_->thermal.scc.destroy_on(work_->local ? *work_->local : *ctx.runtime.exec.runtime);
     work_.reset();
+    lattice_reach_ = 0.;
 }
 
 void GFN1::launch(const LaunchContext& ctx)
 {
     clear_results_();
-    const cpu::internal::OpenPositions open(ctx.frame);
+    std::optional<cpu::internal::OpenPositions> open;
+    if (boundary_ == DftbBoundary::cluster)
+        open.emplace(ctx.frame);
     auto& f = ctx.frame;
     const int n_at = f.nlocal();
     if (n_at < 1)
