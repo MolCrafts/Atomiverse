@@ -2,19 +2,12 @@
 /// @brief GBSA fits for GFN2-xTB, Bannwarth, Ehlert and Grimme, JCTC 15 (2019).
 #pragma once
 
-#include <string_view>
+#include "atomiverse/cpu/semiempirical/basis_data/gbsa.h"
 
 namespace ATV::cpu::semiempirical::basis_data
 {
 // Element columns follow kGfn2Elements (H, C, N, O, F, P, S).
-struct Gfn2Solvent
-{
-    std::string_view name;
-    double dielectric, scale, probe_angstrom, shift_kcal_mol, offset_tenths_angstrom;
-    double surface[7], screening[7], hydrogen_bond[7];
-};
-
-inline constexpr Gfn2Solvent kGfn2GbsaSolvents[] = {
+inline constexpr GbsaSolvent kGfn2GbsaSolvents[] = {
     {"acetone",
      20.70000000,
      1.65675010,

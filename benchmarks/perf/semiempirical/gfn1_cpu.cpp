@@ -43,16 +43,13 @@ ATV_PERF_CASE(s, {"semiempirical.gfn1-cpu",
     gfn1_formamide<ATV::cpu::Evaluate, ATV::cpu::semiempirical::GFN1>(s);
 }
 
-ATV_PERF_CASE(s, {"semiempirical.gfn1-alpb-cpu",
-                  Backend::cpu,
-                  Scope::warm_e2e,
-                  "Aqueous GFN1 ALPB forces on a neutral glycine chain",
-                  {"peptide"}})
+void aqueous_peptide(Session& s, cpu::semiempirical::GFN1::Solvation solvent, int size, std::string_view reference,
+                     double total_ev, double solvent_ev)
 {
-    const int residues = s.size(120);
+    const int residues = s.size(size);
     auto frame = polyglycine::geometry(residues, false);
     cpu::semiempirical::GFN1 model{0, 1, 300};
-    model.set_solvation(cpu::semiempirical::ALPB{"water"});
+    model.set_solvation(solvent);
     model.set_convergence(2e-9);
     model.set_max_iter(500);
     auto run = [&] { model.calc_forces(frame); };
@@ -60,13 +57,34 @@ ATV_PERF_CASE(s, {"semiempirical.gfn1-alpb-cpu",
     s.measure(1, "call", run);
     s.metric("scc_iterations", model.last_scc_iterations(), "count");
     s.metric("solvation_energy", model.last_solvation_energy(), "eV");
-    if (residues == 120)
+    if (residues == size)
     {
-        constexpr auto reference = "xtb 6.8.0 --gfn 1 --alpb water --grad --etemp 300 --acc 0.0001 on H-(Gly)120-OH";
-        s.check_oracle("total", model.last_energy(), -45090.192642927606, 1e-4, 0., "eV", reference);
-        s.check_oracle("solvent", model.last_solvation_energy(), -27.19942089484769, 1e-4, 0., "eV", reference);
+        s.check_oracle("total", model.last_energy(), total_ev, 1e-4, 0., "eV", reference);
+        s.check_oracle("solvent", model.last_solvation_energy(), solvent_ev, 1e-4, 0., "eV", reference);
     }
     s.check_invariant("shell_residual", model.last_scc_residual(), model.tol(), "e", "Maximum shell SCC residual");
+}
+
+ATV_PERF_CASE(s, {"semiempirical.gfn1-alpb-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Aqueous GFN1 ALPB forces on a neutral glycine chain",
+                  {"peptide"}})
+{
+    aqueous_peptide(s, cpu::semiempirical::ALPB{"water"}, 120,
+                    "xtb 6.8.0 --gfn 1 --alpb water --grad --etemp 300 --acc 0.0001 on H-(Gly)120-OH",
+                    -45090.192642927606, -27.19942089484769);
+}
+
+ATV_PERF_CASE(s, {"semiempirical.gfn1-gbsa-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Aqueous GFN1 GBSA forces on a neutral glycine chain",
+                  {"peptide"}})
+{
+    aqueous_peptide(s, cpu::semiempirical::GBSA{"water"}, 144,
+                    "xtb 6.8.0 --gfn 1 --gbsa water --grad --etemp 300 --acc 0.0001 on H-(Gly)144-OH",
+                    -54080.076378799335, -37.31418266273259);
 }
 
 ATV_PERF_CASE(s, {"semiempirical.gfn1-orbitals-cpu",

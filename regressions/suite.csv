@@ -105,6 +105,7 @@ semiempirical.dftb3-diagonal,semiempirical/dftb3-diagonal-third-order
 semiempirical.gfn0,semiempirical/gfn0
 semiempirical.gfn1,semiempirical/gfn1
 semiempirical.gfn1-alpb,semiempirical/gfn1-alpb
+semiempirical.gfn1-gbsa,semiempirical/gfn1-gbsa
 semiempirical.gfn1-periodic,semiempirical/gfn1-periodic
 semiempirical.gfn1-stress,semiempirical/gfn1-periodic-stress
 semiempirical.gfn1-wiberg,semiempirical/gfn1-wiberg-bond-orders

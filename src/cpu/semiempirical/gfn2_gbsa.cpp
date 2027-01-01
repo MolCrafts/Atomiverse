@@ -1,7 +1,8 @@
 /// @file cpu/semiempirical/gfn2_gbsa.cpp
-/// @brief GFN2 molecular reaction field with the Still kernel (JACS 112, 6127, 1990).
+/// @brief GFN molecular reaction field with the Still kernel (JACS 112, 6127, 1990).
 #include "atomiverse/cpu/semiempirical/basis_data/gfn2_gbsa.h"
 #include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/semiempirical/basis_data/gfn1_gbsa.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn2_xtb_tables.h"
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 #include "gfn_born.h"
@@ -11,26 +12,24 @@
 
 namespace ATV::cpu::semiempirical
 {
-namespace
-{
-using units::kAngstromInBohr;
+using internal::GfnBorn;
 
-const basis_data::Gfn2Solvent& parameters(std::string_view name)
+const basis_data::GbsaSolvent& GfnBorn::gbsa_parameters(std::string_view name, GbsaFit fit)
 {
-    const auto& data = basis_data::kGfn2GbsaSolvents;
-    const auto* found = std::ranges::find(data, name, &basis_data::Gfn2Solvent::name);
-    if (found == std::end(data))
+    using Fits = std::span<const basis_data::GbsaSolvent>;
+    const auto data = fit == GbsaFit::gfn1 ? Fits(basis_data::kGfn1GbsaSolvents) : Fits(basis_data::kGfn2GbsaSolvents);
+    const auto found = std::ranges::find(data, name, &basis_data::GbsaSolvent::name);
+    if (found == data.end())
     {
         throw std::invalid_argument("GBSA: unknown solvent '" + std::string(name) +
                                     "'. Use a fitted name such as water");
     }
     return *found;
 }
-} // namespace
 
 GBSA::Dielectric::Dielectric(std::string_view name)
 {
-    const auto& fit = parameters(name);
+    const auto& fit = GfnBorn::gbsa_parameters(name, internal::GbsaFit::gfn2);
     value_ = fit.dielectric;
     name_ = fit.name;
     probe_ = fit.probe_angstrom;
@@ -49,9 +48,12 @@ std::map<int, double> GBSA::Dielectric::intrinsic_radii() const
 
 namespace internal
 {
-GfnBorn::GfnBorn(std::string_view solvent, int n)
-    : GfnBorn(n, parameters(solvent), .1 * kAngstromInBohr * parameters(solvent).offset_tenths_angstrom)
+GfnBorn::GfnBorn(std::string_view solvent, int n, GbsaFit fit) : GfnBorn(n, gbsa_parameters(solvent, fit), fit) {}
+
+GfnBorn::GfnBorn(int n, const basis_data::GbsaSolvent& parameters, GbsaFit fit)
+    : GfnBorn(n, parameters, .1 * units::kAngstromInBohr * parameters.offset_tenths_angstrom)
 {
+    cm5_ = fit == GbsaFit::gfn1;
 }
 
 void GfnBorn::gbsa_kernel()

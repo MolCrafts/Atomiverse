@@ -23,7 +23,7 @@ struct GBSA
         /// @param epsilon Relative permittivity for an explicit DFTB2 cavity.
         explicit(false) Dielectric(double epsilon) : value_(epsilon) {}
 
-        /// @param name Fitted GFN2 solvent in the equal-volume standard state.
+        /// @param name Fitted GFN solvent in the equal-volume standard state.
         /// @throws std::invalid_argument if the fit is unavailable.
         explicit(false) Dielectric(std::string_view name);
         template <std::convertible_to<std::string_view> Name>
@@ -57,8 +57,8 @@ struct GBSA
 
     Dielectric dielectric = 0.;                                 ///< Relative permittivity or a fitted solvent name.
     std::map<int, double> radii = dielectric.intrinsic_radii(); ///< Intrinsic radii by atomic number [Å].
-    double surface_tension = 0.;             ///< DFTB2 surface energy density [eV/Å²]. GFN2 uses element-specific fits.
-    double probe_radius = dielectric.probe_; ///< Solvent probe radius [Å].
+    double surface_tension = 0.; ///< DFTB2 surface energy density [eV/Å²]. GFN methods use element-specific fits.
+    double probe_radius = dielectric.probe_;       ///< Solvent probe radius [Å].
     double smoothing = dielectric.name_ ? .3 : 0.; ///< Surface half-width [Å]. Zero uses exact spherical patches.
     std::optional<std::string> solvent =
         dielectric.take_solvent(); ///< Name for a fitted solvent, empty for explicit parameters.

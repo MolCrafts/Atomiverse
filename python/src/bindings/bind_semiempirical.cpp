@@ -201,6 +201,7 @@ void bind_gfn1(nb::module_& m, const char* name, const char* device)
                 nb::arg("multiplicity"), nb::arg("electronic_temperature"), nb::arg("boundary"))
             .def_prop_ro("boundary", &Method::boundary, "Isolated cluster or neutral periodic cell at Gamma.")
             .def("set_solvation", &Method::set_solvation, nb::arg("model").none(),
+                 "Pass GBSA('water') for aqueous GBSA with the GFN1 fit. "
                  "Use an ALPB solvent during molecular SCC or None for vacuum.")
             .def_prop_ro("solvation", &Method::solvation, nb::rv_policy::copy)
             .def("last_solvation_energy", &Method::last_solvation_energy,
@@ -327,6 +328,7 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::GBSA;
     nb::class_<GBSA>(m, "GBSA", "Molecular reaction field and solvent-accessible surface.")
         .def(nb::init<std::string_view>(), nb::arg("solvent"),
+             "GFN1 selects its own equal-volume fit when set_solvation reads the name. "
              "Fitted GFN2 solvent in the equal-volume standard state.")
         .def_ro("solvent", &GBSA::solvent, "Solvent name for GFN2 or None for DFTB2.")
         .def(nb::init<double, std::map<int, double>, double, double, double>(), nb::arg("dielectric"), nb::arg("radii"),

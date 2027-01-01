@@ -16,7 +16,7 @@ void GFN1::build(const BuildContext& ctx)
 {
     clear_results_();
     if (solvation_ && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
-        throw std::invalid_argument("GFN1 ALPB requires a registered full NeighborList");
+        throw std::invalid_argument("GFN1 solvation requires a registered full NeighborList");
     (void)gpw::d3_molecular_reference();
     auto& f = ctx.frame;
     const int n = f.nlocal();
@@ -59,7 +59,17 @@ void GFN1::build(const BuildContext& ctx)
     }
     if (solvation_)
     {
-        w.thermal.solvent.emplace(internal::AlpbFit::gfn1, solvation_->solvent(), n);
+        if (const auto* alpb = std::get_if<ALPB>(&*solvation_))
+        {
+            w.thermal.solvent.emplace(internal::AlpbFit::gfn1, alpb->solvent(), n);
+        }
+        else
+        {
+            const auto& gbsa = std::get<GBSA>(*solvation_);
+            if (!gbsa.solvent)
+                throw std::logic_error("GFN1: a fitted GBSA solvent name is required");
+            w.thermal.solvent.emplace(*gbsa.solvent, n, internal::GbsaFit::gfn1);
+        }
     }
     else if (boundary_ == DftbBoundary::lattice)
     {

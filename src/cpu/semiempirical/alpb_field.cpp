@@ -37,7 +37,8 @@ namespace internal
 {
 GfnBorn::GfnBorn(AlpbFit fit, std::string_view solvent, int atoms) : GfnBorn(atoms, parameters(solvent, fit), 0.)
 {
-    alpb_ = fit;
+    alpb_ = true;
+    cm5_ = fit == AlpbFit::gfn1;
     dielectric_factor_ = (1 - dielectric_) / (dielectric_ + .571412);
 }
 

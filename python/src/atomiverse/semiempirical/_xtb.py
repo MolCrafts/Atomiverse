@@ -26,8 +26,8 @@ def GFN1(
     The call writes the cell energy, charges and extensive virial
     (frame.meta["stress"]). It preserves existing forces.
 
-    Use method.set_solvation(ALPB("water")) for an aqueous solution and
-    method.set_solvation(None) for vacuum. ALPB uses equal volumes of ideal gas
+    Use method.set_solvation(GBSA("water")) or method.set_solvation(ALPB("water"))
+    for an aqueous solution. Pass None for vacuum. Both use equal volumes of gas
     and solution. The SCC potential acts on CM5 charges. last_charges() gives
     Mulliken charges in e. last_solvation_energy() gives the solvent contribution
     at the solution density in Frame units. To include electronic relaxation,

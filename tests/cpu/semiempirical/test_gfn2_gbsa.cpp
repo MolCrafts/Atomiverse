@@ -5,12 +5,15 @@
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/gfn2.h"
+#include "cpu/semiempirical/gfn_gbsa_helpers.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 
 #include <gtest/gtest.h>
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
+
+using atv_test::semiempirical::check_response;
 
 namespace
 {
@@ -46,27 +49,12 @@ auto check_solvent(std::string_view solvent, const std::array<double, N>& charge
     return std::pair{gradient[1][0], shift};
 }
 
-// The same xtb 6.8.0 calculations at H(1) x = 0.959 and 0.961 Angstrom.
-// Compare dGsolv/dx along the reference SCC solution. This includes both
-// the explicit gradient and the potential times the response of the charges.
-// A 0.002 Angstrom interval limits the effect of rounding charges to 1e-8 e
-// to less than 0.001 eV/Angstrom at the molecular reaction potentials.
-template <std::size_t N>
-void check_response(const std::pair<double, std::array<double, N>>& derivatives, const std::array<double, N>& minus,
-                    const std::array<double, N>& plus, double g_minus, double g_plus)
-{
-    constexpr double span = .002;
-    const auto& [explicit_gradient, potential] = derivatives;
-    double slope = explicit_gradient * units::kAngstromInBohr;
-    for (std::size_t i = 0; i < N; ++i)
-        slope += potential[i] * (plus[i] - minus[i]) / span;
-    EXPECT_NEAR(slope * units::kHartreeInEv, (g_plus - g_minus) * units::kHartreeInEv / span, 1e-3);
-}
 } // namespace
 
 TEST(Gfn2Gbsa, AddPotentialIncludesWaterSurfaceAndHydrogenBonding)
 {
     const auto water = check_solvent<3>("water", {-.66805341, .33403995, .33401346}, -.011769578267);
+    // Same xtb 6.8.0 run at H(1) x = 0.959 and 0.961 Angstrom.
     check_response(water, {-.66810528, .33404290, .33406238}, {-.66800163, .33403718, .33396445}, -.011765352072,
                    -.011773811475);
     check_solvent<3>("acetone", {-.66391692, .33195604, .33196088}, -.011434669684);
@@ -76,6 +64,7 @@ TEST(Gfn2Gbsa, AddPotentialIncludesChargedReactionFieldOnHydronium)
 {
     check_solvent<4>("water", {-.40240293, .45910940, .46286947, .48042406}, -.141531601090);
     const auto acetone = check_solvent<4>("acetone", {-.43264272, .46909550, .47283522, .49071199}, -.147008312558);
+    // Same xtb 6.8.0 run at H(1) x = 0.959 and 0.961 Angstrom.
     check_response(acetone, {-.43257523, .46892475, .47288836, .49076213},
                    {-.43271036, .46926662, .47278199, .49066175}, -.147010590335, -.147006047132);
 }

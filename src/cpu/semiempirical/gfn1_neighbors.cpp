@@ -13,7 +13,7 @@ namespace ATV::cpu::semiempirical
 {
 using ATV::electronic::internal::kPairRangeBohr;
 
-// P16 has no distance cutoff. The standalone driver registers a full list
+// The molecular reaction field has no distance cutoff. The standalone driver registers a full list
 // spanning the bounding box in electronic length units.
 void GFN1::prepare_cutoff_(const Frame& frame)
 {
