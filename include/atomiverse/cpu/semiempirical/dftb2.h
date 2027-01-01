@@ -122,7 +122,7 @@ struct DftbD4
 };
 
 /// @brief SCC-DFTB2 energy (+ optional D3 or D4 dispersion, nuclear forces, cell
-///        stress) for H/C/N/O.
+///        stress) for H/C/N/O and molecular mio P/S.
 ///
 /// Self-consistent-charge DFTB2 (Elstner et al., Phys. Rev. B **58**, 7260
 /// (1998), DOI 10.1103/PhysRevB.58.7260) with optional **collinear** spin
@@ -131,6 +131,9 @@ struct DftbD4
 ///
 /// - `DftbSkSet::MioSketch`: full mio-1-1 H/C/N/O SK + repulsive
 ///   (`basis_data/dftb_mio_sk_tables.h`).
+///   For a cluster with atomic SCC and atomic spin, P and S add a full
+///   s/p/d basis. Use a full NeighborList spanning the molecule when mounted.
+///   On-site corrections and TD response require the s/p basis.
 ///   **Γ-point PBC** (`DftbBoundary::lattice`): lattice-summed H⁰/S and
 ///   repulsive within the SK cutoffs, and an **Ewald-summed** γ, since the 1/R
 ///   half of the SCC kernel is only conditionally convergent. Use
@@ -213,13 +216,9 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return False for on-site corrections or for +U outside a Γ lattice.
     bool provides_system_stress() const override;
 
-    /// @brief GBSA, shell SCC, open-shell 3ob and D4 need a full list spanning the molecule.
+    /// @brief GBSA, shell SCC, mio P/S, open-shell 3ob and D4 need a full list spanning the molecule.
     ///        Periodic 3ob and D3 share one full image list.
-    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
-    {
-        const bool spin_3ob = sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1;
-        return solvation() || shell_resolved_scc_ || spin_3ob || d4() || neighbor_cutoff() > 0 ? this : nullptr;
-    }
+    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override;
     /// @return Maximum range of periodic 3ob and D3 interactions [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
     /// @return Both orientations of each image bond.

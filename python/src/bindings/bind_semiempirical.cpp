@@ -719,6 +719,8 @@ void bind_semiempirical(nb::module_& m)
                             "integrals, with the atomic charges relaxed self-consistently. Costs "
                             "roughly a thousandth of a Gaussian-basis DFT solve and agrees with "
                             "reference energies on the same parameter set.\n\n"
+                            "For mio clusters with atomic SCC and atomic spin, P and S use s, p and d orbitals. "
+                            "See required mio-1-1 citations in benchmarks/perf/semiempirical/MIO.md.\n\n"
                             "SK set, boundary, charge, multiplicity and temperature are given at "
                             "construction, the other settings through the set_* methods. The same "
                             "object is a force source for MD and geometry optimisation.");

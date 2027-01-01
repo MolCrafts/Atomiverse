@@ -285,6 +285,14 @@ Box DFTB2::Workspace::cell_in_angstrom(const Frame& frame)
     return box;
 }
 
+const NeighborConsumer* DFTB2::as_neighbor_consumer() const
+{
+    // The basis is known after build, before the runtime configures full rows.
+    const bool spin_3ob = sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1;
+    const bool molecular = solvation() || shell_resolved_scc_ || workspace_->has_d_shell || spin_3ob || d4() != nullptr;
+    return molecular || neighbor_cutoff() > 0 ? this : nullptr;
+}
+
 void DFTB2::prepare_neighbor_cell(const Frame& frame) const
 {
     if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice)
@@ -661,7 +669,8 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double* guess_dq = warm ? w.prediction.data() : nullptr;
     const double* guess_spin = warm ? guess_dq + w.charge_count() : nullptr;
 
-    const bool molecular_scc = shell_resolved_scc_ || (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
+    const bool molecular_scc =
+        shell_resolved_scc_ || w.has_d_shell || (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
     const MolecularRows molecule(molecular_scc || w.solvent, f, mounted);
     if (w.solvent)
         w.reaction.prepare(f, *w.solvent, molecule.context());

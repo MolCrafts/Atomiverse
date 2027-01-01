@@ -14,7 +14,7 @@ namespace ATV::cpu::semiempirical::internal
 ///        evaluated at a bond vector.
 ///
 /// Owns the two-centre Slater–Koster algebra every DFTB method needs: the
-/// radial mio-1-1 channels \f$H_{ss\sigma},H_{sp\sigma},H_{pp\sigma},H_{pp\pi}\f$
+/// radial mio-1-1 ss, sp, pp, sd, pd and dd channels
 /// (and their overlap partners) from `MioSkTable`, the direction-cosine
 /// rotation into the AO block, and the **analytic derivative of that same
 /// block** with respect to the bond vector.
