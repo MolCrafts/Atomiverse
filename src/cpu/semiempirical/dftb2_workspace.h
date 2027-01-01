@@ -240,7 +240,7 @@ struct DFTB2::Workspace
         {
             // TD-DFTB consumes the virtual orbitals too.
             const bool occupied_only =
-                owner->sk_set_ == DftbSkSet::ThreeOb || onsite || solvent || owner->shell_resolved_scc_;
+                owner->sk_set_ != DftbSkSet::MioSketch || onsite || solvent || owner->shell_resolved_scc_;
             eigen->backtransform(H, occupied_only ? occupied : n);
             internal::build_density(H, n, occupied, 2., P);
         }
@@ -319,6 +319,11 @@ struct DFTB2::Workspace
     std::vector<int> offsets_3ob;
     std::array<std::vector<double>, 3> coordinates_3ob;
     std::optional<internal::GammaLattice> gamma_3ob;
+    [[nodiscard]] const basis_data::Dftb3obElement& sk_element(int z) const
+    {
+        const auto* tables = owner->imported_set();
+        return tables ? tables->element(z) : internal::element_3ob(z);
+    }
     linalg::RealMatrix block_h, block_s, molecular_gamma;
     std::optional<internal::ForceScratch3ob> force_3ob;
     std::vector<double> dV; // Atomic shifts for 3ob, molecular GBSA or the mio +U response.
@@ -329,7 +334,7 @@ struct DFTB2::Workspace
     void prepare_3ob(const Frame& frame);
     void prepare_force_3ob(const Frame& frame)
     {
-        if (owner->sk_set_ != DftbSkSet::ThreeOb || frame.nlocal() == 0)
+        if (owner->sk_set_ == DftbSkSet::MioSketch || frame.nlocal() == 0)
             return;
         const int orbitals = offsets_3ob.back();
         if (!force_3ob || !force_3ob->fits(orbitals, pairs))
@@ -370,9 +375,9 @@ struct DFTB2::Workspace
             if (owner->shell_resolved_scc_)
                 solvent_dq.resize(frame.nlocal());
         }
-        if (owner->sk_set_ == DftbSkSet::ThreeOb && frame.nlocal() > 0)
+        if (owner->sk_set_ != DftbSkSet::MioSketch && frame.nlocal() > 0)
         {
-            prepare_filling(frame, internal::element_3ob);
+            prepare_filling(frame, [this](int z) -> const auto& { return sk_element(z); });
             prepare_3ob(frame);
         }
         // A failed filling or spin-table check must not cache this species order.
@@ -449,8 +454,8 @@ struct DFTB2::Workspace
         shells->w_ev.clear();
         for (int a = 0; a < n; ++a)
         {
-            const int nao = owner->sk_set_ == DftbSkSet::ThreeOb ? internal::element_3ob(species[a]).n_ao
-                                                                 : internal::dftb2::element_row(species[a]).n_ao;
+            const int nao = owner->sk_set_ != DftbSkSet::MioSketch ? sk_element(species[a]).n_ao
+                                                                   : internal::dftb2::element_row(species[a]).n_ao;
             shells->append(species[a], nao, owner->spin_w_ha_);
         }
         owner->last_spin_.reserve(n);
@@ -483,7 +488,7 @@ struct DFTB2::Workspace
         }
         ps_diag.resize(nao);
         ps_diag_beta.resize(unrestricted ? nao : 0);
-        if (owner->sk_set_ == DftbSkSet::ThreeOb)
+        if (owner->sk_set_ != DftbSkSet::MioSketch)
             dV.resize(n_at);
         shift_a.resize(nao);
         shift_b.resize(unrestricted ? nao : 0);

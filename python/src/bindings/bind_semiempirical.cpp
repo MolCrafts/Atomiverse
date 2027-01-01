@@ -23,6 +23,7 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/complex.h>
+#include <nanobind/stl/filesystem.h>
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
@@ -310,6 +311,7 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::DftbOnsiteIntegral;
     using cpu::semiempirical::DftbSkSet;
     using cpu::semiempirical::GFN0;
+    using cpu::semiempirical::SlaterKosterSet;
     using cpu::semiempirical::TdDftbChannel;
     using cpu::semiempirical::TdDftbResult;
     using cpu::semiempirical::basis_data::DftbSpinConstant;
@@ -464,6 +466,9 @@ void bind_semiempirical(nb::module_& m)
     bind_last_scc(gfn2);
     bind_last_thermal(gfn2);
 
+    nb::class_<SlaterKosterSet>(m, "SlaterKosterSet",
+                                "Read simple H/C/N/O SKF grids and spline repulsion once. Include both directions.")
+        .def(nb::init<const std::filesystem::path&>(), nb::arg("directory"));
     nb::enum_<DftbSkSet>(m, "DftbSkSet",
                          "Which static Slater-Koster parameter set DFTB0 / DFTB2 / "
                          "DFTB3 uses. Both mio and 3ob are transcribed into "
@@ -723,6 +728,9 @@ void bind_semiempirical(nb::module_& m)
                             "construction, the other settings through the set_* methods. The same "
                             "object is a force source for MD and geometry optimisation.");
     dftb2
+        .def(nb::init<SlaterKosterSet, DftbBoundary, int, int, double>(), nb::arg("sk_set"), nb::arg("boundary"),
+             nb::arg("charge") = 0, nb::arg("multiplicity") = 1, nb::arg("electronic_temperature") = 0.,
+             "Use imported SKF tables for a closed-shell cluster. Charge in e, temperature in K.")
         .def(nb::init<DftbSkSet, DftbBoundary, int, int, double>(), nb::arg("sk_set"),
              nb::arg("boundary") = DftbBoundary::lattice, nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
              nb::arg("electronic_temperature") = 0.,

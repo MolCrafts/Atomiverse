@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/dftb2.cpp
-/// @brief SCC-DFTB2 on the mio-1-1 and 3ob sets: parameters, lifecycle, results and the
+/// @brief SCC-DFTB2 on compiled and imported SK sets: parameters, lifecycle, results and the
 ///        charge predictor. The physics is in dftb2_hamiltonian, dftb2_scc, dftb2_scc_kmesh,
 ///        dftb2_3ob, dftb2_forces, dftb2_dispersion, dftb2_hubbard and td_dftb2.
 #include "atomiverse/cpu/semiempirical/dftb2.h"
@@ -31,10 +31,13 @@ namespace ATV::cpu::semiempirical
 {
 using internal::dftb2::EnergyTerms;
 
-DFTB2::DFTB2(DftbSkSet sk_set, DftbBoundary boundary, int charge, int multiplicity, double electronic_temperature)
+DFTB2::DFTB2(const std::variant<DftbSkSet, SlaterKosterSet>& sk_set, DftbBoundary boundary, int charge,
+             int multiplicity, double electronic_temperature)
     : SccControls("DFTB2", 50, 0.3), sk_set_(sk_set), boundary_(boundary), charge_(charge), multiplicity_(multiplicity),
       electronic_temperature_(electronic_temperature), workspace_(std::make_unique<Workspace>(*this))
 {
+    if (imported_set() && (boundary != DftbBoundary::cluster || multiplicity != 1))
+        throw std::invalid_argument("DFTB2: imported SKF tables require a closed shell and boundary=cluster");
     if (multiplicity < 1)
         throw std::invalid_argument("DFTB2: multiplicity must be >= 1");
     if (!std::isfinite(electronic_temperature) || electronic_temperature < 0)
@@ -68,6 +71,8 @@ void DFTB2::set_dispersion(std::optional<Dispersion> correction)
     {
         if (boundary_ != DftbBoundary::cluster)
             throw std::invalid_argument("DFTB2: molecular D4 requires boundary=cluster");
+        if (imported_set() && (!params->s8 || !params->a1 || !params->a2))
+            throw std::invalid_argument("DFTB2: supply s8, a1 and a2 for D4 with imported SKF tables");
         // DFTB-D4(BJ), DOI 10.1063/1.5143190. The ATM and pair-only fits differ.
         struct Fit
         {
@@ -317,6 +322,8 @@ void DFTB2::prepare(const BuildContext& ctx)
 
 void DFTB2::build(const BuildContext& ctx)
 {
+    if (imported_set() && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
+        throw std::invalid_argument("DFTB2: register a full molecular NeighborList");
     if (ctx.runtime.exec.runtime)
     {
         build_on(*ctx.runtime.exec.runtime);
@@ -661,13 +668,13 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double* guess_dq = warm ? w.prediction.data() : nullptr;
     const double* guess_spin = warm ? guess_dq + w.charge_count() : nullptr;
 
-    const bool molecular_scc = shell_resolved_scc_ || (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
+    const bool molecular_scc = molecular_scc_rows();
     const MolecularRows molecule(molecular_scc || w.solvent, f, mounted);
     if (w.solvent)
         w.reaction.prepare(f, *w.solvent, molecule.context());
     const auto* neighbors = molecular_scc ? molecule.list() : nullptr;
     const PeriodicRows rows(*this, f, extent, mounted);
-    if (sk_set_ == DftbSkSet::ThreeOb)
+    if (sk_set_ != DftbSkSet::MioSketch)
     {
         std::optional<internal::DftbImages> images;
         if (lattice_bc)
