@@ -14,7 +14,6 @@
 #include "atomiverse/cpu/units/frame.h"
 #include <algorithm>
 #include <functional>
-#include <limits>
 #include <memory>
 #include <optional>
 
@@ -422,9 +421,9 @@ double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, boo
                 for (auto key : {kAtom_x, kAtom_y, kAtom_z})
                     std::copy_n(f.span(key).data(), f.nlocal(), open->span(key).data());
             }
-            const double padding = 16 * std::numeric_limits<StorageReal>::epsilon() * reach;
-            neighbors = &standalone.emplace(
-                snapshot.emplace(open ? *open : f, reach + padding, NeighborListMode::Full).context());
+            const double search = internal::DftbImages::snapshot_reach(reach);
+            neighbors =
+                &standalone.emplace(snapshot.emplace(open ? *open : f, search, NeighborListMode::Full).context());
             if (w.density.dispersion)
                 w.density.dispersion->reserve_images(neighbors->frame);
         }
