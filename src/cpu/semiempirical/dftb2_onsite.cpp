@@ -44,6 +44,11 @@ void DFTB2::set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>>
             }
         }
     }
+    const auto same_row = [](const auto& a, const auto& b) {
+        return a.z == b.z && a.uu_ha == b.uu_ha && a.ud_ha == b.ud_ha;
+    };
+    if (rows.has_value() != onsite_.has_value() || (rows && !std::ranges::is_permutation(*rows, *onsite_, same_row)))
+        invalidate_results();
     onsite_ = std::move(rows);
     workspace_->onsite.reset();
     workspace_->spin_species.clear();

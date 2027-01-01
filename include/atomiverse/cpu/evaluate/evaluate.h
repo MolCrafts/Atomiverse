@@ -65,6 +65,7 @@
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/frame_evaluation.h"
 #ifdef ATV_HAS_MOLPY
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #endif
@@ -147,6 +148,17 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
     /// @param frame Host-resident system state, updated in place.
     void run(cpu::Frame& frame)
     {
+        const internal::FrameEvaluation evaluation(*this);
+        // The binding can configure spatial sorting anew on every pass.
+        NeighborProvider* provider = nullptr;
+        bool stable = false;
+        for_each_pending_mut([&](Component& component) {
+            if (auto* list = component.neighbor_provider())
+                provider = list;
+            stable = stable || component.requires_stable_rows();
+        });
+        if (provider && stable)
+            provider->forbid_row_reordering();
         setup_pass(frame);
         EvaluationTransaction::Scope history(this->backend_->evaluation_transaction());
         step_once(0);
@@ -163,6 +175,7 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
 #ifdef ATV_HAS_MOLPY
     void run(molrs::FrameRef& frame)
     {
+        const internal::FrameEvaluation evaluation(*this);
         internal::evaluate_molpy(frame, this->units().name(), [this](Frame& work) { run(work); });
     }
 #endif

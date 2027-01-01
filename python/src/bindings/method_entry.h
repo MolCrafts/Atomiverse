@@ -3,6 +3,7 @@
 #pragma once
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/frame/internal/frame_evaluation.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/task/launcher_gate.h"
 #include "force_array.h"
@@ -61,6 +62,7 @@ auto frame_energy(Method& method, const nb::object& frame_obj)
 template <class Method>
 auto method_energy(Method& method, const nb::object& frame_obj)
 {
+    const ATV::cpu::internal::FrameEvaluation evaluation(method);
     require_no_launcher();
     return frame_energy(method, frame_obj);
 }
@@ -96,6 +98,7 @@ ForceArray method_forces(Method& method, const nb::object& frame_obj)
 template <class Method>
 ForceArray local_forces(Method& method, const nb::object& frame_obj)
 {
+    const ATV::cpu::internal::FrameEvaluation evaluation(method);
     require_no_launcher();
     return method_forces(method, frame_obj);
 }
@@ -105,9 +108,9 @@ ForceArray local_forces(Method& method, const nb::object& frame_obj)
 template <class Method, class... Extra>
 void bind_entries(nb::class_<Method, Extra...>& cls)
 {
-    cls.def("calc_energy", &method_energy<Method>, nb::arg("frame"),
+    cls.def("calc_energy", &method_energy<Method>, nb::arg("frame").none(),
             "Write energy and charges, keep existing forces, and return the EnergyResult.")
-        .def("calc_forces", &local_forces<Method>, nb::arg("frame"),
+        .def("calc_forces", &local_forces<Method>, nb::arg("frame").none(),
              "Write energy, charges and forces; return the (N, 3) forces in "
              "Frame units.");
 }

@@ -461,9 +461,14 @@ NB_MODULE(_atomiverse, m)
             },
             nb::arg("method"), nb::keep_alive<1, 2>())
         .def("build", [](EvaluateHandle& self) { self.driver.build(); })
+        .def("_invalidate_results",
+             [](EvaluateHandle& self) {
+                 ATV::cpu::internal::FrameEvaluation<ATV::cpu::Evaluate>::invalidate(self.driver);
+             })
         .def(
             "run",
             [](EvaluateHandle& self, nb::handle obj) {
+                const ATV::cpu::internal::FrameEvaluation evaluation(self.driver);
 #ifdef ATV_HAS_POTENTIALS
                 ATV::python::SoftRun soft_run(self.soft_terms);
 #endif
@@ -580,7 +585,7 @@ NB_MODULE(_atomiverse, m)
                 soft_run.success = true;
 #endif
             },
-            nb::arg("frame"));
+            nb::arg("frame").none());
 
     // Force-field parameter types first: every driver binding takes them.
 #ifdef ATV_HAS_POTENTIALS

@@ -137,6 +137,18 @@ struct backend_traits<cpu::device_tag>
             }
 
           private:
+            // A type-erased driver can also own per-atom Component results.
+            void invalidate_results() noexcept override
+            {
+                if (auto* method = dynamic_cast<component_type*>(node_))
+                    method->invalidate_results();
+            }
+            [[nodiscard]] bool requires_stable_rows() const override
+            {
+                const auto* method = dynamic_cast<const component_type*>(node_);
+                return method && method->requires_stable_rows();
+            }
+
             std::unique_ptr<cpu::DriverNode> owned_node_;
             Node* node_;
             cpu::TimestepConsumer* step_;
