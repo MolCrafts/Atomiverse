@@ -7,6 +7,7 @@
 #include <cmath>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
@@ -120,6 +121,54 @@ GammaLattice::GammaLattice(int n_at, const double* u_eV, const double* x, const 
     ewald_ = longrange::EwaldSum{alpha_, accuracy};
     prepare_screened(u_eV, box);
     refresh_points(x, y, z, box);
+}
+
+GammaLattice::GammaLattice(std::vector<int> offsets, std::vector<double> hubbard, const StorageReal* x,
+                           const StorageReal* y, const StorageReal* z, const PairList& neighbors)
+    : n_(static_cast<int>(hubbard.size())), offsets_(std::move(offsets)), u_(std::move(hubbard))
+{
+    const int atoms = static_cast<int>(offsets_.size()) - 1;
+    if (atoms < 1 || neighbors.inum != atoms || offsets_.back() != n_)
+        throw std::invalid_argument("DFTB2: shell SCC requires a full molecular NeighborList");
+    x_.assign(x, x + atoms);
+    y_.assign(y, y + atoms);
+    z_.assign(z, z + atoms);
+    rows_.resize(atoms);
+    g_.resize(static_cast<std::size_t>(n_) * n_);
+    for (int a = 0; a < atoms; ++a)
+    {
+        auto& row = rows_[a];
+        row.reserve(atoms - 1);
+        for (int k = 0; k < neighbors.numneigh[a]; ++k)
+        {
+            const int b = neighbors.neighbors[neighbors.firstneigh[a] + k];
+            if (b < atoms && b != a)
+                row.push_back(b);
+        }
+        if (static_cast<int>(row.size()) != atoms - 1)
+            throw std::invalid_argument("DFTB2: extend the full NeighborList to cover the entire molecule");
+
+        // Two different shells have the same centre. The finite R -> 0
+        // integral depends on both exponents, even on a single atom.
+        auto block = [&](int b, double r) {
+            for (int i = offsets_[a]; i < offsets_[a + 1]; ++i)
+            {
+                for (int j = offsets_[b]; j < offsets_[b + 1]; ++j)
+                {
+                    const double value =
+                        a == b ? -short_range_eV(0., u_[i], u_[j]) : dftb_gamma::gamma_eV(r, u_[i], u_[j]);
+                    g_[static_cast<std::size_t>(i) * n_ + j] = value;
+                    g_[static_cast<std::size_t>(j) * n_ + i] = value;
+                }
+            }
+        };
+        block(a, 0.);
+        for (int b : row)
+        {
+            if (b > a)
+                block(b, std::hypot(x_[b] - x_[a], y_[b] - y_[a], z_[b] - z_[a]));
+        }
+    }
 }
 
 GammaLattice::GammaLattice(int atoms, double cutoff, double accuracy)
@@ -344,20 +393,30 @@ double GammaLattice::energy(const std::vector<double>& dq) const
 /// The bare pair derivative, no images.
 void GammaLattice::add_cluster_gradient_(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const
 {
-    const auto n = static_cast<std::size_t>(n_);
+    const int atoms = static_cast<int>(x_.size());
     const bool want_f = fx != nullptr;
     // One cluster bond (a,b): force on a, equal and opposite on b, plus the
     // pair's ∂E/∂ε. The lattice walk accumulates per atom instead, so that it
     // can be threaded.
-    for (std::size_t a = 0; a < n; ++a)
+    for (int a = 0; a < atoms; ++a)
     {
-        for (std::size_t b = a + 1; b < n; ++b)
+        const int count = rows_.empty() ? atoms : static_cast<int>(rows_[a].size());
+        for (int k = rows_.empty() ? a + 1 : 0; k < count; ++k)
         {
+            const int b = rows_.empty() ? k : rows_[a][k];
+            if (b <= a)
+                continue;
             const double d[3] = {x_[b] - x_[a], y_[b] - y_[a], z_[b] - z_[a]};
             const double r = std::sqrt(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
             if (r < 1e-12)
                 continue;
-            const double s = dq[a] * dq[b] * dftb_gamma::dgamma_dr_eV(r, u_[a], u_[b]) / r;
+            double slope = 0.;
+            for (int i = first_site(a); i < first_site(a + 1); ++i)
+            {
+                for (int j = first_site(b); j < first_site(b + 1); ++j)
+                    slope += dq[i] * dq[j] * dftb_gamma::dgamma_dr_eV(r, u_[i], u_[j]);
+            }
+            const double s = slope / r;
             const double f[3] = {s * d[0], s * d[1], s * d[2]};
             if (want_f)
             {

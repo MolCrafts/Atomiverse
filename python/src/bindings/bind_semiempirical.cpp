@@ -648,6 +648,11 @@ void bind_semiempirical(nb::module_& m)
                      "Spin multiplicity 2S+1. Anything but 1 runs the collinear "
                      "spin-polarized path and needs the constants of set_spin.")
         .def_prop_ro("electronic_temperature", &DFTB2::electronic_temperature, "Electronic temperature [K].")
+        .def("set_shell_resolved_scc", &DFTB2::set_shell_resolved_scc, nb::arg("enabled"),
+             "Mix mio cluster charge fluctuations by valence shell, independently of spin resolution.")
+        .def_prop_ro("shell_resolved_scc", &DFTB2::shell_resolved_scc, "Whether SCC resolves valence shells.")
+        .def("last_shell_populations", &DFTB2::last_shell_populations,
+             "Gross Mulliken populations [e] by atom, s then p (only s for H). Empty without a shell SCC result.")
         .def("set_onsite_correction", &DFTB2::set_onsite_correction, nb::arg("rows").none(),
              "Supply DftbOnsiteIntegral rows for every element or None to disable. Restricted mio clusters at 0 K "
              "without U, periodic D3, stress or TD response. Both ss entries must be zero. "

@@ -361,6 +361,7 @@ scf.rks-ts-forces,dft/molecular-pbe-rks-tkatchenko-scheffler-energy,PySCF,--size
 scf.rks-d4-forces,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces,PySCF,--size 18 --threads 1
 scf.uks-d4-forces,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces,PySCF,--size 11 --threads 1
 semiempirical.dftb2-onsite,semiempirical/on-site-correction,DFTB+,--size 270 --threads 1
+semiempirical.dftb2-shell-scc,semiempirical/molecular-shell-resolved-scc,DFTB+,--size 5 --threads 1
 component.angle.cosine-shift-exp,force-fields/exponentially-shifted-cosine-angle-cosine-shift-exp,LAMMPS,--size 37 --steps 100 --threads 1
 md.nph,molecular-dynamics/nph-lammps-fix-nph,LAMMPS,--variant bath --size 36 --steps 100 --threads 1
 component.angle.class2-p6,force-fields/sixth-order-class-ii-bend-with-bondbond-and-bondangle,LAMMPS,--size 36 --steps 600 --threads 1

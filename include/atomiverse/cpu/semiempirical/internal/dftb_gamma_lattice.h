@@ -63,6 +63,7 @@
 
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/longrange/ewald_sum.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 
 namespace ATV::cpu::semiempirical::internal
 {
@@ -91,6 +92,14 @@ class GammaLattice
     ///         non-positive volume.
     GammaLattice(int n_at, const double* u_eV, const double* x, const double* y, const double* z, const cpu::Box& box,
                  bool periodic, double real_cutoff, double accuracy);
+
+    /// Molecular shell kernel. Supply one Hubbard energy [eV] per shell,
+    /// atomic positions [Angstrom] and a full list covering the molecule.
+    GammaLattice(std::vector<int> offsets, std::vector<double> hubbard, const StorageReal* x, const StorageReal* y,
+                 const StorageReal* z, const PairList& neighbors);
+
+    [[nodiscard]] const auto& molecular_rows() const { return rows_; }
+    [[nodiscard]] int first_site(int atom) const { return offsets_.empty() ? atom : offsets_[atom]; }
 
     /// Periodic kernel. Point charges use Bohr. For screened charges pass
     /// the cutoff in Å and call prepare_screened before refresh_points.
@@ -175,6 +184,8 @@ class GammaLattice
     double volume_ = 0.0;
     Mat3 cell_{};
     int nmax_[3] = {0, 0, 0};
+    std::vector<int> offsets_;
+    std::vector<std::vector<int>> rows_;
     std::vector<double> x_, y_, z_, u_;
     std::vector<double> g_;
     longrange::EwaldSum ewald_{1.0, 1.0e-8};
