@@ -61,11 +61,14 @@ inline Result all_electron(const Frame& frame)
     const int cycles = hf.iterations();
     const double energy = hf.energy();
     const double residual = hf.diis_error();
-    hf.set_max_iter(cycles - 1);
-    hf.calc_energy(frame);
-    if (hf.iterations() != cycles - 1)
+    RHF replay{BasisSet::STO3G, 0, energy_tol, cycles - 1};
+    replay.set_threads(1);
+    replay.set_convergence(energy_tol, residual_tol);
+    replay.set_diis(history, 1);
+    replay.calc_energy(frame);
+    if (replay.iterations() != cycles - 1)
         throw std::runtime_error("Could not reproduce the accepted RHF density");
-    const auto& det = hf.determinant();
+    const auto& det = replay.determinant();
     const auto& eps = det.orbital_energies(alpha);
     const auto occupied = det.n_electrons(alpha);
     return {energy, cycles, residual, eps(occupied) - eps(occupied - 1), det.density_total(), 0, 0, {}};
@@ -98,8 +101,10 @@ inline RealMatrix coulomb_exchange(const std::vector<native::Shell>& shells)
     {
         const auto& ao = shells[i];
         if (ao.cart == 0)
+        {
             blocks.push_back(
                 {ao.n_prim, ao.alpha, ao.coeff, {ao.center[0], ao.center[1], ao.center[2]}, ao.l, n_cart_of(ao.l), i});
+        }
     }
     std::vector<std::pair<int, int>> pairs;
     for (int i = 0; i < static_cast<int>(blocks.size()); ++i)
