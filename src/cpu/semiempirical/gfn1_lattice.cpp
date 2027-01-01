@@ -36,7 +36,8 @@ void shell_pairs(const Gfn1System& sys, std::span<const double> exponent, int a,
                 continue;
             const auto& si = sys.sh[i];
             const auto& sj = sys.sh[j];
-            double scale = 1., slope = 0.;
+            double scale = 1.;
+            double slope = 0.;
             if (r > 0)
             {
                 const ShellPolynomial poly(si, sj, r);
@@ -65,7 +66,8 @@ void weights(const gpw::D3MolecularReference& ref, gpw::D3MolecularWorkspace& d3
         dw[i] = 8 * x;
     }
     const double shift = *std::max_element(w.begin(), w.begin() + n);
-    double sum = 0., mean = 0.;
+    double sum = 0.;
+    double mean = 0.;
     for (int i = 0; i < n; ++i)
     {
         w[i] = std::exp(w[i] - shift);
@@ -101,7 +103,9 @@ double Gfn1Lattice::dispersion(Gfn1System& sys, gpw::D3MolecularWorkspace& d3, s
             const int b = image.atom;
             const int zb = d3.z[b];
             const auto& table = ref.c6[za][zb];
-            double c6 = 0., da = 0., db = 0.;
+            double c6 = 0.;
+            double da = 0.;
+            double db = 0.;
             for (int i = 0; i < ref.reference_count[za]; ++i)
             {
                 for (int j = 0; j < ref.reference_count[zb]; ++j)
@@ -295,7 +299,8 @@ void Gfn1Lattice::ewald_block(Gfn1System& sys, int a, int b, std::span<Triple> d
     const double self = a == b ? 2 * alpha / std::sqrt(kPi) : 0.;
     double sum1 = zero1 - self;
     double sum3 = zero3 - 2. / 3. * alpha * alpha * self;
-    Triple d1{}, d3{};
+    Triple d1{};
+    Triple d3{};
     for (const auto& wave : grid_.waves())
     {
         const auto& g = wave.g;

@@ -60,7 +60,7 @@ void check_crystal(int copies, bool wrap)
     {
         f.span(kAtom_tag)[a] = a + 1;
         f.span(kAtom_atomic_number)[a] = a % 3 == 0 ? 8 : 1;
-        f.span(kAtom_x)[a] = xyz[a % 6][0] + (a / 6) * 5.31 + (wrap && a == 1 ? .83 : 0.);
+        f.span(kAtom_x)[a] = xyz[a % 6][0] + (a >= 6 ? 5.31 : 0.) + (wrap && a == 1 ? .83 : 0.);
         f.span(kAtom_y)[a] = xyz[a % 6][1] + (wrap && a == 1 ? 5.68 : 0.);
         f.span(kAtom_z)[a] = xyz[a % 6][2];
     }

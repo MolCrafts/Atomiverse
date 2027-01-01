@@ -364,9 +364,13 @@ struct GFN1::Workspace
         auto& sys = thermal.sys;
         double pair_energy = 0;
         if (lattice)
+        {
             pair_energy = lattice->geometry(ctx, sys, d3, grad_ha_bohr, want_grad);
+        }
         else
+        {
             update_geometry(sys, f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z), type, length);
+        }
         thermal.solve(local ? *local : *ctx.runtime.exec.runtime, method.max_iter(), method.tol(), method.mix_beta(),
                       want_grad);
         if (lattice)
