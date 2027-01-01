@@ -81,6 +81,11 @@ def GFN1(
     list. In a driver, cover 50 Bohr (26.46 Å) and half the longest
     cell diagonal with the neighbor list.
     The returned energy is per cell. Forces follow the Frame units.
+    For a lattice, calc_stress(frame) returns compression-positive
+    (xx, yy, zz, xy, xz, yz) in Frame pressure units (eV/Å³ for electronic).
+    It includes D3(BJ) dispersion and uses tensor shear components.
+    The call writes the cell energy, charges and extensive virial
+    (frame.meta["stress"]). It preserves existing forces.
 
     Use method.set_solvation(ALPB("water")) for an aqueous solution and
     method.set_solvation(None) for vacuum. ALPB uses equal volumes of ideal gas
@@ -291,7 +296,7 @@ CPCMX = _cpp.CPCMX
 #: GFN2-xTB for H/C/N/O/F/P/S. The default is an isolated singlet at 0 K.
 #: Set electronic_temperature in kelvin for molecular singlet free energy
 #: and forces with shared orbitals. last_entropy() is in units of k_B.
-#: For molecules, set_solvation accepts ALPB for energies and forces,
+#: For molecules, set_solvation accepts ALPB or fitted GBSA for energies and forces,
 #: CPCMX for energies with integer occupations, or None for vacuum.
 #: Set multiplicity=2 for a doublet or multiplicity=3 for a triplet.
 #: Isolated molecules accept spin_scale=1 for collinear spin polarization.
@@ -323,7 +328,7 @@ DftbD3 = _cpp.DftbD3
 #: Molecular D4(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
 DftbD4 = _cpp.DftbD4
 
-#: Molecular reaction field and surface parameters for ``DFTB2.set_solvation``.
+#: Select a fitted solvent by name for GFN2 or supply explicit cavity parameters for DFTB2.
 GBSA = _cpp.GBSA
 
 #: Shell integrals [Ha] for the molecular on-site correction.
