@@ -1202,6 +1202,23 @@ def test_gfn2_alpb():
         lattice.set_solvation(solvent)
 
 
+def test_gfn1_bond_orders():
+    method = atv.semiempirical.GFN1()
+    assert method.last_bond_orders().shape == (0, 0)
+    frame = _make_h2_frame(0.74)
+    assert method.calc_energy(frame).converged
+    saved = method.last_bond_orders()
+    assert saved.shape == (2, 2) and saved.dtype == np.float64
+    assert np.isfinite(saved).all()
+    saved[0, 1] = np.nan
+    assert np.isfinite(method.last_bond_orders()).all()
+    method.set_solvation(atv.semiempirical.ALPB("water"))
+    assert method.last_bond_orders().shape == (0, 0)
+    method.calc_forces(frame)
+    assert method.last_bond_orders().shape == (2, 2)
+    assert np.isnan(saved[0, 1])
+
+
 def test_gfn1_alpb():
     frame = _make_h2_frame(0.78)
     method = atv.semiempirical.GFN1(electronic_temperature=300)
@@ -1393,6 +1410,7 @@ def test_gfn1_orbital_controls(setter, control, value):
 
 
 def _assert_gfn1_empty(method):
+    assert method.last_bond_orders().shape == (0, 0)
     assert method.last_orbital_energies().size == method.last_occupations().size == method.last_charges().size == 0
     assert np.isnan(method.last_homo_lumo_gap())
     assert np.isnan(method.last_energy()) and np.isnan(method.last_internal_energy())

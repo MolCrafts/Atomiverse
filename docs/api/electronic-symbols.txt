@@ -250,6 +250,7 @@
 ::: ATV::cpu::semiempirical::GFN0
 ::: ATV::cpu::semiempirical::GFN1
 ::: ATV::cpu::semiempirical::GFN1::electric_field
+::: ATV::cpu::semiempirical::GFN1::last_bond_orders
 ::: ATV::cpu::semiempirical::GFN1::last_electron_count
 ::: ATV::cpu::semiempirical::GFN1::last_entropy
 ::: ATV::cpu::semiempirical::GFN1::last_homo_lumo_gap

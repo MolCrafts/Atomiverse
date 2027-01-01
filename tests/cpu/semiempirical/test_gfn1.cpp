@@ -4,8 +4,11 @@
 ///        incompatible spin) and its published energy.
 ///        Table pins in basis_data/test_gfn1_tables.cpp.
 
+#include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <stdexcept>
 
 #include <gtest/gtest.h>
@@ -97,6 +100,85 @@ TEST(Gfn1Alpb, EnergyIncludesShapeTermOnHydronium)
         {{0, 0, .12}, {.98, .04, -.18}, {-.55, .822, -.16}, {-.50, -.806, -.22}}};
     check_solvent<4>({8, 1, 1, 1}, xyz, 1, "water", {-.57409585, .53007582, .52318079, .52083924}, -.138601895051);
     check_solvent<4>({8, 1, 1, 1}, xyz, 1, "acetone", {-.59000943, .53579123, .52830539, .52591282}, -.143078071749);
+}
+
+TEST(GFN1, LastBondOrdersResolvesAllBenzeneSeparations)
+{
+    // tblite 0.8.0, GFN1-xTB, neutral singlet at 300 K, accuracy 0.0001,
+    // xyz [Angstrom] below divided by 0.529177210903. The first carbon
+    // and hydrogen rows of bond-orders give the four angular separations
+    // of each block. Keep even the entries omitted by xtb 6.8.0 --wbo.
+    constexpr std::array cc{0., 1.441817570461083, 0.000765881038672, 0.113991759811031};
+    constexpr std::array ch{0.975087275062890, 0.001394014080132, 0.009362050186689, 0.000130406647444};
+    constexpr std::array hh{0., 0.002814762845595, 0.000497242212191, 0.000313454366002};
+    cpu::Frame frame(12);
+    for (int i = 0; i < 12; ++i)
+    {
+        const double angle = (i % 6) * std::numbers::pi / 3;
+        const double radius = i < 6 ? 1.397 : 2.48;
+        frame.span(kAtom_atomic_number)[i] = i < 6 ? 6 : 1;
+        frame.span(kAtom_x)[i] = radius * std::cos(angle);
+        frame.span(kAtom_y)[i] = radius * std::sin(angle);
+        frame.span(kAtom_z)[i] = 0.;
+    }
+    GFN1 method(0, 1, 300);
+    method.set_convergence(2e-9);
+    method.calc_energy(frame);
+    const auto orders = method.last_bond_orders();
+    ASSERT_EQ(orders.size(), 144U);
+    EXPECT_NEAR(method.last_energy(), -15.894223955150906 * units::kHartreeInEv, 1e-4);
+    const auto occupancy = method.last_occupations();
+    ASSERT_EQ(occupancy.size(), 36U);
+    for (std::size_t i = 0; i < occupancy.size(); ++i)
+        EXPECT_NEAR(occupancy[i], i < 15 ? 2. : 0., 1e-6);
+    for (int i = 0; i < 12; ++i)
+    {
+        EXPECT_NEAR(method.last_charges()[i], i < 6 ? -0.029092635049685 : 0.029092635049685, 1e-4);
+        for (int j = 0; j < 12; ++j)
+        {
+            const int d = std::abs(i % 6 - j % 6);
+            const auto& row = (i < 6) != (j < 6) ? ch : (i < 6 ? cc : hh);
+            EXPECT_NEAR(orders[i * 12 + j], row[std::min(d, 6 - d)], 1e-5);
+            EXPECT_EQ(orders[i * 12 + j], orders[j * 12 + i]);
+        }
+    }
+}
+
+TEST(GFN1, LastBondOrdersUsesThermalOccupations)
+{
+    // tblite 0.8.0 GFN1-xTB, neutral make_water() in Angstrom divided by
+    // 0.529177210903, accuracy 0.0001, 10000 K with SI kB / 27.211386245988
+    // in Eh/K. The absolute 1e-5 limit includes the 2e-9 e SCC uncertainty.
+    auto frame = qm::make_water();
+    GFN1 method(0, 1, 10000);
+    method.set_convergence(2e-9);
+    method.calc_energy(frame);
+    const auto orders = method.last_bond_orders();
+    ASSERT_EQ(orders.size(), 9U);
+    EXPECT_NEAR(method.last_occupations()[4], 0.009681445232644, 1e-6);
+    EXPECT_NEAR(method.last_energy(), -5.769281989371814 * units::kHartreeInEv, 1e-4);
+    constexpr std::array charges{-0.662849829822169, 0.331454319342680, 0.331395510481290};
+    for (int i = 0; i < 3; ++i)
+        EXPECT_NEAR(method.last_charges()[i], charges[i], 1e-4);
+    EXPECT_NEAR(orders[1], 0.892154736386081, 1e-5);
+    EXPECT_NEAR(orders[2], 0.892199239654195, 1e-5);
+    EXPECT_NEAR(orders[5], 0.000476687153883, 1e-5);
+}
+
+TEST(GFN1, LastBondOrdersIncludesTripletSpinDensity)
+{
+    // xtb 6.8.0 --gfn 1 --wbo --uhf 2 --acc 0.0001 --etemp 0, 300 or 10000 K,
+    // neutral O2 along x, 1.21 Angstrom. wbo entry 1,2 includes both spins.
+    auto frame = qm::make_h2(1.21);
+    frame.span(kAtom_atomic_number)[0] = frame.span(kAtom_atomic_number)[1] = 8;
+    for (double temperature : {0., 300., 10000.})
+    {
+        GFN1 method(0, 3, temperature);
+        method.set_convergence(2e-9);
+        method.calc_forces(frame);
+        ASSERT_EQ(method.last_bond_orders().size(), 4U);
+        EXPECT_NEAR(method.last_bond_orders()[1], temperature == 10000. ? 1.901150346873672 : 2., 1e-5);
+    }
 }
 
 TEST(GFN1, BuildRejectsSolventWithoutNeighborList)
