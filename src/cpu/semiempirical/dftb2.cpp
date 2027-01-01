@@ -101,6 +101,8 @@ void DFTB2::set_dispersion(std::optional<Dispersion> correction)
     dispersion_ = correction;
     invalidate_results();
     workspace_->dispersion_params = nullptr;
+    if (d4())
+        workspace_->prepare_molecular_rows();
 }
 
 void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
@@ -129,6 +131,8 @@ void DFTB2::set_shell_resolved_scc(bool enabled)
     workspace_->spin_species.clear();
     reset_predictor();
     invalidate_results();
+    if (enabled)
+        workspace_->prepare_molecular_rows();
 }
 
 void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_resolved,
@@ -282,6 +286,7 @@ Box DFTB2::Workspace::cell_in_angstrom(const Frame& frame)
 
 void DFTB2::prepare_neighbor_cell(const Frame& frame) const
 {
+    workspace_->prepare_molecular_rows(&frame);
     if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice)
         return;
     if (!workspace_->gamma_3ob)
@@ -296,8 +301,12 @@ void DFTB2::prepare_neighbor_cell(const Frame& frame) const
     }
 }
 
-void DFTB2::Workspace::prepare_molecular_rows(int n)
+void DFTB2::Workspace::prepare_molecular_rows(const Frame* frame)
 {
+    // Setters can enable a correction between build and the next neighbor rebuild.
+    if (frame)
+        prepared_atoms = frame->nlocal();
+    const int n = prepared_atoms;
     if ((!owner->needs_molecular_scc_rows() && !owner->d4()) || molecular_rows.inum == n)
         return;
     if (n > 1 && n - 1 > std::numeric_limits<int>::max() / n)
@@ -320,8 +329,6 @@ const PairList* DFTB2::Workspace::project_molecular_rows(const LaunchContext* mo
 {
     if (!mounted || (!owner->needs_molecular_scc_rows() && !owner->d4()))
         return nullptr;
-    // A new atom count or a changed correction can require new storage.
-    prepare_molecular_rows(mounted->frame.nlocal());
     auto& partners = molecular_rows.neighbors;
     if (owner->shell_resolved_scc_)
     {
@@ -336,7 +343,7 @@ const PairList* DFTB2::Workspace::project_molecular_rows(const LaunchContext* mo
 
 void DFTB2::build_on(Runtime& rt)
 {
-    workspace_->prepare_molecular_rows(rt.frame().nlocal());
+    workspace_->prepare_molecular_rows(&rt.frame());
     workspace_->prepare_dispersion(rt.frame());
     workspace_->prepare_spin(rt.frame());
     cpu::Driver<ATV::scc::Phase>::build_on(rt);
@@ -344,7 +351,7 @@ void DFTB2::build_on(Runtime& rt)
 
 void DFTB2::prepare(const BuildContext& ctx)
 {
-    workspace_->prepare_molecular_rows(ctx.frame.nlocal());
+    workspace_->prepare_molecular_rows(&ctx.frame);
     workspace_->prepare_dispersion(ctx.frame);
     workspace_->prepare_spin(ctx.frame);
     cpu::Driver<ATV::scc::Phase>::build();

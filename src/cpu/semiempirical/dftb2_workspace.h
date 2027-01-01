@@ -101,7 +101,8 @@ struct DFTB2::Workspace
     DFTB2* owner;
     PairList molecular_rows;
     std::vector<int> seen;
-    void prepare_molecular_rows(int n);
+    int prepared_atoms = 0;
+    void prepare_molecular_rows(const Frame* frame = nullptr);
     const PairList* project_molecular_rows(const LaunchContext* mounted);
     std::optional<GBSA> solvent;
     internal::dftb2::ReactionField reaction;

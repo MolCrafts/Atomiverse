@@ -247,6 +247,32 @@ TEST(DFTB2, LaunchShellSccResolvesGhostOnlyRows)
     EXPECT_THROW(method.launch(ctx), std::invalid_argument);
 }
 
+TEST(DFTB2, PrepareNeighborCellResizesMolecularRowsBeforeLaunch)
+{
+    auto frame = qm::make_h2();
+    cpu::FramePairs full(frame, 1., cpu::NeighborListMode::Full);
+    cpu::Context ctx;
+    ctx.md.full_pair_list = full.context().runtime.md.full_pair_list;
+    for (bool shell : {false, true})
+    {
+        auto method = qm::one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster});
+        method.build({ctx, frame});
+        if (shell)
+            method.set_shell_resolved_scc(true);
+        else
+            method.set_dispersion(DftbD4{});
+        method.launch({ctx, frame});
+
+        // A change of atom count requires preparation, even when the list is complete.
+        frame.set_nlocal(1);
+        method.as_neighbor_consumer()->prepare_neighbor_cell(frame);
+        frame.set_nlocal(2);
+        qm::expect_throw_has<std::logic_error>([&] { method.launch({ctx, frame}); }, {"prepare molecular rows"});
+        method.as_neighbor_consumer()->prepare_neighbor_cell(frame);
+        method.launch({ctx, frame});
+    }
+}
+
 TEST(DFTB2, MolecularPartnersRequireDistinctOwners)
 {
     auto frame = qm::make_water();
