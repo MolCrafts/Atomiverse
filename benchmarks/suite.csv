@@ -200,7 +200,7 @@ gpw.rpa,dft/periodic-drpa-urpa,CP2K,--threads 16
 scf.hf-guess,hartree-fock/hcore-minao-initial-guesses,PySCF,--variant seed-def2svp --size 120 --threads 1
 scf.uhf-stability,hartree-fock/hf-stability-analysis,PySCF,--size 15 --threads 1
 path.dimer,optimization/dimer,Closed-form quadratic saddle,--threads 1
-semiempirical.dftb0-fermi,semiempirical/dftb0-molecular-fermi-filling,DFTB+,--variant polyene --size 700 --threads 1
+semiempirical.dftb0-fermi,semiempirical/dftb0-molecular-fermi-filling,DFTB+,--variant polyene --size 720 --threads 1
 semiempirical.dftb0-periodic,semiempirical/dftb0-periodic,DFTB+,--variant diamond --size 4 --threads 1
 scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf,PySCF,--variant full --size 32 --threads 1
 multiscale.qmmm-electrostatic,multiscale/electrostatic-embedding,PySCF,--threads 2
