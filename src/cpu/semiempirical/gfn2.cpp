@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "cpcmx.h"
 #include "gfn2_lattice.h"
 #include "result_units.h"
 #include "xtb_multipoles.h"
@@ -514,6 +515,28 @@ bool is_finite(double x) { return std::isfinite(x); }
 
 } // namespace
 
+CPCMX::CPCMX(std::string_view solvent)
+{
+    if (solvent != "water" && solvent != "h2o")
+        throw std::invalid_argument("CPCM-X: unavailable solvent, choose water");
+}
+
+void GFN2::clear_results_()
+{
+    Semiempirical::clear_results_();
+    gas_ev_ = screened_ev_ = std::numeric_limits<double>::quiet_NaN();
+}
+
+void GFN2::set_solvation(std::optional<CPCMX> model)
+{
+    if (model && provides_system_stress())
+        throw std::invalid_argument("GFN2: CPCM-X requires a cluster");
+    if (evaluation_)
+        throw std::logic_error("GFN2: set solvation before build");
+    solvation_ = model;
+    clear_results_();
+}
+
 void GFN2::set_electric_field(const std::array<double, 3>& field)
 {
     if (!std::ranges::all_of(field, is_finite))
@@ -632,6 +655,9 @@ struct GFN2::Evaluation
         Grad3 field{};
         std::array<double, 6> hessian{};
     };
+    std::optional<internal::Conductor> conductor;
+    bool screening = false;
+    SolveOut converge(const LaunchContext& ctx);
     std::unique_ptr<internal::Gfn2Lattice> lattice{};
     std::unique_ptr<scf::internal::LatticeDispersion> dispersion{};
     std::vector<Multipole> tensors{};
@@ -1362,6 +1388,8 @@ void GFN2::Evaluation::shift(bool trial)
 {
     aes_eval(mom_in);
     add_field(mom_in);
+    if (screening)
+        conductor->polarize(mom_in.q, vq);
     if (!trial || previous <= update_dispersion)
     {
         d4_of(mom_in, false); // neutral ATM has zero charge derivative
@@ -2384,6 +2412,8 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
         charge_scale = units::convert(1., native.charge(), run.charge());
         force_scale = units::convert(1., native.force(), run.force());
     }
+    if (m.solvation_)
+        conductor.emplace(nat);
     if (m.provides_system_stress())
     {
         lattice = std::make_unique<internal::Gfn2Lattice>(ctx.frame.box, n_at, angstrom);
@@ -2457,6 +2487,24 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
     }
     factor_overlap();
 
+    screening = conductor.has_value();
+    if (!screening)
+        return converge(ctx);
+    conductor->prepare(ctx.runtime.md.full_pair_list, ctx.runtime.md.image_owner, angstrom, Z, xyz);
+    const auto screened = converge(ctx);
+    const double conductor_energy = screened.energy_eh + conductor->polarize(mom.q, vq);
+    const double solution = conductor_energy + conductor->correction();
+    screening = false;
+    auto gas = converge(ctx);
+    m.gas_ev_ = gas.energy_eh * units::kHartreeInEv;
+    m.screened_ev_ = conductor_energy * units::kHartreeInEv;
+    gas.energy_eh = solution;
+    gas.iterations += screened.iterations;
+    return gas;
+}
+
+GFN2::SolveOut GFN2::Evaluation::converge(const LaunchContext& ctx)
+{
     mixer.reset(x_in.size(), m.mix_beta());
     std::ranges::fill(x_in, 0.);
     previous = 1.;
@@ -2525,11 +2573,15 @@ GFN2::GFN2(int charge, int multiplicity, DftbBoundary boundary, double spin_scal
 
 AccReal GFN2::neighbor_cutoff() const
 {
+    if (solvation_)
+        return internal::Conductor::cutoff / (evaluation_ ? evaluation_->angstrom : 1.);
     return evaluation_ && evaluation_->lattice ? internal::Gfn2Lattice::range / kBohr / evaluation_->angstrom : 0.;
 }
 
 std::optional<double> GFN2::native_neighbor_cutoff_() const
 {
+    if (solvation_)
+        return internal::Conductor::cutoff;
     if (!provides_system_stress())
         return std::nullopt;
     return internal::Gfn2Lattice::range / kBohr;
@@ -2568,6 +2620,8 @@ std::array<double, 6> GFN2::calc_stress(Frame& frame)
 
 void GFN2::build(const BuildContext& ctx)
 {
+    if (solvation_ && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
+        throw std::invalid_argument("GFN2: CPCM-X requires a full NeighborList");
     if (provides_system_stress())
     {
         if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
@@ -2637,6 +2691,8 @@ void GFN2::launch(const LaunchContext& ctx)
         open.emplace(ctx.frame);
 
     clear_results_();
+    if (solvation_ && (ctx.forces_requested || ctx.stress_requested))
+        throw std::invalid_argument("GFN2: CPCM-X gradients and stress are unavailable, use calc_energy");
     auto& f = ctx.frame;
     if (f.nlocal() < 1)
         throw std::invalid_argument("GFN2: empty frame");

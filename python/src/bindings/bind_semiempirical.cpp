@@ -392,6 +392,10 @@ void bind_semiempirical(nb::module_& m)
                "3-D lattice: image-summed H0/S/repulsive and, for SCC only, an Ewald-summed "
                "charge kernel.");
 
+    using cpu::semiempirical::CPCMX;
+    nb::class_<CPCMX>(m, "CPCMX", "CPCM-X free energy in water at 298.15 K (1 M gas and solution).")
+        .def(nb::init<std::string_view>(), nb::arg("solvent"))
+        .def_prop_ro("solvent", &CPCMX::solvent);
     using cpu::semiempirical::GFN2;
     nb::class_<GFN2, cpu::Component> gfn2(
         m, "GFN2",
@@ -408,6 +412,11 @@ void bind_semiempirical(nb::module_& m)
              "Replace the static Cartesian electric field [Eh/(e·Bohr)] at the input coordinate origin. "
              "Pass (0, 0, 0) to remove it. Nonzero fields require cluster boundary.")
         .def_prop_ro("electric_field", &GFN2::electric_field, "Uniform electric field [Eh/(e·Bohr)], initially zero.");
+    gfn2.def("set_solvation", &GFN2::set_solvation, nb::arg("model").none(),
+             "Select CPCMX for cluster energies or None to restore gas phase. No CPCM-X gradients.")
+        .def("last_gas_energy", &GFN2::last_gas_energy, "Gas energy in Frame units.")
+        .def("last_screened_energy", &GFN2::last_screened_energy, "Conductor energy in Frame units.")
+        .def("last_solvation_energy", &GFN2::last_solvation_energy, "Solution minus gas in Frame units.");
     bind_scc_controls(gfn2);
     bind_entries(gfn2);
     bind_cell_stress(gfn2);

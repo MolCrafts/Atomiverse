@@ -3,8 +3,11 @@
 #pragma once
 
 #include <array>
+#include <limits>
 #include <memory>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "atomiverse/cpu/component/neighbor_protocol.h"
@@ -17,6 +20,20 @@
 
 namespace ATV::cpu::semiempirical
 {
+
+/// @brief Aqueous CPCM-X solvation at 298.15 K, with 1 M gas and solution standard states.
+class CPCMX
+{
+  public:
+    /// @brief Select a solvent from the CPCM-X parameter table.
+    /// @param solvent Water (water or h2o).
+    /// @throws std::invalid_argument for an unavailable solvent.
+    explicit CPCMX(std::string_view solvent);
+
+    /// @brief Name in the solvent database.
+    /// @return Canonical solvent name.
+    [[nodiscard]] std::string_view solvent() const { return "water"; }
+};
 
 /// @brief GFN2-xTB energy and analytic nuclear forces for H/C/N/O/F/P/S
 ///        (Bannwarth, Ehlert, Grimme, JCTC 2019).
@@ -75,7 +92,7 @@ class GFN2 : public cpu::Semiempirical,
     [[nodiscard]] bool provides_system_stress() const override { return boundary_ == DftbBoundary::lattice; }
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
     {
-        return provides_system_stress() ? this : nullptr;
+        return provides_system_stress() || solvation_ ? this : nullptr;
     }
     // Plan compilation precedes the Frame. Require a full list and check
     // its physical coverage when the length unit is known.
@@ -87,6 +104,20 @@ class GFN2 : public cpu::Semiempirical,
     ///        electron count.
     /// @return Charge [e].
     [[nodiscard]] int charge() const { return charge_; }
+
+    /// @brief Include aqueous solvation in calc_energy. Gradients are unavailable.
+    /// @param model CPCM-X solvent or std::nullopt for the gas phase.
+    void set_solvation(std::optional<CPCMX> model);
+    /// @brief The isolated molecule at the same geometry.
+    /// @return Gas energy in Frame energy units, or NaN without a successful CPCM-X result.
+    [[nodiscard]] double last_gas_energy() const { return in_frame_units_(gas_ev_); }
+    /// @brief The self-consistent conductor calculation, including the cavity term.
+    /// @return Screened energy in Frame energy units, or NaN without a successful CPCM-X result.
+    [[nodiscard]] double last_screened_energy() const { return in_frame_units_(screened_ev_); }
+    /// @brief Transfer from gas to solution at 298.15 K.
+    /// @return Free energy in Frame energy units, or NaN without a successful CPCM-X result.
+    [[nodiscard]] double last_solvation_energy() const { return last_energy() - last_gas_energy(); }
+    [[nodiscard]] bool provides_force() const override { return !solvation_; }
 
     /// @brief Replace the static electric field relative to the input coordinate origin.
     /// @param field Finite Cartesian components [Eh/(e·Bohr)]. Zero removes the field.
@@ -113,6 +144,10 @@ class GFN2 : public cpu::Semiempirical,
 
   private:
     [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
+    void clear_results_() override;
+    std::optional<CPCMX> solvation_;
+    double gas_ev_ = std::numeric_limits<double>::quiet_NaN();
+    double screened_ev_ = std::numeric_limits<double>::quiet_NaN();
     struct SolveOut;
     struct Evaluation;
     std::shared_ptr<Evaluation> evaluation_;

@@ -94,6 +94,7 @@ semiempirical.dftb3,semiempirical/dftb3
 semiempirical.gfn0,semiempirical/gfn0
 semiempirical.gfn1,semiempirical/gfn1
 semiempirical.gfn2,semiempirical/gfn2
+semiempirical.gfn2-cpcmx,semiempirical/gfn2-cpcm-x-in-water
 semiempirical.gfn2-open-shell,semiempirical/gfn2
 semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization
 semiempirical.ipea,semiempirical/ipea-xtb

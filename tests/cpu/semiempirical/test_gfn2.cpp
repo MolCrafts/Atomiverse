@@ -398,3 +398,82 @@ TEST(GFN2, LaunchMatchesPhosphinoDoublet)
         EXPECT_NEAR(frame.span(kAtom_fz)[i], atoms[i][7], 1e-3);
     }
 }
+
+// xtb 6.8.0 with CPCM-X 1.1.0, coordinates below in Angstrom.
+// --gfn 2 --etemp 0 --acc 0.01 --norestart --chrg Q, with and without --cpcmx water.
+// Gas TOTAL ENERGY, conductor SUMMARY total energy, final TOTAL ENERGY [Eh]
+// and final charges file [e]. SCC limits 1e-8 Eh and 2e-7 e. Absolute
+// comparison limits 1e-4 eV and 1e-4 e include surface and SCC convergence.
+TEST(GFN2, CalcEnergyCpcmxWater)
+{
+    auto frame = qm::make_water();
+    frame.span(kAtom_x)[1] = 0.9572;
+    frame.span(kAtom_x)[2] = -0.2399872;
+    frame.span(kAtom_y)[2] = 0.927297;
+    GFN2 method;
+    method.set_solvation(CPCMX{"water"});
+    method.calc_energy(frame);
+    EXPECT_NEAR(method.last_gas_energy(), -5.070371682489 * units::kHartreeInEv, 1e-4);
+    EXPECT_NEAR(method.last_screened_energy(), -5.079980851290 * units::kHartreeInEv, 1e-4);
+    EXPECT_NEAR(method.last_energy(), -5.078300138342 * units::kHartreeInEv, 1e-4);
+    ASSERT_EQ(method.last_charges().size(), 3u);
+    EXPECT_NEAR(method.last_charges()[0], -0.56356745, 1e-4);
+    EXPECT_NEAR(method.last_charges()[1], 0.28180010, 1e-4);
+    EXPECT_NEAR(method.last_charges()[2], 0.28176735, 1e-4);
+}
+
+TEST(GFN2, CalcEnergyCpcmxAmmonium)
+{
+    auto frame = qm::make_ch4();
+    frame.span(kAtom_atomic_number)[0] = 7;
+    for (int i = 1; i < 5; ++i)
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            frame.span(key)[i] = std::copysign(0.59, frame.span(key)[i]);
+    GFN2 method(1);
+    method.set_solvation(CPCMX{"water"});
+    method.calc_energy(frame);
+    EXPECT_NEAR(method.last_gas_energy(), -4.494698241030 * units::kHartreeInEv, 1e-4);
+    EXPECT_NEAR(method.last_screened_energy(), -4.626901356604 * units::kHartreeInEv, 1e-4);
+    EXPECT_NEAR(method.last_energy(), -4.627023351236 * units::kHartreeInEv, 1e-4);
+    ASSERT_EQ(method.last_charges().size(), 5u);
+    EXPECT_NEAR(method.last_charges()[0], -0.22389387, 1e-4);
+    for (std::size_t i = 1; i < 5; ++i)
+        EXPECT_NEAR(method.last_charges()[i], 0.30597347, 1e-4);
+}
+
+TEST(GFN2, SetSolvationRejectsUnavailableInputs)
+{
+    EXPECT_THROW((CPCMX{"unknown"}), std::invalid_argument);
+    GFN2 periodic(0, 1, DftbBoundary::lattice);
+    EXPECT_THROW(periodic.set_solvation(CPCMX{"water"}), std::invalid_argument);
+    GFN2 method;
+    method.set_solvation(CPCMX{"water"});
+    cpu::Context ctx;
+    auto frame = qm::make_water();
+    EXPECT_THROW(method.build({ctx, frame}), std::invalid_argument);
+    EXPECT_THROW(method.calc_forces(frame), std::invalid_argument);
+}
+
+TEST(GFN2, CalcEnergyCpcmxMethanol)
+{
+    // xtb 6.8.0, same CPCM-X 1.1.0 settings as water, Q=0. Coordinates in Angstrom.
+    const std::array<std::array<double, 3>, 6> positions{
+        {{0., 0., 0.}, {1.43, 0., 0.}, {-.38, 1.02, 0.}, {-.38, -.51, .88}, {-.38, -.51, -.88}, {1.74, .90, 0.}}};
+    cpu::Frame frame(6);
+    frame.box = cpu::Box::cubic(20.);
+    for (int i = 0; i < 6; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = i == 0 ? 6 : (i == 1 ? 8 : 1);
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_mass)[i] = 1.;
+        frame.span(kAtom_x)[i] = static_cast<StorageReal>(positions[i][0]);
+        frame.span(kAtom_y)[i] = static_cast<StorageReal>(positions[i][1]);
+        frame.span(kAtom_z)[i] = static_cast<StorageReal>(positions[i][2]);
+    }
+    GFN2 method;
+    method.set_solvation(CPCMX{"water"});
+    method.calc_energy(frame);
+    EXPECT_NEAR(method.last_gas_energy(), -8.223049483418 * units::kHartreeInEv, 1e-4);
+    EXPECT_NEAR(method.last_screened_energy(), -8.231084252689 * units::kHartreeInEv, 1e-4);
+    EXPECT_NEAR(method.last_energy(), -8.227668957194 * units::kHartreeInEv, 1e-4);
+}
