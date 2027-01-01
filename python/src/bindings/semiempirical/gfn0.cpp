@@ -12,7 +12,7 @@ void bind_gfn0(nb::module_& m)
 
     nb::class_<GFN0, cpu::Component> gfn0(
         m, "GFN0",
-        "Non-SCC GFN0-xTB for isolated H/C/N/O/P/S molecules with restricted "
+        "Non-SCC GFN0-xTB for isolated H/C/N/O/F/P/S/Cl molecules with restricted "
         "orbitals. The energy is the electronic Helmholtz free energy. Every evaluation "
         "replaces the atom charges with Hamiltonian EEQ charges (e).");
     gfn0.def(nb::init<int, int, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,

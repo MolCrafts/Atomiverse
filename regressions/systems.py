@@ -246,6 +246,14 @@ def methanoate() -> System:
     )
 
 
+def chlorofluoromethane() -> System:
+    """Distorted CH2FCl with off-axis C–F and C–Cl bonds."""
+    return System(
+        np.array([6, 17, 9, 1, 1]),
+        np.array([[0, 0, 0], [0.08, -0.06, 1.83], [1.36, 0.09, -0.47], [-0.50, 0.91, -0.33], [-0.57, -0.84, -0.42]]),
+    )
+
+
 def phosphine_sulfide() -> System:
     """Distorted H3PS with an off-axis P–S bond."""
     return System(
