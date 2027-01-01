@@ -163,8 +163,11 @@ def PM3(
     return backend_type(device, "PM3", "_CudaPM3")(charge, multiplicity)
 
 
-#: What ``calc_energy(frame)`` of the DFTB and xTB methods returns.
+#: Analytical linearized Poisson-Boltzmann solvent for GFN1. Use a
+#: lowercase fitted name, for example ``ALPB("water")`` or ``ALPB("acetone")``.
 ALPB = _cpp.ALPB
+
+#: What ``calc_energy(frame)`` of the DFTB and xTB methods returns.
 EnergyResult = _cpp.EnergyResult
 
 #: Result of an NDDO solve, also of the charge models (``last_am1_result()``):
