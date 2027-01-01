@@ -349,7 +349,7 @@ TEST(DFTB2, CalcForcesRecoversDegenerateMoleculeWithInactiveHubbardBlocks)
             }
             const auto& populations = method.last_shell_populations();
             ASSERT_EQ(populations.size(), 4u);
-            for (int a = 0; a < 2; ++a)
+            for (std::size_t a = 0; a < 2; ++a)
             {
                 EXPECT_NEAR(populations[2 * a], pin.s, 1e-5);
                 EXPECT_NEAR(populations[2 * a + 1], 6. - pin.s, 1e-5);
