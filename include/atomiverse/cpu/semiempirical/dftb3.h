@@ -107,7 +107,7 @@ class DFTB3 : public cpu::Semiempirical,
     /// @brief Use Fermi occupations in every molecular SCC step.
     /// @param sk_set ThreeOb parameter set.
     /// @param boundary Must be cluster.
-    /// @param electronic_temperature Temperature [K]. Zero restores integer occupations.
+    /// @param electronic_temperature Temperature [K]. At zero, degenerate frontier levels share electrons equally.
     DFTB3(DftbSkSet sk_set, DftbBoundary boundary, double electronic_temperature);
 
     /// @return Electronic temperature [K], zero by default.

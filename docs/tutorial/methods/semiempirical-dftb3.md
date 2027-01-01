@@ -72,7 +72,9 @@ for 3ob. Exhausting the budget raises an error.
 For a small orbital gap, set a finite electronic temperature in K. A 3ob
 cluster then uses the published Hubbard derivatives. You can override them
 with `set_hubbard_derivatives`. Passing `electronic_temperature=0.0` selects
-the same table with integer occupations.
+the same table at zero temperature. Levels below a gap are doubly occupied.
+If the frontier is degenerate within 1e-12 Ha, its orbitals share the remaining
+electrons equally.
 
 ```python
 threeob = atv.semiempirical.DftbSkSet.threeob

@@ -102,7 +102,7 @@ int Dftb3Density::bind_atoms(Frame& f)
 Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
     : n(f.nlocal()), species(n), offset(n + 1), el(n), u(n), du(n), x(n), y(n), bz(n),
       dist(method.boundary() == DftbBoundary::cluster ? static_cast<size_t>(n) * n : 0), v(n), kernel(n),
-      occ(bind_atoms(f)), orbital_count(occ)
+      occ(bind_atoms(f)), requested_columns(occ)
 {
     if (method.boundary() == DftbBoundary::lattice)
         lattice = std::make_unique<Dftb3Lattice>(n);
@@ -121,16 +121,8 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
     }
     if (!lattice)
     {
-        if (method.electronic_temperature() > 0.)
-        {
-            const double width = method.electronic_temperature() * units::kB_ev_per_k * units::kEvInHartree;
-            filling.emplace(m, occ, Gfn1Filling::HartreeWidth{width});
-        }
-        else
-        {
-            integer_occupations.resize(m);
-            std::fill_n(integer_occupations.begin(), occ, 2.);
-        }
+        const double width = method.electronic_temperature() * units::kB_ev_per_k * units::kEvInHartree;
+        filling.emplace(m, occ, Gfn1Filling::HartreeWidth{width});
         // The Coulomb tail needs every molecular partner, even beyond the SK cutoff.
         // Keep only the complete row topology. It survives reordering and motion
         // because every launch recomputes displacements in open space.
@@ -277,15 +269,17 @@ void Dftb3Density::diagonalize()
         return;
     }
     // Each shift rebuilds h. Reuse it for occupied and requested virtual orbitals.
-    eigen->diagonalize(h, eps, [this](const auto& levels) {
+    int columns = requested_columns;
+    eigen->diagonalize(h, eps, [this, &columns](const auto& levels) {
         if (filling)
         {
-            filling->fill(levels);
-            orbital_count = filling->active_columns();
+            // Match the zero-temperature energy resolution of the 3ob mesh.
+            filling->fill(levels, 1., 1e-12);
+            columns = std::max(columns, filling->active_columns());
         }
-        return orbital_count;
+        return columns;
     });
-    eigen->backtransform(h, orbital_count);
+    eigen->backtransform(h, columns);
     if (filling)
     {
         filling->density(h, p, false);
@@ -503,9 +497,11 @@ TdDftbResult DFTB3::td_casida(const Frame& frame, int n_states, int n_occ_window
     TdDftbResult out;
     out.n_atoms = density.n;
     internal::select_casida_pairs(out, n_states, density.occ, density.m, n_occ_window, n_virt_window);
-    density.orbital_count = out.pair_virt.back() + 1;
+    density.requested_columns = out.pair_virt.back() + 1;
     w.solve(whole, *this, derivatives, nullptr);
     w.require_convergence();
+    if (density.filling->active_columns() > density.occ)
+        throw std::runtime_error("DFTB3::td_casida: non-positive orbital gap within the frontier tolerance");
     auto kernel = density.kernel.molecular_hessian(w.q);
     for (double& value : kernel)
         value *= units::kHartreeInEv;

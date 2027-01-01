@@ -60,7 +60,9 @@ class Gfn1Filling
     }
 
     // Sorted orbital energies [Eh]. Entropy includes both spins in units of kB.
-    void fill(const linalg::RealVector& spectrum, double to_ha = 1.)
+    // A positive frontier tolerance opts paired zero-width spectra into equal
+    // filling of levels indistinguishable at the chemical potential [Eh].
+    void fill(const linalg::RealVector& spectrum, double to_ha = 1., double frontier_tol_ha = 0.)
     {
         if (spectrum.size() != occ_.size())
             throw std::invalid_argument("GFN1: spectrum size mismatch");
@@ -71,9 +73,25 @@ class Gfn1Filling
             eps_[i] = spectrum[i] * to_ha;
         }
         entropy_ = 0;
-        if (width_ == 0)
+        if (width_ > 0)
+        {
+            entropy_ = thermal_occupations(eps_, width_, pairs_, pairs_ + unpaired_, occ_, alpha_);
             return;
-        entropy_ = thermal_occupations(eps_, width_, pairs_, pairs_ + unpaired_, occ_, alpha_);
+        }
+        // The frontier can split or move at the next SCC step.
+        reset_counts(pairs_, unpaired_);
+        if (frontier_tol_ha <= 0 || unpaired_ != 0 || pairs_ == 0 || pairs_ == static_cast<int>(occ_.size()))
+            return;
+        const double top = eps_[pairs_ - 1];
+        if (eps_[pairs_] > top + frontier_tol_ha)
+            return;
+        int first = pairs_ - 1;
+        int end = pairs_ + 1;
+        while (first > 0 && eps_[first - 1] >= top - frontier_tol_ha)
+            --first;
+        while (end < static_cast<int>(eps_.size()) && eps_[end] <= top + frontier_tol_ha)
+            ++end;
+        std::fill(occ_.begin() + first, occ_.begin() + end, 2. * (pairs_ - first) / (end - first));
     }
 
     // Sorted levels and positive width in the same energy unit. The two
