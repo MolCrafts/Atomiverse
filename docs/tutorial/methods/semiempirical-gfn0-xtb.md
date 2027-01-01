@@ -33,11 +33,19 @@ frame["atoms"] = atoms
 
 method = atv.semiempirical.GFN0(charge=0)
 driver = atv.Evaluate(units="metal").set_evaluator(method)
+driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))  # cutoff and skin in Å
 driver.run(frame)
 print(frame.meta["energy"])  # eV
 print(frame["atoms"]["charge"])  # e
 print(np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")]))  # eV/Å
 ```
+
+For a CPU driver such as `Evaluate` or `Hessian`, register a neighbor list
+before the first run. GFN0 requests a full list with a cutoff of at least
+40 Bohr (about 21.17 Å). Give the cutoff and skin in the driver's length
+unit. At exactly 40 Bohr, use a positive skin so that the list includes
+pairs at the endpoint. A large skin cannot compensate for a short cutoff.
+Standalone calls and private QM models prepare their own lists.
 
 Change the coordinates and call `driver.run(frame)` again to reuse the
 method. Every call replaces the atom charges with the EEQ charges used in
@@ -175,6 +183,33 @@ r_0=\tfrac43(R_A^{\mathrm{cov}}+R_B^{\mathrm{cov}}),
 
 then \(\mathrm{CN}_A=\ln(1+e^{\mathrm{CN}_{\max}})-\ln(1+e^{\mathrm{CN}_{\max}-\mathrm{CN}^{\mathrm{raw}}_A})\).
 
+The full list supplies candidates. Each distinct pair contributes once to
+both atoms, using their continuous molecular positions, even when a cell
+face separates them or several images appear. In Bohr, the count includes
+\(10^{-12}\le r^2\le1600\), repulsion includes \(10^{-6}\le r^2\le1600\),
+and the polar-bond term uses \(r^2\le200\). The EEQ Coulomb matrix stays
+dense. Shell overlap uses its own exponent screen. D4 computes separate
+charges and coordination numbers and includes dispersion out to 60 Bohr.
+
+For forces, write \(s_i=\mathrm{CN}_i^{\mathrm{raw}}\) and
+\(b_i=1/(1+e^{s_i-8})\). The adjoint of the bordered EEQ system
+\(Jz=x\) solves \(J^\top\lambda=(\partial E_{\mathrm{H0}}/\partial q,0)\).
+Since \(J\,dz=dx-dJ\,z\), the band and electrostatic responses to \(dx\)
+combine into \((\lambda-q)^\top dx\) on the atomic rows. The weight for
+each raw count is
+
+\[
+w_i=b_i\left[\frac{\partial E_{\mathrm{H0}}}{\partial\mathrm{CN}_i}
++\frac{\partial E_{\mathrm{SRB}}}{\partial\mathrm{CN}_i}
++(\lambda_i-q_i)\frac{\partial x_i}{\partial\mathrm{CN}_i}\right].
+\]
+
+For \(t=7.5(r-r_0)/r_0\), a second pass adds
+\(-(w_i+w_j)7.5e^{-t^2}(\mathbf R_i-\mathbf R_j)/(\sqrt{\pi}\,r_0r)\)
+to the gradient of atom \(i\) and the opposite to atom \(j\).
+This contraction takes linear work in the number of atoms and list
+entries and stores one weight per atom. Energy-only calls omit it.
+
 **Shell self-energy** (feeds the EHT diagonal):
 
 \[
@@ -237,7 +272,13 @@ and `ATV_BUILD_VIB` for the Hessian.
 
 ## Oracle
 
-The reference is **xtb 6.7.1** (`OMP_NUM_THREADS=1`). It prints
+The [xTB 6.8.0 water pin](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/xtb/h2o_gfn0_offeq_grad/xtb-6.8.0.pin)
+gives −4.366816418333 Eh, an oxygen charge of −0.70179664 e and an
+oxygen force of +0.01787203357 eV/Å along x. The
+[formamide pin](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/xtb/formamide_gfn0_offeq_grad/xtb-6.8.0.pin)
+includes a nonzero short-range correction of −0.024625101177 Eh.
+
+The earlier reference is **xtb 6.7.1** (`OMP_NUM_THREADS=1`). It prints
 TOTAL ENERGY **−4.366816412151 Eh** for the water geometry.
 
 ```text
@@ -315,6 +356,7 @@ chains:
 cpu::semiempirical::GFN0 gfn0;       // charge 0
 cpu::Evaluate eval;
 eval.set_units("metal");  // Å, eV
+eval.set_neighbor(cpu::NeighborList<>{22., 0.3});  // Å
 eval.on(evaluate::Phase::evaluate).add_ref(gfn0);
 eval.build();
 eval.run(frame);
@@ -410,6 +452,7 @@ real.
 cpu::semiempirical::GFN0 gfn0;
 // Empty recorder paths: do not write frequencies.tsv / mode_*.xyz.
 cpu::vib::Hessian hess(298.15, 1.01325, 1, 1, "", "");
+hess.set_neighbor(cpu::NeighborList<>{22., 0.3});  // Å
 hess.on(vib::Phase::force).add(std::move(gfn0));
 hess.build();
 const cpu::vib::HessianResult res = hess.run(frame);

@@ -83,6 +83,10 @@ struct Gfn0Shell
 using internal::Gfn0Pairs;
 using internal::kGfn0Cutoff;
 
+constexpr double kInteractionRadius = kGfn0Cutoff * units::kBohrInAngstrom;
+// CellList tests a strict upper bound. Pad private candidates only.
+constexpr double kCandidateRadius = kInteractionRadius * (1. + 16. * std::numeric_limits<StorageReal>::epsilon());
+
 double bond_radius(const Gfn0Element& a, const Gfn0Element& b)
 {
     return (a.rcov_d3_ang + b.rcov_d3_ang) * kAatoau * 4. / 3.;
@@ -654,13 +658,9 @@ void GFN0::clear_results_()
     entropy_ = 0;
 }
 
-AccReal GFN0::neighbor_cutoff() const { return kGfn0Cutoff * units::kBohrInAngstrom; }
+AccReal GFN0::neighbor_cutoff() const { return kInteractionRadius; }
 
-std::optional<double> GFN0::native_neighbor_cutoff_() const
-{
-    // CellList tests a strict upper bound. Pad candidates only.
-    return neighbor_cutoff() * (1. + 16. * std::numeric_limits<StorageReal>::epsilon());
-}
+std::optional<double> GFN0::native_neighbor_cutoff_() const { return kCandidateRadius; }
 
 void GFN0::build(const BuildContext& ctx)
 {
@@ -675,7 +675,7 @@ void GFN0::prepare(const BuildContext& qm_ctx)
 {
     clear_results_();
     initialize_(qm_ctx.frame);
-    basis_->qm = std::make_unique<Basis::QmPairs>(qm_ctx.frame, native_neighbor_cutoff_().value());
+    basis_->qm = std::make_unique<Basis::QmPairs>(qm_ctx.frame, kCandidateRadius);
 }
 
 void GFN0::evaluate(const LaunchContext& qm_ctx)
