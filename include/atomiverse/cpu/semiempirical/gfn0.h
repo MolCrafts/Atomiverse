@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/gfn0.h
-/// @brief GFN0-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O/P/S).
+/// @brief GFN0-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O/F/P/S/Cl).
 #pragma once
 
 #include <array>
@@ -15,7 +15,7 @@
 namespace ATV::cpu::semiempirical
 {
 
-/// @brief GFN0-xTB non-SCC energy, EEQ charges and analytic forces for H/C/N/O/P/S.
+/// @brief GFN0-xTB non-SCC energy, EEQ charges and analytic forces for H/C/N/O/F/P/S/Cl.
 ///
 /// Each evaluation replaces kAtom_charge with the Hamiltonian EEQ charges
 /// [e], including energy-only calls. D4 uses its own internal charges.
@@ -25,7 +25,7 @@ namespace ATV::cpu::semiempirical
 /// equilibration charges, one extended-Hückel diagonalization of a
 /// CN- and charge-shifted Hamiltonian, classical repulsion, two-body D4(BJ)
 /// and the polar-bond short-range correction. Not SCC-DFTB; not GFN1/GFN2.
-/// Static tables: `basis_data/gfn0_tables.h` (H/C/N/O/P/S). Unsupported Z throws.
+/// Static tables: `basis_data/gfn0_tables.h` (H/C/N/O/F/P/S/Cl). Unsupported Z throws.
 ///
 /// Units on the public surface: energy [eV], positions [Å], forces [eV/Å].
 ///
