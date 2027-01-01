@@ -8,6 +8,7 @@
 #include <cmath>
 #include <cstddef>
 #include <numeric>
+#include <span>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
@@ -24,10 +25,12 @@ std::array<double, 6> DFTB2::last_stress() const
     return stress;
 }
 
-void DFTB2::invalidate_results()
+std::span<const double> DFTB2::last_cm5_charges() const { return workspace_->cm5; }
+
+void DFTB2::invalidate_results() noexcept
 {
     workspace_->band_frame.reset();
-    clear_results_();
+    Semiempirical::clear_results_();
     e_exchange_ = 0.;
     gap_.reset();
     workspace_->electron_count = 0.;
@@ -37,6 +40,7 @@ void DFTB2::invalidate_results()
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
     last_dq_.clear();
+    workspace_->cm5.clear();
     last_spin_.clear();
     last_shell_populations_.clear();
     last_stress_.fill(0.);
@@ -101,6 +105,11 @@ void DFTB2::Workspace::require_finite(bool want_forces, bool want_stress) const
     {
         if (!std::isfinite(q))
             throw std::runtime_error("DFTB2: non-finite charge");
+    }
+    for (double q : cm5)
+    {
+        if (!std::isfinite(q))
+            throw std::runtime_error("DFTB2: non-finite CM5 charge");
     }
     if (want_forces)
     {

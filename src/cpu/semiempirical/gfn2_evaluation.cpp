@@ -2,6 +2,7 @@
 /// @brief GFN2-xTB SCC plan setup and evaluation at one geometry.
 #include "gfn2_evaluation.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "gfn1_mixing.h"
 #include "gfn2_common.h"
@@ -10,6 +11,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <variant>
 
 namespace ATV::cpu::semiempirical
@@ -98,6 +100,13 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
         tensors.resize(nat * nat);
         phases.resize(nat);
     }
+    else
+    {
+        positions.resize(nat);
+        wraps.reserve(nat);
+        partners.resize(nat * (nat - 1));
+        seen.resize(nat);
+    }
     using ATV::scc::Phase;
     using internal::SccStep;
     scc.on(Phase::shift).add(SccStep{Phase::shift, "scc_shift", [this] {
@@ -121,38 +130,153 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
     Runtime::ScopedPlan sites(*host, scc.plan());
 }
 
-GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
+void GFN2::before_neighbor_wrap(const Frame& frame) const
+{
+    if (!evaluation_ || evaluation_->lattice || evaluation_->qm)
+        return;
+
+    // Match both the wrapped coordinates and the flags. Reconstructing
+    // either endpoint first can hide a small edit under a large translation.
+    auto& wraps = evaluation_->wraps;
+    wraps.clear();
+    const auto tags = frame.span(kAtom_tag);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    const auto image = frame.span(kAtom_image);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        const internal::Gfn2Position original{{x[i], y[i], z[i]}, {image(i, 0), image(i, 1), image(i, 2)}};
+        auto wrapped = original;
+        Grad3 point{x[i], y[i], z[i]};
+        frame.box.wrap_into(point[0], point[1], point[2], wrapped.image.data());
+        for (int d = 0; d < 3; ++d)
+            wrapped.point[d] = static_cast<StorageReal>(point[d]);
+        if (original != wrapped)
+            wraps.push_back({tags[i], original, wrapped});
+    }
+    std::ranges::sort(wraps, {}, &Evaluation::Wrap::tag);
+}
+
+void GFN2::Evaluation::molecular_positions(const Frame& frame)
+{
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    const auto tags = frame.span(kAtom_tag);
+    const auto image = frame.span(kAtom_image);
+    const bool has_images = !frame.block("atoms").unset("image");
+    for (int a = 0; a < n_at; ++a)
+    {
+        auto& source = positions[a];
+        source = {{x[a], y[a], z[a]}};
+        if (has_images)
+            source.image = {image(a, 0), image(a, 1), image(a, 2)};
+        if (const auto* wrap = matching_wrap(tags[a], source))
+            source = wrap->original;
+    }
+    // Centre the integrals on atom zero. Subtract the image counters
+    // before applying the cell so that common translations cancel.
+    const auto& origin = positions.front();
+    const auto offset = cpu::internal::image_offset(frame.box, origin.image.data(), 0);
+    for (int d = 0; d < 3; ++d)
+        origin_bohr[d] = (origin.point[d] + offset[d]) * angstrom * kBohr;
+    field_shift = internal::gfn2::dot3(m.electric_field_.data(), origin_bohr.data());
+    for (int a = 0; a < n_at; ++a)
+    {
+        const auto& source = positions[a];
+        Vec3 delta{};
+        for (int d = 0; d < 3; ++d)
+            delta[d] = static_cast<double>(source.image[d]) - origin.image[d];
+        const auto shift = frame.box.to_cartesian(delta);
+        for (int d = 0; d < 3; ++d)
+            xyz[a][d] = (static_cast<double>(source.point[d]) - origin.point[d] + shift[d]) * angstrom * kBohr;
+    }
+}
+
+double GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Frame& frame)
+{
+    // A private QM molecule can expand without bound. Normalize only the
+    // list coordinates by the padded diagonal D. All distances are then
+    // below one, so the same open cell and full CSR fit every geometry.
+    double row_angstrom = angstrom;
+    double scale = 1.;
+    if (qm)
+    {
+        // Use the same relative geometry as the integrals, in angstroms.
+        const std::array columns{rows.frame.span(kAtom_x), rows.frame.span(kAtom_y), rows.frame.span(kAtom_z)};
+        for (int i = 0; i < n_at; ++i)
+        {
+            for (int d = 0; d < 3; ++d)
+                columns[d][i] = static_cast<StorageReal>(xyz[i][d] / kBohr);
+        }
+        row_angstrom = molecular_cutoff_(rows.frame, "GFN2");
+        if (conductor)
+            row_angstrom = std::max(row_angstrom, internal::Conductor::cutoff);
+        scale = row_angstrom / angstrom;
+        for (auto column : columns)
+        {
+            for (int i = 0; i < n_at; ++i)
+                column[i] = static_cast<StorageReal>(1. + column[i] / row_angstrom);
+        }
+        qm->neighbor.launch(rows);
+    }
+    double position_scale = 1.;
+    const Box* box = &frame.box;
+    // Recover positions in the original length unit by tag after the list
+    // sorted its rows. A private QM frame has its own geometry.
+    if (const auto* input = rows.runtime.exec.input_geometry; input && !qm)
+    {
+        const auto from =
+            units::PhysicalUnits::from_style(units::frame_profile(*input), units::reduced_reference(*input));
+        box = &input->box;
+        // Convert both lengths to the same native unit. For example,
+        // nm to Å is exactly 10, whereas Å to nm rounds below 1/10.
+        const auto native = units::PhysicalUnits::from_style("electronic").length();
+        position_scale = units::convert(1., from.length(), native);
+        scale = angstrom;
+        const auto tags = frame.span(kAtom_tag);
+        const auto& index = input->meta.get(kTagIndex);
+        const auto x = input->span(kAtom_x);
+        const auto y = input->span(kAtom_y);
+        const auto z = input->span(kAtom_z);
+        const auto image = input->span(kAtom_image);
+        for (int i = 0; i < n_at; ++i)
+        {
+            const int row = index.at(tags[i]);
+            positions[i] = {{x[row], y[row], z[row]}, {image(row, 0), image(row, 1), image(row, 2)}};
+        }
+    }
+
+    internal::Gfn2Pairs{xyz, el, partners}.coordination(rows, seen, positions, *box, scale, position_scale, cn);
+    return row_angstrom;
+}
+
+GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx, const LaunchContext& rows)
 {
     if (n_at != ctx.frame.nlocal())
         throw std::logic_error("GFN2: rebuild after a basis size change");
     std::copy_n(ctx.frame.span(kAtom_atomic_number).data(), n_at, Z.begin());
     if (lattice)
     {
-        lattice->update(ctx);
+        lattice->update(rows);
         lattice_positions(ctx.frame);
     }
     else
     {
-        const auto xA = ctx.frame.span(kAtom_x);
-        const auto yA = ctx.frame.span(kAtom_y);
-        const auto zA = ctx.frame.span(kAtom_z);
-        for (int a = 0; a < n_at; ++a)
-        {
-            xyz[static_cast<std::size_t>(a)] = {static_cast<double>(xA[a]) * angstrom * kBohr,
-                                                static_cast<double>(yA[a]) * angstrom * kBohr,
-                                                static_cast<double>(zA[a]) * angstrom * kBohr};
-        }
+        molecular_positions(ctx.frame);
     }
     assign_basis();
-    if (solvent)
-        solvent->update(ctx, Z, xyz, ctx.forces_requested);
+    double row_angstrom = angstrom;
     if (lattice)
     {
         periodic_geometry();
     }
     else
     {
-        coordination_numbers();
+        row_angstrom = coordination_numbers(rows, ctx.frame);
+        if (solvent)
+            solvent->update(rows, Z, xyz, ctx.forces_requested);
     }
     shell_parameters();
     integrals();
@@ -169,11 +293,11 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
     screening = conductor != nullptr;
     if (!screening)
         return converge(ctx);
-    const auto& md = ctx.runtime.md;
-    if (ctx.frame.nghost() && (!md.image_owner || md.image_owner_rows != ctx.frame.n_total()))
+    const auto& md = rows.runtime.md;
+    if (rows.frame.nghost() && (!md.image_owner || md.image_owner_rows != rows.frame.n_total()))
         throw std::invalid_argument("GFN2: CPCM-X requires a single-process image owner map");
     const std::span<const int> owners(md.image_owner, static_cast<std::size_t>(md.image_owner_rows));
-    conductor->prepare(md.full_pair_list, owners, angstrom, Z, xyz);
+    conductor->prepare(md.full_pair_list, owners, row_angstrom, Z, xyz);
     const auto screened = converge(ctx);
     const double conductor_energy = screened.energy_eh + conductor->polarize(mom.q, vq);
     const double solution = conductor_energy + conductor->correction();
@@ -220,7 +344,8 @@ GFN2::SolveOut GFN2::Evaluation::converge(const LaunchContext& ctx)
         if (std::abs(magnetization - (n_occ - n_paired)) > 1e-8 || std::abs(charge - m.charge_) > 1e-8)
             throw std::runtime_error("GFN2: inconsistent spin or charge after final diagonalization");
     }
-    out.energy_eh = energy();
+    // A uniform translation contributes -Q F.R0 to each fixed-charge solve.
+    out.energy_eh = energy() - m.charge_ * field_shift;
     if (ctx.forces_requested || (lattice && ctx.stress_requested))
     {
         gradient();

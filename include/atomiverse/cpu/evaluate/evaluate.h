@@ -57,6 +57,7 @@
 #include <utility>
 #include <vector>
 
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/role.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/communication/reduce.h"
@@ -65,6 +66,7 @@
 #include "atomiverse/cpu/component/zero.h"
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/frame_evaluation.h"
 #ifdef ATV_HAS_MOLPY
 #include "atomiverse/cpu/frame/internal/molpy_exchange.h"
 #endif
@@ -83,22 +85,45 @@ struct EvaluationIndex
     std::vector<TagInt> tags;
 };
 
-template <class Pass>
-void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass, bool qm_mask = false,
+template <class Driver, class Pass>
+void evaluate_molpy(Driver& driver, molrs::FrameRef& frame, Pass pass, bool qm_mask = false,
                     const AtomViews& views = {}, EvaluationIndex* previous_index = nullptr,
                     SpecialList special = SpecialList::build)
 {
     EvaluationIndex saved;
     if (previous_index)
         saved = std::exchange(*previous_index, {});
-    auto work = materialize(frame, EmptyHost::reject, std::move(saved.index), units, {}, FixedAtoms::reject, special,
-                            qm_mask, views, saved.tags);
+    const std::string_view target = driver.units().name();
+    // A full-frame evaluator can need an exact displacement across a cutoff.
+    // Keep the source until row order is restored. Direct bonded plans still
+    // borrow their same-unit input columns during materialization.
+    const bool retain = !views.direct_bonded && driver.requires_full_frame();
+    auto work =
+        materialize(frame, EmptyHost::reject, std::move(saved.index), retain ? std::nullopt : std::optional{target}, {},
+                    FixedAtoms::reject, special, qm_mask, views, saved.tags);
+    std::optional<Frame> input;
+    if (retain && units::frame_profile(work) != target)
+    {
+        const auto from = units::PhysicalUnits::from_style(units::frame_profile(work), units::reduced_reference(work));
+        const auto to = units::PhysicalUnits::from_style(target);
+        if (from.length().scale != to.length().scale)
+        {
+            input.emplace(std::move(work));
+            work = units::convert(*input, target);
+            if (input->meta.get(kTagIndex).empty())
+                input->rebuild_tag_index(0, input->nlocal());
+        }
+        else
+        {
+            work = units::convert(std::move(work), target);
+        }
+    }
     const int n = work.nlocal();
     auto& tags = saved.tags;
     tags.resize(n);
     if (n)
         std::copy_n(std::as_const(work).span(kAtom_tag).data(), n, tags.begin());
-    pass(work);
+    pass([&] { driver.run_(work, input ? &*input : nullptr); });
     if (work.nlocal() != n)
         throw std::runtime_error("Evaluate changed the owned atom count");
     if (n && !std::equal(tags.begin(), tags.end(), std::as_const(work).span(kAtom_tag).data()) &&
@@ -106,7 +131,18 @@ void evaluate_molpy(molrs::FrameRef& frame, std::string_view units, Pass pass, b
         throw std::runtime_error("Evaluate must preserve the unique imported atom tags");
     // Reusable geometry already passed the same-profile check at import.
     const bool same_units = views.storage && views.storage->reusable;
-    write_back(work, frame, !same_units, views);
+    if (input)
+    {
+        // A single point publishes results at the supplied geometry. Leave
+        // the input columns alone, including flags absent from the input.
+        const auto profile = units::frame_profile(*input);
+        work =
+            units::convert(std::move(work), profile, profile == "lj" ? units::reduced_reference(*input) : std::nullopt);
+        for (const auto* key : {"x", "y", "z", "image"})
+            work.block("atoms").mark_unset(key);
+        work.box = input->box;
+    }
+    write_back(work, frame, !input && !same_units, views);
     if (previous_index)
     {
         // Only direct bonded plans leave the imported map untouched.
@@ -145,15 +181,39 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
 
     /// @brief Run a single evaluation pass through the compiled Plan.
     /// @param frame Host-resident system state, updated in place.
-    void run(cpu::Frame& frame)
+    void run(cpu::Frame& frame) { run_(frame, nullptr); }
+
+  private:
+#ifdef ATV_HAS_MOLPY
+    template <class DriverType, class Pass>
+    friend void internal::evaluate_molpy(DriverType& driver, molrs::FrameRef& frame, Pass pass, bool qm_mask,
+                                         const internal::AtomViews& views, internal::EvaluationIndex* previous_index,
+                                         internal::SpecialList special);
+#endif
+    void run_(Frame& frame, const Frame* input)
     {
+        const internal::FrameEvaluation evaluation(*this);
+        // The binding can configure spatial sorting anew on every pass.
+        NeighborProvider* provider = nullptr;
+        bool stable = false;
+        for_each_pending_mut([&](Component& component) {
+            if (auto* list = component.neighbor_provider())
+                provider = list;
+            stable = stable || component.requires_stable_rows();
+        });
+        if (provider && stable)
+            provider->forbid_row_reordering();
         setup_pass(frame);
+        auto& source = this->backend_->context().exec.input_geometry;
+        const ATV::detail::ScopeExit clear([&source] { source = nullptr; });
+        source = input;
         EvaluationTransaction::Scope history(this->backend_->evaluation_transaction());
         step_once(0);
         teardown_pass();
         history.accept();
     }
 
+  public:
     /// @brief User-facing entry — evaluate the system stored in a molpy.Frame.
     ///
     /// Materializes the molpy.Frame into a transient `cpu::Frame`, runs one evaluation
@@ -163,7 +223,8 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
 #ifdef ATV_HAS_MOLPY
     void run(molrs::FrameRef& frame)
     {
-        internal::evaluate_molpy(frame, this->units().name(), [this](Frame& work) { run(work); });
+        const internal::FrameEvaluation evaluation(*this);
+        internal::evaluate_molpy(*this, frame, [](auto run) { run(); });
     }
 #endif
 

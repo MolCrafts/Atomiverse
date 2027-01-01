@@ -4,6 +4,8 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/linalg/matrix.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn2_xtb_tables.h"
 #include "atomiverse/cpu/semiempirical/gfn2.h"
@@ -13,6 +15,7 @@
 #include "atomiverse/cpu/semiempirical/scc_method.h"
 #include "cpcmx.h"
 #include "gfn2_lattice.h"
+#include "gfn2_pairs.h"
 #include "gfn_born.h"
 #include "xtb_multipoles.h"
 #include <algorithm>
@@ -70,6 +73,35 @@ struct GFN2::Evaluation
     std::vector<int> ao_shell;
     std::vector<int>& ao_atom = m.ao_atom_;
     std::vector<double> cn;
+    std::vector<int> partners, seen;
+    std::vector<internal::Gfn2Position> positions;
+    struct Wrap
+    {
+        TagInt tag;
+        internal::Gfn2Position original, wrapped;
+    };
+    std::vector<Wrap> wraps;
+
+    // Sorting can change rows. A displacement while reusing the list
+    // must take precedence over any saved wrap.
+    const Wrap* matching_wrap(TagInt tag, const internal::Gfn2Position& position) const
+    {
+        const auto it = std::ranges::lower_bound(wraps, tag, {}, &Wrap::tag);
+        return it != wraps.end() && it->tag == tag && position == it->wrapped ? &*it : nullptr;
+    }
+
+    // The private model owns its provider. FramePairs borrows it and stores
+    // only positions and image owners, independently of the QM output frame.
+    struct QmPairs
+    {
+        NeighborList<> neighbor;
+        FramePairs pairs;
+
+        QmPairs(const Frame& frame, double reach) : neighbor(reach, 0.), pairs(frame, neighbor) {}
+    };
+    std::optional<QmPairs> qm;
+    Grad3 origin_bohr{};
+    double field_shift = 0.; // F.R0 [Eh] for one electron
     std::vector<double> selfe;
     std::vector<double> hardness;
     std::vector<double> gam3;
@@ -158,10 +190,11 @@ struct GFN2::Evaluation
     std::optional<Runtime::ScopedFrame> binding;
     SccDriver scc;
     void prepare(const BuildContext& ctx, std::size_t nsh, std::size_t nbf);
-    SolveOut run(const LaunchContext& ctx);
+    SolveOut run(const LaunchContext& ctx, const LaunchContext& rows);
     SolveOut converge(const LaunchContext& ctx);
     void assign_basis();
-    void coordination_numbers();
+    void molecular_positions(const Frame& frame);
+    double coordination_numbers(const LaunchContext& rows, const Frame& frame);
     void shell_parameters();
     void integrals();
     void coulomb_matrix();
@@ -191,7 +224,6 @@ struct GFN2::Evaluation
     void solve_density();
     double energy();
     void gradient();
-    [[nodiscard]] std::vector<Grad3> coordination_gradient() const;
     void add_band_gradient();
     void add_multipole_gradient();
 };

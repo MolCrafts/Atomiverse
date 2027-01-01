@@ -47,10 +47,14 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
     if (shell_resolved && boundary_ != DftbBoundary::cluster)
         throw std::invalid_argument("DFTB2: shell-resolved spin needs boundary=cluster");
     workspace_->band_frame.reset();
+    const auto same_spin = [](const auto& a, const auto& b) {
+        return a.z == b.z && a.n_shell == b.n_shell && std::ranges::equal(a.w_ha[0], b.w_ha[0]) &&
+               std::ranges::equal(a.w_ha[1], b.w_ha[1]);
+    };
+    if (u_eff_ != u_eff || shell_resolved_spin_ != shell_resolved || !std::ranges::equal(spin_w_ha_, w_ha, same_spin))
+        invalidate_results();
     spin_w_ha_ = std::move(w_ha);
     shell_resolved_spin_ = shell_resolved;
-    if (u_eff_ != u_eff)
-        invalidate_results();
     u_eff_ = u_eff;
     workspace_->spin_species.clear();
     reset_predictor();

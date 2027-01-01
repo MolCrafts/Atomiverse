@@ -788,6 +788,10 @@ PM3, DFTB0, GFN0 and GFN1.
   The default samples Γ alone.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
   analytic forces and an FD Hessian. GFN0 accepts isolated molecules containing H, C, N, O, P and S.
+  On CPU `Evaluate` and `Hessian`, call `driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))`
+  for metal units. The cutoff must cover 40 Bohr, with positive skin at equality.
+  The [water example](../tutorial/methods/semiempirical-gfn0-xtb.md#energy-charges-and-forces-in-python)
+  shows the mounted call. Standalone calculations and private QM models manage their own lists.
   See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn0-xtb.md#phosphine-sulfide).
   For a radical with one
   unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
@@ -814,7 +818,13 @@ PM3, DFTB0, GFN0 and GFN1.
   Choose `atv.semiempirical.GFN2(multiplicity=2)` for a doublet or
   `multiplicity=3` for a triplet, as in the
   [methyl radical example](../tutorial/methods/semiempirical-gfn2-xtb.md#open-shell-molecules). See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
-  for energy, charges and signed forces in input order. For isolated molecules, apply a
+  for energy, charges and signed forces in input order. Standalone calls supply
+  neighbors automatically. On a driver such as `Evaluate` or `Hessian`, call
+  `driver.set_neighbor(atv.neighbor.NeighborList(4.0, 0.3))` for this molecule
+  in Å. Choose a cutoff that covers every unwrapped pair at every geometry,
+  including displaced geometries. The skin does not extend that cutoff.
+  With zero skin, leave a margin above the longest distance.
+  For isolated molecules, apply a
   [static electric field](../tutorial/methods/semiempirical-gfn2-xtb.md#static-electric-field)
   with `method.set_electric_field((0.001, 0.0, 0.0))` in atomic units.
   The origin is the input coordinate origin. Pass `(0, 0, 0)` to remove the field.

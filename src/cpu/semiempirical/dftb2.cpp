@@ -89,6 +89,7 @@ BigInt DFTB2::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt bud
 
 void DFTB2::build_on(Runtime& rt)
 {
+    const cpu::internal::FrameEvaluation evaluation(*this);
     const Workspace::Preparation preparation(*workspace_);
     workspace_->prepare_dispersion(rt.frame());
     workspace_->prepare_spin(rt.frame());
@@ -98,6 +99,7 @@ void DFTB2::build_on(Runtime& rt)
 
 void DFTB2::prepare(const BuildContext& ctx)
 {
+    const cpu::internal::FrameEvaluation evaluation(*this);
     const Workspace::Preparation preparation(*workspace_);
     workspace_->prepare_dispersion(ctx.frame);
     workspace_->prepare_spin(ctx.frame);
@@ -107,6 +109,7 @@ void DFTB2::prepare(const BuildContext& ctx)
 
 void DFTB2::build(const BuildContext& ctx)
 {
+    const cpu::internal::FrameEvaluation evaluation(*this);
     const Workspace::Preparation preparation(*workspace_);
     if (imported_set() && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
         throw std::invalid_argument("DFTB2: register a full molecular NeighborList");
@@ -128,45 +131,15 @@ void DFTB2::destroy(const DestroyContext& ctx)
 
 ATV::electronic::EnergyResult DFTB2::calc_energy(Frame& frame)
 {
-    workspace_->electron_count = 0.;
-    if (units::needs_conversion(frame, "electronic"))
-    {
-        units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_energy(native); });
-        accept_units(frame);
-        return result_();
-    }
-    workspace_->prepare_dispersion(frame);
-    compute(frame, false, false, true, nullptr);
-    publish(frame, false, false, false);
+    evaluate(frame, false, false, nullptr);
     return result_();
 }
 
-void DFTB2::calc_forces(Frame& frame)
-{
-    workspace_->electron_count = 0.;
-    if (units::needs_conversion(frame, "electronic"))
-    {
-        units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_forces(native); });
-        accept_units(frame);
-        return;
-    }
-    workspace_->prepare_dispersion(frame);
-    compute(frame, true, false, true, nullptr);
-    publish(frame, true, false, false);
-}
+void DFTB2::calc_forces(Frame& frame) { evaluate(frame, true, false, nullptr); }
 
 std::array<double, 6> DFTB2::calc_stress(Frame& frame)
 {
-    workspace_->electron_count = 0.;
-    if (units::needs_conversion(frame, "electronic"))
-    {
-        units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_stress(native); });
-        accept_units(frame);
-        return last_stress();
-    }
-    workspace_->prepare_dispersion(frame);
-    compute(frame, false, true, true, nullptr);
-    publish(frame, false, true, false);
+    evaluate(frame, false, true, nullptr);
     return last_stress();
 }
 
@@ -178,26 +151,44 @@ bool DFTB2::provides_system_stress() const
 
 void DFTB2::launch(const LaunchContext& ctx)
 {
-    workspace_->electron_count = 0.;
-    if (units::needs_conversion(ctx.frame, "electronic"))
-    {
-        units::evaluate_in(ctx.frame, "electronic", [&](Frame& native) {
-            std::optional<Runtime::ScopedFrame> binding;
-            if (ctx.runtime.exec.runtime)
-                binding.emplace(*ctx.runtime.exec.runtime, native);
-            launch({ctx.runtime, native, ctx.stage, ctx.step, ctx.forces_requested, ctx.stress_requested});
-        });
-        accept_units(ctx.frame);
-        return;
-    }
+    evaluate(ctx.frame, ctx.forces_requested, ctx.stress_requested && provides_system_stress(), &ctx);
+}
 
-    if (range_separation_ && ctx.stress_requested)
+void DFTB2::evaluate(Frame& frame, bool forces, bool stress, const LaunchContext* mounted)
+{
+    const cpu::internal::FrameEvaluation evaluation(*this);
+    workspace_->electron_count = 0.;
+    if (mounted && range_separation_ && mounted->stress_requested)
         throw std::invalid_argument("LC-DFTB does not support stress");
-    const bool force = ctx.forces_requested;
-    const bool stress = ctx.stress_requested && provides_system_stress();
-    compute(ctx.frame, force, stress, !(ctx.runtime.exec.initializing_forces || ctx.runtime.exec.trial_evaluation),
-            &ctx);
-    publish(ctx.frame, force, stress, true);
+    const auto run = [&](Frame& native, const LaunchContext* ctx) {
+        if (!ctx)
+            workspace_->prepare_dispersion(native);
+        const bool record = !ctx || !(ctx->runtime.exec.initializing_forces || ctx->runtime.exec.trial_evaluation);
+        compute(native, forces, stress, record, ctx);
+        publish(native, forces, stress, ctx != nullptr);
+    };
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        units::evaluate_in(frame, "electronic", [&](Frame& native) {
+            if (!mounted)
+            {
+                run(native, nullptr);
+                return;
+            }
+            std::optional<Runtime::ScopedFrame> binding;
+            if (mounted->runtime.exec.runtime)
+                binding.emplace(*mounted->runtime.exec.runtime, native);
+            const LaunchContext ctx{
+                mounted->runtime,         native, mounted->stage, mounted->step, mounted->forces_requested,
+                mounted->stress_requested};
+            run(native, &ctx);
+        });
+        accept_units(frame);
+    }
+    else
+    {
+        run(frame, mounted);
+    }
 }
 
 } // namespace ATV::cpu::semiempirical

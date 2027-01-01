@@ -11,33 +11,6 @@ namespace ATV::cpu::semiempirical
 using internal::gfn2::dcn_count_dr;
 using internal::gfn2::kBohr;
 
-/// ∂CN_c/∂R_moved, stored at [moved * n_at + c].
-std::vector<Grad3> GFN2::Evaluation::coordination_gradient() const
-{
-    std::vector<Grad3> dcndr(nat * nat, Grad3{0, 0, 0});
-    for (int a = 0; a < n_at; ++a)
-    {
-        const double rca = el[U(a)]->rcov * kBohr;
-        for (int b = 0; b < a; ++b)
-        {
-            const double rcb = el[U(b)]->rcov * kBohr;
-            double dv[3]{};
-            const double r = internal::distance(xyz[a], xyz[b], dv);
-            if (r < 1e-12)
-                continue;
-            const double dc = dcn_count_dr(r, rca + rcb) / r;
-            for (int k = 0; k < 3; ++k)
-            {
-                dcndr[U(a) * nat + U(a)][U(k)] += dv[k] * dc;
-                dcndr[U(b) * nat + U(a)][U(k)] -= dv[k] * dc;
-                dcndr[U(a) * nat + U(b)][U(k)] += dv[k] * dc;
-                dcndr[U(b) * nat + U(b)][U(k)] -= dv[k] * dc;
-            }
-        }
-    }
-    return dcndr;
-}
-
 /// ∇A [Eh/Bohr]. At fixed electron count the occupation response
 /// cancels T dS, so dA/dR = ∂E/∂R|_P − Tr(W ∂S/∂R), W = Σ_occ f_i ε_i c_i c_iᵀ.
 void GFN2::Evaluation::gradient()
@@ -83,15 +56,7 @@ void GFN2::Evaluation::gradient()
     add_multipole_gradient();
     if (solvent)
         solvent->add_gradient(xyz, g);
-    const std::vector<Grad3> dcndr = coordination_gradient();
-    for (int moved = 0; moved < n_at; ++moved)
-    {
-        for (int c = 0; c < n_at; ++c)
-        {
-            for (int k = 0; k < 3; ++k)
-                g[U(moved)][U(k)] += dcndr[U(moved) * nat + U(c)][U(k)] * dEdcn[U(c)];
-        }
-    }
+    internal::Gfn2Pairs{xyz, el, partners}.add_gradient(dEdcn, g);
 
     for (int a = 0; a < n_at; ++a)
     {

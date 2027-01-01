@@ -1,0 +1,60 @@
+### Sampling beyond Γ
+
+For a periodic 3ob cell, use either a regular mesh or an explicit list.
+The first two choices sample the same three points for the water cell
+above. The first combines the weights of time-reversed partners. The second
+retains every point in the supplied order.
+
+```python
+se = atv.semiempirical
+periodic.set_hydrogen_damping(4.0)
+periodic.set_k_points(se.MonkhorstPack((3, 1, 1)))
+print(periodic.k_points.mesh, periodic.calc_forces(frame))
+periodic.set_k_points(se.KPointList([(-1 / 3, 0, 0), (0, 0, 0), (1 / 3, 0, 0)], [1, 1, 1]))
+periodic.calc_energy(frame)
+print(frame.meta["energy"], frame["atoms"]["charge"])
+periodic.set_k_points(se.MonkhorstPack((2, 2, 2)))
+print(periodic.calc_stress(frame))
+```
+
+Coordinates are fractional in the reciprocal lattice. Weights must be
+finite and nonnegative, with a positive sum. The method normalizes them.
+Use `time_reversal=False` to keep a full regular mesh, or
+`periodic.set_k_points(se.MonkhorstPack())` to return to Γ alone.
+Clusters and the mixed mio set accept only Γ. This calculation excludes
+spin polarization.
+
+For stress, keep the fractional k points fixed as the cell deforms. The
+shifted 2 by 2 by 2 mesh above has four time-reversal pairs. Each bond
+uses the density and energy-weighted density summed with its image phase
+and the k-point weights. The sign, units and component order are the same
+as at Γ.
+
+Standalone calls construct the image list from the Frame. For a driver run
+beyond Γ, register a neighbor list that covers `periodic.neighbor_cutoff`
+in Å, converted to the driver's length unit. All periodic image owners must
+be local to one rank. For example, in the metal style lengths are in Å.
+
+```python
+frame.meta["units_style"] = "metal"
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(periodic.neighbor_cutoff, 0.3))
+driver.set_evaluator(periodic).run(frame)
+print(frame.meta["energy"])
+```
+
+Each image with integer translation \(n\) contributes to \(H^0(k)\)
+and \(S(k)\) with phase \(\exp(2\pi i k\cdot n)\). At zero temperature,
+fill the weighted spectrum up to a common chemical potential. States
+degenerate at that level share one fractional occupation. A common gap
+permits the same doubly occupied prefix at every point. One SCC update
+uses the weighted sum of \(\mathrm{Re}\,\mathrm{diag}[P(k)S(k)]\).
+The electronic one-body energy is the corresponding weighted trace
+of \(P(k)H^0(k)\). Add the two charge terms and repulsion once per cell.
+
+The overlap factor is reused through the SCC loop. With \(m\) orbitals
+and \(N_k\) sampled points, dense diagonalization costs \(O(N_k m^3)\)
+per iteration and storage is \(O(N_k m^2)\). For forces, inverse transform
+the accepted density and energy-weighted density using the conjugate
+phase. A self image contributes to the matrices but its displacement
+does not change when its owner moves.

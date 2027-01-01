@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 
 #include "cpu/semiempirical/gfn2_helpers.h"
@@ -75,7 +76,10 @@ TEST_P(GFN2Reference, LaunchMatchesThirdPeriodMolecules)
     method.set_max_iter(250);
     if (molecule.name == "ph3s")
         method.set_convergence(2e-9);
-    cpu::Context context;
+    auto positions = frame;
+    positions.box = cpu::Box{};
+    cpu::FramePairs pairs(positions, 12., cpu::NeighborListMode::Full);
+    auto& context = pairs.context().runtime;
     method.build({context, frame});
     method.launch({context, frame, 0, 0, operation != Operation::energy});
     EXPECT_LT(method.last_scc_residual(), 1e-8);
@@ -143,7 +147,10 @@ TEST(GFN2, LaunchMatchesPhosphinoDoublet)
     }
     GFN2 method{0, 2};
     method.set_max_iter(250);
-    cpu::Context context;
+    auto positions = frame;
+    positions.box = cpu::Box{};
+    cpu::FramePairs pairs(positions, 12., cpu::NeighborListMode::Full);
+    auto& context = pairs.context().runtime;
     method.build({context, frame});
     method.launch({context, frame, 0, 0, true});
     EXPECT_NEAR(method.last_energy(), -94.54462298359586, 1e-4);

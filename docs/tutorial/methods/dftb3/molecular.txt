@@ -1,0 +1,69 @@
+## Molecular 3ob-3-1
+
+Use a molecule or ion containing H, C, N or O. The molecular
+calculation uses raw distances even when the Frame carries a box. It does
+not include periodic images or cell stress.
+[Molecular ions](#molecular-ions), [open shells](#molecular-collinear-spin)
+and molecules with an explicit
+[electronic temperature](#electronic-temperature) use the published
+Hubbard derivatives by default. For other neutral molecules, supply the
+derivatives in Hartree explicitly. The read-only property `method.hubbard_du_ha`
+returns the table indexed by atomic number, or `None` if no table is set.
+An absent table, a nonfinite entry or a zero
+for a required element in a partially filled table raises an error. For
+a 3ob cluster, `method.set_hubbard_derivatives([0.0] * 96)` explicitly
+selects the second-order limit for both ground and excited states.
+Also call `method.set_hydrogen_damping(None)` to recover ordinary undamped
+3ob DFTB2. See [third-order singlets](semiempirical-td-dftb.md#third-order-singlets)
+for the response calculation.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 0.98, -0.26]))
+atoms.insert("y", np.array([0.0, 0.02, 0.96]))
+atoms.insert("z", np.array([0.0, -0.03, 0.12]))
+frame["atoms"] = atoms
+frame.box = molpy.Box.cube(20.0)
+
+method = atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob)
+method.set_hubbard_derivatives(atv.semiempirical.k3obHubbardDerivsHa)
+method.set_convergence(1e-10)
+method.set_max_iter(200)
+method.set_hydrogen_damping(3.5)
+print(method.hydrogen_damping)
+method.calc_energy(frame)
+print(frame.meta["energy"], frame["atoms"]["charge"])
+print(method.calc_forces(frame))
+print(method.last_scc_iterations(), method.last_scc_residual())
+```
+
+Frame values follow the run unit style, and so do `last_energy()`,
+`last_e2()` and `last_e3()`. In this example energy is in eV, gross Mulliken charges in elementary charges and
+forces in eV/Å. A positive charge denotes electron loss. Both calls
+replace energy and charges. Only `calc_forces` replaces the three force columns
+and returns an array of shape `(N, 3)`. A driver launch adds energy and
+requested forces to the other contributions.
+For a single evaluation through the driver, use the same geometry in Å
+and the `metal` run style. Read the results from the Frame.
+
+```python
+frame.meta["units_style"] = "metal"
+atv.Evaluate(units="metal").set_evaluator(method).run(frame)
+print(frame.meta["energy"], frame["atoms"]["charge"], frame["atoms"]["fx"])
+```
+
+The driver reuses the molecular workspace across geometry changes and atom
+reordering. Start a new driver run if the atom count, basis size or number
+of electrons changes. Each evaluation starts with an empty mixing
+history and distributes the total charge equally among the atoms.
+
+The stopping criterion is the maximum change in charge or spin population in e.
+The defaults are `tol = 1e-8`, `max_iter = 50` and `mix_beta = 0.65`
+for 3ob. Exhausting the budget raises an error.

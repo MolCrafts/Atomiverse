@@ -9,6 +9,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 
 #include "cpu/semiempirical/gfn2_helpers.h"
@@ -30,8 +31,9 @@ TEST(GFN2, ConstructorRejectsInvalidSpinCoupling)
 
 TEST(GFN2, SetSpinPolarizationProtectsPreparedOrbitalChannels)
 {
-    cpu::Context ctx;
     auto h2 = qm::make_h2();
+    cpu::FramePairs pairs(h2, 2., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     GFN2 method{0, 3};
     method.build({ctx, h2});
     EXPECT_THROW(method.set_spin_polarization(1.), std::logic_error);

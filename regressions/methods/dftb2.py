@@ -186,6 +186,7 @@ def _td_dftb_mesh(frame):
 METHODS = [
     Method("dftb2", water, evaluator(lambda: dftb2("cluster")), _ISOLATED, (_SQM,)),
     Method("dftb2-3ob-charge", methanoate, evaluator(dftb2_3ob_charge), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("dftb2-cm5", methanoate, evaluator(dftb2_3ob_charge), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-3ob-kmesh", water_box, evaluator(dftb2_3ob_kmesh), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-3ob-periodic", water_box, evaluator(dftb2_3ob_periodic), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-3ob-spin", _tilted_methylene, evaluator(dftb2_3ob_spin), frozenset({FORCE, SYMMETRY}), (_SQM,)),

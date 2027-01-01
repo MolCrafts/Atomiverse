@@ -1,0 +1,30 @@
+### Validation
+
+#### Recorded checks
+
+| Quantity | Value | Check | Tol |
+| -------- | ----: | ----- | --- |
+| \(E_{\mathrm{tot}}\) | **−111.195830730395 eV** | Atomiverse result | \(10^{-6}\) eV |
+| SCC residual | \(< 10^{-10}\,e\) | converged, not budget-exhausted | — |
+| \(\lvert E_{\mathrm{DFTB3}}-E_{\mathrm{DFTB2}}\rvert\) | \(> 10^{-6}\) eV | third order active | — |
+| \(\lvert E_{\mathrm{DFTB3}}-E_{\mathrm{DFTB2}}\rvert / \lvert E^{(3)}\rvert\) | 0.777 | within \([0.5, 2]\) | — |
+
+Measured (Release, `OMP_NUM_THREADS=1`): DFTB2 on the same geometry
+**−110.958967574695 eV**; \(E^{(3)}=-3.048297\times10^{-1}\) eV.
+
+#### Homonuclear reduction (absolute oracle)
+
+For homonuclear H₂ at \(r=0.74\) Å, \(\Delta q\equiv 0\) so
+\(E^{(2)}=E^{(3)}=0\) and DFTB3 **must** equal DFTB2:
+
+| Twin | \(E\) [eV] | Notes |
+| ---- | ---------: | ----- |
+| DFTB3 H₂ | **−18.366350522958** | shared `MioSkTable` |
+| DFTB2 H₂ / DFTB+ 24.1 | **−18.36635052** | residual ~3×10⁻⁹ eV |
+
+### Limitations
+
+| Item | Status |
+| ---- | ------ |
+| Absolute \(E\) vs DFTB+ for H₂O | use the 3ob method; see the linked record |
+| Spin / cell stress / D3 / TD-DFTB on MioSketch | not implemented |

@@ -158,6 +158,16 @@ void GFN2::Evaluation::molecular_moments() const
         for (std::size_t k = 0; k < mom.th[a].size(); ++k)
             m.molecular_quadrupole_[k] += mom.th[a][k] + shift[k];
     }
+    // Translate the converged moments back to the input origin once.
+    // The net charge is exact even when the sum of SCC charges has roundoff.
+    const Grad3 opposite{-origin_bohr[0], -origin_bohr[1], -origin_bohr[2]};
+    constexpr double zero[6]{};
+    double correction[6];
+    origin_shift_quad(zero, m.molecular_dipole_.data(), opposite.data(), m.charge_, correction);
+    for (std::size_t k = 0; k < m.molecular_quadrupole_.size(); ++k)
+        m.molecular_quadrupole_[k] += correction[k];
+    for (std::size_t k = 0; k < m.molecular_dipole_.size(); ++k)
+        m.molecular_dipole_[k] += m.charge_ * origin_bohr[k];
 }
 
 /// Add the derivatives of −F·Σ(q_A R_A + μ_A) to the freshly computed

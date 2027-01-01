@@ -1,8 +1,5 @@
 [[nodiscard]] bool provides_system_stress() const override { return boundary_ == DftbBoundary::lattice; }
-[[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
-{
-    return provides_system_stress() || solvation_ ? this : nullptr;
-}
+[[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
 // Plan compilation precedes the Frame. Require a full list and check
 // its physical coverage when the length unit is known.
 [[nodiscard]] AccReal neighbor_cutoff() const override;

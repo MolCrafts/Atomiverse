@@ -110,10 +110,6 @@ class GFN1 : public cpu::Semiempirical,
     /// @return Energy in Frame units, zero in vacuum, NaN before success.
     [[nodiscard]] double last_solvation_energy() const { return in_frame_units_(solvation_ev_); }
 
-    using Semiempirical::calc_energy;
-    ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
-    void calc_forces(Frame& frame) override;
-
     /// @brief Evaluate analytic lattice stress including D3(BJ), preserving atomic forces.
     /// @param frame Periodic geometry in run units. Receives energy, charges and extensive virial.
     /// @return Compression-positive xx, yy, zz, xy, xz, yz tensor entries in Frame pressure units.
@@ -157,12 +153,10 @@ class GFN1 : public cpu::Semiempirical,
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
   private:
-    [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
+    [[nodiscard]] std::optional<double> native_neighbor_cutoff_(Frame& frame) const override;
     void clear_results_() override;
     void on_controls_changed_() override { clear_results_(); }
 
-    void prepare_cutoff_(const Frame& frame);
-    std::optional<double> reach_;
     std::optional<Solvation> solvation_;
     double solvation_ev_ = 0;
 

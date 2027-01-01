@@ -2,7 +2,8 @@
 /// @brief GFN2-xTB publication of converged results to the method and Frame.
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/frame/internal/open_positions.h"
+#include "atomiverse/cpu/communication/comm.h"
+#include "atomiverse/cpu/frame/pbc.h"
 #include "atomiverse/cpu/semiempirical/basis_data/xtb_units.h"
 #include "gfn2_evaluation.h"
 #include <algorithm>
@@ -58,27 +59,70 @@ void GFN2::clear_results_()
     scc_residual_ = 0.;
 }
 
+void GFN2::prepare(const BuildContext& qm_ctx)
+{
+    clear_results_();
+    Context local;
+    prepare_basis_({local, qm_ctx.frame});
+    if (evaluation_->lattice)
+    {
+        evaluation_->qm.emplace(qm_ctx.frame, neighbor_cutoff());
+    }
+    else
+    {
+        // Size all n(n-1) entries before launch. A fixed, nonperiodic
+        // cell avoids rebuilding the bin grid as the molecule changes.
+        Frame positions(evaluation_->n_at);
+        positions.box = Box(Mat3::diagonal(2., 2., 2.), {false, false, false});
+        evaluation_->qm.emplace(positions, 1.);
+    }
+}
+
+void GFN2::evaluate(const LaunchContext& qm_ctx)
+{
+    clear_results_();
+    if (!evaluation_ || !evaluation_->qm || qm_ctx.frame.nlocal() != evaluation_->n_at)
+        throw std::invalid_argument("GFN2: prepare the QM geometry before evaluation");
+    auto& qm = *evaluation_->qm;
+    const auto rows = qm.pairs.context();
+    if (evaluation_->lattice)
+    {
+        rows.frame.box = qm_ctx.frame.box;
+        const int n = evaluation_->n_at;
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+            std::copy_n(qm_ctx.frame.span(key).data(), n, rows.frame.span(key).data());
+        std::fill_n(rows.frame.span(kAtom_image).data(), 3 * n, ImageInt{0});
+        md::wrap_owned(rows.frame, n);
+        rows.runtime.md.comm->borders(rows);
+        qm.neighbor.launch(rows);
+    }
+    evaluate_with_rows_(qm_ctx, rows);
+}
+
 void GFN2::launch(const LaunchContext& ctx)
 {
     clear_results_();
-    std::optional<cpu::internal::OpenPositions> open;
-    if (!provides_system_stress())
-        open.emplace(ctx.frame);
+    if (!evaluation_ || evaluation_->qm)
+        throw std::logic_error("GFN2: build before launch");
+    evaluate_with_rows_(ctx, ctx);
+}
 
+void GFN2::evaluate_with_rows_(const LaunchContext& ctx, const LaunchContext& rows)
+{
     if (uses_cpcmx_() && (ctx.forces_requested || ctx.stress_requested))
         throw std::invalid_argument("GFN2: CPCM-X gradients and stress are unavailable, use calc_energy");
     auto& f = ctx.frame;
     if (f.nlocal() < 1)
         throw std::invalid_argument("GFN2: empty frame");
 
-    if (!evaluation_)
-        throw std::logic_error("GFN2: build before launch");
-    const auto out = evaluation_->run(ctx);
+    const auto out = evaluation_->run(ctx, rows);
     // The final diagonalization gives every level even when only occupied
     // vectors were back-transformed. Undo the parameter conversion for spectra.
     const auto& levels = evaluation_->alpha_channel.energies;
     orbital_energies_.resize(levels.size());
-    std::ranges::transform(levels, orbital_energies_.begin(), [](double eh) { return eh / kXtbEvInHartree; });
+    const double shift = evaluation_->field_shift;
+    std::ranges::transform(levels, orbital_energies_.begin(),
+                           [shift](double eh) { return (eh + shift) / kXtbEvInHartree; });
     occupations_ = evaluation_->occupations;
     alpha_occupations_ = evaluation_->spin_occupations[0];
     beta_occupations_ = evaluation_->spin_occupations[1];

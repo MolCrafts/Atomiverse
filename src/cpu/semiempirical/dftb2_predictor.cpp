@@ -19,7 +19,10 @@ void DFTB2::set_predictor(int order)
         throw std::invalid_argument("LC-DFTB requires density mixing without a charge predictor");
     if (order < 0)
         throw std::invalid_argument("ASPC order must be non-negative");
+    const bool changed = predictor_order() != order;
     workspace_->weights = electronic::kolafa_aspc_weights(order + 2);
+    if (changed)
+        invalidate_results();
     reset_predictor();
     workspace_->prepare_predictor();
 }

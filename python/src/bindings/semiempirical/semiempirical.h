@@ -27,6 +27,7 @@
 #include <nanobind/stl/variant.h>
 #include <nanobind/stl/vector.h>
 
+#include "atomiverse/cpu/frame/internal/frame_evaluation.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 
 template <class Class>
@@ -35,6 +36,7 @@ void bind_cell_stress(Class& cls)
     cls.def(
         "calc_stress",
         [](Class::Type& self, nb::object frame_obj) {
+            const ATV::cpu::internal::FrameEvaluation evaluation(self);
             require_no_launcher();
             auto fref = borrow_molpy_frame(std::move(frame_obj));
             auto work = ATV::cpu::from_molpy(*fref);
@@ -46,7 +48,7 @@ void bind_cell_stress(Class& cls)
             publish_energy(work, *fref);
             return stress;
         },
-        nb::arg("frame"),
+        nb::arg("frame").none(),
         "Write energy, charges and extensive virial in Frame units. "
         "Return intensive stress (xx, yy, zz, xy, xz, yz) in the "
         "Frame pressure unit (eV/A^3 for electronic units). "

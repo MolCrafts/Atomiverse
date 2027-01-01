@@ -93,6 +93,9 @@ StdaXtbResult = _cpp.StdaXtbResult
 #: For molecules, set_solvation accepts ALPB or fitted GBSA for energies and forces,
 #: CPCMX for energies with integer occupations, or None for vacuum.
 #: Set multiplicity=2 for a doublet or multiplicity=3 for a triplet.
+#: Standalone calls supply a full list. On a driver, register a NeighborList
+#: covering all unwrapped molecular distances in run units, excluding skin.
+#: Use positive skin at equality or give the cutoff extra margin.
 #: Isolated molecules accept spin_scale=1 for collinear spin polarization.
 #: Zero (default) shares spatial orbitals and is required on a lattice.
 #: For a neutral periodic singlet, use boundary=DftbBoundary.lattice and

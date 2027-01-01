@@ -13,6 +13,7 @@ from model import (
     Method,
     _skew_water,
     _tilted_methylene,
+    classical,
     differenced,
     energy_only,
     evaluator,
@@ -23,6 +24,7 @@ from systems import (
     phosphine_sulfide,
     water,
     water_box,
+    water_pair,
 )
 
 
@@ -77,6 +79,7 @@ def _gfn2_gap(frame):
 METHODS = [
     Method("stda-xtb", water, differenced(lambda frame: atv.semiempirical.StdaXtb(frame, 12.0).solve(1).energy_ev[0], step=0.00125), frozenset({SYMMETRY}), (_SQM,)),
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
+    Method("gfn2-neighbors", water_pair, classical(6., lambda: atv.semiempirical.GFN2()), frozenset({FORCE, SYMMETRY}), (_SQM, "ATV_BUILD_NEIGHBOR", "ATV_BUILD_EVALUATE")),
     # Doubling a doublet at fixed multiplicity gives the wrong electron parity.
     Method("gfn2-open-shell", lambda: System(
         np.array([6, 1, 1, 1]),

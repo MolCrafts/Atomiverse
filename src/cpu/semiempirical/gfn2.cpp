@@ -1,6 +1,7 @@
 /// @file src/cpu/semiempirical/gfn2.cpp
 /// @brief GFN2-xTB method settings, standalone calls and neighbor requirements.
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "gfn2_common.h"
 #include "gfn2_evaluation.h"
@@ -92,30 +93,7 @@ void GFN2::set_solvation(std::optional<Solvation> model)
     if (evaluation_)
         throw std::logic_error("GFN2: set solvation before build");
     solvation_ = std::move(model);
-    reach_.reset();
     clear_results_();
-}
-
-void GFN2::prepare_cutoff_(const Frame& frame)
-{
-    reach_.reset();
-    if (solvation_ && !uses_cpcmx_() && frame.nlocal() > 0)
-    {
-        clear_results_();
-        reach_ = internal::molecular_cutoff(frame);
-    }
-}
-
-ATV::electronic::EnergyResult GFN2::calc_energy(Frame& frame)
-{
-    prepare_cutoff_(frame);
-    return Semiempirical::calc_energy(frame);
-}
-
-void GFN2::calc_forces(Frame& frame)
-{
-    prepare_cutoff_(frame);
-    Semiempirical::calc_forces(frame);
 }
 
 AccReal GFN2::neighbor_cutoff() const
@@ -125,13 +103,15 @@ AccReal GFN2::neighbor_cutoff() const
     return evaluation_ && evaluation_->lattice ? internal::Gfn2Lattice::range / kBohr / evaluation_->angstrom : 0.;
 }
 
-std::optional<double> GFN2::native_neighbor_cutoff_() const
+std::optional<double> GFN2::native_neighbor_cutoff_(Frame& frame) const
 {
-    if (uses_cpcmx_())
-        return internal::Conductor::cutoff;
-    if (!provides_system_stress())
-        return reach_;
-    return internal::Gfn2Lattice::range / kBohr;
+    if (provides_system_stress())
+        return internal::Gfn2Lattice::range / kBohr;
+    if (frame.nlocal() < 1)
+        throw std::invalid_argument("GFN2: empty frame");
+    const cpu::internal::OpenPositions open(frame);
+    const double reach = molecular_cutoff_(frame, "GFN2");
+    return uses_cpcmx_() ? std::max(reach, internal::Conductor::cutoff) : reach;
 }
 
 std::span<const GhostField> GFN2::declare_ghosts() const

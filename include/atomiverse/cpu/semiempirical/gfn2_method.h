@@ -52,9 +52,14 @@ class CPCMX
 /// are static in-tree tables. The SCC tolerance also bounds the change of the
 /// atomic dipoles [e·Bohr] and quadrupoles [e·Bohr²]. Units: energy [eV], positions [Å], forces [eV/Å].
 ///
+/// Standalone calls supply their own full neighbor list. On a driver, the
+/// interaction cutoff in run units must cover all unwrapped molecular pairs
+/// at every geometry. Use positive skin at equality or give the cutoff
+/// extra margin. Lattice mode requires a reach of 50 Bohr.
 /// @code
 ///   cpu::semiempirical::GFN2 gfn2;
 ///   gfn2.calc_forces(frame);
+///   eval.set_neighbor(cpu::NeighborList<>{4.0, 0.3}); // molecule shorter than 4 Å in metal units
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn2));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode
@@ -157,10 +162,6 @@ class GFN2 : public cpu::Semiempirical,
     /// @return Screened energy in Frame energy units, or NaN without a successful CPCM-X result.
     [[nodiscard]] double last_screened_energy() const { return in_frame_units_(screened_ev_); }
     [[nodiscard]] bool provides_force() const override { return !uses_cpcmx_(); }
-
-    using Semiempirical::calc_energy;
-    ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
-    void calc_forces(Frame& frame) override;
 
     /// @brief Evaluate the periodic virial, preserving the input forces.
     /// @param frame Geometry in run units. Receives energy, charges and extensive virial.

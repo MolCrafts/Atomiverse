@@ -634,7 +634,7 @@ def changed_files() -> list[Path]:
     git = partial(subprocess.check_output, cwd=ROOT, text=True)
     base = os.environ.get("TACK_BASE") or git(["git", "merge-base", "HEAD", "origin/dev"]).strip()
     names = git(["git", "diff", "--name-only", base]) + git(["git", "ls-files", "--others", "--exclude-standard"])
-    pattern = r"(src|include|tests)/.*\.(cpp|h|inc|inl|cu|cuh)$"
+    pattern = r"(src|include|tests|integration)/.*\.(cpp|h|inc|inl|cu|cuh)$"
     return [Path(name) for name in names.splitlines() if re.match(pattern, name)]
 
 
@@ -643,7 +643,7 @@ def modules_of(files: list[Path], tree: Path) -> set[str]:
     owners: dict[str, set[str]] = {}
     for entry in json.loads((tree / "compile_commands.json").read_text(encoding="utf-8")):
         # atv_test_data, which every test links, is no module.
-        if module := re.search(r"/atv_(?!test_data)(?:tests_)?(\w+)\.dir/", entry["output"]):
+        if module := re.search(r"/(?:atv_(?!test_data)(?:tests_)?|test_integration_)(\w+)\.dir/", entry["output"]):
             file = Path(entry["file"]).relative_to(ROOT)
             # The hybrid tests compile nearly everything: only for a change of their own.
             keys = (file,) if module[1].endswith("hybrid") else (tested(file), tested(file).parent)

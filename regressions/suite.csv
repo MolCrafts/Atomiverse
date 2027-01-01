@@ -104,6 +104,8 @@ semiempirical.dftb3-displacements,semiempirical/dftb3-live-evaluators
 semiempirical.dftb3-charge,semiempirical/dftb3-charge
 semiempirical.dftb3-diagonal,semiempirical/dftb3-diagonal-third-order
 semiempirical.gfn0,semiempirical/gfn0
+semiempirical.gfn0-images,semiempirical/gfn0
+semiempirical.gfn0-neighbors,semiempirical/gfn0
 semiempirical.gfn1,semiempirical/gfn1
 semiempirical.gfn1-alpb,semiempirical/gfn1-alpb
 semiempirical.gfn1-gbsa,semiempirical/gfn1-gbsa
@@ -116,6 +118,7 @@ semiempirical.gfn2-alpb,semiempirical/gfn2-alpb
 semiempirical.gfn2-multipoles,semiempirical/gfn2-molecular-dipole-and-quadrupole
 semiempirical.gfn2-cpcmx,semiempirical/gfn2-cpcm-x-in-water
 semiempirical.gfn2-gbsa,semiempirical/gfn2-gbsa
+semiempirical.gfn2-neighbors,semiempirical/gfn2
 semiempirical.gfn2-open-shell,semiempirical/gfn2
 semiempirical.gfn2-periodic,semiempirical/gfn2-periodic-energy-and-forces
 semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization
@@ -328,6 +331,7 @@ semiempirical.gfn0-ps,semiempirical/gfn0
 scf.uhf-x2c,hartree-fock/x2c-one-electron
 scf.resp-two-stage,multiscale/two-stage-resp-with-equivalent-and-frozen-sites
 semiempirical.dftb2-3ob-charge,semiempirical/dftb2-scc
+semiempirical.dftb2-cm5,semiempirical/dftb2-cm5-charges
 semiempirical.dftb2-3ob-spin,semiempirical/molecular-3ob-spin-dftb2
 potentials.ewald-direct-slab,force-fields/direct-ewald-pme-spme
 potentials.born-solvent-hct,multiscale/hct-generalized-born-with-ace

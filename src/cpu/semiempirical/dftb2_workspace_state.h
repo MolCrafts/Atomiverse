@@ -202,6 +202,7 @@ struct DFTB2::Workspace
                       const PairList* molecule = nullptr);
 
     bool has_d_shell = false;
+    std::vector<double> cm5;
     std::vector<int> spin_species;
     std::vector<double> atomic_w;
     void prepare_spin(const Frame& frame);

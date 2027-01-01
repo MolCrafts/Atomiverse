@@ -1,10 +1,11 @@
 private:
 void clear_results_() override;
 void on_controls_changed_() override { clear_results_(); }
-[[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
-void prepare_cutoff_(const Frame& frame);
+void before_neighbor_wrap(const Frame& frame) const override;
+[[nodiscard]] std::optional<double> native_neighbor_cutoff_(Frame& frame) const override;
+void prepare_basis_(const BuildContext& ctx);
+void evaluate_with_rows_(const LaunchContext& ctx, const LaunchContext& rows);
 [[nodiscard]] bool uses_cpcmx_() const { return solvation_ && std::holds_alternative<CPCMX>(*solvation_); }
-std::optional<double> reach_;
 std::optional<Solvation> solvation_;
 double solvation_ev_ = 0;
 double gas_ev_ = std::numeric_limits<double>::quiet_NaN();

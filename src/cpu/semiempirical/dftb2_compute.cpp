@@ -1,6 +1,7 @@
 /// @file src/cpu/semiempirical/dftb2_compute.cpp
 /// @brief DFTB2 evaluation with molecular and periodic neighbor lists.
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "dftb2_cm5.h"
 #include "dftb2_workspace.h"
 
 #include <algorithm>
@@ -12,7 +13,6 @@
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
@@ -95,11 +95,6 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         open.emplace(f);
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
-    bool success = false;
-    const ATV::detail::ScopeExit on_exit([&] {
-        if (!success)
-            invalidate_results();
-    });
     mutable_outer_status().reset();
     for (auto& component : workspace_->force)
         component.assign(static_cast<std::size_t>(f.nlocal()), 0.0);
@@ -187,6 +182,14 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
             w.hubbard_forces(f, host, neighbors);
     }
 
+    mutable_charges_().resize(last_dq_.size());
+    std::ranges::transform(last_dq_, mutable_charges_().begin(), std::negate{});
+    if (!lattice_bc)
+    {
+        w.cm5.resize(last_dq_.size());
+        internal::dftb2::cm5_charges(f, w.spin_species, last_charges(), w.cm5);
+    }
+
     if (d3() && d3()->periodic)
         open.reset(); // Mounted image displacements use wrapped owned rows.
     e_disp_ = w.finish_dispersion(f, want_forces, want_stress, rows.context(), molecule.list());
@@ -229,10 +232,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         w.record(warm);
     }
 
-    mutable_charges_().resize(last_dq_.size());
-    std::ranges::transform(last_dq_, mutable_charges_().begin(), std::negate{});
     accept_units(f);
-    success = true;
 }
 
 } // namespace ATV::cpu::semiempirical

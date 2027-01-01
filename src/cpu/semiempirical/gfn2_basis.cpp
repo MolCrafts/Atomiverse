@@ -9,6 +9,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 namespace ATV::cpu::semiempirical
 {
@@ -17,7 +18,6 @@ using basis_data::kGfn2AesRmax;
 using basis_data::kGfn2AesShift;
 using basis_data::kGfn2Elements;
 using basis_data::kXtbEvInHartree;
-using internal::gfn2::cn_count;
 using internal::gfn2::is_finite;
 using internal::gfn2::kBohr;
 
@@ -46,16 +46,18 @@ int n_ao_of(const Gfn2ElementRow& e)
 void GFN2::build(const BuildContext& ctx)
 {
     clear_results_();
-    if (solvation_ || provides_system_stress())
+    if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
+        throw std::invalid_argument("GFN2 requires a registered full NeighborList");
+    prepare_basis_(ctx);
+}
+
+void GFN2::prepare_basis_(const BuildContext& ctx)
+{
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
     {
-        if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
-            throw std::invalid_argument("GFN2 lattice and solvation require a registered full NeighborList");
-        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-        {
-            const auto values = ctx.frame.span(key);
-            if (!std::all_of(values.data(), values.data() + ctx.frame.nlocal(), is_finite))
-                throw std::invalid_argument("GFN2 requires finite coordinates");
-        }
+        const auto values = ctx.frame.span(key);
+        if (!std::all_of(values.data(), values.data() + ctx.frame.nlocal(), is_finite))
+            throw std::invalid_argument("GFN2 requires finite coordinates");
     }
     const int n = ctx.frame.nlocal();
     if (n < 1)
@@ -113,6 +115,30 @@ void GFN2::destroy(const DestroyContext& ctx)
 {
     if (evaluation_ && evaluation_->scc.execution_plan())
         evaluation_->scc.destroy_on(evaluation_->local ? *evaluation_->local : *ctx.runtime.exec.runtime);
+    // Evaluate writes its Frame back to the caller, even across repeated
+    // passes. Undo lossy wraps after the last consumer has used the halo.
+    // Time-stepping drivers keep their current coordinates and images.
+    const auto* host = ctx.runtime.exec.runtime;
+    if (evaluation_ && !evaluation_->wraps.empty() && host && host->active_kind() == PhaseKind::Evaluate)
+    {
+        const auto tags = std::as_const(ctx.frame).span(kAtom_tag);
+        const auto x = ctx.frame.span(kAtom_x);
+        const auto y = ctx.frame.span(kAtom_y);
+        const auto z = ctx.frame.span(kAtom_z);
+        const auto image = ctx.frame.span(kAtom_image);
+        for (int i = 0; i < ctx.frame.nlocal(); ++i)
+        {
+            const internal::Gfn2Position position{{x[i], y[i], z[i]}, {image(i, 0), image(i, 1), image(i, 2)}};
+            if (const auto* wrap = evaluation_->matching_wrap(tags[i], position))
+            {
+                x[i] = wrap->original.point[0];
+                y[i] = wrap->original.point[1];
+                z[i] = wrap->original.point[2];
+                for (int d = 0; d < 3; ++d)
+                    image(i, d) = wrap->original.image[d];
+            }
+        }
+    }
     evaluation_.reset();
 }
 
@@ -182,24 +208,6 @@ void GFN2::Evaluation::assign_basis()
             }
             iao += nao;
             ++ish;
-        }
-    }
-}
-
-void GFN2::Evaluation::coordination_numbers()
-{
-    cn.assign(nat, 0.0);
-    for (int a = 0; a < n_at; ++a)
-    {
-        const double rca = el[static_cast<std::size_t>(a)]->rcov * kBohr;
-        for (int b = 0; b < n_at; ++b)
-        {
-            if (a == b)
-                continue;
-            double dv[3]{};
-            const double r = internal::distance(xyz[a], xyz[b], dv);
-            const double contact = rca + el[static_cast<std::size_t>(b)]->rcov * kBohr;
-            cn[static_cast<std::size_t>(a)] += cn_count(r, contact);
         }
     }
 }

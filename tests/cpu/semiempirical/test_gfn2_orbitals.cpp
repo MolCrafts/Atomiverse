@@ -7,6 +7,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 
 #include "cpu/semiempirical/qm_molecule_helpers.h"
@@ -31,7 +32,10 @@ TEST(GFN2, LastOrbitalEnergiesMatchNeutralWaterAndItsCation)
         GFN2 method{charge, charge + 1, DftbBoundary::cluster, 0., temperature};
         method.set_convergence(1e-8);
         method.set_max_iter(250);
-        cpu::Context ctx;
+        auto positions = frame;
+        positions.box = cpu::Box{};
+        cpu::FramePairs pairs(positions, 2., cpu::NeighborListMode::Full);
+        auto& ctx = pairs.context().runtime;
         method.build({ctx, frame});
         method.launch({ctx, frame, 0, 0, false});
         ASSERT_EQ(method.last_orbital_energies().size(), levels.size());
@@ -55,7 +59,10 @@ TEST(GFN2, LastHomoLumoGapRequiresBothFrontierLevels)
     for (int charge : {2, -2})
     {
         GFN2 method{charge};
-        cpu::Context ctx;
+        auto positions = frame;
+        positions.box = cpu::Box{};
+        cpu::FramePairs pairs(positions, 2., cpu::NeighborListMode::Full);
+        auto& ctx = pairs.context().runtime;
         method.build({ctx, frame});
         method.launch({ctx, frame, 0, 0, false});
         EXPECT_EQ(method.last_orbital_energies().size(), 2U);

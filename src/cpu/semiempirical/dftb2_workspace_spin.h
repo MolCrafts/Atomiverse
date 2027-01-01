@@ -60,6 +60,8 @@ inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
     if (mixer.depth() != mixing_depth())
         mixer.reset(0, owner->mix_beta(), mixing_depth());
     prepare_basis(frame);
+    if (owner->boundary_ == DftbBoundary::cluster)
+        cm5.reserve(frame.nlocal());
     if (solvent)
     {
         reaction.reserve(frame.nlocal());

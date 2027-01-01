@@ -25,8 +25,6 @@ enum class GbsaFit
     gfn2
 };
 
-// Full molecular reach [Angstrom] for a standalone calculation.
-double molecular_cutoff(const Frame& frame);
 // Intrinsic solvent radius in Angstrom for a supported GFN atomic number.
 double intrinsic_radius(int number);
 

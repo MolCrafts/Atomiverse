@@ -49,7 +49,6 @@ void GFN1::set_solvation(std::optional<Solvation> model)
     if (work_)
         throw std::logic_error("GFN1: set solvation before build");
     solvation_ = std::move(model);
-    reach_.reset();
     clear_results_();
 }
 
@@ -63,18 +62,6 @@ void GFN1::set_electric_field(const std::array<double, 3>& field)
         throw std::invalid_argument("GFN1: a nonzero electric field requires the cluster boundary");
     electric_field_ = field;
     clear_results_();
-}
-
-ATV::electronic::EnergyResult GFN1::calc_energy(Frame& frame)
-{
-    prepare_cutoff_(frame);
-    return Semiempirical::calc_energy(frame);
-}
-
-void GFN1::calc_forces(Frame& frame)
-{
-    prepare_cutoff_(frame);
-    Semiempirical::calc_forces(frame);
 }
 
 std::array<double, 6> GFN1::calc_stress(Frame& frame)

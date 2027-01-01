@@ -17,6 +17,8 @@ void DFTB2::set_ewald(double cutoff, double accuracy)
         throw std::invalid_argument("DFTB2: the Ewald cutoff must be finite and > 0");
     if (!(accuracy > 0.0 && accuracy < 1.0))
         throw std::invalid_argument("DFTB2: the Ewald accuracy must be in (0, 1)");
+    if (cutoff != ewald_cutoff_ || accuracy != ewald_accuracy_)
+        invalidate_results();
     workspace_->band_frame.reset();
     workspace_->gamma_3ob.reset();
     ewald_cutoff_ = cutoff;
@@ -29,15 +31,13 @@ void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
     (void)k_points.validate();
     if (boundary_ != DftbBoundary::lattice && !k_points.is_gamma_only())
         throw std::invalid_argument("DFTB2: a cluster has no reciprocal cell; a k mesh needs boundary=lattice");
-    if (k_points_ != k_points && (electronic_temperature_ > 0 || sk_set_ == DftbSkSet::ThreeOb || has_hubbard_u()))
+    if (k_points_ != k_points)
     {
         workspace_->mesh_3ob.reset();
         workspace_->periodic_filling.reset();
         workspace_->spin_species.clear();
         invalidate_results();
     }
-    if (k_points_ != k_points)
-        workspace_->band_frame.reset();
     k_points_ = k_points;
     reset_predictor();
 }

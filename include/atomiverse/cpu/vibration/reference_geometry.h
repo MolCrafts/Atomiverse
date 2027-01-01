@@ -8,7 +8,9 @@
 /// against this cached `R0`.
 #pragma once
 
+#include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -58,6 +60,8 @@ class ReferenceGeometry : public cpu::Component
             ws_->r0[3 * i + 1] = sp_y[i];
             ws_->r0[3 * i + 2] = sp_z[i];
         }
+        if (ctx.frame.has("atoms", "image") && !ctx.frame.block("atoms").unset("image"))
+            std::copy_n(std::as_const(ctx.frame).span(kAtom_image).data(), ws_->image0.size(), ws_->image0.begin());
         ws_->r0_ready = true;
     }
 

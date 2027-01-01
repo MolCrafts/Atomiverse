@@ -801,7 +801,11 @@ void Runtime::comm_rebuild_(int exchange_slot, int borders_slot, BigInt step)
     // consumer, preserve molecular cluster coordinates. Line-search trials
     // retain the optimizer's coordinates.
     if (!context_.opt.line_search_trial && (multi_rank_dd(context_) || verlet_.neighbor_comp != nullptr))
+    {
+        for (const auto* consumer : verlet_.consumers)
+            consumer->before_neighbor_wrap(*frame_);
         md::wrap_owned(*frame_, owned_count(comm_ctx));
+    }
     apply_ghost_cutoff_();
     const int prepared_capacity = frame_->capacity();
     cpu::Comm* comm = context_.md.comm;

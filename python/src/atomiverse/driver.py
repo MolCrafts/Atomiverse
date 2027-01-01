@@ -295,6 +295,20 @@ class Evaluate:
         ``dU_dlambda()`` after a successful run, before changing the
         coupling, starting another run or releasing the driver.
         """
+        try:
+            self._prepare_frame(frame)
+        except Exception:
+            if self.device == "cpu":
+                self._cpp._invalidate_results()
+            raise
+        if self._qeq is not None:
+            self._qeq.run(frame, units=self.units_style)
+        elif self._gasteiger is not None:
+            self._gasteiger._evaluate(self._cpp, frame)
+        else:
+            self._cpp.run(frame)
+
+    def _prepare_frame(self, frame: object) -> None:
         import molpy
 
         # Leave capsule-only objects to the bridge for validation.
@@ -318,12 +332,6 @@ class Evaluate:
             self.build()
         if self._charge_source and "charge" not in frame["atoms"]:
             raise RuntimeError(f"{self._charge_source} requires a charge column in frame['atoms']")
-        if self._qeq is not None:
-            self._qeq.run(frame, units=self.units_style)
-        elif self._gasteiger is not None:
-            self._gasteiger._evaluate(self._cpp, frame)
-        else:
-            self._cpp.run(frame)
 
 
 __all__ = ["Evaluate", "single_point"]

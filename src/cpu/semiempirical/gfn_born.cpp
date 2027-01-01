@@ -4,7 +4,6 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
-#include "atomiverse/cpu/units/frame.h"
 #include "xtb_system.h"
 
 #include <algorithm>
@@ -89,34 +88,6 @@ double descreen(double r, double radius, double rho, double& slope)
     return 1 / lower - 1 / upper + .5 * ((r * r - rho * rho) * delta - logarithm) / r;
 }
 } // namespace
-
-double molecular_cutoff(const Frame& frame)
-{
-    double diameter = 0;
-    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-    {
-        const auto* column = frame.span(key).data();
-        if (!std::all_of(column, column + frame.nlocal(), [](double x) { return std::isfinite(x); }))
-            throw std::invalid_argument("Molecular solvation requires finite coordinates");
-        auto [lo, hi] = std::minmax_element(column, column + frame.nlocal());
-        diameter = std::hypot(diameter, *hi - *lo);
-    }
-    if (!std::isfinite(diameter))
-        throw std::invalid_argument("Molecular solvation requires finite coordinates");
-    // Bound the number of empty bins in a large box around a small solute.
-    double minimum = 0.;
-    for (int d = 0; d < 3; ++d)
-        minimum = std::max(minimum, frame.box.face_height(d) / 16);
-    if (units::needs_conversion(frame, "electronic"))
-    {
-        const auto from =
-            units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
-        const auto length = units::PhysicalUnits::from_style("electronic").length();
-        diameter = units::convert(diameter, from.length(), length);
-        minimum = units::convert(minimum, from.length(), length);
-    }
-    return std::max(diameter * 1.001 + .01, minimum);
-}
 
 double intrinsic_radius(int number)
 {

@@ -60,9 +60,11 @@ if _HAS_NEIGHBOR:
         for x in (BOX / 2, 0.1):  # the second one has an atom at x < 0
             frame = _water([x, BOX / 2, BOX / 2])
             driver = atv.Evaluate(units="metal")
-            driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+            method = term()
+            reach = 22.0 if built("ATV_BUILD_SEMIEMPIRICAL") and isinstance(method, atv.semiempirical.GFN0) else 6.0
+            driver.set_neighbor(atv.neighbor.NeighborList(reach, 0.3))
             driver.set_evaluator(atv.potentials.pair.LJCut(1e-9, 1.0, 6.0))
-            driver.set_evaluator(term())
+            driver.set_evaluator(method)
             driver.run(frame)
             atoms = frame["atoms"]
             results.append((frame.meta["energy"], np.column_stack([atoms["f" + k] for k in "xyz"])))
@@ -71,11 +73,15 @@ if _HAS_NEIGHBOR:
         np.testing.assert_allclose(results[1][1], results[0][1], atol=1e-6)
 
 
-def _run(term, frame, device):
+def _run(term, frame, device, *, cutoff=None):
     """Energy [eV] and forces [eV/Å] of a term mounted on ``Evaluate``."""
     driver = atv.Evaluate(device=device, units="metal")
     if device == "cpu" and _HAS_NEIGHBOR and isinstance(term, (atv.potentials.GbObc1, atv.potentials.GbObc2)):
-        driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+        cutoff = 6.0
+    if device == "cpu" and built("ATV_BUILD_SEMIEMPIRICAL") and isinstance(term, atv.semiempirical.GFN0):
+        cutoff = 22.0
+    if cutoff is not None:
+        driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3))
     driver.set_evaluator(term)
     driver.run(frame)
     atoms = frame["atoms"]
@@ -128,7 +134,7 @@ def _cuda_rks(frame):
         pytest.param(lambda f: _run(atv.semiempirical.AM1(), f, "cpu"), id="AM1-cpu", marks=_SQM),
         pytest.param(lambda f: _run(atv.semiempirical.GFN0(), f, "cpu"), id="GFN0-cpu", marks=_SQM),
         pytest.param(lambda f: _run(atv.semiempirical.GFN1(), f, "cpu"), id="GFN1-cpu", marks=_SQM),
-        pytest.param(lambda f: _run(atv.semiempirical.GFN2(), f, "cpu"), id="GFN2-cpu", marks=_SQM),
+        pytest.param(lambda f: _run(atv.semiempirical.GFN2(), f, "cpu", cutoff=2.0), id="GFN2-cpu", marks=_SQM),
         pytest.param(lambda f: _run(_dftb("DFTB2", "mio", "lattice"), f, "cpu"), id="DFTB2-cpu", marks=_SQM),
         pytest.param(lambda f: _run(_dftb("DFTB2", "mio", "cluster"), f, "cpu"), id="DFTB2-cluster-cpu", marks=_SQM),
         pytest.param(lambda f: _run(_dftb("DFTB3", "threeob", "cluster"), f, "cpu"), id="DFTB3-cpu", marks=_SQM),
@@ -188,7 +194,7 @@ def _chain(box):
     [
         pytest.param(lambda f: _run(atv.scf.RHF("STO-3G"), f, "cpu"), id="RHF-cpu", marks=_HF),
         pytest.param(lambda f: _run(atv.semiempirical.AM1(), f, "cpu"), id="AM1-cpu", marks=_SQM),
-        pytest.param(lambda f: _run(atv.semiempirical.GFN2(), f, "cpu"), id="GFN2-cpu", marks=_SQM),
+        pytest.param(lambda f: _run(atv.semiempirical.GFN2(), f, "cpu", cutoff=14.0), id="GFN2-cpu", marks=_SQM),
         pytest.param(_cuda_rhf, id="RHF-cuda", marks=_cuda("CudaRHF", "ATV_BUILD_HF")),
         pytest.param(_cuda_rks, id="RKS-cuda", marks=_cuda("CudaRKS", "ATV_BUILD_HF")),
     ],
