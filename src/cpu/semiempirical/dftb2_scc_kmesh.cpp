@@ -779,9 +779,13 @@ ImageBlocks band_blocks(const Frame& frame, bool mio, std::span<const double> ch
             }
         };
         if (mio)
+        {
             onsite(internal::dftb2::element_row(za));
+        }
         else
+        {
             onsite(internal::element_3ob(za));
+        }
 
         images.for_each(a, reach * reach, [&](int b, double dx, double dy, double dz, double r2) {
             if (a < b)
@@ -843,8 +847,9 @@ void DFTB2::Workspace::freeze_bands(const Frame& frame, const internal::GammaLat
 std::vector<double> DFTB2::bands(std::span<const std::array<double, 3>> path) const
 {
     const auto& w = *workspace_;
-    if (boundary_ != DftbBoundary::lattice || !w.band_frame || last_charges().empty())
+    if (boundary_ != DftbBoundary::lattice || last_charges().empty() || !w.band_frame)
         throw std::logic_error("DFTB2 bands require a converged periodic calc_energy(frame)");
+    const auto& frame = *w.band_frame;
     if (path.empty())
         throw std::invalid_argument("DFTB2 bands need a nonempty path");
     for (const auto& point : path)
@@ -853,7 +858,6 @@ std::vector<double> DFTB2::bands(std::span<const std::array<double, 3>> path) co
             throw std::invalid_argument("DFTB2 bands need finite fractional coordinates");
     }
 
-    const auto& frame = *w.band_frame;
     const bool mio = sk_set_ == DftbSkSet::MioSketch;
     std::vector<int> offsets(frame.nlocal() + 1);
     const auto species = frame.span(kAtom_atomic_number);
@@ -870,7 +874,9 @@ std::vector<double> DFTB2::bands(std::span<const std::array<double, 3>> path) co
     CplxMatrix s = xt::zeros<Cplx>({n, n});
     // JOBZ=N needs no quadratic eigenvector workspace. Leave space for
     // 64-column panels during tridiagonalization.
-    const int lw = 65 * n, lr = n, li = 1;
+    const int lw = 65 * n;
+    const int lr = n;
+    constexpr int li = 1;
     std::vector<Cplx> work(lw);
     std::vector<double> real(lr);
     int iwork = 0;

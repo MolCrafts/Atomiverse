@@ -676,8 +676,6 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         set_energy_ev_(workspace_->launch_3ob(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, last_dq_,
                                               last_stress_, scc_residual_, mutable_scc_iterations_(), terms, host,
                                               images ? &*images : nullptr, guess_dq, neighbors));
-        if (lattice_bc && !mounted)
-            w.freeze_bands(f, *w.gamma_3ob);
     }
     else
     {

@@ -34,8 +34,10 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-bands-cpu",
     frame.box = cpu::Box(cell);
     for (int atom = 0; atom < frame.nlocal(); ++atom)
     {
-        const double x = atom / (2 * n) + (atom % 2) / 3.;
-        const double y = atom / 2 % n + 2. * (atom % 2) / 3.;
+        const int i = atom / (2 * n);
+        const int j = atom / 2 % n;
+        const double x = i + (atom % 2) / 3.;
+        const double y = j + 2. * (atom % 2) / 3.;
         frame.span(kAtom_atomic_number)[atom] = 6;
         frame.span(kAtom_tag)[atom] = atom + 1;
         frame.span(kAtom_x)[atom] = a * (x - y / 2);
