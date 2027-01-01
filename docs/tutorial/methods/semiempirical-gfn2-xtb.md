@@ -73,6 +73,34 @@ components were compared with xtb 6.8.0, including the two water components affe
 by the 6.7.1 orientation error. The [reference record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
 explains how the reference was checked.
 
+## Molecular ALPB solvation
+
+Use the isolated molecule above. The solvent reaction field acts on the
+Mulliken charges during each SCC iteration. The fitted solvent contribution
+includes the polar response, cavity surface energy, hydrogen bonding and a
+constant shift (Ehlert et al., *J. Chem. Theory Comput.* **17**, 4250, 2021).
+The standard state is 1 mol/L in both gas and solution.
+
+```python
+method.set_solvation(atv.semiempirical.ALPB("water"))
+forces = method.calc_forces(frame)
+print(method.last_energy(), method.last_solvation_energy())
+method.set_solvation(atv.semiempirical.ALPB("acetone"))
+method.calc_forces(frame)
+method.set_solvation(None)
+method.calc_forces(frame)
+```
+
+Both energies use Frame units (eV here). The total includes the solvent
+contribution evaluated at the solution density. Subtracting a separate
+vacuum total also includes the cost of changing the density. Replacing
+the solvent clears the previous results. In vacuum the solvent contribution
+is zero after a successful call.
+
+Standalone calls register a full neighbor list spanning the molecule.
+For a driver, set the solvent before building and provide a full list
+covering every pair throughout the run. Lattice boundaries are unsupported.
+
 ## Static electric field
 
 Use the same isolated molecule and Frame as above. Supply a
@@ -520,7 +548,7 @@ Atomiverse matches FD of xtb’s own energies, rotated-frame xtb and tblite
   does not seed broken spin symmetry.
 - **No dipole–quadrupole / quadrupole–quadrupole pair ranks** (not GFN2
   terms).
-- No ALPB/GBSA, CPCM-X, sTDA. GFN-FF is a classical force field and
+- No GBSA, CPCM-X, sTDA. GFN-FF is a classical force field and
   outside this method.
 
 Sibling methods: GFN0 is [`gfn0-xtb-forces`](semiempirical-gfn0-xtb.md#gfn0-xtb-forces) /

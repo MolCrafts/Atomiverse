@@ -423,6 +423,11 @@ void bind_semiempirical(nb::module_& m)
              "Replace the static Cartesian electric field [Eh/(e·Bohr)] at the input coordinate origin. "
              "Pass (0, 0, 0) to remove it. Nonzero fields require cluster boundary.")
         .def_prop_ro("electric_field", &GFN2::electric_field, "Uniform electric field [Eh/(e·Bohr)], initially zero.");
+    gfn2.def("set_solvation", nb::overload_cast<std::optional<cpu::semiempirical::ALPB>>(&GFN2::set_solvation),
+             nb::arg("model").none(), "Use a molecular ALPB solvent during SCC or None for vacuum.")
+        .def_prop_ro("solvation", &GFN2::solvation)
+        .def("last_solvation_energy", &GFN2::last_solvation_energy,
+             "Solvent free energy at the accepted density in Frame units.");
     bind_scc_controls(gfn2);
     bind_entries(gfn2);
     bind_cell_stress(gfn2);

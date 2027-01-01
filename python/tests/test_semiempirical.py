@@ -1150,6 +1150,27 @@ def test_gfn1_phosphorus_sulfur(pin):
     assert method.last_electron_count() == pytest.approx(sum(pin["occupations"]), abs=1e-9, rel=0)
 
 
+def test_gfn2_alpb():
+    frame = _make_h2_frame(0.78)
+    method = atv.semiempirical.GFN2()
+    solvent = atv.semiempirical.ALPB("acetone")
+    assert method.solvation is None
+    method.set_solvation(solvent)
+    assert method.solvation.solvent == "acetone"
+    assert np.isnan(method.last_energy())
+    assert method.calc_energy(frame).converged
+    forces = method.calc_forces(frame)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    assert np.isfinite(method.last_solvation_energy())
+    method.set_solvation(None)
+    assert np.isnan(method.last_solvation_energy())
+    assert method.solvation is None
+    lattice = atv.semiempirical.GFN2(boundary=atv.semiempirical.DftbBoundary.lattice)
+    with pytest.raises(ValueError, match="cluster"):
+        lattice.set_solvation(solvent)
+
+
 def test_gfn1_alpb():
     frame = _make_h2_frame(0.78)
     method = atv.semiempirical.GFN1(electronic_temperature=300)

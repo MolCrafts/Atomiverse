@@ -2,19 +2,11 @@
 /// @brief GFN1 ALPB solvent fits, Ehlert et al., JCTC 17, 4250 (2021).
 #pragma once
 
-#include <string_view>
+#include "atomiverse/cpu/semiempirical/basis_data/alpb.h"
 
 namespace ATV::cpu::semiempirical::basis_data
 {
-// Per-element columns follow kGfn1Elements (H, C, N, O, P, S).
-struct Gfn1Solvent
-{
-    std::string_view name;
-    double dielectric, scale, probe_angstrom, shift_kcal_mol;
-    double surface[6], screening[6], hydrogen_bond[6];
-};
-
-inline constexpr Gfn1Solvent kGfn1Solvents[] = {
+inline constexpr AlpbSolvent kGfn1Solvents[] = {
     {"acetone",
      20.70000000,
      2.01845323,

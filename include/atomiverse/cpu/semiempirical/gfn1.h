@@ -6,32 +6,17 @@
 #include <optional>
 #include <span>
 #include <string>
-#include <string_view>
 #include <vector>
 
 #include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/semiempirical/alpb.h"
 #include "atomiverse/semiempirical/scc_controls.h"
 
 namespace ATV::cpu::semiempirical
 {
-
-/// @brief Analytical linearized Poisson-Boltzmann solvent, equal-volume standard state.
-class ALPB
-{
-  public:
-    /// @param solvent Name of a fitted solvent, such as "water" or "acetone".
-    /// @throws std::invalid_argument if the solvent has no parameters.
-    explicit ALPB(std::string_view solvent);
-    /// @return Name of the solvent.
-    [[nodiscard]] std::string_view solvent() const { return solvent_; }
-    bool operator==(const ALPB&) const = default;
-
-  private:
-    std::string_view solvent_;
-};
 
 /// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O/P/S.
 ///

@@ -542,6 +542,14 @@ def dftb3_kmesh():
     return method
 
 
+def gfn2_alpb():
+    # The doublet water cation exercises the net-charge shape derivative.
+    # With aqueous parameters the 0.005 A stencil crosses cavity switch endpoints.
+    method = atv.semiempirical.GFN2(charge=1, multiplicity=2)
+    method.set_solvation(atv.semiempirical.ALPB("acetone"))
+    return method
+
+
 def gfn2_field():
     method = atv.semiempirical.GFN2()
     method.set_electric_field((0.001, -0.001, 0.0005))
@@ -3430,6 +3438,7 @@ METHODS = [
     Method("gfn2-spin-doublet", water, evaluator(gfn2_spin_doublet), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     # The H3PS dipole interaction falls as R^-3 and still exceeds the energy bound at 400 Å.
     Method("gfn2-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,), separation=800.0),
+    Method("gfn2-alpb", water, evaluator(gfn2_alpb), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-field", water, evaluator(gfn2_field), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-stress", water_box, evaluator(gfn2_lattice), frozenset({FORCE, STRESS}), (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
