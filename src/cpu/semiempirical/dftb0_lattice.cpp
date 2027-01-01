@@ -436,9 +436,13 @@ double Dftb0Lattice::solve(const LaunchContext& ctx, double length, bool derivat
     auto project_point = [&](std::size_t ik) {
         const auto slot = filling_ ? ik : 0;
         if (real_phases(points_[ik]))
+        {
             project(ik, real_->h[slot].data(), real_->s.data(), real_->p.data(), derivatives, charges);
+        }
         else
+        {
             project(ik, complex_->h[slot].data(), complex_->s.data(), complex_->p.data(), derivatives, charges);
+        }
     };
     for (std::size_t ik = 0; ik < points_.size(); ++ik)
     {

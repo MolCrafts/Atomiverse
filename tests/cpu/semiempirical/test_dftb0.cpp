@@ -632,12 +632,16 @@ TEST(DFTB0, CalcForcesFillsPeriodicBandsAtOneChemicalPotential)
     for (const auto& [mesh, weights] : cases)
     {
         SCOPED_TRACE(weights.size());
-        double internal, free, entropy;
+        double internal = 0.;
+        double free = 0.;
+        double entropy = 0.;
         std::array<double, 4> charges;
         std::array<double, 12> forces;
         std::array<double, 6> stress;
-        std::vector<double> bands(4 * weights.size()), occupations(bands.size());
-        std::span eps(bands), filling(occupations);
+        std::vector<double> bands(4 * weights.size());
+        std::vector<double> occupations(bands.size());
+        std::span eps(bands);
+        std::span filling(occupations);
         in(internal, free, entropy, charges, forces, stress, eps, filling);
         method.set_k_points(mesh);
         EXPECT_EQ(method.neighbor_cutoff(), 0.);
