@@ -30,7 +30,7 @@ Occupancy resolve_occupancy(double n_elec, int multiplicity)
     const int n_unpaired = multiplicity - 1;
     if ((n_e - n_unpaired) % 2 != 0 || n_e < n_unpaired)
     {
-        throw std::runtime_error("DFTB2: charge/multiplicity inconsistent with "
+        throw std::runtime_error("DFTB: charge/multiplicity inconsistent with "
                                  "valence electron count");
     }
     Occupancy occ;

@@ -477,21 +477,8 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
 
 void DFTB2::Workspace::open_shell_force_densities_3ob(internal::ForceScratch3ob& scratch)
 {
-    const int n_ao = offsets_3ob.back();
-    // Fold the spin part of dH/dS into the Pulay matrix. The shared
-    // pair contraction then needs just P_total and the charge shift.
-    auto& W = scratch.W;
-    const int n_beta = pairs - (owner->multiplicity_ - 1);
-    internal::weighted_density(Hb, eps_beta, n_ao, n_beta, 1., H0, scratch.scaled);
-    internal::weighted_density(H, eps, n_ao, pairs, 1., W, scratch.scaled);
-    for (int j = 0; j < n_ao; ++j)
-    {
-        for (int i = 0; i < n_ao; ++i)
-        {
-            W(i, j) += H0(i, j) - 0.5 * (shift_a[i] + shift_a[j]) * (P(i, j) - Pb(i, j));
-            P(i, j) += Pb(i, j);
-        }
-    }
+    internal::spin_force_densities_3ob(scratch, H, Hb, eps, eps_beta, pairs, pairs - (owner->multiplicity_ - 1),
+                                       shift_a, P, Pb, H0);
 }
 
 double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
