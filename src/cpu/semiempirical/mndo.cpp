@@ -31,9 +31,13 @@ void MNDO::build(const cpu::Frame& reference)
 {
     sync_engine_();
     if (units::needs_conversion(reference, "electronic"))
+    {
         engine_->build(units::convert(reference, "electronic"));
+    }
     else
+    {
         engine_->build(reference);
+    }
 }
 MNDOResult& MNDO::calc_energy(const cpu::Frame& frame)
 {

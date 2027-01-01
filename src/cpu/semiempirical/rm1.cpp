@@ -29,9 +29,13 @@ void RM1::build(const cpu::Frame& reference)
 {
     sync_engine_();
     if (units::needs_conversion(reference, "electronic"))
+    {
         engine_->build(units::convert(reference, "electronic"));
+    }
     else
+    {
         engine_->build(reference);
+    }
 }
 RM1Result& RM1::calc_energy(const cpu::Frame& frame)
 {

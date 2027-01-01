@@ -166,7 +166,9 @@ TEST(NDDODiagonalizer, PseudoDiagonalizePackedKeepsEigenvectorsAndOrthonormality
 TEST(NDDODiagonalizer, SpectrumPackedUsesSortedRootsAndDiscardsOrbitals)
 {
     NDDODiagonalizer solver;
-    std::vector<double> energies, occupations, coefficients;
+    std::vector<double> energies;
+    std::vector<double> occupations;
+    std::vector<double> coefficients;
     energies.reserve(3);
     occupations.reserve(3);
     for (const int n : {2, 3, 2})
@@ -187,7 +189,8 @@ TEST(NDDODiagonalizer, SpectrumPackedUsesSortedRootsAndDiscardsOrbitals)
 TEST(NDDODiagonalizer, SpectrumPackedRejectsInvalidInputsAndCanRetry)
 {
     NDDODiagonalizer solver;
-    std::vector<double> energies, occupations;
+    std::vector<double> energies;
+    std::vector<double> occupations;
     const std::vector<double> fock{-1, 0, 4};
     EXPECT_THROW(solver.spectrum_packed(fock, 0, 1, energies, occupations), std::runtime_error);
     solver.build(2);

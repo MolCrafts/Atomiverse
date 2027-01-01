@@ -351,4 +351,13 @@
 ::: ATV::scf::RTTrajectory
 ::: ATV::semiempirical::NddoControls
 ::: ATV::semiempirical::NDDOResult
+::: ATV::semiempirical::NDDOResult::homo_lumo_gap_ev
+::: ATV::semiempirical::NDDOResult::occupations
+::: ATV::semiempirical::NDDOResult::orbital_energies_ev
+::: ATV::semiempirical::NDDOResult::alpha_homo_lumo_gap_ev
+::: ATV::semiempirical::NDDOResult::alpha_occupations
+::: ATV::semiempirical::NDDOResult::alpha_orbital_energies_ev
+::: ATV::semiempirical::NDDOResult::beta_homo_lumo_gap_ev
+::: ATV::semiempirical::NDDOResult::beta_occupations
+::: ATV::semiempirical::NDDOResult::beta_orbital_energies_ev
 ::: ATV::semiempirical::SccControls

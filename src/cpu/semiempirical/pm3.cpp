@@ -29,9 +29,13 @@ void PM3::build(const cpu::Frame& reference)
 {
     sync_engine_();
     if (units::needs_conversion(reference, "electronic"))
+    {
         engine_->build(units::convert(reference, "electronic"));
+    }
     else
+    {
         engine_->build(reference);
+    }
 }
 PM3Result& PM3::calc_energy(const cpu::Frame& frame)
 {

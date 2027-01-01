@@ -379,10 +379,13 @@ TEST(NDDOSolver, ComputeOrbitalsAtFixedReferenceDensities)
         diagonalizer.build(system.n_orbitals);
         struct Channel
         {
-            std::vector<double> density, levels, occupations;
-            double gap;
+            std::vector<double> density;
+            std::vector<double> levels;
+            std::vector<double> occupations;
+            double gap = 0;
         };
-        Channel first, beta;
+        Channel first;
+        Channel beta;
         in(first.density, first.levels, first.occupations, first.gap);
         auto total = first.density;
         if (multiplicity == 1)
@@ -399,7 +402,8 @@ TEST(NDDOSolver, ComputeOrbitalsAtFixedReferenceDensities)
         }
         const auto check = [&](const Channel& channel, int occupied) {
             const auto fock = NDDOFockBuilder{}.build(system, frame, core.packed_hcore, total, channel.density);
-            std::vector<double> levels, occupations;
+            std::vector<double> levels;
+            std::vector<double> occupations;
             const double gap =
                 diagonalizer.spectrum_packed(fock, occupied, multiplicity == 1 ? 2 : 1, levels, occupations);
             ASSERT_EQ(levels.size(), channel.levels.size());
