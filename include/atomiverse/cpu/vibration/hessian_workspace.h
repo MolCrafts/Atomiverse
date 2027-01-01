@@ -47,6 +47,9 @@ struct HessianWorkspace
     ///        (atom-major: `[x0,y0,z0, x1,y1,z1, ...]`), in run units until mass weighting converts to Angstrom.
     std::vector<double> r0;
 
+    /// @brief Lattice images paired with the reference positions, three counters per owned atom.
+    std::vector<ImageInt> image0;
+
     /// @brief True once `ReferenceGeometry` has cached `R0`.
     bool r0_ready = false;
 
@@ -151,6 +154,7 @@ struct HessianWorkspace
         // DSYEV requires at least 3D-1 entries. Use the documented bound (see internal/lapack.h).
         lapack_work.resize(std::size_t{3} * modes);
         r0.assign(std::size_t{3} * n, 0.0);
+        image0.assign(r0.size(), 0);
         r0_ready = false;
         hessian = xt::zeros<double>({dim, dim});
         f_plus.assign(r0.size(), 0.0);
