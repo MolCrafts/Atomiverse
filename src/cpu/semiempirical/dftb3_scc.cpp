@@ -52,6 +52,27 @@ Dftb3Scc::Dftb3Scc(int atoms) : n_(atoms)
     pairs_.resize(static_cast<std::size_t>(atoms) * atoms);
 }
 
+void Dftb3Scc::bind_cluster(const PairList& pairs)
+{
+    if (pairs.inum != n_)
+        throw std::invalid_argument("DFTB3: cluster size mismatch");
+    cluster_ = pairs;
+    for (int a = 0; a < n_; ++a)
+    {
+        if (cluster_.numneigh[a] != n_ - 1)
+            throw std::runtime_error("DFTB3 requires a complete molecular NeighborList");
+        auto first = cluster_.neighbors.begin() + cluster_.firstneigh[a];
+        std::sort(first, first + cluster_.numneigh[a]);
+    }
+}
+
+std::span<const int> Dftb3Scc::cluster_neighbors(int a) const
+{
+    if (cluster_.inum != n_ || cluster_.numneigh[a] != n_ - 1)
+        throw std::runtime_error("DFTB3: a full NeighborList must cover the cluster");
+    return std::span(cluster_.neighbors).subspan(cluster_.firstneigh[a], cluster_.numneigh[a]);
+}
+
 double Dftb3Scc::screening_cutoff(double ua, double ub)
 {
     auto short_range = [&](double r) { return dftb_gamma::exp_gamma_au(r, ua, ub); };
@@ -76,7 +97,7 @@ double Dftb3Scc::screening_cutoff(double ua, double ub)
 }
 
 void Dftb3Scc::refresh(const std::vector<double>& u, const std::vector<double>& du, const std::vector<double>& distance,
-                       const std::vector<int>& species, std::optional<double> exponent)
+                       const std::vector<int>& species, std::optional<double> exponent, bool diagonal)
 {
     if (species.size() != static_cast<std::size_t>(n_) || u.size() != species.size() || du.size() != species.size() ||
         distance.size() != pairs_.size() || pairs_.empty())
@@ -119,7 +140,7 @@ void Dftb3Scc::refresh(const std::vector<double>& u, const std::vector<double>& 
                 pairs_[i] = {inv, -inv * inv, 0, 0};
                 continue;
             }
-            const DampedGamma g(distance[i], u[a], u[b], entry.damping);
+            const DampedGamma g(distance[i], u[a], u[b], entry.damping, diagonal);
             pairs_[i] = {g.value, g.radial, g.u * du[a], g.ur * du[a]};
         }
     }

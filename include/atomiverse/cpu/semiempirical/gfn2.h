@@ -4,6 +4,8 @@
 
 #include <array>
 #include <memory>
+#include <optional>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -12,6 +14,7 @@
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/linalg/matrix.h"
+#include "atomiverse/cpu/semiempirical/alpb.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/semiempirical/scc_controls.h"
 
@@ -21,7 +24,7 @@ namespace ATV::cpu::semiempirical
 /// @brief GFN2-xTB energy and analytic nuclear forces for H/C/N/O/F/P/S
 ///        (Bannwarth, Ehlert, Grimme, JCTC 2019).
 ///
-/// Molecular energy with integer occupations at 0 K: STO-*n*G valence basis, CN'-shifted H⁰
+/// Molecular Helmholtz free energy with Fermi occupations (integer at 0 K): STO-*n*G valence basis, CN'-shifted H⁰
 /// (double-exponential CN), shell-resolved isotropic SCC, on-site
 /// third-order, anisotropic electrostatics (charge–dipole, dipole–dipole,
 /// charge–quadrupole) + dipole/quadrupole AXC on cumulative atomic
@@ -51,10 +54,33 @@ class GFN2 : public cpu::Semiempirical,
     ///        populations differ by multiplicity − 1.
     /// @param boundary Isolated cluster or neutral three-dimensional singlet lattice at Gamma.
     /// @param spin_scale Finite, dimensionless shell spin coupling. Zero shares spatial orbitals.
-    /// @throws std::invalid_argument for invalid multiplicity or scale, or a lattice
+    /// @param electronic_temperature Electronic temperature [K]. Above 0.1 K, use
+    ///        Fermi filling for isolated singlets with shared spatial orbitals.
+    /// @throws std::invalid_argument for negative or nonfinite temperature, unsupported
+    ///         thermal filling, invalid multiplicity or scale, or a lattice
     ///         with charge, unpaired electrons or nonzero spin coupling.
     explicit GFN2(int charge = 0, int multiplicity = 1, DftbBoundary boundary = DftbBoundary::cluster,
-                  double spin_scale = 0.);
+                  double spin_scale = 0., double electronic_temperature = 0.);
+
+    /// @brief Temperature for electronic occupations.
+    /// @return Temperature [K].
+    [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
+
+    /// @brief Spin-summed occupations, by level index within each spin channel.
+    /// @return Electrons per orbital [e], empty without a result.
+    [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
+
+    /// @brief Integrated orbital occupations.
+    /// @return Electron count [e].
+    [[nodiscard]] double last_electron_count() const;
+
+    /// @brief Electronic entropy at fixed electron count.
+    /// @return Entropy in units of the Boltzmann constant.
+    [[nodiscard]] double last_entropy() const { return entropy_; }
+
+    /// @brief Total energy before subtracting the electronic entropy term.
+    /// @return Internal energy in the Frame units of last_energy().
+    [[nodiscard]] double last_internal_energy() const { return in_frame_units_(internal_energy_); }
 
     /// @brief Replace the collinear spin interaction without changing the multiplicity.
     /// @param scale Finite, dimensionless multiplier of the shell spin constants.
@@ -75,6 +101,19 @@ class GFN2 : public cpu::Semiempirical,
     /// @return Cluster or lattice.
     [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
 
+    /// @brief Couple a molecular ALPB reaction field to the SCC Mulliken charges.
+    /// @param model Fitted solvent or nullopt for vacuum. Set before build.
+    void set_solvation(std::optional<ALPB> model);
+    /// @return Current solvent model or nullopt for vacuum.
+    [[nodiscard]] const std::optional<ALPB>& solvation() const { return solvation_; }
+    /// @brief Solvent free energy at the accepted density, including the fitted shift.
+    /// @return Energy in Frame units, zero in vacuum, NaN before success.
+    [[nodiscard]] double last_solvation_energy() const { return in_frame_units_(solvation_ev_); }
+
+    using Semiempirical::calc_energy;
+    ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
+    void calc_forces(Frame& frame) override;
+
     /// @brief Evaluate the periodic virial, preserving the input forces.
     /// @param frame Geometry in run units. Receives energy, charges and extensive virial.
     /// @return Compression-positive tensor stress in Frame pressure units, xx, yy, zz, xy, xz, yz.
@@ -82,7 +121,7 @@ class GFN2 : public cpu::Semiempirical,
     [[nodiscard]] bool provides_system_stress() const override { return boundary_ == DftbBoundary::lattice; }
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
     {
-        return provides_system_stress() ? this : nullptr;
+        return provides_system_stress() || solvation_ ? this : nullptr;
     }
     // Plan compilation precedes the Frame. Require a full list and check
     // its physical coverage when the length unit is known.
@@ -118,9 +157,20 @@ class GFN2 : public cpu::Semiempirical,
     /// @brief Last SCC residual (populations and multipoles).
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
+    /// @brief Wiberg bond orders from the last converged orbitals and overlap.
+    /// @return Dimensionless symmetric matrix in Frame order, flattened by row,
+    ///         with zero diagonal. Empty before success, after a failed solve or
+    ///         after changing the spin coupling, electric field, solvent or SCC controls.
+    [[nodiscard]] std::vector<double> last_bond_orders() const;
+
   private:
     void clear_results_() override;
+    void on_controls_changed_() override { clear_results_(); }
     [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
+    void prepare_cutoff_(const Frame& frame);
+    std::optional<double> reach_;
+    std::optional<ALPB> solvation_;
+    double solvation_ev_ = 0;
     struct SolveOut;
     struct Evaluation;
     std::shared_ptr<Evaluation> evaluation_;
@@ -129,6 +179,10 @@ class GFN2 : public cpu::Semiempirical,
     std::vector<double> off_diagonal_, reflectors_, work_;
     std::vector<int> iwork_;
     linalg::RealMatrix overlap_, core_, density_;
+    // Retain the orbitals across destroy() for on-demand density projections.
+    linalg::RealMatrix alpha_, beta_;
+    std::vector<int> ao_atom_;
+    int n_paired_ = 0, n_occ_ = 0;
     struct Moments
     {
         std::vector<double> q;                 // physical charge [e]
@@ -144,6 +198,9 @@ class GFN2 : public cpu::Semiempirical,
     int multiplicity_;
     DftbBoundary boundary_;
     double spin_scale_;
+    double electronic_temperature_;
+    std::vector<double> occupations_;
+    double entropy_ = 0, internal_energy_ = 0;
     std::array<double, 3> electric_field_{};
 };
 

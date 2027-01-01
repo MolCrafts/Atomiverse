@@ -20,6 +20,7 @@ StaticForces::Session::Session(StaticForces& forces, const Frame& like) : forces
 
 Frame& StaticForces::prepare_frame(const Frame& like)
 {
+    writes_charges_ = scan_pending_infra_().has_charge_updater;
     auto& work = frame_.emplace(like);
     const auto tags = like.span(kAtom_tag);
     tags_.assign(tags.data(), tags.data() + like.nlocal());
@@ -134,6 +135,15 @@ void StaticForces::publish_results(Frame& at, Frame& work)
     write_result(at);
 }
 
+void StaticForces::write_charges(Frame& at) const
+{
+    if (!writes_charges_)
+        return;
+    if (!frame_ || at.nlocal() != static_cast<int>(tags_.size()))
+        throw std::logic_error("Path: charge output requires a matching image");
+    std::copy_n(frame_->span(kAtom_charge).data(), at.nlocal(), at.span(kAtom_charge).data());
+}
+
 void StaticForces::write_result(Frame& at) const
 {
     if (!frame_ || at.nlocal() != static_cast<int>(tags_.size()))
@@ -149,6 +159,7 @@ void StaticForces::write_result(Frame& at) const
             throw std::domain_error("Path: nonfinite force");
         std::copy_n(f.data(), n, at.span(key).data());
     }
+    write_charges(at);
     for (const auto* key : kEnergyAccumulators)
         at.meta.get(*key) = work.meta.get(*key);
     at.meta.get(kStress) = work.meta.get(kStress);
