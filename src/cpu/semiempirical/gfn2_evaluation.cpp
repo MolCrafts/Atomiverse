@@ -34,11 +34,15 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
     m.alpha_occupations_.reserve(nbf);
     m.beta_occupations_.reserve(nbf);
     if (m.uses_cpcmx_())
+    {
         conductor = std::make_unique<internal::Conductor>(nat);
+    }
     else if (m.solvation_)
     {
         if (const auto* alpb = std::get_if<ALPB>(&*m.solvation_))
+        {
             solvent.emplace(internal::AlpbFit::gfn2, alpb->solvent(), n_at);
+        }
         else
         {
             const auto& gbsa = std::get<GBSA>(*m.solvation_);

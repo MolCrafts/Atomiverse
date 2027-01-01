@@ -526,6 +526,28 @@ Dftb3Density::Energy Dftb3Density::energy_ev(const std::vector<double>& q, doubl
     return {internal - ts, second, third, internal, filling ? filling->entropy() : 0.};
 }
 
+void Dftb3Density::prepare_force_density()
+{
+    if (mesh)
+    {
+        mesh->weight_density();
+    }
+    else if (filling)
+    {
+        // At fixed electron count the occupation response cancels against T dS.
+        filling->density(h, force->W, true);
+    }
+    else if (spin)
+    {
+        spin_force_densities_3ob(*force, h, spin->h, eps, spin->eps, occ, occ - unpaired, spin->magnetic, p, spin->p,
+                                 h0);
+    }
+    else
+    {
+        weighted_density(h, eps, m, occ, 2., force->W, force->scaled);
+    }
+}
+
 void Dftb3Density::publish(Frame& f, const std::vector<double>& q, bool want_forces, bool accumulate,
                            const DftbImages* images, std::array<double, 6>* stress, const PairList* molecule)
 {
@@ -537,24 +559,7 @@ void Dftb3Density::publish(Frame& f, const std::vector<double>& q, bool want_for
             throw std::logic_error("DFTB3: prepare derivative storage before requesting forces or stress");
         for (auto& axis : forces)
             std::ranges::fill(axis, 0.);
-        if (mesh)
-        {
-            mesh->weight_density();
-        }
-        else if (filling)
-        {
-            // At fixed electron count the occupation response cancels against T dS.
-            filling->density(h, force->W, true);
-        }
-        else if (spin)
-        {
-            spin_force_densities_3ob(*force, h, spin->h, eps, spin->eps, occ, occ - unpaired, spin->magnetic, p,
-                                     spin->p, h0);
-        }
-        else
-        {
-            weighted_density(h, eps, m, occ, 2., force->W, force->scaled);
-        }
+        prepare_force_density();
         const double volume = f.box.volume() * to_angstrom * to_angstrom * to_angstrom;
         if (!lattice && !spin)
             molecule = &kernel.cluster_pairs();

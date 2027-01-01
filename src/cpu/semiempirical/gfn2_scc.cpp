@@ -86,9 +86,13 @@ void GFN2::Evaluation::shift(bool trial)
     aes_eval(mom_in);
     add_field(mom_in);
     if (solvent)
+    {
         solvent->add_potential(mom_in.q, vq);
+    }
     else if (screening)
+    {
         conductor->polarize(mom_in.q, vq);
+    }
     if (!trial || previous <= update_dispersion)
     {
         d4_of(mom_in, false); // neutral ATM has zero charge derivative

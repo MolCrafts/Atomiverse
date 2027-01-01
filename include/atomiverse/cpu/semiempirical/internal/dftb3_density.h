@@ -68,6 +68,7 @@ class Dftb3Density
     int unpaired;
     int bind_atoms(Frame& frame, int charge);
     void bind_spin(ShellSpin& layout, const DFTB3& method) const;
+    void prepare_force_density();
     static void update_spin(Spin& channel, const std::vector<double>& populations);
     double spin_energy(const std::vector<double>& q, std::vector<double>& moments) const;
     int n, m;
