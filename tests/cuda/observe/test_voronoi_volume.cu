@@ -1,6 +1,5 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/observe/voronoi_volume.h"
 #include "atomiverse/cuda/observe/voronoi_volume.h"
 #include "support/voronoi_volume.h"
 #include <algorithm>
@@ -27,24 +26,7 @@ TEST(VoronoiVolume, VolumesGivesQuarterCellForFcc) { atv_test::check_fcc_volumes
 
 TEST(VoronoiVolume, VolumesUseOriginalDifferencesAcrossPeriodicSeams)
 {
-    ATV::cpu::Frame f(2);
-    f.box = ATV::cpu::Box::orthorhombic(10, 4, 4);
-    for (int i = 0; i < 2; ++i)
-    {
-        f.span(ATV::kAtom_y)[i] = 0;
-        f.span(ATV::kAtom_z)[i] = 0;
-    }
-    f.span(ATV::kAtom_x)[0] = 0.1;
-    f.span(ATV::kAtom_x)[1] = -29.900001;
-    const auto reference = ATV::cpu::VoronoiVolume{}.volumes(f);
-    const auto v = ATV::cuda::VoronoiVolume{}.volumes(f);
-    ASSERT_EQ(v.size(), 2u);
-    ASSERT_EQ(reference.size(), v.size());
-    for (int i = 0; i < 2; ++i)
-        EXPECT_NEAR(v[i], reference[i], 1e-9 * reference[i]);
-    f.span(ATV::kAtom_x)[0] = 10;
-    f.span(ATV::kAtom_x)[1] = 1e-6;
-    EXPECT_THROW((void)ATV::cuda::VoronoiVolume{}.volumes(f), std::runtime_error);
+    atv_test::check_coincidence_threshold<ATV::cuda::VoronoiVolume>();
 }
 
 TEST(VoronoiVolume, VolumesBisectTranslatedAndObliquePairs)
@@ -75,10 +57,7 @@ TEST(VoronoiVolume, VolumesPreserveThinPeriodicCells)
         f.span(ATV::kAtom_y)[i] = 0;
         f.span(ATV::kAtom_z)[i] = 0;
     }
-    auto v = ATV::cuda::VoronoiVolume{}.volumes(f);
-    ASSERT_EQ(v.size(), 2u);
-    for (double value : v)
-        EXPECT_NEAR(value, 500, 1e-9);
+    atv_test::check_volumes<ATV::cuda::VoronoiVolume>(f, std::array{500., 500.}, 1e-9);
 }
 
 TEST(VoronoiVolume, VolumesRefineDistantCutsAcrossSearchExpansions)
@@ -139,11 +118,8 @@ TEST(VoronoiVolume, VolumesRetryDenseSlabs)
         f.span(ATV::kAtom_y)[i] = 0;
         f.span(ATV::kAtom_z)[i] = 0;
     }
-    const auto reference = ATV::cpu::VoronoiVolume{}.volumes(f);
     const auto volumes = ATV::cuda::VoronoiVolume{}.volumes(f);
     ASSERT_EQ(volumes.size(), 514u);
-    ASSERT_EQ(reference.size(), volumes.size());
-    double total = 0;
     for (int i = 0; i < 514; ++i)
     {
         double expected = i == 0 || i == 513 ? 497440. : 10.;
@@ -156,10 +132,8 @@ TEST(VoronoiVolume, VolumesRetryDenseSlabs)
             expected = 5000 * (right - left);
         }
         EXPECT_NEAR(volumes[i], expected, 1e-6);
-        EXPECT_NEAR(volumes[i], reference[i], 1e-9 * reference[i]);
-        total += volumes[i];
     }
-    EXPECT_NEAR(total, 1e6, 1e-10 * 1e6);
+    atv_test::compare_voronoi_volumes(f, volumes);
 }
 
 TEST(VoronoiVolume, VolumesMatchPerturbedPeriodicCellsAndRejectCorruptedRow)

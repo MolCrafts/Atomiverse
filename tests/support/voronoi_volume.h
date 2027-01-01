@@ -17,34 +17,36 @@
 
 namespace atv_test
 {
+inline void expect_volume_rows(std::span<const double> actual, std::span<const double> expected,
+                               double absolute_limit = std::numeric_limits<double>::max())
+{
+    ASSERT_EQ(actual.size(), expected.size());
+    for (std::size_t i = 0; i < actual.size(); ++i)
+    {
+        EXPECT_GT(actual[i], 0);
+        EXPECT_NEAR(actual[i], expected[i], std::min(absolute_limit, 1e-9 * expected[i])) << "row " << i;
+    }
+}
+
 // Check every device row against the CPU tessellation, even for cells
 // with identical analytic volumes.
 inline void compare_voronoi_volumes(const ATV::cpu::Frame& frame, std::span<const double> device)
 {
     const auto reference = ATV::cpu::VoronoiVolume{}.volumes(frame);
     ASSERT_EQ(reference.size(), static_cast<std::size_t>(frame.nlocal()));
-    ASSERT_EQ(device.size(), reference.size());
-    for (std::size_t i = 0; i < device.size(); ++i)
-    {
-        EXPECT_GT(reference[i], 0);
-        EXPECT_GT(device[i], 0);
-        EXPECT_NEAR(device[i], reference[i], 1e-9 * reference[i]);
-    }
+    for (double value : reference)
+        EXPECT_GT(value, 0);
+    expect_volume_rows(device, reference);
     for (const auto values : {std::span<const double>(reference), device})
         EXPECT_NEAR(std::accumulate(values.begin(), values.end(), 0.), frame.box.volume(), 1e-10 * frame.box.volume());
 }
 
 template <class Method>
-void check_volumes(const ATV::cpu::Frame& frame, std::span<const double> expected,
-                   double absolute_limit = std::numeric_limits<double>::max())
+std::vector<double> check_volumes(const ATV::cpu::Frame& frame, std::span<const double> expected,
+                                  double absolute_limit = std::numeric_limits<double>::max())
 {
-    const auto v = Method{}.volumes(frame);
-    ASSERT_EQ(v.size(), expected.size());
-    for (std::size_t i = 0; i < v.size(); ++i)
-    {
-        EXPECT_GT(v[i], 0);
-        EXPECT_NEAR(v[i], expected[i], std::min(absolute_limit, 1e-9 * expected[i]));
-    }
+    auto v = Method{}.volumes(frame);
+    expect_volume_rows(v, expected, absolute_limit);
     if constexpr (std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
     {
         EXPECT_NEAR(std::accumulate(v.begin(), v.end(), 0.), frame.box.volume(), 1e-10 * frame.box.volume());
@@ -53,6 +55,28 @@ void check_volumes(const ATV::cpu::Frame& frame, std::span<const double> expecte
     {
         compare_voronoi_volumes(frame, v);
     }
+    return v;
+}
+
+template <class Method>
+void check_coincidence_threshold()
+{
+    // The input difference rounds before minimum imaging. Wrapping the
+    // endpoints separately reverses both decisions in double precision.
+    ATV::cpu::Frame f(2);
+    f.box = ATV::cpu::Box::orthorhombic(10, 4, 4);
+    for (int i = 0; i < 2; ++i)
+    {
+        f.span(ATV::kAtom_y)[i] = 0;
+        f.span(ATV::kAtom_z)[i] = 0;
+    }
+    auto x = f.span(ATV::kAtom_x);
+    x[0] = 0.1;
+    x[1] = -29.900001;
+    check_volumes<Method>(f, std::array{80., 80.}, 1e-9);
+    x[0] = 10;
+    x[1] = 1e-6;
+    EXPECT_THROW((void)Method{}.volumes(f), std::runtime_error);
 }
 
 template <class Method>
@@ -97,13 +121,7 @@ void check_periodic_slabs()
             f.span(ATV::kAtom_y)[1] = tilt;
             f.span(ATV::kAtom_y)[2] = -tilt;
             const double outer = (length - gap) / 2;
-            const auto thin = Method{}.volumes(f);
-            ASSERT_EQ(thin.size(), 3u);
-            EXPECT_NEAR(thin[0], gap, 1e-9 * gap);
-            EXPECT_NEAR(thin[1], outer, 1e-9 * outer);
-            EXPECT_NEAR(thin[2], outer, 1e-9 * outer);
-            if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
-                compare_voronoi_volumes(f, thin);
+            check_volumes<Method>(f, std::array<double, 3>{gap, outer, outer});
         }
     }
     // In a unit transverse section the central strip has width w.
@@ -183,15 +201,12 @@ void check_periodic_slabs()
                     original[i] = before[row];
                     shifted[i] = after[row];
                 }
-                check_volumes<Method>(f, original, 1e-9);
-                std::vector<double> measured;
-                if (before == after)
-                    measured = Method{}.volumes(f);
+                const auto measured = check_volumes<Method>(f, original, 1e-9);
                 for (int i = 0; i < 3; ++i)
                     longitudinal[i] -= positions[0];
-                check_volumes<Method>(f, shifted, 1e-9);
+                const auto translated = check_volumes<Method>(f, shifted, 1e-9);
                 if (before == after)
-                    check_volumes<Method>(f, measured, 1e-9);
+                    expect_volume_rows(translated, measured, 1e-9);
             } while (std::ranges::next_permutation(rows).found);
         } while (std::ranges::next_permutation(axes).found);
     }
@@ -486,14 +501,9 @@ void check_oblique_cells()
             ASSERT_EQ(v.size(), 3u);
             EXPECT_NEAR(std::accumulate(v.begin(), v.end(), 0.), f.box.volume(), 1e-10 * f.box.volume());
             if (original.empty())
-            {
                 original = v;
-            }
             else
-            {
-                for (std::size_t i = 0; i < v.size(); ++i)
-                    EXPECT_NEAR(v[i], original[i], 1e-9 * original[i]);
-            }
+                expect_volume_rows(v, original);
             if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
                 compare_voronoi_volumes(f, v);
         } while (std::ranges::next_permutation(axes).found);

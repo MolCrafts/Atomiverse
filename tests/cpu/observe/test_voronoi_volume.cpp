@@ -117,14 +117,7 @@ TEST(VoronoiVolume, VolumesRejectsOpenAxes)
 
 TEST(VoronoiVolume, VolumesUseRelativeCoordinatesAtCoincidenceThreshold)
 {
-    // The input difference rounds before minimum imaging. Wrapping the
-    // endpoints separately reverses both decisions in double precision.
-    auto f = frame_at({{0.1, 0, 0}, {-29.900001, 0, 0}}, 10, 4, 4);
-    for (const double v : cpu::VoronoiVolume{}.volumes(f))
-        EXPECT_NEAR(v, 80, 1e-9);
-    f.span(kAtom_x)[0] = 10;
-    f.span(kAtom_x)[1] = 1e-6;
-    EXPECT_THROW((void)cpu::VoronoiVolume{}.volumes(f), std::runtime_error);
+    atv_test::check_coincidence_threshold<ATV::cpu::VoronoiVolume>();
 }
 
 TEST(VoronoiVolume, VolumesBisectTranslatedAndObliquePairs)
