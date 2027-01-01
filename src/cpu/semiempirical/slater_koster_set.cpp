@@ -87,6 +87,8 @@ class Skf
                 }
                 if ((p.z_a == 1 || p.z_b == 1) && (v[5] != 0 || v[6] != 0 || v[15] != 0 || v[16] != 0))
                     fail("p-p channels require two p shells");
+                if (p.z_a == 1 && p.z_b == 1 && (v[8] != 0 || v[18] != 0))
+                    fail("H-H supports only s-s channels");
             }
             if (rows < p.n_grid)
                 data.samples.push_back({v[9], v[8], v[5], v[6], v[19], v[18], v[15], v[16]});
@@ -175,9 +177,15 @@ class Skf
         }
         std::string_view rest(buffer_);
         constexpr auto separators = " \t\r,";
-        while (rest.find_first_not_of(separators) != std::string_view::npos)
+        while (!rest.empty())
         {
-            rest.remove_prefix(rest.find_first_not_of(separators));
+            const auto first = rest.find_first_not_of(separators);
+            // Whitespace can repeat. A comma needs a preceding value, even at the end of a row.
+            if (std::ranges::count(rest.substr(0, first), ',') > (used == 0 ? 0 : 1))
+                fail("empty numeric field");
+            if (first == std::string_view::npos)
+                break;
+            rest.remove_prefix(first);
             auto token = rest.substr(0, rest.find_first_of(separators));
             rest.remove_prefix(token.size());
             int repeat = 1;
@@ -190,8 +198,13 @@ class Skf
                     fail("invalid repeat count");
                 token.remove_prefix(star + 1);
             }
+            // from_chars accepts a leading minus but requires us to consume a leading plus.
             if (token.starts_with('+'))
+            {
                 token.remove_prefix(1);
+                if (token.starts_with('-') || token.starts_with('+'))
+                    fail("multiple signs in numeric field");
+            }
             double value = 0.;
             const auto result = std::from_chars(token.data(), token.data() + token.size(), value);
             if (result.ec != std::errc{} || result.ptr != token.data() + token.size() || !std::isfinite(value))
