@@ -300,7 +300,7 @@ struct DFTB2::Workspace
     std::optional<internal::GammaLattice> gamma_3ob;
     linalg::RealMatrix block_h, block_s;
     std::optional<internal::ForceScratch3ob> force_3ob;
-    std::vector<double> dV; // Converged atomic shifts for the 3ob gradient.
+    std::vector<double> dV; // Atomic shifts for the 3ob gradient or the mio +U response.
 
     static Box cell_in_angstrom(const Frame& frame);
     void prepare_3ob(const Frame& frame);
@@ -340,6 +340,8 @@ struct DFTB2::Workspace
     {
         spin_species.clear();
         const int n = frame.nlocal();
+        if (owner->has_hubbard_u() && owner->boundary_ == DftbBoundary::lattice)
+            dV.resize(n);
         const auto* species = frame.span(kAtom_atomic_number).data();
         if (owner->multiplicity_ == 1 || !owner->shell_resolved_spin_)
             shells.reset();
@@ -435,6 +437,7 @@ struct DFTB2::Workspace
     /// Add the kept state to the history, corrected if it had a guess.
     void record(bool predicted);
     [[nodiscard]] double hubbard_energy(const Frame& f, const std::vector<double>& dq) const;
+    [[nodiscard]] double hubbard_field(const Frame& f, const std::vector<double>& dq);
     void hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host);
     double add_dispersion(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress,
                           const LaunchContext* image_ctx);
@@ -503,21 +506,20 @@ struct DFTB2::Workspace
                                                      const std::vector<int>& ao0, const int* type, const StorageReal* x,
                                                      const StorageReal* y, const StorageReal* z, const cpu::Box& box,
                                                      const internal::GammaLattice& gam, double tol, int max_iter,
-                                                     double mix_beta, const double* dq_guess, Runtime* host = nullptr);
+                                                     double mix_beta, const double* dq_guess, Runtime* host = nullptr,
+                                                     const double* field = nullptr);
     internal::dftb2::SccResult scc_energy_restricted_kmesh(
         int n_at, int n_ao, int n_occ, const std::vector<const basis_data::DftbElementRow*>& el,
         const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
         const cpu::Box& box, const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta,
         const double* dq_guess, const ATV::electronic::MonkhorstPack& k_points, Runtime* host = nullptr,
         internal::dftb2::BlochOrbitals* orbitals = nullptr);
-    internal::dftb2::SccResult scc_energy_unrestricted(int n_at, int n_ao, int n_alpha, int n_beta,
-                                                       const std::vector<const basis_data::DftbElementRow*>& el,
-                                                       const std::vector<int>& ao0, const int* type,
-                                                       const StorageReal* x, const StorageReal* y, const StorageReal* z,
-                                                       const cpu::Box& box, const internal::GammaLattice& gam,
-                                                       double tol, int max_iter, double mix_beta,
-                                                       const double* dq_guess, const double* spin_guess,
-                                                       const std::vector<double>& spin_w_ev, Runtime* host = nullptr);
+    internal::dftb2::SccResult scc_energy_unrestricted(
+        int n_at, int n_ao, int n_alpha, int n_beta, const std::vector<const basis_data::DftbElementRow*>& el,
+        const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
+        const cpu::Box& box, const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta,
+        const double* dq_guess, const double* spin_guess, const std::vector<double>& spin_w_ev, Runtime* host = nullptr,
+        const double* field = nullptr);
     internal::dftb2::SccResult scc_energy_unrestricted_kmesh(
         int n_at, int n_ao, int n_alpha, int n_beta, const std::vector<const basis_data::DftbElementRow*>& el,
         const std::vector<int>& ao0, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
@@ -531,7 +533,8 @@ struct DFTB2::Workspace
                                          const internal::GammaLattice& gam, double tol, int max_iter, double mix_beta,
                                          const double* dq_guess, const double* spin_guess,
                                          const ATV::electronic::MonkhorstPack& k_points,
-                                         const std::vector<double>& spin_w_ev, Runtime* host = nullptr);
+                                         const std::vector<double>& spin_w_ev, Runtime* host = nullptr,
+                                         const double* field = nullptr);
     double launch_mio(const cpu::Frame& f, double tol, int max_iter, double mix_beta, bool with_forces,
                       bool with_stress, int charge, int multiplicity, const ATV::electronic::MonkhorstPack& k_points,
                       bool periodic, double ewald_cutoff, double ewald_accuracy, const double* dq_guess,

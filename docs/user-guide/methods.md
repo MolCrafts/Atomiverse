@@ -757,7 +757,7 @@ PM3, DFTB0, GFN0 and GFN1.
   tolerance.
 - **DFTB** — `DFTB0` (non-SCC), `DFTB2` (SCC) and `DFTB3` (third order) on the
   shipped Slater-Koster tables for H/C/N/O. [Molecular DFTB0](../tutorial/methods/semiempirical-dftb0.md)
-  accepts mio-1-1 (default) and 3ob-3-1 for neutral closed shells. For insulating cells, see
+  accepts mio-1-1 (default) and 3ob-3-1 for closed-shell molecules and ions. For insulating cells, see
   [periodic DFTB0 and bands](../tutorial/methods/semiempirical-dftb0.md#periodic-cells-and-bands).
   DFTB2 supports mio-1-1 and
   [3ob-3-1 for molecules and crystals](../tutorial/methods/semiempirical-dftb2.md#periodic-3ob).
@@ -767,7 +767,7 @@ PM3, DFTB0, GFN0 and GFN1.
   the forces follow the free energy. Periodic 3ob requires a neutral closed
   shell and Γ at 0 K for energy, charges, analytic forces and cell stress. Use mio for open
   shells or a k mesh. Additional capabilities include two-body D3 dispersion,
-  DFTB+U (forces by finite differences, no stress), and
+  DFTB+U (forces by finite differences and cell stress at Γ), and
   [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
   through `DFTB2.td_casida(frame, n_states)`. For a closed-shell mio insulator,
   call `set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))` first to

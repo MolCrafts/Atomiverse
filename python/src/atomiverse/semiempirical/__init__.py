@@ -194,7 +194,7 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
 
 
 IPEA = _cpp.IPEA
-#: Non-SCC neutral closed-shell CHNO molecules (mio or threeob) and insulating lattices (mio).
+#: Non-SCC closed-shell CHNO molecules and ions (mio or threeob), neutral insulating lattices (mio).
 DFTB0 = _cpp.DFTB0
 GFN0 = _cpp.GFN0
 
