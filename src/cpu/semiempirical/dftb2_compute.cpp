@@ -153,6 +153,8 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const PeriodicRows rows(*this, f, extent, mounted);
     if (range_separation_)
     {
+        if (want_forces && !host)
+            w.prepare_force_3ob(f);
         set_energy_ev_(w.launch_lc(f, molecule.context(), terms, host, want_forces, want_stress));
     }
     else if (sk_set_ != DftbSkSet::MioSketch)

@@ -819,6 +819,7 @@ void bind_semiempirical(nb::module_& m)
                      "spin-polarized path and needs the constants of set_spin.")
         .def_prop_ro("electronic_temperature", &DFTB2::electronic_temperature, "Electronic temperature [K].")
         .def("set_range_separation", &DFTB2::set_range_separation, nb::arg("omega").none(),
+             "calc_forces includes analytic long-range exchange derivatives in Frame units. "
              "Switch a restricted mio cluster to OB2 base LC-DFTB (omega=0.3 per Bohr), or restore mio with None.")
         .def_prop_ro("range_separation", &DFTB2::range_separation, "Inverse screening length [1/Bohr], or None.")
         .def("last_e_exchange", &DFTB2::last_e_exchange, "Long-range exchange in Frame energy units.")

@@ -135,8 +135,8 @@ class DFTB2 : public cpu::Semiempirical,
 {
   public:
     /// @brief Declare nuclear forces for both the Driver and Component protocols.
-    /// @return False for the energy-only range-separated Hamiltonian.
-    bool provides_force() const override { return !range_separation_; }
+    /// @return True, including analytic forces for molecular LC-DFTB.
+    bool provides_force() const override { return true; }
     /// @brief Declare the cell virial supplied by the configured Hamiltonian.
     /// @return False for LC, on-site corrections or for +U outside a Γ lattice.
     bool provides_system_stress() const override;
@@ -463,6 +463,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param omega Inverse screening length [1/Bohr]. Only 0.3 matches the
     ///        tabulated integrals. Pass nullopt to restore the original SK set.
     /// The SCC tolerance also bounds every density matrix element [e].
+    /// calc_forces includes the overlap and screened exchange derivatives.
     /// Mounted evaluations need a full NeighborList spanning the molecule.
     void set_range_separation(std::optional<double> omega);
 

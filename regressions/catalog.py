@@ -1026,6 +1026,12 @@ def _dftb2_direct_gap(frame):
     return conduction - valence
 
 
+def _lc_dftb_forces():
+    method = dftb2("cluster")
+    method.set_range_separation(0.3)
+    return method
+
+
 def _lc_dftb(frame):
     method = dftb2("cluster")
     method.set_range_separation(0.3)
@@ -3530,6 +3536,7 @@ METHODS = [
     # The third singlet is coupled.
     Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2]), frozenset({SYMMETRY}), (_SQM,)),
     Method("lc-dftb", water, energy_only(_lc_dftb), frozenset({SYMMETRY, SIZE}), (_SQM,)),
+    Method("lc-dftb-forces", water, evaluator(_lc_dftb_forces), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-hubbard", _skew_water, evaluator(_dftb2_hubbard), frozenset({STRESS}), (_SQM,)),
     Method("dftb2-ps", phosphine_sulfide, evaluator(lambda: dftb2("cluster")), _ISOLATED, (_SQM,), separation=800.0),
     Method("dftb2-gbsa", water, evaluator(dftb2_gbsa), frozenset({FORCE, SYMMETRY}), (_SQM,)),

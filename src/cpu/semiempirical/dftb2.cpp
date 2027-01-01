@@ -184,7 +184,7 @@ void DFTB2::launch(const LaunchContext& ctx)
     }
 
     if (range_separation_ && ctx.stress_requested)
-        throw std::invalid_argument("LC-DFTB supports energy only, without forces or stress");
+        throw std::invalid_argument("LC-DFTB does not support stress");
     const bool force = ctx.forces_requested;
     const bool stress = ctx.stress_requested && provides_system_stress();
     compute(ctx.frame, force, stress, !(ctx.runtime.exec.initializing_forces || ctx.runtime.exec.trial_evaluation),

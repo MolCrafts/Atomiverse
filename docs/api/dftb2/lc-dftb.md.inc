@@ -10,7 +10,7 @@ method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster)
 method.set_range_separation(omega=0.3)  # inverse Bohr
 method.set_convergence(1e-10)  # electrons
 method.set_max_iter(250)
-method.calc_energy(frame)
+forces = method.calc_forces(frame)  # (atoms, 3), eV/Angstrom
 print(method.last_energy(), method.last_e_exchange(), method.last_homo_lumo_gap())  # eV
 print(method.last_charges())  # e
 ```
@@ -26,8 +26,15 @@ mixes the change in density from the neutral free atoms. It tests both
 the density and the Mulliken charges for convergence. The total includes
 half the trace of this density change times the exchange Hamiltonian.
 A mounted calculation needs a full neighbor list spanning the molecule,
-including distant fragments. This option evaluates energy and charges.
-It excludes forces, stress, spin, on-site corrections, charge prediction,
+including distant fragments.
+
+`calc_forces` writes energy, charges and forces to the Frame. It returns
+the signed forces in the Frame's units. The analytic gradient uses the
+converged density and energy-weighted density. It includes the change
+in orbital overlap and the radial derivative of the screened interaction.
+The latter extends beyond the range of the orbital tables.
+
+This option excludes stress, spin, on-site corrections, charge prediction,
 shell-resolved SCC, uniform fields, GBSA, D4, periodic D3 and TD response.
 
 The [OB2 tables](https://github.com/dftbparams/ob2) by Marcus Elstner,

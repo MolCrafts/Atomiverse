@@ -14,22 +14,17 @@
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 
 #include <cmath>
+#include <numeric>
 #include <stdexcept>
 
 namespace
 {
 using namespace atv_perf;
-ATV_PERF_CASE(s, {"semiempirical.lc-dftb-cpu",
-                  Backend::cpu,
-                  Scope::warm_e2e,
-                  "Molecular OB2 base LC-DFTB energy",
-                  {"evaluate"},
-                  0.03,
-                  1e-5})
+void polyene(Session& s, bool forces)
 {
     using namespace ATV;
     using namespace ATV::cpu::semiempirical;
-    const int n = s.size(160);
+    const int n = s.size(forces ? 180 : 160);
     cpu::Frame frame(4 * n + 5);
     frame.box = cpu::Box::cubic(4. * n + 50.);
     int a = 0;
@@ -62,7 +57,12 @@ ATV_PERF_CASE(s, {"semiempirical.lc-dftb-cpu",
     model.set_range_separation(.3);
     model.set_convergence(1e-10);
     model.set_max_iter(250);
-    auto run = [&] { model.calc_energy(frame); };
+    auto run = [&] {
+        if (forces)
+            model.calc_forces(frame);
+        else
+            model.calc_energy(frame);
+    };
     s.warmup(run);
     s.measure(1, "call", run);
     s.metric("energy", model.last_energy(), "eV");
@@ -78,5 +78,36 @@ ATV_PERF_CASE(s, {"semiempirical.lc-dftb-cpu",
                        "DFTB+ 26.1 OB2 1-1 base, matrix LC, SCC 1e-10 e, coordinates in Bohr");
     }
     s.check_invariant("residual", model.last_scc_residual(), model.tol(), "e", "Maximum charge or density change");
+    if (forces)
+    {
+        const auto sum = [&](auto key) {
+            const auto values = frame.span(key);
+            return std::accumulate(values.data(), values.data() + frame.nlocal(), 0.);
+        };
+        s.check_invariant("net_force", std::hypot(sum(kAtom_fx), sum(kAtom_fy), sum(kAtom_fz)), 1e-10, "eV/A",
+                          "Translation invariance");
+    }
+}
+
+ATV_PERF_CASE(s, {"semiempirical.lc-dftb-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Molecular OB2 base LC-DFTB energy",
+                  {"evaluate"},
+                  0.03,
+                  1e-5})
+{
+    polyene(s, false);
+}
+
+ATV_PERF_CASE(s, {"semiempirical.lc-dftb-forces-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Molecular OB2 base LC-DFTB forces",
+                  {"evaluate"},
+                  0.03,
+                  1e-5})
+{
+    polyene(s, true);
 }
 } // namespace
