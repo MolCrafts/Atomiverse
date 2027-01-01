@@ -84,6 +84,7 @@ BigInt DFTB2::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt bud
 
 void DFTB2::build_on(Runtime& rt)
 {
+    workspace_->electron_count = 0.;
     workspace_->prepare_dispersion(rt.frame());
     workspace_->prepare_spin(rt.frame());
     cpu::Driver<ATV::scc::Phase>::build_on(rt);
@@ -91,6 +92,7 @@ void DFTB2::build_on(Runtime& rt)
 
 void DFTB2::prepare(const BuildContext& ctx)
 {
+    workspace_->electron_count = 0.;
     workspace_->prepare_dispersion(ctx.frame);
     workspace_->prepare_spin(ctx.frame);
     cpu::Driver<ATV::scc::Phase>::build();
