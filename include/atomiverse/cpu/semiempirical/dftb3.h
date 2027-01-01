@@ -191,6 +191,15 @@ class DFTB3 : public cpu::Semiempirical,
     /// @param frame Atomic numbers and positions in Frame units.
     void calc_forces(Frame& frame) override;
 
+    /// @brief Analytic mechanical stress of a periodic ThreeOb cell at Gamma.
+    /// @param frame Atomic numbers, positions and periodic cell in Frame units.
+    /// Replaces energy, gross charges and the extensive virial (stress times volume)
+    /// in Frame units. Leaves nuclear forces unchanged.
+    /// @return Minus the energy derivative with respect to strain per volume in
+    /// Frame pressure units (eV/Å³ for electronic), ordered xx, yy, zz, xy, xz, yz.
+    /// @throws std::invalid_argument for a cluster, MioSketch or sampling beyond Gamma.
+    std::array<double, 6> calc_stress(Frame& frame);
+
     /// @brief Prepare 3ob matrices, force scratch and the nested SCC plan.
     /// @param ctx Driver frame and parent runtime.
     void build(const BuildContext& ctx) override;
@@ -234,9 +243,10 @@ class DFTB3 : public cpu::Semiempirical,
     std::shared_ptr<Molecular> workspace_;
     [[nodiscard]] const std::array<double, 96>& require_derivatives_(const Frame& frame) const;
     void prepare_(Frame& frame, Runtime* host);
-    void evaluate_(Frame& frame, bool want_forces, const LaunchContext* launch_ctx);
+    void evaluate_(Frame& frame, bool want_forces, const LaunchContext* launch_ctx,
+                   std::array<double, 6>* stress = nullptr);
     double molecular(Frame& frame, const std::array<double, 96>& derivatives, bool want_forces,
-                     const LaunchContext* launch_ctx);
+                     const LaunchContext* launch_ctx, std::array<double, 6>* stress = nullptr);
     double e2_ = 0;
     double e3_ = 0;
     double scc_residual_ = 0;

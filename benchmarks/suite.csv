@@ -422,6 +422,7 @@ scf.ip-adc2-density,excited-states/ip-adc-2-ionized-state-one-particle-densities
 component.bond.harmonic-shift,force-fields/shifted-harmonic-bonds-with-optional-truncation,LAMMPS,--variant uncut --size 36 --steps 2000 --threads 1
 semiempirical.dftb3-spin,semiempirical/molecular-3ob-spin-dftb3,DFTB+,--size 104 --threads 1
 semiempirical.dftb3-kmesh,semiempirical/multi-k-periodic-dftb3,DFTB+,--size 4 --threads 1
+semiempirical.dftb3-stress,semiempirical/dftb3-gamma-stress,DFTB+,--size 7 --threads 1
 component.improper.inversion-harmonic,force-fields/harmonic-inversion-improper,LAMMPS,--size 36 --threads 1 --steps 300
 scf.ccsd-t-gradient,post-hf/ccsd-t-gradient-ccsd-hessian,PySCF,--size 9 --threads 1
 component.angle.cosine-squared-restricted,force-fields/restricted-squared-cosine-bend,LAMMPS,--size 36 --steps 600 --threads 1 --warmup 1 --repeats 5

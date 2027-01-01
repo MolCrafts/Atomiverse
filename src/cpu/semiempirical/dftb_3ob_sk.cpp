@@ -516,6 +516,14 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
                     dE_dbond[k] *= 0.5;
             }
 
+            // The periodic third-order rows include both T and -T for
+            // self-images, but only one orientation for distinct atoms.
+            if (lattice && a == b)
+            {
+                for (double& component : dE_dbond)
+                    component *= .5;
+            }
+
             // F = −∂E/∂R; bond = R_B − R_A ⇒ F_A += ∂E/∂bond, F_B −= ∂E/∂bond
             // after converting Ha/Bohr → eV/Å.
             if (want_forces && fx && fy && fz)
@@ -582,7 +590,7 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
             }
         }
     }
-    if (lattice)
+    if (lattice && want_forces)
         lattice->add_forces(dq, fx, fy, fz, images);
     if (stress_voigt)
     {
