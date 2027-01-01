@@ -91,6 +91,7 @@ semiempirical.dftb0,semiempirical/dftb0
 semiempirical.dftb2,semiempirical/dftb2-scc
 semiempirical.dftb2-hubbard,semiempirical/dftb-u-γ-point-cell-stress
 semiempirical.dftb2-periodic,semiempirical/γ-point-periodic-dftb2
+semiempirical.dftb2-u-kmesh,semiempirical/dftb-u
 semiempirical.dftb3,semiempirical/dftb3
 semiempirical.gfn0,semiempirical/gfn0
 semiempirical.gfn1,semiempirical/gfn1
@@ -117,6 +118,7 @@ minimizer.lbfgs,optimization/l-bfgs
 minimizer.polak-ribiere,optimization/polak-ribière-cg
 scf.g0w0-linearized-gap,excited-states/g0w0-spectral
 semiempirical.dftb3-fractional,semiempirical/dftb3-γ-h-dampxh
+semiempirical.dftb3-stress,semiempirical/dftb3-gamma-stress
 semiempirical.dftb3-undamped,semiempirical/dftb3-γ-h-dampxh
 scf.open-casscf,post-hf/casscf
 potentials.coul-slater-cut,force-fields/cutoff-slater-charge-distributions
@@ -370,6 +372,7 @@ scf.romp2-gradient,post-hf/romp2-gradient
 scf.rks-d4,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces
 scf.uks-d4,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces
 semiempirical.dftb2-ps,semiempirical/sk-beyond-h-c-n-o
+semiempirical.dftb2-gbsa,semiempirical/dftb2-molecular-gbsa
 semiempirical.dftb2-shell-scc,semiempirical/molecular-shell-resolved-scc
 semiempirical.dftb2-onsite,semiempirical/on-site-correction
 potentials.angle-cosine-shift-exp,force-fields/exponentially-shifted-cosine-angle-cosine-shift-exp

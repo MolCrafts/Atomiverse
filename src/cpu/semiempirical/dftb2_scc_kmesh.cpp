@@ -9,6 +9,7 @@
 #include <numeric>
 #include <optional>
 #include <stdexcept>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -200,18 +201,18 @@ std::pair<std::vector<double>, CplxMatrix> diagonalize_fock_k(CplxMatrix& H, con
     return {std::move(eps), std::move(C)};
 }
 
-/// P = 2 L_occ R_occ†. The column-major view of the row-major result
-/// is Pᵀ = 2 conj(R_occ) L_occᵀ. Read the occupied rows of each transpose
+/// P = g L_occ R_occ†. The column-major view of the row-major result
+/// is Pᵀ = g conj(R_occ) L_occᵀ. Read the occupied rows of each transpose
 /// with the original leading dimension, including when n_occ is zero.
-void occupied_product_k(const CplxMatrix& L, const CplxMatrix& R, int n_occ, CplxMatrix& P)
+void occupied_product_k(const CplxMatrix& L, const CplxMatrix& R, int n_occ, CplxMatrix& P, double degeneracy = 2.)
 {
     const int n = static_cast<int>(L.shape(0));
     P.resize(L.shape());
-    const Cplx two(2, 0);
+    const Cplx factor(degeneracy, 0);
     const Cplx zero(0, 0);
-    zgemm_("C", "N", &n, &n, &n_occ, reinterpret_cast<const double*>(&two), reinterpret_cast<const double*>(R.data()),
-           &n, reinterpret_cast<const double*>(L.data()), &n, reinterpret_cast<const double*>(&zero),
-           reinterpret_cast<double*>(P.data()), &n);
+    zgemm_("C", "N", &n, &n, &n_occ, reinterpret_cast<const double*>(&factor),
+           reinterpret_cast<const double*>(R.data()), &n, reinterpret_cast<const double*>(L.data()), &n,
+           reinterpret_cast<const double*>(&zero), reinterpret_cast<double*>(P.data()), &n);
 }
 
 void fixed_count_screening(linalg::RealMatrix& response, const std::vector<double>& slope,
@@ -357,32 +358,44 @@ void internal::dftb2::TrialCharges::screen(const Dftb2Filling& filling, double m
 namespace
 {
 
-/// P += Σ_o C_o C_o† over the lowest n_occ orbitals.
-void add_occupied_density(const CplxMatrix& C, int n_occ, CplxMatrix& P)
+// Scale each column once. Both the Mulliken and Pulay contractions must
+// use the occupations selected from the complete spectrum of this spin.
+void mesh_density(const internal::Dftb2Filling& mesh, std::vector<CplxMatrix>& coefficients,
+                  const std::vector<CplxMatrix>& overlap, std::vector<CplxMatrix>& density,
+                  std::vector<double>& populations, double degeneracy)
 {
-    const int n_ao = static_cast<int>(C.shape(0));
-    for (int o = 0; o < n_occ; ++o)
+    const int n = mesh.bands();
+    populations.assign(n, 0.);
+    for (std::size_t k = 0; k < mesh.points().size(); ++k)
     {
-        for (int mu = 0; mu < n_ao; ++mu)
+        mesh.scale_columns(k, coefficients[k]);
+        occupied_product_k(coefficients[k], coefficients[k], mesh.active_columns(k), density[k], degeneracy);
+        // Only diag(PS) enters Mulliken populations. Hermiticity
+        // lets both rows stream contiguously.
+        for (int mu = 0; mu < n; ++mu)
         {
-            for (int nu = 0; nu < n_ao; ++nu)
-                P(mu, nu) += C(mu, o) * std::conj(C(nu, o));
+            double population = 0;
+            for (int nu = 0; nu < n; ++nu)
+                population += (density[k](mu, nu) * std::conj(overlap[k](mu, nu))).real();
+            populations[mu] += mesh.points()[k].weight * population;
         }
     }
 }
 
-/// W += Σ_o ε_o C_o C_o† over the lowest n_occ orbitals.
-void add_weighted_density(const CplxMatrix& C, const std::vector<double>& eps, int n_occ, CplxMatrix& W)
+void mesh_pulay(const internal::Dftb2Filling& mesh, const std::vector<CplxMatrix>& coefficients,
+                const std::vector<std::vector<double>>& energies, std::vector<CplxMatrix>& scratch,
+                std::vector<CplxMatrix>& weighted, double degeneracy)
 {
-    const int n_ao = static_cast<int>(C.shape(0));
-    for (int o = 0; o < n_occ; ++o)
+    // Reuse the overlap factors after the last solve.
+    for (std::size_t k = 0; k < mesh.points().size(); ++k)
     {
-        const double e_o = eps[static_cast<std::size_t>(o)];
-        for (int mu = 0; mu < n_ao; ++mu)
+        const int active = mesh.active_columns(k);
+        for (int mu = 0; mu < mesh.bands(); ++mu)
         {
-            for (int nu = 0; nu < n_ao; ++nu)
-                W(mu, nu) += e_o * (C(mu, o) * std::conj(C(nu, o)));
+            for (int o = 0; o < active; ++o)
+                scratch[k](mu, o) = coefficients[k](mu, o) * energies[k][o];
         }
+        occupied_product_k(scratch[k], coefficients[k], active, weighted[k], degeneracy);
     }
 }
 
@@ -425,9 +438,12 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     if (n_occ > n_ao)
         throw std::runtime_error("DFTB2 multi-k: n_occ exceeds basis size");
 
-    const auto fixed_points =
-        periodic_filling ? std::vector<electronic::KPoint>{} : electronic::sample_kpoints(k_points);
-    const auto& kpts = periodic_filling ? periodic_filling->points() : fixed_points;
+    // Only the thermal filling persists for publishing entropy and occupations.
+    std::optional<internal::Dftb2Filling> cold;
+    if (!periodic_filling)
+        cold.emplace(k_points, n_ao, 0.);
+    auto& mesh = periodic_filling ? *periodic_filling : *cold;
+    const auto& kpts = mesh.points();
     const std::size_t nk = kpts.size();
     std::vector<CplxMatrix> H0k(nk);
     std::vector<CplxMatrix> Sk(nk);
@@ -468,7 +484,6 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
                 atom_shift[static_cast<std::size_t>(a)] = gam.potential(dq, a);
         },
         [&] {
-            q_ao.assign(static_cast<std::size_t>(n_ao), 0.0);
             for (std::size_t ik = 0; ik < nk; ++ik)
             {
                 CplxMatrix Hk;
@@ -476,30 +491,10 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
                 auto sol = diagonalize_fock_k(Hk, Lk[ik], trial.orbitals(ik));
                 eps_k[ik] = std::move(sol.first);
                 Ck[ik] = std::move(sol.second);
-                if (periodic_filling)
-                    periodic_filling->set_spectrum(ik, eps_k[ik]);
+                mesh.set_spectrum(ik, eps_k[ik]);
             }
-            if (periodic_filling)
-                mu_ev = periodic_filling->fill(n_occ);
-            for (std::size_t ik = 0; ik < nk; ++ik)
-            {
-                int active = n_occ;
-                if (periodic_filling)
-                {
-                    active = periodic_filling->active_columns(ik);
-                    periodic_filling->scale_columns(ik, Ck[ik]);
-                }
-                occupied_product_k(Ck[ik], Ck[ik], active, Pk[ik]);
-                // Only diag(PS) enters Mulliken populations. Hermiticity
-                // lets both rows stream contiguously.
-                for (int mu = 0; mu < n_ao; ++mu)
-                {
-                    double population = 0;
-                    for (int nu = 0; nu < n_ao; ++nu)
-                        population += (Pk[ik](mu, nu) * std::conj(Sk[ik](mu, nu))).real();
-                    q_ao[static_cast<std::size_t>(mu)] += kpts[ik].weight * population;
-                }
-            }
+            mu_ev = mesh.fill(n_occ);
+            mesh_density(mesh, Ck, Sk, Pk, q_ao, 2.);
         },
         [&] {
             scc_residual = 0;
@@ -519,7 +514,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
         [&] { dq = dq_out; },
         [&] {
             if (mu_ev)
-                trial.screen(*periodic_filling, *mu_ev, eps_k, ao0, gam, dq, dq_out);
+                trial.screen(mesh, *mu_ev, eps_k, ao0, gam, dq, dq_out);
             dq = mixer.next(dq, dq_out);
         });
     iterations = outcome.iterations;
@@ -541,25 +536,8 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     // As at Γ, dq is the Mulliken output of the accepted P. Use those
     // same eigenpairs for the band sum and Pulay density. Another solve
     // at dq would produce a different P whose charges were never checked.
-    double e_band_neps = periodic_filling ? periodic_filling->band_energy() : 0.;
     std::vector<CplxMatrix> Wk(nk);
-    for (std::size_t ik = 0; ik < nk; ++ik)
-    {
-        const int active = periodic_filling ? periodic_filling->active_columns(ik) : n_occ;
-        const auto& C = Ck[ik];
-        auto& weighted = Lk[ik]; // reuse the overlap factor after the last solve
-        for (int mu = 0; mu < n_ao; ++mu)
-        {
-            for (int o = 0; o < active; ++o)
-                weighted(mu, o) = C(mu, o) * eps_k[ik][static_cast<std::size_t>(o)];
-        }
-        occupied_product_k(weighted, C, active, Wk[ik]);
-        if (!periodic_filling)
-        {
-            for (int o = 0; o < n_occ; ++o)
-                e_band_neps += kpts[ik].weight * 2.0 * eps_k[ik][static_cast<std::size_t>(o)];
-        }
-    }
+    mesh_pulay(mesh, Ck, eps_k, Lk, Wk, 2.);
 
     double e_band = 0;
     for (std::size_t ik = 0; ik < nk; ++ik)
@@ -569,7 +547,7 @@ SccResult DFTB2::Workspace::scc_energy_restricted_kmesh(
     const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic());
 
     out.energy = e_band + e_scc + e_rep;
-    out.e_band = e_band_neps;
+    out.e_band = mesh.band_energy();
     out.e_scc = e_scc;
     out.e_rep = e_rep;
     out.dq = std::move(dq);
@@ -591,7 +569,9 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
     if (n_alpha > n_ao || n_beta > n_ao)
         throw std::runtime_error("DFTB2 multi-k open shell: n_alpha/n_beta exceeds basis size");
 
-    const auto kpts = electronic::sample_kpoints(k_points);
+    internal::Dftb2Filling alpha(k_points, n_ao, 0.);
+    internal::Dftb2Filling beta(k_points, n_ao, 0.);
+    const auto& kpts = alpha.points();
     const std::size_t nk = kpts.size();
     std::vector<CplxMatrix> H0k(nk);
     std::vector<CplxMatrix> Sk(nk);
@@ -623,8 +603,10 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
     mixer.reset(2 * n, mix_beta);
     std::vector<CplxMatrix> Pak(nk);
     std::vector<CplxMatrix> Pbk(nk);
-    std::vector<CplxMatrix> Wak(nk);
-    std::vector<CplxMatrix> Wbk(nk);
+    std::vector<CplxMatrix> Ca(nk);
+    std::vector<CplxMatrix> Cb(nk);
+    std::vector<std::vector<double>> levels_a(nk);
+    std::vector<std::vector<double>> levels_b(nk);
     std::vector<double> eps_a;
     std::vector<double> eps_b;
     std::vector<double> qa_ao;
@@ -634,35 +616,21 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
     const SccOutcome outcome = scc.solve(
         host, max_iter, tol, [&] { spin_potentials(gam, dq, spin_w_ev, mspin, eps_a, eps_b); },
         [&] {
-            qa_ao.assign(static_cast<std::size_t>(n_ao), 0.0);
-            qb_ao.assign(static_cast<std::size_t>(n_ao), 0.0);
             for (std::size_t ik = 0; ik < nk; ++ik)
             {
-                CplxMatrix H_alpha;
-                CplxMatrix H_beta;
-                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_a, H_alpha);
-                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_b, H_beta);
-                auto sol_a = diagonalize_fock_k(H_alpha, Lk[ik]);
-                auto sol_b = diagonalize_fock_k(H_beta, Lk[ik]);
-                const CplxMatrix& Ca = sol_a.second;
-                const CplxMatrix& Cb = sol_b.second;
-
-                CplxMatrix P_alpha = xt::zeros<Cplx>({n_ao, n_ao});
-                CplxMatrix P_beta = xt::zeros<Cplx>({n_ao, n_ao});
-                add_occupied_density(Ca, n_alpha, P_alpha);
-                add_occupied_density(Cb, n_beta, P_beta);
-                Pak[ik] = P_alpha;
-                Pbk[ik] = P_beta;
-
-                const CplxMatrix PSa = linalg::c_mul(P_alpha, Sk[ik]);
-                const CplxMatrix PSb = linalg::c_mul(P_beta, Sk[ik]);
-                const double w = kpts[ik].weight;
-                for (int mu = 0; mu < n_ao; ++mu)
-                {
-                    qa_ao[static_cast<std::size_t>(mu)] += w * PSa(mu, mu).real();
-                    qb_ao[static_cast<std::size_t>(mu)] += w * PSb(mu, mu).real();
-                }
+                CplxMatrix H_spin;
+                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_a, H_spin);
+                std::tie(levels_a[ik], Ca[ik]) = diagonalize_fock_k(H_spin, Lk[ik]);
+                alpha.set_spectrum(ik, levels_a[ik]);
+                apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], eps_b, H_spin);
+                std::tie(levels_b[ik], Cb[ik]) = diagonalize_fock_k(H_spin, Lk[ik]);
+                beta.set_spectrum(ik, levels_b[ik]);
             }
+            // Multiplicity fixes separate electron counts across the mesh.
+            alpha.fill(n_alpha);
+            beta.fill(n_beta);
+            mesh_density(alpha, Ca, Sk, Pak, qa_ao, 1.);
+            mesh_density(beta, Cb, Sk, Pbk, qb_ao, 1.);
         },
         [&] {
             scc_residual = 0;
@@ -706,29 +674,13 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
     scc_residual = outcome.residual;
     require_scc_converged(outcome.converged, scc_residual, tol, max_iter);
 
-    // Final densities + energy-weighted W(k) at converged (dq, m). Σ_i n_i ε_i
-    // (k-weighted, both spin channels) — the band energy, NOT the Tr(ρH⁰) that
-    // assembles the total.
-    double e_band_neps = 0;
-    spin_potentials(gam, dq, spin_w_ev, mspin, eps_a, eps_b);
-    for (std::size_t ik = 0; ik < nk; ++ik)
-    {
-        const double wk = kpts[ik].weight;
-        const auto channel = [&](const std::vector<double>& potential, int n_occ, CplxMatrix& P_out,
-                                 CplxMatrix& W_out) {
-            CplxMatrix H_spin;
-            apply_shift_k(n_at, el, ao0, H0k[ik], Sk[ik], potential, H_spin);
-            const auto [energies, orbitals] = diagonalize_fock_k(H_spin, Lk[ik]);
-            P_out = xt::zeros<Cplx>({n_ao, n_ao});
-            W_out = xt::zeros<Cplx>({n_ao, n_ao});
-            add_occupied_density(orbitals, n_occ, P_out);
-            add_weighted_density(orbitals, energies, n_occ, W_out);
-            for (int o = 0; o < n_occ; ++o)
-                e_band_neps += wk * energies[static_cast<std::size_t>(o)];
-        };
-        channel(eps_a, n_alpha, Pak[ik], Wak[ik]);
-        channel(eps_b, n_beta, Pbk[ik], Wbk[ik]);
-    }
+    // Use the accepted occupations even at a band crossing. The filling
+    // reports a paired band sum, so each spin contributes half that sum.
+    const double e_band_neps = .5 * (alpha.band_energy() + beta.band_energy());
+    std::vector<CplxMatrix> Wak(nk);
+    std::vector<CplxMatrix> Wbk(nk);
+    mesh_pulay(alpha, Ca, levels_a, Lk, Wak, 1.);
+    mesh_pulay(beta, Cb, levels_b, Lk, Wbk, 1.);
 
     double e_band = 0;
     for (std::size_t ik = 0; ik < nk; ++ik)

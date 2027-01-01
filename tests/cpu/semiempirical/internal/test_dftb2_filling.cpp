@@ -32,6 +32,23 @@ TEST(Dftb2Filling, FillSharesChemicalPotentialAcrossUnequalWeights)
     EXPECT_NEAR(fill.entropy(), (4. * s + 4. * std::log(2.)) / 3., 1e-12);
 }
 
+TEST(Dftb2Filling, FillSharesDegenerateFrontierAcrossFoldedPointsAtZeroTemperature)
+{
+    // Unfolded levels in eV: -2, -2, 0, 0, 0, 2. The third pair occupies
+    // all three zero-energy states equally, including the Gamma state.
+    Dftb2Filling fill({.mesh = {3, 1, 1}}, 2, 0.);
+    fill.set_spectrum(0, std::array{-2., 0.});
+    fill.set_spectrum(1, std::array{0., 2.});
+    EXPECT_FALSE(fill.fill(1));
+    const std::array expected{2., 2. / 3., 2. / 3., 0.};
+    for (std::size_t i = 0; i < expected.size(); ++i)
+        EXPECT_DOUBLE_EQ(fill.occupations()[i], expected[i]);
+    EXPECT_DOUBLE_EQ(fill.electron_count(), 2.);
+    EXPECT_DOUBLE_EQ(fill.band_energy(), -8. / 3.);
+    EXPECT_EQ(fill.active_columns(0), 2);
+    EXPECT_EQ(fill.active_columns(1), 1);
+}
+
 TEST(Dftb2Filling, FillHandlesDegenerateGammaAndSaturation)
 {
     Dftb2Filling fill({}, 2, .2);
