@@ -937,6 +937,15 @@ class TestGFN0:
 
 
 class TestIPEA:
+    def test_calc_forces_phosphorus_sulfur(self):
+        frame = _gfn_frame([15, 16, 1], np.array([[0.0, 0.0, 0.0], [0.1, 0.0, 1.94], [1.31, 0.03, -0.53]]))
+        method = atv.semiempirical.IPEA()
+        forces = method.calc_forces(frame)
+        assert forces.shape == (3, 3)
+        assert np.isfinite(forces).all()
+        assert frame.meta["energy"] == method.last_energy()
+        np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+
     @needs("ATV_BUILD_VIB")
     def test_hessian_owns_force_settings(self, ch4_frame):
         method = atv.semiempirical.IPEA()
