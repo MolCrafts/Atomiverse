@@ -3,7 +3,9 @@
 ///        kernel. Users never construct this; Frame is the only I/O currency.
 #pragma once
 
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include <optional>
+#include <span>
 #include <vector>
 
 namespace ATV::cpu::semiempirical::internal
@@ -58,10 +60,15 @@ class Dftb3Scc
 
     /// @brief Reserve molecular pair storage for a fixed atom count.
     explicit Dftb3Scc(int atoms);
+    // The unscreened cluster tail needs every other atom, even after motion.
+    void bind_cluster(const PairList& pairs);
+    [[nodiscard]] const PairList& cluster_pairs() const { return cluster_; }
+    [[nodiscard]] std::span<const int> cluster_neighbors(int a) const;
+
     /// @brief Refill every pair from the current 3ob parameters and geometry.
     void refresh(const std::vector<double>& u_ha, const std::vector<double>& du_ha,
                  const std::vector<double>& distance_bohr, const std::vector<int>& species,
-                 std::optional<double> exponent);
+                 std::optional<double> exponent, bool diagonal = false);
 
     /// @brief Number of atoms.
     [[nodiscard]] int size() const { return n_; }
@@ -169,6 +176,7 @@ class Dftb3Scc
         double gamma, radial, directed, mixed;
     };
     std::vector<Pair> pairs_;
+    PairList cluster_;
     int n_ = 0;
 };
 
