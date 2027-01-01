@@ -242,7 +242,8 @@ StdaXtbResult = _cpp.StdaXtbResult
 TdDftbChannel = _cpp.TdDftbChannel
 TdDftbResult = _cpp.TdDftbResult
 
-#: Neutral closed-shell DFTB3. Call set_hubbard_derivatives before a run.
+#: Closed-shell DFTB3. A nonzero molecular charge [e] selects the 3ob derivative table.
+#: For neutral systems call set_hubbard_derivatives before a run.
 #:
 #: For 3ob-3-1 molecular dynamics, supply atomic numbers, masses in amu and
 #: coordinates in angstroms on a metal-style Frame. The driver keeps the
