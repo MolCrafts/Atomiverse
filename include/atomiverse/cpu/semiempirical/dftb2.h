@@ -94,7 +94,8 @@ struct GBSA
         }
 
         /// @return Relative permittivity.
-        explicit(false) operator double() const { return value_; }
+        // NOLINTNEXTLINE(cppcoreguidelines-explicit-constructor,misc-explicit-constructor): DFTB2 reads this field as a double
+        operator double() const { return value_; }
 
       private:
         friend struct GBSA;

@@ -38,13 +38,13 @@ GBSA::Dielectric::Dielectric(std::string_view name)
 
 std::map<int, double> GBSA::Dielectric::intrinsic_radii() const
 {
-    std::map<int, double> radii;
+    std::map<int, double> result;
     if (name_)
     {
         for (const auto& element : basis_data::kGfn2Elements)
-            radii.emplace(element.z, internal::intrinsic_radius(element.z));
+            result.emplace(element.z, internal::intrinsic_radius(element.z));
     }
-    return radii;
+    return result;
 }
 
 namespace internal

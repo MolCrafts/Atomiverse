@@ -81,7 +81,10 @@ TEST(Gfn2Gbsa, AddPotentialIncludesChargedReactionFieldOnHydronium)
                    {-.43271036, .46926662, .47278199, .49066175}, -.147010590335, -.147006047132);
 }
 
-TEST(Gfn2Gbsa, ConstructorRejectsUnfittedSolvent) { EXPECT_THROW(GBSA{"ethanol"}, std::invalid_argument); }
+TEST(Gfn2Gbsa, ConstructorRejectsUnfittedSolvent)
+{
+    EXPECT_THROW(static_cast<void>(GBSA{"ethanol"}), std::invalid_argument);
+}
 
 TEST(GFN2, SetSolvationRejectsLattice)
 {
