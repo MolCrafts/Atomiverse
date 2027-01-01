@@ -1312,6 +1312,20 @@ def test_gfn1_bond_orders():
     assert np.isnan(saved[0, 1])
 
 
+def test_gfn1_solvation_is_a_value():
+    method = atv.semiempirical.GFN1()
+    assert method.solvation is None
+    method.set_solvation(atv.semiempirical.ALPB("water"))
+    saved = method.solvation
+    method.set_solvation(atv.semiempirical.ALPB("acetone"))
+    assert saved.solvent == "water"
+    method.set_solvation(None)
+    assert method.solvation is None
+    assert saved.solvent == "water"
+    method.set_solvation(saved)
+    assert method.solvation.solvent == "water"
+
+
 def test_gbsa_rejects_wrong_parameter_form():
     with pytest.raises(ValueError, match="fitted"):
         atv.semiempirical.GFN2().set_solvation(atv.semiempirical.GBSA(78.4, {1: 1.2}, 0.002))
