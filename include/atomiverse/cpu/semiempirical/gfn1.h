@@ -7,6 +7,7 @@
 #include <optional>
 #include <span>
 #include <string>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/cpu/component/neighbor_protocol.h"
@@ -15,6 +16,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/alpb.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/gbsa.h"
 #include "atomiverse/semiempirical/scc_controls.h"
 
 namespace ATV::cpu::semiempirical
@@ -96,11 +98,14 @@ class GFN1 : public cpu::Semiempirical,
 
     [[nodiscard]] std::string name() const override { return "gfn1"; }
 
+    /// @brief Mutually exclusive molecular solvent models.
+    using Solvation = std::variant<GBSA, ALPB>;
+
     /// @brief Include the reaction field of CM5 charges in every SCC iteration.
-    /// @param model Fitted solvent or nullopt for vacuum. Set before build.
-    void set_solvation(std::optional<ALPB> model);
+    /// @param model ALPB, named GBSA or nullopt for vacuum. Set before build.
+    void set_solvation(std::optional<Solvation> model);
     /// @return Current solvent model or nullopt for vacuum.
-    [[nodiscard]] const std::optional<ALPB>& solvation() const { return solvation_; }
+    [[nodiscard]] const std::optional<Solvation>& solvation() const { return solvation_; }
     /// @brief Solvent free energy at the accepted density, including the fitted shift.
     /// @return Energy in Frame units, zero in vacuum, NaN before success.
     [[nodiscard]] double last_solvation_energy() const { return in_frame_units_(solvation_ev_); }
@@ -158,7 +163,7 @@ class GFN1 : public cpu::Semiempirical,
 
     void prepare_cutoff_(const Frame& frame);
     std::optional<double> reach_;
-    std::optional<ALPB> solvation_;
+    std::optional<Solvation> solvation_;
     double solvation_ev_ = 0;
 
     struct Workspace;

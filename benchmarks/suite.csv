@@ -159,6 +159,7 @@ semiempirical.dftb2-u-kmesh,semiempirical/dftb-u,DFTB+,--size 2 --threads 1
 semiempirical.gfn0-forces,semiempirical/gfn0,xtb,--size 256
 semiempirical.gfn1,semiempirical/gfn1,xtb,--size 88
 semiempirical.gfn1-alpb,semiempirical/gfn1-alpb,xtb,--variant peptide --size 120 --threads 1
+semiempirical.gfn1-gbsa,semiempirical/gfn1-gbsa,xtb,--variant peptide --size 144 --threads 1
 semiempirical.gfn1-periodic,semiempirical/gfn1-periodic,tblite,--size 4 --threads 1
 semiempirical.gfn1-stress,semiempirical/gfn1-periodic-stress,tblite,--size 5 --threads 1
 semiempirical.gfn1-wiberg,semiempirical/gfn1-wiberg-bond-orders,xtb,--variant polyene --size 220 --threads 1

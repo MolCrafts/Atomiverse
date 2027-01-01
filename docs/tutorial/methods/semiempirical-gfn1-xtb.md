@@ -44,6 +44,34 @@ The empty d shell still uses valence scaling and participates in the
 self-consistent charge calculation. For an energy and charge calculation
 alone, call `method.calc_energy(frame)`.
 
+## Molecular GBSA
+
+To put the molecule above in water, select a fitted solvent before the
+force calculation. The example uses the electronic unit style.
+
+```python
+vacuum = method.last_energy()
+method.set_solvation(atv.semiempirical.GBSA("water"))
+forces = method.calc_forces(frame)  # eV/Å
+print(method.last_energy() - vacuum)  # eV, including electronic relaxation
+print(method.last_solvation_energy())  # eV, at the solution density
+print(method.last_charges())  # Mulliken charges in e
+method.set_solvation(None)  # restore vacuum
+```
+
+At each SCC iteration, the Still reaction field and hydrogen bonding
+act on CM5 charges derived from the Mulliken populations. Forces include
+the derivatives of the CM5 correction, Born radii and solvent-accessible
+surface. The solvent energy includes a fitted shift for equal volumes of
+gas and solution (1 mol/L in each phase).
+
+Choose `water`, `acetone`, `acetonitrile`, `benzene`, `ch2cl2`, `chcl3`,
+`cs2`, `dmso`, `ether`, `methanol`, `thf` or `toluene`. Read
+`method.solvation.probe_radius` for the GFN1 probe radius in Å.
+To switch to ALPB, pass `atv.semiempirical.ALPB("water")` instead.
+Both models require an isolated molecule. Standalone calls register the
+full neighbor list. In a driver, supply a full list spanning the molecule.
+
 ## Electronic temperature
 
 Use `cpu::semiempirical::GFN1{charge, multiplicity, electronic_temperature}`
@@ -329,7 +357,7 @@ Build with `ATV_BUILD_SEMIEMPIRICAL`, and `ATV_BUILD_EVALUATE` for
 - CUDA requires a singlet.
 - **Halogen-bond correction** (xtb term) is not implemented; it is identically
   0 on CH₄ and H₂O.
-- No ALPB/GBSA, CPCM-X/ddCOSMO, PBC, spin polarization or sTDA. GFN-FF is
+- No CPCM-X/ddCOSMO, spin polarization or sTDA. GFN-FF is
   classical and outside this method.
 
 Sibling methods: GFN0 is [`gfn0-xtb-forces`](semiempirical-gfn0-xtb.md#gfn0-xtb-forces);

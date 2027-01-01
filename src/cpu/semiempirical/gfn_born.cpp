@@ -220,14 +220,14 @@ void GfnBorn::update(const LaunchContext& ctx, std::span<const int> numbers, std
         (ctx.frame.nghost() && (!md.image_owner || md.image_owner_rows != ctx.frame.n_total())))
         throw std::runtime_error("Molecular solvation requires a full molecular NeighborList on one process");
 
-    // Fluorine follows sulfur in the ALPB fits and oxygen in the GBSA fits.
-    constexpr std::array alpb_elements{1, 6, 7, 8, 15, 16, 9};
-    constexpr std::array gbsa_elements{1, 6, 7, 8, 9, 15, 16};
-    const auto& elements = alpb_ ? alpb_elements : gbsa_elements;
+    // GFN1 always uses H/C/N/O/P/S order for CM5. GFN2 GBSA inserts F before P.
+    constexpr std::array cm5_elements{1, 6, 7, 8, 15, 16, 9};
+    constexpr std::array gfn2_gbsa_elements{1, 6, 7, 8, 9, 15, 16};
+    const auto& elements = alpb_ || cm5_ ? cm5_elements : gfn2_gbsa_elements;
     for (int i = 0; i < n; ++i)
     {
         const auto* const found = std::ranges::find(elements, numbers[i]);
-        if (found == elements.end() || (alpb_ == AlpbFit::gfn1 && numbers[i] == 9))
+        if (found == elements.end() || (cm5_ && numbers[i] == 9))
             throw std::invalid_argument("Molecular solvation: no solvent parameters for this element");
         set_site(i, numbers[i], static_cast<int>(found - elements.begin()));
     }
@@ -264,7 +264,7 @@ void GfnBorn::update(const LaunchContext& ctx, std::span<const int> numbers, std
             pair.distance = r;
             const auto& other = sites_[j];
             integral += descreen(r, site.radius, other.screened, pair.screening_slope);
-            if (alpb_ == AlpbFit::gfn1)
+            if (cm5_)
             {
                 pair.cm5 = cm5_transfer(site.element, other.element, r);
                 site.cm5 += pair.cm5;
@@ -322,6 +322,14 @@ double GfnBorn::free_energy() const
     for (std::size_t i = 0; i < sites_.size(); ++i)
         value += .5 * sites_[i].charge * potential_[i];
     return value;
+}
+
+double GfnBorn::electrostatic_energy() const
+{
+    double polar = free_energy() - constant_;
+    for (const auto& site : sites_)
+        polar -= site.hb * site.area * site.charge * site.charge;
+    return polar;
 }
 
 void GfnBorn::add_gradient(std::span<const Point> xyz, std::span<Point> gradient)

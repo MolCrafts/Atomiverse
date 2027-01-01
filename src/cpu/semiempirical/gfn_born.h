@@ -4,9 +4,9 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/semiempirical/basis_data/gbsa.h"
 
 #include <array>
-#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -14,6 +14,12 @@
 namespace ATV::cpu::semiempirical::internal
 {
 enum class AlpbFit
+{
+    gfn1,
+    gfn2
+};
+
+enum class GbsaFit
 {
     gfn1,
     gfn2
@@ -42,7 +48,7 @@ class GfnBorn
         double distance, kernel, radial, born_slope, screening_slope, cm5;
         Point area_gradient;
     };
-    std::optional<AlpbFit> alpb_;
+    bool alpb_ = false, cm5_ = false;
     double dielectric_, scale_, shift_, offset_;
     double probe_;
     std::span<const double> screening_, surface_, hydrogen_bond_;
@@ -65,6 +71,7 @@ class GfnBorn
           active_(n), slopes_(n), potential_(n), dielectric_factor_(1. / dielectric_ - 1.)
     {
     }
+    GfnBorn(int n, const basis_data::GbsaSolvent& parameters, GbsaFit fit);
     void contract();
     [[nodiscard]] double free_energy() const;
     void set_site(std::size_t i, int number, int column);
@@ -76,7 +83,8 @@ class GfnBorn
 
   public:
     GfnBorn(AlpbFit fit, std::string_view solvent, int atoms);
-    GfnBorn(std::string_view solvent, int n);
+    static const basis_data::GbsaSolvent& gbsa_parameters(std::string_view solvent, GbsaFit fit);
+    GfnBorn(std::string_view solvent, int n, GbsaFit fit = GbsaFit::gfn2);
     void update(const LaunchContext& ctx, std::span<const int> numbers, std::span<const Point> xyz, bool derivatives);
     // GFN2 supplies Mulliken charges, GFN1 supplies electron excess.
     // Add the charge derivative to the SCC shifts and return Gsolv [Eh].
@@ -84,6 +92,9 @@ class GfnBorn
     // Potential with respect to positive charge. Subtract from electron shifts.
     std::span<const double> potential(std::span<const double> excess);
     double energy(std::span<const double> excess);
+    // Individual solvent contributions [Eh] after contracting the accepted charges.
+    [[nodiscard]] double surface_energy() const { return constant_ - shift_; }
+    [[nodiscard]] double electrostatic_energy() const;
     void add_gradient(std::span<const Point> xyz, std::span<Point> gradient);
 };
 } // namespace ATV::cpu::semiempirical::internal

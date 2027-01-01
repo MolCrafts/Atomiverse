@@ -860,6 +860,7 @@ atv_unit_test(cpu/semiempirical/test_dftb3_dispersion.cpp REQUIRES SEMIEMPIRICAL
 atv_unit_test(cpu/semiempirical/test_gasteiger.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_gfn0.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_gfn1.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cpu/semiempirical/test_gfn1_gbsa.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_gfn1_lattice.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_gfn1_predictor.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/test_gfn1_symmetry.cpp REQUIRES SEMIEMPIRICAL)

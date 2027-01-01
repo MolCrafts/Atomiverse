@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/gfn1_alpb.cpp
-/// @brief GFN1 charge transfer for ALPB, Marenich et al., JCTC 8, 527 (2012).
+/// @brief GFN1 charge transfer for ALPB and GBSA, Marenich et al., JCTC 8, 527 (2012).
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_tables.h"
 #include "atomiverse/cpu/semiempirical/basis_data/stda_xtb_tables.h"

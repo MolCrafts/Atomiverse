@@ -1331,6 +1331,35 @@ def test_gfn2_gbsa():
     assert method.last_solvation_energy() == 0.0
 
 
+def test_gfn1_gbsa():
+    frame = _make_h2_frame(0.78)
+    method = atv.semiempirical.GFN1()
+    method.set_solvation(atv.semiempirical.GBSA("water"))
+    assert method.solvation.solvent == "water"
+    forces = method.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    assert method.last_energy() == frame.meta["energy"]
+    assert np.isfinite(method.last_solvation_energy())
+    with pytest.raises(ValueError, match="fitted"):
+        method.set_solvation(atv.semiempirical.GBSA(78.4, {1: 1.2}, 0.002))
+    with pytest.raises(ValueError, match="solvent"):
+        method.set_solvation(atv.semiempirical.GBSA("dmf"))
+    assert method.solvation.solvent == "water"
+    method.set_solvation(atv.semiempirical.ALPB("water"))
+    assert isinstance(method.solvation, atv.semiempirical.ALPB)
+    assert np.isnan(method.last_energy())
+    method.set_solvation(atv.semiempirical.GBSA("acetone"))
+    assert method.calc_energy(frame).converged
+    method.set_solvation(None)
+    assert method.solvation is None
+    assert np.isnan(method.last_solvation_energy())
+    lattice = atv.semiempirical.GFN1(boundary=atv.semiempirical.DftbBoundary.lattice)
+    with pytest.raises(ValueError, match="cluster"):
+        lattice.set_solvation(atv.semiempirical.GBSA("water"))
+
+
 def test_gfn1_alpb():
     frame = _make_h2_frame(0.78)
     method = atv.semiempirical.GFN1(electronic_temperature=300)

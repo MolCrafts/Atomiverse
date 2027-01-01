@@ -514,20 +514,35 @@ GFN1::GFN1(int charge, int multiplicity, double electronic_temperature, DftbBoun
     electronic::internal::Gfn1Fermi::width(electronic_temperature);
 }
 
-void GFN1::set_solvation(std::optional<ALPB> model)
+void GFN1::set_solvation(std::optional<Solvation> model)
 {
+    if (auto* gbsa = model ? std::get_if<GBSA>(&*model) : nullptr)
+    {
+        if (!gbsa->solvent)
+            throw std::invalid_argument("GFN1: choose a fitted GBSA solvent by name");
+        const auto& fit = internal::GfnBorn::gbsa_parameters(*gbsa->solvent, internal::GbsaFit::gfn1);
+        // Accept either the named input or a previously retrieved GFN1 fit.
+        GBSA named{*gbsa->solvent};
+        const bool original = *gbsa == named;
+        named.dielectric = fit.dielectric;
+        named.probe_radius = fit.probe_angstrom;
+        named.radii.erase(9); // GFN1 has no fluorine basis.
+        if (!original && *gbsa != named)
+            throw std::invalid_argument("GFN1: use the fitted GBSA parameters without changes");
+        *gbsa = std::move(named);
+    }
     if (solvation_ == model)
         return;
     if (model && boundary_ == DftbBoundary::lattice)
-        throw std::invalid_argument("GFN1 ALPB requires the cluster boundary");
+        throw std::invalid_argument("GFN1 solvation requires the cluster boundary");
     if (work_)
         throw std::logic_error("GFN1: set solvation before build");
-    solvation_ = model;
+    solvation_ = std::move(model);
     reach_.reset();
     clear_results_();
 }
 
-// P16 has no distance cutoff. The standalone driver registers a full list
+// The molecular reaction field has no distance cutoff. The standalone driver registers a full list
 // spanning the bounding box in electronic length units.
 void GFN1::prepare_cutoff_(const Frame& frame)
 {
@@ -642,7 +657,7 @@ void GFN1::build(const BuildContext& ctx)
 {
     clear_results_();
     if (solvation_ && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
-        throw std::invalid_argument("GFN1 ALPB requires a registered full NeighborList");
+        throw std::invalid_argument("GFN1 solvation requires a registered full NeighborList");
     (void)gpw::d3_molecular_reference();
     auto& f = ctx.frame;
     const int n = f.nlocal();
@@ -685,7 +700,10 @@ void GFN1::build(const BuildContext& ctx)
     }
     if (solvation_)
     {
-        w.thermal.solvent.emplace(internal::AlpbFit::gfn1, solvation_->solvent(), n);
+        if (const auto* alpb = std::get_if<ALPB>(&*solvation_))
+            w.thermal.solvent.emplace(internal::AlpbFit::gfn1, alpb->solvent(), n);
+        else
+            w.thermal.solvent.emplace(std::get<GBSA>(*solvation_).solvent.value(), n, internal::GbsaFit::gfn1);
     }
     else if (boundary_ == DftbBoundary::lattice)
     {
