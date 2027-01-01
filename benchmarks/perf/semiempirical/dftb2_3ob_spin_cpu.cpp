@@ -1,6 +1,12 @@
 /// @file benchmarks/perf/semiempirical/dftb2_3ob_spin_cpu.cpp
 /// @brief Neutral doublet [NH-CH2-CO]n-H, with a terminal nitrogen radical.
 /// --size n sets the repeat count (7n+1 atoms, 19n+1 orbitals).
+/// AMD EPYC 9754, --size 104 (729 atoms, 1977 orbitals), one active CPU thread each.
+/// At 0 K, 3ob-3-1, explicit PBE shell matrices, SCC 1e-10 e, no restart. After one warm-up,
+/// alternate fresh Python calc_forces and DFTB+ 26.1 (executable through results.tag).
+/// Best of five pairs at one-minute load 23-82 was 65.151 s and 91.582 s respectively.
+/// After separating the SCC stages, two more pairs at load 23-30 gave 79.770 s and 106.798 s.
+/// Each pair checked energy, charges, atomic spins and every force component.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
