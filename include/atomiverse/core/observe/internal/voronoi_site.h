@@ -45,16 +45,16 @@ class VoronoiShear
     template <class Box>
     ATV_VORONOI_HD void align(const double* n, double h, const Box& box)
     {
-        const int axis = dominant_axis<3>(n);
+        // Compare terms in the dot product over the whole box. A short
+        // axis can carry the largest coefficient but almost no variation.
+        double span[3];
+        for (int d = 0; d < 3; ++d)
+            span[d] = std::abs(n[d]) * box.length(d);
+        const int axis = dominant_axis<3>(span);
         // Cancellation requires two terms large enough to lose at least
         // 20 bits of the offset, leaving about ten decimal digits.
-        double span = 0;
-        for (int d = 0; d < 3; ++d)
-        {
-            if (d != axis)
-                span += std::abs(n[d]) * box.length(d);
-        }
-        if (span <= kSpanRatio * h || std::abs(n[axis]) * box.length(axis) <= kSpanRatio * h)
+        const double transverse = span[(axis + 1) % 3] + span[(axis + 2) % 3];
+        if (span[axis] <= kSpanRatio * h || transverse <= kSpanRatio * h)
             return;
         k_ = axis;
         for (int d = 0; d < 3; ++d)

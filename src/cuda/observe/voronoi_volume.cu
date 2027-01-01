@@ -74,15 +74,17 @@ __device__ double face_volume(const Plane* planes, int count, int face, const Bo
 {
     const Plane f = planes[face];
     int k = VoronoiShear::dominant_axis<3>(f.a.v);
-    // Keep the narrow coordinate in the polygon whenever a transverse
-    // component can support a well-conditioned projection.
+    // Keep the narrow coordinate when the transverse terms can
+    // cancel the offset. Otherwise solving for k leaves at least
+    // half the offset and avoids division by a tiny coefficient.
     if (k == shear.axis())
     {
         const int i = (k + 1) % 3;
         const int j = (k + 2) % 3;
-        const int other = fabs(f.a.v[i]) > fabs(f.a.v[j]) ? i : j;
-        if (fabs(f.a.v[other]) >= 0.5 * fabs(f.a.v[k]))
-            k = other;
+        const double first = fabs(f.a.v[i]) * box.half_l[i];
+        const double second = fabs(f.a.v[j]) * box.half_l[j];
+        if (first + second >= 0.5 * f.half_norm2)
+            k = first > second ? i : j;
     }
     const int u = (k + 1) % 3;
     const int v = (k + 2) % 3;

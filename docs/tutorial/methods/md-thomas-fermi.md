@@ -389,7 +389,9 @@ long, thin face have the same rounded polar angle.
 
 A thin oblique cell can lose its width when a vertex lies far from
 the site. For a candidate plane \(n\cdot p=c\), choose \(j\) with
-largest \(|n_j|\). When both \(|n_j|L_j\) and
+largest \(|n_j|L_j\). This measures how much each term varies across
+the box. In a long box a small coefficient can multiply a large
+coordinate. When both \(|n_j|L_j\) and
 \(\sum_{i\ne j}|n_i|L_i\) exceed \(2^{20}c\), cancellation can cost
 over 20 bits of precision. Choose the nearest candidate satisfying
 both bounds, even if an axial neighbor is closer. Replace \(p_j\)
@@ -408,11 +410,16 @@ Fused multiply-add operations recover the rounding error in the second
 product before division. This keeps a zero coefficient exact when two
 images share the same components along \(u\) and \(k\).
 
-After a shear, the projection keeps the narrow coordinate if another
-normal component is at least half as large. The transformed plane
-retains its original offset. Project that offset with the same
-determinant as the normal components and clip at the exact boundary
-so a tolerance band cannot widen the strip.
+After a shear, write the transformed face as \(b\cdot p=c\), with
+the original offset \(c\). If projection would eliminate the narrow
+coordinate \(j\), first bound the other terms by
+\(B=\sum_{i\ne j}|b_i|L_i/2\). For \(B<c/2\), solving for \(p_j\)
+leaves a numerator of at least \(c/2\). Otherwise keep \(p_j\) in
+the polygon and eliminate the transverse coordinate with the larger
+\(|b_i|L_i\). This preserves the width of the strip even when the
+two transverse box lengths differ greatly. Project the offset with
+the same determinant as the normal components and clip at the exact
+boundary so a tolerance band cannot widen the strip.
 
 The area scale \(|a|/|a_k|\) times the pyramid height \(|a|/2\)
 equals \(|h|\). A projected polygon with signed shoelace sum \(S\)

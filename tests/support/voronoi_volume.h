@@ -255,6 +255,45 @@ void check_oblique_cells()
         } while (std::ranges::next_permutation(axes).found);
     }
 
+    // With unequal box edges the greatest change in n.p can occur
+    // along a small normal component. Exact central volumes in Å³ by
+    // the Fraction construction above, now in units of 2^-22 Å.
+    constexpr double unit = 0x1p-22;
+    struct TiltedStrip
+    {
+        Point lengths;
+        Point offset;
+        double volume;
+    };
+    for (const auto& [lengths, offset, volume] : {
+             TiltedStrip{{1, 6000, 3000}, {14, 2, 3}, 0.07474372554205648},
+             TiltedStrip{{2200, 9000, 9}, {7, 2, 0}, 0.12509822826478967},
+         })
+    {
+        std::array axes{0, 1, 2};
+        do
+        {
+            f.box = ATV::cpu::Box::orthorhombic(lengths[axes[0]], lengths[axes[1]], lengths[axes[2]]);
+            int d = 0;
+            for (auto key : {ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z})
+            {
+                auto x = f.span(key);
+                x[0] = 0;
+                x[1] = offset[axes[d++]] * unit;
+                x[2] = -x[1];
+            }
+            const auto v = Method{}.volumes(f);
+            ASSERT_EQ(v.size(), 3u);
+            EXPECT_NEAR(v[0], volume, 1e-9 * volume);
+            const double outside = (f.box.volume() - volume) / 2;
+            EXPECT_NEAR(v[1], outside, 1e-9 * outside);
+            EXPECT_NEAR(v[2], outside, 1e-9 * outside);
+            EXPECT_NEAR(std::accumulate(v.begin(), v.end(), 0.), f.box.volume(), 1e-10 * f.box.volume());
+            if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
+                compare_voronoi_volumes(f, v);
+        } while (std::ranges::next_permutation(axes).found);
+    }
+
     // Equal x and y displacements can put two distinct intersections
     // at the same rounded polar angle on a long, narrow face.
     for (const auto& [lengths, near, far] : {
@@ -309,10 +348,7 @@ void check_fcc_volumes()
         std::vector<int> rows(n);
         std::iota(rows.begin(), rows.end(), 0);
         const std::vector<double> expected(n, volume);
-        for (int order = 0; order < 2; ++order)
-        {
-            if (order)
-                std::ranges::shuffle(rows, std::mt19937{42});
+        const auto check_order = [&] {
             for (int i = 0; i < n; ++i)
             {
                 const int cell = rows[i] / 4;
@@ -323,7 +359,14 @@ void check_fcc_volumes()
                 f.span(ATV::kAtom_z)[i] = a * (cell % cells + (basis == 1 || basis == 2 ? 0.5 : 0.));
             }
             check_volumes<Method>(f, expected, volume * 1e-9);
-        }
+        };
+        // Exercise every ordering of the four basis sites in one cell.
+        do
+        {
+            check_order();
+        } while (cells == 1 && std::ranges::next_permutation(rows).found);
+        std::ranges::shuffle(rows, std::mt19937{42});
+        check_order();
         if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
         {
             std::mt19937 rng(17);
