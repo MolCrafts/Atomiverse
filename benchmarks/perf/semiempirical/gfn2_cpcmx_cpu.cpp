@@ -10,6 +10,16 @@ using namespace atv_perf;
 // Hydroxy-terminated polyoxymethylene, HO(CH2O)nH. The backbone zigzags
 // in the xy plane, with equivalent hydrogens above and below each carbon.
 // Size counts repeat units. Positions are in Angstrom.
+// atv_perf run --case semiempirical.gfn2-cpcmx-cpu --size 128 --threads 1
+// One AMD EPYC 9754 thread, one warm-up and five alternating pairs at 0 K
+// electronic temperature, 298.15 K solution, 1 M gas and solution. At 515
+// atoms Python GFN2.calc_energy took 12.9473 to 22.9616 s at 1e-8 e.
+// xtb 6.8.0 with CPCM-X 1.1.0 took 104.0084 to 113.9096 s for the same XYZ
+// with --gfn 2 --cpcmx water --etemp 0 --acc 0.0005 --iterations 250
+// --norestart --parallel 1. Both used at least 99.5% of one thread.
+// Best times give 8.03x. All pairs agreed within 7.3e-7 eV for solution,
+// 3.1e-8 eV for conductor and 2.4e-8 e for charges. At 579 atoms the
+// reference exceeded the 120 s limit.
 ATV_PERF_CASE(s, {"semiempirical.gfn2-cpcmx-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
