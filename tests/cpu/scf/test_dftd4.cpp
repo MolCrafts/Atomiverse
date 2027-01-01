@@ -98,31 +98,35 @@ TEST(Dftd4, FixedChargeDispersionRespondsToFluorineCharge)
     EXPECT_NEAR(dq, (energy(q + h) - minus) / (2 * h), 1e-12);
 }
 
-TEST(Dftd4, FixedChargeDispersionRespondsToPhosphorusAndSulfur)
+TEST(Dftd4, FixedChargeDispersionRespondsToBothAtomicCharges)
 {
     using namespace cpu::scf::internal;
     std::vector<double> shift;
     // Positive charge contracts the reference polarizabilities. Each
     // positive shift weakens the attractive two-body dispersion energy.
-    auto pair = [&](double p, double s) {
-        return fixed_charge_dispersion(D4Reference::GFN2, {15, 16}, {{0, 0, 0}, {4, 0, 0}}, {p, s}, 1, 2.7, 0.52, 5, 0,
-                                       shift)
-            .energy;
-    };
-    const double neutral = pair(0, 0);
-    ASSERT_EQ(shift.size(), 2u);
-    EXPECT_GT(shift[0], 0.);
-    EXPECT_GT(shift[1], 0.);
-    EXPECT_LT(neutral, 0.);
-    EXPECT_GT(pair(0.1, 0), neutral);
-    EXPECT_GT(pair(0, 0.1), neutral);
+    for (const std::vector<int>& numbers : {std::vector{5, 17}, std::vector{15, 16}})
+    {
+        SCOPED_TRACE(testing::PrintToString(numbers));
+        auto pair = [&](double first, double second) {
+            return fixed_charge_dispersion(D4Reference::GFN2, numbers, {{0, 0, 0}, {4, 0, 0}}, {first, second}, 1, 2.7,
+                                           0.52, 5, 0, shift)
+                .energy;
+        };
+        const double neutral = pair(0, 0);
+        ASSERT_EQ(shift.size(), 2u);
+        EXPECT_GT(shift[0], 0.);
+        EXPECT_GT(shift[1], 0.);
+        EXPECT_LT(neutral, 0.);
+        EXPECT_GT(pair(0.1, 0), neutral);
+        EXPECT_GT(pair(0, 0.1), neutral);
+    }
 }
 
 TEST(Dftd4, FixedChargeDispersionRejectsMissingGfn2References)
 {
     using namespace cpu::scf::internal;
     std::vector<double> shift;
-    for (int z : {10, 14, 17})
+    for (int z : {10, 14, 35})
     {
         try
         {
@@ -132,7 +136,7 @@ TEST(Dftd4, FixedChargeDispersionRejectsMissingGfn2References)
         }
         catch (const std::runtime_error& e)
         {
-            EXPECT_NE(std::string(e.what()).find("GFN2 D4 requires H/C/N/O/F/P/S"), std::string::npos);
+            EXPECT_NE(std::string(e.what()).find("GFN2 D4 requires H/B/C/N/O/F/P/S/Cl"), std::string::npos);
         }
     }
 }

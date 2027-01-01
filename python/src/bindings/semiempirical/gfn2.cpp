@@ -19,7 +19,8 @@ void bind_gfn2(nb::module_& m)
         m, "GFN2",
         "Open shells at finite temperature use separate alpha and beta chemical potentials at spin_scale=0. "
         "Set electronic_temperature [K] for molecular Helmholtz free energy and forces. Default: "
-        "H/C/N/O/F/P/S GFN2-xTB at 0 K. Set multiplicity to one plus the number of unpaired electrons. "
+        "H/B/C/N/O/F/P/S/Cl GFN2-xTB at 0 K. B and Cl require an isolated molecule without solvation "
+        "or spin polarization. Set multiplicity to one plus the number of unpaired electrons. "
         "Use spin_scale=1 for collinear molecular spin polarization. Zero shares spatial orbitals. "
         "Lattice mode requires zero scale and a neutral singlet in a 3D periodic cell at Gamma.");
     gfn2.def(nb::init<int, int, DftbBoundary, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
