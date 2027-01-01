@@ -90,6 +90,8 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
         Polygon np;
         bool ends_with_exit = false;
         const std::size_t m = poly.size();
+        // A cut through a convex face removes at least one vertex and adds at most two.
+        np.reserve(m + 1);
         for (std::size_t k = 0; k < m; ++k)
         {
             const Vec3& a = poly[k];
