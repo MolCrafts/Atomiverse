@@ -84,6 +84,20 @@ class GpwBerry(Case):
         return berry.compute(method, frame)
 
 
+class Gfn2Multipoles(Case):
+    """Molecular moments about the Cartesian origin of a water cation."""
+
+    name = "gfn2-multipoles"
+    needs = ("ATV_BUILD_SEMIEMPIRICAL",)
+
+    def moments(self, system):
+        method = atv.semiempirical.GFN2(charge=1, multiplicity=2)
+        method.set_convergence(2e-9)
+        method.calc_energy(system.frame())
+        packed = method.last_quadrupole()
+        return method.last_dipole(), packed[[[0, 1, 3], [1, 2, 4], [3, 4, 5]]]
+
+
 class Gfn2Wiberg(Case):
     """Dimensionless bond orders in the two atom indices of the input Frame."""
 

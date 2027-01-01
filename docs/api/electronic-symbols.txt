@@ -271,6 +271,8 @@
 ::: ATV::cpu::semiempirical::GFN2::last_occupations
 ::: ATV::cpu::semiempirical::GFN2::electric_field
 ::: ATV::cpu::semiempirical::GFN2::last_bond_orders
+::: ATV::cpu::semiempirical::GFN2::last_dipole
+::: ATV::cpu::semiempirical::GFN2::last_quadrupole
 ::: ATV::cpu::semiempirical::GFN2::set_electric_field
 ::: ATV::cpu::semiempirical::GFN2::set_spin_polarization
 ::: ATV::cpu::semiempirical::GFN2::spin_scale

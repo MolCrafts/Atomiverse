@@ -154,6 +154,18 @@ class GFN2 : public cpu::Semiempirical,
     void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
 
+    /// @brief Molecular dipole about the input Cartesian origin, including atomic dipoles.
+    /// @return Cartesian x, y, z components [e·Bohr].
+    /// @throws std::logic_error without a converged cluster evaluation.
+    [[nodiscard]] std::array<double, 3> last_dipole() const;
+
+    /// @brief Traceless molecular quadrupole about the input Cartesian origin.
+    /// Includes local dipoles and quadrupoles in the Buckingham convention
+    /// (3 r_i r_j - r² delta_ij)/2 per unit charge.
+    /// @return Packed xx, xy, yy, xz, yz, zz components [e·Bohr²].
+    /// @throws std::logic_error without a converged cluster evaluation.
+    [[nodiscard]] std::array<double, 6> last_quadrupole() const;
+
     /// @brief Last SCC residual (populations and multipoles).
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
@@ -190,6 +202,9 @@ class GFN2 : public cpu::Semiempirical,
         std::vector<std::array<double, 6>> th; // packed [e·Bohr²]
     };
     Moments input_, output_;
+    void require_molecular_moments_() const;
+    std::array<double, 3> molecular_dipole_{};
+    std::array<double, 6> molecular_quadrupole_{};
     std::vector<std::array<double, 3>> dip_, vmu_;
     std::vector<std::array<double, 6>> quad_, vth_;
     std::vector<double> dn_in_, dn_, vsh_, vq_, dEdq_d4_, packed_;
