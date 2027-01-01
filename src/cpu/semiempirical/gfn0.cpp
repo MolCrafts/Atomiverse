@@ -528,8 +528,9 @@ double eht_energy(const std::vector<const Gfn0Element*>& el, const std::vector<G
     return e_ha;
 }
 
-double energy_gfn0(std::vector<double>& qat, const std::vector<Grad3>& xyz, const Gfn0Pairs& pairs, const int* type,
-                   int n_at, int chrg, int multiplicity, bool want_grad, std::vector<Grad3>& g, const Workspace& work)
+double energy_gfn0(std::vector<double>& qat, const std::vector<Grad3>& xyz, const Gfn0Pairs& pairs,
+                   const std::vector<int>& Z, int n_at, int chrg, int multiplicity, bool want_grad,
+                   std::vector<Grad3>& g, const Workspace& work)
 {
     auto& el = work.elements;
     const auto n_elec = internal::resolve_elements(Z, chrg, el);
