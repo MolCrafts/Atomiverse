@@ -106,3 +106,22 @@ def test_gfn2_set_spin_polarization():
     assert method.multiplicity == 2
     assert method.spin_scale == 0.0
     assert np.isnan(method.last_energy())
+
+
+@pytest.mark.parametrize("origin", [0.0, 5.0, 14.0, -8.0])
+@pytest.mark.parametrize("cutoff", [0.1, np.nextafter(0.1, 0.0), 0.09999999999999995])
+def test_gfn2_cutoff_uses_input_displacement_on_repeated_passes(origin, cutoff):
+    frame = _frame([1, 1], [[origin, 0, 0], [origin + 1, 0, 0]])
+    method = atv.semiempirical.GFN2()
+    driver = atv.Evaluate(units="nano")
+    driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.03))
+    driver.set_evaluator(method)
+    for _ in range(2):
+        if cutoff < 0.1:
+            with pytest.raises(RuntimeError, match="unwrapped molecule"):
+                driver.run(frame)
+            assert method.last_scc_iterations() == 0
+        else:
+            driver.run(frame)
+            assert method.last_scc_iterations() > 0
+        np.testing.assert_array_equal(frame["atoms"]["x"], [origin, origin + 1])

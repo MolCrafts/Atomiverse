@@ -365,6 +365,27 @@ foreach(module IN LISTS ATV_MODULES)
     endif()
 endforeach()
 
+# The converged molecular workflows exercise C++ entry points that the
+# Python regressions cannot reach, including a borrowed Component and QM rows.
+if(TARGET atv_tests_semiempirical)
+    add_executable(atv_integration_gfn2 ../integration/gfn2.cpp)
+    target_link_libraries(
+        atv_integration_gfn2
+        PRIVATE atv_semiempirical atv_test_data GTest::gtest_main
+    )
+    target_include_directories(atv_integration_gfn2 PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_dependencies(atv_tests_semiempirical atv_integration_gfn2)
+    gtest_discover_tests(
+        atv_integration_gfn2
+        ${ATV_CPU_TEST_PREFIX}
+        DISCOVERY_MODE PRE_TEST
+        PROPERTIES
+            LABELS semiempirical
+            TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS}
+            ${ATV_TEST_THREAD_PROPERTIES}
+    )
+endif()
+
 if(ATV_BUILD_GPU)
     # Multi-GPU tests carry their device count in the name. Those the test
     # hosts cover are registered with label multigpu; the others are not

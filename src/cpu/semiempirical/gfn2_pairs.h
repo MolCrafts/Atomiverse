@@ -122,7 +122,7 @@ class Gfn2Pairs
     }
 
     void coordination(const LaunchContext& rows, std::span<int> seen, std::span<const Grad3> positions,
-                      double input_to_run, double scale, std::span<double> cn) const
+                      units::Conversion run_to_input, double scale, std::span<double> cn) const
     {
         dftb2::molecular_partners(rows, partners_, seen, "GFN2");
         const double cutoff = rows.runtime.md.full_pair_list->cutoff * scale;
@@ -135,12 +135,13 @@ class Gfn2Pairs
         for_each([&](int i, int j, const Grad3&, double r, double contact) {
             // A skin entry or a closer periodic copy cannot extend the cutoff.
             // Convert the displacement once. Scaling each endpoint first
-            // would make equality depend on the choice of origin.
+            // would make equality depend on the choice of origin. Divide
+            // by the run length in input units (e.g. exactly 10 Å/nm).
             const auto& a = positions[i];
             const auto& b = positions[j];
-            const double dx = std::scalbn((a[0] - b[0]) * input_to_run, -exponent);
-            const double dy = std::scalbn((a[1] - b[1]) * input_to_run, -exponent);
-            const double dz = std::scalbn((a[2] - b[2]) * input_to_run, -exponent);
+            const double dx = std::scalbn(run_to_input.inverse(a[0] - b[0]), -exponent);
+            const double dy = std::scalbn(run_to_input.inverse(a[1] - b[1]), -exponent);
+            const double dz = std::scalbn(run_to_input.inverse(a[2] - b[2]), -exponent);
             if (!within_cutoff(dx, dy, dz, radius))
                 throw std::runtime_error("GFN2: increase the NeighborList cutoff to cover the unwrapped molecule");
             const double count = cn_count(r, contact);

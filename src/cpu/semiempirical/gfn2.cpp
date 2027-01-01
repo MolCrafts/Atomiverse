@@ -583,7 +583,6 @@ struct GFN2::Evaluation
     std::vector<double> cn;
     std::vector<int> partners, seen;
     std::vector<Grad3> positions; ///< Continuous coordinates before length conversion.
-    double input_to_run = 1.;
     struct Wrap
     {
         TagInt tag;
@@ -808,7 +807,29 @@ void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Fra
         }
         qm->neighbor.launch(rows);
     }
-    internal::Gfn2Pairs{xyz, el, partners}.coordination(rows, seen, positions, input_to_run, scale, cn);
+    units::Conversion run_to_input;
+    // Recover positions in the original length unit by tag after the list
+    // sorted its rows. A private QM frame has its own geometry.
+    if (const auto* input = rows.runtime.exec.input_geometry; input && !qm)
+    {
+        const auto from =
+            units::PhysicalUnits::from_style(units::frame_profile(*input), units::reduced_reference(*input));
+        run_to_input = units::Conversion(rows.runtime.units.physical().length(), from.length());
+        const auto tags = frame.span(kAtom_tag);
+        const auto& index = input->meta.get(kTagIndex);
+        const auto x = input->span(kAtom_x);
+        const auto y = input->span(kAtom_y);
+        const auto z = input->span(kAtom_z);
+        const auto image = input->span(kAtom_image);
+        for (int i = 0; i < n_at; ++i)
+        {
+            const int row = index.at(tags[i]);
+            const auto shift = cpu::internal::image_offset(input->box, image.data(), row);
+            positions[i] = {x[row] + shift[0], y[row] + shift[1], z[row] + shift[2]};
+        }
+    }
+
+    internal::Gfn2Pairs{xyz, el, partners}.coordination(rows, seen, positions, run_to_input, scale, cn);
 }
 
 void GFN2::Evaluation::shell_parameters()
@@ -2472,26 +2493,6 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx, const LaunchConte
         }
         for (int d = 0; d < 3; ++d)
             xyz[a][d] = position[d] * angstrom * kBohr;
-    }
-
-    // Recover positions in the original length unit by tag after the list
-    // sorted its rows. A private QM frame has its own geometry.
-    if (const auto* input = ctx.runtime.exec.input_geometry; input && !lattice && !qm)
-    {
-        const auto from =
-            units::PhysicalUnits::from_style(units::frame_profile(*input), units::reduced_reference(*input));
-        input_to_run = units::convert(1., from.length(), ctx.runtime.units.physical().length());
-        const auto& index = input->meta.get(kTagIndex);
-        const auto x = input->span(kAtom_x);
-        const auto y = input->span(kAtom_y);
-        const auto z = input->span(kAtom_z);
-        const auto image = input->span(kAtom_image);
-        for (int i = 0; i < n_at; ++i)
-        {
-            const int row = index.at(tags[i]);
-            const auto shift = cpu::internal::image_offset(input->box, image.data(), row);
-            positions[i] = {x[row] + shift[0], y[row] + shift[1], z[row] + shift[2]};
-        }
     }
 
     if (lattice)
