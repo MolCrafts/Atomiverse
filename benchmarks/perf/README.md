@@ -514,6 +514,7 @@ thread).
 | --- | --- | --- | --- | --- |
 | `semiempirical.gfn0-fermi-cpu` | `semiempirical/gfn0_fermi_cpu.cpp` | SEMIEMPIRICAL, FP64 | `polyene` | Free energy and analytic forces at 4000 K. Check the electron count and the free energy at 448 double bonds. |
 | `semiempirical.gfn1-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `formamide polyene` | SCC and analytic forces. The suite uses 88 formamide molecules on both backends. |
+| `semiempirical.gfn1-alpb-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `peptide` | Aqueous polyglycine forces. `--size` counts residues. Check the SCC residual, total energy and solvent contribution. |
 | `semiempirical.gfn1-orbitals-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `polyene` | SCC and analytic forces. `--size` counts double bonds. Check the level count, shell residual and frontier gap. |
 | `semiempirical.nddo-forces-cold-cuda` | `semiempirical/nddo_forces.cu` | CUDA, SEMIEMPIRICAL, EVALUATE, FP64 | `am1 rm1 mndo pm3` | fresh CUDA method, `forces()`; CPU twin, monomer OpenMOPAC pins |
 | `semiempirical.nddo-forces-resident-cuda` | `semiempirical/nddo_forces.cu` | as above | `<method>-fixed|moving` | `--steps` (20) resident Evaluate steps; CPU twin at the final geometry |
@@ -544,6 +545,17 @@ For all-trans C560H562 (1122 atoms, 3364 spatial levels), alternate
 with `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --etemp 300 --acc 0.0001 --iterations 500 --norestart --grad --json`.
 The maximum shell residual target is 2e-9 e. On AMD EPYC 9655 with one thread each,
 the best of five after warm-up was 68.8326 s for Atomiverse and 72.4271 s for xtb 6.8.0.
+
+For neutral H-(Gly)120-OH (843 atoms), use the geometry in
+`polyglycine_geometry.h` and the 1 M gas and solution standard state.
+Alternate Python `GFN1.calc_forces(frame)` with
+`xtb mol.xyz --gfn 1 --alpb water --grad --etemp 300 --acc 0.0001 --iterations 500 --norestart`.
+Set `ALPB("water")`, 300 K, a maximum shell residual of 2e-9 e and 500 iterations.
+Check the total and solvent energies, Mulliken charges and all force components
+in each pair. On an AMD EPYC 9754, the best of five pairs after one warm-up
+was 52.1383 s for Atomiverse and 60.5533 s for xtb 6.8.0 (1.16 times as fast).
+CPU time divided by wall time was 0.999 to 1.000 for Python and 0.997 to
+0.999 for xtb 6.8.0, consistent with one active thread each.
 
 See [`semiempirical/nddo_forces/README.md`](semiempirical/nddo_forces/README.md)
 and [`semiempirical/nddo_energy/README.md`](semiempirical/nddo_energy/README.md)

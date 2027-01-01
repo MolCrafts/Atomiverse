@@ -224,6 +224,7 @@
 ::: ATV::cpu::scf::WithSolvent::eps_optical
 ::: ATV::cpu::scf::WithSolvent::set_nonequilibrium
 ::: ATV::cpu::scf::XDM
+::: ATV::cpu::semiempirical::ALPB
 ::: ATV::cpu::semiempirical::AM1
 ::: ATV::cpu::semiempirical::AM1BCCCharges
 ::: ATV::cpu::semiempirical::basis_data::k3obHubbardDerivsHa
@@ -245,6 +246,9 @@
 ::: ATV::cpu::semiempirical::GFN1::last_occupations
 ::: ATV::cpu::semiempirical::GFN1::last_orbital_energies
 ::: ATV::cpu::semiempirical::GFN1::last_scc_residual
+::: ATV::cpu::semiempirical::GFN1::last_solvation_energy
+::: ATV::cpu::semiempirical::GFN1::set_solvation
+::: ATV::cpu::semiempirical::GFN1::solvation
 ::: ATV::cpu::semiempirical::GFN2
 ::: ATV::cpu::semiempirical::GFN2::electric_field
 ::: ATV::cpu::semiempirical::GFN2::set_electric_field
