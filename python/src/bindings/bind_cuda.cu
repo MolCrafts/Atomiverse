@@ -14,7 +14,6 @@
 #endif
 #if defined(ATV_HAS_KSPACE) && defined(ATV_HAS_NEIGHBOR)
 #include "atomiverse/cuda/longrange/lj_pme.cuh"
-#include "bind_modules.h"
 #include "lj_pme_params.h"
 #endif
 #if defined(ATV_HAS_MD) || defined(ATV_HAS_MINIMIZER)
@@ -33,6 +32,7 @@
 #include "atomiverse/cuda/potentials/pair_gaussian_coul.cuh"
 #include "obc_bindings.h"
 #endif
+#include "bind_modules.h"
 #include "capture_stats.h"
 #include "deform_setter.h"
 #include "electrode_history.h"

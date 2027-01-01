@@ -1,6 +1,11 @@
 """Time periodic snapshots through the public API, including transfers.
 
-Run bulk.py cpu cuda for paired measurements or bulk.py cuda under Nsight Systems.
+Set OMP_NUM_THREADS, OPENBLAS_NUM_THREADS and MKL_NUM_THREADS to 1.
+Run bulk.py cpu cuda --cells 32 24 16 --samples 5 on one machine. Alternate
+whole calls after one warmup per device for each 49,152-site FCC snapshot
+(a = 4.07 Å, then uniform ±0.08 Å displacements with seed 17). The CPU
+implementation in the same build supplies the per-row reference. Run
+bulk.py cuda separately under Nsight Systems for the kernel breakdown.
 """
 
 import argparse
@@ -27,7 +32,8 @@ def measure(case, points, lengths, methods, samples):
     reference = None
     for sample in range(samples + 1):
         # Warm the CPU first so the first CUDA output already has a reference.
-        for device in sorted(methods, reverse=bool(sample % 2)):
+        for device in sorted(methods):
+            start_unix_ns = time.time_ns()
             start = time.perf_counter()
             volumes = methods[device].volumes(frame)
             elapsed = time.perf_counter() - start
@@ -45,6 +51,7 @@ def measure(case, points, lengths, methods, samples):
                 "device": device,
                 "sample": sample,
                 "warmup": sample == 0,
+                "start_unix_ns": start_unix_ns,
                 "t_s": elapsed,
                 "load": os.getloadavg(),
                 "total": float(values.sum()),
@@ -72,6 +79,8 @@ def main():
     args = parser.parse_args()
     if min(args.cells) < 1 or args.samples < 1:
         parser.error("cell counts and sample count must be positive")
+    if len(set(args.devices)) == 2 and args.samples < 3:
+        parser.error("paired timings require at least three samples per device")
     methods = {d: VoronoiVolume(device=d) for d in args.devices}
     basis = np.array([[0, 0, 0], [0, 1, 1], [1, 0, 1], [1, 1, 0]]) / 2
     origins = np.indices(args.cells).reshape(3, -1).T

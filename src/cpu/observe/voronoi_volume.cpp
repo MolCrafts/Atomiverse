@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/observe/voronoi_volume.h"
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/observe/internal/voronoi_site.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/internal/voronoi_snapshot.h"
@@ -20,6 +21,7 @@ namespace ATV::cpu
 
 namespace
 {
+using observe::internal::VoronoiSite;
 
 using Vec3 = std::array<double, 3>;
 /// Convex cell as independent face loops (no shared vertex indexing — faces
@@ -197,14 +199,13 @@ struct Plane
     Vec3 nrm;    ///< Unit normal (towards the neighbor image).
 };
 
-/// One linked list per periodic bin. Keep signed coordinates so that a small
-/// negative displacement is not rounded to zero by adding a large box length.
+/// One linked list per periodic bin.
 struct Bins
 {
     Vec3 lengths;
     double initial_range;
     std::array<int, 3> shape{};
-    std::vector<Vec3> sites;
+    std::vector<VoronoiSite> sites;
     std::vector<int> first, next;
 
     explicit Bins(const Frame& frame) : lengths{frame.box.length(0), frame.box.length(1), frame.box.length(2)}
@@ -214,7 +215,8 @@ struct Bins
         int count = 1;
         for (int d = 0; d < 3; ++d)
         {
-            shape[d] = static_cast<int>(std::clamp(lengths[d] / initial_range, 1.0, double(n / count)));
+            const int available = n / count;
+            shape[d] = static_cast<int>(std::clamp(lengths[d] / initial_range, 1.0, static_cast<double>(available)));
             count *= shape[d];
         }
         first.assign(count, -1);
@@ -225,36 +227,37 @@ struct Bins
         const auto z = frame.span(kAtom_z);
         for (int i = 0; i < n; ++i)
         {
-            sites[i] = {std::fmod(x[i], lengths[0]), std::fmod(y[i], lengths[1]), std::fmod(z[i], lengths[2])};
+            const Vec3 position{x[i], y[i], z[i]};
             int key = 0;
             for (int d = 0; d < 3; ++d)
-                key = key * shape[d] + bin(sites[i][d], d);
+            {
+                sites[i].index(d, position[d], lengths[d], shape[d]);
+                key = key * shape[d] + sites[i].bin(d);
+            }
             next[i] = std::exchange(first[key], i);
         }
-    }
-
-    [[nodiscard]] int bin(double x, int d) const
-    {
-        if (x < 0)
-            x += lengths[d];
-        return std::min(shape[d] - 1, static_cast<int>(x / lengths[d] * shape[d]));
     }
 
     /// Collect the next spherical shell in the infinite lattice of bins.
     void collect(int i, double inner, double outer, std::vector<Plane>& planes) const
     {
-        const Vec3& origin = sites[i];
-        std::array<int, 3> start{}, stop{};
+        const auto& origin = sites[i];
+        std::array<int, 3> start{};
+        std::array<int, 3> stop{};
         for (int d = 0; d < 3; ++d)
         {
-            const int span = static_cast<int>(std::ceil(std::min(1.0, outer / lengths[d]) * shape[d]));
-            const int center = bin(origin[d], d);
+            // Include the boundary bin even if a site at a seam rounded up.
+            const double reach = std::min(1.0, outer / lengths[d]) * shape[d];
+            const int span = std::min(shape[d], 1 + static_cast<int>(reach));
+            const int center = origin.bin(d);
             start[d] = center - span;
             stop[d] = center + span;
         }
         planes.clear();
         for (int a = start[0]; a <= stop[0]; ++a)
+        {
             for (int b = start[1]; b <= stop[1]; ++b)
+            {
                 for (int c = start[2]; c <= stop[2]; ++c)
                 {
                     const int index[3] = {a, b, c};
@@ -262,9 +265,9 @@ struct Bins
                     std::array<int, 3> image{};
                     for (int d = 0; d < 3; ++d)
                     {
-                        const int offset = (index[d] >= shape[d]) - (index[d] < 0);
+                        const int offset = index[d] < 0 ? -1 : static_cast<int>(index[d] >= shape[d]);
                         key = key * shape[d] + index[d] - offset * shape[d];
-                        image[d] = offset - (origin[d] < 0);
+                        image[d] = offset;
                     }
                     for (int j = first[key]; j >= 0; j = next[j])
                     {
@@ -272,11 +275,13 @@ struct Bins
                             continue;
                         Vec3 dr{};
                         for (int d = 0; d < 3; ++d)
-                            dr[d] = (sites[j][d] - origin[d]) + (image[d] + (sites[j][d] < 0)) * lengths[d];
+                            dr[d] = origin.displacement(sites[j], d, image[d], lengths[d]);
                         const double r = std::sqrt(dot3(dr, dr));
                         if (r < kCoincident)
+                        {
                             throw std::runtime_error("VoronoiVolume: coincident sites (rows " + std::to_string(i) +
                                                      ", " + std::to_string(j) + ")");
+                        }
                         // Beyond one period along any axis a closer image
                         // dominates everywhere in the self-image cuboid.
                         if (r <= inner || r > outer || std::abs(dr[0]) >= lengths[0] || std::abs(dr[1]) >= lengths[1] ||
@@ -285,6 +290,8 @@ struct Bins
                         planes.push_back({0.5 * r, {dr[0] / r, dr[1] / r, dr[2] / r}});
                     }
                 }
+            }
+        }
         std::ranges::sort(planes, {}, &Plane::dist);
     }
 };
@@ -305,6 +312,9 @@ void internal::validate_voronoi_snapshot(const Frame& frame)
         if (!(d > 0.0) || !std::isfinite(d))
             throw std::invalid_argument("VoronoiVolume: box edges must be > 0 [Å]");
     }
+
+    if (box.periodic() != std::array{true, true, true})
+        throw std::invalid_argument("VoronoiVolume: use a fully periodic box");
 
     auto x = frame.span(kAtom_x);
     auto y = frame.span(kAtom_y);
@@ -345,7 +355,10 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
             inner = outer;
             outer *= 2;
         } while (inner < 2 * rmax);
-        out[static_cast<std::size_t>(i)] = cell_volume(cell);
+        const double volume = cell_volume(cell);
+        if (!(volume > 0 && std::isfinite(volume)))
+            throw std::runtime_error("VoronoiVolume: invalid volume at row " + std::to_string(i));
+        out[static_cast<std::size_t>(i)] = volume;
     }
     return out;
 }

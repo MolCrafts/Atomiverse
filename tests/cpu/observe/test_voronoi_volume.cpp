@@ -100,7 +100,7 @@ TEST(VoronoiVolume, VolumesTileBoxForPerturbedLattice)
         sum += vi;
     }
     const double vbox = 8.0 * a * a * a;
-    EXPECT_NEAR(sum, vbox, vbox * 1e-8);
+    EXPECT_NEAR(sum, vbox, vbox * 1e-10);
 }
 
 TEST(VoronoiVolume, VolumesRejectsEmptyFrame)
@@ -118,6 +118,25 @@ TEST(VoronoiVolume, VolumesRejectsTriclinicBox)
     EXPECT_THROW((void)cpu::VoronoiVolume{}.volumes(f), std::invalid_argument);
 }
 
+TEST(VoronoiVolume, VolumesRejectsOpenAxes)
+{
+    auto f = frame_at({{1, 2, 3}}, 10, 4, 4);
+    f.box = cpu::Box(Mat3::diagonal(10, 4, 4), {true, false, true});
+    EXPECT_THROW((void)cpu::VoronoiVolume{}.volumes(f), std::invalid_argument);
+}
+
+TEST(VoronoiVolume, VolumesUseRelativeCoordinatesAtCoincidenceThreshold)
+{
+    // The input difference rounds before minimum imaging. Wrapping the
+    // endpoints separately reverses both decisions in double precision.
+    auto f = frame_at({{0.1, 0, 0}, {-29.900001, 0, 0}}, 10, 4, 4);
+    for (const double v : cpu::VoronoiVolume{}.volumes(f))
+        EXPECT_NEAR(v, 80, 1e-9);
+    f.span(kAtom_x)[0] = 10;
+    f.span(kAtom_x)[1] = 1e-6;
+    EXPECT_THROW((void)cpu::VoronoiVolume{}.volumes(f), std::runtime_error);
+}
+
 TEST(VoronoiVolume, VolumesRejectsCoincidentSites)
 {
     auto f = frame_at({{1.0, 1.0, 1.0}, {1.0, 1.0, 1.0}}, 10.0, 10.0, 10.0);
@@ -130,6 +149,7 @@ TEST(VoronoiVolume, VolumesExpandPastEmptyBinsAndWrapAcrossFaces)
     // the initial search. Each pair of bisectors spans half the two gaps.
     constexpr std::array<double, 12> x{0, 1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 66};
     std::vector<std::array<double, 3>> positions;
+    positions.reserve(x.size());
     for (std::size_t i = 0; i < x.size(); ++i)
         positions.push_back({x[i] + (i % 2 == 0 ? 200 : -100), 0, 0});
     const auto f = frame_at(positions, 100, 1, 1);
@@ -140,5 +160,21 @@ TEST(VoronoiVolume, VolumesExpandPastEmptyBinsAndWrapAcrossFaces)
         const double left = i == 0 ? x.back() - 100 : x[i - 1];
         const double right = i + 1 == x.size() ? x.front() + 100 : x[i + 1];
         EXPECT_NEAR(volumes[i], 0.5 * (right - left), 1e-9);
+    }
+}
+
+TEST(VoronoiVolume, VolumesBisectLongBoxesInEveryOrientation)
+{
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        std::array<double, 3> lengths{1, 1, 1};
+        lengths[axis] = 100000;
+        std::array<double, 3> second{};
+        second[axis] = -17;
+        const auto f = frame_at({{0, 0, 0}, second}, lengths[0], lengths[1], lengths[2]);
+        const auto volumes = cpu::VoronoiVolume{}.volumes(f);
+        ASSERT_EQ(volumes.size(), 2u);
+        for (const double v : volumes)
+            EXPECT_NEAR(v, 50000, 50000 * 1e-10);
     }
 }

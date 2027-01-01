@@ -15,6 +15,8 @@ pytestmark = pytest.mark.skipif(not hasattr(_cpp, "_CudaMD"), reason="needs ATV_
 
 
 def test_volumes_match_cpu_per_row():
+    cuda = VoronoiVolume(device="cuda")
+    assert isinstance(cuda, _cpp._CudaVoronoiVolume)
     rng = np.random.default_rng(17)
     basis = np.array([[0, 0, 0], [0, 1, 1], [1, 0, 1], [1, 1, 0]]) / 2
     fcc = np.vstack([basis + shift for shift in product(range(2), repeat=3)]) * 4.07
@@ -29,7 +31,9 @@ def test_volumes_match_cpu_per_row():
     for points, box in cases:
         frame = snapshot(points, box)
         cpu = VoronoiVolume().volumes(frame)
-        gpu = VoronoiVolume(device="cuda").volumes(frame)
+        gpu = cuda.volumes(frame)
+        assert np.all(np.isfinite(cpu)) and min(cpu) > 0
+        np.testing.assert_allclose(sum(cpu), np.prod(box), rtol=1e-10, atol=0)
         assert np.all(np.isfinite(gpu)) and min(gpu) > 0
         np.testing.assert_allclose(gpu, cpu, rtol=1e-9, atol=0)
         np.testing.assert_allclose(sum(gpu), np.prod(box), rtol=1e-10, atol=0)

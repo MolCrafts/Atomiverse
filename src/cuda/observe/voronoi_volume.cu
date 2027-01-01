@@ -1,4 +1,5 @@
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/observe/internal/voronoi_site.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/internal/voronoi_snapshot.h"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -9,12 +10,14 @@
 #include <climits>
 #include <cmath>
 #include <memory>
+#include <numbers>
 #include <string>
 
 namespace ATV::cuda
 {
 namespace
 {
+using observe::internal::VoronoiSite;
 constexpr int threads = 128;
 constexpr int max_planes = 512;
 constexpr int max_vertices = 64;
@@ -28,16 +31,9 @@ struct Grid
 {
     Point length;
     int bins[3];
-
-    __device__ int bin(double x, int d) const
-    {
-        if (x < 0)
-            x += length.v[d];
-        return min(bins[d] - 1, int(x / length.v[d] * bins[d]));
-    }
 };
 
-__global__ void index_sites(int n, Grid g, const StorageReal* xyz, Point* sites, int* keys, int* rows)
+__global__ void index_sites(int n, Grid g, const StorageReal* xyz, VoronoiSite* sites, int* keys, int* rows)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= n)
@@ -45,12 +41,8 @@ __global__ void index_sites(int n, Grid g, const StorageReal* xyz, Point* sites,
     int key = 0;
     for (int d = 0; d < 3; ++d)
     {
-        double l = g.length.v[d], x = xyz[d * n + i];
-        // Only bin lookup needs [0,L). Keep the signed remainder so a
-        // small negative separation survives at the coincidence cutoff.
-        x = fmod(x, l);
-        sites[i].v[d] = x;
-        key = key * g.bins[d] + g.bin(x, d);
+        sites[i].index(d, xyz[d * n + i], g.length.v[d], g.bins[d]);
+        key = key * g.bins[d] + sites[i].bin(d);
     }
     keys[i] = key;
     rows[i] = i;
@@ -83,24 +75,32 @@ __device__ double face_volume(const Plane* planes, int count, int face, Point le
     const Plane f = planes[face];
     int k = 0;
     for (int d = 1; d < 3; ++d)
+    {
         if (fabs(f.a.v[d]) > fabs(f.a.v[k]))
             k = d;
-    int u = (k + 1) % 3, v = (k + 2) % 3;
-    double h = f.half_norm2 / f.a.v[k], a = f.a.v[u] / f.a.v[k], b = f.a.v[v] / f.a.v[k];
-    double x = lengths.v[u] * 0.5, y = lengths.v[v] * 0.5;
+    }
+    const int u = (k + 1) % 3;
+    const int v = (k + 2) % 3;
+    const double h = f.half_norm2 / f.a.v[k];
+    const double a = f.a.v[u] / f.a.v[k];
+    const double b = f.a.v[v] / f.a.v[k];
+    const double x = lengths.v[u] * 0.5;
+    const double y = lengths.v[v] * 0.5;
     double2* polygon[] = {scratch, scratch + capacity};
     polygon[0][0] = {-x, -y};
     polygon[0][1] = {x, -y};
     polygon[0][2] = {x, y};
     polygon[0][3] = {-x, y};
-    int size = 4, side = 0;
+    int size = 4;
+    int side = 0;
     for (int j = 0; j < count; ++j)
     {
         if (j == face)
             continue;
         Plane p = planes[j];
         // Substitute z = h - a*x - b*y into this bisector.
-        double A = p.a.v[u] - p.a.v[k] * a, B = p.a.v[v] - p.a.v[k] * b;
+        const double A = p.a.v[u] - p.a.v[k] * a;
+        const double B = p.a.v[v] - p.a.v[k] * b;
         double C = p.half_norm2 - p.a.v[k] * h;
         double eps = 1e-9 * sqrt(2 * p.half_norm2);
         auto prev = polygon[side][size - 1];
@@ -164,18 +164,78 @@ struct MergeMeasure
     }
 };
 
-template <int lanes>
-__device__ void clip_cell(Grid g, double range, double diagonal, const Point* sites, const int* begin, const int* end,
-                          const int* rows, double* out, int* collision, int row, Plane* planes, int limit,
-                          double2* polygon, int capacity, int* queue)
+__device__ void collect_planes(Grid g, double range, const VoronoiSite* sites, const int* begin, const int* end,
+                               const int* rows, int* collision, int row, Plane* planes, int limit, int* count)
 {
+    const auto& origin = sites[row];
+    int width[3];
+    int start[3];
+    int total = 1;
+    for (int d = 0; d < 3; ++d)
+    {
+        int n = g.bins[d];
+        const double reach = fmin(1., range / g.length.v[d]) * n;
+        const int span = min(n, 1 + static_cast<int>(reach));
+        width[d] = 2 * span + 1;
+        start[d] = origin.bin(d) - span;
+        total *= width[d];
+    }
+    for (int idx = threadIdx.x; idx < total; idx += blockDim.x)
+    {
+        int q = idx;
+        int key = 0;
+        int shift[3];
+        for (int d = 0; d < 3; ++d)
+        {
+            const int bin = start[d] + q % width[d];
+            const int n = g.bins[d];
+            q /= width[d];
+            const int image = bin < 0 ? -1 : static_cast<int>(bin >= n);
+            shift[d] = image;
+            key = key * n + bin - image * n;
+        }
+        for (int pos = begin[key]; pos < end[key]; ++pos)
+        {
+            int j = rows[pos];
+            if (j == row)
+                continue;
+            Point a;
+            double r2 = 0;
+            for (int d = 0; d < 3; ++d)
+            {
+                const double dx = origin.displacement(sites[j], d, shift[d], g.length.v[d]);
+                a.v[d] = dx;
+                r2 += dx * dx;
+            }
+            if (sqrt(r2) < 1e-6)
+            {
+                atomicMin(collision + row, j);
+                continue;
+            }
+            // At |dx| >= L, shifting that image one period toward
+            // the origin is at least as close everywhere inside
+            // the self-image cuboid. Exclude even exact tangencies
+            // to avoid spurious sliver faces in thin boxes.
+            if (fabs(a.v[0]) >= g.length.v[0] || fabs(a.v[1]) >= g.length.v[1] || fabs(a.v[2]) >= g.length.v[2] ||
+                r2 > range * range)
+                continue;
+            int slot = atomicAdd(count, 1);
+            if (slot < limit)
+                planes[slot] = {a, 0.5 * r2};
+        }
+    }
+}
 
+template <int lanes>
+__device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSite* sites, const int* begin,
+                          const int* end, const int* rows, double* out, int* collision, int row, Plane* planes,
+                          int limit, double2* polygon, int capacity, int* queue)
+{
     __shared__ int count, overflow;
     using Reduce = cub::BlockReduce<CellMeasure, lanes>;
     __shared__ typename Reduce::TempStorage scratch;
     __shared__ CellMeasure cell;
     int lane = threadIdx.x;
-    Point origin = sites[row];
     if (lane < 6)
     {
         double l = g.length.v[lane / 2];
@@ -191,61 +251,7 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const Point* si
             overflow = 0;
         }
         __syncthreads();
-        int width[3], start[3], total = 1;
-        for (int d = 0; d < 3; ++d)
-        {
-            int n = g.bins[d];
-            int span = int(ceil(fmin(1., range / g.length.v[d]) * n));
-            width[d] = 2 * span + 1;
-            start[d] = g.bin(origin.v[d], d) - span;
-            total *= width[d];
-        }
-        for (int idx = lane; idx < total; idx += lanes)
-        {
-            int q = idx, key = 0;
-            int shift[3];
-            for (int d = 0; d < 3; ++d)
-            {
-                int bin = start[d] + q % width[d], n = g.bins[d];
-                q /= width[d];
-                int image = (bin >= n) - (bin < 0);
-                shift[d] = image - (origin.v[d] < 0);
-                key = key * n + bin - image * n;
-            }
-            for (int pos = begin[key]; pos < end[key]; ++pos)
-            {
-                int j = rows[pos];
-                if (j == row)
-                    continue;
-                Point a;
-                double r2 = 0;
-                for (int d = 0; d < 3; ++d)
-                {
-                    // Combine the bin image and both wraps in whole periods
-                    // before translating the relative coordinate.
-                    double x = sites[j].v[d];
-                    int periods = shift[d] + (x < 0);
-                    double dx = (x - origin.v[d]) + periods * g.length.v[d];
-                    a.v[d] = dx;
-                    r2 += dx * dx;
-                }
-                if (r2 < 1e-12)
-                {
-                    atomicMin(collision + row, j);
-                    continue;
-                }
-                // At |dx| >= L, shifting that image one period toward
-                // the origin is at least as close everywhere inside
-                // the self-image cuboid. Exclude even exact tangencies
-                // to avoid spurious sliver faces in thin boxes.
-                if (fabs(a.v[0]) >= g.length.v[0] || fabs(a.v[1]) >= g.length.v[1] || fabs(a.v[2]) >= g.length.v[2] ||
-                    r2 > range * range)
-                    continue;
-                int slot = atomicAdd(&count, 1);
-                if (slot < limit)
-                    planes[slot] = {a, 0.5 * r2};
-            }
-        }
+        collect_planes(g, range, sites, begin, end, rows, collision, row, planes, limit, &count);
         __syncthreads();
         if (count <= limit)
         {
@@ -262,9 +268,13 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const Point* si
             if (!lane)
             {
                 if (queue)
+                {
                     queue[1 + atomicAdd(queue, 1)] = row;
+                }
                 else
+                {
                     out[row] = -1;
+                }
             }
             return;
         }
@@ -279,7 +289,7 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const Point* si
     }
 }
 
-__global__ void volumes_kernel(Grid g, double range, double diagonal, const Point* sites, const int* begin,
+__global__ void volumes_kernel(Grid g, double range, double diagonal, const VoronoiSite* sites, const int* begin,
                                const int* end, const int* rows, double* out, int* collision, int* queue)
 {
     __shared__ Plane planes[max_planes];
@@ -291,11 +301,11 @@ __global__ void volumes_kernel(Grid g, double range, double diagonal, const Poin
 // At most two undominated images per axis per other site. Each
 // half-space can add at most one vertex to a convex rectangle.
 constexpr int spill_threads = 32;
-__global__ void retry_cells(Grid g, double range, double diagonal, const Point* sites, const int* begin, const int* end,
-                            const int* rows, double* out, int* collision, const int* queue, Plane* planes, int limit,
-                            double2* polygons, int capacity, int* next)
+__global__ void retry_cells(Grid g, double range, double diagonal, const VoronoiSite* sites, const int* begin,
+                            const int* end, const int* rows, double* out, int* collision, const int* queue,
+                            Plane* planes, int limit, double2* polygons, int capacity, int* next)
 {
-    auto block = size_t(blockIdx.x);
+    auto block = static_cast<size_t>(blockIdx.x);
     auto lane = block * spill_threads + threadIdx.x;
     for (int i = blockIdx.x; i < queue[0]; i += gridDim.x)
     {
@@ -317,7 +327,7 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
     int bins = 1;
     for (int d = 0; d < 3; ++d)
     {
-        grid.bins[d] = std::clamp(int(std::min(double(n), l[d] / spacing)), 1, n / bins);
+        grid.bins[d] = std::clamp(static_cast<int>(std::min(static_cast<double>(n), l[d] / spacing)), 1, n / bins);
         bins *= grid.bins[d];
     }
     if (n > (INT_MAX - 10) / 8)
@@ -331,12 +341,12 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
     const auto largest = stride(max_images, max_images + 4);
     const auto arena = std::clamp(size_t{128} << 20, largest, largest * n);
     const auto bytes = n * sizeof(StorageReal);
-    double* data = nullptr;
-    ATV_CUDA_CHECK(device_malloc(&data, arena + 4ULL * n * sizeof(double) + 3 * bytes +
+    unsigned char* data = nullptr;
+    ATV_CUDA_CHECK(device_malloc(&data, arena + n * (sizeof(VoronoiSite) + sizeof(double)) + 3 * bytes +
                                             (2ULL * bins + 7ULL * n + 2) * sizeof(int)));
-    std::unique_ptr<double, decltype(&cudaFree)> storage(data, cudaFree);
+    std::unique_ptr<unsigned char, decltype(&cudaFree)> storage(data, cudaFree);
     auto* planes = reinterpret_cast<Plane*>(data);
-    auto* sites = reinterpret_cast<Point*>(data + arena / sizeof(double));
+    auto* sites = reinterpret_cast<VoronoiSite*>(data + arena);
     auto* out = reinterpret_cast<double*>(sites + n);
     auto* xyz = reinterpret_cast<StorageReal*>(out + n);
     auto* begin = reinterpret_cast<int*>(xyz + 3 * n);
@@ -367,7 +377,7 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
     ATV_CUDA_CHECK(cudaGetLastError());
     // Start with twice the circumradius of a cube of volume V/N.
     // clip_cell expands this bound whenever the actual vertices require it.
-    double range = std::max(1e-6, std::sqrt(3.0) * spacing);
+    double range = std::max(1e-6, std::numbers::sqrt3 * spacing);
     volumes_kernel<<<n, threads>>>(grid, range, diagonal, sites, begin, end, order, out, collision, queue);
     ATV_CUDA_CHECK(cudaGetLastError());
     auto* next = queue + n + 1;
@@ -375,8 +385,8 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
     int capacity = std::min(2 * max_vertices, max_images + 4);
     while (true)
     {
-        const int blocks = std::min(size_t(n), arena / stride(limit, capacity));
-        auto* polygons = reinterpret_cast<double2*>(planes + size_t(blocks) * limit);
+        const int blocks = static_cast<int>(std::min(static_cast<size_t>(n), arena / stride(limit, capacity)));
+        auto* polygons = reinterpret_cast<double2*>(planes + static_cast<size_t>(blocks) * limit);
         bool last = limit == max_images && capacity >= max_images + 4;
         if (!last)
             ATV_CUDA_CHECK(cudaMemsetAsync(next, 0, sizeof(int)));
@@ -386,8 +396,8 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
         if (last)
             break;
         std::swap(queue, next);
-        limit = std::min<long long>(4LL * limit, max_images);
-        capacity = std::min(4LL * capacity, 4LL + max_images);
+        limit = static_cast<int>(std::min<long long>(4LL * limit, max_images));
+        capacity = static_cast<int>(std::min(4LL * capacity, 4LL + max_images));
     }
     std::vector<double> result(n);
     std::vector<int> partner(n);
@@ -395,12 +405,18 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
     ATV_CUDA_CHECK(cudaMemcpyAsync(partner.data(), collision, n * sizeof(int), cudaMemcpyDeviceToHost));
     ATV_CUDA_CHECK(cudaStreamSynchronize(nullptr));
     for (int i = 0; i < n; ++i)
+    {
         if (partner[i] < n)
+        {
             throw std::runtime_error("VoronoiVolume: coincident sites (rows " + std::to_string(i) + ", " +
                                      std::to_string(partner[i]) + ")");
+        }
+    }
     for (double value : result)
+    {
         if (!(value > 0 && std::isfinite(value)))
             throw std::runtime_error("VoronoiVolume: cell workspace exhausted or invalid volume");
+    }
     return result;
 }
 } // namespace ATV::cuda

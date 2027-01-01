@@ -62,7 +62,11 @@ TEST(VoronoiVolume, VolumesRetryDenseSlabs)
         f.span(ATV::kAtom_y)[i] = 0;
         f.span(ATV::kAtom_z)[i] = 0;
     }
-    auto volumes = ATV::cuda::VoronoiVolume{}.volumes(f);
+    const auto reference = ATV::cpu::VoronoiVolume{}.volumes(f);
+    const auto volumes = ATV::cuda::VoronoiVolume{}.volumes(f);
+    ASSERT_EQ(volumes.size(), 514u);
+    ASSERT_EQ(reference.size(), volumes.size());
+    double total = 0;
     for (int i = 0; i < 514; ++i)
     {
         double expected = i == 0 || i == 513 ? 497440. : 10.;
@@ -75,7 +79,10 @@ TEST(VoronoiVolume, VolumesRetryDenseSlabs)
             expected = 5000 * (right - left);
         }
         EXPECT_NEAR(volumes[i], expected, 1e-6);
+        EXPECT_NEAR(volumes[i], reference[i], 1e-9 * reference[i]);
+        total += volumes[i];
     }
+    EXPECT_NEAR(total, 1e6, 1e-10 * 1e6);
 }
 
 TEST(VoronoiVolume, VolumesMatchPerturbedPeriodicCellsAndRejectCorruptedRow)
@@ -86,7 +93,8 @@ TEST(VoronoiVolume, VolumesMatchPerturbedPeriodicCellsAndRejectCorruptedRow)
     {
         f.span(ATV::kAtom_x)[i] = 3 * (i % 3) + 0.2 * std::sin(1.7 * i);
         f.span(ATV::kAtom_y)[i] = 4 * (i / 3 % 3) + 0.3 * std::cos(2.1 * i);
-        f.span(ATV::kAtom_z)[i] = 5 * (i / 9) + 0.4 * std::sin(0.7 * i);
+        const int layer = i / 9;
+        f.span(ATV::kAtom_z)[i] = 5 * layer + 0.4 * std::sin(0.7 * i);
     }
     const auto reference = ATV::cpu::VoronoiVolume{}.volumes(f);
     const auto result = ATV::cuda::VoronoiVolume{}.volumes(f);

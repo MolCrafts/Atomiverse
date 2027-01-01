@@ -39,12 +39,12 @@ class VoronoiVolume
     VoronoiVolume() = default;
 
     /// @brief Voronoi cell volume of every atom in `frame`.
-    /// @param frame System snapshot; positions [Å], orthorhombic box.
+    /// @param frame Fully periodic orthorhombic snapshot with positions and box edges in Å.
     /// @return Per-row cell volumes [Å³] (size = frame nlocal); their sum
     ///         equals the box volume.
     /// @throws std::invalid_argument on an empty frame, a nonfinite position,
-    ///         a non-orthorhombic box, or a non-positive box edge.
-    /// @throws std::runtime_error on coincident sites (separation < 1e-6 Å).
+    ///         an open axis, a tilted box or a non-positive or nonfinite edge.
+    /// @throws std::runtime_error on coincident sites (separation < 1e-6 Å) or an invalid volume.
     [[nodiscard]] std::vector<double> volumes(const Frame& frame) const;
 };
 

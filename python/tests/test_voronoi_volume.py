@@ -25,20 +25,13 @@ def snapshot(points, lengths=(10, 4, 4), style="metal"):
     return frame
 
 
-@pytest.fixture(
-    params=[
-        "cpu",
-        pytest.param(
-            "cuda",
-            marks=pytest.mark.skipif(not hasattr(_cpp, "_CudaMD"), reason="needs ATV_BUILD_CUDA"),
-        ),
-    ]
-)
+@pytest.fixture(params=["cpu", "cuda"] if hasattr(_cpp, "_CudaMD") else ["cpu"])
 def method(request):
     return VoronoiVolume(device=request.param)
 
 
 def test_volumes_fcc(method):
+    # Translation symmetry gives four equal shares of each 4.07 Å conventional cube.
     basis = np.array([[0, 0, 0], [0, 1, 1], [1, 0, 1], [1, 1, 0]]) / 2
     points = np.vstack([basis + shift for shift in product(range(2), repeat=3)]) * 4.07
     for rows in (points, np.random.default_rng(42).permutation(points)):
@@ -62,6 +55,15 @@ def test_volumes_follow_input_rows(method):
             np.testing.assert_array_equal(np.asarray(frame["atoms"][axis]), values)
 
 
+def test_volumes_detect_finite_coordinate_corruption(method):
+    # The middle site has moved from x = 2 Å. A box sum alone cannot catch this.
+    volumes = method.volumes(snapshot([[0, 2, 2], [2.25, 2, 2], [5, 2, 2]]))
+    np.testing.assert_allclose(sum(volumes), 160, rtol=1e-10, atol=0)
+    with pytest.raises(AssertionError):
+        np.testing.assert_allclose(volumes, [56, 40, 64], rtol=0, atol=1e-9)
+    np.testing.assert_allclose(volumes, [58, 40, 62], rtol=0, atol=1e-9)
+
+
 def test_volumes_periodic_images_in_nanometers(method):
     frame = snapshot([[1, 0, 0], [0.2, -0.4, 0], [0.5, 0, 0.4]], [1, 0.4, 0.4], "nano")
     np.testing.assert_allclose(method.volumes(frame), [56, 40, 64], rtol=0, atol=1e-9)
@@ -80,6 +82,12 @@ def test_volumes_reject_invalid_geometry(method):
     with pytest.raises(ValueError, match="box edges"):
         method.volumes(snapshot([[0, 0, 0]], None))
     frame = snapshot([[0, 0, 0]])
+    frame.box = molpy.Box.ortho([10, 4, 4], pbc=[True, True, False])
+    with pytest.raises(RuntimeError, match="periodicity"):
+        method.volumes(frame)
+    frame.box = molpy.Box.cube(4, origin=[1, 0, 0])
+    with pytest.raises(RuntimeError, match="nonzero box origin"):
+        method.volumes(frame)
     frame.box = molpy.Box.from_lengths_tilts([4, 4, 4], [0.2, 0, 0])
     with pytest.raises(ValueError, match="orthorhombic"):
         method.volumes(frame)
@@ -103,9 +111,9 @@ def test_volumes_require_coordinates(method):
         method.volumes(snapshot([[1, 2]]))
 
 
-@pytest.mark.parametrize("distance", [1.0000000001e-6, -1.0000000001e-6])
-def test_volumes_split_sites_just_above_coincidence_cutoff(method, distance):
-    frame = snapshot([[0, 0, 0], [distance, 0, 0]])
+@pytest.mark.parametrize("x0, x1", [(0, 1e-6), (0, 1.0000000001e-6), (0, -1.0000000001e-6), (0.1, -29.900001)])
+def test_volumes_split_sites_at_or_above_coincidence_cutoff(method, x0, x1):
+    frame = snapshot([[x0, 0, 0], [x1, 0, 0]])
     np.testing.assert_allclose(method.volumes(frame), [80, 80], rtol=1e-9, atol=0)
 
 
