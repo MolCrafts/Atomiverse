@@ -37,13 +37,15 @@ namespace ATV::cpu::semiempirical
 class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::NeighborConsumer
 {
   public:
-    /// @brief Construct a closed-shell method.
-    /// @param boundary Minimum-image molecule (default) or a three-dimensional insulating lattice.
+    /// @brief Construct a spin-unpolarized method.
+    /// @param boundary Minimum-image molecule (default) or a three-dimensional lattice.
     /// @param sk_set Slater–Koster parameters. Only mio-1-1 supports a lattice.
     /// @param charge Molecular charge [e]. Positive removes electrons. A lattice must be neutral.
-    /// @param electronic_temperature Electronic temperature [K]. Positive values select molecular
-    ///        Fermi-Dirac filling at fixed electron count. The reported energy is then the Mermin
-    ///        free energy and forces are its negative gradient at constant temperature.
+    /// @param electronic_temperature Electronic temperature [K]. At 0 K a lattice requires an even
+    ///        electron count and a global gap above 1e-8 Hartree. At positive temperature
+    ///        Fermi-Dirac filling fixes the total electron count with one chemical potential
+    ///        across all k points. Only a thermal lattice may have an odd count. The energy,
+    ///        forces and lattice stress then refer to the Mermin free energy at fixed temperature.
     explicit DFTB0(DftbBoundary boundary = DftbBoundary::cluster, DftbSkSet sk_set = DftbSkSet::MioSketch,
                    int charge = 0, double electronic_temperature = 0.);
     /// @brief Signed charge used to fill the molecular orbitals.
@@ -122,7 +124,7 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
     void build(const BuildContext& ctx) override;
     /// @brief Accumulate energy and requested forces; overwrite atomic charges.
     /// @param ctx Parent launch context.
-    /// @throws std::invalid_argument if atom, orbital or occupied counts changed since build.
+    /// @throws std::invalid_argument if atom, orbital or electron counts changed since build.
     void launch(const LaunchContext& ctx) override;
 
     [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }

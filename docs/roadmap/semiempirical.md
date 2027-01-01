@@ -86,6 +86,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | DFTB3 molecular Fermi filling | ✓ | ○ | Restricted molecular 3ob-3-1 with DampXH and full third order. DFTB+ 26.1 pins cover occupations, charges, TS, internal and Mermin energies and forces at 0 K, 300 K and 10000 K. [evidence](../../tests/cpu/semiempirical/test_dftb3.cpp) |
 | DFTB2 molecular SKF import | ✓ | ○ | [evidence](../../tests/cpu/semiempirical/test_slater_koster_set.cpp) |
 | DFTB0 molecular Fermi filling | ✓ | ○ | Molecular mio-1-1 and 3ob-3-1 at fixed electron count. Occupations, entropy, internal and Mermin free energies, Mulliken charges and analytic forces. [evidence](../../tests/cpu/semiempirical/test_dftb0.cpp) |
+| DFTB0 periodic Fermi filling | ✓ | ○ | Neutral mio-1-1 cells with one chemical potential at positive temperature. DFTB+ 26.1 occupations, entropy, internal and free energies, charges, forces and stress at Γ and on folded, full and shifted meshes. [evidence](../../tests/cpu/semiempirical/test_dftb0.cpp) |
 | DFTB2 molecular electric field | ✓ | ○ | Static field during SCC with mio-1-1 and 3ob-3-1. Energy shifts, Mulliken charges and forces against DFTB+ 26.1. [evidence](../../tests/cpu/semiempirical/test_dftb2_scc.cpp) |
 | DFTB2 valence electron count | ✓ | ○ | At 0 K, mio and 3ob report both spins even when orbital occupations are empty. DFTB+ 26.1 reference charges cover NO, O2, H2+ and a periodic H2 cell on full and folded meshes. [evidence](../../tests/cpu/semiempirical/test_dftb2.cpp) |
 
