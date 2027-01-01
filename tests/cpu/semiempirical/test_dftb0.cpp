@@ -7,8 +7,10 @@
 #include <cmath>
 #include <limits>
 #include <numeric>
+#include <span>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -65,6 +67,12 @@ TEST(DFTB0, LaunchRequiresRebuildWhenOccupationChanges)
         ctx.frame.span(kAtom_atomic_number)[i] = frame.span(kAtom_atomic_number)[i];
     DFTB0 method(DftbBoundary::lattice);
     method.build({ctx.runtime, ctx.frame});
+    DFTB0 hot(DftbBoundary::lattice, DftbSkSet::MioSketch, 0, 6000.);
+    ctx.frame.span(kAtom_atomic_number)[0] = 6;
+    hot.build({ctx.runtime, ctx.frame});
+    // C -> N preserves the orbitals and the number of complete pairs.
+    ctx.frame.span(kAtom_atomic_number)[0] = 7;
+    EXPECT_THROW(hot.launch(ctx), std::invalid_argument);
     // O -> C preserves the six orbitals but changes the occupied count from four to three.
     ctx.frame.span(kAtom_atomic_number)[0] = 6;
     EXPECT_THROW(method.launch(ctx), std::invalid_argument);
@@ -144,6 +152,8 @@ TEST(DFTB0, ConstructorRejectsInvalidTablesAndThreeObLattice)
     EXPECT_EQ(DFTB0().sk_set(), DftbSkSet::MioSketch);
     EXPECT_THROW(DFTB0(DftbBoundary::cluster, static_cast<DftbSkSet>(99)), std::invalid_argument);
     EXPECT_THROW(DFTB0(DftbBoundary::lattice, DftbSkSet::ThreeOb), std::invalid_argument);
+    EXPECT_THROW(DFTB0(DftbBoundary::lattice, DftbSkSet::ThreeOb, 0, 300.), std::invalid_argument);
+    EXPECT_THROW(DFTB0(DftbBoundary::lattice, DftbSkSet::MioSketch, 1, 300.), std::invalid_argument);
 }
 
 TEST(DFTB0, CalcForcesThreeObUsesOnlyTheNearestImage)
@@ -566,4 +576,165 @@ TEST(DFTB0, CalcForcesMatchesThermalHydrogenRing)
             EXPECT_NEAR(frame.span(kAtom_fz)[i], ref.forces[i][2] * force_unit, 1e-4);
         }
     }
+}
+
+namespace
+{
+// DFTB+ 26.1 (nompi 101), mio-1-1 H:s, SCC=No, neutral, RelativelyRobust,
+// Fermi 0.01900086938073367 Ha (6000 K), IndependentKFilling=No.
+// Cartesian coordinates and lattice vectors in Bohr. Use the same skew cell
+// for the single H test, where all bonds are to images of the one site.
+constexpr double bohr = 1. / 1.8897261245650618;
+cpu::Frame periodic_hydrogen(int atoms)
+{
+    constexpr double xyz[][3] = {{1., 1., 1.}, {2.93, 1.06, 1.}, {2.89, 3.04, 1.09}, {.96, 3., .94}};
+    auto cell = Mat3::diagonal(5.4 * bohr, 6.3 * bohr, 7.5 * bohr);
+    cell(0, 1) = .45 * bohr;
+    cell(0, 2) = -.31 * bohr;
+    cell(1, 2) = .28 * bohr;
+    cpu::Frame frame(atoms);
+    frame.box = cpu::Box(cell);
+    for (int i = 0; i < atoms; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_x)[i] = xyz[i][0] * bohr;
+        frame.span(kAtom_y)[i] = xyz[i][1] * bohr;
+        frame.span(kAtom_z)[i] = xyz[i][2] * bohr;
+    }
+    return frame;
+}
+} // namespace
+
+TEST(DFTB0, CalcForcesFillsPeriodicBandsAtOneChemicalPotential)
+{
+    // KPointsAndWeights along x in band.out order: Gamma, (-1/3,0),
+    // (-1/3,0,1/3), -1/4. Each record stores detailed.out Total energy,
+    // results.tag mermin_energy, detailed.out TS divided by kT, then
+    // results.tag gross_atomic_charges, forces (xyz per site), stress
+    // (indices 0,4,8,1,2,5), eigenvalues and filling (band fastest).
+    // Units eV, e, Angstrom and k_B using 27.211386245988 eV/Ha. The
+    // derivative bounds include radial interpolation differences. Check N
+    // against exact neutrality even where the reference rounds the count.
+    struct Sampling
+    {
+        electronic::MonkhorstPack mesh;
+        std::vector<double> weights;
+    };
+    const Sampling cases[] = {{{}, {1.}},
+                              {{.mesh = {3, 1, 1}}, {2. / 3, 1. / 3}},
+                              {{.mesh = {3, 1, 1}, .time_reversal = false}, {1. / 3, 1. / 3, 1. / 3}},
+                              {{.mesh = {2, 1, 1}}, {1.}}};
+    atv_test::Reference in("dftb0_fermi_periodic");
+    auto frame = periodic_hydrogen(4);
+    DFTB0 method(DftbBoundary::lattice, DftbSkSet::MioSketch, 0, 6000.);
+    double folded = 0.;
+    for (const auto& [mesh, weights] : cases)
+    {
+        SCOPED_TRACE(weights.size());
+        double internal, free, entropy;
+        std::array<double, 4> charges;
+        std::array<double, 12> forces;
+        std::array<double, 6> stress;
+        std::vector<double> bands(4 * weights.size()), occupations(bands.size());
+        std::span eps(bands), filling(occupations);
+        in(internal, free, entropy, charges, forces, stress, eps, filling);
+        method.set_k_points(mesh);
+        EXPECT_EQ(method.neighbor_cutoff(), 0.);
+        const auto result = method.calc_energy(frame);
+        EXPECT_TRUE(result.converged);
+        EXPECT_GT(method.neighbor_cutoff(), 0.);
+        EXPECT_NEAR(result.energy_ha * 27.211386245988, free, 1e-5);
+        EXPECT_NEAR(frame.meta.get(kEnergy), free, 1e-5);
+        EXPECT_NEAR(method.last_internal_energy(), internal, 1e-5);
+        EXPECT_NEAR(method.last_entropy(), entropy, 1e-5);
+        EXPECT_NEAR(method.last_internal_energy() - method.last_energy(),
+                    6000 * (1.380649e-23 / 1.602176634e-19) * method.last_entropy(), 1e-12);
+        const auto occ = method.last_occupations();
+        const auto energies = method.last_eigenvalues();
+        ASSERT_EQ(occ.size(), occupations.size());
+        ASSERT_EQ(energies.size(), weights.size());
+        double count = 0.;
+        for (std::size_t k = 0; k < weights.size(); ++k)
+        {
+            ASSERT_EQ(energies[k].size(), 4u);
+            for (std::size_t i = 0; i < 4; ++i)
+            {
+                const auto j = 4 * k + i;
+                EXPECT_NEAR(energies[k][i], bands[j], 1e-5);
+                EXPECT_NEAR(occ[j], occupations[j], 1e-5);
+                count += weights[k] * occ[j];
+            }
+        }
+        EXPECT_NEAR(count, 4., 1e-9);
+        EXPECT_NEAR(method.last_electron_count(), 4., 1e-9);
+        if (weights.size() == 2)
+        {
+            EXPECT_GT(occ[2], .1);
+            EXPECT_LT(occ[2], 1.);
+            EXPECT_GT(std::accumulate(occ.begin(), occ.begin() + 4, 0.), 4.3);
+            EXPECT_LT(std::accumulate(occ.begin() + 4, occ.end(), 0.), 3.4);
+            folded = method.last_energy();
+        }
+        if (weights.size() == 3)
+            EXPECT_NEAR(method.last_energy(), folded, 1e-12);
+
+        method.calc_forces(frame);
+        EXPECT_NEAR(method.last_energy(), free, 1e-5);
+        const auto q = method.last_charges();
+        ASSERT_EQ(q.size(), 4u);
+        EXPECT_NEAR(std::accumulate(q.begin(), q.end(), 0.), 0., 1e-9);
+        for (std::size_t i = 0; i < 4; ++i)
+        {
+            EXPECT_NEAR(q[i], charges[i], 1e-5);
+            EXPECT_NEAR(frame.span(kAtom_fx)[i], forces[3 * i], 1e-4);
+            EXPECT_NEAR(frame.span(kAtom_fy)[i], forces[3 * i + 1], 1e-4);
+            EXPECT_NEAR(frame.span(kAtom_fz)[i], forces[3 * i + 2], 1e-4);
+        }
+        const auto tensor = method.calc_stress(frame);
+        EXPECT_NEAR(method.last_energy(), free, 1e-5);
+        for (std::size_t i = 0; i < stress.size(); ++i)
+            EXPECT_NEAR(tensor[i], stress[i], 1e-5);
+    }
+}
+
+TEST(DFTB0, CalcStressAllowsOddNeutralLatticeOnlyAtPositiveTemperature)
+{
+    auto frame = periodic_hydrogen(1);
+    DFTB0 cold(DftbBoundary::lattice);
+    EXPECT_THROW(cold.calc_energy(frame), std::invalid_argument);
+    DFTB0 method(DftbBoundary::lattice, DftbSkSet::MioSketch, 0, 6000.);
+    method.set_k_points({.mesh = {3, 1, 1}});
+    const auto stress = method.calc_stress(frame);
+    // DFTB+ 26.1, same folded input and units as H4.
+    EXPECT_NEAR(method.last_energy(), -7.3281850828062, 1e-5);
+    EXPECT_NEAR(method.last_electron_count(), 1., 1e-9);
+    const auto occ = method.last_occupations();
+    ASSERT_EQ(occ.size(), 2u);
+    EXPECT_NEAR(occ[0], .849137508487781, 1e-5);
+    EXPECT_NEAR(occ[1], 1.30172498302444, 1e-5);
+    EXPECT_NEAR((2 * occ[0] + occ[1]) / 3, 1., 1e-9);
+    EXPECT_NEAR(stress[0], -.00812261681452, 1e-5);
+}
+
+TEST(DFTB0, CalcEnergyResolvesDegenerateLatticeOnlyAtPositiveTemperature)
+{
+    // DFTB+ 26.1, Gamma, 2 Bohr H4 square, 8 x 8 x 9 Bohr cell.
+    auto frame = periodic_hydrogen(4);
+    frame.box = cpu::Box::orthorhombic(8 * bohr, 8 * bohr, 9 * bohr);
+    for (int i = 0; i < 4; ++i)
+    {
+        frame.span(kAtom_x)[i] = (i == 1 || i == 2 ? 3 : 1) * bohr;
+        frame.span(kAtom_y)[i] = (i >= 2 ? 3 : 1) * bohr;
+        frame.span(kAtom_z)[i] = bohr;
+    }
+    DFTB0 cold(DftbBoundary::lattice);
+    EXPECT_THROW(cold.calc_energy(frame), std::runtime_error);
+    DFTB0 hot(DftbBoundary::lattice, DftbSkSet::MioSketch, 0, 6000.);
+    hot.calc_energy(frame);
+    EXPECT_NEAR(hot.last_energy(), -30.777751053536292, 1e-5);
+    const auto occ = hot.last_occupations();
+    ASSERT_EQ(occ.size(), 4u);
+    EXPECT_NEAR(occ[1], 1.00000273491372, 1e-5);
+    EXPECT_NEAR(occ[1], occ[2], 1e-12);
 }

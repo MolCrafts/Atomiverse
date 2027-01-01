@@ -41,12 +41,14 @@ class Dftb2Filling
     }
 
     /// Return the chemical potential [eV] for thermal charge screening only.
-    std::optional<double> fill(int pairs)
+    std::optional<double> fill(double pairs)
     {
         constexpr auto fd = ATV::electronic::Smearing::fermi_dirac;
         const double target = 2. * pairs;
-        if (pairs < 0 || pairs > bands_)
+        if (!std::isfinite(pairs) || pairs < 0 || pairs > bands_)
             throw std::invalid_argument("DFTB2: electron count outside orbital capacity");
+        if (std::trunc(target) != target || (width_ == 0. && std::trunc(pairs) != pairs))
+            throw std::invalid_argument("DFTB: require whole electrons and, at zero temperature, whole pairs");
         const bool thermal = width_ != 0. && pairs > 0 && pairs < bands_;
         double mu = 0;
         if (!thermal)
@@ -59,7 +61,7 @@ class Dftb2Filling
             }
             else
             {
-                fill_zero(pairs);
+                fill_zero(static_cast<int>(pairs));
             }
         }
         else
@@ -118,6 +120,11 @@ class Dftb2Filling
     [[nodiscard]] double width() const { return width_; }
     [[nodiscard]] int bands() const { return bands_; }
     [[nodiscard]] int active_columns(std::size_t k) const { return active_[k]; }
+    [[nodiscard]] std::span<const double> column_scales(std::size_t k) const
+    {
+        return {scales_.data() + k * bands_, static_cast<std::size_t>(active_[k])};
+    }
+
     // Traverse the contiguous dimension of the real Gamma and complex Bloch matrices.
     void scale_columns(std::size_t k, linalg::RealMatrix& c) const
     {
@@ -131,7 +138,7 @@ class Dftb2Filling
 
     void scale_columns(std::size_t k, linalg::CplxMatrix& c) const
     {
-        const auto* scales = scales_.data() + k * bands_;
+        const auto scales = column_scales(k);
         for (int mu = 0; mu < bands_; ++mu)
         {
             for (int o = 0; o < active_[k]; ++o)

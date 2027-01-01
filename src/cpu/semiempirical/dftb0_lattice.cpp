@@ -30,10 +30,9 @@ bool real_phases(const cpu::electronic::KPoint& point)
 }
 } // namespace
 
-Dftb0Lattice::RealSolve::RealSolve(std::size_t n) : solver(n)
+Dftb0Lattice::RealSolve::RealSolve(std::size_t n, std::size_t slots) : solver(n), h(slots)
 {
     eps.resize({n});
-    h.resize({n, n});
     s.resize({n, n});
     p.resize({n, n});
 }
@@ -41,17 +40,17 @@ Dftb0Lattice::RealSolve::RealSolve(std::size_t n) : solver(n)
 // ZHEEVD keeps n reflectors' coefficients and n² tridiagonal eigenvector
 // entries in WORK. Leave ZUNMTR room for a 64-column panel instead of
 // the minimum one column so it can apply reflectors with level-3 BLAS.
-Dftb0Lattice::ComplexSolve::ComplexSolve(std::size_t n)
-    : h(n * n), s(n * n), p(n * n), work(n * n + n + 64 * n), rwork(1 + 5 * n + 2 * n * n), iwork(3 + 5 * n)
+Dftb0Lattice::ComplexSolve::ComplexSolve(std::size_t n, std::size_t slots)
+    : h(slots), s(n * n), p(n * n), work(n * n + n + 64 * n), rwork(1 + 5 * n + 2 * n * n), iwork(3 + 5 * n)
 {
 }
 
-void Dftb0Lattice::ComplexSolve::diagonalize(int n, int occupied, double* eps)
+void Dftb0Lattice::ComplexSolve::diagonalize(Complex* matrix, int n, int columns, double* eps)
 {
     int info = 0;
     const int type = 1;
     auto* l = reinterpret_cast<double*>(s.data());
-    auto* c = reinterpret_cast<double*>(h.data());
+    auto* c = reinterpret_cast<double*>(matrix);
     zpotrf_("L", &n, l, &n, &info);
     if (info)
         throw std::runtime_error("DFTB0: overlap is not positive definite");
@@ -66,21 +65,39 @@ void Dftb0Lattice::ComplexSolve::diagonalize(int n, int occupied, double* eps)
     if (info)
         throw std::runtime_error("DFTB0: complex diagonalization failed");
     const double one[] = {1, 0};
-    ztrsm_("L", "L", "C", "N", &n, &occupied, one, l, &n, c, &n);
+    ztrsm_("L", "L", "C", "N", &n, &columns, one, l, &n, c, &n);
 }
 
-Dftb0Lattice::Dftb0Lattice(const std::vector<const Row*>& elements, const std::vector<int>& offsets, int occupied,
-                           const ATV::electronic::MonkhorstPack& mesh)
-    : el_(elements), offsets_(offsets), occupied_(occupied), points_(cpu::electronic::sample_kpoints(mesh))
+Dftb0Lattice::Dftb0Lattice(const std::vector<const Row*>& elements, const std::vector<int>& offsets, int electrons,
+                           const ATV::electronic::MonkhorstPack& mesh, double width_ev)
+    : el_(elements), offsets_(offsets), electrons_(electrons)
 {
     const auto n = static_cast<std::size_t>(offsets.back());
     if (1. + 6. * n + 2. * n * n > std::numeric_limits<int>::max())
         throw std::invalid_argument("DFTB0: lattice exceeds dense solver dimensions");
+    if (width_ev > 0.)
+        filling_.emplace(mesh, offsets.back(), width_ev);
+    points_ = filling_ ? filling_->points() : cpu::electronic::sample_kpoints(mesh);
     bands_.resize(points_.size(), std::vector<double>(n));
-    if (std::ranges::any_of(points_, real_phases))
-        real_ = std::make_unique<RealSolve>(n);
-    if (!std::ranges::all_of(points_, real_phases))
-        complex_ = std::make_unique<ComplexSolve>(n);
+    // At zero temperature each solve immediately consumes its own orbitals.
+    // A shared chemical potential needs all spectra before the first projection.
+    const auto slots = filling_ ? points_.size() : 1;
+    for (std::size_t k = 0; k < points_.size(); ++k)
+    {
+        const auto slot = filling_ ? k : 0;
+        if (real_phases(points_[k]))
+        {
+            if (!real_)
+                real_ = std::make_unique<RealSolve>(n, slots);
+            real_->h[slot].resize({n, n});
+        }
+        else
+        {
+            if (!complex_)
+                complex_ = std::make_unique<ComplexSolve>(n, slots);
+            complex_->h[slot].resize(n * n);
+        }
+    }
     int count = 1;
 #ifdef _OPENMP
     count = std::clamp(static_cast<int>(el_.size()) / 4, 1, omp_get_max_threads());
@@ -201,13 +218,22 @@ double Dftb0Lattice::assemble(const LaunchContext& ctx, double length)
     return rep;
 }
 
+void Dftb0Lattice::set_phases(std::size_t ik)
+{
+    const auto& point = points_[ik];
+    for (std::size_t i = 0; i < images_.size(); ++i)
+    {
+        const auto& t = images_[i];
+        phases_[i] = dftb2::bloch_phase(point.frac, t[0], t[1], t[2]);
+    }
+}
+
 // Hold one triangle of one k point. For a<b the lower block is BA,
 // hence phase* in assembly and phase in the inverse density transform.
 // A self image contributes both orientations inside the diagonal block.
 template <class T>
-void Dftb0Lattice::unpack(std::size_t ik, T* h, T* s)
+void Dftb0Lattice::unpack(T* h, T* s)
 {
-    const auto& point = points_[ik];
     const int n = offsets_.back();
     std::fill_n(h, n * n, T{});
     std::fill_n(s, n * n, T{});
@@ -218,11 +244,6 @@ void Dftb0Lattice::unpack(std::size_t ik, T* h, T* s)
             h[static_cast<std::ptrdiff_t>(i) * (n + 1)] = i == offsets_[a] ? el_[a]->e_s : el_[a]->e_p;
             s[static_cast<std::ptrdiff_t>(i) * (n + 1)] = 1;
         }
-    }
-    for (std::size_t i = 0; i < images_.size(); ++i)
-    {
-        const auto& t = images_[i];
-        phases_[i] = dftb2::bloch_phase(point.frac, t[0], t[1], t[2]);
     }
     for (const auto& bond : bonds_)
     {
@@ -266,18 +287,18 @@ void Dftb0Lattice::project(std::size_t ik, T* h, T* s, T* p, bool derivatives, s
 {
     const int n = offsets_.back();
     const auto& point = points_[ik];
-    unpack(ik, h, s);
-    auto& eps = bands_[ik];
-    if constexpr (std::is_same_v<T, double>)
+    const auto& eps = bands_[ik];
+    const int active = filling_ ? filling_->active_columns(ik) : electrons_ / 2;
+    if (active == 0)
+        return;
+    if (filling_)
     {
-        real_->solver.factor(real_->s);
-        real_->solver.diagonalize(real_->h, real_->eps, [this](const auto&) { return occupied_; });
-        real_->solver.backtransform(real_->h, occupied_);
-        std::copy_n(real_->eps.data(), n, eps.begin());
-    }
-    else
-    {
-        complex_->diagonalize(n, occupied_, eps.data());
+        const auto scales = filling_->column_scales(ik);
+        for (int i = 0; i < active; ++i)
+        {
+            for (int j = 0; j < n; ++j)
+                h[j + n * i] *= scales[i];
+        }
     }
 
     // P = 2 w C C†. Recycle the Cholesky buffer for cP-W = 2 w D D†,
@@ -286,20 +307,20 @@ void Dftb0Lattice::project(std::size_t ik, T* h, T* s, T* p, bool derivatives, s
     auto density = [&](T* out) {
         if constexpr (std::is_same_v<T, double>)
         {
-            linalg::internal::syrk_lower('N', n, occupied_, weight, h, n, 0., out, n);
+            linalg::internal::syrk_lower('N', n, active, weight, h, n, 0., out, n);
         }
         else
         {
             constexpr double zero = 0;
-            zherk_("L", "N", &n, &occupied_, &weight, reinterpret_cast<double*>(h), &n, &zero,
+            zherk_("L", "N", &n, &active, &weight, reinterpret_cast<double*>(h), &n, &zero,
                    reinterpret_cast<double*>(out), &n);
         }
     };
     density(p);
-    const double shift = eps[occupied_ - 1];
+    const double shift = eps[active - 1];
     if (derivatives)
     {
-        for (int i = 0; i < occupied_; ++i)
+        for (int i = 0; i < active; ++i)
         {
             const double scale = std::sqrt(shift - eps[i]);
             for (int j = 0; j < n; ++j)
@@ -410,22 +431,62 @@ double Dftb0Lattice::solve(const LaunchContext& ctx, double length, bool derivat
     long double energy = assemble(ctx, length);
     for (std::size_t a = 0; a < el_.size(); ++a)
         charges[a] = el_[a]->n_val;
+    const int n = offsets_.back();
+    const int columns = filling_ ? n : electrons_ / 2;
+    auto project_point = [&](std::size_t ik) {
+        const auto slot = filling_ ? ik : 0;
+        if (real_phases(points_[ik]))
+            project(ik, real_->h[slot].data(), real_->s.data(), real_->p.data(), derivatives, charges);
+        else
+            project(ik, complex_->h[slot].data(), complex_->s.data(), complex_->p.data(), derivatives, charges);
+    };
     for (std::size_t ik = 0; ik < points_.size(); ++ik)
     {
+        set_phases(ik);
+        const auto slot = filling_ ? ik : 0;
+        auto& eps = bands_[ik];
         if (real_phases(points_[ik]))
         {
-            project(ik, real_->h.data(), real_->s.data(), real_->p.data(), derivatives, charges);
+            auto& h = real_->h[slot];
+            unpack(h.data(), real_->s.data());
+            real_->solver.factor(real_->s);
+            real_->solver.diagonalize(h, real_->eps, [columns](const auto&) { return columns; });
+            real_->solver.backtransform(h, columns);
+            std::copy_n(real_->eps.data(), n, eps.begin());
         }
         else
         {
-            project(ik, complex_->h.data(), complex_->s.data(), complex_->p.data(), derivatives, charges);
+            auto* h = complex_->h[slot].data();
+            unpack(h, complex_->s.data());
+            complex_->diagonalize(h, n, columns, eps.data());
         }
-        energy += 2 * points_[ik].weight * std::accumulate(bands_[ik].begin(), bands_[ik].begin() + occupied_, 0.L);
+        if (filling_)
+        {
+            filling_->set_spectrum(ik, eps);
+        }
+        else
+        {
+            project_point(ik);
+            energy += 2 * points_[ik].weight * std::accumulate(eps.begin(), eps.begin() + columns, 0.L);
+        }
     }
-    cpu::electronic::BandEdges edges;
-    edges.scan(bands_, occupied_);
-    if (!(edges.gap() > 1e-8 * units::kHartreeInEv))
-        throw std::runtime_error("DFTB0: integer filling requires a global insulating gap");
+    if (filling_)
+    {
+        filling_->fill(0.5 * electrons_);
+        energy += filling_->band_energy();
+        for (std::size_t ik = 0; ik < points_.size(); ++ik)
+        {
+            set_phases(ik);
+            project_point(ik);
+        }
+    }
+    else
+    {
+        cpu::electronic::BandEdges edges;
+        edges.scan(bands_, columns);
+        if (!(edges.gap() > 1e-8 * units::kHartreeInEv))
+            throw std::runtime_error("DFTB0: integer filling requires a global insulating gap");
+    }
     for (const auto& bond : bonds_)
     {
         const double pop = std::inner_product(bond.p.begin(), bond.p.end(), bond.s.begin(), 0.);

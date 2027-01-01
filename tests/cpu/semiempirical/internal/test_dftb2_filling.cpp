@@ -65,6 +65,20 @@ TEST(Dftb2Filling, FillHandlesDegenerateGammaAndSaturation)
     }
 }
 
+TEST(Dftb2Filling, FillAcceptsHalfPairsOnlyAtPositiveWidth)
+{
+    Dftb2Filling hot({}, 1, .1);
+    hot.set_spectrum(0, std::array{-1.});
+    ASSERT_TRUE(hot.fill(.5));
+    EXPECT_NEAR(hot.electron_count(), 1., 1e-12);
+    EXPECT_NEAR(hot.column_scales(0)[0], std::sqrt(.5), 1e-12);
+    EXPECT_THROW(hot.fill(.25), std::invalid_argument);
+    EXPECT_THROW(hot.fill(1.5), std::invalid_argument);
+    EXPECT_THROW(hot.fill(std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
+    Dftb2Filling cold({}, 1, 0.);
+    EXPECT_THROW(cold.fill(.5), std::invalid_argument);
+}
+
 TEST(Dftb2Filling, FillRejectsExcessElectronsAndNonfiniteSpectrum)
 {
     Dftb2Filling fill({}, 2, 1.);
