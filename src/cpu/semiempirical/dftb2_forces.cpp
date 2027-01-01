@@ -144,6 +144,35 @@ void add_self_image_strain(const std::vector<const DftbElementRow*>& el, const s
 
 } // namespace
 
+double add_field(const std::array<double, 3>& field, const std::vector<double>& dq, const StorageReal* x,
+                 const StorageReal* y, const StorageReal* z, double volume, bool with_forces,
+                 std::array<std::vector<AccReal>, 3>& force, double* stress)
+{
+    if (field == std::array<double, 3>{})
+        return 0.;
+    // dq counts excess electrons. The net atomic charge is -dq. The
+    // derivative through the overlap is already in the SCC pair gradient.
+    double energy = 0.;
+    double strain[6]{};
+    for (std::size_t a = 0; a < dq.size(); ++a)
+    {
+        energy += dq[a] * field_shift(field, x[a], y[a], z[a]);
+        if (with_forces)
+        {
+            for (int k = 0; k < 3; ++k)
+                force[k][a] -= dq[a] * field[k];
+        }
+        if (stress)
+            add_bond_strain({dq[a] * field[0], dq[a] * field[1], dq[a] * field[2]}, {x[a], y[a], z[a]}, strain);
+    }
+    if (stress)
+    {
+        for (int v = 0; v < 6; ++v)
+            stress[v] -= strain[v] / volume;
+    }
+    return energy;
+}
+
 template <class Density>
 void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
                             const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
@@ -151,7 +180,8 @@ void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& 
                             const std::vector<double>& mspin, const std::vector<double>& spin_w_ev,
                             const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx, AccReal* fy,
                             AccReal* fz, bool want_forces, double* stress_voigt /* nullable, length 6 */,
-                            const Density& Pa, const Density& Pb, const internal::ShellSpin* shells)
+                            const Density& Pa, const Density& Pb, const internal::ShellSpin* shells,
+                            const std::array<double, 3>& field)
 {
     // In resolved mode contract_block adds ±(W m) at the two AO endpoints.
     // Use the s shift as the common part. Each p endpoint contributes
@@ -162,9 +192,10 @@ void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& 
     for (int a = 0; a < n_at; ++a)
     {
         const int site = gam.first_site(a);
-        const double shift = gam.potential(dq, site);
+        const double s_shift = gam.potential(dq, site);
         if (gam.first_site(a + 1) > site + 1)
-            p_shift[a] = 0.5 * (gam.potential(dq, site + 1) - shift);
+            p_shift[a] = 0.5 * (gam.potential(dq, site + 1) - s_shift);
+        const double shift = s_shift + field_shift(field, x[a], y[a], z[a]);
         const double vs = shells ? 0.0 : spin_w_ev[static_cast<std::size_t>(a)] * mspin[static_cast<std::size_t>(a)];
         eps_at_a[static_cast<std::size_t>(a)] = shift + vs;
         eps_at_b[static_cast<std::size_t>(a)] = shift - vs;
@@ -290,7 +321,7 @@ template void analytic_forces_stress(int n_at, const std::vector<const DftbEleme
                                      const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx,
                                      AccReal* fy, AccReal* fz, bool want_forces, double* stress_voigt,
                                      const linalg::RealMatrix& Pa, const linalg::RealMatrix& Pb,
-                                     const internal::ShellSpin* shells);
+                                     const internal::ShellSpin* shells, const std::array<double, 3>& field);
 template void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& el,
                                      const std::vector<int>& ao0, const int* type, const StorageReal* x,
                                      const StorageReal* y, const StorageReal* z, const cpu::Box& box,
@@ -298,7 +329,8 @@ template void analytic_forces_stress(int n_at, const std::vector<const DftbEleme
                                      const std::vector<double>& mspin, const std::vector<double>& spin_w_ev,
                                      const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx,
                                      AccReal* fy, AccReal* fz, bool want_forces, double* stress_voigt,
-                                     const HalfDensity& Pa, const HalfDensity& Pb, const internal::ShellSpin* shells);
+                                     const HalfDensity& Pa, const HalfDensity& Pb, const internal::ShellSpin* shells,
+                                     const std::array<double, 3>& field);
 
 namespace
 {

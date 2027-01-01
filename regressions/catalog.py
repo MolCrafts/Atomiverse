@@ -726,6 +726,12 @@ def rhf_x2c():
     return method
 
 
+def _dftb2_field():
+    method = dftb2("cluster")
+    method.set_electric_field((0.04, -0.08, 0.08))
+    return method
+
+
 def _dftb2_fermi_periodic():
     method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, electronic_temperature=30000)
     method.set_convergence(1e-11)
@@ -3336,6 +3342,8 @@ METHODS = [
     # The third singlet is coupled.
     Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2]), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-shell-scc", water, evaluator(dftb2_shell_scc), _ISOLATED, (_SQM,)),
+    # Axial strains keep the laboratory field fixed when the cell is put in triangular form.
+    Method("dftb2-field", water_box, evaluator(_dftb2_field), frozenset({FORCE, STRESS}), (_SQM,), strain="axes"),
     Method("dftb2-onsite", water, evaluator(dftb2_onsite), _ISOLATED, (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d3-bj", _skew_water, evaluator(lambda: _dftb_d3(False)), _CRYSTAL - {SIZE}, (_SQM,)),

@@ -108,6 +108,22 @@ double DFTB2::Workspace::charge_residual(const internal::GammaLattice& gam,
     return error;
 }
 
+void DFTB2::set_electric_field(const std::array<double, 3>& field)
+{
+    for (double component : field)
+    {
+        if (!std::isfinite(component))
+            throw std::invalid_argument("DFTB2: electric field components must be finite [V/Å]");
+    }
+    if (field == electric_field_)
+        return;
+    if (boundary_ != DftbBoundary::cluster)
+        throw std::invalid_argument("DFTB2: a uniform electric field needs boundary=cluster");
+    electric_field_ = field;
+    reset_predictor();
+    invalidate_results();
+}
+
 SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
                                                   const std::vector<const DftbElementRow*>& el,
                                                   const std::vector<int>& ao0, const int* type, const StorageReal* x,
@@ -144,10 +160,12 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
             for (int a = 0; a < n_at; ++a)
             {
                 const int first = gam.first_site(a);
-                shift_a[ao0[a]] = gam.potential(dq, first);
+                const double external = internal::dftb2::field_shift(owner->electric_field_, x[a], y[a], z[a]);
+                shift_a[ao0[a]] = gam.potential(dq, first) + external;
                 if (ao0[a + 1] > ao0[a] + 1)
                 {
-                    const double p = owner->shell_resolved_scc_ ? gam.potential(dq, first + 1) : shift_a[ao0[a]];
+                    const double p =
+                        owner->shell_resolved_scc_ ? gam.potential(dq, first + 1) + external : shift_a[ao0[a]];
                     std::fill(shift_a.begin() + ao0[a] + 1, shift_a.begin() + ao0[a + 1], p);
                 }
             }
@@ -288,11 +306,12 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
             for (int a = 0; a < n_at; ++a)
             {
                 const int first = gam.first_site(a);
-                double charge_shift = gam.potential(dq, first);
+                const double external = internal::dftb2::field_shift(owner->electric_field_, x[a], y[a], z[a]);
+                double charge_shift = gam.potential(dq, first) + external;
                 for (int i = ao0[a]; i < ao0[a + 1]; ++i)
                 {
                     if (owner->shell_resolved_scc_ && i == ao0[a] + 1)
-                        charge_shift = gam.potential(dq, first + 1);
+                        charge_shift = gam.potential(dq, first + 1) + external;
                     const double spin_shift = shells ? shells->shift[shells->ao_shell[i]] : spin_w_ev[a] * mspin[a];
                     shift_a[i] = charge_shift + spin_shift;
                     shift_b[i] = charge_shift - spin_shift;
@@ -518,8 +537,9 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
     // Closed shell and collinear open shell take the SAME closed-form gradient
     // + pair virial: the restricted case is the α/β-degenerate limit.
     const bool have_orbitals = occ.unrestricted ? (res.Ca != nullptr) : (res.C != nullptr);
+    const auto& field = owner->electric_field_;
     if (!((with_forces || with_stress) && have_orbitals))
-        return energy;
+        return energy + internal::dftb2::add_field(field, out_dq, x, y, z, f.box.volume(), false, force, nullptr);
 
     // The gradient uses pair derivatives and the converged densities only.
     // Reuse H0 and S after their last read in the SCC energy.
@@ -530,7 +550,7 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
         weighted_density(*res.Ca, *res.eps_a, n_ao, res.n_alpha, 1., Wa, scaled);
         weighted_density(*res.Cb, *res.eps_b, n_ao, res.n_beta, 1., Wb, scaled);
         analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, res.dq, out_spin, spin_w_ev, Wa, Wb, fx, fy,
-                               fz, with_forces, stress, P, Pb, shells ? &*shells : nullptr);
+                               fz, with_forces, stress, P, Pb, shells ? &*shells : nullptr, field);
     }
     else
     {
@@ -550,10 +570,10 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
             onsite->add_shift(P, ao0, -0.25, Wa);
         const auto half_density = 0.5 * P;
         analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, res.dq, res.spin, spin_w_ev, Wa, Wa, fx, fy,
-                               fz, with_forces, stress, half_density, half_density);
+                               fz, with_forces, stress, half_density, half_density, nullptr, field);
     }
 
-    return energy;
+    return energy + internal::dftb2::add_field(field, out_dq, x, y, z, f.box.volume(), with_forces, force, stress);
 }
 
 } // namespace ATV::cpu::semiempirical
