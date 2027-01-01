@@ -22,18 +22,16 @@ PM3::PM3(PM3&& other) noexcept(false) : NddoMethod(static_cast<NddoMethod&&>(oth
 void PM3::sync_engine_()
 {
     discard_evaluation();
+    clear_results_();
     engine_ = std::make_unique<NDDOSolver>(method(), charge(), multiplicity());
 }
 void PM3::build(const cpu::Frame& reference)
 {
-    if (units::needs_conversion(reference, "electronic"))
-    {
-        auto native = units::convert(reference, "electronic");
-        build(native);
-        return;
-    }
     sync_engine_();
-    engine_->build(reference);
+    if (units::needs_conversion(reference, "electronic"))
+        engine_->build(units::convert(reference, "electronic"));
+    else
+        engine_->build(reference);
 }
 PM3Result& PM3::calc_energy(const cpu::Frame& frame)
 {

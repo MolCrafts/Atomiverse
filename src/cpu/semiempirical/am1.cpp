@@ -32,19 +32,17 @@ AM1::AM1(const AM1& other)
 void AM1::sync_engine_()
 {
     discard_evaluation();
+    clear_results_();
     engine_ = std::make_unique<NDDOSolver>(method(), charge(), multiplicity(), sto6g_);
 }
 
 void AM1::build(const cpu::Frame& reference)
 {
-    if (units::needs_conversion(reference, "electronic"))
-    {
-        auto native = units::convert(reference, "electronic");
-        build(native);
-        return;
-    }
     sync_engine_();
-    engine_->build(reference);
+    if (units::needs_conversion(reference, "electronic"))
+        engine_->build(units::convert(reference, "electronic"));
+    else
+        engine_->build(reference);
 }
 
 AM1Result& AM1::calc_energy(const cpu::Frame& frame)

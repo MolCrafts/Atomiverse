@@ -3,8 +3,10 @@
 ///        the preparation boundaries of `build()` / `scf_prepare()`, SCF
 ///        controls, force-storage reservation and the refusals of
 ///        `compute_forces()` / `commit_density()`; no self-consistency loop.
+#include <cmath>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -12,6 +14,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_solver.h"
+#include "support/reference.h"
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
@@ -136,7 +139,11 @@ TEST(NDDOSolver, ComputeForcesWithoutDensityClearsSuccessAndOldForces)
     // A stale result flag must never bypass the converged-density precondition.
     solver.result().converged = true;
     solver.result().forces_ev_a = {1, 2, 3};
+    solver.result().orbital_energies_ev = {-3, 1};
+    solver.result().homo_lumo_gap_ev = 4;
     EXPECT_THROW(solver.compute_forces(frame), std::runtime_error);
+    EXPECT_TRUE(solver.result().orbital_energies_ev.empty());
+    EXPECT_TRUE(std::isnan(solver.result().homo_lumo_gap_ev));
     EXPECT_FALSE(solver.result().converged);
     EXPECT_TRUE(solver.result().forces_ev_a.empty());
     EXPECT_NO_THROW(solver.scf_prepare(frame));
@@ -338,4 +345,71 @@ TEST(NDDOSolver, ScfDensityIncludesReinforcingSpinChanges)
     // bounded by 1/2 and diagonal changes bounded by 2/3. Both spins
     // contribute to the nearest-neighbour bond in the total density.
     EXPECT_GT(solver.density_residual(), 2.0 / 3.0);
+}
+
+// OpenMOPAC 23.2.5, archive b8e7e3a61c:tools/tb_oracle/inputs/mopac/.
+// Each record starts with Z and xyz [A] from inputs/<name>.mop:4-end.
+// live-23.2.5 (am1-water, rm1-water) and mndo-pm3-23.2.5 (mndo-water,
+// pm3-water): outputs/<name>.aux.txt:76-86, total P, levels [eV] and
+// occupations [e]. uhf-23.2.5/outputs/ch3.aux.txt:91-112 gives both spins.
+// Gaps use the adjacent AUX values at the electron counts on lines 30 or 54-55.
+TEST(NDDOSolver, ComputeOrbitalsAtFixedReferenceDensities)
+{
+    using Method = ATV::semiempirical::SemiEmpiricalMethod;
+    atv_test::Reference in("nddo_orbitals");
+    for (const auto& [method, multiplicity] :
+         {std::pair{Method::AM1, 1}, {Method::RM1, 1}, {Method::MNDO, 1}, {Method::PM3, 1}, {Method::AM1, 2}})
+    {
+        SCOPED_TRACE(testing::Message() << static_cast<int>(method) << " multiplicity " << multiplicity);
+        std::vector<int> z;
+        std::vector<double> xyz;
+        in(z, xyz);
+        ASSERT_EQ(xyz.size(), 3 * z.size());
+        cpu::Frame frame(static_cast<int>(z.size()));
+        for (std::size_t i = 0; i < z.size(); ++i)
+        {
+            frame.span(kAtom_atomic_number)[i] = z[i];
+            frame.span(kAtom_x)[i] = static_cast<StorageReal>(xyz[3 * i]);
+            frame.span(kAtom_y)[i] = static_cast<StorageReal>(xyz[3 * i + 1]);
+            frame.span(kAtom_z)[i] = static_cast<StorageReal>(xyz[3 * i + 2]);
+        }
+        const NDDOSystem system(frame, 0, multiplicity, method);
+        const auto core = NDDOHCoreBuilder{}.build(system, frame);
+        NDDODiagonalizer diagonalizer;
+        diagonalizer.build(system.n_orbitals);
+        struct Channel
+        {
+            std::vector<double> density, levels, occupations;
+            double gap;
+        };
+        Channel first, beta;
+        in(first.density, first.levels, first.occupations, first.gap);
+        auto total = first.density;
+        if (multiplicity == 1)
+        {
+            for (double& value : first.density)
+                value *= 0.5;
+        }
+        else
+        {
+            in(beta.density, beta.levels, beta.occupations, beta.gap);
+            ASSERT_EQ(total.size(), beta.density.size());
+            for (std::size_t i = 0; i < total.size(); ++i)
+                total[i] += beta.density[i];
+        }
+        const auto check = [&](const Channel& channel, int occupied) {
+            const auto fock = NDDOFockBuilder{}.build(system, frame, core.packed_hcore, total, channel.density);
+            std::vector<double> levels, occupations;
+            const double gap =
+                diagonalizer.spectrum_packed(fock, occupied, multiplicity == 1 ? 2 : 1, levels, occupations);
+            ASSERT_EQ(levels.size(), channel.levels.size());
+            EXPECT_EQ(occupations, channel.occupations);
+            for (std::size_t i = 0; i < levels.size(); ++i)
+                EXPECT_NEAR(levels[i], channel.levels[i], 1e-5) << i;
+            EXPECT_NEAR(gap, channel.gap, 1e-5);
+        };
+        check(first, system.n_alpha);
+        if (multiplicity != 1)
+            check(beta, system.n_beta);
+    }
 }

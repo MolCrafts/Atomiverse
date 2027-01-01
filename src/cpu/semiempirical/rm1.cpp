@@ -22,18 +22,16 @@ RM1::RM1(RM1&& other) noexcept(false) : NddoMethod(static_cast<NddoMethod&&>(oth
 void RM1::sync_engine_()
 {
     discard_evaluation();
+    clear_results_();
     engine_ = std::make_unique<NDDOSolver>(method(), charge(), multiplicity());
 }
 void RM1::build(const cpu::Frame& reference)
 {
-    if (units::needs_conversion(reference, "electronic"))
-    {
-        auto native = units::convert(reference, "electronic");
-        build(native);
-        return;
-    }
     sync_engine_();
-    engine_->build(reference);
+    if (units::needs_conversion(reference, "electronic"))
+        engine_->build(units::convert(reference, "electronic"));
+    else
+        engine_->build(reference);
 }
 RM1Result& RM1::calc_energy(const cpu::Frame& frame)
 {

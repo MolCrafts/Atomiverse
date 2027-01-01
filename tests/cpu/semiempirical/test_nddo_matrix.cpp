@@ -162,3 +162,44 @@ TEST(NDDODiagonalizer, PseudoDiagonalizePackedKeepsEigenvectorsAndOrthonormality
         }
     }
 }
+
+TEST(NDDODiagonalizer, SpectrumPackedUsesSortedRootsAndDiscardsOrbitals)
+{
+    NDDODiagonalizer solver;
+    std::vector<double> energies, occupations, coefficients;
+    energies.reserve(3);
+    occupations.reserve(3);
+    for (const int n : {2, 3, 2})
+    {
+        solver.build(n);
+        // The coupled pair has roots 2 +/- 1 eV. A third level lies below both.
+        std::vector<double> fock{2, 1, 2};
+        if (n == 3)
+            fock.insert(fock.end(), {0, 0, -4});
+        solver.diagonalize_packed(fock, coefficients);
+        EXPECT_DOUBLE_EQ(solver.spectrum_packed(fock, 1, 2, energies, occupations), n == 2 ? 2.0 : 5.0);
+        EXPECT_EQ(energies, n == 2 ? std::vector<double>({1, 3}) : std::vector<double>({-4, 1, 3}));
+        EXPECT_EQ(occupations, n == 2 ? std::vector<double>({2, 0}) : std::vector<double>({2, 0, 0}));
+        EXPECT_FALSE(solver.pseudo_diagonalize_packed(fock, 1, 0.1, coefficients));
+    }
+}
+
+TEST(NDDODiagonalizer, SpectrumPackedRejectsInvalidInputsAndCanRetry)
+{
+    NDDODiagonalizer solver;
+    std::vector<double> energies, occupations;
+    const std::vector<double> fock{-1, 0, 4};
+    EXPECT_THROW(solver.spectrum_packed(fock, 0, 1, energies, occupations), std::runtime_error);
+    solver.build(2);
+    EXPECT_THROW(solver.spectrum_packed({1}, 1, 1, energies, occupations), std::runtime_error);
+    EXPECT_THROW(solver.spectrum_packed(fock, 3, 1, energies, occupations), std::invalid_argument);
+    EXPECT_THROW(solver.spectrum_packed(fock, 1, 0, energies, occupations), std::invalid_argument);
+    EXPECT_THROW(solver.spectrum_packed({1, std::numeric_limits<double>::infinity(), 2}, 1, 1, energies, occupations),
+                 std::runtime_error);
+    for (int occupied : {0, 2})
+    {
+        EXPECT_TRUE(std::isnan(solver.spectrum_packed(fock, occupied, 1, energies, occupations)));
+        EXPECT_EQ(energies, std::vector<double>({-1, 4}));
+        EXPECT_EQ(occupations, std::vector<double>(2, occupied == 0 ? 0.0 : 1.0));
+    }
+}

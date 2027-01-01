@@ -109,6 +109,7 @@ NddoMethod::NddoMethod(NddoMethod&& other) noexcept(false)
 
 void NddoMethod::clear_results_()
 {
+    this->mutable_outer_status().reset();
     energy_scale_ = std::numeric_limits<double>::quiet_NaN();
     charges_.clear();
 }
@@ -201,12 +202,7 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
         throw std::logic_error("NddoMethod: a solve is already active");
     if (attached_runtime_ && !nested_active_)
         throw std::logic_error("NddoMethod: a mounted method runs through its parent");
-    clear_results_();
-    // Preparation and zero-budget failures happen before run_nested resets
-    // its loop. No new solve may retain a prior successful Driver verdict.
-    this->mutable_outer_status().reset();
     this->metrics_ = ConvergenceMetrics{};
-    solver.result().converged = false;
     work.metrics = &this->metrics_;
     work.active_solver = &solver;
     const ATV::detail::ScopeExit release_solver([&work] {
@@ -221,8 +217,6 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
     if (max_iter == 0)
     {
         solver.result().iterations = 0;
-        solver.result().converged = false;
-        solver.result().forces_ev_a.clear();
         throw std::runtime_error("NDDOSolver: zero SCF iteration budget");
     }
     solver.scf_prepare(frame);
@@ -280,8 +274,6 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
     }
     catch (...)
     {
-        this->mutable_outer_status().reset();
-        solver.result().converged = false;
         try
         {
             release();
@@ -294,28 +286,57 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
 }
 
 void NddoMethod::publish_(NDDOSolver& solver, cpu::Frame& frame, bool forces_requested, bool accumulate)
+try
 {
+    // Unit conversion and geometry validation can fail before the SCF starts.
+    clear_results_();
+    solver.invalidate_result();
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) {
             std::optional<Runtime::ScopedFrame> binding;
             if (attached_runtime_)
                 binding.emplace(*attached_runtime_, native);
-            publish_(solver, native, forces_requested, accumulate);
+            publish_native_(solver, native, forces_requested, accumulate);
         });
         energy_scale_ = internal::energy_per_ev(frame);
-        return;
     }
+    else
+    {
+        publish_native_(solver, frame, forces_requested, accumulate);
+    }
+    // Accept only after the complete requested evaluation has succeeded.
+    // Forces use the current SCF state, independently of the accepted guess.
+    if (accept_history_)
+    {
+        auto* transaction = host_runtime_ ? host_runtime_->context().exec.evaluation_transaction : nullptr;
+        if (transaction && transaction->active())
+        {
+            transaction->enlist(*this);
+            pending_solver_ = &solver;
+            solver.stage_density();
+        }
+        else
+        {
+            solver.commit_density();
+        }
+    }
+}
+catch (...)
+{
+    clear_results_();
+    solver.invalidate_result();
+    throw;
+}
 
+void NddoMethod::publish_native_(NDDOSolver& solver, cpu::Frame& frame, bool forces_requested, bool accumulate)
+{
     // NDDO has no lattice sums.
     const cpu::internal::OpenPositions open(frame);
     auto& result = drive_(solver, frame);
     if (forces_requested)
-    {
-        const double accepted = std::exchange(energy_scale_, std::numeric_limits<double>::quiet_NaN());
         solver.compute_forces(frame);
-        energy_scale_ = accepted;
-    }
+    solver.compute_orbitals();
     if (accumulate)
     {
         frame.meta.get(kEnergy) += result.total_energy_ev;
@@ -356,22 +377,6 @@ void NddoMethod::publish_(NDDOSolver& solver, cpu::Frame& frame, bool forces_req
                 fy[i] = fyi;
                 fz[i] = fzi;
             }
-        }
-    }
-    // Accept only after the complete requested evaluation has succeeded.
-    // Forces use the current SCF state, independently of the accepted guess.
-    if (accept_history_)
-    {
-        auto* transaction = host_runtime_ ? host_runtime_->context().exec.evaluation_transaction : nullptr;
-        if (transaction && transaction->active())
-        {
-            transaction->enlist(*this);
-            pending_solver_ = &solver;
-            solver.stage_density();
-        }
-        else
-        {
-            solver.commit_density();
         }
     }
 }

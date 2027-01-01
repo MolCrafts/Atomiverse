@@ -173,7 +173,8 @@ void bind_nddo(nb::module_& m)
     bind_nddo_method<cpu::semiempirical::PM3>(m, "PM3", "cpu");
 
     // ── AM1Result (= NDDOResult) ──
-    nb::class_<AM1Result, ATV::electronic::EnergyResult>(m, "AM1Result", "Converged AM1 solve results (read-only).")
+    nb::class_<AM1Result, ATV::electronic::EnergyResult>(
+        m, "AM1Result", "NDDO result. Unavailable orbital channels have empty arrays and NaN gaps.")
         .def_ro("heat_of_formation_kcal_mol", &AM1Result::heat_of_formation_kcal_mol,
                 "Heat of formation [kcal/mol]: the energy released or "
                 "consumed in forming this molecule from its elements in their "
@@ -183,6 +184,31 @@ void bind_nddo(nb::module_& m)
                 "the experimental atomic heats of formation).")
         .def_ro("total_energy_ev", &AM1Result::total_energy_ev,
                 "Total energy [eV]: electrons plus core-core repulsion, energy_ha in eV.")
+        .def_prop_ro(
+            "orbital_energies_ev", [](const AM1Result& r) { return to_vector_array(r.orbital_energies_ev); },
+            "Restricted orbital energies in ascending order [eV]. Returns a copy.")
+        .def_prop_ro(
+            "occupations", [](const AM1Result& r) { return to_vector_array(r.occupations); },
+            "Restricted occupations in orbital order [e]. Returns a copy.")
+        .def_ro("homo_lumo_gap_ev", &AM1Result::homo_lumo_gap_ev,
+                "Restricted LUMO minus HOMO [eV]. NaN if either level is missing.")
+        .def_prop_ro(
+            "alpha_orbital_energies_ev",
+            [](const AM1Result& r) { return to_vector_array(r.alpha_orbital_energies_ev); },
+            "Alpha orbital energies in ascending order [eV]. Returns a copy.")
+        .def_prop_ro(
+            "alpha_occupations", [](const AM1Result& r) { return to_vector_array(r.alpha_occupations); },
+            "Alpha occupations in orbital order [e]. Returns a copy.")
+        .def_ro("alpha_homo_lumo_gap_ev", &AM1Result::alpha_homo_lumo_gap_ev,
+                "Alpha LUMO minus HOMO [eV]. NaN if either level is missing.")
+        .def_prop_ro(
+            "beta_orbital_energies_ev", [](const AM1Result& r) { return to_vector_array(r.beta_orbital_energies_ev); },
+            "Beta orbital energies in ascending order [eV]. Returns a copy.")
+        .def_prop_ro(
+            "beta_occupations", [](const AM1Result& r) { return to_vector_array(r.beta_occupations); },
+            "Beta occupations in orbital order [e]. Returns a copy.")
+        .def_ro("beta_homo_lumo_gap_ev", &AM1Result::beta_homo_lumo_gap_ev,
+                "Beta LUMO minus HOMO [eV]. NaN if either level is missing.")
         .def_ro("mulliken_charges", &AM1Result::mulliken_charges,
                 "Per-atom partial charges [e] by Mulliken population "
                 "analysis — each electron's population is split among the "
