@@ -33,7 +33,8 @@ TEST(Gfn2Pairs, CoordinationCountsEachOwnerOnceAtContact)
     atom.rcov = .75 * units::kBohrInAngstrom;
     const Gfn2ElementRow* elements[]{&atom, &atom};
     const Point xyz[]{{}, {1.2, 1.6, 0.}};
-    std::array<int, 2> partners{}, seen{};
+    std::array<int, 2> partners{};
+    std::array<int, 2> seen{};
     std::array<double, 2> cn{};
     const Gfn2Pairs pairs(xyz, elements, partners);
     pairs.coordination(ctx, seen, xyz, {}, 1., cn);
@@ -67,7 +68,8 @@ TEST(Gfn2Pairs, CoordinationRequiresListedPartnersAndPhysicalCoverage)
     const auto* h = &cpu::semiempirical::basis_data::kGfn2Elements[0];
     const Gfn2ElementRow* elements[]{h, h};
     const Point xyz[]{{}, {units::kAngstromInBohr, 0., 0.}};
-    std::array<int, 2> partners{}, seen{};
+    std::array<int, 2> partners{};
+    std::array<int, 2> seen{};
     std::array<double, 2> cn{};
     const Gfn2Pairs pairs(xyz, elements, partners);
     const units::Conversion nm_to_angstrom(units::PhysicalUnits::from_style("nano").length(),

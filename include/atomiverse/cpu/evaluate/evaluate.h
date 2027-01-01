@@ -113,7 +113,9 @@ void evaluate_molpy(Driver& driver, molrs::FrameRef& frame, Pass pass, bool qm_m
                 input->rebuild_tag_index(0, input->nlocal());
         }
         else
+        {
             work = units::convert(std::move(work), target);
+        }
     }
     const int n = work.nlocal();
     auto& tags = saved.tags;
@@ -132,14 +134,14 @@ void evaluate_molpy(Driver& driver, molrs::FrameRef& frame, Pass pass, bool qm_m
     {
         // A single point publishes results at the supplied geometry. Leave
         // the input columns alone, including flags absent from the input.
-        auto result = converted_for_export(work, frame).value();
-        for (auto key : {"x", "y", "z", "image"})
-            result.block("atoms").mark_unset(key);
-        result.box = input->box;
-        write_back(result, frame, false, views);
+        const auto profile = units::frame_profile(*input);
+        work =
+            units::convert(std::move(work), profile, profile == "lj" ? units::reduced_reference(*input) : std::nullopt);
+        for (const auto* key : {"x", "y", "z", "image"})
+            work.block("atoms").mark_unset(key);
+        work.box = input->box;
     }
-    else
-        write_back(work, frame, !same_units, views);
+    write_back(work, frame, !input && !same_units, views);
     if (previous_index)
     {
         // Only direct bonded plans leave the imported map untouched.
@@ -183,8 +185,9 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
   private:
 #ifdef ATV_HAS_MOLPY
     template <class DriverType, class Pass>
-    friend void internal::evaluate_molpy(DriverType&, molrs::FrameRef&, Pass, bool, const internal::AtomViews&,
-                                         internal::EvaluationIndex*, internal::SpecialList);
+    friend void internal::evaluate_molpy(DriverType& driver, molrs::FrameRef& frame, Pass pass, bool qm_mask,
+                                         const internal::AtomViews& views, internal::EvaluationIndex* previous_index,
+                                         internal::SpecialList special);
 #endif
     void run_(Frame& frame, const Frame* input)
     {
