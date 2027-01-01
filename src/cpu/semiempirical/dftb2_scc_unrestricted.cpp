@@ -6,9 +6,12 @@
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <span>
 #include <stdexcept>
 #include <utility>
 #include <vector>
+
+#include "atomiverse/core/units.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -22,6 +25,40 @@ using internal::dftb2::repulsive_energy;
 using internal::dftb2::require_scc_converged;
 using internal::dftb2::SccResult;
 using internal::dftb2::spin_energy;
+
+int DFTB2::Workspace::spin_density(linalg::RealMatrix& h, linalg::RealVector& spectrum, linalg::RealMatrix& density,
+                                   int count, int offset)
+{
+    const int n_ao = static_cast<int>(spectrum.size());
+    int active = count;
+    if (spin_occupations.empty())
+    {
+        eigen->diagonalize(h, spectrum);
+    }
+    else
+    {
+        const double width = owner->electronic_temperature_ * units::kB_ev_per_k;
+        auto occ = std::span(spin_occupations).subspan(offset, n_ao);
+        eigen->diagonalize(h, spectrum, [&](const auto& energies) {
+            spin_entropy += internal::Gfn1Filling::channel({energies.data(), energies.size()}, width, count, 1, occ);
+            active = n_ao;
+            while (active && occ[active - 1] == 0)
+                --active;
+            return active;
+        });
+        // Absorb sqrt(f) into each column once. Both P and the Pulay
+        // matrix W then use the same thermally weighted orbitals.
+        for (int j = 0; j < active; ++j)
+        {
+            const double scale = std::sqrt(occ[j]);
+            for (int i = 0; i < n_ao; ++i)
+                h(i, j) *= scale;
+        }
+    }
+    eigen->backtransform(h, active);
+    build_density(h, n_ao, active, 1., density);
+    return active;
+}
 
 SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_alpha, int n_beta,
                                                     const std::vector<const DftbElementRow*>& el,
@@ -53,7 +90,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
         std::copy(spin_guess, spin_guess + ns, mspin.begin());
     std::vector<double> dq_out(n, 0.0);
 
-    // Place each atom’s share on its outer shell. Fixed occupations and
+    // Place each atom’s share on its outer shell. Fixed spin counts and
     // affine mixing preserve the total magnetization.
     if (!spin_guess && n_alpha != n_beta)
     {
@@ -62,8 +99,6 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
             mspin[shells ? shells->offset[a + 1] - 1 : a] = m_tot / static_cast<double>(n_at);
     }
 
-    double scc_residual = 0;
-    int iterations = 0;
     // dq and m are coupled by the same density: mix them as one vector.
     mixer.reset(n + ns, mix_beta);
     auto& Pa = P;
@@ -71,6 +106,9 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
     // Both spins share S throughout SCC. Their Hamiltonians are rebuilt
     // each iteration, so retain the occupied orbitals in place for forces.
     eigen->factor(S);
+    const bool thermal = !spin_occupations.empty();
+    int active_a = n_alpha;
+    int active_b = n_beta;
     const SccOutcome outcome = solve(
         host, max_iter, tol,
         [&] {
@@ -96,26 +134,16 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
             apply_shift(H0, S, shift_b, Hb);
         },
         [&] {
-            eigen->diagonalize(Ha, eps);
-            eigen->backtransform(Ha, n_alpha);
-            eigen->diagonalize(Hb, eps_beta);
-            eigen->backtransform(Hb, n_beta);
-            build_density(Ha, n_ao, n_alpha, 1.0, Pa);
-            build_density(Hb, n_ao, n_beta, 1.0, Pb);
+            spin_entropy = 0;
+            active_a = spin_density(Ha, eps, Pa, n_alpha, 0);
+            active_b = spin_density(Hb, eps_beta, Pb, n_beta, n_ao);
         },
         [&] {
             ps_diagonal(Pa, S, n_ao, ps_diag);
             ps_diagonal(Pb, S, n_ao, ps_diag_beta);
-            std::ranges::fill(mspin_out, 0.0);
-            scc_residual = charge_residual(gam, el, ao0, dq, dq_out, true);
-            for (int a = 0; a < n_at; ++a)
-            {
-                for (int i = ao0[a]; i < ao0[a + 1]; ++i)
-                    mspin_out[shells ? shells->ao_shell[i] : a] += ps_diag[i] - ps_diag_beta[i];
-            }
-            for (std::size_t i = 0; i < ns; ++i)
-                scc_residual = std::max(scc_residual, std::abs(mspin_out[i] - mspin[i]));
-            set_residual(scc_residual);
+            const double charge_error = charge_residual(gam, el, ao0, dq, dq_out, true);
+            const double spin_error = spin_residual(ao0, mspin, mspin_out);
+            set_residual(std::max(charge_error, spin_error));
         },
         [&] {
             dq = dq_out;
@@ -130,9 +158,7 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
             std::copy_n(mixed.begin(), n, dq.begin());
             std::copy_n(mixed.begin() + gam.size(), ns, mspin.begin());
         });
-    iterations = outcome.iterations;
-    scc_residual = outcome.residual;
-    require_scc_converged(outcome.converged, scc_residual, tol, max_iter);
+    require_scc_converged(outcome.converged, outcome.residual, tol, max_iter);
 
     const double e_scc = gam.energy(dq);
     double e_spin = 0;
@@ -149,10 +175,10 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
 
     const double e_rep = repulsive_energy(n_at, type, x, y, z, box, el, gam.periodic(), gam.molecular_rows());
     double e_band = 0;
-    for (int o = 0; o < n_alpha; ++o)
-        e_band += eps(o);
-    for (int o = 0; o < n_beta; ++o)
-        e_band += eps_beta(o);
+    for (int o = 0; o < active_a; ++o)
+        e_band += eps(o) * (thermal ? spin_occupations[o] : 1.);
+    for (int o = 0; o < active_b; ++o)
+        e_band += eps_beta(o) * (thermal ? spin_occupations[n_ao + o] : 1.);
 
     SccResult out;
     // E = Tr(ρH⁰) + E² + E_spin + E_rep (same convention as the restricted
@@ -161,8 +187,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
     out.e_band = e_band;
     out.e_scc = e_scc;
     out.e_rep = e_rep;
-    out.residual = scc_residual;
-    out.iterations = iterations;
+    out.residual = outcome.residual;
+    out.iterations = outcome.iterations;
     out.dq = std::move(dq);
     if (!shells)
         out.spin = std::move(mspin);
@@ -170,8 +196,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
     out.Cb = &Hb;
     out.eps_a = &eps;
     out.eps_b = &eps_beta;
-    out.n_alpha = n_alpha;
-    out.n_beta = n_beta;
+    out.n_alpha = active_a;
+    out.n_beta = active_b;
     out.unrestricted = true;
     return out;
 }

@@ -398,7 +398,11 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/pm3.cpp
         src/cpu/semiempirical/dftb2.cpp
         src/cpu/semiempirical/dftb2_3ob.cpp
+        src/cpu/semiempirical/dftb2_3ob_assembly.cpp
+        src/cpu/semiempirical/dftb2_3ob_charges.cpp
         src/cpu/semiempirical/dftb2_3ob_lattice.cpp
+        src/cpu/semiempirical/dftb2_3ob_prepare.cpp
+        src/cpu/semiempirical/dftb2_3ob_scc.cpp
         src/cpu/semiempirical/dftb2_compute.cpp
         src/cpu/semiempirical/dftb2_dispersion.cpp
         src/cpu/semiempirical/dftb2_electric_field.cpp
