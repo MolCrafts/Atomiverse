@@ -60,3 +60,26 @@ def test_evaluate_requires_registered_neighbor_list(method, water):
     assert tuple(method.k_points.mesh) == (3, 1, 1)
     with pytest.raises(RuntimeError, match=r"[Nn]eighbor"):
         atv.Evaluate(units="metal").set_evaluator(method).run(atv.units.convert(water, "metal"))
+
+
+def test_calc_stress_at_gamma_publishes_frame_units(method, water):
+    water["atoms"]["fx"] = np.ones(3)
+    stress = np.asarray(method.calc_stress(water))
+    np.testing.assert_array_equal(water["atoms"]["fx"], np.ones(3))
+    assert stress.shape == (6,)
+    assert np.all(np.isfinite(stress))
+    assert water.meta["energy"] == pytest.approx(method.last_energy())
+    assert water["atoms"]["charge"].shape == (3,)
+    np.testing.assert_allclose(water.meta["stress"], stress * (4.8 * 4.9 * 5.1), atol=1e-12, rtol=0)
+    for style, scale in (("metal", 1.602176634e6), ("electron", 1.602176634e11)):
+        converted = atv.units.convert(water, style)
+        np.testing.assert_allclose(method.calc_stress(converted), stress * scale, rtol=1e-10)
+        restored = atv.units.convert(converted, "electronic")
+        np.testing.assert_allclose(restored.meta["stress"], water.meta["stress"], atol=1e-12, rtol=0)
+
+
+def test_calc_stress_requires_threeob_gamma_lattice(method, water):
+    method.set_k_points(se.MonkhorstPack((3, 1, 1)))
+    for invalid in (method, se.DFTB3(se.DftbSkSet.threeob), se.DFTB3(se.DftbSkSet.mio)):
+        with pytest.raises(ValueError, match="ThreeOb lattice at Gamma"):
+            invalid.calc_stress(water)

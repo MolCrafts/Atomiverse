@@ -561,6 +561,7 @@ void bind_semiempirical(nb::module_& m)
         .def("last_e3", &DFTB3::last_e3, "Cubic SCC energy in the units of last_energy().");
     bind_scc_controls(dftb3);
     bind_entries(dftb3);
+    bind_cell_stress(dftb3);
     bind_last_results(dftb3);
     bind_last_scc(dftb3);
 
