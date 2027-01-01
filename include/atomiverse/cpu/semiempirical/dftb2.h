@@ -3,7 +3,6 @@
 #pragma once
 
 #include <array>
-#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -18,6 +17,11 @@
 #include "atomiverse/cpu/driver/driver.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
+#include "atomiverse/cpu/semiempirical/dftb_boundary.h"
+#include "atomiverse/cpu/semiempirical/dftb_dispersion.h"
+#include "atomiverse/cpu/semiempirical/dftb_onsite.h"
+#include "atomiverse/cpu/semiempirical/dftb_sk_set.h"
+#include "atomiverse/cpu/semiempirical/gbsa.h"
 #include "atomiverse/cpu/semiempirical/td_dftb2.h"
 #include "atomiverse/electronic/k_points.h"
 #include "atomiverse/semiempirical/scc_controls.h"
@@ -29,97 +33,6 @@ namespace internal
 {
 struct Dftb2PredictorProbe;
 }
-
-/// @brief Static SK parameter set for DFTB0, DFTB2 and DFTB3.
-///
-/// Hubbard derivatives \(U^{\mathrm d}\) and collinear spin constants \(W\)
-/// are **not** part of the SK set: the caller gives them through
-/// `DFTB3::set_hubbard_derivatives` and `DFTB2::set_spin`, both in Ha.
-enum class DftbSkSet
-{
-    /// DFTB.org **mio-1-1** H/C/N/O: onsite energies, Hubbard U, the full
-    /// two-centre SK grids and the spline repulsive, all transcribed from the
-    /// released `.skf`
-    /// (`basis_data/dftb_mio_sk_tables.h`).
-    MioSketch = 0,
-    /// DFTB.org 3ob-3-1 organic CHNO radial tables (static header).
-    ThreeOb = 1,
-};
-
-/// @brief Boundary treatment of the DFTB2 Hamiltonian and its SCC kernel.
-///
-/// An isolated molecule and a supercell are **different Hamiltonians**, not an
-/// approximation of one another — under `lattice` the second-order term carries
-/// the Ewald-summed \(1/R\) interaction of every periodic image, which does not
-/// vanish for a neutral cell because the charge distribution still has a
-/// dipole.
-enum class DftbBoundary
-{
-    /// Isolated molecule: no lattice images anywhere in \(H^0\), \(S\),
-    /// \(\gamma\) or the repulsive.
-    cluster = 0,
-    /// 3-D lattice: image-summed \(H^0\)/\(S\)/repulsive inside the SK cutoff
-    /// and an **Ewald-summed** \(\gamma\).
-    lattice = 1,
-};
-
-/// @brief One element's on-site shell integrals in row-major order (s, p).
-struct DftbOnsiteIntegral
-{
-    int z;                     ///< Atomic number (H, C, N or O).
-    std::vector<double> uu_ha; ///< Parallel-spin integrals [Ha].
-    std::vector<double> ud_ha; ///< Opposite-spin integrals [Ha].
-};
-
-/// @brief Generalized Born solvent and a solvent-accessible surface for a molecule.
-struct GBSA
-{
-    double dielectric;           ///< Relative permittivity of the solvent.
-    std::map<int, double> radii; ///< Intrinsic radii by atomic number [Å].
-    double surface_tension;      ///< Surface free energy per unit area [eV/Å²].
-    double probe_radius = 1.4;   ///< Solvent probe radius [Å].
-    double smoothing = 0.;       ///< Surface half-width [Å]. Zero uses exact spherical patches.
-};
-
-/// @brief D3(BJ) dispersion correction of `DFTB2`, with the published
-///        DFTB3-D3(BJ) damping as the default.
-struct DftbD3
-{
-    /// @brief Sum over the images of a fully periodic cell, including triclinic cells. False treats the
-    ///        atoms as an isolated cluster.
-    bool periodic = false;
-    /// @brief Include the Axilrod–Teller–Muto triples (s9 = 1).
-    bool three_body = false;
-    /// @brief Pair cutoff [Å].
-    ///
-    /// A cluster retains every two-body term only when the cutoff covers
-    /// all pair distances. Coordination numbers and each of the three
-    /// Axilrod–Teller–Muto edges use the smaller of this cutoff and 40 Bohr.
-    /// Match the reference cutoff when comparing lattice sums.
-    double cutoff = 49.84849326866401;
-    /// @brief C6 scale (dimensionless).
-    double s6 = 1.0;
-    /// @brief C8 scale (dimensionless).
-    double s8 = 0.5883;
-    /// @brief Becke–Johnson steepness (dimensionless).
-    double a1 = 0.5719;
-    /// @brief Becke–Johnson offset [Bohr].
-    double a2 = 3.6017;
-};
-
-/// @brief Molecular D4(BJ) with EEQ2019 charges constrained to the molecular charge.
-///
-/// Unspecified coefficients take the mio or 3ob fit for the selected terms
-/// (DOI 10.1063/1.5143190). Coordination, pair and triple cutoffs are
-/// 30, 60 and 40 Bohr. The EEQ Coulomb matrix has no distance cutoff.
-struct DftbD4
-{
-    bool three_body = false;  ///< Include neutral Axilrod-Teller-Muto triples (s9 = 1).
-    double s6 = 1.;           ///< C6 scale (dimensionless).
-    std::optional<double> s8; ///< C8 scale (dimensionless).
-    std::optional<double> a1; ///< BJ radius scale (dimensionless).
-    std::optional<double> a2; ///< BJ radius offset [Bohr].
-};
 
 /// @brief SCC-DFTB2 energy (+ optional D3 or D4 dispersion, nuclear forces, cell
 ///        stress) for H/C/N/O.
