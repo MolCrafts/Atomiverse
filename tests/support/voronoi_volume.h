@@ -172,7 +172,8 @@ void check_periodic_slabs()
             {
                 SCOPED_TRACE(::testing::Message() << positions[0] << " Å, axes " << axes[0] << axes[1] << axes[2]
                                                   << ", rows " << rows[0] << rows[1] << rows[2]);
-                Triple original{}, shifted{};
+                Triple original{};
+                Triple shifted{};
                 for (int i = 0; i < 3; ++i)
                 {
                     const int row = rows[i];
