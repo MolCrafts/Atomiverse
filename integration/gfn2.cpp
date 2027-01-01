@@ -374,7 +374,7 @@ TEST(GFN2, EvaluateUsesPrivateRowsAsMoleculeExpands)
     auto shifted = qm::make_stretched_water();
     shifted.span(kAtom_x)[2] += 20.;
     for (int i = 0; i < 3; ++i)
-        shifted.span(kAtom_image)(i, 0) = 10000000 - (i == 2);
+        shifted.span(kAtom_image)(i, 0) = i == 2 ? 9999999 : 10000000;
     method.evaluate({runtime, shifted});
     EXPECT_NEAR(shifted.meta.get(kEnergy), frame.meta.get(kEnergy), 1e-8);
     EXPECT_NEAR(shifted.span(kAtom_fx)[2], frame.span(kAtom_fx)[2], 1e-8);
