@@ -69,9 +69,18 @@ def GFN1(
     multiplicity: int = 1,
     electronic_temperature: float = 0,
     *,
+    boundary=_cpp.DftbBoundary.cluster,
     device: str = "cpu",
 ):
-    """GFN1-xTB for isolated H/C/N/O molecules, also P and S on CPU.
+    """GFN1-xTB for H/C/N/O molecules and crystals, also P and S on CPU.
+
+    The default treats the atoms as an isolated molecule. For a neutral
+    three-dimensional periodic cell at Gamma, pass
+    ``boundary=atv.semiempirical.DftbBoundary.lattice``. Use the Frame box
+    with lattice vectors as columns. Standalone calls register the image
+    list. In a driver, cover 50 Bohr (26.46 Å) and half the longest
+    cell diagonal with the neighbor list.
+    The returned energy is per cell. Forces follow the Frame units.
 
     Use method.set_solvation(ALPB("water")) for an aqueous solution and
     method.set_solvation(None) for vacuum. ALPB uses equal volumes of ideal gas
@@ -105,11 +114,15 @@ def GFN1(
     Changing the field clears the last results. Use (0, 0, 0) to switch it off.
 
     CPU iteration counts include any initial block charge estimates.
-    Convergence always requires the full molecular shell residual.
+    Convergence always requires the full shell residual.
     calc_energy(frame) writes free energy. calc_forces(frame) also returns analytic forces.
     Drivers borrow this instance.
     CUDA needs dense matrices that fit device memory and 32-bit indexing.
     """
+    if device == "cpu":
+        return _cpp.GFN1(charge, multiplicity, electronic_temperature, boundary)
+    if boundary != _cpp.DftbBoundary.cluster:
+        raise ValueError("GFN1 lattice requires device='cpu'")
     return backend_type(device, "GFN1", "_CudaGFN1")(charge, multiplicity, electronic_temperature)
 
 

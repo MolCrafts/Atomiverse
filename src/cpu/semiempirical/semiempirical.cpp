@@ -102,7 +102,15 @@ void Semiempirical::evaluate_alone_(Frame& frame, bool forces, bool stress)
         };
         auto evaluate = [&](Frame& native) {
             ElectronicPass pass(forces, stress);
-            NeighborList<> list(*cutoff, 0.);
+            // A dense periodic charge kernel may also need one image of
+            // every site. Only the native cell now has the right units.
+            double reach = *cutoff;
+            if (const auto* consumer = as_neighbor_consumer())
+            {
+                consumer->prepare_neighbor_cell(native);
+                reach = std::max(reach, static_cast<double>(consumer->neighbor_cutoff()));
+            }
+            NeighborList<> list(reach, 0.);
             list.forbid_row_reordering();
             pass.set_neighbor(std::move(list));
             pass.on(ATV::evaluate::Phase::evaluate).add_ref(*this);
