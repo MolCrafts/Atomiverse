@@ -824,6 +824,13 @@ def _gfn1_gap(frame):
     return method.last_homo_lumo_gap()
 
 
+def _lc_dftb(frame):
+    method = dftb2("cluster")
+    method.set_range_separation(0.3)
+    method.calc_energy(frame)
+    return method.last_energy()
+
+
 def _td_dftb_mesh(frame):
     method = dftb2("lattice")
     method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
@@ -3315,6 +3322,7 @@ METHODS = [
     Method("dftb2-fermi-periodic", hydrogen_cell, evaluator(_dftb2_fermi_periodic), frozenset({FORCE, STRESS}), (_SQM,)),
     # The third singlet is coupled.
     Method("td-dftb3", water, energy_only(lambda frame: dftb3().td_casida(frame, 3).energy_ev[2]), frozenset({SYMMETRY}), (_SQM,)),
+    Method("lc-dftb", water, energy_only(_lc_dftb), frozenset({SYMMETRY, SIZE}), (_SQM,)),
     Method("dftb2-onsite", water, evaluator(dftb2_onsite), _ISOLATED, (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d3-bj", _skew_water, evaluator(lambda: _dftb_d3(False)), _CRYSTAL - {SIZE}, (_SQM,)),

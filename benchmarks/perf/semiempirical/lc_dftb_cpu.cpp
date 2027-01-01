@@ -1,0 +1,64 @@
+/// @file benchmarks/perf/semiempirical/lc_dftb_cpu.cpp
+/// @brief Planar all-trans H2N-(CH=CH)n-CN, 4n+5 atoms and 10n+14 orbitals.
+#include "../core/perf.h"
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/semiempirical/dftb2.h"
+
+#include <cmath>
+
+namespace
+{
+using namespace atv_perf;
+ATV_PERF_CASE(s, {"semiempirical.lc-dftb-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Molecular OB2 base LC-DFTB energy",
+                  {"evaluate"},
+                  0.03,
+                  1e-5})
+{
+    using namespace ATV;
+    using namespace ATV::cpu::semiempirical;
+    const int n = s.size(100);
+    cpu::Frame frame(4 * n + 5);
+    frame.box = cpu::Box::cubic(4. * n + 50.);
+    int a = 0;
+    auto append = [&](int z, double x, double y) {
+        frame.span(kAtom_atomic_number)[a] = z;
+        frame.span(kAtom_tag)[a] = a + 1;
+        frame.span(kAtom_x)[a] = x;
+        frame.span(kAtom_y)[a] = y;
+        frame.span(kAtom_z)[a] = 0.;
+        ++a;
+    };
+    append(7, -1.238416, .715);
+    append(1, -2.1131, .21);
+    append(1, -1.238416, 1.725);
+    double x = 0.;
+    double y = 0.;
+    const double cosine = std::sqrt(0.75);
+    for (int i = 0; i < 2 * n; ++i)
+    {
+        const int sign = i % 2 == 0 ? 1 : -1;
+        append(6, x, y);
+        append(1, x, y - sign * 1.09);
+        const double length = sign == 1 ? 1.34 : 1.46;
+        x += length * cosine;
+        y += sign * length * 0.5;
+    }
+    append(6, x, y);
+    append(7, x + cosine * 1.16, y - .58);
+    DFTB2 model{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    model.set_range_separation(.3);
+    model.set_convergence(1e-10);
+    model.set_max_iter(250);
+    auto run = [&] { model.calc_energy(frame); };
+    s.warmup(run);
+    s.measure(1, "call", run);
+    s.metric("energy", model.last_energy(), "eV");
+    s.metric("exchange", model.last_e_exchange(), "eV");
+    s.metric("gap", model.last_homo_lumo_gap().value(), "eV");
+    s.metric("scc_iterations", model.last_scc_iterations(), "count");
+    s.check_invariant("residual", model.last_scc_residual(), model.tol(), "e", "Maximum charge or density change");
+}
+} // namespace

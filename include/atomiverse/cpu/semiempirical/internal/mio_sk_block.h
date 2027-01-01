@@ -10,6 +10,8 @@
 namespace ATV::cpu::semiempirical::internal
 {
 
+class MioSkTable;
+
 /// @brief One ordered element pair (A,B) of the static mio-style SK tables,
 ///        evaluated at a bond vector.
 ///
@@ -50,6 +52,10 @@ class MioSketchPair
     /// @param ib0 First AO index of atom B.
     void add_block(double dx, double dy, double dz, double r, linalg::RealMatrix& h0, linalg::RealMatrix& s, int ia0,
                    int ib0) const;
+
+    /// @brief As above, using supplied forward and reverse radial tables.
+    void add_block(double dx, double dy, double dz, double r, linalg::RealMatrix& h0, linalg::RealMatrix& s, int ia0,
+                   int ib0, const MioSkTable& ab, const MioSkTable& ba) const;
 
     /// @brief Assign the directed A→B \f$\partial H^0/\partial\mathbf{R}\f$ and
     ///        \f$\partial S/\partial\mathbf{R}\f$ blocks (bond

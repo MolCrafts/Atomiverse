@@ -39,6 +39,9 @@ class MioSkTable
     /// @throws std::runtime_error if the pair is not among H/C/N/O.
     MioSkTable(int za, int zb) : data_(&lookup(za, zb)) {}
 
+    /// @brief Use an ordered sp grid with the same interpolation convention.
+    explicit MioSkTable(const basis_data::MioSkPairData& data) : data_(&data) {}
+
     /// @brief Range of the tabulated H⁰/S grid, including the taper.
     /// @return Separation beyond which H⁰ and S are identically zero [Å].
     [[nodiscard]] double cutoff() const

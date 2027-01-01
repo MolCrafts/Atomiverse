@@ -270,6 +270,17 @@ struct DFTB2::Workspace
         owner->add_criterion_ref(criterion);
     }
 
+    struct LcDensity
+    {
+        std::vector<int> offsets, element;
+        std::vector<double> reference, input, output;
+        linalg::RealMatrix gamma, long_range, delta, product, exchange;
+    };
+    std::optional<LcDensity> lc;
+    void prepare_lc(const Frame& frame);
+    double launch_lc(const Frame& frame, const LaunchContext* mounted, internal::dftb2::EnergyTerms& terms,
+                     Runtime* host);
+
     std::optional<internal::dftb2::OnsiteBlocks> onsite;
     internal::ChargeMixer mixer{0.3, internal::dftb2::kSccMixDepth};
 
@@ -345,6 +356,8 @@ struct DFTB2::Workspace
             }
             // Both molecular SK sets have at most four orbitals per atom.
             owner->occupations_.reserve(4 * static_cast<std::size_t>(n));
+            if (owner->range_separation_ && n > 0)
+                prepare_lc(frame);
             if (owner->onsite_)
             {
                 if (!onsite)
