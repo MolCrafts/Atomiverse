@@ -6,18 +6,19 @@
 #include "dftb2_scf.h"
 
 #include <array>
+#include <span>
+#include <utility>
 #include <vector>
 
 namespace ATV::cpu::semiempirical::internal::dftb2
 {
 
 /// One fixed potential for each atom.
+template <class Potential>
 class ExternalTerm : public ScfTerm
 {
   public:
-    ExternalTerm(const ScfBasis& basis, std::vector<double> potential) : basis_(basis), potential_(std::move(potential))
-    {
-    }
+    ExternalTerm(const ScfBasis& basis, Potential potential) : basis_(basis), potential_(std::move(potential)) {}
 
     void add_potential(const ScfPopulations& /*in*/, const ScfPotential& v) override
     {
@@ -42,15 +43,35 @@ class ExternalTerm : public ScfTerm
     }
 
   protected:
-    [[nodiscard]] const ScfBasis& basis() const { return basis_; }
+    // dE/dR = (population - valence) grad V. The orbital space already
+    // includes the external shift in the overlap derivative.
+    template <class Gradient>
+    void add_field_gradient(const ScfPopulations& in, const ScfGradient& out, const Gradient& gradient,
+                            const StorageReal* x, const StorageReal* y, const StorageReal* z) const
+    {
+        for (std::size_t s = 0; s < in.charge.size(); ++s)
+        {
+            const int a = basis_.site_atom[s];
+            const auto& g = gradient(a);
+            const double q = in.charge[s];
+            const double derivative[3] = {q * g[0], q * g[1], q * g[2]};
+            if (out.force)
+            {
+                for (int k = 0; k < 3; ++k)
+                    (*out.force)[k][a] -= derivative[k];
+            }
+            if (out.strain)
+                add_bond_strain(derivative, {x[a], y[a], z[a]}, out.strain);
+        }
+    }
 
   private:
     const ScfBasis& basis_;
-    std::vector<double> potential_;
+    Potential potential_;
 };
 
-/// Uniform electric field [V/Å]. The net charge of a site is -dq.
-class FieldTerm final : public ExternalTerm
+/// Uniform electric field [V/Å].
+class FieldTerm final : public ExternalTerm<std::vector<double>>
 {
   public:
     FieldTerm(const ScfBasis& basis, const std::array<double, 3>& field, const StorageReal* x, const StorageReal* y,
@@ -61,18 +82,7 @@ class FieldTerm final : public ExternalTerm
 
     void add_gradient(const ScfPopulations& in, const ScfGradient& out) const override
     {
-        for (std::size_t s = 0; s < in.charge.size(); ++s)
-        {
-            const int a = basis().site_atom[s];
-            const double q = in.charge[s];
-            if (out.force)
-            {
-                for (int k = 0; k < 3; ++k)
-                    (*out.force)[k][a] -= q * field_[k];
-            }
-            if (out.strain)
-                add_bond_strain({q * field_[0], q * field_[1], q * field_[2]}, {x_[a], y_[a], z_[a]}, out.strain);
-        }
+        add_field_gradient(in, out, [this](int) -> const auto& { return field_; }, x_, y_, z_);
     }
 
   private:
@@ -86,6 +96,29 @@ class FieldTerm final : public ExternalTerm
     }
 
     std::array<double, 3> field_;
+    const StorageReal* x_;
+    const StorageReal* y_;
+    const StorageReal* z_;
+};
+
+/// The method owns both arrays for the duration of the SCC loop.
+class SampledTerm final : public ExternalTerm<std::span<const StorageReal>>
+{
+  public:
+    SampledTerm(const ScfBasis& basis, std::span<const StorageReal> potential,
+                std::span<const std::array<StorageReal, 3>> gradient, const StorageReal* x, const StorageReal* y,
+                const StorageReal* z)
+        : ExternalTerm(basis, potential), gradient_(gradient), x_(x), y_(y), z_(z)
+    {
+    }
+
+    void add_gradient(const ScfPopulations& in, const ScfGradient& out) const override
+    {
+        add_field_gradient(in, out, [this](int a) -> const auto& { return gradient_[a]; }, x_, y_, z_);
+    }
+
+  private:
+    std::span<const std::array<StorageReal, 3>> gradient_;
     const StorageReal* x_;
     const StorageReal* y_;
     const StorageReal* z_;

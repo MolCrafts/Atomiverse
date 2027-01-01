@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <span>
+#include <stdexcept>
 
 namespace ATV::cpu::semiempirical
 {
@@ -21,6 +23,7 @@ using internal::dftb2::ExchangeTerm;
 using internal::dftb2::ExternalTerm;
 using internal::dftb2::FieldTerm;
 using internal::dftb2::OnsiteTerm;
+using internal::dftb2::SampledTerm;
 using internal::dftb2::ScfOrbitals;
 using internal::dftb2::ScfPopulations;
 using internal::dftb2::SolventTerm;
@@ -36,6 +39,15 @@ DFTB2::Workspace::Scf::Scf(Workspace& workspace, ScfOrbitals& orbitals, const in
         add<SpinTerm>(w_.atomic_w, w_.shells ? &*w_.shells : nullptr);
     if (method.electric_field_ != std::array<double, 3>{})
         add<FieldTerm>(method.electric_field_, x, y, z);
+    if (method.external_potential_)
+    {
+        if (method.external_potential_->size() != static_cast<std::size_t>(w_.basis.atoms()))
+            throw std::invalid_argument("DFTB2: supply one external potential per Frame atom");
+        std::span<const std::array<StorageReal, 3>> gradient;
+        if (method.external_potential_gradient_)
+            gradient = *method.external_potential_gradient_;
+        add<SampledTerm>(*method.external_potential_, gradient, x, y, z);
+    }
     if (w_.solvent)
         add<SolventTerm>(w_.reaction);
     if (w_.onsite)
@@ -43,7 +55,7 @@ DFTB2::Workspace::Scf::Scf(Workspace& workspace, ScfOrbitals& orbitals, const in
     if (w_.lc)
         exchange_ = add<ExchangeTerm>(gamma, w_.hubbard, w_.lc->density, w_.S, w_.lc->exchange, x, y, z);
     if (probe)
-        add<ExternalTerm>(*probe);
+        add<ExternalTerm<std::span<const double>>>(*probe);
 
     const auto n = static_cast<std::size_t>(w_.basis.orbitals());
     w_.shift_a.resize(n);

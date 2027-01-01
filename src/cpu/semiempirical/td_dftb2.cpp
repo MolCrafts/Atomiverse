@@ -246,6 +246,7 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
                                                    boundary_ == DftbBoundary::lattice, ewald_cutoff_, ewald_accuracy_);
     DFTB2 reference(sk_set_, boundary_, charge_, multiplicity_);
     reference.set_electric_field(electric_field_);
+    reference.set_external_potential(external_potential_);
     auto& w = *reference.workspace_;
     const internal::dftb2::SccLimits limits{tol(), max_iter(), mix_beta()};
     const bool lattice = boundary_ == DftbBoundary::lattice;

@@ -106,6 +106,13 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double extent = checked_extent(f);
 
     const bool any_u = has_hubbard_u();
+    if (external_potential_ && (want_forces || want_stress))
+    {
+        if (!external_potential_gradient_)
+            throw std::invalid_argument("DFTB2: supply an external potential gradient [eV/Å] for forces or stress");
+        if (any_u && want_forces)
+            throw std::invalid_argument("DFTB2: external potential forces do not support post-SCC u_eff");
+    }
     const bool multi_k = !k_points_.is_gamma_only();
     if (onsite_ && want_stress)
         throw std::invalid_argument("DFTB2: on-site correction does not support stress");
