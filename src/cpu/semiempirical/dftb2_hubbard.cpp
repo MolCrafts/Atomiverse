@@ -18,8 +18,10 @@ void DFTB2::set_hubbard_correction(std::map<int, std::pair<std::string, double>>
 {
     if (!blocks.empty() && (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster ||
                             multiplicity_ != 1 || electronic_temperature_ > 0 || onsite_ || has_hubbard_u()))
+    {
         throw std::invalid_argument(
             "DFTB2: FLL needs a restricted mio cluster at 0 K without on-site integrals or u_eff");
+    }
     for (const auto& [z, block] : blocks)
     {
         const auto& [shell, u] = block;

@@ -55,9 +55,9 @@ void DFTB2::set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>>
 namespace internal::dftb2
 {
 void OnsiteBlocks::prepare(std::span<const int> species, std::span<const DftbOnsiteIntegral> rows,
-                           const std::map<int, std::pair<std::string, double>>& table, bool shell_scc)
+                           const std::map<int, std::pair<std::string, double>>& blocks, bool shell_scc)
 {
-    fll_ = !table.empty();
+    fll_ = !blocks.empty();
     shell_scc_ = shell_scc;
     blocks_.clear();
     blocks_.reserve(species.size());
@@ -69,7 +69,7 @@ void OnsiteBlocks::prepare(std::span<const int> species, std::span<const DftbOns
         size += element.n_ao == 1 ? 1 : 10;
         if (fll_)
         {
-            if (const auto row = table.find(z); row != table.end())
+            if (const auto row = blocks.find(z); row != blocks.end())
             {
                 const auto& [shell, u] = row->second;
                 b.ss = shell == "p" ? 0. : u;
