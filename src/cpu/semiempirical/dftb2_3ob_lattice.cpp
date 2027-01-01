@@ -2,6 +2,7 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 
 #include <algorithm>
+#include <limits>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"
@@ -27,6 +28,15 @@ AccReal DFTB2::neighbor_cutoff() const
                         internal::GammaLattice::short_range_cutoff(softest.hubbard_u * units::kHartreeInEv));
     }();
     return std::max({reach, ewald_cutoff_, d3_cutoff});
+}
+
+double internal::DftbImages::snapshot_reach(double cutoff, double extent)
+{
+    // CellList rounds ceil(reach / bin_width - 1e-12). At a cell face the
+    // negative image at exactly one bin width can be two bins away. Cover
+    // that rounding and coordinate error only in the candidate search.
+    const double roundoff = 16 * std::numeric_limits<StorageReal>::epsilon() * std::max(cutoff, extent);
+    return cutoff + 1e-12 * cutoff + roundoff;
 }
 
 double internal::DftbImages::bond_cutoff()
