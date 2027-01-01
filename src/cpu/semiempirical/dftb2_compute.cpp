@@ -43,6 +43,23 @@ double checked_extent(const Frame& f)
     return extent;
 }
 
+void require_derivatives(const DFTB2& method, bool forces, bool stress, bool hubbard)
+{
+    if (method.external_potential() && (forces || stress))
+    {
+        if (!method.external_potential_gradient())
+            throw std::invalid_argument("DFTB2: supply an external potential gradient [eV/Å] for forces or stress");
+        if (hubbard && forces)
+            throw std::invalid_argument("DFTB2: external potential forces do not support post-SCC u_eff");
+    }
+    if (method.onsite_correction() && stress)
+        throw std::invalid_argument("DFTB2: on-site correction does not support stress");
+    if (method.range_separation() && stress)
+        throw std::invalid_argument("LC-DFTB does not support stress");
+    if (hubbard && stress && !method.provides_system_stress())
+        throw std::runtime_error("DFTB2+U: stress needs boundary=lattice at Gamma");
+}
+
 // Both sums borrow the same list. A standalone snapshot owns the wrapped
 // positions and their images until the last dispersion derivative is read.
 class PeriodicRows
@@ -106,20 +123,8 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double extent = checked_extent(f);
 
     const bool any_u = has_hubbard_u();
-    if (external_potential_ && (want_forces || want_stress))
-    {
-        if (!external_potential_gradient_)
-            throw std::invalid_argument("DFTB2: supply an external potential gradient [eV/Å] for forces or stress");
-        if (any_u && want_forces)
-            throw std::invalid_argument("DFTB2: external potential forces do not support post-SCC u_eff");
-    }
+    require_derivatives(*this, want_forces, want_stress, any_u);
     const bool multi_k = !k_points_.is_gamma_only();
-    if (onsite_ && want_stress)
-        throw std::invalid_argument("DFTB2: on-site correction does not support stress");
-    if (range_separation_ && want_stress)
-        throw std::invalid_argument("LC-DFTB does not support stress");
-    if (any_u && want_stress && !provides_system_stress())
-        throw std::runtime_error("DFTB2+U: stress needs boundary=lattice at Gamma");
 
     last_stress_.fill(0.0);
     e_u_ = 0.0;

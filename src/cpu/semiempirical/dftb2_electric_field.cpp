@@ -47,8 +47,10 @@ void DFTB2::set_external_potential(std::optional<std::vector<StorageReal>> poten
         if (gradient)
         {
             for (const auto& row : *gradient)
+            {
                 if (!std::ranges::all_of(row, finite))
                     throw std::invalid_argument("DFTB2: external potential gradients must be finite [eV/Å]");
+            }
         }
     }
     if (potential == external_potential_ && gradient == external_potential_gradient_)
