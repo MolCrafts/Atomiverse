@@ -214,6 +214,8 @@ class DFTB2 : public cpu::Semiempirical,
     bool provides_system_stress() const override;
 
     /// @brief GBSA, shell SCC, open-shell 3ob and D4 need a full list spanning the molecule.
+    ///        All atoms must be local. Images of one partner count only once.
+    ///        Image flags restore continuous positions for molecular distances.
     ///        Periodic 3ob and D3 share one full image list.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {

@@ -122,9 +122,13 @@ void ReactionField::prepare(const Frame& frame, const GBSA& solvent, const Launc
     if (mounted)
     {
         if (resolved)
+        {
             partners_ = resolved->neighbors;
+        }
         else
+        {
             molecular_partners(*mounted, partners_, seen_, "GBSA");
+        }
         assemble(frame, solvent);
         return;
     }

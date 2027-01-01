@@ -102,6 +102,7 @@ struct DFTB2::Workspace
     PairList molecular_rows;
     std::vector<int> seen;
     void prepare_molecular_rows(int n);
+    const PairList* project_molecular_rows(const LaunchContext* mounted);
     std::optional<GBSA> solvent;
     internal::dftb2::ReactionField reaction;
     std::vector<double> solvent_dq; // Atomic totals when the SCC variables are shell populations.

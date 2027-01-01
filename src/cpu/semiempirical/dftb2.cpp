@@ -316,6 +316,24 @@ void DFTB2::Workspace::prepare_molecular_rows(int n)
     rows.inum = rows.n_rows = n;
 }
 
+const PairList* DFTB2::Workspace::project_molecular_rows(const LaunchContext* mounted)
+{
+    if (!mounted || (!owner->needs_molecular_scc_rows() && !owner->d4()))
+        return nullptr;
+    // A new atom count or a changed correction can require new storage.
+    prepare_molecular_rows(mounted->frame.nlocal());
+    auto& partners = molecular_rows.neighbors;
+    if (owner->shell_resolved_scc_)
+    {
+        internal::dftb2::molecular_partners<std::invalid_argument>(*mounted, partners, seen, "DFTB2 shell SCC");
+    }
+    else
+    {
+        internal::dftb2::molecular_partners(*mounted, partners, seen, "DFTB2");
+    }
+    return &molecular_rows;
+}
+
 void DFTB2::build_on(Runtime& rt)
 {
     workspace_->prepare_molecular_rows(rt.frame().nlocal());
@@ -679,19 +697,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
 
     const bool molecular_scc = needs_molecular_scc_rows();
     const MolecularRows molecule(molecular_scc || w.solvent, f, mounted);
-    const PairList* partners = nullptr;
-    if (mounted && (molecular_scc || d4()))
-    {
-        // A new atom count or a changed correction can require new storage.
-        w.prepare_molecular_rows(n_at_launch);
-        auto& rows = w.molecular_rows;
-        if (shell_resolved_scc_)
-            internal::dftb2::molecular_partners<std::invalid_argument>(*mounted, rows.neighbors, w.seen,
-                                                                       "DFTB2 shell SCC");
-        else
-            internal::dftb2::molecular_partners(*mounted, rows.neighbors, w.seen, "DFTB2");
-        partners = &rows;
-    }
+    const PairList* partners = w.project_molecular_rows(mounted);
     if (w.solvent)
         w.reaction.prepare(f, *w.solvent, molecule.context(), partners);
     if (!mounted)

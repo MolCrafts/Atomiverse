@@ -700,7 +700,9 @@ void bind_semiempirical(nb::module_& m)
                      "spin-polarized path and needs the constants of set_spin.")
         .def_prop_ro("electronic_temperature", &DFTB2::electronic_temperature, "Electronic temperature [K].")
         .def("set_shell_resolved_scc", &DFTB2::set_shell_resolved_scc, nb::arg("enabled"),
-             "Mix mio cluster charge fluctuations by valence shell, independently of spin resolution.")
+             "Mix mio cluster charge fluctuations by valence shell, independently of spin resolution. "
+             "In a driver, use a full NeighborList covering every pair on one rank. Periodic copies count "
+             "once per atom. Supply continuous coordinates or wrapped coordinates with image flags.")
         .def_prop_ro("shell_resolved_scc", &DFTB2::shell_resolved_scc, "Whether SCC resolves valence shells.")
         .def("last_shell_populations", &DFTB2::last_shell_populations,
              "Gross Mulliken populations [e] by atom, s then p (only s for H). Empty without a shell SCC result.")

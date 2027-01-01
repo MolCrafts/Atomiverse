@@ -122,9 +122,18 @@ def test_dftb2_molecular_partners_across_cell_faces(row, check):
     method = {"dftb2-3ob-spin": dftb2_3ob_spin, "dftb2-d4": _dftb2_d4, "dftb2-gbsa": dftb2_gbsa}[row.name]
     system = row.system()
     center = System(system.numbers, system.xyz + 8.0, 16 * np.eye(3), "metal")
+    shifted = center.moved([-8.0, 0.0, 0.0])
     reference = _molecular_results(method(), center)
-    wrapped = _molecular_results(method(), center.moved([-8.0, 0.0, 0.0]), 4.0)
+    wrapped = _molecular_results(method(), shifted, 4.0)
     _check_molecular_translation(check, "wrapped", wrapped, reference)
+    if row.name == "dftb2-gbsa":
+        # The solvent and shell charge loop share the projected list.
+        direct, mounted = method(), method()
+        direct.set_shell_resolved_scc(True)
+        mounted.set_shell_resolved_scc(True)
+        _check_molecular_translation(
+            check, "shell_gbsa", _molecular_results(mounted, shifted, 4.0), _molecular_results(direct, center)
+        )
 
 
 @cases("row", [OrbitalTransfer()])
