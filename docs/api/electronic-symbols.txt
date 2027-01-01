@@ -233,8 +233,11 @@
 ::: ATV::cpu::semiempirical::DFTB2::bands
 ::: ATV::cpu::semiempirical::DFTB2::last_shell_populations
 ::: ATV::cpu::semiempirical::DFTB2::electric_field
+::: ATV::cpu::semiempirical::DFTB2::external_potential
+::: ATV::cpu::semiempirical::DFTB2::external_potential_gradient
 ::: ATV::cpu::semiempirical::DFTB2::onsite_correction
 ::: ATV::cpu::semiempirical::DFTB2::set_electric_field
+::: ATV::cpu::semiempirical::DFTB2::set_external_potential
 ::: ATV::cpu::semiempirical::DFTB2::set_onsite_correction
 ::: ATV::cpu::semiempirical::DFTB2::set_shell_resolved_scc
 ::: ATV::cpu::semiempirical::DFTB2::shell_resolved_scc
