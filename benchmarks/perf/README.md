@@ -625,6 +625,19 @@ was 52.1383 s for Atomiverse and 60.5533 s for xtb 6.8.0 (1.16 times as fast).
 CPU time divided by wall time was 0.999 to 1.000 for Python and 0.997 to
 0.999 for xtb 6.8.0, consistent with one active thread each.
 
+For GFN1 GBSA, use H-(Gly)144-OH (1011 atoms) and `GBSA("water")`.
+Set 300 K, a maximum shell residual of 2e-9 e and 500 iterations.
+Alternate Python `GFN1.calc_forces(frame)` with
+`xtb input.xyz --gfn 1 --gbsa water --grad --chrg 0 --acc 0.0001 --etemp 300 --iterations 500 --norestart`.
+On an AMD EPYC 9754, the best of five pairs after one warm-up per program
+was 87.9498 s for Atomiverse and 100.9764 s for xtb 6.8.0 (1.15 times as fast).
+Both used one active thread. CPU time divided by wall time ranged from
+0.999908 to 0.999910 for Python and 0.9865 to 0.9985 for xtb 6.8.0.
+Every pair agreed within 1.76e-8 eV for both total and solvent energies,
+5.39e-9 e for Mulliken charges and 2.00e-8 eV/Å for every force component.
+In separate trials, xtb 6.8.0 reached the 120 s limit at 156 residues
+and one Atomiverse warm-up at 144 residues took 143.76 s.
+
 For GFN2 ALPB, use the same neutral chain geometry and 1 M gas and
 solution standard state. Set `ALPB("water")`, 0 K, a maximum shell and
 multipole residual of 2e-9 in atomic units and 500 iterations. Alternate

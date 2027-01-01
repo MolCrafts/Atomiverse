@@ -324,7 +324,9 @@ Anderson SCC → repulsion/D3 → \(E/F\), with static H/C/N/O/P/S tables in
 | ---- | ---- |
 | `gfn1.h` | Public `GFN1` |
 | `basis_data/gfn1_tables.h` | Static GFN1 H/C/N/O/P/S rows + global scales |
-| `src/cpu/semiempirical/gfn1.cpp` | Stewart overlap / EHT+SCC / rep / D3 / analytic \(\nabla E\) (private) |
+| `src/cpu/semiempirical/gfn1.cpp`, `gfn1_build.cpp` | Model selection and workspace setup |
+| `src/cpu/semiempirical/gfn1_scc.cpp`, `gfn1_geometry.cpp` | Shell shifts, energy and analytic forces |
+| `basis_data/gfn1_gbsa.h`, `src/cpu/semiempirical/gfn_born.cpp` | GBSA fits, Born radii and solvent-accessible surfaces |
 
 ## Oracle
 
