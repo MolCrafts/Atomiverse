@@ -659,7 +659,7 @@ class DFTB2 : public cpu::Semiempirical,
     [[nodiscard]] const SlaterKosterSet* imported_set() const { return std::get_if<SlaterKosterSet>(&sk_set_); }
     [[nodiscard]] bool molecular_scc_rows() const
     {
-        return imported_set() || shell_resolved_scc_ || (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
+        return imported_set() != nullptr || shell_resolved_scc_ || (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
     }
     DftbBoundary boundary_;
     int charge_;
