@@ -1,6 +1,6 @@
 /// @file tests/cpu/semiempirical/test_dftb0.cpp
 /// @brief Unit tests of `cpu::semiempirical::DFTB0` (cpu/semiempirical/dftb0.h):
-///        parameter sets, molecular results, input rejection and the layout the Python binding
+///        parameter sets, molecular and periodic results, input rejection and the layout the Python binding
 ///        relies on.
 
 #include <array>
@@ -9,6 +9,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -139,11 +140,13 @@ TEST(DFTB0, CalcForcesOfAWrappedMoleculeEqualTheWholeOnes)
         atv_test::semiempirical::make_stretched_water(), [&](cpu::Frame& f) { method.calc_forces(f); }, 1e-8);
 }
 
-TEST(DFTB0, ConstructorRejectsInvalidTablesAndThreeObLattice)
+TEST(DFTB0, ConstructorChecksTablesAndThreeObLatticeFilling)
 {
     EXPECT_EQ(DFTB0().sk_set(), DftbSkSet::MioSketch);
     EXPECT_THROW(DFTB0(DftbBoundary::cluster, static_cast<DftbSkSet>(99)), std::invalid_argument);
-    EXPECT_THROW(DFTB0(DftbBoundary::lattice, DftbSkSet::ThreeOb), std::invalid_argument);
+    EXPECT_EQ(DFTB0(DftbBoundary::lattice, DftbSkSet::ThreeOb).sk_set(), DftbSkSet::ThreeOb);
+    EXPECT_THROW(DFTB0(DftbBoundary::lattice, DftbSkSet::ThreeOb, 2), std::invalid_argument);
+    EXPECT_THROW(DFTB0(DftbBoundary::lattice, DftbSkSet::ThreeOb, 0, 300.), std::invalid_argument);
 }
 
 TEST(DFTB0, CalcForcesThreeObUsesOnlyTheNearestImage)
@@ -258,7 +261,131 @@ void check_formamide(const cpu::Frame& frame, int offset)
         EXPECT_NEAR(frame.span(kAtom_fz)[i], ref[3], 1e-4);
     }
 }
+
+// DFTB+ 26.1, 3ob-3-1 v3.1.0, SCC=No, neutral, H:s C/N/O:p, no corrections.
+// Fermi 0 K, IndependentKFilling=No. Input lengths in Bohr (1.8897261245650618
+// per Å). CO, skew formamide and distorted diamond below, each in this order:
+// Gamma, folded 3x1x1 (kx=-1/3,0 with weights 2:1), full (-1/3,0,1/3 equally).
+// Each record stores results.tag mermin_energy (eV), band.out unshifted rows
+// (eV), results.tag gross_atomic_charges (e), forces (atom,xyz in eV/Å) and
+// stress (row-major 3x3 in eV/Å³). Use 27.211386245988 eV/Ha. Vectors are
+// length-prefixed. The default force difference step is 2^-13 Bohr.
+struct LatticePin
+{
+    double energy;
+    std::vector<std::vector<double>> bands;
+    std::vector<double> charges;
+    std::vector<std::array<double, 3>> forces;
+    std::array<double, 9> stress;
+
+    void read(atv_test::Reference& in) { in(energy, bands, charges, forces, stress); }
+};
+using LatticePins = std::array<std::array<LatticePin, 3>, 3>;
+
+void check_lattice(cpu::Frame& frame, const std::array<LatticePin, 3>& pins, std::size_t orbitals, std::size_t occupied)
+{
+    DFTB0 method(DftbBoundary::lattice, DftbSkSet::ThreeOb);
+    const auto atoms = static_cast<std::size_t>(frame.nlocal());
+    for (std::size_t mesh = 0; mesh < pins.size(); ++mesh)
+    {
+        SCOPED_TRACE(mesh);
+        if (mesh != 0)
+            method.set_k_points({.mesh = {3, 1, 1}, .time_reversal = mesh == 1});
+        const auto& ref = pins[mesh];
+        ASSERT_EQ(ref.bands.size(), mesh + 1);
+        ASSERT_EQ(ref.charges.size(), atoms);
+        ASSERT_EQ(ref.forces.size(), atoms);
+
+        frame.span(kAtom_fx)[0] = 42.;
+        const auto result = method.calc_energy(frame);
+        EXPECT_EQ(result.iterations, 0);
+        EXPECT_NEAR(result.energy_ha * units::kHartreeInEv, ref.energy, 1e-5);
+        EXPECT_EQ(frame.span(kAtom_fx)[0], 42.);
+        EXPECT_NEAR(frame.meta.get(kEnergy), ref.energy, 1e-5);
+        EXPECT_EQ(frame.meta.get(kEnergyElectronic), method.last_energy());
+        const auto bands = method.last_eigenvalues();
+        const auto occ = method.last_occupations();
+        ASSERT_EQ(bands.size(), ref.bands.size());
+        ASSERT_EQ(occ.size(), bands.size() * orbitals);
+        for (std::size_t k = 0; k < bands.size(); ++k)
+        {
+            ASSERT_EQ(bands[k].size(), orbitals);
+            ASSERT_EQ(ref.bands[k].size(), orbitals);
+            for (std::size_t i = 0; i < orbitals; ++i)
+            {
+                EXPECT_NEAR(bands[k][i], ref.bands[k][i], 1e-4) << k << ", " << i;
+                EXPECT_EQ(occ[k * orbitals + i], i < occupied ? 2. : 0.);
+            }
+        }
+
+        method.calc_forces(frame);
+        EXPECT_NEAR(method.last_energy(), ref.energy, 1e-5);
+        ASSERT_EQ(method.last_charges().size(), atoms);
+        for (std::size_t i = 0; i < atoms; ++i)
+        {
+            SCOPED_TRACE(i);
+            EXPECT_NEAR(method.last_charges()[i], ref.charges[i], 1e-5);
+            EXPECT_EQ(frame.span(kAtom_charge)[i], method.last_charges()[i]);
+            EXPECT_NEAR(frame.span(kAtom_fx)[i], ref.forces[i][0], 1e-4);
+            EXPECT_NEAR(frame.span(kAtom_fy)[i], ref.forces[i][1], 1e-4);
+            EXPECT_NEAR(frame.span(kAtom_fz)[i], ref.forces[i][2], 1e-4);
+        }
+
+        const auto stress = method.calc_stress(frame);
+        EXPECT_EQ(method.last_stress(), stress);
+        constexpr std::array voigt{0, 3, 4, 3, 1, 5, 4, 5, 2};
+        for (std::size_t i = 0; i < voigt.size(); ++i)
+        {
+            EXPECT_NEAR(stress[voigt[i]], ref.stress[i], 1e-5) << i;
+            EXPECT_NEAR(frame.meta.get(kStress)[voigt[i]] / frame.box.volume(), ref.stress[i], 1e-5) << i;
+        }
+    }
+}
 } // namespace
+
+TEST(DFTB0, CalcEnergyThreeObLatticeCO)
+{
+    auto frame = atv_test::semiempirical::make_h2(1.15);
+    frame.span(kAtom_atomic_number)[0] = 6;
+    frame.span(kAtom_atomic_number)[1] = 8;
+    frame.box = cpu::Box::orthorhombic(4.25, 12., 12.);
+    check_lattice(frame, atv_test::Reference::load<LatticePins>("dftb0_3ob_lattice")[0], 8, 5);
+}
+
+TEST(DFTB0, CalcStressThreeObLatticeFormamide)
+{
+    auto frame = formamide(6);
+    auto cell = Mat3::diagonal(5.17, 5.26, 4.19);
+    cell(0, 1) = .73;
+    cell(0, 2) = -.47;
+    cell(1, 2) = .61;
+    frame.box = cpu::Box(cell);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        frame.span(kAtom_x)[i] += 2.2;
+        frame.span(kAtom_y)[i] += 1.7;
+        frame.span(kAtom_z)[i] += 1.8;
+    }
+    check_lattice(frame, atv_test::Reference::load<LatticePins>("dftb0_3ob_lattice")[1], 15, 9);
+}
+
+TEST(DFTB0, CalcForcesThreeObLatticeDiamondWithSelfImages)
+{
+    constexpr double basis[][3] = {{0, 0, 0},       {0, .5, .5},     {.5, 0, .5},     {.5, .5, 0},
+                                   {.25, .25, .25}, {.25, .75, .75}, {.75, .25, .75}, {.75, .75, .25}};
+    cpu::Frame frame(8);
+    constexpr double a = 3.567;
+    frame.box = cpu::Box::cubic(a);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        const double t = i + 1;
+        frame.span(kAtom_atomic_number)[i] = 6;
+        frame.span(kAtom_x)[i] = a * basis[i][0] + .032 * std::sin(.71 * t);
+        frame.span(kAtom_y)[i] = a * basis[i][1] + .034 * std::cos(.43 * t);
+        frame.span(kAtom_z)[i] = a * basis[i][2] + .031 * std::sin(.37 * t);
+    }
+    check_lattice(frame, atv_test::Reference::load<LatticePins>("dftb0_3ob_lattice")[2], 32, 16);
+}
 
 TEST(DFTB0, CalcForcesMatchesFormamideInEitherOrder)
 {
