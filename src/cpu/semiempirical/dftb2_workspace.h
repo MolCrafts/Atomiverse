@@ -535,7 +535,7 @@ struct DFTB2::Workspace
                       const std::array<std::vector<StorageReal>, 3>* positions = nullptr);
     double assemble_3ob(const internal::DftbImages* images, const PairList* molecule = nullptr);
     void potentials_3ob();
-    double magnetic_shift_3ob(int a, int i) const;
+    [[nodiscard]] double magnetic_shift_3ob(int a, int i) const;
     void shift_3ob();
     void populations_3ob();
     double spin_energy_3ob();
