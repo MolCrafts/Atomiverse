@@ -110,8 +110,9 @@ TEST(GFN1, SolvationReturnsIndependentValue)
     EXPECT_EQ(saved->solvent(), "water");
 
     method.set_solvation(ALPB{"acetone"});
-    ASSERT_TRUE(method.solvation());
-    EXPECT_EQ(method.solvation()->solvent(), "acetone");
+    const auto acetone = method.solvation();
+    ASSERT_TRUE(acetone);
+    EXPECT_EQ(acetone->solvent(), "acetone");
     ASSERT_TRUE(saved);
     ASSERT_EQ(saved->solvent(), "water");
 
@@ -121,8 +122,9 @@ TEST(GFN1, SolvationReturnsIndependentValue)
     EXPECT_EQ(saved->solvent(), "water");
 
     method.set_solvation(saved);
-    ASSERT_TRUE(method.solvation());
-    EXPECT_EQ(method.solvation()->solvent(), "water");
+    const auto restored = method.solvation();
+    ASSERT_TRUE(restored);
+    EXPECT_EQ(restored->solvent(), "water");
 }
 
 TEST(GFN1, BuildRejectsSolventWithoutNeighborList)
