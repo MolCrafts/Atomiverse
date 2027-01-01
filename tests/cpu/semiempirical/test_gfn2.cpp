@@ -146,15 +146,22 @@ TEST(GFN2, LaunchChecksUnwrappedCutoffInRunUnits)
 
 TEST(GFN2, LaunchChecksExactCutoffAfterRotation)
 {
-    // Integer lengths in sixteenths of an angstrom are exact in binary.
-    for (auto [x, y, z, length] : {std::array{21, 0, 0, 21}, {19, 8, 4, 21}, {15, 0, 0, 15}, {11, 10, 2, 15}})
+    // Each stored triple has exactly the stated length in binary, even
+    // when squaring its components requires more than 53 bits.
+    for (auto [x, y, z, cutoff] : {std::array{21 / 16., 0., 0., 21 / 16.},
+                                   {19 / 16., 8 / 16., 4 / 16., 21 / 16.},
+                                   {15 / 16., 0., 0., 15 / 16.},
+                                   {11 / 16., 10 / 16., 2 / 16., 15 / 16.},
+                                   {1.572, 0., 0., 1.572},
+                                   {1.048, 1.048, .524, 1.572},
+                                   {1.50945, 0., 0., 1.50945},
+                                   {1.10693, 1.0063, .20126, 1.50945}})
     {
         SCOPED_TRACE(x);
-        const double cutoff = length / 16.;
-        auto frame = qm::make_h2(x / 16.);
+        auto frame = qm::make_h2(x);
         frame.box = cpu::Box{};
-        frame.span(kAtom_y)[1] = y / 16.;
-        frame.span(kAtom_z)[1] = z / 16.;
+        frame.span(kAtom_y)[1] = y;
+        frame.span(kAtom_z)[1] = z;
         cpu::NeighborList<> neighbor(cutoff, .3);
         cpu::FramePairs pairs(frame, neighbor);
         const auto ctx = pairs.context();

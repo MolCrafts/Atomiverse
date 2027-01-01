@@ -225,6 +225,49 @@ void shell_ints(const Shell& si, const double Ai[3], const Shell& sj, const doub
     }
 }
 
+// The radius is scaled into [0.5, 1). Near equality the three squares,
+// two additions and radius square can together lose several low bits.
+// Use the error bound only to select the comparison, never as extra reach.
+bool within_cutoff(double x, double y, double z, double radius)
+{
+    const double gap = x * x + y * y + z * z - radius * radius;
+    if (!std::isfinite(gap) || std::abs(gap) > 4 * std::numeric_limits<double>::epsilon())
+        return gap <= 0.;
+
+    // Compute the sign of x^2 + y^2 + z^2 - radius^2. FMA splits each
+    // product into two parts. FastTwoSum keeps their nonzero parts in
+    // increasing magnitude, so the largest remaining part gives the sign.
+    std::array<double, 8> parts{};
+    std::size_t size = 0;
+    auto add = [&](double term) {
+        std::size_t kept = 0;
+        for (std::size_t k = 0; k < size; ++k)
+        {
+            double other = parts[k];
+            if (std::abs(term) < std::abs(other))
+                std::swap(term, other);
+            const double sum = term + other;
+            const double low = other - (sum - term);
+            if (low != 0.)
+                parts[kept++] = low;
+            term = sum;
+        }
+        if (term != 0.)
+            parts[kept++] = term;
+        size = kept;
+    };
+    auto add_product = [&](double a, double b) {
+        const double product = std::fma(a, b, 0.);
+        add(std::fma(a, b, -product));
+        add(product);
+    };
+    add_product(x, x);
+    add_product(y, y);
+    add_product(z, z);
+    add_product(-radius, radius);
+    return size == 0 || parts[size - 1] < 0.;
+}
+
 // GFN2 coordination number CN' (Bannwarth et al. 2019): double-exponential
 // counting f(R) = [1 + e^{-k_a(R0/R - 1)}]^{-1} [1 + e^{-k_b((R0+R_s)/R - 1)}]^{-1}
 // with R0 = 4/3 (R_A^cov + R_B^cov) [Bohr], k_a = 10, k_b = 20, R_s = 2 Bohr.
@@ -862,8 +905,7 @@ void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Fra
     const double cutoff = rows.runtime.md.full_pair_list->cutoff * scale;
     if (!std::isfinite(cutoff) || cutoff <= 0.)
         throw std::runtime_error("GFN2 requires a finite positive NeighborList cutoff");
-    // A power of two keeps the cutoff square in range without rounding
-    // exact lengths up or down as a three-argument hypot can do.
+    // Scale by a power of two to keep the cutoff square in range.
     int exponent = 0;
     const double radius = std::frexp(cutoff, &exponent);
     std::ranges::fill(cn, 0.);
@@ -875,7 +917,7 @@ void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Fra
         const double dx = std::scalbn(a[0] - b[0], -exponent);
         const double dy = std::scalbn(a[1] - b[1], -exponent);
         const double dz = std::scalbn(a[2] - b[2], -exponent);
-        if (!(dx * dx + dy * dy + dz * dz <= radius * radius))
+        if (!within_cutoff(dx, dy, dz, radius))
             throw std::runtime_error("GFN2: increase the NeighborList cutoff to cover the unwrapped molecule");
         const double count = cn_count(r, contact);
         cn[i] += count;
