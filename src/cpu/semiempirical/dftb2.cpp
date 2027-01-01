@@ -446,7 +446,10 @@ void DFTB2::evaluate(Frame& frame, bool forces, bool stress, const LaunchContext
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) {
             if (!mounted)
-                return run(native, nullptr);
+            {
+                run(native, nullptr);
+                return;
+            }
             std::optional<Runtime::ScopedFrame> binding;
             if (mounted->runtime.exec.runtime)
                 binding.emplace(*mounted->runtime.exec.runtime, native);
@@ -458,7 +461,9 @@ void DFTB2::evaluate(Frame& frame, bool forces, bool stress, const LaunchContext
         accept_units(frame);
     }
     else
+    {
         run(frame, mounted);
+    }
     success = true;
 }
 

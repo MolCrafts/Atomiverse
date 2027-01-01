@@ -10,10 +10,38 @@
 #include "result_array.h"
 
 #include <algorithm>
+#include <exception>
 #include <stdexcept>
 #include <vector>
 
 #include <nanobind/nanobind.h>
+
+namespace ATV::cpu::semiempirical::internal
+{
+// Frame import and export can throw outside the native method. Keep the
+// same failure contract for methods that grant access to their result cache.
+template <class Method>
+class FrameEvaluation
+{
+  public:
+    explicit FrameEvaluation(Method& method) : method_(method) {}
+    ~FrameEvaluation()
+    {
+        if constexpr (requires { method_.invalidate_results(); })
+        {
+            if (std::uncaught_exceptions() > exceptions_)
+                method_.invalidate_results();
+        }
+    }
+
+    FrameEvaluation(const FrameEvaluation&) = delete;
+    FrameEvaluation& operator=(const FrameEvaluation&) = delete;
+
+  private:
+    Method& method_;
+    int exceptions_ = std::uncaught_exceptions();
+};
+} // namespace ATV::cpu::semiempirical::internal
 
 /// @brief Refuse a solve that the MPI launcher cannot dispatch.
 inline void require_no_launcher()
@@ -61,6 +89,7 @@ auto frame_energy(Method& method, const nb::object& frame_obj)
 template <class Method>
 auto method_energy(Method& method, const nb::object& frame_obj)
 {
+    const ATV::cpu::semiempirical::internal::FrameEvaluation evaluation(method);
     require_no_launcher();
     return frame_energy(method, frame_obj);
 }
@@ -96,6 +125,7 @@ ForceArray method_forces(Method& method, const nb::object& frame_obj)
 template <class Method>
 ForceArray local_forces(Method& method, const nb::object& frame_obj)
 {
+    const ATV::cpu::semiempirical::internal::FrameEvaluation evaluation(method);
     require_no_launcher();
     return method_forces(method, frame_obj);
 }

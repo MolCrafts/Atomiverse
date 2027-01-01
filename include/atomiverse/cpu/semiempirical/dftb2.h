@@ -28,7 +28,9 @@ namespace ATV::cpu::semiempirical
 namespace internal
 {
 struct Dftb2PredictorProbe;
-}
+template <class Method>
+class FrameEvaluation;
+} // namespace internal
 
 /// @brief Static SK parameter set for DFTB0, DFTB2 and DFTB3.
 ///
@@ -654,6 +656,7 @@ class DFTB2 : public cpu::Semiempirical,
     }
     [[nodiscard]] bool has_hubbard_u() const;
     friend struct internal::Dftb2PredictorProbe;
+    friend class internal::FrameEvaluation<DFTB2>;
     struct Workspace;
     DftbSkSet sk_set_;
     DftbBoundary boundary_;

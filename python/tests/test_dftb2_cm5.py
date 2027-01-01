@@ -57,6 +57,18 @@ def test_cm5_is_a_snapshot_in_frame_order(sk, water):
     np.testing.assert_array_equal(method.last_charges(), water["atoms"]["charge"])
 
 
+@pytest.mark.parametrize("entry", ["calc_energy", "calc_forces", "calc_stress"])
+@pytest.mark.parametrize("style, error", [("unknown", "unknown style"), ("lj", "explicit reference")])
+def test_cm5_cleared_when_frame_import_or_conversion_fails(water, entry, style, error):
+    method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster)
+    method.calc_energy(water)
+    assert method.last_cm5_charges().size == 3
+    water.meta["units_style"] = style
+    with pytest.raises(ValueError, match=error):
+        getattr(method, entry)(water)
+    assert method.last_cm5_charges().size == method.last_charges().size == 0
+
+
 def test_cm5_failure_and_recovery(water):
     method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster)
     method.calc_forces(water)
