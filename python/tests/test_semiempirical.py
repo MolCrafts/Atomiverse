@@ -1550,6 +1550,44 @@ def test_gfn1_borrowed_evaluate_retry():
         np.testing.assert_array_equal(frame["atoms"]["x"], xyz[:, 0])
 
 
+def test_gfn2_cpcmx():
+    model = atv.semiempirical.CPCMX("water")
+    assert model.solvent == "water"
+    method = atv.semiempirical.GFN2()
+    frame = _make_water_frame(_GFN2_WATER, _BOX_FORCE)
+    method.set_solvation(model)
+    assert isinstance(method.solvation, atv.semiempirical.CPCMX)
+    result = method.calc_energy(frame)
+    assert result.converged
+    assert result.energy_ha * 27.211386245988 == pytest.approx(frame.meta["energy"])
+    assert method.last_gas_energy() + method.last_solvation_energy() == pytest.approx(method.last_energy())
+    assert math.isfinite(method.last_screened_energy())
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    with pytest.raises(ValueError, match="CPCM-X"):
+        method.calc_forces(frame)
+    assert math.isnan(method.last_gas_energy())
+    method.set_solvation(None)
+    assert method.calc_forces(frame).shape == (3, 3)
+    with pytest.raises(ValueError, match="solvent"):
+        atv.semiempirical.CPCMX("unavailable")
+
+
+def test_gfn2_switch_solvation_model():
+    frame = _make_h2_frame(0.78)
+    method = atv.semiempirical.GFN2()
+    method.set_solvation(atv.semiempirical.CPCMX("water"))
+    assert method.calc_energy(frame).converged
+    method.set_solvation(atv.semiempirical.ALPB("water"))
+    assert isinstance(method.solvation, atv.semiempirical.ALPB)
+    assert math.isnan(method.last_solvation_energy())
+    assert method.calc_forces(frame).shape == (2, 3)
+    assert math.isnan(method.last_gas_energy())
+    assert math.isnan(method.last_screened_energy())
+    method.set_solvation(atv.semiempirical.CPCMX("water"))
+    with pytest.raises(ValueError, match="CPCM-X"):
+        method.calc_forces(frame)
+
+
 def test_gfn1_periodic_frame():
     frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 6.0)
     lattice = atv.semiempirical.DftbBoundary.lattice

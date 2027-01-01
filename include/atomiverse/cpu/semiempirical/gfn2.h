@@ -3,10 +3,13 @@
 #pragma once
 
 #include <array>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
+#include <string_view>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/cpu/component/neighbor_protocol.h"
@@ -20,6 +23,21 @@
 
 namespace ATV::cpu::semiempirical
 {
+
+/// @brief Aqueous CPCM-X solvation at 298.15 K, with 1 M gas and solution standard states.
+class CPCMX
+{
+  public:
+    /// @brief Select a solvent from the CPCM-X parameter table.
+    /// @param solvent Water (water or h2o).
+    /// @throws std::invalid_argument for an unavailable solvent.
+    explicit CPCMX(std::string_view solvent);
+
+    /// @brief Name in the solvent database.
+    /// @return Canonical solvent name.
+    [[nodiscard]] std::string_view solvent() const { return "water"; }
+    bool operator==(const CPCMX&) const = default;
+};
 
 /// @brief GFN2-xTB energy and analytic nuclear forces for H/C/N/O/F/P/S
 ///        (Bannwarth, Ehlert, Grimme, JCTC 2019).
@@ -101,14 +119,29 @@ class GFN2 : public cpu::Semiempirical,
     /// @return Cluster or lattice.
     [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
 
-    /// @brief Couple a molecular ALPB reaction field to the SCC Mulliken charges.
-    /// @param model Fitted solvent or nullopt for vacuum. Set before build.
-    void set_solvation(std::optional<ALPB> model);
+    /// @brief Molecular solvent model.
+    using Solvation = std::variant<ALPB, CPCMX>;
+
+    /// @brief Replace the molecular solvent before build.
+    /// @param model ALPB for energies and forces, CPCM-X for energies with integer
+    ///        occupations, or std::nullopt for vacuum.
+    void set_solvation(std::optional<Solvation> model);
     /// @return Current solvent model or nullopt for vacuum.
-    [[nodiscard]] const std::optional<ALPB>& solvation() const { return solvation_; }
-    /// @brief Solvent free energy at the accepted density, including the fitted shift.
+    [[nodiscard]] const std::optional<Solvation>& solvation() const { return solvation_; }
+    /// @brief ALPB free energy at the accepted density including the fitted shift,
+    ///        or CPCM-X solution minus gas free energy at 298.15 K.
     /// @return Energy in Frame units, zero in vacuum, NaN before success.
-    [[nodiscard]] double last_solvation_energy() const { return in_frame_units_(solvation_ev_); }
+    [[nodiscard]] double last_solvation_energy() const
+    {
+        return uses_cpcmx_() ? last_energy() - last_gas_energy() : in_frame_units_(solvation_ev_);
+    }
+    /// @brief The isolated molecule at the same geometry.
+    /// @return Gas energy in Frame energy units, or NaN without a successful CPCM-X result.
+    [[nodiscard]] double last_gas_energy() const { return in_frame_units_(gas_ev_); }
+    /// @brief The self-consistent conductor calculation, including the cavity term.
+    /// @return Screened energy in Frame energy units, or NaN without a successful CPCM-X result.
+    [[nodiscard]] double last_screened_energy() const { return in_frame_units_(screened_ev_); }
+    [[nodiscard]] bool provides_force() const override { return !uses_cpcmx_(); }
 
     using Semiempirical::calc_energy;
     ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
@@ -168,9 +201,12 @@ class GFN2 : public cpu::Semiempirical,
     void on_controls_changed_() override { clear_results_(); }
     [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
     void prepare_cutoff_(const Frame& frame);
+    [[nodiscard]] bool uses_cpcmx_() const { return solvation_ && std::holds_alternative<CPCMX>(*solvation_); }
     std::optional<double> reach_;
-    std::optional<ALPB> solvation_;
+    std::optional<Solvation> solvation_;
     double solvation_ev_ = 0;
+    double gas_ev_ = std::numeric_limits<double>::quiet_NaN();
+    double screened_ev_ = std::numeric_limits<double>::quiet_NaN();
     struct SolveOut;
     struct Evaluation;
     std::shared_ptr<Evaluation> evaluation_;

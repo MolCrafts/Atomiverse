@@ -15,6 +15,7 @@
 #include "nddo_bindings.h"
 #include "result_array.h"
 
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -314,9 +315,10 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::TdDftbResult;
     using cpu::semiempirical::basis_data::DftbSpinConstant;
 
-    nb::class_<cpu::semiempirical::ALPB>(m, "ALPB", "Implicit solvent in the equal-volume standard state.")
+    using cpu::semiempirical::ALPB;
+    nb::class_<ALPB>(m, "ALPB", "Implicit solvent in the equal-volume standard state.")
         .def(nb::init<std::string_view>(), nb::arg("solvent"))
-        .def_prop_ro("solvent", &cpu::semiempirical::ALPB::solvent);
+        .def_prop_ro("solvent", &ALPB::solvent);
     bind_energy_result(m);
     bind_gfn1<cpu::semiempirical::GFN1, cpu::Component>(m, "GFN1", "cpu");
 #ifdef ATV_HAS_CUDA
@@ -426,6 +428,10 @@ void bind_semiempirical(nb::module_& m)
                "3-D lattice: image-summed H0/S/repulsive and, for SCC only, an Ewald-summed "
                "charge kernel.");
 
+    using cpu::semiempirical::CPCMX;
+    nb::class_<CPCMX>(m, "CPCMX", "CPCM-X free energy in water at 298.15 K (1 M gas and solution).")
+        .def(nb::init<std::string_view>(), nb::arg("solvent"))
+        .def_prop_ro("solvent", &CPCMX::solvent);
     using cpu::semiempirical::GFN2;
     nb::class_<GFN2, cpu::Component> gfn2(
         m, "GFN2",
@@ -452,11 +458,17 @@ void bind_semiempirical(nb::module_& m)
              "Pass (0, 0, 0) to remove it. Nonzero fields require cluster boundary.")
         .def_prop_ro("electric_field", &GFN2::electric_field, "Uniform electric field [Eh/(e·Bohr)], initially zero.");
     bind_last_bond_orders(gfn2);
-    gfn2.def("set_solvation", nb::overload_cast<std::optional<cpu::semiempirical::ALPB>>(&GFN2::set_solvation),
-             nb::arg("model").none(), "Use a molecular ALPB solvent during SCC or None for vacuum.")
-        .def_prop_ro("solvation", &GFN2::solvation)
+    gfn2.def(
+            "set_solvation", [](GFN2& self, CPCMX model) { self.set_solvation(model); }, nb::arg("model"),
+            "Select CPCMX for molecular energies with integer occupations. No CPCM-X gradients.")
+        .def(
+            "set_solvation", [](GFN2& self, std::optional<ALPB> model) { self.set_solvation(model); },
+            nb::arg("model").none(), "Use a molecular ALPB solvent during SCC or None for vacuum.")
+        .def_prop_ro("solvation", &GFN2::solvation, nb::rv_policy::copy)
+        .def("last_gas_energy", &GFN2::last_gas_energy, "CPCM-X gas energy in Frame units.")
+        .def("last_screened_energy", &GFN2::last_screened_energy, "CPCM-X conductor energy in Frame units.")
         .def("last_solvation_energy", &GFN2::last_solvation_energy,
-             "Solvent free energy at the accepted density in Frame units.");
+             "ALPB energy at the accepted density or CPCM-X solution minus gas energy in Frame units.");
     bind_scc_controls(gfn2);
     bind_entries(gfn2);
     bind_cell_stress(gfn2);

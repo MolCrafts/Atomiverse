@@ -284,9 +284,14 @@ DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 
+#: CPCM-X in water at 298.15 K for GFN2.calc_energy.
+CPCMX = _cpp.CPCMX
+
 #: GFN2-xTB for H/C/N/O/F/P/S. The default is an isolated singlet at 0 K.
 #: Set electronic_temperature in kelvin for molecular singlet free energy
 #: and forces with shared orbitals. last_entropy() is in units of k_B.
+#: For molecules, set_solvation accepts ALPB for energies and forces,
+#: CPCMX for energies with integer occupations, or None for vacuum.
 #: Set multiplicity=2 for a doublet or multiplicity=3 for a triplet.
 #: Isolated molecules accept spin_scale=1 for collinear spin polarization.
 #: Zero (default) shares spatial orbitals and is required on a lattice.
@@ -337,6 +342,7 @@ kDftbSpinConstantsLdaHa = _cpp.kDftbSpinConstantsLdaHa
 __all__ = [
     "ALPB",
     "AM1",
+    "CPCMX",
     "DFTB0",
     "DFTB2",
     "DFTB3",
