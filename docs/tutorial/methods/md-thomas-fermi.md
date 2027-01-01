@@ -393,13 +393,26 @@ largest \(|n_j|L_j\). This measures how much each term varies across
 the box. In a long box a small coefficient can multiply a large
 coordinate. When both \(|n_j|L_j\) and
 \(\sum_{i\ne j}|n_i|L_i\) exceed \(2^{20}c\), cancellation can cost
-over 20 bits of precision. Choose the nearest candidate satisfying
-both bounds, even if an axial neighbor is closer. Replace \(p_j\)
-by \(n\cdot p/n_j\).
-This shear has determinant one, so it preserves the volume and lets
-the algorithm store the small distance to the bisector directly.
-The search still uses the original distances. Transforming each plane
-costs constant time.
+over 20 bits of precision.
+
+An opposing pair of close planes bounds a thin strip. A nearer
+one-sided cut can point across it. For each normal \(n\), express the
+closest opposite cut as \(-n\cdot p\le c'\). If both offsets are below
+\(|n_j|L_j/2^{20}\), rank the pair by its fractional width
+\((c+c')/(|n_j|L_j)\). Choose the narrowest pair first, including
+axial pairs. Without a pair, choose the nearest oblique plane satisfying
+both cancellation bounds above.
+
+Replace \(p_j\) by \(n\cdot p/n_j\). This shear has determinant one
+and stores the small distance directly. For an axial pair the
+coordinate already has this form. Transform the remaining normals
+and repeat for a second opposing pair if both remaining axes can
+lose precision. Leave the first coordinate fixed. For example, two
+strips can constrain \(x+y\) and \(y+z\) while \(y\) spans the box.
+Undo the shears in reverse order to measure distances for pruning.
+Finding opposing planes among \(m\) candidates takes at most
+\(O(m^2)\) work and is needed only for close cuts. Transforming
+each plane costs constant time.
 
 On a projected face let \(k\) be the axis with largest \(|a_k|\) and
 \(u,v\) the remaining axes. Substitute
@@ -411,13 +424,11 @@ product before division. This keeps a zero coefficient exact when two
 images share the same components along \(u\) and \(k\).
 
 After a shear, write the transformed face as \(b\cdot p=c\), with
-the original offset \(c\). If projection would eliminate the narrow
-coordinate \(j\), first bound the other terms by
-\(B=\sum_{i\ne j}|b_i|L_i/2\). For \(B<c/2\), solving for \(p_j\)
-leaves a numerator of at least \(c/2\). Otherwise keep \(p_j\) in
-the polygon and eliminate the transverse coordinate with the larger
-\(|b_i|L_i\). This preserves the width of the strip even when the
-two transverse box lengths differ greatly. Project the offset with
+the original offset \(c\). If projection would eliminate a selected
+coordinate, sum \(|b_i|L_i/2\) over the remaining unselected axes.
+When this sum reaches \(c/2\), eliminate the unselected coordinate
+with largest \(|b_i|L_i\). This keeps the narrow coordinates in the
+polygon when a long axis can cancel the offset. Project the offset with
 the same determinant as the normal components and clip at the exact
 boundary so a tolerance band cannot widen the strip.
 

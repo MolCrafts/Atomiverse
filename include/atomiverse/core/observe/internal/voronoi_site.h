@@ -12,6 +12,13 @@
 namespace ATV::observe::internal
 {
 
+// The half-space nrm.p <= offset. Positive rescaling leaves the cut unchanged.
+struct VoronoiPlane
+{
+    double nrm[3];
+    double offset;
+};
+
 // A thin oblique slab can lose its width in the rounded coordinates
 // of distant vertices. Store n.p/n[k] as coordinate k instead. This
 // shear preserves volumes and maps the close bisector to an axial cut.
@@ -20,7 +27,7 @@ class VoronoiShear
   public:
     static constexpr double kSpanRatio = 0x1p20;
 
-    [[nodiscard]] ATV_VORONOI_HD int axis() const { return k_; }
+    [[nodiscard]] ATV_VORONOI_HD int axis(int step = 0) const { return axes_[step]; }
 
     // Compensated determinant. In particular, identical components
     // cancel exactly, even if their products need rounding.
@@ -42,69 +49,129 @@ class VoronoiShear
         return axis;
     }
 
+    // Prefer opposing cuts to a closer one-sided cut. After fixing the
+    // first direction, eliminate its pivot from the other normals and
+    // choose the second pivot from the two remaining coordinates.
     template <class Box>
-    ATV_VORONOI_HD void align(const double* n, double h, const Box& box)
+    ATV_VORONOI_HD void select(const VoronoiPlane* planes, int count, const Box& box)
     {
-        // Compare terms in the dot product over the whole box. A short
-        // axis can carry the largest coefficient but almost no variation.
-        double span[3];
-        for (int d = 0; d < 3; ++d)
-            span[d] = std::abs(n[d]) * box.length(d);
-        const int axis = dominant_axis<3>(span);
-        // Cancellation requires two terms large enough to lose at least
-        // 20 bits of the offset, leaving about ten decimal digits.
-        const double transverse = span[(axis + 1) % 3] + span[(axis + 2) % 3];
-        if (span[axis] <= kSpanRatio * h || transverse <= kSpanRatio * h)
-            return;
-        k_ = axis;
-        for (int d = 0; d < 3; ++d)
-            normal_[d] = n[d];
+        for (int step = 0; step < 2; ++step)
+        {
+            double best = DBL_MAX;
+            bool paired = false;
+            for (int i = 0; i < count; ++i)
+            {
+                auto p = planes[i];
+                if (step)
+                    eliminate(p.nrm, 0);
+                double span[3];
+                for (int d = 0; d < 3; ++d)
+                    span[d] = step && d == axis() ? 0 : std::abs(p.nrm[d]) * box.length(d);
+                const int k = dominant_axis<3>(span);
+                if (span[k] <= kSpanRatio * p.offset)
+                    continue;
+                const double transverse = span[(k + 1) % 3] + span[(k + 2) % 3];
+                if (step && transverse <= kSpanRatio * p.offset)
+                    continue;
+                const double opposite = opposite_offset(planes, count, i);
+                const bool opposed = opposite < span[k] / kSpanRatio;
+                if (!opposed && (paired || step || transverse <= kSpanRatio * p.offset))
+                    continue;
+                // Compare widths as fractions of the projected box span.
+                const double size = opposed ? (p.offset + opposite) / span[k] : p.offset;
+                if (opposed == paired && size >= best)
+                    continue;
+                paired = opposed;
+                best = size;
+                axes_[step] = k;
+                for (int d = 0; d < 3; ++d)
+                    normals_[step][d] = p.nrm[d];
+            }
+            if (!paired)
+                break;
+        }
     }
 
     ATV_VORONOI_HD void transform_normal(double* n) const
     {
-        for (int d = 0; d < 3; ++d)
-        {
-            if (d != k_)
-                n[d] = determinant(n[d], n[k_], normal_[d], normal_[k_]) / normal_[k_];
-        }
+        eliminate(n, 0);
+        if (axis(1) >= 0)
+            eliminate(n, 1);
     }
 
-    [[nodiscard]] ATV_VORONOI_HD double shift(const double* p) const
+    [[nodiscard]] ATV_VORONOI_HD double shift(const double* p, int step = 0) const
     {
-        const int i = (k_ + 1) % 3;
-        const int j = (k_ + 2) % 3;
-        return (normal_[i] * p[i] + normal_[j] * p[j]) / normal_[k_];
+        const int k = axis(step);
+        const int i = (k + 1) % 3;
+        const int j = (k + 2) % 3;
+        const auto* n = normals_[step];
+        return (n[i] * p[i] + n[j] * p[j]) / n[k];
     }
 
-    // Pruning uses physical distances even in sheared coordinates.
+    // Undo the shears in reverse order for physical distance pruning.
     [[nodiscard]] ATV_VORONOI_HD double radius2(const double* p) const
     {
-        double r2 = 0;
-        for (int d = 0; d < 3; ++d)
-        {
-            const double x = d == k_ ? p[d] - shift(p) : p[d];
-            r2 += x * x;
-        }
-        return r2;
+        double x[]{p[0], p[1], p[2]};
+        if (axis(1) >= 0)
+            x[axis(1)] -= shift(x, 1);
+        if (axis() >= 0)
+            x[axis()] -= shift(x);
+        return x[0] * x[0] + x[1] * x[1] + x[2] * x[2];
     }
 
     [[nodiscard]] ATV_VORONOI_HD double extent(int d, const double* half) const
     {
-        if (d != k_)
-            return half[d];
-        double bound = half[d];
-        for (int i = 0; i < 3; ++i)
+        double bounds[]{half[0], half[1], half[2]};
+        for (int step = 0; step < 2 && axis(step) >= 0; ++step)
         {
-            if (i != k_)
-                bound += std::abs(normal_[i] / normal_[k_]) * half[i];
+            const int k = axis(step);
+            const auto* n = normals_[step];
+            for (int i = 0; i < 3; ++i)
+            {
+                if (i != k)
+                    bounds[k] += std::abs(n[i] / n[k]) * bounds[i];
+            }
         }
-        return bound;
+        return bounds[d];
     }
 
   private:
-    int k_ = -1;
-    double normal_[3]{};
+    // Express the nearest opposing offset in the current normal's scale.
+    [[nodiscard]] ATV_VORONOI_HD static double opposite_offset(const VoronoiPlane* planes, int count, int i)
+    {
+        const auto* a = planes[i].nrm;
+        const int k = dominant_axis<3>(a);
+        double offset = DBL_MAX;
+        for (int j = 0; j < count; ++j)
+        {
+            const auto* b = planes[j].nrm;
+            if (a[k] * b[k] >= 0)
+                continue;
+            // Allow rounding of proportional normals. This affects only
+            // the choice of coordinates, never which planes are clipped.
+            const double tol = 8 * DBL_EPSILON * std::abs(a[k] * b[k]);
+            const int u = (k + 1) % 3;
+            const int v = (k + 2) % 3;
+            if (std::abs(determinant(a[u], a[k], b[u], b[k])) <= tol &&
+                std::abs(determinant(a[v], a[k], b[v], b[k])) <= tol)
+                offset = std::fmin(offset, -planes[j].offset * a[k] / b[k]);
+        }
+        return offset;
+    }
+
+    ATV_VORONOI_HD void eliminate(double* n, int step) const
+    {
+        const int k = axis(step);
+        const auto* a = normals_[step];
+        for (int d = 0; d < 3; ++d)
+        {
+            if (d != k)
+                n[d] = determinant(n[d], n[k], a[d], a[k]) / a[k];
+        }
+    }
+
+    int axes_[2]{-1, -1};
+    double normals_[2][3]{};
 };
 
 /// A site, its periodic representative and its spatial bin.

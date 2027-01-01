@@ -201,32 +201,48 @@ void check_oblique_cells()
         check_volumes<Method>(f, std::array{central, outer, outer});
     }
 
-    // Adding one axial site clips the strip to height L/2. Two at
-    // +/-s clip it to height s. The axial site can be the nearest.
-    // Independent outer volumes (Å³) from Python 3.12.12 Fraction:
-    // in units of 1e-7 Å intersect every triple of image bisectors,
-    // retain vertices inside all half-spaces and sum face pyramids.
+    // Independent volumes (Å³) from Python 3.12.12 Fraction. Intersect
+    // triples of periodic bisectors, retain feasible vertices and sum face
+    // pyramids. Use units of 1e-7 Å, or 2^-20 Å for the 4096 Å box.
+    // A single extra site can be closer than an opposing pair. Two
+    // independent pairs confine a thin cell along both normals.
     struct Strip
     {
-        double side;
-        ATV::StorageReal d;
-        ATV::StorageReal axial;
-        int sites;
-        double oblique_volume;
-        double axial_volume;
+        double side{};
+        Point first{}, second{};
+        std::vector<double> expected;
     };
-    for (const auto& [side, d, axial, sites, oblique_volume, axial_volume] : {
-             Strip{180, 1.2e-6, 1.2e-6, 4, 2308499.9740800005, 1215000.0129599997},
-             Strip{831, 2.2e-6, 4.4e-6, 5, 95642699.51282279, 191285395.9871772},
-             Strip{1988, 2.7e-6, 2.7e-6, 5, 2291584827.9994845, 1636846308.0005152},
+    constexpr double step = 0x1p-19;
+    for (const auto& [side, first, second, expected] : {
+             Strip{180,
+                   {1.2e-6, 1.2e-6, 0},
+                   {0, 0, 1.2e-6},
+                   {0.038879999352000004, 2308499.9740800005, 2308499.9740800005, 1215000.0129599997}},
+             Strip{831,
+                   {2.2e-6, 2.2e-6, 0},
+                   {0, 0, 4.4e-6},
+                   {1.608815989352e-8, 95642699.51282279, 95642699.51282279, 191285395.9871772, 191285395.9871772}},
+             Strip{
+                 1988,
+                 {2.7e-6, 2.7e-6, 0},
+                 {0, 0, 2.7e-6},
+                 {2.8985039901585e-8, 2291584827.9994845, 2291584827.9994845, 1636846308.0005152, 1636846308.0005152}},
+             Strip{1988,
+                   {2.1e-6, 0, 0},
+                   {2.1e-6, 2.1e-6, 0},
+                   {4.14975120438354, 1964215565.9251244, 3437377241.4064054, 2455269460.5187187}},
+             Strip{4096,
+                   {step, step, 0},
+                   {0, step / 2, step},
+                   {31.999999966472387, 25411889813.5, 28275201345.166668, 15032385545.333334}},
+             Strip{1988,
+                   {1.2e-6, 1.2e-6, 0},
+                   {0, 1.2e-6, 1.2e-6},
+                   {1.1450879980416e-8, 1964215568., 1964215568., 1964215568., 1964215568.}},
          })
     {
-        ATV::cpu::Frame frame(sites);
+        ATV::cpu::Frame frame(static_cast<int>(expected.size()));
         frame.box = ATV::cpu::Box::cubic(side);
-        const std::array points{Point{}, Point{d, d, 0}, Point{-d, -d, 0}, Point{0, 0, axial}, Point{0, 0, -axial}};
-        const double area = d * (2 * side - 5. * d + 6. * d * d / side);
-        const double height = sites == 4 ? side / 2 : axial;
-        const std::array expected{height * area, oblique_volume, oblique_volume, axial_volume, axial_volume};
         std::array axes{0, 1, 2};
         do
         {
@@ -234,11 +250,15 @@ void check_oblique_cells()
             for (auto key : {ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z})
             {
                 auto x = frame.span(key);
-                for (int row = 0; row < sites; ++row)
-                    x[row] = points[row][axes[component]];
-                ++component;
+                const int d = axes[component++];
+                x[0] = 0;
+                x[1] = first[d];
+                x[2] = -first[d];
+                x[3] = second[d];
+                if (expected.size() == 5)
+                    x[4] = -second[d];
             }
-            check_volumes<Method>(frame, std::span(expected).first(sites));
+            check_volumes<Method>(frame, expected);
         } while (std::ranges::next_permutation(axes).found);
     }
 

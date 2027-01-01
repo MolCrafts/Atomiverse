@@ -22,6 +22,7 @@ namespace ATV::cpu
 
 namespace
 {
+using observe::internal::VoronoiPlane;
 using observe::internal::VoronoiShear;
 using observe::internal::VoronoiSite;
 
@@ -164,12 +165,6 @@ double cell_volume(const Cell& cell)
     return vol;
 }
 
-struct Plane
-{
-    double dist; ///< [Å] distance from the site to the bisector.
-    Vec3 nrm;    ///< Unit normal (towards the neighbor image).
-};
-
 /// One linked list per periodic bin.
 struct Bins
 {
@@ -201,7 +196,7 @@ struct Bins
     }
 
     /// Collect the next spherical shell in the infinite lattice of bins.
-    void collect(int i, double inner, double outer, std::vector<Plane>& planes) const
+    void collect(int i, double inner, double outer, std::vector<VoronoiPlane>& planes) const
     {
         const auto& origin = sites[i];
         std::array<int, 3> start{};
@@ -225,7 +220,7 @@ struct Bins
                             continue;
                         const auto add = [&](double x, double y, double z, double r) {
                             if (r > inner)
-                                planes.push_back({0.5 * r, {x / r, y / r, z / r}});
+                                planes.push_back({{x / r, y / r, z / r}, 0.5 * r});
                         };
                         if (!origin.visit_images(sites[j], box, outer, add))
                         {
@@ -236,7 +231,7 @@ struct Bins
                 }
             }
         }
-        std::ranges::sort(planes, {}, &Plane::dist);
+        std::ranges::sort(planes, {}, &VoronoiPlane::offset);
     }
 };
 
@@ -289,7 +284,7 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
     const Bins bins(frame);
     const auto& box = frame.box;
     std::vector<double> out(n);
-    std::vector<Plane> planes;
+    std::vector<VoronoiPlane> planes;
     for (int i = 0; i < n; ++i)
     {
         Cell cell = box_cuboid(0.5 * box.length(0), 0.5 * box.length(1), 0.5 * box.length(2));
@@ -302,29 +297,22 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
         do
         {
             bins.collect(i, inner, outer, planes);
-            if (inner == 0)
+            if (inner == 0 && !planes.empty() && planes.front().offset * VoronoiShear::kSpanRatio < 2 * rmax)
             {
-                // An axial neighbor can be closer than the thin strip.
-                // No projected box span exceeds the box diagonal.
-                for (const Plane& p : planes)
+                shear.select(planes.data(), static_cast<int>(planes.size()), box);
+                for (int step = 0; step < 2 && shear.axis(step) >= 0; ++step)
                 {
-                    if (p.dist * VoronoiShear::kSpanRatio >= 2 * rmax)
-                        break;
-                    shear.align(p.nrm.data(), p.dist, box);
-                    if (shear.axis() < 0)
-                        continue;
                     for (auto& point : std::views::join(cell))
-                        point[shear.axis()] += shear.shift(point.data());
-                    break;
+                        point[shear.axis(step)] += shear.shift(point.data(), step);
                 }
             }
-            for (Plane& p : planes)
+            for (auto& p : planes)
             {
-                if (p.dist >= rmax)
+                if (p.offset >= rmax)
                     break;
                 if (shear.axis() >= 0)
-                    shear.transform_normal(p.nrm.data());
-                if (clip_cell(cell, p.nrm, p.dist))
+                    shear.transform_normal(p.nrm);
+                if (clip_cell(cell, {p.nrm[0], p.nrm[1], p.nrm[2]}, p.offset))
                     rmax = max_vertex_norm(cell, shear);
             }
             inner = outer;
