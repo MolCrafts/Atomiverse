@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/dftb2_3ob.cpp
-/// @brief Cluster and periodic DFTB2 on the 3ob set: charge loop and launch.
+/// @brief Cluster and periodic DFTB2 on 3ob or imported grids: charge loop and launch.
 #include "dftb2_forces.h"
 #include "dftb2_workspace.h"
 
@@ -50,12 +50,12 @@ void DFTB2::Workspace::prepare_3ob(const Frame& frame)
         axis.resize(n);
     for (int a = 0; a < n; ++a)
     {
-        elements_3ob[a] = &internal::element_3ob(species[a]);
+        elements_3ob[a] = &sk_element(species[a]);
         offsets_3ob[a + 1] = offsets_3ob[a] + elements_3ob[a]->n_ao;
     }
     const bool spin = owner->multiplicity_ > 1;
     prepare_gamma(n, offsets_3ob.back(), spin);
-    if (spin)
+    if (owner->molecular_scc_rows())
         molecular_gamma.resize({static_cast<std::size_t>(n), static_cast<std::size_t>(n)});
     mixer.reset(mix_in.size(), owner->mix_beta());
     owner->last_dq_.reserve(n);
@@ -167,6 +167,8 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images, const 
     if (images)
         return assemble_periodic_3ob(*images);
 
+    const auto* tables = owner->imported_set();
+
     for (int a = 0; a < n_at; ++a)
     {
         const auto& ea = *el[a];
@@ -184,11 +186,11 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images, const 
                 molecular_gamma(a, b) = molecular_gamma(b, a) =
                     internal::dftb_gamma::gamma_au(r, ea.hubbard_u, eb.hubbard_u);
             }
-            e_repulsive += rep_3ob(pair_3ob(Z[a], Z[b]), r);
-            if (r > internal::sk_cutoff_3ob(Z[a], Z[b]))
+            e_repulsive += rep_3ob(pair_3ob(Z[a], Z[b], tables), r);
+            if (r > internal::sk_cutoff_3ob(Z[a], Z[b], tables))
                 return;
             fill_sk_block_3ob(ea, eb, Z[static_cast<std::size_t>(a)], Z[static_cast<std::size_t>(b)], dx, dy, dz, r, H0,
-                              S, ia, ao0[static_cast<std::size_t>(b)]);
+                              S, ia, ao0[static_cast<std::size_t>(b)], tables);
         };
         if (molecule)
         {
@@ -233,7 +235,7 @@ void DFTB2::Workspace::potentials_3ob()
             dV[a] = gamma_3ob->potential(dq, a) * units::kEvInHartree;
         return;
     }
-    if (owner->multiplicity_ > 1)
+    if (owner->molecular_scc_rows())
     {
         if (shells)
         {
@@ -518,7 +520,7 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
             coordinates_3ob[k][a] = xyz[k][a] * scale;
     }
     const int n_ao = ao0.back();
-    if (owner->multiplicity_ > 1 && (!molecule || molecule->inum != n_at))
+    if (owner->molecular_scc_rows() && (!molecule || molecule->inum != n_at))
         throw std::runtime_error("DFTB2: register a full NeighborList covering the entire molecule");
     auto res = scc_3ob(pairs, tol, max_iter, mix_beta, host, images, guess, molecule);
     const double energy = res.energy_ha * units::kHartreeInEv;
@@ -544,7 +546,7 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
         {
             mesh_3ob->weight_density();
         }
-        else if (molecule)
+        else if (owner->multiplicity_ > 1)
         {
             open_shell_force_densities_3ob(scratch);
         }
@@ -558,7 +560,7 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
         }
         analytic_forces_3ob(scratch, n_at, el, ao0, Z, xb, yb, zb, out_dq, fx, fy, fz, with_forces,
                             with_stress ? out_stress.data() : nullptr, f.box.volume(), nullptr, dV, P, nullptr,
-                            mesh_3ob ? &*mesh_3ob : nullptr, images, molecule);
+                            mesh_3ob ? &*mesh_3ob : nullptr, images, molecule, owner->imported_set());
         if (gamma_3ob)
         {
             // Bond stress is already intensive. The charge kernel adds a
