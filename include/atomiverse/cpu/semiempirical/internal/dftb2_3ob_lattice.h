@@ -14,6 +14,9 @@ class DftbImages
   public:
     DftbImages(const LaunchContext& ctx, double cutoff, double length_scale = 1.);
 
+    // Candidate radius in Frame units for an inclusive physical cutoff.
+    static double snapshot_reach(double cutoff, double extent = 0.);
+
     // A directed displacement in the requested length unit already includes the translation. Map only
     // the orbital and charge indices back to the owning atom, including B=A.
     template <class Visit>

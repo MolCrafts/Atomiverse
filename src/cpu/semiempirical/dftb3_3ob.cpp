@@ -69,10 +69,10 @@ void DFTB3::set_k_points(Sampling sampling)
     workspace_.reset();
 }
 
-AccReal DFTB3::neighbor_cutoff() const
+namespace
 {
-    if (boundary_ != DftbBoundary::lattice || sk_set_ != DftbSkSet::ThreeOb)
-        return 0.;
+double lattice_reach()
+{
     static const double reach = [] {
         double radius = internal::Dftb3Lattice::ewald_cutoff;
         for (const auto& a : basis_data::kDftb3obElements)
@@ -83,6 +83,18 @@ AccReal DFTB3::neighbor_cutoff() const
         return std::max(radius * units::kBohrInAngstrom, internal::DftbImages::bond_cutoff());
     }();
     return reach;
+}
+} // namespace
+
+AccReal DFTB3::neighbor_cutoff() const
+{
+    const double cutoff = dispersion_ ? dispersion_->cutoff : 0.;
+    if (boundary_ != DftbBoundary::lattice || sk_set_ != DftbSkSet::ThreeOb)
+        return cutoff;
+    // Full Gamma SCC needs explicit image rows only for standalone stress.
+    if (dispersion_ && !needs_scc_images_())
+        return cutoff;
+    return std::max(cutoff, lattice_reach());
 }
 
 std::span<const GhostField> DFTB3::declare_ghosts() const
@@ -141,6 +153,8 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
         from_force = units::convert(1., native.force(), run.force());
         from_charge = units::convert(1., native.charge(), run.charge());
     }
+    if (method.dispersion())
+        dispersion.emplace(f, *method.dispersion(), to_angstrom);
     if (!lattice)
     {
         const double width = method.electronic_temperature() * units::kB_ev_per_k * units::kEvInHartree;
@@ -174,7 +188,7 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
         FramePairs snapshot(positions, neighbor);
         kernel.bind_cluster(NearestPairs(snapshot.context(), NeighborListMode::Full, reach, "DFTB3").list());
     }
-    if (method.as_neighbor_consumer())
+    else if (method.as_neighbor_consumer())
     {
         const Box box(f.box.cell() * (to_angstrom * units::kAngstromInBohr), f.box.periodic());
         if (!(box.volume() > 0.) || !std::isfinite(box.volume()) ||
@@ -214,6 +228,7 @@ double Dftb3Density::prepare_geometry(Frame& f, const DFTB3& method, const std::
                                       const DftbImages* images)
 {
     const auto z = f.span(kAtom_atomic_number);
+    correction = nullptr;
     if (bind_atoms(f, method.charge()) != occ || offset.back() != m)
         throw std::invalid_argument("DFTB3: rebuild after changing basis size or occupancy");
     h0.fill(0.);
@@ -270,6 +285,13 @@ double Dftb3Density::prepare_geometry(Frame& f, const DFTB3& method, const std::
     if (!mesh)
         eigen->factor(s);
     return rep;
+}
+
+void Dftb3Density::apply_dispersion(const LaunchContext& ctx, bool gradients)
+{
+    if (!dispersion)
+        throw std::logic_error("DFTB3: set dispersion before building the evaluator");
+    correction = &dispersion->evaluate(ctx, species, gradients);
 }
 
 void Dftb3Density::shift(const std::vector<double>& q)
@@ -341,7 +363,8 @@ Dftb3Density::Energy Dftb3Density::energy_ev(const std::vector<double>& q, doubl
     const double second = kernel.second_order_energy(q) * units::kHartreeInEv;
     const double third = kernel.third_order_energy(q) * units::kHartreeInEv;
     const double band = mesh ? mesh->band_energy() : trace_product(p, h0);
-    const double internal = (band + repulsion_ha) * units::kHartreeInEv + second + third;
+    const double d3 = correction ? correction->energy * units::kHartreeInEv : 0.;
+    const double internal = (band + repulsion_ha) * units::kHartreeInEv + second + third + d3;
     const double ts = filling ? filling->ts_eh() * units::kHartreeInEv : 0.;
     return {internal - ts, second, third, internal, filling ? filling->entropy() : 0.};
 }
@@ -383,9 +406,11 @@ void Dftb3Density::publish(Frame& f, const std::vector<double>& q, bool want_for
             const double pressure = pressure_per_ev_a3(f);
             for (std::size_t i = 0; i < stress->size(); ++i)
             {
-                // A symmetric shear changes two entries of the strain tensor.
+                // D3 returns the negative strain derivative in Hartree. Both
+                // terms count the two entries varied by a symmetric shear.
                 double& value = (*stress)[i];
-                value -= strain[i] * units::kHartreeInEv / volume;
+                const double d3 = correction ? correction->virial[i] : 0.;
+                value += (d3 - strain[i]) * units::kHartreeInEv / volume;
                 if (i >= 3)
                     value *= 0.5;
                 virial[i] = (accumulate ? virial[i] : 0.) + frame_energy(value * volume);
@@ -400,7 +425,11 @@ void Dftb3Density::publish(Frame& f, const std::vector<double>& q, bool want_for
         {
             auto col = f.span(key);
             for (int a = 0; a < n; ++a)
-                col[a] = (accumulate ? col[a] : 0.) + forces[axis][a] * from_force;
+            {
+                const double d3 =
+                    correction ? correction->forces[a][axis] * units::kHartreeInEv * units::kAngstromInBohr : 0.;
+                col[a] = (accumulate ? col[a] : 0.) + (forces[axis][a] + d3) * from_force;
+            }
             ++axis;
         }
     }
@@ -474,6 +503,12 @@ struct DFTB3::Molecular
 
 void DFTB3::build(const BuildContext& ctx) { prepare_(ctx.frame, ctx.runtime.exec.runtime); }
 
+void DFTB3::prepare_neighbor_cell(const Frame& frame) const
+{
+    if (workspace_ && workspace_->density.dispersion)
+        workspace_->density.dispersion->reserve_images(frame);
+}
+
 void DFTB3::prepare_(Frame& frame, Runtime* host)
 {
     if (sk_set_ != DftbSkSet::ThreeOb)
@@ -482,7 +517,7 @@ void DFTB3::prepare_(Frame& frame, Runtime* host)
     workspace_ = std::make_shared<Molecular>(frame, host, *this, true);
     occupations_.reserve(workspace_->density.m);
     mutable_charges_().reserve(frame.nlocal());
-    if (derivatives && !as_neighbor_consumer())
+    if (derivatives && !needs_scc_images_())
         workspace_->density.prepare_geometry(frame, *this, *derivatives);
 }
 
@@ -508,18 +543,38 @@ double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, boo
     auto& w = local ? *local : *workspace_;
     std::optional<FramePairs> snapshot;
     std::optional<internal::DftbImages> rows;
+    std::optional<LaunchContext> standalone;
+    const auto* neighbors = launch_ctx;
     if (as_neighbor_consumer() || stress != nullptr)
     {
-        const double reach = neighbor_cutoff() / w.density.angstrom_per_length();
-        const double scale = w.density.angstrom_per_length() * units::kAngstromInBohr;
-        const auto& ctx = launch_ctx ? *launch_ctx : snapshot.emplace(f, reach, NeighborListMode::Full).context();
-        rows.emplace(ctx, reach, scale);
+        const double cutoff = stress ? std::max(neighbor_cutoff(), lattice_reach()) : neighbor_cutoff();
+        const double reach = cutoff / w.density.angstrom_per_length();
+        if (!neighbors)
+        {
+            // A cluster ignores the Frame box, even for a wrapped input.
+            std::optional<Frame> open;
+            if (boundary_ == DftbBoundary::cluster)
+            {
+                open.emplace(f.nlocal());
+                for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+                    std::copy_n(f.span(key).data(), f.nlocal(), open->span(key).data());
+            }
+            const double search = internal::DftbImages::snapshot_reach(reach);
+            neighbors =
+                &standalone.emplace(snapshot.emplace(open ? *open : f, search, NeighborListMode::Full).context());
+            if (w.density.dispersion)
+                w.density.dispersion->reserve_images(neighbors->frame);
+        }
+        if (needs_scc_images_() || stress)
+            rows.emplace(*neighbors, reach, w.density.angstrom_per_length() * units::kAngstromInBohr);
     }
     const auto* images = rows ? &*rows : nullptr;
     const auto [rep, iterations] = w.solve(f, *this, derivatives, images);
     mutable_scc_iterations_() = iterations;
     scc_residual_ = w.residual;
     w.require_convergence();
+    if (dispersion_)
+        w.density.apply_dispersion(*neighbors, want_forces || stress != nullptr);
     const auto energy = w.density.energy_ev(w.q, rep);
     const auto occupations = w.density.occupations();
     occupations_.assign(occupations.begin(), occupations.end());
