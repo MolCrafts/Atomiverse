@@ -4,7 +4,7 @@ from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 
 import pytest
-from catalog import Case
+from model import Case
 
 pytest.register_assert_rewrite(f"{__name__}.monte_carlo")
 

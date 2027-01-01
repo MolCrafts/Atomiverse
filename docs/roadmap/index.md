@@ -45,7 +45,7 @@ the commit that held the comparison with another program.
 | ⚡ | ✓ plus a timed comparison with a production program |
 
 **✓** requires a unit test against a cited number of the literature or of another
-program, and a row in `regressions/catalog.py` where the method has energies or forces.
+program, and a file in `regressions/methods/` where the method has energies or forces.
 
 **⚡** marks the Lennard–Jones 12-6 pair style on both backends (against
 LAMMPS and Kokkos in [`benchmarks/compare/lj-lammps`](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/benchmarks/compare/lj-lammps)) and molecular

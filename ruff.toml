@@ -30,5 +30,5 @@ parametrize-names-type = "csv"
 # The tests skip the whole module before they import what the build may lack.
 "python/tests/*.py" = ["E402"]
 # `lambda: atv.scf.RHF()` reads the class when the test runs. A build without it must still collect the table.
-"regressions/catalog.py" = ["PLW0108"]
+"regressions/methods/*.py" = ["PLW0108"]
 "python/tests/test_open_space.py" = ["PLW0108"]

@@ -2013,7 +2013,16 @@ if(ATV_BUILD_PYTHON)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_xc.cpp)
     endif()
     if(ATV_BUILD_SEMIEMPIRICAL)
-        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_semiempirical.cpp)
+        file(
+            GLOB _ATV_NB_SEMIEMPIRICAL
+            CONFIGURE_DEPENDS
+            "${CMAKE_SOURCE_DIR}/python/src/bindings/semiempirical/*.cpp"
+        )
+        list(
+            APPEND _ATV_NB_SRCS
+            python/src/bindings/bind_semiempirical.cpp
+            ${_ATV_NB_SEMIEMPIRICAL}
+        )
     endif()
     # CUDA Evaluate / MD / Minimize handles. Semiempirical is one client,
     # not the gate (bind.cpp mirrors this condition).

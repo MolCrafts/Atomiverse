@@ -1,0 +1,47 @@
+/// @file python/src/bindings/semiempirical/ipea.cpp
+/// @brief IPEA-xTB.
+#include "semiempirical.h"
+
+#include "atomiverse/cpu/semiempirical/ipea.h"
+
+using namespace ATV;
+
+void bind_ipea(nb::module_& m)
+{
+    using cpu::semiempirical::IPEA;
+    nb::class_<IPEA, cpu::Component> ipea(m, "IPEA",
+                                          "Restricted H/C/N/O IPEA-xTB free energy at 300 K, including open shells. "
+                                          "P and S are also supported, with all five 3d orbitals. "
+                                          "SCC failure raises RuntimeError. Call "
+                                          "set_compute_vip or set_compute_vea for the vertical ionization energy or "
+                                          "electron affinity. For isolated NVE dynamics pass the method to "
+                                          "MD.set_evaluator, for vibrations to Hessian.set_evaluator, which "
+                                          "copies the ground-state settings.");
+    ipea.def(nb::init<int, int>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
+        .def_prop_ro("charge", &IPEA::charge, "Net molecular charge [e].")
+        .def_prop_ro("multiplicity", &IPEA::multiplicity, "Parent spin multiplicity 2S+1.")
+        .def("set_compute_vip", &IPEA::set_compute_vip, nb::arg("enabled"),
+             nb::arg("daughter_multiplicity") = nb::none(),
+             "Choose parent multiplicity ±1 (default lower positive value). Omit when disabled. "
+             "Also solve the ion with one electron less for the vertical ionization energy.")
+        .def("set_compute_vea", &IPEA::set_compute_vea, nb::arg("enabled"),
+             nb::arg("daughter_multiplicity") = nb::none(),
+             "Choose parent multiplicity ±1 (default lower positive value). Omit when disabled. "
+             "Also solve the ion with one electron more for the vertical electron affinity.")
+        .def_prop_ro("vip_multiplicity", &IPEA::vip_multiplicity,
+                     "Resolved daughter multiplicity or None when disabled.")
+        .def_prop_ro("compute_vip", &IPEA::compute_vip, "Whether the ionization energy is computed.")
+        .def_prop_ro("vea_multiplicity", &IPEA::vea_multiplicity,
+                     "Resolved daughter multiplicity or None when disabled.")
+        .def_prop_ro("compute_vea", &IPEA::compute_vea, "Whether the electron affinity is computed.")
+        .def("last_vip", &IPEA::last_vip,
+             "Vertical ionization energy in the units of last_energy(); NaN "
+             "without compute_vip.")
+        .def("last_vea", &IPEA::last_vea,
+             "Vertical electron affinity in the units of last_energy(); NaN "
+             "without compute_vea.");
+    bind_scc_controls(ipea);
+    bind_entries(ipea);
+    bind_last_results(ipea);
+    bind_last_scc(ipea);
+}

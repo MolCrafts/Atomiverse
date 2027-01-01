@@ -12,7 +12,9 @@ from dataclasses import dataclass, replace
 import atomiverse as atv
 import molpy
 import numpy as np
-from catalog import ROTATIONS, SLLOD_CONTINUATIONS, AdiabaticPath, Case, HeatFlux, UnrestrictedImpulse, cases, dftb2
+from catalog import ROTATIONS, SLLOD_CONTINUATIONS, AdiabaticPath, HeatFlux, UnrestrictedImpulse, cases
+from methods.dftb2 import dftb2
+from model import Case
 from systems import System, argon, hydrogen_cell, rigid_waters, three_atoms, water
 
 KB = 8.617333262e-5  # [eV/K]

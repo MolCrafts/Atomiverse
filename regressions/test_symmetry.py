@@ -6,13 +6,8 @@ from pathlib import Path
 import atomiverse as atv
 import numpy as np
 from catalog import (
-    CENTER_SYMMETRY,
     CHARGE_FITS,
-    FORCE,
-    FORCE_SYMMETRY,
     POLARIZABILITIES,
-    SYMMETRY,
-    Case,
     ChargeFit,
     Gfn1Wiberg,
     Gfn2Multipoles,
@@ -21,9 +16,11 @@ from catalog import (
     OrbitalTransfer,
     cases,
     claiming,
-    silicon_pw,
 )
 from catalog import method as lookup_method
+from methods.gpw import CENTER_SYMMETRY
+from methods.pw import silicon_pw
+from model import FORCE, FORCE_SYMMETRY, SYMMETRY, Case
 from systems import System, hydrogen_cell, silicon_cell, water
 
 

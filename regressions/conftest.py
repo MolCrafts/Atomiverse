@@ -7,7 +7,7 @@ from functools import cache
 
 import numpy as np
 import pytest
-from catalog import FORCE, Method, State
+from model import FORCE, Method, State
 from suite import SCHEMA
 
 _CHECKS = pytest.StashKey[list]()

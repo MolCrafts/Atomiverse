@@ -1,7 +1,8 @@
 """The virial is the negative derivative of the energy by the strain of the cell."""
 
 import numpy as np
-from catalog import STRESS, claiming
+from catalog import claiming
+from model import STRESS
 
 STEP = 1e-4  # small: a pair that crosses a cutoff adds an error of this order
 

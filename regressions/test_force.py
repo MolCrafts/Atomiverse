@@ -1,7 +1,8 @@
 """The force is the negative gradient of the energy: F = -dE/dR."""
 
 import numpy as np
-from catalog import FORCE, claiming
+from catalog import claiming
+from model import FORCE
 
 STEP = 0.005  # [Å]
 

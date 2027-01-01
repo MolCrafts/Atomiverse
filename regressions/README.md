@@ -48,10 +48,13 @@ One principle, one file:
 
 ## Adding a method
 
-Add one row and its name to `suite.csv`. Reuse the existing test file and checks.
+Add one file with its row to `methods/` and its name to `suite.csv`. Reuse the existing
+test file and checks.
 
-- **Energy, force, stress, symmetry, size:** a `Method` row in `catalog.py` names the
-  system, the call and the principles that the method claims. All files that state
+- **Energy, force, stress, symmetry, size:** a `Method` row in the list `METHODS` of a file
+  in `methods/` names the system, the call and the principles that the method claims.
+  `catalog.py` collects these files by itself, so two new methods never change the same
+  file. What several files need is in `model.py`. All files that state
   these principles pick it up. Systems are in `systems.py`; use one that is there.
   `strain` names the strains a stress is tested with, `grid` what a real-space grid
   adds to the errors. Use `_PAIRS` for force fields that set a neighbor list.
