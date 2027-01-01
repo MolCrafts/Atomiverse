@@ -640,7 +640,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         set_energy_ev_(energy_ev_() - w.filling->ts_eh() * units::kHartreeInEv);
         occupations_ = w.filling->occupations();
     }
-    else if (electronic_temperature_ > 0 && multiplicity_ > 1)
+    else if (!w.spin_occupations.empty())
     {
         entropy_ = w.spin_entropy;
         occupations_ = w.spin_occupations;

@@ -202,6 +202,9 @@ struct DFTB2::Workspace
         }
         pairs = occupied;
     }
+    // Return the number of contributing columns retained for the Pulay term.
+    int spin_density(linalg::RealMatrix& h, linalg::RealVector& spectrum, linalg::RealMatrix& density, int count,
+                     int offset);
     void restricted_density(int n, int occupied, double to_ha)
     {
         if (periodic_filling)

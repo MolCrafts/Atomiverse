@@ -212,6 +212,40 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     return out;
 }
 
+int DFTB2::Workspace::spin_density(linalg::RealMatrix& h, linalg::RealVector& spectrum, linalg::RealMatrix& density,
+                                   int count, int offset)
+{
+    const int n_ao = static_cast<int>(spectrum.size());
+    int active = count;
+    if (spin_occupations.empty())
+    {
+        eigen->diagonalize(h, spectrum);
+    }
+    else
+    {
+        const double width = owner->electronic_temperature_ * units::kB_ev_per_k;
+        auto occ = std::span(spin_occupations).subspan(offset, n_ao);
+        eigen->diagonalize(h, spectrum, [&](const auto& energies) {
+            spin_entropy += internal::Gfn1Filling::channel({energies.data(), energies.size()}, width, count, 1, occ);
+            active = n_ao;
+            while (active && occ[active - 1] == 0)
+                --active;
+            return active;
+        });
+        // Absorb sqrt(f) into each column once. Both P and the Pulay
+        // matrix W then use the same thermally weighted orbitals.
+        for (int j = 0; j < active; ++j)
+        {
+            const double scale = std::sqrt(occ[j]);
+            for (int i = 0; i < n_ao; ++i)
+                h(i, j) *= scale;
+        }
+    }
+    eigen->backtransform(h, active);
+    build_density(h, n_ao, active, 1., density);
+    return active;
+}
+
 SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_alpha, int n_beta,
                                                     const std::vector<const DftbElementRow*>& el,
                                                     const std::vector<int>& ao0, const int* type, const StorageReal* x,
@@ -259,40 +293,9 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
     // Both spins share S throughout SCC. Their Hamiltonians are rebuilt
     // each iteration, so retain the occupied orbitals in place for forces.
     eigen->factor(S);
-    const double width = owner->electronic_temperature_ * units::kB_ev_per_k;
     const bool thermal = !spin_occupations.empty();
     int active_a = n_alpha;
     int active_b = n_beta;
-    auto channel = [&](auto& h, auto& spectrum, auto& density, int count, int offset) {
-        int active = count;
-        if (thermal)
-        {
-            auto occ = std::span(spin_occupations).subspan(offset, n_ao);
-            eigen->diagonalize(h, spectrum, [&](const auto& energies) {
-                spin_entropy +=
-                    internal::Gfn1Filling::channel({energies.data(), energies.size()}, width, count, 1, occ);
-                active = n_ao;
-                while (active && occ[active - 1] == 0)
-                    --active;
-                return active;
-            });
-            // Absorb sqrt(f) into each column once. Both P and the Pulay
-            // matrix W then use the same thermally weighted orbitals.
-            for (int j = 0; j < active; ++j)
-            {
-                const double scale = std::sqrt(occ[j]);
-                for (int i = 0; i < n_ao; ++i)
-                    h(i, j) *= scale;
-            }
-        }
-        else
-        {
-            eigen->diagonalize(h, spectrum);
-        }
-        eigen->backtransform(h, active);
-        build_density(h, n_ao, active, 1., density);
-        return active;
-    };
     const SccOutcome outcome = solve(
         host, max_iter, tol,
         [&] {
@@ -313,8 +316,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
         },
         [&] {
             spin_entropy = 0;
-            active_a = channel(Ha, eps, Pa, n_alpha, 0);
-            active_b = channel(Hb, eps_beta, Pb, n_beta, n_ao);
+            active_a = spin_density(Ha, eps, Pa, n_alpha, 0);
+            active_b = spin_density(Hb, eps_beta, Pb, n_beta, n_ao);
         },
         [&] {
             ps_diagonal(Pa, S, n_ao, ps_diag);
