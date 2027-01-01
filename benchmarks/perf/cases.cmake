@@ -234,6 +234,7 @@ atv_perf_cases(SOURCES semiempirical/dftb2_3ob_spin_cpu.cpp REQUIRES SEMIEMPIRIC
 atv_perf_cases(SOURCES semiempirical/dftb2_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/dftb2_hubbard_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/dftb2_d4_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
+atv_perf_cases(SOURCES semiempirical/dftb2_field_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/dftb2_onsite_cpu.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES semiempirical/dftb2_shell_scc_cpu.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES semiempirical/dftb3_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)

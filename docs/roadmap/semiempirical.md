@@ -71,6 +71,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | LC-DFTB / Fermi filling / GBSA | ○ | ○ | LC-DFTB and GBSA are open. Restricted molecular Fermi filling has its own row. |
 | DFTB2 molecular Fermi filling | ✓ | ○ | Restricted Γ clusters, mio and 3ob. DFTB+ 26.1 occupations, charges, entropy, internal and Mermin energies and analytic forces. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2) |
 | DFTB0 molecular Fermi filling | ✓ | ○ | Molecular mio-1-1 and 3ob-3-1 at fixed electron count. Occupations, entropy, internal and Mermin free energies, Mulliken charges and analytic forces. [evidence](../../tests/cpu/semiempirical/test_dftb0.cpp) |
+| DFTB2 molecular electric field | ✓ | ○ | Static field during SCC with mio-1-1 and 3ob-3-1. Energy shifts, Mulliken charges and forces against DFTB+ 26.1. [evidence](../../tests/cpu/semiempirical/test_dftb2_scc.cpp) |
 
 ## 3. Extended tight binding (xTB)
 
