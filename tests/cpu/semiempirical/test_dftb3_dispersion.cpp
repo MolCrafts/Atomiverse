@@ -131,6 +131,40 @@ TEST(Dftb3Dispersion, EvaluateIncludesSelfImagesAtCutoff)
     }
 }
 
+TEST(DFTB3, CalcForcesKeepsSelfImagesOnCellFace)
+{
+    // The same DFTB+ 26.1 H2 crystal as above. The standalone calculation
+    // constructs its own list. An atom at x = 0 must have the same two
+    // self-images at 7 Bohr as one translated into the cell.
+    constexpr double b = units::kAngstromInBohr;
+    DFTB3 method(DftbSkSet::ThreeOb, DftbBoundary::lattice);
+    method.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
+    method.set_convergence(1e-10);
+    method.set_max_iter(1); // Symmetry fixes the H2 charges at zero.
+    auto frame = atv_test::semiempirical::make_h2();
+    units::annotate(frame, "electronic");
+    frame.box = cpu::Box(Mat3::diagonal(7 / b, 16 / b, 18 / b));
+    for (double cutoff : {6.999999, 7., 7.000001})
+    {
+        for (bool atm : {false, true})
+        {
+            SCOPED_TRACE(::testing::Message() << "cutoff " << cutoff << " ATM " << atm);
+            method.set_dispersion(DftbD3{true, atm, cutoff / b});
+            const auto evaluate = [&](double shift) {
+                frame.span(kAtom_x)[0] = shift / b;
+                frame.span(kAtom_x)[1] = (shift + 1.375) / b;
+                method.calc_forces(frame);
+                return std::array{method.last_energy(), frame.span(kAtom_fx)[0], frame.span(kAtom_fx)[1]};
+            };
+            const auto inside = evaluate(.75);
+            const auto face = evaluate(0.);
+            EXPECT_NEAR(face[0], inside[0], 1e-5);
+            EXPECT_NEAR(face[1], inside[1], 1e-4);
+            EXPECT_NEAR(face[2], inside[2], 1e-4);
+        }
+    }
+}
+
 TEST(DFTB3, SetDispersionValidatesBoundaryAndDamping)
 {
     DFTB3 mixed(DftbSkSet::MioSketch);
