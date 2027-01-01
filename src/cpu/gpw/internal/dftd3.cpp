@@ -521,12 +521,14 @@ void append_atm_image(AtmWorkspace& work, int i, int j, double r2, const Vec3& r
 
 // A self-image edge is a lattice vector. Subtracting translated coordinates
 // can put one of the two opposite images just outside the inclusive cutoff.
-Vec3 self_image_bohr(const Box& box, const Vec3& d)
+void restore_self_image_bohr(const Box* box, int i, int j, Vec3& d)
 {
-    const auto s = box.to_fractional(
+    if (!box || i != j)
+        return;
+    const auto s = box->to_fractional(
         {d[0] * units::kBohrInAngstrom, d[1] * units::kBohrInAngstrom, d[2] * units::kBohrInAngstrom});
-    const auto r = box.to_cartesian({std::round(s[0]), std::round(s[1]), std::round(s[2])});
-    return {r[0] * units::kAngstromInBohr, r[1] * units::kAngstromInBohr, r[2] * units::kAngstromInBohr};
+    const auto r = box->to_cartesian({std::round(s[0]), std::round(s[1]), std::round(s[2])});
+    d = {r[0] * units::kAngstromInBohr, r[1] * units::kAngstromInBohr, r[2] * units::kAngstromInBohr};
 }
 
 // Three-body term and its derivatives. The BJ traversal already visits each
@@ -590,8 +592,7 @@ void accumulate_grimme_atm(AtmWorkspace& work, double cutoff2, D3Result& result,
                             d[a] = ik.displacement[a] - ij.displacement[a];
                         }
                     }
-                    if (box && j == k)
-                        d = self_image_bohr(*box, d);
+                    restore_self_image_bohr(box, j, k, d);
                     const double z = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
                     if (z > cutoff2 || (!Molecular && z <= 1e-6))
                         continue;
@@ -1077,6 +1078,7 @@ const D3Result& D3PeriodicWorkspace::evaluate(const LaunchContext& ctx, std::spa
     const int n = frame.nlocal();
     const auto* list = ctx.runtime.md.full_pair_list;
     const auto* owner = ctx.runtime.md.image_owner;
+    const Box* box = frame.nghost() ? &frame.box : nullptr;
     if (!list || list->inum != n || list->n_rows < n)
         throw std::runtime_error("Periodic D3 requires a full NeighborList for all owned atoms");
     if (frame.nghost() && (!owner || ctx.runtime.md.image_owner_rows != frame.n_total()))
@@ -1107,8 +1109,7 @@ const D3Result& D3PeriodicWorkspace::evaluate(const LaunchContext& ctx, std::spa
             const int j = row < n ? row : owner[row];
             Vec3 d{(x[i] - x[row]) * units::kAngstromInBohr, (y[i] - y[row]) * units::kAngstromInBohr,
                    (z[i] - z[row]) * units::kAngstromInBohr};
-            if (i == j)
-                d = self_image_bohr(frame.box, d);
+            restore_self_image_bohr(box, i, j, d);
             const double r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
             if (r2 > limit || r2 <= 1e-6)
                 continue;
@@ -1159,7 +1160,7 @@ const D3Result& D3PeriodicWorkspace::evaluate(const LaunchContext& ctx, std::spa
             std::ranges::sort(atm->images[i], {}, &AtmWorkspace::AtmImage::atom);
     }
     if (atm)
-        atm->accumulate(cn2, result, dedcn, gradients, frame.nghost() ? &frame.box : nullptr);
+        atm->accumulate(cn2, result, dedcn, gradients, box);
     // Each directed edge contributes to just its centre's CN. This also
     // counts a self-image once for strain, while its endpoint forces cancel.
     if (gradients)
