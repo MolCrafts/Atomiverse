@@ -18,6 +18,8 @@ void DFTB2::set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>>
     {
         if (range_separation_)
             throw std::invalid_argument("LC-DFTB does not support on-site corrections");
+        if (!hubbard_correction_.empty())
+            throw std::invalid_argument("DFTB2: remove FLL before setting on-site integrals");
         if (shell_resolved_scc_)
             throw std::invalid_argument("DFTB2: on-site correction needs atomic SCC");
         if (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster || multiplicity_ != 1 ||
@@ -54,21 +56,41 @@ void DFTB2::set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>>
 
 namespace internal::dftb2
 {
-void OnsiteBlocks::prepare(std::span<const int> species, std::span<const DftbOnsiteIntegral> rows)
+void OnsiteBlocks::prepare(std::span<const int> species, std::span<const DftbOnsiteIntegral> rows,
+                           const std::map<int, std::pair<std::string, double>>& blocks, bool shell_scc)
 {
+    fll_ = !blocks.empty();
+    shell_scc_ = shell_scc;
     blocks_.clear();
     blocks_.reserve(species.size());
     std::size_t size = 0;
     for (int z : species)
     {
-        const auto row = std::ranges::find(rows, z, &DftbOnsiteIntegral::z);
-        if (row == rows.end())
-            throw std::invalid_argument("DFTB2: missing on-site integrals for Z=" + std::to_string(z));
         const auto& element = element_row(z);
-        const auto k = [&](int i) { return (row->uu_ha[i] + row->ud_ha[i]) * units::kHartreeInEv; };
-        const bool hydrogen = element.n_ao == 1;
-        blocks_.push_back({size, element.n_val, hydrogen ? 0. : k(1), hydrogen ? 0. : k(3), {}});
-        size += hydrogen ? 1 : 10;
+        auto& b = blocks_.emplace_back(Block{size, element.n_ao, element.n_val});
+        size += element.n_ao == 1 ? 1 : 10;
+        if (fll_)
+        {
+            if (const auto row = blocks.find(z); row != blocks.end())
+            {
+                const auto& [shell, u] = row->second;
+                b.ss = shell == "p" ? 0. : u;
+                b.sp = shell == "sp" ? u : 0.;
+                b.pp = shell == "s" ? 0. : u;
+            }
+        }
+        else
+        {
+            const auto row = std::ranges::find(rows, z, &DftbOnsiteIntegral::z);
+            if (row == rows.end())
+                throw std::invalid_argument("DFTB2: missing on-site integrals for Z=" + std::to_string(z));
+            if (element.n_ao > 1)
+            {
+                const auto k = [&](int i) { return (row->uu_ha[i] + row->ud_ha[i]) * units::kHartreeInEv; };
+                b.sp = k(1);
+                b.pp = k(3);
+            }
+        }
     }
     input_.resize(size);
     output_.resize(size);
@@ -77,20 +99,24 @@ void OnsiteBlocks::prepare(std::span<const int> species, std::span<const DftbOns
 void OnsiteBlocks::seed(std::span<const double> dq)
 {
     std::ranges::fill(input_, 0.);
+    std::size_t site = 0;
     for (std::size_t a = 0; a < blocks_.size(); ++a)
     {
         auto& b = blocks_[a];
         b.t.fill(0.);
         double* v = input_.data() + b.start;
-        if (b.valence == 1)
+        const double q = dq[site++];
+        if (b.orbitals == 1)
         {
-            v[0] = 1 + dq[a];
+            v[0] = 1 + q;
         }
         else
         {
-            v[0] = 2 + dq[a] / 4;
-            v[2] = v[5] = v[9] = (b.valence - 2) / 3 + dq[a] / 4;
+            v[0] = 2 + (shell_scc_ ? q : q / 4);
+            v[2] = v[5] = v[9] = (b.valence - 2) / 3 + (shell_scc_ ? dq[site++] / 3 : q / 4);
         }
+        if (fll_)
+            fll_shift(b, v);
     }
 }
 
@@ -107,35 +133,77 @@ double OnsiteBlocks::populations(const linalg::RealMatrix& density, const linalg
     std::size_t k = 0;
     for (std::size_t a = 0; a < blocks_.size(); ++a)
     {
+        const auto& b = blocks_[a];
         double trace_change = 0;
+        const std::size_t first = k;
         for (int j = ao0[a]; j < ao0[a + 1]; ++j)
         {
             for (int i = ao0[a]; i <= j; ++i, ++k)
             {
+                const bool s = i == ao0[a];
+                const bool active = !fll_ || (j == ao0[a] ? b.ss : (s ? b.sp : b.pp)) != 0.;
+                if (!active && i != j)
+                {
+                    output_[k] = 0.;
+                    continue;
+                }
                 output_[k] = i == j ? ps(i, j) : 0.5 * (ps(i, j) + ps(j, i));
                 const double change = output_[k] - input_[k];
-                residual = std::max(residual, std::abs(change));
+                if (active || (shell_scc_ && s))
+                    residual = std::max(residual, std::abs(change));
                 if (i == j)
                     trace_change += change;
             }
         }
         residual = std::max(residual, std::abs(trace_change));
+        if (shell_scc_)
+            residual = std::max(residual, std::abs(trace_change - (output_[first] - input_[first])));
     }
     return residual;
 }
 
 void OnsiteBlocks::update(std::span<double> dq, ChargeMixer* mixer)
 {
+    // A degenerate, uncorrected p shell can rotate between iterations. Only
+    // its trace enters SCC. Mix just the total atom population if neither
+    // shell is resolved. Keep the accepted output intact for reporting.
+    if (mixer && fll_)
+    {
+        for (const auto& b : blocks_)
+        {
+            if (b.orbitals == 1 || b.pp != 0.)
+                continue;
+            for (auto* v : {input_.data() + b.start, output_.data() + b.start})
+            {
+                const double p = v[2] + v[5] + v[9];
+                v[2] = v[5] = v[9] = 0.;
+                v[shell_scc_ || b.ss != 0. ? 2 : 0] += p;
+            }
+        }
+    }
     input_ = mixer ? mixer->next(input_, output_) : output_;
+    std::size_t site = 0;
     for (std::size_t a = 0; a < blocks_.size(); ++a)
     {
         auto& b = blocks_[a];
         const double* v = input_.data() + b.start;
-        dq[a] = v[0] - b.valence;
-        if (b.valence == 1)
+        const double trace = b.orbitals == 1 ? 0. : v[2] + v[5] + v[9];
+        if (shell_scc_ && b.orbitals != 1)
+        {
+            dq[site++] = v[0] - 2;
+            dq[site++] = trace - (b.valence - 2);
+        }
+        else
+        {
+            dq[site++] = v[0] - b.valence + trace;
+        }
+        if (fll_)
+        {
+            fll_shift(b, v);
             continue;
-        const double trace = v[2] + v[5] + v[9];
-        dq[a] += trace;
+        }
+        if (b.orbitals == 1)
+            continue;
         // Remove the spherical p part. The neutral reference cancels under this projection.
         std::size_t k = 1;
         for (int j = 1; j < 4; ++j)
@@ -151,13 +219,16 @@ double OnsiteBlocks::energy() const
     double e = 0;
     for (const auto& b : blocks_)
     {
-        if (b.valence == 1)
-            continue;
-        std::size_t k = b.start + 1;
-        for (int j = 1; j < 4; ++j)
+        std::size_t k = b.start;
+        for (int j = 0; j < b.orbitals; ++j)
         {
             for (int i = 0; i <= j; ++i, ++k)
+            {
                 e += (i == j ? 0.5 : 1.) * b.t[4 * i + j] * input_[k];
+                // FLL has a linear term. Half the potential contraction misses U Tr(Q)/4.
+                if (fll_ && i == j)
+                    e += 0.25 * (i == 0 ? b.ss : b.pp) * input_[k];
+            }
         }
     }
     return e;
@@ -170,9 +241,20 @@ void OnsiteBlocks::add_shift(const linalg::RealMatrix& x, std::span<const int> a
     for (std::size_t a = 0; a < blocks_.size(); ++a)
     {
         const int first = ao0[a];
-        if (ao0[a + 1] - first == 1)
-            continue;
         const auto& t = blocks_[a].t;
+        if (ao0[a + 1] - first == 1)
+        {
+            if (t[0] != 0.)
+            {
+                for (int r = 0; r < ao0.back(); ++r)
+                {
+                    const double v = scale * x(r, first) * t[0];
+                    target(r, first) += v;
+                    target(first, r) += v;
+                }
+            }
+            continue;
+        }
         for (int r = 0; r < ao0.back(); ++r)
         {
             const double s = x(r, first);

@@ -5,6 +5,8 @@ dftb2/electric-field.md.inc
 
 dftb2/d3-dispersion.md.inc
 
+dftb2/hubbard-orbitals.md.inc
+
 dftb2/hubbard-stress.md.inc
 
 dftb2/gbsa.md.inc
