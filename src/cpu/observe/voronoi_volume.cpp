@@ -85,14 +85,8 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
     out.reserve(cell.size() + 1);
     using Edge = std::pair<Vec3, Vec3>;
     std::vector<Edge> edges;
-    for (Polygon& poly : cell)
+    for (const Polygon& poly : cell)
     {
-        // A face wholly inside the half-space contributes no cap edges.
-        if (std::ranges::all_of(poly, [&](const Vec3& p) { return dot3(p, nrm) - h <= 0; }))
-        {
-            out.push_back(std::move(poly));
-            continue;
-        }
         Polygon np;
         bool ends_with_exit = false;
         const std::size_t m = poly.size();
