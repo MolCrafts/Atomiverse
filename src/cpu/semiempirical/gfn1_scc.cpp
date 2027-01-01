@@ -72,8 +72,10 @@ void GFN1::Workspace::ThermalScc::prepare()
                                          for (int j = 0; j < sys.n_ao; ++j)
                                          {
                                              for (int i = 0; i < sys.n_ao; ++i)
+                                             {
                                                  H(i, j) =
                                                      sys.H0(i, j) + 0.5 * (ao_shift[i] + ao_shift[j]) * sys.S(i, j);
+                                             }
                                          }
                                      }});
     scc.on(Phase::diagonalize).add(SccStep{Phase::diagonalize, "scc_diagonalize", [this] {
