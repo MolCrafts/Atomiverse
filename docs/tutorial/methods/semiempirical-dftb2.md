@@ -78,6 +78,17 @@ successful evaluation, after a failed evaluation or a change of controls,
 and for lattices. See the [DFTB roadmap](../../roadmap/semiempirical.md#2-dftb)
 for backend coverage.
 
+For the water geometry above, the mio-1-1 oxygen charge changes from
+about −0.58745 e (Mulliken) to −0.92119 e (CM5). The reference calculations
+used [DFTB+ 26.1](https://doi.org/10.1021/acs.jpca.5c01146) at 0 K with
+atomic SCC and the CM5 analysis enabled. They cover water, formamide and
+ammonium with [mio-1-1](https://doi.org/10.1103/PhysRevB.58.7260) and
+[3ob-3-1](https://github.com/dftbparams/3ob/tree/v3.1.0).
+The 3ob parameters are © 2017 Marcus Elstner, Karlsruher Institut für
+Technologie, under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
+For H, C, N and O, cite [Gaus, Goez and Elstner, J. Chem. Theory Comput.
+9, 338–354 (2013)](https://doi.org/10.1021/ct300849w).
+
 ## Molecular electric field
 
 For a cluster, pass the Cartesian field in V/Å to `set_electric_field`.
