@@ -226,7 +226,32 @@ class Curvature(Case):
 _dfpt_forces = replace(method("pw"), system=_silicon_pair, solve=evaluator(partial(_dfpt_pw, _silicon_pair().volume)))
 
 
+class Gfn0Images(Case):
+    """Wrapping a displacement leaves the molecular Hessian and its projected modes unchanged."""
+
+    name = "gfn0-images"
+    needs = ("ATV_BUILD_SEMIEMPIRICAL", "ATV_BUILD_NEIGHBOR", "ATV_BUILD_VIB")
+
+    def check_images(self, check):
+        # Oxygen lies on a face and the second hydrogen starts outside the cell.
+        xyz = np.array([[0.0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]])
+        system = System(np.array([8, 1, 1]), xyz, 20 * np.eye(3), units="metal")
+        for skin in (0.3, 0.0):
+            driver = atv.vibration.Hessian()
+            driver.set_neighbor(atv.neighbor.NeighborList(22.0, skin))
+            driver.set_evaluator(atv.semiempirical.GFN0())
+            isolated = system.frame()
+            isolated.box = None
+            reference = driver.run(isolated)
+            boxed = driver.run(system.frame())
+            assert boxed.frequencies.shape == reference.frequencies.shape == (3,)
+            assert boxed.hessian.shape == reference.hessian.shape == (9, 9)
+            check(f"frequencies_{skin}", abs(boxed.frequencies - reference.frequencies), 1e-6, "cm^-1")
+            check(f"hessian_{skin}", abs(boxed.hessian - reference.hessian), 1e-8, "eV/A^2")
+
+
 ROWS = [
+    Gfn0Images(),
     PolarSpectrum(),
     # The level-3 angular rule gives a ~0.035 eV/Å transverse rotation
     # residual in triplet O2. Translations carry the entire grid exactly.
@@ -296,6 +321,9 @@ ROWS = [
 
 @cases("row", ROWS)
 def test_rigid_translations_cost_no_energy(row, baseline, check):
+    if isinstance(row, Gfn0Images):
+        row.check_images(check)
+        return
     if isinstance(row, Curvature):
         hessian = _check_hessian(row, baseline, check)
         if row.mobile is not None:

@@ -70,33 +70,25 @@ class Gfn0Pairs
     {
         std::ranges::fill(seen_, -1);
         const int n = list_.inum;
-        for (int ii = 0; ii < n; ++ii)
-        {
-            const int i = list_.ilist[ii];
-            const int first = list_.firstneigh[i];
-            const int end = first + list_.numneigh[i];
-            for (int k = first; k < end; ++k)
+        list_.for_each_pair([&](int i, int row) {
+            if (row < 0 || row >= total_)
+                throw std::invalid_argument("GFN0: invalid neighbor row");
+            const int j = row < n ? row : owners_[row];
+            if (j < 0 || j >= n)
+                throw std::invalid_argument("GFN0: invalid image owner");
+            if (j >= i || seen_[j] == i)
+                return;
+            seen_[j] = i;
+            Point d;
+            double r2 = 0;
+            for (int axis = 0; axis < 3; ++axis)
             {
-                const int row = list_.neighbors[k];
-                if (row < 0 || row >= total_)
-                    throw std::invalid_argument("GFN0: invalid neighbor row");
-                const int j = row < n ? row : owners_[row];
-                if (j < 0 || j >= n)
-                    throw std::invalid_argument("GFN0: invalid image owner");
-                if (j >= i || seen_[j] == i)
-                    continue;
-                seen_[j] = i;
-                Point d;
-                double r2 = 0;
-                for (int axis = 0; axis < 3; ++axis)
-                {
-                    d[axis] = xyz_[i][axis] - xyz_[j][axis];
-                    r2 += d[axis] * d[axis];
-                }
-                if (r2 >= min_squared && r2 <= max_squared)
-                    visit(i, j, d, r2);
+                d[axis] = xyz_[i][axis] - xyz_[j][axis];
+                r2 += d[axis] * d[axis];
             }
-        }
+            if (r2 >= min_squared && r2 <= max_squared)
+                visit(i, j, d, r2);
+        });
     }
 
     template <class Visit>
