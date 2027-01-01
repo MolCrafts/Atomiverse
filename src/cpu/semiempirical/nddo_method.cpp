@@ -206,7 +206,7 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
     // its loop. No new solve may retain a prior successful Driver verdict.
     this->mutable_outer_status().reset();
     this->metrics_ = ConvergenceMetrics{};
-    solver.result().converged = false;
+    solver.invalidate_result();
     work.metrics = &this->metrics_;
     work.active_solver = &solver;
     const ATV::detail::ScopeExit release_solver([&work] {
@@ -221,8 +221,6 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
     if (max_iter == 0)
     {
         solver.result().iterations = 0;
-        solver.result().converged = false;
-        solver.result().forces_ev_a.clear();
         throw std::runtime_error("NDDOSolver: zero SCF iteration budget");
     }
     solver.scf_prepare(frame);
@@ -281,7 +279,7 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
     catch (...)
     {
         this->mutable_outer_status().reset();
-        solver.result().converged = false;
+        solver.invalidate_result();
         try
         {
             release();
@@ -294,7 +292,9 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
 }
 
 void NddoMethod::publish_(NDDOSolver& solver, cpu::Frame& frame, bool forces_requested, bool accumulate)
+try
 {
+    solver.invalidate_result();
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) {
@@ -374,6 +374,12 @@ void NddoMethod::publish_(NDDOSolver& solver, cpu::Frame& frame, bool forces_req
             solver.commit_density();
         }
     }
+}
+catch (...)
+{
+    solver.invalidate_result();
+    clear_results_();
+    throw;
 }
 
 void NddoMethod::commit_evaluation() noexcept

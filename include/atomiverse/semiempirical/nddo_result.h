@@ -2,6 +2,9 @@
 /// @brief Backend-independent NDDO method identity and physical results.
 #pragma once
 
+#include <array>
+#include <cmath>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,6 +34,19 @@ struct NDDOResult : ATV::electronic::EnergyResult
     /// Empty unless the method's force evaluation succeeds.
     std::vector<double> forces_ev_a;
     std::string reference;
+    /// @brief Cartesian dipole [D] about the unwrapped input origin.
+    /// Origin dependent for ions. Absent if unavailable, including after failure.
+    std::optional<std::array<double, 3>> dipole_debye;
+
+    /// @brief Magnitude of the total molecular dipole.
+    /// @return Norm [D], or no value when the vector is absent.
+    [[nodiscard]] std::optional<double> dipole_norm_debye() const
+    {
+        if (!dipole_debye)
+            return std::nullopt;
+        const auto& [x, y, z] = *dipole_debye;
+        return std::hypot(x, y, z);
+    }
 };
 
 } // namespace ATV::semiempirical
