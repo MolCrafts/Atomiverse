@@ -196,7 +196,7 @@ void bind_nddo(nb::module_& m)
                     return std::nullopt;
                 return to_vector_array(*result.dipole_debye);
             },
-            "Cartesian molecular dipole [D] about the input origin, or None if unavailable.")
+            nb::rv_policy::move, "Cartesian molecular dipole [D] about the input origin, or None if unavailable.")
         .def_prop_ro("dipole_norm_debye", &AM1Result::dipole_norm_debye,
                      "Magnitude of the molecular dipole [D], or None if unavailable.")
         .def_ro("forces_ev_a", &AM1Result::forces_ev_a,
