@@ -189,7 +189,14 @@ TEST(Gfn1Filling, DensityMatchesFullGramAcrossPanelBoundary)
         C(i, 1) = 1. - C(i, 0);
     }
     f.density(C, full, false);
-    f.density(C, band, false, 4);
+    std::vector<Gfn1Filling::OverlapRange> support(n);
+    for (int j = 0; j < n; ++j)
+        support[j] = {std::max(0, j - 4), std::min(n, j + 5)};
+    support.front().end = n;
+    support.back().first = 0;
+    f.density(C, band, false, support);
+    EXPECT_NEAR(full(0, n - 1), band(0, n - 1), 1e-14);
+    EXPECT_NEAR(full(n - 1, 0), band(n - 1, 0), 1e-14);
     for (int j = 0; j < n; ++j)
     {
         for (int i = std::max(0, j - 4); i < std::min(n, j + 5); ++i)
