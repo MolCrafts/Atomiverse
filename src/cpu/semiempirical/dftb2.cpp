@@ -139,7 +139,6 @@ void DFTB2::invalidate_results()
     clear_results_();
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
-    e_band_ = e_scc_ = e_rep_ = e_disp_ = e_u_ = 0.;
     last_dq_.clear();
     last_spin_.clear();
     last_stress_.fill(0.);
