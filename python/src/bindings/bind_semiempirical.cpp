@@ -676,6 +676,10 @@ void bind_semiempirical(nb::module_& m)
         .def("set_dispersion", &DFTB2::set_dispersion, nb::arg("d3").none(),
              "Add the DFT-D3(BJ) correction with the given DftbD3 parameters; None removes it.")
         .def_prop_ro("dispersion", &DFTB2::dispersion, nb::rv_policy::copy, "DftbD3 parameters, or None.")
+        .def("set_electric_field", &DFTB2::set_electric_field, nb::arg("vector"),
+             "Apply a uniform field [V/Å] during cluster SCC. The potential is zero at the Cartesian origin. "
+             "Pass (0, 0, 0) to turn it off.")
+        .def_prop_ro("electric_field", &DFTB2::electric_field, "Cartesian electric field [V/Å].")
         .def("set_ewald", &DFTB2::set_ewald, nb::arg("cutoff"), nb::arg("accuracy") = 1e-8,
              "Set the real-space cutoff [Å] and the relative accuracy in (0, 1) "
              "of the periodic charge kernel. The energy does not depend on the "

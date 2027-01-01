@@ -326,3 +326,24 @@ def test_combined_3ob_and_d3_cutoff_in_nanometers(hydrogen, delta):
     driver.set_evaluator(method).run(frame)
     result = atv.units.convert(frame, "electronic")
     np.testing.assert_allclose(result.meta["energy"], expected, atol=1e-10, rtol=0)
+
+
+def test_electric_field(hydrogen):
+    method = _cluster()
+    field = (0.1, -0.02, 0.03)  # V/Å
+    method.set_electric_field(field)
+    np.testing.assert_array_equal(method.electric_field, field)
+    forces = method.calc_forces(hydrogen)
+    np.testing.assert_array_equal(forces, np.column_stack([hydrogen["atoms"][k] for k in ("fx", "fy", "fz")]))
+    np.testing.assert_array_equal(method.last_charges(), hydrogen["atoms"]["charge"])
+    assert method.last_energy() == hydrogen.meta["energy"]
+    with pytest.raises(ValueError, match="finite"):
+        method.set_electric_field((0, np.nan, 0))
+    with pytest.raises(TypeError):
+        method.set_electric_field((0, 1))
+    np.testing.assert_array_equal(method.electric_field, field)
+    method.set_electric_field((0, 0, 0))
+    assert len(method.last_charges()) == 0
+    lattice = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
+    with pytest.raises(ValueError, match="cluster"):
+        lattice.set_electric_field(field)

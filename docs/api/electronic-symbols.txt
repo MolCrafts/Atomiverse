@@ -229,7 +229,9 @@
 ::: ATV::cpu::semiempirical::basis_data::k3obHubbardDerivsHa
 ::: ATV::cpu::semiempirical::DFTB0
 ::: ATV::cpu::semiempirical::DFTB2
+::: ATV::cpu::semiempirical::DFTB2::electric_field
 ::: ATV::cpu::semiempirical::DFTB2::onsite_correction
+::: ATV::cpu::semiempirical::DFTB2::set_electric_field
 ::: ATV::cpu::semiempirical::DFTB2::set_onsite_correction
 ::: ATV::cpu::semiempirical::DFTB3
 ::: ATV::cpu::semiempirical::DFTB3::td_casida

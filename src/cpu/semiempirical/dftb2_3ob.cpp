@@ -1,5 +1,6 @@
 /// @file src/cpu/semiempirical/dftb2_3ob.cpp
 /// @brief Cluster and periodic Γ DFTB2 on the 3ob set: charge loop and launch.
+#include "dftb2_forces.h"
 #include "dftb2_workspace.h"
 
 #include <algorithm>
@@ -171,6 +172,14 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
     int iterations = 0;
     mixer.reset(n, mix_beta);
 
+    auto field = owner->electric_field_;
+    for (double& component : field)
+        component *= units::kEvPerAngstromInHartreePerBohr;
+    auto apply_field = [&] {
+        const auto& [x, y, z] = coordinates_3ob;
+        for (int a = 0; a < n_at; ++a)
+            dV[a] += internal::dftb2::field_shift(field, x[a], y[a], z[a]);
+    };
     auto potentials = [&] {
         if (gamma_3ob)
         {
@@ -200,6 +209,7 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
         host, max_iter, tol,
         [&] {
             potentials();
+            apply_field();
             for (int a = 0; a < n_at; ++a)
                 std::fill(shift_a.begin() + ao0[a], shift_a.begin() + ao0[a + 1], dV[a]);
             apply_shift(H0, S, shift_a, H);
@@ -240,6 +250,9 @@ Scc3obResult DFTB2::Workspace::scc_3ob(int n_occ, double tol, int max_iter, doub
     potentials();
     for (int a = 0; a < n_at; ++a)
         e_scc += 0.5 * dq[a] * dV[a];
+    // Only the quadratic SCC term carries a factor of 1/2. Keep the full
+    // potential for the overlap derivative in analytic_forces_3ob.
+    apply_field();
     const double e_h0 = trace_product(P, H0);
 
     double e_band = 0;
@@ -325,7 +338,9 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
             }
         }
     }
-    return energy;
+    return energy + internal::dftb2::add_field(owner->electric_field_, out_dq, xyz[0].data(), xyz[1].data(),
+                                               xyz[2].data(), f.box.volume(), with_forces, force,
+                                               with_stress ? out_stress.data() : nullptr);
 }
 
 } // namespace ATV::cpu::semiempirical
