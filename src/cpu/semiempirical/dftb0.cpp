@@ -128,7 +128,9 @@ struct DFTB0::Workspace
                 });
             }
             else
+            {
                 images.bonds(a, collect);
+            }
             for (int b : owners)
             {
                 auto& best = nearest[b];
@@ -194,7 +196,7 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
         const auto points = lattice ? lattice->bands().size() : 1;
         integer_occupations.resize(points * n);
         for (std::size_t k = 0; k < points; ++k)
-            std::fill_n(integer_occupations.begin() + k * n, n_occ, 2.);
+            std::fill_n(integer_occupations.data() + k * n, n_occ, 2.);
     }
     if (lattice)
         return;
@@ -687,8 +689,8 @@ void DFTB0::Workspace::cluster_forces(const internal::DftbImages& images, const 
         row.bonds<Element>(images, a, [&](int b, const auto& bond) {
             const auto& [r, x, y, z] = bond;
             const auto& eb = *elements[b];
-            double slope;
-            bool coupled;
+            double slope = 0.;
+            bool coupled = false;
             if constexpr (mio)
             {
                 const internal::MioSkTable table(ea.z, eb.z);
@@ -920,9 +922,13 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
                                          : neighbor_cutoff();
                 const internal::DftbImages images(ctx, reach);
                 if (sk_set_ == DftbSkSet::ThreeOb)
+                {
                     work.solve_cluster(images, work.threeob, want_forces);
+                }
                 else
+                {
                     work.solve_cluster(images, work.el, want_forces);
+                }
                 return;
             }
             work.energy =
