@@ -1,5 +1,6 @@
 private:
 void clear_results_() override;
+void before_neighbor_wrap(const Frame& frame) const override;
 [[nodiscard]] std::optional<double> native_neighbor_cutoff_(Frame& frame) const override;
 void prepare_basis_(const BuildContext& ctx);
 void evaluate_with_rows_(const LaunchContext& ctx, const LaunchContext& rows);

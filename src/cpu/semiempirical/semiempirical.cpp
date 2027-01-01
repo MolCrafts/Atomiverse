@@ -110,12 +110,12 @@ void register_neighbors(Evaluate& pass, double cutoff)
 }
 } // namespace
 
-void register_standalone_neighbors(Evaluate& pass, Semiempirical& method, Frame& frame)
+void Semiempirical::register_standalone_neighbors(Evaluate& pass, Frame& frame)
 {
-    method.clear_results_();
+    clear_results_();
     if (!units::has_frame_units(frame))
         units::annotate(frame, pass.units().name());
-    if (const auto cutoff = method.native_neighbor_cutoff_(frame))
+    if (const auto cutoff = native_neighbor_cutoff_(frame))
         register_neighbors(pass, units::for_frame(pass.units(), frame).length_from_angstrom(*cutoff));
 }
 

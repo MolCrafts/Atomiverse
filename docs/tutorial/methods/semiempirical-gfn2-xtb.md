@@ -77,10 +77,13 @@ stretching and for all displacements in a finite-difference Hessian.
 The skin controls when the list is rebuilt. A pair within the skin alone
 or a closer periodic copy cannot supply the missing reach. GFN2 checks
 coverage before each SCC calculation and raises an error if a pair is missing
-or beyond the cutoff. A failed evaluation clears the method's last results.
+or beyond the cutoff. A pair exactly at the cutoff is covered. When the
+driver wraps atoms across a periodic face, GFN2 uses their continuous input
+positions for this comparison. A failed evaluation clears the method's last results.
 
 In C++, `cpu::single_point(frame, gfn2)` supplies the list and writes energy,
-charges and forces in the Frame's units. Include
+charges and forces in the Frame's units. This also works when you pass
+the method through a `cpu::Component&` reference. Include
 `atomiverse/cpu/evaluate/single_point.h` for this helper.
 For an explicit `cpu::Evaluate` driver, set `eval.set_units("metal")` for Å and eV.
 Register `cpu::NeighborList<>{4.0, 0.3}` with `eval.set_neighbor` and

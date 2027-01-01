@@ -144,6 +144,37 @@ TEST(GFN2, LaunchChecksUnwrappedCutoffInRunUnits)
     }
 }
 
+TEST(GFN2, LaunchChecksInputDistanceAcrossPeriodicFace)
+{
+    for (double origin : {0., -0.25 - 0x1p-49, -0.25 + 0x1p-49})
+    {
+        SCOPED_TRACE(origin);
+        for (double cutoff : {0.999999999999999, 1., 1.000000000000001})
+        {
+            SCOPED_TRACE(cutoff);
+            auto frame = qm::make_h2(1.);
+            frame.span(kAtom_x)[0] = origin;
+            frame.span(kAtom_x)[1] = origin + 1.;
+            ASSERT_EQ(frame.span(kAtom_x)[1] - frame.span(kAtom_x)[0], 1.);
+            cpu::Evaluate driver;
+            driver.set_units("metal");
+            driver.set_neighbor(cpu::NeighborList<>(cutoff, .3));
+            GFN2 method;
+            driver.on(evaluate::Phase::evaluate).add_ref(method);
+            if (cutoff < 1.)
+            {
+                EXPECT_THROW(driver.run(frame), std::runtime_error);
+                EXPECT_EQ(method.last_scc_iterations(), 0);
+            }
+            else
+            {
+                EXPECT_NO_THROW(driver.run(frame));
+                EXPECT_TRUE(std::isfinite(method.last_energy()));
+            }
+        }
+    }
+}
+
 TEST(GFN2, LaunchRejectsIncompatibleMultiplicityBeforeScc)
 {
     auto h2 = qm::make_h2();
@@ -349,6 +380,24 @@ TEST(GFN2, SinglePointPublishesMolecularForcesInFrameUnits)
     EXPECT_THROW(cpu::single_point(water, method), std::invalid_argument);
     EXPECT_TRUE(std::isnan(method.last_energy()));
     EXPECT_TRUE(method.last_charges().empty());
+}
+
+TEST(GFN2, SinglePointBorrowsMolecularComponent)
+{
+    auto concrete = qm::make_water();
+    auto borrowed = concrete;
+    GFN2 method;
+    cpu::single_point(concrete, method);
+    cpu::Component& component = method;
+    cpu::single_point(borrowed, component);
+    EXPECT_EQ(borrowed.meta.get(kEnergy), concrete.meta.get(kEnergy));
+    EXPECT_EQ(method.last_energy(), concrete.meta.get(kEnergy));
+    for (int i = 0; i < concrete.nlocal(); ++i)
+    {
+        EXPECT_EQ(borrowed.span(kAtom_charge)[i], concrete.span(kAtom_charge)[i]);
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            EXPECT_EQ(borrowed.span(key)[i], concrete.span(key)[i]);
+    }
 }
 
 TEST(GFN2, LaunchMatchesTaggedMoleculesAcrossPeriodicFaces)

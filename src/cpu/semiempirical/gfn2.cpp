@@ -611,6 +611,13 @@ struct GFN2::Evaluation
     std::vector<int> ao_atom;
     std::vector<double> cn;
     std::vector<int> partners, seen;
+    std::vector<Grad3> positions; ///< Continuous molecular positions in run units.
+    struct Wrap
+    {
+        TagInt tag;
+        Grad3 input, reconstructed;
+    };
+    std::vector<Wrap> wraps;
 
     // The private model owns its provider. FramePairs borrows it and stores
     // only positions and image owners, independently of the QM output frame.
@@ -845,14 +852,13 @@ void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Fra
     const double cutoff = rows.runtime.md.full_pair_list->cutoff * scale;
     if (!std::isfinite(cutoff) || cutoff <= 0.)
         throw std::runtime_error("GFN2 requires a finite positive NeighborList cutoff");
-    const auto x = frame.span(kAtom_x);
-    const auto y = frame.span(kAtom_y);
-    const auto z = frame.span(kAtom_z);
     std::ranges::fill(cn, 0.);
     coordination_pairs([&](int i, int j, const Grad3&, double r, double contact) {
         // A skin entry or a closer periodic copy cannot extend the cutoff.
         // Subtract in run units before any conversion of the positions.
-        if (!(std::hypot(x[i] - x[j], y[i] - y[j], z[i] - z[j]) <= cutoff))
+        const auto& a = positions[i];
+        const auto& b = positions[j];
+        if (!(std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= cutoff))
             throw std::runtime_error("GFN2: increase the NeighborList cutoff to cover the unwrapped molecule");
         const double count = cn_count(r, contact);
         cn[i] += count;
@@ -2454,6 +2460,8 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
     }
     else
     {
+        positions.resize(nat);
+        wraps.reserve(nat);
         partners.resize(nat * (nat - 1));
         seen.resize(nat);
     }
@@ -2480,6 +2488,36 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
     Runtime::ScopedPlan sites(*host, scc.plan());
 }
 
+void GFN2::before_neighbor_wrap(const Frame& frame) const
+{
+    if (!evaluation_ || evaluation_->lattice || evaluation_->qm)
+        return;
+
+    // Adding a cell vector can round away low bits. Save only positions
+    // that would change after OpenPositions undoes this particular wrap.
+    auto& wraps = evaluation_->wraps;
+    wraps.clear();
+    const auto tags = frame.span(kAtom_tag);
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    const auto image = frame.span(kAtom_image);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        std::array<ImageInt, 3> flags{image(i, 0), image(i, 1), image(i, 2)};
+        const auto shift = cpu::internal::image_offset(frame.box, flags.data(), 0);
+        Grad3 wrapped{x[i], y[i], z[i]};
+        const Grad3 input{x[i] + shift[0], y[i] + shift[1], z[i] + shift[2]};
+        frame.box.wrap_into(wrapped[0], wrapped[1], wrapped[2], flags.data());
+        const auto offset = cpu::internal::image_offset(frame.box, flags.data(), 0);
+        for (int d = 0; d < 3; ++d)
+            wrapped[d] = static_cast<StorageReal>(wrapped[d]) + offset[d];
+        if (input != wrapped)
+            wraps.push_back({tags[i], input, wrapped});
+    }
+    std::ranges::sort(wraps, {}, &Evaluation::Wrap::tag);
+}
+
 GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx, const LaunchContext& rows)
 {
     if (n_at != ctx.frame.nlocal())
@@ -2488,11 +2526,21 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx, const LaunchConte
     const auto xA = ctx.frame.span(kAtom_x);
     const auto yA = ctx.frame.span(kAtom_y);
     const auto zA = ctx.frame.span(kAtom_z);
+    const auto tags = ctx.frame.span(kAtom_tag);
     for (int a = 0; a < n_at; ++a)
     {
-        xyz[static_cast<std::size_t>(a)] = {static_cast<double>(xA[a]) * angstrom * kBohr,
-                                            static_cast<double>(yA[a]) * angstrom * kBohr,
-                                            static_cast<double>(zA[a]) * angstrom * kBohr};
+        Grad3 position{xA[a], yA[a], zA[a]};
+        if (!lattice)
+        {
+            // Sorting can change rows. A displacement while reusing the
+            // list must take precedence over any saved wrap.
+            const auto it = std::ranges::lower_bound(wraps, tags[a], {}, &Wrap::tag);
+            if (it != wraps.end() && it->tag == tags[a] && position == it->reconstructed)
+                position = it->input;
+            positions[a] = position;
+        }
+        for (int d = 0; d < 3; ++d)
+            xyz[a][d] = position[d] * angstrom * kBohr;
     }
 
     if (lattice)
