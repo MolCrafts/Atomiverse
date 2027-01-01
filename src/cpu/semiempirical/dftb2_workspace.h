@@ -225,7 +225,7 @@ struct DFTB2::Workspace
         else
         {
             // TD-DFTB consumes the virtual orbitals too.
-            eigen->backtransform(H, owner->sk_set_ == DftbSkSet::ThreeOb || onsite ? occupied : n);
+            eigen->backtransform(H, owner->sk_set_ == DftbSkSet::ThreeOb || onsite || solvent ? occupied : n);
             internal::build_density(H, n, occupied, 2., P);
         }
     }

@@ -122,7 +122,9 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
                 onsite->add_shift(S, ao0, 0.5, H);
         },
         [&] {
-            if (onsite)
+            // At zero temperature GBSA only needs occupied orbitals for
+            // the density and its energy-weighted counterpart.
+            if (onsite || (solvent && !filling))
             {
                 eigen->diagonalize(H, eps, [n_occ](const auto&) { return n_occ; });
             }
