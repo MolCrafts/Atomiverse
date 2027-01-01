@@ -1651,8 +1651,10 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
     }
 
     if (std::abs(s9) > 1.0e-30)
+    {
         energy +=
             atm_grad(refs, Z, pos, cell, periodic, weights, s9, a1, a2, disp3_cut, width, forces, dEdCN_d4, pairs);
+    }
 
     // CN_d4 forces (two-body chain + ATM neutral-C6 chain)
     apply_cn_forces(dEdCN_d4, dcn_d4, forces);
