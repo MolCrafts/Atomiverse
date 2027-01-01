@@ -69,8 +69,9 @@ Choose `water`, `acetone`, `acetonitrile`, `benzene`, `ch2cl2`, `chcl3`,
 `cs2`, `dmso`, `ether`, `methanol`, `thf` or `toluene`. Read
 `method.solvation.probe_radius` for the GFN1 probe radius in Å.
 To switch to ALPB, pass `atv.semiempirical.ALPB("water")` instead.
-Both models require an isolated molecule. Standalone calls register the
-full neighbor list. In a driver, supply a full list spanning the molecule.
+Both models require an isolated molecule containing only H, C, N, O, P
+and S. Standalone calls register the full neighbor list. In a driver,
+supply a full list spanning the molecule.
 
 ## Save and restore a solvent
 
@@ -99,10 +100,56 @@ choose the solvent before the driver builds the method and register a full
 neighbor list spanning the molecule. See the GFN1 ALPB row in the
 [backend roadmap](../../roadmap/semiempirical.md#3-extended-tight-binding-xtb).
 
+## Fluorine and chlorine in vacuum
+
+Each F or Cl atom contributes seven valence electrons. F has four spatial
+orbitals (2s, 2p) with neutral shell populations \((2,5)\). Cl has nine
+(3s, 3p, 3d) with populations \((2,5,0)\). Its five empty 3d orbitals use
+valence scaling and enter the charge calculation.
+
+This isolated chlorofluoromethane molecule has 20 valence electrons. The spectrum
+includes all 21 spatial levels, even the unoccupied ones.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+molecule = molpy.Frame()
+molecule.meta["units_style"] = "electronic"
+molecule.box = molpy.Box.cube(30.0)
+sites = molpy.Block()
+sites.insert("atomic_number", np.array([6, 17, 9, 1, 1], dtype=np.uint32))
+positions = np.array(
+    [
+        [0.0, 0.0, 0.0],
+        [0.07, -0.05, 1.82],
+        [1.30, 0.05, -0.46],
+        [-0.52, 0.90, -0.33],
+        [-0.49, -0.88, -0.40],
+    ]
+)  # Å
+for axis, values in zip("xyz", positions.T, strict=True):
+    sites.insert(axis, values.copy())
+molecule["atoms"] = sites
+
+gfn = atv.semiempirical.GFN1(0, 1, 300, device="cpu")
+gfn.set_convergence(2e-9)
+gfn.set_max_iter(500)
+print(gfn.calc_forces(molecule))  # eV/Å
+print(gfn.last_energy(), gfn.last_charges())  # eV, e
+print(gfn.last_orbital_energies())  # eV
+```
+
+Keep the default cluster boundary and vacuum for F and Cl. Selecting a
+lattice, ALPB or GBSA for these atoms raises `ValueError` on evaluation.
+See the [GFN1 roadmap](../../roadmap/semiempirical.md#3-extended-tight-binding-xtb)
+for backend coverage.
+
 ## Electronic temperature
 
 Use `cpu::semiempirical::GFN1{charge, multiplicity, electronic_temperature}`
-for an isolated H/C/N/O/P/S molecule. The defaults are 0, 1 and
+for an isolated H/C/N/O/F/P/S/Cl molecule in vacuum. The defaults are 0, 1 and
 0 K. The temperature must be finite and nonnegative. At or below 0.1 K the
 occupations are integers. Above that threshold the chemical
 potential adjusts at every SCC iteration to conserve electron count.
@@ -300,7 +347,7 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
 1. **Basis / overlap.** Per-element Stewart STO-\(n\)G primitives
    (Stewart's coefficients). H: 1s (4G, valence) + 2s (3G,
    polarization, Gram–Schmidt against 1s), i.e. hydrogen is double-ζ.
-   C/N/O use 2s and 2p (6G). P/S use 3s and 3p (6G) and 3d (4G).
+   C/N/O/F use 2s and 2p (6G). P/S/Cl use 3s and 3p (6G) and 3d (4G).
    For a Gaussian pair with exponents \(a,b\), let \(v=1/[2(a+b)]\).
    The angular average of two solid harmonics at the product centre is
    \(fg+v\nabla f\cdot\nabla g+(v^2/2)\nabla^2 f:\nabla^2 g\),
@@ -344,13 +391,13 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
 
 Parameter path: static tables → D3 exponential CN → shifted atomic levels
 \(\varepsilon_{A\ell}\) → \(H/S\) → generalized eigen → Mulliken shell \(q\) →
-Anderson SCC → repulsion/D3 → \(E/F\), with static H/C/N/O/P/S tables in
+Anderson SCC → repulsion/D3 → \(E/F\), with static H/C/N/O/F/P/S/Cl tables in
 `basis_data/gfn1_tables.h`. Unsupported \(Z\) throws.
 
 | Path | Role |
 | ---- | ---- |
 | `gfn1.h` | Public `GFN1` |
-| `basis_data/gfn1_tables.h` | Static GFN1 H/C/N/O/P/S rows + global scales |
+| `basis_data/gfn1_tables.h` | Static GFN1 H/C/N/O/F/P/S/Cl rows + global scales |
 | `src/cpu/semiempirical/gfn1.cpp`, `gfn1_build.cpp` | Model selection and workspace setup |
 | `src/cpu/semiempirical/gfn1_scc.cpp`, `gfn1_geometry.cpp` | Shell shifts, energy and analytic forces |
 | `basis_data/gfn1_gbsa.h`, `src/cpu/semiempirical/gfn_born.cpp` | GBSA fits, Born radii and solvent-accessible surfaces |
@@ -365,6 +412,11 @@ and H₂S₂ against xtb 6.8.0 at accuracy 0.0001. The absolute limits are
 0.00001 eV per molecule, 0.000001 e per charge and 0.0001 eV/Å per force
 component. The shell residual limit is 2 × 10⁻⁹ e, applied to the maximum
 here and the RMS in the reference.
+
+For HF, CH₃Cl and CH₂FCl, the 300 K singlet tests use xtb 6.8.0
+at accuracy 0.0001. Absolute error limits are 0.0001 eV for the molecular
+free energy and each spatial level, 0.0001 e for each Mulliken charge and
+0.001 eV/Å for each force component.
 
 The sections below use **xtb 6.7.1** (`OMP_NUM_THREADS=1`, `--acc 0.01`, SCF
 \(10^{-8}\) Eh). Energies convert with
@@ -381,11 +433,11 @@ Build with `ATV_BUILD_SEMIEMPIRICAL`, and `ATV_BUILD_EVALUATE` for
 
 ## Limitations
 
-- **H/C/N/O/P/S tables only.** Unsupported \(Z\) throws with a how-to; other GFN1
-  elements are not in-tree.
+- Vacuum clusters accept H, C, N, O, F, P, S and Cl. Lattice and solvent
+  calculations accept H, C, N, O, P and S.
 - CUDA requires a singlet.
-- **Halogen-bond correction** (xtb term) is not implemented; it is identically
-  0 on CH₄ and H₂O.
+- The GFN1 halogen-bond correction is zero for these elements. Neither F
+  nor Cl has a fitted donor term.
 - No CPCM-X/ddCOSMO, spin polarization or sTDA. GFN-FF is
   classical and outside this method.
 
