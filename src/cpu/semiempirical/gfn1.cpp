@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/electronic/internal/gfn1_range.h"
+#include "gfn1_alpb.h"
 #include "gfn1_geometry.h"
 #include "gfn1_mixing.h"
 #include "gfn1_predictor.h"
@@ -112,6 +113,8 @@ struct ThermalScc
 {
     Gfn1System sys;
     SccOut out;
+    std::optional<internal::Gfn1Alpb> solvent;
+    double solvation = 0;
     std::unique_ptr<internal::ChargeMixer> mixer;
     std::vector<double> q_out, q_at, ao_shift;
     linalg::RealMatrix H;
@@ -164,6 +167,12 @@ struct ThermalScc
                                  v += sys.sh[static_cast<std::size_t>(i)].gam3 * q_at[static_cast<std::size_t>(ia)] *
                                       q_at[static_cast<std::size_t>(ia)];
                                  V[static_cast<std::size_t>(i)] = v;
+                             }
+                             if (solvent)
+                             {
+                                 const auto potential = solvent->potential(q_at);
+                                 for (int i = 0; i < sys.n_sh; ++i)
+                                     V[i] -= potential[sys.sh[i].atom];
                              }
                              // Expand each shell shift once, then stream contiguous AO columns.
                              for (int i = 0; i < sys.n_sh; ++i)
@@ -334,7 +343,8 @@ struct ThermalScc
             const double qa = q_at[static_cast<std::size_t>(a)];
             e3 += (1.0 / 3.0) * sys.sh[static_cast<std::size_t>(s0)].gam3 * qa * qa * qa;
         }
-        out.energy_eh = e_h0 + e2 + e3;
+        solvation = solvent ? solvent->energy(q_at) : 0.;
+        out.energy_eh = e_h0 + e2 + e3 + solvation;
     }
 };
 
@@ -361,6 +371,8 @@ struct GFN1::Workspace
             throw std::runtime_error("GFN1: rebuild after changing species");
         auto& sys = thermal.sys;
         update_geometry(sys, f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z), type, length);
+        if (thermal.solvent)
+            thermal.solvent->update(ctx, sys, want_grad);
         thermal.solve(local ? *local : *ctx.runtime.exec.runtime, method.max_iter(), method.tol(), method.mix_beta(),
                       want_grad);
         const double e_rep = repulsive_energy(sys, kPairTerms);
@@ -374,6 +386,8 @@ struct GFN1::Workspace
         {
             const auto& out = thermal.out;
             nuclear_gradient(sys, out.P, out.W, out.V, out.q, type, kPairTerms, hscale_pair, grad_ha_bohr);
+            if (thermal.solvent)
+                thermal.solvent->add_gradient(sys.xyz, grad_ha_bohr);
             internal::Gfn1Symmetry symmetry{};
             for (int k = 0; k < 3; ++k)
             {
@@ -411,6 +425,63 @@ GFN1::GFN1(int charge, int multiplicity, double electronic_temperature)
     electronic::internal::Gfn1Fermi::width(electronic_temperature);
 }
 
+void GFN1::set_solvation(std::optional<ALPB> model)
+{
+    if (solvation_ == model)
+        return;
+    if (work_)
+        throw std::logic_error("GFN1: set solvation before build");
+    solvation_ = std::move(model);
+    reach_.reset();
+    clear_results_();
+}
+
+// P16 has no distance cutoff. The standalone driver registers a full list
+// spanning the bounding box in electronic length units.
+void GFN1::prepare_cutoff_(const Frame& frame)
+{
+    reach_.reset();
+    if (!solvation_ || frame.nlocal() < 1)
+        return;
+    clear_results_();
+    double diameter = 0;
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
+        const auto* column = frame.span(key).data();
+        if (!std::all_of(column, column + frame.nlocal(), [](double x) { return std::isfinite(x); }))
+            throw std::invalid_argument("GFN1 ALPB requires finite coordinates");
+        auto [lo, hi] = std::minmax_element(column, column + frame.nlocal());
+        diameter = std::hypot(diameter, *hi - *lo);
+    }
+    if (!std::isfinite(diameter))
+        throw std::invalid_argument("GFN1 ALPB requires finite coordinates");
+    // Bound the number of empty bins in a large box around a small solute.
+    double minimum = 0.;
+    for (int d = 0; d < 3; ++d)
+        minimum = std::max(minimum, static_cast<double>(frame.box.face_height(d)) / 16);
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        const auto from =
+            units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
+        const auto length = units::PhysicalUnits::from_style("electronic").length();
+        diameter = units::convert(diameter, from.length(), length);
+        minimum = units::convert(minimum, from.length(), length);
+    }
+    reach_ = std::max(diameter * 1.001 + .01, minimum);
+}
+
+ATV::electronic::EnergyResult GFN1::calc_energy(Frame& frame)
+{
+    prepare_cutoff_(frame);
+    return Semiempirical::calc_energy(frame);
+}
+
+void GFN1::calc_forces(Frame& frame)
+{
+    prepare_cutoff_(frame);
+    Semiempirical::calc_forces(frame);
+}
+
 double GFN1::last_homo_lumo_gap() const
 {
     if (n_alpha_ == 0 || n_alpha_ >= orbital_energies_.size())
@@ -433,6 +504,8 @@ void GFN1::clear_results_()
 void GFN1::build(const BuildContext& ctx)
 {
     clear_results_();
+    if (solvation_ && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
+        throw std::invalid_argument("GFN1 ALPB requires a registered full NeighborList");
     (void)gpw::d3_molecular_reference();
     auto& f = ctx.frame;
     const int n = f.nlocal();
@@ -467,6 +540,8 @@ void GFN1::build(const BuildContext& ctx)
         w.charge = units::convert(1., to.charge(), from.charge());
         w.force = units::convert(1., to.force(), from.force());
     }
+    if (solvation_)
+        w.thermal.solvent.emplace(solvation_->solvent(), w.thermal.sys);
     w.thermal.prepare();
     w.d3.resize(n);
     std::copy_n(type, n, w.d3.z.begin());
@@ -512,6 +587,7 @@ void GFN1::launch(const LaunchContext& ctx)
     internal_energy_ = work_->evaluate(ctx, *this, do_f);
     auto& thermal = work_->thermal;
     const auto& out = thermal.out;
+    solvation_ev_ = thermal.solvation * units::kHartreeInEv;
     // Only a full diagonalization can pass SccResidual. The eigenvalues
     // include the virtual levels even when only occupied vectors were transformed.
     occupations_ = thermal.filling->occupations();

@@ -73,6 +73,14 @@ def GFN1(
 ):
     """GFN1-xTB for isolated H/C/N/O molecules, also P and S on CPU.
 
+    Use method.set_solvation(ALPB("water")) for an aqueous solution and
+    method.set_solvation(None) for vacuum. ALPB uses equal volumes of ideal gas
+    and solution. The SCC potential acts on CM5 charges. last_charges() gives
+    Mulliken charges in e. last_solvation_energy() gives the solvent contribution
+    at the solution density in Frame units. To include electronic relaxation,
+    subtract the vacuum total energy at the same geometry from the solution total.
+    A driver must register a full neighbor list spanning the entire molecule.
+
     P and S each contribute nine orbitals (3s, 3p, 3d).
 
     Set multiplicity to one plus the unpaired count. Above 0.1 K CPU
@@ -156,6 +164,7 @@ def PM3(
 
 
 #: What ``calc_energy(frame)`` of the DFTB and xTB methods returns.
+ALPB = _cpp.ALPB
 EnergyResult = _cpp.EnergyResult
 
 #: Result of an NDDO solve, also of the charge models (``last_am1_result()``):
@@ -270,6 +279,7 @@ kDftbSpinConstantsPbeHa = _cpp.kDftbSpinConstantsPbeHa
 kDftbSpinConstantsLdaHa = _cpp.kDftbSpinConstantsLdaHa
 
 __all__ = [
+    "ALPB",
     "AM1",
     "DFTB0",
     "DFTB2",

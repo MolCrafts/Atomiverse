@@ -1,3 +1,4 @@
+#include "../polyglycine_geometry.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 #include "gfn1_formamide.h"
@@ -40,6 +41,25 @@ ATV_PERF_CASE(s, {"semiempirical.gfn1-cpu",
         return;
     }
     gfn1_formamide<ATV::cpu::Evaluate, ATV::cpu::semiempirical::GFN1>(s);
+}
+
+ATV_PERF_CASE(s, {"semiempirical.gfn1-alpb-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Aqueous GFN1 ALPB forces on a neutral glycine chain",
+                  {"peptide"}})
+{
+    auto frame = polyglycine::geometry(s.size(100), false);
+    cpu::semiempirical::GFN1 model{0, 1, 300};
+    model.set_solvation(cpu::semiempirical::ALPB{"water"});
+    model.set_convergence(2e-9);
+    model.set_max_iter(500);
+    auto run = [&] { model.calc_forces(frame); };
+    s.warmup(run);
+    s.measure(1, "call", run);
+    s.metric("scc_iterations", model.last_scc_iterations(), "count");
+    s.metric("solvation_energy", model.last_solvation_energy(), "eV");
+    s.check_invariant("shell_residual", model.last_scc_residual(), model.tol(), "e", "Maximum shell SCC residual");
 }
 
 ATV_PERF_CASE(s, {"semiempirical.gfn1-orbitals-cpu",

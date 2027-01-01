@@ -817,6 +817,12 @@ def dftb2_3ob_periodic():
     return method
 
 
+def _gfn1_alpb():
+    method = atv.semiempirical.GFN1(electronic_temperature=300)
+    method.set_solvation(atv.semiempirical.ALPB("water"))
+    return method
+
+
 def _gfn1_gap(frame):
     method = atv.semiempirical.GFN1(electronic_temperature=10000)
     method.set_convergence(1e-11)
@@ -3327,6 +3333,7 @@ METHODS = [
     Method("gfn0-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN0()), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn0-spin", water, evaluator(lambda: atv.semiempirical.GFN0(charge=1, multiplicity=2)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn1", water, evaluator(lambda: atv.semiempirical.GFN1()), _ISOLATED, (_SQM,)),
+    Method("gfn1-alpb", water, evaluator(_gfn1_alpb), frozenset({FORCE}), (_SQM,)),
     Method("gfn1-orbitals", water, energy_only(_gfn1_gap), frozenset({SYMMETRY}), (_SQM,)),
     Method("gfn1-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),

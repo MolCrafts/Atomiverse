@@ -11,10 +11,14 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 
+#include "../../../src/cpu/semiempirical/gfn1_alpb.h"
 #include "../../../src/cpu/semiempirical/gfn1_geometry.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 
@@ -41,6 +45,67 @@ TEST(GFN1, ConstructorStartsColdWithEmptyDiagnostics)
     EXPECT_EQ(g.last_entropy(), 0.);
     EXPECT_TRUE(std::isnan(g.last_internal_energy()));
     EXPECT_TRUE(std::isnan(g.last_energy()));
+}
+
+namespace
+{
+// xtb 6.8.0 --gfn 1 --alpb <solvent> --grad --acc 0.01 --etemp 300
+// --chrg <charge>, XYZ in Angstrom, 1 M gas and solution. Freeze the
+// Mulliken charges from "charges" to test Gsolv without a second SCC solve.
+// At 2e-7 e SCF convergence and eight charge decimals, the acceptance
+// limit of 1e-4 eV covers both the charge and printed energy precision.
+template <std::size_t N>
+void check_solvent(const std::array<int, N>& z, const std::array<std::array<double, 3>, N>& xyz, int charge,
+                   std::string_view solvent, const std::array<double, N>& mulliken, double gsolv)
+{
+    cpu::Frame frame(N);
+    std::array<double, N> excess{};
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        frame.span(kAtom_x)[i] = xyz[i][0];
+        frame.span(kAtom_y)[i] = xyz[i][1];
+        frame.span(kAtom_z)[i] = xyz[i][2];
+        excess[i] = -mulliken[i];
+    }
+    cpu::semiempirical::internal::Gfn1System sys;
+    cpu::semiempirical::internal::prepare_basis(sys, z.data(), N, charge, 1);
+    cpu::semiempirical::internal::update_geometry(sys, frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z),
+                                                  z.data(), 1.);
+    cpu::NeighborList<> list(5., .01);
+    cpu::FramePairs pairs(frame, list);
+    cpu::semiempirical::internal::Gfn1Alpb model(solvent, sys);
+    model.update(pairs.context(), sys, false);
+    EXPECT_NEAR(model.energy(excess) * units::kHartreeInEv, gsolv * units::kHartreeInEv, 1e-4);
+}
+} // namespace
+
+TEST(Gfn1Alpb, EnergyIncludesCm5SurfaceAndHydrogenBondingOnFormamide)
+{
+    check_solvent<6>({6, 8, 1, 7, 1, 1},
+                     {{{0, 0, 0},
+                       {1.22, .04, -.03},
+                       {-.51, -.976, .08},
+                       {-.736, 1.12, .02},
+                       {-.205, 1.98, -.12},
+                       {-1.732, 1.04, .06}}},
+                     0, "water", {.46677871, -.60632410, .02539414, -.45024823, .28429114, .28010833}, -.020691703253);
+}
+
+TEST(Gfn1Alpb, EnergyIncludesShapeTermOnHydronium)
+{
+    constexpr std::array<std::array<double, 3>, 4> xyz{
+        {{0, 0, .12}, {.98, .04, -.18}, {-.55, .822, -.16}, {-.50, -.806, -.22}}};
+    check_solvent<4>({8, 1, 1, 1}, xyz, 1, "water", {-.57409585, .53007582, .52318079, .52083924}, -.138601895051);
+    check_solvent<4>({8, 1, 1, 1}, xyz, 1, "acetone", {-.59000943, .53579123, .52830539, .52591282}, -.143078071749);
+}
+
+TEST(GFN1, BuildRejectsSolventWithoutNeighborList)
+{
+    auto frame = qm::make_h2();
+    cpu::Context context;
+    GFN1 method;
+    method.set_solvation(ALPB{"water"});
+    EXPECT_THROW(method.build({context, frame}), std::invalid_argument);
 }
 
 TEST(GFN1, LaunchRejectsUnsupportedElement)

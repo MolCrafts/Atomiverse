@@ -3,10 +3,13 @@
 #pragma once
 
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
+#include <string_view>
 #include <vector>
 
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -14,6 +17,21 @@
 
 namespace ATV::cpu::semiempirical
 {
+
+/// @brief Analytical linearized Poisson-Boltzmann solvent, equal-volume standard state.
+class ALPB
+{
+  public:
+    /// @param solvent Name of a fitted solvent, such as "water" or "acetone".
+    /// @throws std::invalid_argument if the solvent has no parameters.
+    explicit ALPB(std::string solvent);
+    /// @return Name of the solvent.
+    [[nodiscard]] const std::string& solvent() const { return solvent_; }
+    bool operator==(const ALPB&) const = default;
+
+  private:
+    std::string solvent_;
+};
 
 /// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O/P/S.
 ///
@@ -37,7 +55,10 @@ namespace ATV::cpu::semiempirical
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn1));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode
-class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::semiempirical::SccControls
+class GFN1 : public cpu::Semiempirical,
+             public cpu::QmEvaluator,
+             public cpu::NeighborConsumer,
+             public ATV::semiempirical::SccControls
 {
   public:
     /// @brief GFN1-xTB.
@@ -61,6 +82,22 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
 
     [[nodiscard]] std::string name() const override { return "gfn1"; }
+
+    /// @brief Include the reaction field of CM5 charges in every SCC iteration.
+    /// @param model Fitted solvent or nullopt for vacuum. Set before build.
+    void set_solvation(std::optional<ALPB> model);
+    /// @return Current solvent model or nullopt for vacuum.
+    [[nodiscard]] const std::optional<ALPB>& solvation() const { return solvation_; }
+    /// @brief Solvent free energy at the accepted density, including the fitted shift.
+    /// @return Energy in Frame units, zero in vacuum, NaN before success.
+    [[nodiscard]] double last_solvation_energy() const { return in_frame_units_(solvation_ev_); }
+
+    using Semiempirical::calc_energy;
+    ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
+    void calc_forces(Frame& frame) override;
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return solvation_ ? this : nullptr; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return 0; }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
@@ -96,6 +133,12 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
   private:
     void clear_results_() override;
     void on_controls_changed_() override { clear_results_(); }
+
+    void prepare_cutoff_(const Frame& frame);
+    [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override { return reach_; }
+    std::optional<double> reach_;
+    std::optional<ALPB> solvation_;
+    double solvation_ev_ = 0;
 
     struct Workspace;
     std::shared_ptr<Workspace> work_;

@@ -1135,6 +1135,25 @@ def test_gfn1_phosphorus_sulfur(pin):
     assert method.last_electron_count() == pytest.approx(sum(pin["occupations"]), abs=1e-9, rel=0)
 
 
+def test_gfn1_alpb():
+    frame = _make_h2_frame(0.78)
+    method = atv.semiempirical.GFN1(electronic_temperature=300)
+    assert method.solvation is None
+    method.set_solvation(atv.semiempirical.ALPB("water"))
+    assert method.solvation.solvent == "water"
+    forces = method.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    assert np.isfinite(method.last_solvation_energy())
+    with pytest.raises(ValueError, match="solvent"):
+        atv.semiempirical.ALPB("missing")
+    method.set_solvation(None)
+    assert np.isnan(method.last_solvation_energy())
+    assert np.isnan(method.last_energy())
+    assert method.calc_energy(frame).converged
+
+
 def test_gfn1_unsupported_species():
     frame = _gfn_frame([15, 16, 9], np.arange(9, dtype=float).reshape(-1, 3))
     with pytest.raises(RuntimeError, match="unsupported element Z=9"):
