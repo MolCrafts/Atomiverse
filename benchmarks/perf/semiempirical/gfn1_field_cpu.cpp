@@ -9,7 +9,13 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
-// H-(Gly)n-OH at 0 K in a transverse field of 0.001 atomic units.
+// atv_perf run --case semiempirical.gfn1-field-cpu --size 136 --threads 1
+// H-(Gly)136-OH (955 atoms), 0 K, F = (0, 0.001, 0) atomic units, 250 iterations maximum.
+// Python calc_forces at 1e-8 e maximum shell residual versus tblite 0.8.0 GFN1-xTB
+// singlepoint and gradient at accuracy 5e-4 (1e-8 e RMS). Fresh solves after warm-up.
+// Best of five alternating pairs on one AMD EPYC 9754 thread (over 99% CPU load each)
+// gave 66.1486 s for Atomiverse and 102.4709 s for tblite. The field-induced energy
+// shifts agreed within 3e-9 eV, charges within 3e-8 e and each force within 3e-7 eV/Angstrom.
 ATV_PERF_CASE(s, {"semiempirical.gfn1-field-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
