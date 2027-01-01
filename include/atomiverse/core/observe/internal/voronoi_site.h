@@ -177,8 +177,8 @@ class VoronoiSite
     // once, before adding any lattice translation. For each axis only the
     // nearest component and its opposite across the seam can have |a| < L.
     template <class T, class Box, class Visit>
-    [[nodiscard]] ATV_VORONOI_HD bool visit_images(const VoronoiSite& other, const Box& box, double range, Visit visit,
-                                                   bool isolated) const
+    [[nodiscard]] ATV_VORONOI_HD bool visit_images(const VoronoiSite& other, const Box& box, double range,
+                                                   Visit visit) const
     {
         double dr[3];
         for (int d = 0; d < 3; ++d)
@@ -203,11 +203,11 @@ class VoronoiSite
             return false;
         if (r > range)
             return true;
-        // Two nearby cuts can confine a strip. A rounding error in one
-        // displacement then changes the width across the entire box.
-        // Subtract centred endpoints in wide arithmetic for any number
-        // of periods. Only an isolated cut keeps the relative-coordinate
-        // convention for moderate multi-period translations.
+        // Both cells must use the same bisector, even when only one
+        // sees another close neighbor. For a multi-period difference
+        // retain the relative-coordinate convention only if the shift
+        // resolves both centred endpoints. A tiny offset from a lattice
+        // point can otherwise disappear when the raw difference rounds.
         T nearest[3];
         for (int d = 0; d < 3; ++d)
         {
@@ -216,13 +216,15 @@ class VoronoiSite
             {
                 const double length = box.length(d);
                 const double delta = std::abs(other.original_[d] - original_[d]);
-                if (!isolated || delta <= 1.5 * length || delta * DBL_EPSILON > plane_tolerance(0, 1))
-                {
-                    nearest[d] = T(other.position_[d]) - T(position_[d]);
-                    const double shift = static_cast<double>(nearest[d]) - dr[d];
-                    if (std::abs(shift) > 0.5 * length)
-                        nearest[d] = nearest[d] - T(std::copysign(length, shift));
-                }
+                const double a = position_[d];
+                const double b = other.position_[d];
+                if (delta > 1.5 * length && delta * DBL_EPSILON <= plane_tolerance(0, 1) &&
+                    !needs_refinement(std::abs(a), delta) && !needs_refinement(std::abs(b), delta))
+                    continue;
+                nearest[d] = T(b) - T(a);
+                const double shift = static_cast<double>(nearest[d]) - dr[d];
+                if (std::abs(shift) > 0.5 * length)
+                    nearest[d] = nearest[d] - T(std::copysign(length, shift));
             }
         }
         visit(nearest[0], nearest[1], nearest[2], r);

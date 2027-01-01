@@ -73,9 +73,9 @@ struct MergeMeasure
 template <class T>
 __device__ bool collect_planes(Grid g, double range, double diagonal, const VoronoiSite* sites, const int* begin,
                                const int* end, const int* rows, int* collision, int row, VoronoiPlane<T>* planes,
-                               int limit, int* count, bool& isolated)
+                               int limit, int* count)
 {
-    int close = 0;
+    bool close = false;
     const auto& origin = sites[row];
     int width[3];
     int start[3];
@@ -106,32 +106,27 @@ __device__ bool collect_planes(Grid g, double range, double diagonal, const Voro
                 if (slot < limit)
                     planes[slot] = {{x, y, z}, T(0.5) * (x * x + y * y + z * z)};
                 if constexpr (std::is_same_v<T, double>)
-                    close += VoronoiSite::needs_refinement(r, diagonal);
+                    close = close || VoronoiSite::needs_refinement(r, diagonal);
             };
-            if (!origin.visit_images<T>(sites[j], g.box, range, add, isolated))
+            if (!origin.visit_images<T>(sites[j], g.box, range, add))
                 atomicMin(collision + row, j);
         }
     }
-    // Distinguish one isolated cut from competing cuts, including
-    // multiple neighbors found by the same thread in one bin.
-    const int active = __syncthreads_count(close != 0);
     if constexpr (std::is_same_v<T, double>)
     {
-        isolated = active == 1 && !__syncthreads_or(close > 1);
         for (int d = 0; d < 3; ++d)
         {
-            if (VoronoiSite::needs_refinement(g.box.length(d), diagonal))
-                return true;
+            close = close || VoronoiSite::needs_refinement(g.box.length(d), diagonal);
         }
     }
-    return active != 0;
+    // Publish planes and collision reports even on a wide retry.
+    return __syncthreads_or(static_cast<int>(close)) != 0;
 }
 
 template <int lanes, class T>
 __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSite* sites, const int* begin,
                           const int* end, const int* rows, double* out, int* collision, int row,
-                          VoronoiPlane<T>* planes, int limit, VoronoiPoint<T>* polygon, int capacity, int* queue,
-                          bool isolated = false)
+                          VoronoiPlane<T>* planes, int limit, VoronoiPoint<T>* polygon, int capacity, int* queue)
 {
     __shared__ int count;
     using Reduce = cub::BlockReduce<CellMeasure, lanes>;
@@ -150,8 +145,8 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
         if (lane == 0)
             count = 6;
         __syncthreads();
-        const bool close = collect_planes(g, range, diagonal, sites, begin, end, rows, collision, row, planes, limit,
-                                          &count, isolated);
+        const bool close =
+            collect_planes(g, range, diagonal, sites, begin, end, rows, collision, row, planes, limit, &count);
         // The final retrieval reports this pair before inspecting volumes.
         if (collision[row] < g.sites)
         {
@@ -187,9 +182,8 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
             {
                 if (queue)
                 {
-                    // Until this row finishes, its output slot holds the
-                    // search radius. Its sign records an isolated close cut.
-                    out[row] = isolated ? -range : range;
+                    // Resume the search at the same radius on retry.
+                    out[row] = range;
                     queue[1 + atomicAdd(queue, 1)] = row;
                 }
                 else
@@ -232,10 +226,8 @@ __global__ void retry_cells(Grid g, double diagonal, const VoronoiSite* sites, c
     for (int i = blockIdx.x; i < queue[0]; i += gridDim.x)
     {
         const int row = queue[i + 1];
-        const double radius = out[row];
-        clip_cell<spill_threads>(g, std::abs(radius), diagonal, sites, begin, end, rows, out, collision, row,
-                                 planes + block * limit, limit, polygons + lane * 2 * capacity, capacity, next,
-                                 radius < 0);
+        clip_cell<spill_threads>(g, out[row], diagonal, sites, begin, end, rows, out, collision, row,
+                                 planes + block * limit, limit, polygons + lane * 2 * capacity, capacity, next);
         __syncthreads();
     }
 }
