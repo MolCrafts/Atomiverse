@@ -149,9 +149,9 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
                     }
                 }
             }
-            // At Gamma, both signs of a self-image survive a strain even
+            // Both signs of a self-image survive a strain even
             // though neither contributes to the net nuclear force.
-            if ((a != b || (list && !mesh)) && r <= std::max(sk, pair.rep_cutoff))
+            if ((a != b || list) && r <= std::max(sk, pair.rep_cutoff))
                 rows[a].push_back({b, vx, vy, vz, r, translation});
             if (r < pair.rep_cutoff)
                 rep += (a == b ? .5 : 1.) * rep_3ob(pair, r);

@@ -259,8 +259,8 @@ Dftb3Density::Energy Dftb3Density::energy_ev(const std::vector<double>& q, doubl
 void Dftb3Density::publish(Frame& f, const std::vector<double>& q, bool want_forces, bool accumulate,
                            const DftbImages* images, std::array<double, 6>* stress)
 {
-    if (stress && (!images || !lattice || mesh))
-        throw std::logic_error("DFTB3: Gamma stress requires a full periodic NeighborList");
+    if (stress && (!images || !lattice))
+        throw std::logic_error("DFTB3: stress requires a full periodic NeighborList");
     if (want_forces || stress != nullptr)
     {
         if (!force)

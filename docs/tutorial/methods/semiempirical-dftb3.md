@@ -159,7 +159,7 @@ long-range charge term includes both parts of the Ewald sum.
 ### Sampling beyond Γ
 
 For a periodic 3ob cell, use either a regular mesh or an explicit list.
-The following two choices sample the same three points for the water cell
+The first two choices sample the same three points for the water cell
 above. The first combines the weights of time-reversed partners. The second
 retains every point in the supplied order.
 
@@ -171,14 +171,22 @@ print(periodic.k_points.mesh, periodic.calc_forces(frame))
 periodic.set_k_points(se.KPointList([(-1 / 3, 0, 0), (0, 0, 0), (1 / 3, 0, 0)], [1, 1, 1]))
 periodic.calc_energy(frame)
 print(frame.meta["energy"], frame["atoms"]["charge"])
+periodic.set_k_points(se.MonkhorstPack((2, 2, 2)))
+print(periodic.calc_stress(frame))
 ```
 
 Coordinates are fractional in the reciprocal lattice. Weights must be
 finite and nonnegative, with a positive sum. The method normalizes them.
 Use `time_reversal=False` to keep a full regular mesh, or
 `periodic.set_k_points(se.MonkhorstPack())` to return to Γ alone.
-Clusters and the mixed mio set accept only Γ. Spin polarization, stress
-and dispersion are outside this calculation.
+Clusters and the mixed mio set accept only Γ. Spin polarization and
+dispersion are outside this calculation.
+
+For stress, keep the fractional k points fixed as the cell deforms. The
+shifted 2 by 2 by 2 mesh above has four time-reversal pairs. Each bond
+uses the density and energy-weighted density summed with its image phase
+and the k-point weights. The sign, units and component order are the same
+as at Γ.
 
 Standalone calls construct the image list from the Frame. For a driver run
 beyond Γ, register a neighbor list that covers `periodic.neighbor_cutoff`
