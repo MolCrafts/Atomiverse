@@ -1,0 +1,45 @@
+## Mixed set: mio-1-1 with 3ob Hubbard derivatives
+
+Self-consistent-charge **DFTB3** (Gaus, Cui, Elstner, *J. Chem. Theory
+Comput.* **7**, 931 (2011)) extends Elstner SCC-DFTB2 by a third-order
+charge-fluctuation term \(E^{(3)}\) built from the charge derivative of the
+Elstner \(\gamma\) kernel (\(\Gamma_{AB}=\partial\gamma_{AB}/\partial q_A\),
+on-site \(U^{\mathrm{d}}\)). The concrete method is
+`cpu::semiempirical::DFTB3{cpu::semiempirical::DftbSkSet::MioSketch}` with
+the setters `set_hubbard_derivatives`, `set_convergence`, `set_max_iter` and
+`set_mixing`. Diagnostics after an evaluation:
+`last_scc_residual()`, `last_scc_iterations()`, `last_e2()`, `last_e3()`. SK, Hubbard
+\(U\) and repulsives are static in-tree transcribed mio-1-1 H/C/N/O tables
+(`basis_data/dftb_mio_tables.h`, `basis_data/dftb_mio_sk_tables.h`); there is no
+runtime `.skf` parser. Third-order Hubbard derivatives are **not** in that
+table: they are explicit `set_hubbard_derivatives` input in Ha, set to the published
+3ob values `basis_data::k3obHubbardDerivsHa`.
+
+The [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb3/REFERENCE.md)
+holds the DFTB+ 26.1 comparisons of the 3ob methods above and three mixed-set
+checks: the H₂O SCC energy below, H₂O forces against re-SCC central differences
+(tol 3×10⁻⁵ eV/Å) and Γ-periodic carbon-chain forces against the same kind of
+differences (tol 1×10⁻⁵ eV/Å).
+
+### Mixed-set parameter set
+
+```text
+oracle: literature
+oracle_version: Gaus, Cui, Elstner, J. Chem. Theory Comput. 7, 931 (2011),
+  DOI 10.1021/ct100684s — DFTB3 E^(3)/Γ formulation
+family_oracle: dftb+
+```
+
+The absolute energies below are Atomiverse results, not DFTB+ references, for two
+reasons:
+
+1. **Mixed parameter set.** mio-1-1 SK/repulsive paired with 3ob-class
+   \(U^{\mathrm d}\) [Ha]: H −0.1857, C −0.1492, N −0.1535, O −0.1575
+   (3ob-3-1 README; 3ob "supersedes the MIO parameter set"). The method logs a warning once. DFTB+ has no
+   matching Hamiltonian.
+2. **MioSketch omits \(\gamma^h\) X–H damping (\(\zeta = 4.00\), DFTB+
+   `DampXHExponent`).** Select `threeob` for the damped cluster or lattice Hamiltonian.
+
+The independent checks are the homonuclear reduction to the DFTB+ 24.1 / mio-1-1 H–H
+number of [`dftb2-dftbplus-energy-pin`](semiempirical-dftb2.md#dftb2-dftbplus-energy-pin)
+and \(E^{(3)}\) moving the energy by its own magnitude.

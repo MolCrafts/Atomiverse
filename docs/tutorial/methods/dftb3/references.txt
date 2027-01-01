@@ -1,0 +1,9 @@
+## References
+
+- M. Gaus, Q. Cui, M. Elstner, *J. Chem. Theory Comput.* **7**, 931 (2011),
+  DOI [10.1021/ct100684s](https://doi.org/10.1021/ct100684s)
+- M. Elstner et al., *Phys. Rev. B* **58**, 7260 (1998),
+  DOI [10.1103/PhysRevB.58.7260](https://doi.org/10.1103/PhysRevB.58.7260)
+- B. Hourahine et al., *J. Chem. Phys.* **152**, 124101 (2020) (force-module boundary)
+- DFTB.org / dftbparams mio-1-1 and 3ob-3-1 README
+- Roadmap: [`docs/roadmap/semiempirical.md`](../../roadmap/semiempirical.md)
