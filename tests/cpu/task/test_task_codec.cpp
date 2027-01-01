@@ -244,6 +244,7 @@ TaskSpec make_md_spec()
                                   {{0, 1, 0.07, 2.6, 5.5}},
                                   /*tail=*/true,
                                   /*switch_inner=*/7.5,
+                                  /*potential_switch=*/6.5,
                                   LJCutMix::sixthpower};
     entries.push_back(MDComponentEntry{fused, std::nullopt});
     // `AngleCosineParams` — one K [eV] run, two distinct types; and

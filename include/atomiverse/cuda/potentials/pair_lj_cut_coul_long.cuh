@@ -85,6 +85,16 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     ///        `build()` throws unless r₁ is below every active LJ cutoff.
     /// @throws std::invalid_argument for a negative or non-finite radius.
     void set_force_switch(double inner);
+    /// @brief Potential switch: between `inner` and each pair's LJ cutoff the
+    ///        LJ energy is multiplied by 1 − 10x³ + 15x⁴ − 6x⁵, x = (r − r₁)/
+    ///        (r_c − r₁), and the force is its derivative; below r₁ both are
+    ///        plain LJ (`set_energy_shift` is then moot). Bonded pairs (any
+    ///        special tier) keep the unswitched LJ. Incompatible with
+    ///        `set_force_switch` and `set_tail_correction`.
+    /// @param inner Switch radius r₁ [Å]; 0 (default) disables the switch.
+    ///        `build()` throws unless r₁ is below every active LJ cutoff.
+    /// @throws std::invalid_argument for a negative or non-finite radius.
+    void set_potential_switch(double inner);
 
     /// @brief Analytic tail correction, the CUDA twin of
     ///        `cpu::PairLJCutCoulLong::set_tail_correction`: per-type counts
@@ -144,6 +154,7 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     double lj_[4] = {1.0, 1.0, 1.0, 1.0};   ///< Index = graph distance.
     double coul_[4] = {1.0, 1.0, 1.0, 1.0}; ///< Index = graph distance.
     double switch_inner_ = 0;
+    double potential_switch_ = 0;
     bool shift_ = true;
     bool tail_ = false;
     LJTail tail_pref_{}; ///< Prefactors from the build-time type counts.

@@ -455,7 +455,7 @@ void write(Writer& w, const CoulLongParams& p)
     w.f64(p.s14);
 }
 // Declaration order: rows, alpha, cutoff, six special weights, the shift
-// byte, r^-4 rows, tail, switch radius and mixing rule — `read_pair_lj_coul_long` reads the same
+// byte, r^-4 rows, tail, force- and potential-switch radii and mixing rule — `read_pair_lj_coul_long` reads the same
 // sequence.
 void write(Writer& w, const PairLJCutCoulLongParams& p)
 {
@@ -472,6 +472,7 @@ void write(Writer& w, const PairLJCutCoulLongParams& p)
     w.r4_rows(p.r4);
     w.u8(p.tail ? 1 : 0);
     w.f64(p.switch_inner);
+    w.f64(p.potential_switch);
     write_mix(w, p.mix);
 }
 void write(Writer& w, const KSpacePmeParams& p)
@@ -1001,6 +1002,7 @@ PairLJCutCoulLongParams read_pair_lj_coul_long(Reader& r)
     p.r4 = r.r4_rows();
     p.tail = r.u8() != 0;
     p.switch_inner = r.f64();
+    p.potential_switch = r.f64();
     p.mix = read_mix(r);
     return p;
 }

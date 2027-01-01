@@ -171,6 +171,7 @@ struct PairLJCutCoulLongParams
     /// Analytic tail correction (`set_tail_correction`).
     bool tail = false;
     double switch_inner = 0;             ///< Start of the LJ force switch [Å], zero disables it.
+    double potential_switch = 0;         ///< Start of the LJ potential switch [Å], zero disables it.
     LJCutMix mix = LJCutMix::arithmetic; ///< Mixing of unlisted LJ pairs.
 };
 inline bool operator==(const PairLJCutCoulLongParams& a, const PairLJCutCoulLongParams& b)
@@ -178,7 +179,7 @@ inline bool operator==(const PairLJCutCoulLongParams& a, const PairLJCutCoulLong
     return detail::same_rows(a.coeffs, b.coeffs) && a.alpha == b.alpha && a.cutoff == b.cutoff && a.lj12 == b.lj12 &&
            a.lj13 == b.lj13 && a.lj14 == b.lj14 && a.c12 == b.c12 && a.c13 == b.c13 && a.c14 == b.c14 &&
            a.energy_shift == b.energy_shift && a.switch_inner == b.switch_inner && detail::same_rows(a.r4, b.r4) &&
-           a.tail == b.tail && a.mix == b.mix;
+           a.tail == b.tail && a.potential_switch == b.potential_switch && a.mix == b.mix;
 }
 
 struct NeighborListParams

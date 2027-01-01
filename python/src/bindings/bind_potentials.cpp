@@ -30,6 +30,7 @@
 #include <vector>
 
 #include "atomiverse/core/internal/lj_force_switch.h"
+#include "atomiverse/core/internal/lj_potential_switch.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/potentials/tersoff_modified.h"
@@ -1280,6 +1281,15 @@ void bind_charged_and_soft_pairs(nb::module_& m)
             "Force switch of the LJ term from inner [length] to each pair's "
             "LJ cutoff; bonded pairs keep plain LJ; 0 disables it. "
             "Incompatible with set_tail_correction.")
+        .def(
+            "set_potential_switch",
+            [](cpu::task::PairLJCutCoulLongParams& self, double inner) {
+                self.potential_switch = ATV::internal::checked_lj_potential_switch(inner);
+            },
+            nb::arg("inner"),
+            "Multiply the LJ energy by 1 - 10x^3 + 15x^4 - 6x^5, x = (r - inner)/(cutoff - inner), "
+            "from inner [length] to each pair's LJ cutoff; bonded pairs keep plain LJ; 0 disables it. "
+            "Incompatible with set_force_switch and set_tail_correction.")
         .def(
             "set_energy_shift", [](cpu::task::PairLJCutCoulLongParams& self, bool on) { self.energy_shift = on; },
             nb::arg("on"), "Shift the LJ energy to zero at the cutoff (default on).")

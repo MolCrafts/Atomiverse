@@ -150,6 +150,10 @@ class TestPairLJSetters:
         fused.set_force_switch(7.0)
         with pytest.raises(ValueError, match="force-switch"):
             fused.set_force_switch(-1.0)
+        fused.set_force_switch(0.0)
+        fused.set_potential_switch(7.0)
+        with pytest.raises(ValueError, match="potential-switch"):
+            fused.set_potential_switch(-1.0)
 
     def test_set_type_coeff_overrides_the_row(self, argon_frame):
         e_ref = self._energy(argon_frame, LJCut(0.011, 3.4, 8.5))
