@@ -160,6 +160,10 @@ struct DFTB2::Workspace
     std::optional<internal::Gfn1Filling> filling;
     std::optional<internal::Dftb2Filling> periodic_filling;
     internal::dftb2::TrialCharges trial;
+    // Standalone geometry and potentials must survive the caller changing its Frame.
+    std::optional<Frame> band_frame;
+    std::vector<double> band_charge_ev, band_spin_ev;
+    void freeze_bands(const Frame& frame, const internal::GammaLattice& gamma);
     std::vector<double> scaled;
     int pairs = -1;
     template <class Lookup>

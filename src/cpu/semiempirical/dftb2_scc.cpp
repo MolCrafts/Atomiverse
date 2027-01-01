@@ -507,7 +507,8 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
     const int* type = spin_species.data();
     // The SK and Ewald image bounds assume central-cell positions. Direct
     // calls can start many cells away. Keep the caller's image flags intact.
-    if (periodic && !host && !positions)
+    const bool standalone_lattice = periodic && host == nullptr && positions == nullptr;
+    if (standalone_lattice)
     {
         copy_positions(f);
         positions = &probe_positions;
@@ -544,6 +545,8 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
     auto res = scc_total(n_at, n_ao, occ, el, ao0, type, x, y, z, f.box, gam, tol, max_iter, mix_beta, dq_guess,
                          spin_guess, k_points, spin_w_ev, host);
     store_mio_populations(res, positions != nullptr, out_dq, out_spin);
+    if (standalone_lattice)
+        freeze_bands(f, gam);
     out_residual = res.residual;
     out_iterations = res.iterations;
     out_terms = {res.e_band, res.e_scc, res.e_rep};

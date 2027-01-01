@@ -276,6 +276,79 @@ TEST(DFTB2, CalcStressMatchesAllTensorComponentsOnThermalGraphite)
     }
 }
 
+TEST(DFTB2, BandsKeepConvergedChargesAndDegenerateLevelsOffMesh)
+{
+    // DFTB+ 26.1, CO along x in a 4.25 x 12 x 12 A cell, input lengths
+    // multiplied by 1.8897261245650618 Bohr/A. C,O through p, 0 K, SCC
+    // 1e-10 e, Ewald 1e-15. mio-1-1 folded 3x1x1 and 3ob-3-1 Gamma.
+    // Seed one update with results.tag gross_atomic_charges. Klines with
+    // ReadInitialCharges, MaxSCCIterations=1, ConvergentSccOnly=No.
+    // band.out rounds to 1e-4 eV, so use the same run's results.tag
+    // eigenvalues times 27.211386245988 eV/Ha without a Fermi shift.
+    constexpr std::array<std::array<double, 3>, 3> path{{{0, 0, 0}, {.17, 0, 0}, {.5, 0, 0}}};
+    auto check = [&](DftbSkSet sk, double q, const std::array<double, 24>& expected) {
+        auto frame = qm::make_h2(1.15);
+        frame.span(kAtom_atomic_number)[0] = 6;
+        frame.span(kAtom_atomic_number)[1] = 8;
+        frame.box = cpu::Box::orthorhombic(4.25, 12., 12.);
+        DFTB2 method(sk);
+        if (sk == DftbSkSet::MioSketch)
+            method.set_k_points({.mesh = {3, 1, 1}});
+        method.set_ewald(10., 1e-15);
+        method.set_convergence(1e-10);
+        method.set_max_iter(1);
+        method.set_predictor(0);
+        const std::array charges{q, -q};
+        cpu::semiempirical::internal::Dftb2PredictorProbe::seed(method, frame, charges);
+        method.calc_energy(frame);
+        const auto before = std::array{method.last_charges()[0], method.last_charges()[1]};
+        EXPECT_NEAR(before[0], q, 1e-5);
+        EXPECT_NEAR(method.last_charges()[1], -q, 1e-5);
+        const auto values = method.bands(path);
+        ASSERT_EQ(values.size(), expected.size());
+        for (std::size_t i = 0; i < values.size(); ++i)
+            EXPECT_NEAR(values[i], expected[i], 1e-5) << i;
+        EXPECT_TRUE(std::ranges::equal(method.last_charges(), before));
+        EXPECT_EQ(method.last_scc_iterations(), 1);
+    };
+    check(DftbSkSet::MioSketch, .0310414290244465,
+          {-26.119493683, -13.710907865, -10.997596985, -10.997596985, -9.420073929,  -1.396323476,
+           -1.396323476,  40.963117939,  -26.119701955, -13.764503471, -10.991798900, -10.991798900,
+           -9.334990008,  -1.407032513,  -1.407032513,  40.852215043,  -26.120297933, -13.907910718,
+           -10.975153462, -10.975153462, -9.100907757,  -1.437716919,  -1.437716919,  40.535118125});
+    check(DftbSkSet::ThreeOb, .0521713514514457,
+          {-25.696432271, -13.489921061, -10.806477039, -10.806477039, -9.305327227,  -1.387921865,
+           -1.387921865,  41.244118377,  -25.696369710, -13.563253614, -10.797991878, -10.797991878,
+           -9.188722885,  -1.404338143,  -1.404338143,  41.070209118,  -25.696182819, -13.754953561,
+           -10.773578226, -10.773578226, -8.871980099,  -1.451420240,  -1.451420240,  40.573589639});
+}
+
+TEST(DFTB2, BandsResolveBothSpinChannelsOfPeriodicHydrogen)
+{
+    // DFTB+ 26.1, one H per 2.2 x 12 x 12 A cell (1.8897261245650618 Bohr/A).
+    // mio-1-1, Gamma, 0 K, 1e-10 e SCC, Ewald 1e-11, one unpaired electron,
+    // Wss=-0.072 Ha. Klines, ReadInitialCharges, MaxSCCIterations=1.
+    // results.tag eigenvalues (27.211386245988 eV/Ha), interleaved by point.
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 1;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0.;
+    frame.box = cpu::Box::orthorhombic(2.2, 12., 12.);
+    DFTB2 method(DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 2);
+    method.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+    method.set_ewald(10., 1e-11);
+    method.set_convergence(1e-10);
+    method.set_max_iter(1);
+    method.calc_energy(frame);
+    constexpr std::array<std::array<double, 3>, 3> path{{{0, 0, 0}, {.17, 0, 0}, {.5, 0, 0}}};
+    constexpr std::array expected{-9.626655062, -5.708215442, -9.038762205, -5.120322586, -7.069283421, -3.150843802};
+    const auto values = method.bands(path);
+    ASSERT_EQ(values.size(), expected.size());
+    for (std::size_t i = 0; i < values.size(); ++i)
+        EXPECT_NEAR(values[i], expected[i], 1e-5) << i;
+    method.set_spin(basis_data::kDftbSpinConstantsLdaHa);
+    EXPECT_THROW((void)method.bands(path), std::logic_error);
+}
+
 TEST(DFTB2, CalcStressThreeObFormamideFullAndFoldedMeshes)
 {
     // DFTB+ 26.1, 3ob-3-1 H(s), C/N/O(sp), neutral SCC at 0 K, tolerance

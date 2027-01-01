@@ -1,11 +1,15 @@
 /// @file src/cpu/semiempirical/dftb2_scc_kmesh.cpp
 /// @brief Charge loop of DFTB2 on a Monkhorst-Pack mesh: Bloch H0(k), S(k), densities.
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "dftb0_lattice.h"
 #include "dftb2_workspace.h"
 
 #include <algorithm>
 #include <cmath>
 #include <complex>
 #include <cstddef>
+#include <map>
 #include <numeric>
 #include <optional>
 #include <stdexcept>
@@ -177,8 +181,7 @@ CplxMatrix overlap_factor_k(const CplxMatrix& S)
     return L;
 }
 
-std::pair<std::vector<double>, CplxMatrix> diagonalize_fock_k(CplxMatrix& H, const CplxMatrix& L,
-                                                              CplxMatrix* orthogonal = nullptr)
+void reduce_fock_k(CplxMatrix& H, const CplxMatrix& L)
 {
     // Reduce H in place to L⁻¹ H L⁻†. The upper triangle in Fortran
     // storage is the logical lower triangle read by eigh_hermitian.
@@ -189,6 +192,13 @@ std::pair<std::vector<double>, CplxMatrix> diagonalize_fock_k(CplxMatrix& H, con
             &info);
     if (info != 0)
         throw std::runtime_error("DFTB2 multi-k: Fock reduction failed");
+}
+
+std::pair<std::vector<double>, CplxMatrix> diagonalize_fock_k(CplxMatrix& H, const CplxMatrix& L,
+                                                              CplxMatrix* orthogonal = nullptr)
+{
+    const int n = static_cast<int>(H.shape(0));
+    reduce_fock_k(H, L);
     std::vector<double> eps;
     CplxMatrix C;
     linalg::eigh_hermitian(H, eps, C);
@@ -729,6 +739,182 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted_kmesh(
     out.Wak = std::move(Wak);
     out.Wbk = std::move(Wbk);
     return out;
+}
+
+// Pack one Hermitian triangle by lattice translation. At fixed density
+// the SCC term 1/2 (V_A + V_B) S_AB(T) is also a real image block.
+// Only its Bloch phase depends on the point along the path.
+namespace
+{
+struct BandEntry
+{
+    std::size_t index;
+    double h, s, spin;
+};
+using ImageBlocks = std::map<std::array<int, 3>, std::vector<BandEntry>>;
+
+ImageBlocks band_blocks(const Frame& frame, bool mio, std::span<const double> charge, std::span<const double> spin,
+                        const std::vector<int>& offsets)
+{
+    const double reach = mio ? internal::Dftb0Lattice::cutoff() : internal::DftbImages::bond_cutoff();
+    NeighborList<> neighbor(reach, 0.);
+    FramePairs pairs(frame, neighbor);
+    const auto ctx = pairs.context();
+    const internal::DftbImages images(ctx, reach);
+    const auto species = frame.span(kAtom_atomic_number);
+    const auto n = static_cast<std::size_t>(offsets.back());
+    const double unit = mio ? 1. : units::kHartreeInEv;
+    ImageBlocks blocks;
+    auto& center = blocks[{}];
+    linalg::RealMatrix h = xt::zeros<double>({8, 8});
+    linalg::RealMatrix s = xt::zeros<double>({8, 8});
+    for (int a = 0; a < frame.nlocal(); ++a)
+    {
+        const int za = species[a];
+        auto onsite = [&](const auto& element) {
+            for (int i = offsets[a]; i < offsets[a + 1]; ++i)
+            {
+                const double energy = i == offsets[a] ? element.e_s : element.e_p;
+                center.push_back({i * (n + 1), unit * energy + charge[a], 1., spin[a]});
+            }
+        };
+        if (mio)
+        {
+            onsite(internal::dftb2::element_row(za));
+        }
+        else
+        {
+            onsite(internal::element_3ob(za));
+        }
+
+        images.for_each(a, reach * reach, [&](int b, double dx, double dy, double dz, double r2) {
+            if (a < b)
+                return;
+            const int zb = species[b];
+            const double r = std::sqrt(r2);
+            if (mio)
+            {
+                if (r > internal::MioSkTable{za, zb}.cutoff())
+                    return;
+                h.fill(0.);
+                s.fill(0.);
+                internal::MioSketchPair{internal::dftb2::element_row(za), internal::dftb2::element_row(zb)}.add_block(
+                    dx, dy, dz, r, h, s, 0, 4);
+            }
+            else
+            {
+                constexpr double scale = units::kAngstromInBohr;
+                if (r * scale > internal::sk_cutoff_3ob(za, zb))
+                    return;
+                internal::fill_sk_block_3ob(internal::element_3ob(za), internal::element_3ob(zb), za, zb, scale * dx,
+                                            scale * dy, scale * dz, scale * r, h, s, 0, 4);
+            }
+            auto& entries = blocks[images.translation(a, b, dx, dy, dz)];
+            for (int i = offsets[a]; i < offsets[a + 1]; ++i)
+            {
+                for (int j = offsets[b]; j < offsets[b + 1] && j <= i; ++j)
+                {
+                    const double overlap = s(i - offsets[a], 4 + j - offsets[b]);
+                    const double hop = unit * h(i - offsets[a], 4 + j - offsets[b]);
+                    entries.push_back({i * n + j, hop + .5 * (charge[a] + charge[b]) * overlap, overlap,
+                                       .5 * (spin[a] + spin[b]) * overlap});
+                }
+            }
+        });
+    }
+    return blocks;
+}
+} // namespace
+
+void DFTB2::Workspace::freeze_bands(const Frame& frame, const internal::GammaLattice& gamma)
+{
+    const int count = frame.nlocal();
+    auto& snapshot = band_frame.emplace(count);
+    // The lattice Hamiltonian sums images in all three directions.
+    snapshot.box = Box(frame.box.cell());
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        std::copy_n(frame.span(key).data(), count, snapshot.span(key).data());
+    std::copy_n(frame.span(kAtom_atomic_number).data(), count, snapshot.span(kAtom_atomic_number).data());
+    band_charge_ev.resize(count);
+    band_spin_ev.resize(count);
+    for (int a = 0; a < count; ++a)
+    {
+        band_charge_ev[a] = gamma.potential(owner->last_dq_, a);
+        band_spin_ev[a] = atomic_w[a] * owner->last_spin_[a];
+    }
+}
+
+std::vector<double> DFTB2::bands(std::span<const std::array<double, 3>> path) const
+{
+    const auto& w = *workspace_;
+    if (!w.band_frame.has_value())
+        throw std::logic_error("DFTB2 bands require a converged periodic calc_energy(frame)");
+    const auto& frame = *w.band_frame;
+    if (path.empty())
+        throw std::invalid_argument("DFTB2 bands need a nonempty path");
+    for (const auto& point : path)
+    {
+        if (!std::ranges::all_of(point, [](double x) { return std::isfinite(x); }))
+            throw std::invalid_argument("DFTB2 bands need finite fractional coordinates");
+    }
+
+    const bool mio = sk_set_ == DftbSkSet::MioSketch;
+    std::vector<int> offsets(frame.nlocal() + 1);
+    const auto species = frame.span(kAtom_atomic_number);
+    for (int a = 0; a < frame.nlocal(); ++a)
+    {
+        const int z = species[a];
+        offsets[a + 1] = offsets[a] + (mio ? internal::dftb2::element_row(z).n_ao : internal::element_3ob(z).n_ao);
+    }
+    const int n = offsets.back();
+    const auto blocks = band_blocks(frame, mio, w.band_charge_ev, w.band_spin_ev, offsets);
+    const int channels = multiplicity_ == 1 ? 1 : 2;
+    std::vector<double> values(path.size() * channels * n);
+    CplxMatrix h = xt::zeros<Cplx>({n, n});
+    CplxMatrix s = xt::zeros<Cplx>({n, n});
+    // JOBZ=N needs no quadratic eigenvector workspace. Leave space for
+    // 64-column panels during tridiagonalization.
+    const int lw = 65 * n;
+    const int lr = n;
+    constexpr int li = 1;
+    std::vector<Cplx> work(lw);
+    std::vector<double> real(lr);
+    int iwork = 0;
+    for (std::size_t k = 0; k < path.size(); ++k)
+    {
+        auto point = path[k];
+        for (double& x : point)
+            x = std::remainder(x, 1.);
+        CplxMatrix factor;
+        for (int channel = 0; channel < channels; ++channel)
+        {
+            h.fill(0.);
+            if (channel == 0)
+                s.fill(0.);
+            for (const auto& [image, entries] : blocks)
+            {
+                const auto phase = bloch_phase(point.data(), image[0], image[1], image[2]);
+                for (const auto& entry : entries)
+                {
+                    h.data()[entry.index] += phase * (entry.h + (channel == 0 ? entry.spin : -entry.spin));
+                    if (channel == 0)
+                        s.data()[entry.index] += phase * entry.s;
+                }
+            }
+            if (channel == 0)
+                factor = overlap_factor_k(s);
+            reduce_fock_k(h, factor);
+            int info = 0;
+            auto* eps = values.data() + (k * channels + channel) * n;
+            zheevd_("N", "U", &n, reinterpret_cast<double*>(h.data()), &n, eps, reinterpret_cast<double*>(work.data()),
+                    &lw, real.data(), &lr, &iwork, &li, &info);
+            if (info != 0)
+                throw std::runtime_error("DFTB2 bands: diagonalization failed");
+        }
+    }
+    for (double& value : values)
+        value = in_frame_units_(value);
+    return values;
 }
 
 } // namespace ATV::cpu::semiempirical

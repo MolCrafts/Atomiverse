@@ -527,6 +527,8 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
     out_residual = res.residual;
     out_iterations = res.iterations;
     out_dq.assign(mix_in.begin(), mix_in.begin() + n_at);
+    if (host == nullptr && gamma_3ob)
+        freeze_bands(f, *gamma_3ob);
 
     // One post-SCC pair contraction serves both F and σ: the virial is the
     // same bond terms as the gradient (no multi-SCC strain-FD product path).

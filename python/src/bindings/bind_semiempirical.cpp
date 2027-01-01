@@ -741,6 +741,19 @@ void bind_semiempirical(nb::module_& m)
         .def("last_e_gb", &DFTB2::last_e_gb, "Electrostatic reaction energy in Frame energy units.")
         .def("last_e_surface", &DFTB2::last_e_surface, "Cavity surface energy in Frame energy units.")
         .def(
+            "bands",
+            [](const DFTB2& self, const std::vector<std::array<double, 3>>& path) {
+                std::vector<double> values;
+                {
+                    nb::gil_scoped_release release;
+                    values = self.bands(path);
+                }
+                return to_matrix_array(values, path.size(), values.size() / path.size());
+            },
+            nb::arg("path"),
+            "After calc_energy, evaluate fractional reciprocal points at fixed density. Rows follow path order. "
+            "Columns are ascending eigenvalues in Frame energy units, alpha then beta for open shells. No Fermi shift.")
+        .def(
             "set_dispersion", [](DFTB2& self, DftbD4 d4) { self.set_dispersion(d4); }, nb::arg("d4"),
             "Replace any previous correction with molecular D4(BJ). Read resolved parameters from dispersion.")
         .def("set_dispersion", &DFTB2::set_dispersion, nb::arg("d3").none(),
