@@ -184,6 +184,7 @@ struct DFTB2::Workspace
                       double& out_residual, int& out_iterations, internal::dftb2::EnergyTerms& out_terms, Runtime* host,
                       const internal::DftbImages* images, const double* guess, const PairList* molecule = nullptr);
 
+    bool has_d_shell = false;
     std::vector<int> spin_species;
     std::vector<double> atomic_w;
     void prepare_spin(const Frame& frame);

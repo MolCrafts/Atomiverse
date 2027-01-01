@@ -303,6 +303,13 @@ Box DFTB2::Workspace::cell_in_angstrom(const Frame& frame)
     return box;
 }
 
+bool DFTB2::molecular_scc_rows() const
+{
+    // The basis is known after build, before the runtime configures full rows.
+    return range_separation_ || imported_set() != nullptr || shell_resolved_scc_ || workspace_->has_d_shell ||
+           (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
+}
+
 void DFTB2::prepare_neighbor_cell(const Frame& frame) const
 {
     if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice)
