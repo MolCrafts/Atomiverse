@@ -46,15 +46,8 @@ void single_point(cpu::Frame& frame, Evaluator& evaluator, ATV::evaluate::Phase 
                                                                                      : units::Style::metal);
     eval.set_units(units::style_name(style));
     auto run = [&](Frame& work) {
-        if constexpr (requires {
-                          register_standalone_neighbors(eval, evaluator, work, eval.units().length_from_angstrom);
-                      })
-        {
-            if (!units::has_frame_units(work))
-                units::annotate(work, eval.units().name());
-            register_standalone_neighbors(eval, evaluator, work,
-                                          units::for_frame(eval.units(), work).length_from_angstrom);
-        }
+        if constexpr (requires { register_standalone_neighbors(eval, evaluator, work); })
+            register_standalone_neighbors(eval, evaluator, work);
         eval.on(phase).add_ref(evaluator);
         eval.run(work);
     };

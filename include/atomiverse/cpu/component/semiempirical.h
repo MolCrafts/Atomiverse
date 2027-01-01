@@ -91,8 +91,7 @@ class Semiempirical : public Component
 
     // Both standalone entry points own an Evaluate. Explicit drivers
     // must still supply their own provider.
-    friend bool register_standalone_neighbors(Evaluate& pass, Semiempirical& method, Frame& frame,
-                                              units::Conversion from_angstrom);
+    friend void register_standalone_neighbors(Evaluate& pass, Semiempirical& method, Frame& frame);
 
     /// @brief Interaction radius in Å for the standalone electronic pass.
     /// @param frame Private working geometry in run units.

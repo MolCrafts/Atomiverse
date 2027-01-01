@@ -344,6 +344,11 @@ TEST(GFN2, SinglePointPublishesMolecularForcesInFrameUnits)
     const auto result = units::convert(nano, "metal");
     EXPECT_NEAR(result.meta.get(kEnergy), molecules[0].energy, 1e-4);
     EXPECT_NEAR(result.span(kAtom_fx)[1], molecules[0].atoms[1][5], 1e-3);
+
+    water.span(kAtom_x)[0] = std::numeric_limits<StorageReal>::quiet_NaN();
+    EXPECT_THROW(cpu::single_point(water, method), std::invalid_argument);
+    EXPECT_TRUE(std::isnan(method.last_energy()));
+    EXPECT_TRUE(method.last_charges().empty());
 }
 
 TEST(GFN2, LaunchMatchesTaggedMoleculesAcrossPeriodicFaces)
@@ -423,6 +428,10 @@ TEST(GFN2, EvaluateUsesPrivateRowsAsMoleculeExpands)
     auto frame = qm::make_water();
     GFN2 method;
     method.prepare({runtime, frame});
+    // Only evaluate() may refresh the private list. A driver launch
+    // must never use the physical input as the normalized snapshot.
+    EXPECT_THROW(method.launch({runtime, frame}), std::logic_error);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_x)[1], static_cast<StorageReal>(.96));
     method.evaluate({runtime, frame, 0, 0, false});
     EXPECT_NEAR(frame.meta.get(kEnergy), molecules[0].energy, 1e-4);
     frame.meta.get(kEnergy) = 0.;

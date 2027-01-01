@@ -99,16 +99,24 @@ double Semiempirical::molecular_cutoff_(const Frame& frame, const char* method)
     return std::max(diameter * 1.001 + .01, minimum);
 }
 
-bool register_standalone_neighbors(Evaluate& pass, Semiempirical& method, Frame& frame, units::Conversion from_angstrom)
+namespace
 {
-    const auto cutoff = method.native_neighbor_cutoff_(frame);
-    if (!cutoff)
-        return false;
+void register_neighbors(Evaluate& pass, double cutoff)
+{
     // Keep results in the caller's row order even when images are needed.
-    NeighborList<> list(from_angstrom(*cutoff), 0.);
+    NeighborList<> list(cutoff, 0.);
     list.forbid_row_reordering();
     pass.set_neighbor(std::move(list));
-    return true;
+}
+} // namespace
+
+void register_standalone_neighbors(Evaluate& pass, Semiempirical& method, Frame& frame)
+{
+    method.clear_results_();
+    if (!units::has_frame_units(frame))
+        units::annotate(frame, pass.units().name());
+    if (const auto cutoff = method.native_neighbor_cutoff_(frame))
+        register_neighbors(pass, units::for_frame(pass.units(), frame).length_from_angstrom(*cutoff));
 }
 
 void Semiempirical::evaluate_alone_(Frame& frame, bool forces, bool stress)
@@ -128,20 +136,21 @@ void Semiempirical::evaluate_alone_(Frame& frame, bool forces, bool stress)
     if (stress)
         work.meta.get(kStress).fill(0.);
 
-    class ElectronicPass final : public Evaluate
+    if (const auto cutoff = native_neighbor_cutoff_(work))
     {
-      public:
-        ElectronicPass(bool force, bool virial) : force_(force), virial_(virial) {}
-        bool uses_electronic_frame() const override { return true; }
-        bool phase_wants_forces(ATV::evaluate::Phase /*phase*/) const override { return force_; }
-        bool phase_wants_stress(ATV::evaluate::Phase /*phase*/) const override { return virial_; }
+        class ElectronicPass final : public Evaluate
+        {
+          public:
+            ElectronicPass(bool force, bool virial) : force_(force), virial_(virial) {}
+            bool uses_electronic_frame() const override { return true; }
+            bool phase_wants_forces(ATV::evaluate::Phase /*phase*/) const override { return force_; }
+            bool phase_wants_stress(ATV::evaluate::Phase /*phase*/) const override { return virial_; }
 
-      private:
-        bool force_, virial_;
-    };
-    ElectronicPass pass(forces, stress);
-    if (register_standalone_neighbors(pass, *this, work, {}))
-    {
+          private:
+            bool force_, virial_;
+        };
+        ElectronicPass pass(forces, stress);
+        register_neighbors(pass, *cutoff);
         pass.on(ATV::evaluate::Phase::evaluate).add_ref(*this);
         if (units::needs_conversion(work, "electronic"))
         {

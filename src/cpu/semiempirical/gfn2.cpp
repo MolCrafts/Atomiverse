@@ -2740,7 +2740,7 @@ void GFN2::evaluate(const LaunchContext& qm_ctx)
 void GFN2::launch(const LaunchContext& ctx)
 {
     clear_results_();
-    if (!evaluation_)
+    if (!evaluation_ || evaluation_->qm)
         throw std::logic_error("GFN2: build before launch");
     evaluate_with_rows_(ctx, ctx);
 }

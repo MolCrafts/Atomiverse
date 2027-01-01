@@ -79,7 +79,10 @@ or a closer periodic copy cannot supply the missing reach. GFN2 checks
 coverage before each SCC calculation and raises an error if a pair is missing
 or beyond the cutoff. A failed evaluation clears the method's last results.
 
-In C++, set `eval.set_units("metal")` on `cpu::Evaluate` for Å and eV.
+In C++, `cpu::single_point(frame, gfn2)` supplies the list and writes energy,
+charges and forces in the Frame's units. Include
+`atomiverse/cpu/evaluate/single_point.h` for this helper.
+For an explicit `cpu::Evaluate` driver, set `eval.set_units("metal")` for Å and eV.
 Register `cpu::NeighborList<>{4.0, 0.3}` with `eval.set_neighbor` and
 `cpu::semiempirical::GFN2{charge, multiplicity}` on `evaluate::Phase::evaluate`.
 For the corresponding Hessian, use the same list settings on the Hessian driver.
