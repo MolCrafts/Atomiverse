@@ -39,6 +39,9 @@ class ChargeMixer
     /// @throws std::invalid_argument on β outside (0,1] or depth < 1.
     ChargeMixer(double beta, int depth);
 
+    /// Maximum number of retained iterates, including the current one.
+    [[nodiscard]] int depth() const { return static_cast<int>(depth_); }
+
     /// @brief Start an independent solve, retaining compatible storage.
     /// @param size Number of mixed populations; zero leaves the mixer unbound.
     /// @param beta Linear relaxation β in (0,1].

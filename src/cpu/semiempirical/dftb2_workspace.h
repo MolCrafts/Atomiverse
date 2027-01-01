@@ -6,6 +6,7 @@
 #include "dftb2_hamiltonian.h"
 #include "dftb2_onsite.h"
 #include "dftb2_scc.h"
+#include "gfn1_mixing.h"
 
 #include <algorithm>
 #include <array>
@@ -334,6 +335,7 @@ struct DFTB2::Workspace
 
     void prepare_spin(const Frame& frame)
     {
+        int depth = internal::dftb2::kSccMixDepth;
         if (owner->shell_resolved_scc_)
         {
             const auto species = frame.span(kAtom_atomic_number);
@@ -354,7 +356,12 @@ struct DFTB2::Workspace
             }
             shell_dq.resize(reference.size());
             owner->last_shell_populations_.reserve(reference.size());
+            // Retain more independent shell residuals to avoid repeated diagonalizations.
+            // A square-root history keeps the Gram work within the quadratic charge shift.
+            depth = internal::gfn1_history_depth(charge_offsets.back());
         }
+        if (mixer.depth() != depth)
+            mixer = internal::ChargeMixer(owner->mix_beta(), depth);
         prepare_basis(frame);
         if (solvent)
         {
