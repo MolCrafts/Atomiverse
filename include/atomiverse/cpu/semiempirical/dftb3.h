@@ -3,8 +3,8 @@
 #pragma once
 
 #include "atomiverse/cpu/semiempirical/dftb3_method.h"
+#include "atomiverse/cpu/semiempirical/dftb3_parameters.h"
+#include "atomiverse/cpu/semiempirical/dftb3_sampling.h"
 
 #include "atomiverse/cpu/semiempirical/dftb3_evaluator.h"
-#include "atomiverse/cpu/semiempirical/dftb3_parameters.h"
 #include "atomiverse/cpu/semiempirical/dftb3_results.h"
-#include "atomiverse/cpu/semiempirical/dftb3_sampling.h"
