@@ -49,7 +49,6 @@ class Dftb2Filling
     /// Return the chemical potential [eV] for thermal charge screening only.
     std::optional<double> fill(double pairs)
     {
-        constexpr auto fd = ATV::electronic::Smearing::fermi_dirac;
         const double target = 2. * pairs;
         if (!std::isfinite(pairs) || pairs < 0 || pairs > bands_)
             throw std::invalid_argument("DFTB: electron count outside orbital capacity");
@@ -142,6 +141,8 @@ class Dftb2Filling
     [[nodiscard]] double band_energy() const { return band_; }
 
   private:
+    static constexpr auto fd = ATV::electronic::Smearing::fermi_dirac;
+
     ATV::electronic::internal::Gfn1Fermi thermal_level(double target)
     {
         // The two frontier levels bracket the transition, even when
