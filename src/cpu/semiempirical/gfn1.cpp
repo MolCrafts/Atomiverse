@@ -433,31 +433,16 @@ void GFN1::set_solvation(std::optional<ALPB> model)
     if (work_)
         throw std::logic_error("GFN1: set solvation before build");
     solvation_ = model;
-    reach_.reset();
     clear_results_();
 }
 
 // P16 has no distance cutoff. The standalone driver registers a full list
 // spanning the bounding box in electronic length units.
-void GFN1::prepare_cutoff_(const Frame& frame)
+std::optional<double> GFN1::native_neighbor_cutoff_(Frame& frame) const
 {
-    reach_.reset();
     if (!solvation_ || frame.nlocal() < 1)
-        return;
-    clear_results_();
-    reach_ = molecular_cutoff_(frame, "GFN1 ALPB");
-}
-
-ATV::electronic::EnergyResult GFN1::calc_energy(Frame& frame)
-{
-    prepare_cutoff_(frame);
-    return Semiempirical::calc_energy(frame);
-}
-
-void GFN1::calc_forces(Frame& frame)
-{
-    prepare_cutoff_(frame);
-    Semiempirical::calc_forces(frame);
+        return std::nullopt;
+    return molecular_cutoff_(frame, "GFN1 ALPB");
 }
 
 double GFN1::last_homo_lumo_gap() const

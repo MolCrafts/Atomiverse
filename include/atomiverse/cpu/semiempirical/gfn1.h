@@ -93,9 +93,6 @@ class GFN1 : public cpu::Semiempirical,
     /// @return Energy in Frame units, zero in vacuum, NaN before success.
     [[nodiscard]] double last_solvation_energy() const { return in_frame_units_(solvation_ev_); }
 
-    using Semiempirical::calc_energy;
-    ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
-    void calc_forces(Frame& frame) override;
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return solvation_ ? this : nullptr; }
     [[nodiscard]] AccReal neighbor_cutoff() const override { return 0; }
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
@@ -135,9 +132,7 @@ class GFN1 : public cpu::Semiempirical,
     void clear_results_() override;
     void on_controls_changed_() override { clear_results_(); }
 
-    void prepare_cutoff_(const Frame& frame);
-    [[nodiscard]] std::optional<double> native_neighbor_cutoff_(Frame& /*frame*/) const override { return reach_; }
-    std::optional<double> reach_;
+    [[nodiscard]] std::optional<double> native_neighbor_cutoff_(Frame& frame) const override;
     std::optional<ALPB> solvation_;
     double solvation_ev_ = 0;
 

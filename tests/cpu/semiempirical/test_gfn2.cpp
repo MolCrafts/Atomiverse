@@ -13,6 +13,7 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
@@ -118,6 +119,29 @@ TEST(GFN2, LaunchRejectsSkinOnlyCoverageAfterStretch)
     EXPECT_TRUE(std::isnan(method.last_energy()));
     EXPECT_EQ(method.last_scc_iterations(), 0);
     EXPECT_NEAR(frame.meta.get(kEnergy), -137.9721528920, 1e-4);
+}
+
+TEST(GFN2, LaunchChecksUnwrappedCutoffInRunUnits)
+{
+    for (double origin : {0., 70., 100.})
+    {
+        SCOPED_TRACE(origin);
+        auto frame = qm::make_h2(1.);
+        frame.box = cpu::Box{};
+        frame.span(kAtom_x)[0] += origin;
+        frame.span(kAtom_x)[1] += origin;
+        cpu::NeighborList<> neighbor(0.999999999999999, .3);
+        cpu::FramePairs pairs(frame, neighbor);
+        const auto ctx = pairs.context();
+        auto rows = *ctx.runtime.md.full_pair_list;
+        ctx.runtime.md.full_pair_list = &rows;
+        GFN2 method;
+        method.build({ctx.runtime, frame});
+        EXPECT_THROW(method.launch({ctx.runtime, frame}), std::runtime_error);
+        EXPECT_EQ(method.last_scc_iterations(), 0);
+        rows.cutoff = 1.000000000000001;
+        EXPECT_NO_THROW(method.launch({ctx.runtime, frame}));
+    }
 }
 
 TEST(GFN2, LaunchRejectsIncompatibleMultiplicityBeforeScc)
@@ -304,6 +328,23 @@ const std::array<Molecule, 4> molecules{
        {1, -0.450000000013, -0.990000000029, 0.120000000004, 0.02109207, -0.5391888015, 0.2249847908, -0.0786088561},
        {1, -0.190000000006, 1.98000000006, -0.080000000002, 0.21171198, -0.0486140371, 0.0871017791, -0.0054077381},
        {1, -1.67000000005, 1.03000000003, -0.030000000001, 0.18161138, -0.3173637698, 0.4945782279, 0.0339188257}}}}};
+
+TEST(GFN2, SinglePointPublishesMolecularForcesInFrameUnits)
+{
+    GFN2 method;
+    auto water = qm::make_water();
+    water.span(kAtom_fx)[0] = 42.;
+    cpu::single_point(water, method);
+    EXPECT_NEAR(method.last_energy(), molecules[0].energy, 1e-4);
+    EXPECT_NEAR(water.span(kAtom_fx)[0], molecules[0].atoms[0][5], 1e-3);
+
+    auto nano = units::convert(water, "nano");
+    cpu::single_point(nano, method);
+    EXPECT_DOUBLE_EQ(method.last_energy(), nano.meta.get(kEnergy));
+    const auto result = units::convert(nano, "metal");
+    EXPECT_NEAR(result.meta.get(kEnergy), molecules[0].energy, 1e-4);
+    EXPECT_NEAR(result.span(kAtom_fx)[1], molecules[0].atoms[1][5], 1e-3);
+}
 
 TEST(GFN2, LaunchMatchesTaggedMoleculesAcrossPeriodicFaces)
 {

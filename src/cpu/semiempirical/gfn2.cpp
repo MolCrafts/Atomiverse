@@ -621,8 +621,7 @@ struct GFN2::Evaluation
 
         QmPairs(const Frame& frame, double reach) : neighbor(reach, 0.), pairs(frame, neighbor) {}
     };
-    std::unique_ptr<QmPairs> qm;
-    void refresh_qm(Frame& frame);
+    std::optional<QmPairs> qm;
     std::vector<double> selfe;
     std::vector<double> hardness;
     std::vector<double> gam3;
@@ -709,7 +708,7 @@ struct GFN2::Evaluation
     void assign_basis();
     template <class Visit>
     void coordination_pairs(Visit visit) const;
-    void coordination_numbers(const LaunchContext& rows);
+    void coordination_numbers(const LaunchContext& rows, const Frame& frame);
     void shell_parameters();
     void integrals();
     void coulomb_matrix();
@@ -824,16 +823,36 @@ void GFN2::Evaluation::coordination_pairs(Visit visit) const
     }
 }
 
-void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows)
+void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Frame& frame)
 {
+    // A private QM molecule can expand without bound. Normalize only the
+    // list coordinates by the padded diagonal D. All distances are then
+    // below one, so the same open cell and full CSR fit every geometry.
+    double scale = 1.;
+    if (qm)
+    {
+        scale = molecular_cutoff_(frame, "GFN2") / angstrom;
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            const auto* source = frame.span(key).data();
+            auto* target = rows.frame.span(key).data();
+            for (int i = 0; i < n_at; ++i)
+                target[i] = static_cast<StorageReal>(1. + (source[i] - source[0]) / scale);
+        }
+        qm->neighbor.launch(rows);
+    }
     internal::dftb2::molecular_partners(rows, partners, seen, "GFN2");
-    const double cutoff = rows.runtime.md.full_pair_list->cutoff * angstrom * kBohr;
+    const double cutoff = rows.runtime.md.full_pair_list->cutoff * scale;
     if (!std::isfinite(cutoff) || cutoff <= 0.)
         throw std::runtime_error("GFN2 requires a finite positive NeighborList cutoff");
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
     std::ranges::fill(cn, 0.);
     coordination_pairs([&](int i, int j, const Grad3&, double r, double contact) {
         // A skin entry or a closer periodic copy cannot extend the cutoff.
-        if (!(r <= cutoff))
+        // Subtract in run units before any conversion of the positions.
+        if (!(std::hypot(x[i] - x[j], y[i] - y[j], z[i] - z[j]) <= cutoff))
             throw std::runtime_error("GFN2: increase the NeighborList cutoff to cover the unwrapped molecule");
         const double count = cn_count(r, contact);
         cn[i] += count;
@@ -2485,7 +2504,7 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx, const LaunchConte
     }
     else
     {
-        coordination_numbers(rows);
+        coordination_numbers(rows, ctx.frame);
     }
     shell_parameters();
     integrals();
@@ -2678,33 +2697,23 @@ void GFN2::invalidate_inputs(InputChange changes, const BuildContext& ctx)
         evaluation_->lattice->prepare(ctx.frame.box);
 }
 
-void GFN2::Evaluation::refresh_qm(Frame& frame)
-{
-    const auto cutoff = m.native_neighbor_cutoff_(frame);
-    if (!cutoff)
-        throw std::logic_error("GFN2: missing QM neighbor cutoff");
-    const double reach = *cutoff / angstrom;
-    if (!qm || reach > qm->neighbor.supported_cutoff())
-    {
-        qm = std::make_unique<QmPairs>(frame, reach);
-        return;
-    }
-    const auto snapshot = qm->pairs.context();
-    snapshot.frame.box = frame.box;
-    for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
-        std::copy_n(frame.span(key).data(), n_at, snapshot.frame.span(key).data());
-    std::fill_n(snapshot.frame.span(kAtom_image).data(), 3 * n_at, ImageInt{0});
-    md::wrap_owned(snapshot.frame, n_at);
-    snapshot.runtime.md.comm->borders(snapshot);
-    qm->neighbor.launch(snapshot);
-}
-
 void GFN2::prepare(const BuildContext& qm_ctx)
 {
     clear_results_();
     Context local;
     prepare_basis_({local, qm_ctx.frame});
-    evaluation_->refresh_qm(qm_ctx.frame);
+    if (evaluation_->lattice)
+    {
+        evaluation_->qm.emplace(qm_ctx.frame, neighbor_cutoff());
+    }
+    else
+    {
+        // Size all n(n-1) entries before launch. A fixed, nonperiodic
+        // cell avoids rebuilding the bin grid as the molecule changes.
+        Frame positions(evaluation_->n_at);
+        positions.box = Box(Mat3::diagonal(2., 2., 2.), {false, false, false});
+        evaluation_->qm.emplace(positions, 1.);
+    }
 }
 
 void GFN2::evaluate(const LaunchContext& qm_ctx)
@@ -2712,8 +2721,20 @@ void GFN2::evaluate(const LaunchContext& qm_ctx)
     clear_results_();
     if (!evaluation_ || !evaluation_->qm || qm_ctx.frame.nlocal() != evaluation_->n_at)
         throw std::invalid_argument("GFN2: prepare the QM geometry before evaluation");
-    evaluation_->refresh_qm(qm_ctx.frame);
-    evaluate_with_rows_(qm_ctx, evaluation_->qm->pairs.context());
+    auto& qm = *evaluation_->qm;
+    const auto rows = qm.pairs.context();
+    if (evaluation_->lattice)
+    {
+        rows.frame.box = qm_ctx.frame.box;
+        const int n = evaluation_->n_at;
+        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+            std::copy_n(qm_ctx.frame.span(key).data(), n, rows.frame.span(key).data());
+        std::fill_n(rows.frame.span(kAtom_image).data(), 3 * n, ImageInt{0});
+        md::wrap_owned(rows.frame, n);
+        rows.runtime.md.comm->borders(rows);
+        qm.neighbor.launch(rows);
+    }
+    evaluate_with_rows_(qm_ctx, rows);
 }
 
 void GFN2::launch(const LaunchContext& ctx)

@@ -13,6 +13,8 @@
 namespace ATV::cpu
 {
 
+class Evaluate;
+
 /// @brief Semiempirical electronic structure (GFN-xTB, IPEA-xTB, DFTB).
 ///
 /// Mounted on a driver phase, `launch` adds the energy, writes the atomic
@@ -86,6 +88,11 @@ class Semiempirical : public Component
     ///        does not converge throws, so an accepted one has converged.
     /// @return Energy [Hartree] and iterations.
     [[nodiscard]] ATV::electronic::EnergyResult result_() const;
+
+    // Both standalone entry points own an Evaluate. Explicit drivers
+    // must still supply their own provider.
+    friend bool register_standalone_neighbors(Evaluate& pass, Semiempirical& method, Frame& frame,
+                                              units::Conversion from_angstrom);
 
     /// @brief Interaction radius in Å for the standalone electronic pass.
     /// @param frame Private working geometry in run units.

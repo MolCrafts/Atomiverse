@@ -45,18 +45,26 @@ void single_point(cpu::Frame& frame, Evaluator& evaluator, ATV::evaluate::Phase 
         units::has_frame_units(frame) && units::frame_profile(frame) != "electronic" ? units::frame_style(frame)
                                                                                      : units::Style::metal);
     eval.set_units(units::style_name(style));
-    eval.on(phase).add_ref(evaluator);
-    eval.build();
+    auto run = [&](Frame& work) {
+        if constexpr (requires {
+                          register_standalone_neighbors(eval, evaluator, work, eval.units().length_from_angstrom);
+                      })
+        {
+            if (!units::has_frame_units(work))
+                units::annotate(work, eval.units().name());
+            register_standalone_neighbors(eval, evaluator, work,
+                                          units::for_frame(eval.units(), work).length_from_angstrom);
+        }
+        eval.on(phase).add_ref(evaluator);
+        eval.run(work);
+    };
     if (units::has_frame_units(frame) && units::frame_profile(frame) == "electronic")
     {
-        auto prepared = units::convert(frame, units::style_name(style));
-        eval.run(prepared);
-        auto restored = units::convert(std::move(prepared), "electronic");
-        units::publish_electronic_results(restored, frame);
+        units::evaluate_in(frame, units::style_name(style), run);
     }
     else
     {
-        eval.run(frame);
+        run(frame);
     }
 }
 

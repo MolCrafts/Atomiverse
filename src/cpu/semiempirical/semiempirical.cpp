@@ -99,6 +99,18 @@ double Semiempirical::molecular_cutoff_(const Frame& frame, const char* method)
     return std::max(diameter * 1.001 + .01, minimum);
 }
 
+bool register_standalone_neighbors(Evaluate& pass, Semiempirical& method, Frame& frame, units::Conversion from_angstrom)
+{
+    const auto cutoff = method.native_neighbor_cutoff_(frame);
+    if (!cutoff)
+        return false;
+    // Keep results in the caller's row order even when images are needed.
+    NeighborList<> list(from_angstrom(*cutoff), 0.);
+    list.forbid_row_reordering();
+    pass.set_neighbor(std::move(list));
+    return true;
+}
+
 void Semiempirical::evaluate_alone_(Frame& frame, bool forces, bool stress)
 {
     // launch() accumulates, and an SCC can fail after a partial write.
@@ -116,36 +128,28 @@ void Semiempirical::evaluate_alone_(Frame& frame, bool forces, bool stress)
     if (stress)
         work.meta.get(kStress).fill(0.);
 
-    if (const auto cutoff = native_neighbor_cutoff_(work))
+    class ElectronicPass final : public Evaluate
     {
-        // The driver owns the halo and the image-to-owner map. Preserve row
-        // order for the selective copy back to the caller.
-        class ElectronicPass final : public Evaluate
-        {
-          public:
-            ElectronicPass(bool force, bool virial) : force_(force), virial_(virial) {}
-            bool uses_electronic_frame() const override { return true; }
-            bool phase_wants_forces(ATV::evaluate::Phase /*phase*/) const override { return force_; }
-            bool phase_wants_stress(ATV::evaluate::Phase /*phase*/) const override { return virial_; }
+      public:
+        ElectronicPass(bool force, bool virial) : force_(force), virial_(virial) {}
+        bool uses_electronic_frame() const override { return true; }
+        bool phase_wants_forces(ATV::evaluate::Phase /*phase*/) const override { return force_; }
+        bool phase_wants_stress(ATV::evaluate::Phase /*phase*/) const override { return virial_; }
 
-          private:
-            bool force_, virial_;
-        };
-        auto evaluate = [&](Frame& native) {
-            ElectronicPass pass(forces, stress);
-            NeighborList<> list(*cutoff, 0.);
-            list.forbid_row_reordering();
-            pass.set_neighbor(std::move(list));
-            pass.on(ATV::evaluate::Phase::evaluate).add_ref(*this);
-            pass.run(native);
-        };
+      private:
+        bool force_, virial_;
+    };
+    ElectronicPass pass(forces, stress);
+    if (register_standalone_neighbors(pass, *this, work, {}))
+    {
+        pass.on(ATV::evaluate::Phase::evaluate).add_ref(*this);
         if (units::needs_conversion(work, "electronic"))
         {
-            units::evaluate_in(work, "electronic", evaluate);
+            units::evaluate_in(work, "electronic", [&](Frame& native) { pass.run(native); });
         }
         else
         {
-            evaluate(work);
+            pass.run(work);
         }
         accept_results_(work);
     }
