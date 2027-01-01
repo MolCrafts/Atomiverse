@@ -62,19 +62,19 @@ DFTB2::~DFTB2()
 DFTB2::DFTB2(DFTB2&& other) noexcept(false)
     : cpu::Semiempirical(static_cast<cpu::Semiempirical&&>(other)),
       cpu::Driver<ATV::scc::Phase>(static_cast<cpu::Driver<ATV::scc::Phase>&&>(other)),
-      SccControls(static_cast<SccControls&&>(other)), sk_set_(other.sk_set_), boundary_(other.boundary_),
+      SccControls(static_cast<SccControls&&>(other)), sk_set_(std::move(other.sk_set_)), boundary_(other.boundary_),
       charge_(other.charge_), multiplicity_(other.multiplicity_),
       electronic_temperature_(other.electronic_temperature_), electric_field_(other.electric_field_),
       ewald_cutoff_(other.ewald_cutoff_), ewald_accuracy_(other.ewald_accuracy_), dispersion_(other.dispersion_),
       k_points_(other.k_points_), spin_w_ha_(std::move(other.spin_w_ha_)),
       shell_resolved_spin_(other.shell_resolved_spin_), shell_resolved_scc_(other.shell_resolved_scc_),
       last_shell_populations_(std::move(other.last_shell_populations_)), u_eff_(other.u_eff_),
-      onsite_(std::move(other.onsite_)), range_separation_(other.range_separation_), e_exchange_(other.e_exchange_),
-      gap_(other.gap_), workspace_(std::move(other.workspace_)), occupations_(std::move(other.occupations_)),
-      entropy_(other.entropy_), internal_energy_(other.internal_energy_), e_band_(other.e_band_), e_scc_(other.e_scc_),
-      e_rep_(other.e_rep_), e_disp_(other.e_disp_), e_u_(other.e_u_), scc_residual_(other.scc_residual_),
-      last_stress_(other.last_stress_), stress_scale_(other.stress_scale_), last_dq_(std::move(other.last_dq_)),
-      last_spin_(std::move(other.last_spin_))
+      hubbard_correction_(std::move(other.hubbard_correction_)), onsite_(std::move(other.onsite_)),
+      range_separation_(other.range_separation_), e_exchange_(other.e_exchange_), gap_(other.gap_),
+      workspace_(std::move(other.workspace_)), occupations_(std::move(other.occupations_)), entropy_(other.entropy_),
+      internal_energy_(other.internal_energy_), e_band_(other.e_band_), e_scc_(other.e_scc_), e_rep_(other.e_rep_),
+      e_disp_(other.e_disp_), e_u_(other.e_u_), scc_residual_(other.scc_residual_), last_stress_(other.last_stress_),
+      stress_scale_(other.stress_scale_), last_dq_(std::move(other.last_dq_)), last_spin_(std::move(other.last_spin_))
 {
     workspace_->owner = this;
 }
@@ -89,6 +89,7 @@ BigInt DFTB2::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigInt bud
 
 void DFTB2::build_on(Runtime& rt)
 {
+    const Workspace::Preparation preparation(*workspace_);
     workspace_->prepare_dispersion(rt.frame());
     workspace_->prepare_spin(rt.frame());
     workspace_->prepare_force_3ob(rt.frame());
@@ -97,6 +98,7 @@ void DFTB2::build_on(Runtime& rt)
 
 void DFTB2::prepare(const BuildContext& ctx)
 {
+    const Workspace::Preparation preparation(*workspace_);
     workspace_->prepare_dispersion(ctx.frame);
     workspace_->prepare_spin(ctx.frame);
     workspace_->prepare_force_3ob(ctx.frame);
@@ -105,6 +107,7 @@ void DFTB2::prepare(const BuildContext& ctx)
 
 void DFTB2::build(const BuildContext& ctx)
 {
+    const Workspace::Preparation preparation(*workspace_);
     if (imported_set() && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
         throw std::invalid_argument("DFTB2: register a full molecular NeighborList");
     if (ctx.runtime.exec.runtime)
@@ -125,6 +128,7 @@ void DFTB2::destroy(const DestroyContext& ctx)
 
 ATV::electronic::EnergyResult DFTB2::calc_energy(Frame& frame)
 {
+    workspace_->electron_count = 0.;
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_energy(native); });
@@ -139,6 +143,7 @@ ATV::electronic::EnergyResult DFTB2::calc_energy(Frame& frame)
 
 void DFTB2::calc_forces(Frame& frame)
 {
+    workspace_->electron_count = 0.;
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_forces(native); });
@@ -152,6 +157,7 @@ void DFTB2::calc_forces(Frame& frame)
 
 std::array<double, 6> DFTB2::calc_stress(Frame& frame)
 {
+    workspace_->electron_count = 0.;
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) { calc_stress(native); });
@@ -172,6 +178,7 @@ bool DFTB2::provides_system_stress() const
 
 void DFTB2::launch(const LaunchContext& ctx)
 {
+    workspace_->electron_count = 0.;
     if (units::needs_conversion(ctx.frame, "electronic"))
     {
         units::evaluate_in(ctx.frame, "electronic", [&](Frame& native) {

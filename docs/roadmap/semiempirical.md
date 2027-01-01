@@ -57,6 +57,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | Collinear spin-DFTB2 | ✓ | ○ | MioSketch HOAO (`ShellResolvedSpin = No`); ThreeOb is closed-shell |
 | Molecular 3ob spin-DFTB2 | ✓ | ○ | The closed-shell restriction above now applies to 3ob lattices only. Molecular PBE spin constants at 0 K use either the outer-shell diagonal or the full shell matrices. NO and O2 energies, atomic spins, charges and forces agree with DFTB+ 26.1. [evidence](../../tests/cpu/semiempirical/test_dftb2_3ob.cpp) |
 | Molecular 3ob spin-DFTB3 | ✓ | ○ | Molecular 3ob spin at 0 K supersedes the spin exclusion above. Atomic and shell-resolved PBE constants, full third order and DampXH. NH2 doublet and CH2 triplet energies, cubic terms, charges, spins and forces agree with DFTB+ 26.1. [evidence](../../tests/cpu/semiempirical/test_dftb3.cpp) |
+| Molecular orbital DFTB+U | ✓ | ○ | Restricted mio clusters at 0 K. Self-consistent FLL on s, p or joint sp blocks. DFTB+ 26.1 checks cover energies, populations, charges, forces and molecular virials. [evidence](../../tests/cpu/semiempirical/test_dftb2_hubbard.cpp) |
 | Molecular DFTB2 D4 | ✓ | ○ | EEQ2019 charges, BJ damping and optional ATM for isolated mio and 3ob clusters. DFTB+ 26.1 dispersion energy and signed force increments for a neutral water dimer and hydrated hydroxide. [evidence](../../tests/cpu/semiempirical/test_dftb2_dispersion.cpp) |
 | Molecular LC-DFTB | ✓ | ○ | Restricted OB2 base clusters at 0 K. Energy, exchange, Mulliken charges and frontier gaps agree with DFTB+ 26.1 on amino-cyano polyenes and separated ammonia and formaldehyde. Energy only. [evidence](../../tests/cpu/semiempirical/test_dftb2_lc.cpp) |
 | Molecular LC-DFTB forces | ✓ | ○ | Analytic forces supersede the energy-only restriction above. DFTB+ 26.1 signed forces on ammonia and formaldehyde at 3 and 9 Angstrom, including overlap and screened exchange derivatives. [evidence](../../tests/cpu/semiempirical/test_dftb2_lc.cpp) |
@@ -85,6 +86,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | DFTB2 molecular SKF import | ✓ | ○ | [evidence](../../tests/cpu/semiempirical/test_slater_koster_set.cpp) |
 | DFTB0 molecular Fermi filling | ✓ | ○ | Molecular mio-1-1 and 3ob-3-1 at fixed electron count. Occupations, entropy, internal and Mermin free energies, Mulliken charges and analytic forces. [evidence](../../tests/cpu/semiempirical/test_dftb0.cpp) |
 | DFTB2 molecular electric field | ✓ | ○ | Static field during SCC with mio-1-1 and 3ob-3-1. Energy shifts, Mulliken charges and forces against DFTB+ 26.1. [evidence](../../tests/cpu/semiempirical/test_dftb2_scc.cpp) |
+| DFTB2 valence electron count | ✓ | ○ | At 0 K, mio and 3ob report both spins even when orbital occupations are empty. DFTB+ 26.1 reference charges cover NO, O2, H2+ and a periodic H2 cell on full and folded meshes. [evidence](../../tests/cpu/semiempirical/test_dftb2.cpp) |
 
 ## 3. Extended tight binding (xTB)
 

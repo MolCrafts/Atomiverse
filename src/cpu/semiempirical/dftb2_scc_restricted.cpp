@@ -33,7 +33,6 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     if (n_occ > n_ao)
         throw std::runtime_error("DFTB2: n_occ exceeds basis size");
     prepare_gamma(n_at, n_ao, false);
-    pairs = n_occ;
     build_h0_s(n_at, n_ao, el, ao0, type, x, y, z, box, gam.periodic(), H0, S, gam.molecular_rows());
 
     const auto n = static_cast<std::size_t>(gam.size());
@@ -139,7 +138,16 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
     // leaves a spurious Σ_A V_A q⁰_A which is linear in Δq.
     out.energy = trace_product(P, H0) + e_scc + e_rep;
     if (onsite)
-        out.energy += onsite->energy();
+    {
+        const double correction = onsite->energy();
+        out.energy += correction;
+        if (!owner->hubbard_correction_.empty())
+        {
+            owner->e_u_ = correction;
+            if (!owner->shell_resolved_scc_)
+                onsite->shell_populations(owner->last_shell_populations_);
+        }
+    }
     out.e_band = e_band;
     out.e_scc = e_scc;
     out.e_rep = e_rep;

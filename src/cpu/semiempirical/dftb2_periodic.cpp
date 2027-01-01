@@ -62,6 +62,7 @@ void DFTB2::prepare_neighbor_cell(const Frame& frame) const
 {
     if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice)
         return;
+    const Workspace::Preparation preparation(*workspace_);
     if (!workspace_->gamma_3ob)
     {
         workspace_->prepare_spin(frame);

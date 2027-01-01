@@ -24,6 +24,27 @@ using namespace ATV::cpu::semiempirical;
 
 namespace qm = atv_test::semiempirical;
 
+TEST(DFTB2, LastElectronCountAtZeroTemperatureIsPerCell)
+{
+    // DFTB+ 26.1, mio-1-1 and 3ob-3-1, neutral H2 at 0 K, lengths in A.
+    // dftbp_get_ref_charges gives 1 e per H, independent of k-point weights.
+    auto frame = qm::make_h2(.74);
+    frame.box = cpu::Box::orthorhombic(3., 20., 20.);
+    for (auto sk : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        SCOPED_TRACE(sk == DftbSkSet::MioSketch ? "mio" : "3ob");
+        for (bool folded : {false, true})
+        {
+            DFTB2 method{sk};
+            method.set_k_points({.mesh = {3, 1, 1}, .time_reversal = folded});
+            EXPECT_EQ(method.last_electron_count(), 0.);
+            method.calc_stress(frame);
+            EXPECT_TRUE(method.last_occupations().empty());
+            EXPECT_NEAR(method.last_electron_count(), 2., 1e-10);
+        }
+    }
+}
+
 TEST(DFTB2, SetKPointsShiftsAnEvenMeshToGamma)
 {
     // With hopping along x, two points sample 0 and 1/2 with Γ and ±1/4
