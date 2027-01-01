@@ -155,6 +155,7 @@ semiempirical.dftb2-kpoints,semiempirical/multi-k-periodic-dftb2,DFTB+,
 semiempirical.gfn0-forces,semiempirical/gfn0,xtb,--size 256
 semiempirical.gfn1,semiempirical/gfn1,xtb,--size 88
 semiempirical.gfn2,semiempirical/gfn2,xtb,
+semiempirical.gfn2-fermi,semiempirical/gfn2-molecular-fermi-filling,xtb,--size 208 --threads 1
 semiempirical.gfn2-open-shell,semiempirical/gfn2,xtb,--size 384 --threads 1
 semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization,tblite,--variant peptide --size 144 --threads 1
 semiempirical.ipea-forces,semiempirical/ipea-xtb,xtb,--size 256

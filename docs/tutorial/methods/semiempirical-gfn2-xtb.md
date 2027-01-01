@@ -91,7 +91,7 @@ print(warm.last_energy(), warm.last_internal_energy())  # eV for this Frame
 The energy on the Frame and in `last_energy()` is the Helmholtz free
 energy \(A=U-TS\). Both energies use the Frame's units. The density that
 determines the charges, multipoles and D4 interaction includes the thermal
-occupations. The forces are derivatives of \( -A \) at fixed temperature.
+occupations. The forces are the negative gradient of \(A\) at fixed temperature.
 The change of occupations cancels the entropy derivative, so the same
 occupations weight the orbital energies in the overlap force.
 

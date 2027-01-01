@@ -4,6 +4,7 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "gfn1_mixing.h"
 #include "gfn2_lattice.h"
 #include "result_units.h"
 #include "xtb_multipoles.h"
@@ -690,6 +691,7 @@ struct GFN2::Evaluation
     template <bool Reverse = false, class Contract>
     void tiles(Contract contract) const;
     void predict(Channel& channel, int occupied);
+    void thermal_response();
     void shift(bool trial);
     void update_density();
     [[nodiscard]] double residual_of_step() const;
@@ -1288,7 +1290,7 @@ void GFN2::Evaluation::diagonalize(Channel& channel, int columns)
         active = n_ao;
         while (active && occupations[U(active - 1)] == 0.)
             --active;
-        columns = active;
+        columns = std::max(columns, active);
     }
     if (columns == 0)
         return;
@@ -1346,6 +1348,11 @@ void GFN2::Evaluation::predict(Channel& channel, int occupied)
     tiles([&](int i, int rows, int lo, int width) {
         gemm('N', 'N', rows, occupied, width, 1., &H(i, lo), n_ao, occ + lo, n_ao, 0., P.data() + i, n_ao);
     });
+    if (width_eh > 0.)
+    {
+        thermal_response();
+        return;
+    }
     // Apply each block to H using only unchanged columns of Cmat.
     std::copy_n(occ, U(occupied) * U(n_ao), H.data());
     const auto rotate = [&](int first, int count, int columns) {
@@ -1370,6 +1377,54 @@ void GFN2::Evaluation::predict(Channel& channel, int occupied)
         gemm('N', 'T', n_ao, singles, n_paired, -1., occ, n_ao, rotation, singles, 1., H.data() + U(n_paired) * U(n_ao),
              n_ao);
     }
+}
+
+/// Linear response of the Fermi matrix at fixed electron count.
+/// In the orbital basis δP_ij = f[ε_i,ε_j] (δH_ij − δμ δ_ij), with the
+/// derivative replacing the divided difference at degeneracy. The trace
+/// constraint fixes δμ. Only a trial uses this density, never the gradient.
+void GFN2::Evaluation::thermal_response()
+{
+    const auto& C = alpha_channel.orbitals;
+    const auto& eps = alpha_channel.energies;
+    auto& H = alpha_channel.fock;
+    double* lower = m.work_.data();
+    const auto slope = [&](int i) {
+        const double f = occupations[U(i)];
+        return -f * (1. - 0.5 * f) / width_eh;
+    };
+    // P holds ΔH C. Project just the lower triangle in column panels.
+    constexpr int panel = 128;
+    double trace = 0., susceptibility = 0.;
+    for (int j = 0; j < n_ao; j += panel)
+    {
+        const int count = std::min(n_ao - j, panel);
+        linalg::internal::gemm('T', 'N', n_ao - j, count, n_ao, 1., &C(0, j), n_ao, &P(0, j), n_ao, 0.,
+                               lower + U(j) * U(n_ao + 1), n_ao);
+        for (int k = j; k < j + count; ++k)
+        {
+            const double df = slope(k);
+            double* column = lower + U(k) * U(n_ao);
+            trace += df * column[k];
+            susceptibility += df;
+            for (int i = k + 1; i < n_ao; ++i)
+            {
+                const double gap = eps(i) - eps(k);
+                column[i] *=
+                    gap < 1e-6 * width_eh ? 0.5 * (df + slope(i)) : (occupations[U(i)] - occupations[U(k)]) / gap;
+            }
+        }
+    }
+    const double shift = susceptibility == 0. ? 0. : trace / susceptibility;
+    // Store half the diagonal so C L Cᵀ plus its transpose gives P + δP.
+    for (int i = 0; i < n_ao; ++i)
+    {
+        double& diag = lower[U(i) * U(n_ao + 1)];
+        diag = 0.5 * (occupations[U(i)] + slope(i) * (diag - shift));
+    }
+    std::copy_n(C.data(), C.size(), H.data());
+    const double one = 1.;
+    dtrmm_("R", "L", "N", "N", &n_ao, &n_ao, &one, lower, &n_ao, H.data(), &n_ao);
 }
 
 /// Refresh the dispersion shift at least once per decade of residual
@@ -1399,7 +1454,7 @@ void GFN2::Evaluation::update_density()
     using linalg::internal::gemm;
     const double* c = predicting ? alpha_channel.fock.data() : alpha_channel.orbitals.data();
     const int singles = n_occ - n_paired;
-    if (width_eh > 0.)
+    if (width_eh > 0. && !predicting)
     {
         for (int o = 0; o < active; ++o)
         {
@@ -1430,7 +1485,14 @@ void GFN2::Evaluation::update_density()
         }
         if (width_eh > 0.)
         {
-            gemm('N', 'T', rows, width, active, 1., c + i, n_ao, c + lo, n_ao, 0., &P(i, lo), n_ao);
+            if (predicting)
+            {
+                const auto* orbitals = alpha_channel.orbitals.data();
+                gemm('N', 'T', rows, width, active, 1., c + i, n_ao, orbitals + lo, n_ao, 0., &P(i, lo), n_ao);
+                gemm('N', 'T', rows, width, active, 1., orbitals + i, n_ao, c + lo, n_ao, 1., &P(i, lo), n_ao);
+            }
+            else
+                gemm('N', 'T', rows, width, active, 1., c + i, n_ao, c + lo, n_ao, 0., &P(i, lo), n_ao);
             return;
         }
         if (n_paired || !singles)
@@ -1465,11 +1527,10 @@ void GFN2::Evaluation::solve_density()
     for (;;)
     {
         const bool split = n_paired > 0 && n_paired < n_occ;
-        const bool reference =
-            width_eh == 0. && !predicting && previous < local_residual && n_occ > 0 && (n_virt > 0 || split);
+        const bool reference = !predicting && previous < local_residual && n_occ > 0 && (n_virt > 0 || split);
         if (predicting)
         {
-            predict(alpha_channel, n_occ);
+            predict(alpha_channel, width_eh > 0. ? n_ao : n_occ);
             if (polarized() && n_paired)
                 predict(beta_channel, n_paired);
         }
@@ -1510,8 +1571,8 @@ void GFN2::Evaluation::solve_density()
         const auto separated = [&](const Channel& channel, int i) {
             return i == 0 || i == n_ao || channel.energies(i) - channel.energies(i - 1) > 0.01;
         };
-        if (reference && separated(alpha_channel, n_occ) &&
-            separated(polarized() ? beta_channel : alpha_channel, n_paired))
+        if (reference && (width_eh > 0. || (separated(alpha_channel, n_occ) &&
+                                            separated(polarized() ? beta_channel : alpha_channel, n_paired))))
         {
             refresh = std::max(m.tol(), residual * residual);
             predicting = residual < local_residual;
@@ -2380,6 +2441,9 @@ void GFN2::Evaluation::reciprocal_block(std::span<const internal::Wave> waves, b
 
 void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::size_t nbf)
 {
+    // Retain more charge modes when thermal occupations couple distant shells.
+    if (width_eh > 0.)
+        mixer = internal::ChargeMixer(m.mix_beta(), internal::gfn1_history_depth(static_cast<int>(nsh)));
     occupations.resize(nbf);
     m.occupations_.reserve(nbf);
     xyz.resize(nat);
