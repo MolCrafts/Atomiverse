@@ -12,6 +12,7 @@ from ._sites import FixWallLJ93 as FixWallLJ93
 from ._sites import FixWallLJ126 as FixWallLJ126
 from ._sites import VirtualSites as VirtualSites
 from ._spring_self import FixSpringSelf as FixSpringSelf
+from ._voronoi_volume import VoronoiVolume as VoronoiVolume
 
 AdaptiveTimestep = _cpp.AdaptiveTimestep
 CapacitanceChargeFluctuation = _cpp.CapacitanceChargeFluctuation
@@ -45,5 +46,4 @@ FixWallRegion = _cpp.FixWallRegion
 InitVelocity = _cpp.InitVelocity
 PotentialProfile = _cpp.PotentialProfile
 SpeciesDensityProfile = _cpp.SpeciesDensityProfile
-VoronoiVolume = _cpp.VoronoiVolume
 ZeroMomentum = _cpp.ZeroMomentum
