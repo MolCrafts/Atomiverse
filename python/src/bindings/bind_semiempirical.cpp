@@ -431,6 +431,7 @@ void bind_semiempirical(nb::module_& m)
             "threeob", DftbSkSet::ThreeOb,
             "DFTB.org 3ob-3-1 organic CHNO. DFTB0 accepts neutral closed-shell clusters. "
             "DFTB0 also accepts closed-shell ions. "
+            "For neutral closed-shell DFTB2 lattices at 0 K, set_k_points selects a mesh beyond Gamma. "
             "DFTB2 accepts closed-shell molecules and ions, and neutral closed-shell Gamma cells at zero temperature.");
 
     nb::class_<DftbOnsiteIntegral>(
@@ -646,6 +647,7 @@ void bind_semiempirical(nb::module_& m)
              "For threeob, positive charge removes electrons and negative charge "
              "adds them. The singlet count must be even and fit the basis. At positive temperature "
              "energy, forces and stress use the Mermin free energy at fixed electron count. "
+             "Use set_k_points to sample threeob beyond the default Gamma point. "
              "A threeob lattice must be neutral "
              "and closed-shell at 0 K. It uses undamped second-order SCC at Gamma and needs a "
              "NeighborList in a driver.")
@@ -679,6 +681,7 @@ void bind_semiempirical(nb::module_& m)
         .def_prop_ro("u_eff", &DFTB2::u_eff, "Effective Hubbard parameter per atomic number [eV].")
         .def("set_k_points", &DFTB2::set_k_points, nb::arg("k_points"),
              "Sample the Brillouin zone on a MonkhorstPack mesh. More than Gamma "
+             "for a collinear open shell "
              "needs mio with boundary=lattice. At positive electronic temperature, changing "
              "the mesh clears the last results and SCC convergence status.")
         .def_prop_ro("k_points", &DFTB2::k_points, nb::rv_policy::copy, "Monkhorst-Pack mesh; Gamma by default.")

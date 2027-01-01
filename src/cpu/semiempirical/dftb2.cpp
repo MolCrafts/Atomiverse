@@ -84,10 +84,9 @@ void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
     (void)k_points.validate();
     if (boundary_ != DftbBoundary::lattice && !k_points.is_gamma_only())
         throw std::invalid_argument("DFTB2: a cluster has no reciprocal cell; a k mesh needs boundary=lattice");
-    if (sk_set_ == DftbSkSet::ThreeOb && !k_points.is_gamma_only())
-        throw std::invalid_argument("DFTB2: periodic ThreeOb supports only Gamma");
-    if (k_points_ != k_points && electronic_temperature_ > 0)
+    if (k_points_ != k_points && (electronic_temperature_ > 0 || sk_set_ == DftbSkSet::ThreeOb))
     {
+        workspace_->mesh_3ob.reset();
         workspace_->periodic_filling.reset();
         workspace_->spin_species.clear();
         invalidate_results();
@@ -243,7 +242,9 @@ void DFTB2::prepare_neighbor_cell(const Frame& frame) const
     }
     else
     {
-        workspace_->gamma_3ob->prepare_cell(Workspace::cell_in_angstrom(frame));
+        const auto box = Workspace::cell_in_angstrom(frame);
+        workspace_->gamma_3ob->prepare_cell(box);
+        workspace_->prepare_mesh_3ob(box);
     }
 }
 
