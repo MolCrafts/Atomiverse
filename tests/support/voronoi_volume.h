@@ -107,15 +107,15 @@ void check_periodic_slabs()
     // In a unit transverse section the central strip has width w.
     // At |y| = 1/2 - t a periodic copy starts to narrow it with slope
     // 1/g, leaving two triangles of height g*w before the strip closes.
-    constexpr double g = static_cast<ATV::StorageReal>(2e-6);
-    constexpr double t = static_cast<ATV::StorageReal>(3e-6);
-    constexpr double w = g + t * t / g;
-    constexpr double central = w * (1 - 2 * t + g * w);
     f.box = ATV::cpu::Box::orthorhombic(100000, 1, 1);
-    f.span(ATV::kAtom_x)[1] = g;
+    f.span(ATV::kAtom_x)[1] = 2e-6;
+    f.span(ATV::kAtom_y)[1] = 3e-6;
+    const double g = f.span(ATV::kAtom_x)[1];
+    const double t = f.span(ATV::kAtom_y)[1];
     f.span(ATV::kAtom_x)[2] = -g;
-    f.span(ATV::kAtom_y)[1] = t;
     f.span(ATV::kAtom_y)[2] = -t;
+    const double w = g + t * t / g;
+    const double central = w * (1 - 2 * t + g * w);
     const auto tilted = Method{}.volumes(f);
     ASSERT_EQ(tilted.size(), 3u);
     EXPECT_NEAR(tilted[0], central, 1e-9 * central);
