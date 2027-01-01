@@ -407,6 +407,7 @@ semiempirical.dftb2-ps,semiempirical/sk-beyond-h-c-n-o
 semiempirical.dftb2-gbsa,semiempirical/dftb2-molecular-gbsa
 semiempirical.dftb2-shell-scc,semiempirical/molecular-shell-resolved-scc
 semiempirical.dftb2-onsite,semiempirical/on-site-correction
+semiempirical.dftb2-onsite-fermi,semiempirical/on-site-correction
 semiempirical.lc-dftb,semiempirical/molecular-lc-dftb
 semiempirical.lc-dftb-forces,semiempirical/molecular-lc-dftb-forces
 potentials.angle-cosine-shift-exp,force-fields/exponentially-shifted-cosine-angle-cosine-shift-exp

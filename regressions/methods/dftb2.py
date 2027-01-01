@@ -28,9 +28,11 @@ from systems import (
 )
 
 
-def dftb2(boundary: str):
+def dftb2(boundary: str, temperature: float = 0):
     method = atv.semiempirical.DFTB2(
-        atv.semiempirical.DftbSkSet.mio, boundary=getattr(atv.semiempirical.DftbBoundary, boundary)
+        atv.semiempirical.DftbSkSet.mio,
+        boundary=getattr(atv.semiempirical.DftbBoundary, boundary),
+        electronic_temperature=temperature,
     )
     method.set_convergence(1e-11)
     method.set_max_iter(200)
@@ -131,8 +133,8 @@ def dftb2_u_shell():
     return method
 
 
-def dftb2_onsite():
-    method = dftb2("cluster")
+def dftb2_onsite(temperature: float = 0):
+    method = dftb2("cluster", temperature)
     row = atv.semiempirical.DftbOnsiteIntegral
     method.set_onsite_correction(
         [row(1, [0], [0]), row(8, [0, 0.08672, 0.08672, -0.00523], [0, 0.14969, 0.14969, 0.03834])]
@@ -202,6 +204,7 @@ METHODS = [
     Method("dftb2-field", water_box, evaluator(_dftb2_field), frozenset({FORCE, STRESS}), (_SQM,), strain="axes"),
     Method("dftb2-spin-fermi", _tilted_methylene, evaluator(_dftb2_spin_fermi), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-onsite", water, evaluator(dftb2_onsite), _ISOLATED, (_SQM,)),
+    Method("dftb2-onsite-fermi", water, evaluator(lambda: dftb2_onsite(20000)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-sk-import", water, evaluator(_dftb2_sk_import), _ISOLATED, (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d4", methanoate, evaluator(_dftb2_d4), frozenset({FORCE, SYMMETRY}), (_SQM,)),

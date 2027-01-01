@@ -2,12 +2,12 @@
 
 The [Domínguez, Niehaus and Frauenheim correction](https://doi.org/10.1021/acs.jpca.5b01732)
 lets a valence shell polarize even at fixed atomic charge. Use a restricted
-mio-1-1 cluster at 0 K with H, C, N or O. Supply both parallel and opposite
+mio-1-1 cluster with atomic SCC and H, C, N or O. Supply both parallel and opposite
 spin integrals in Hartree for every species, including explicit zeros for H.
 Each matrix is symmetric and flattened in row order
 \(ss,sp,ps,pp\) for C, N and O, or just \(ss\) for H. Both \(ss\) entries
-must be zero. The option excludes Hubbard U, periodic dispersion, stress
-and time-dependent response.
+must be zero. The option excludes long-range exchange, both forms of
+Hubbard U, periodic D3, stress and time-dependent response.
 
 ```python
 import atomiverse as atv
@@ -39,10 +39,35 @@ method.set_onsite_correction(
 forces = method.calc_forces(frame)  # eV/Å
 energy = method.last_energy()  # eV
 charges = method.last_charges()  # e
+rows = method.onsite_correction  # keep a copy for the thermal example
 method.set_onsite_correction(None)
 method.calc_energy(frame)
 print(energy - method.last_energy())  # relaxed energy change in eV
 ```
+
+To see fractional occupations, reuse the water geometry and integrals above
+at an electronic temperature of 20,000 K. Converge each state separately
+at the same temperature and electron count.
+
+```python
+hot = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster, electronic_temperature=20000)
+hot.set_convergence(1e-11)
+hot.set_max_iter(300)
+hot.calc_energy(frame)
+free_off = hot.last_energy()  # eV
+hot.set_onsite_correction(rows)
+forces = hot.calc_forces(frame)  # eV/Å
+print(hot.last_energy() - free_off)  # relaxed free energy change in eV
+print(hot.last_internal_energy(), hot.last_entropy())  # eV, k_B
+print(hot.last_occupations(), hot.last_charges())  # e
+```
+
+Above 0 K, each SCC iteration uses the Fermi occupations of the shifted
+levels to form the density. The correction contributes to the internal
+energy \(U\). The Frame reports the Mermin free energy \(F=U-TS\), and
+the forces are \(-\nabla F\) at fixed electron count and temperature.
+See [Electronic temperature](#electronic-temperature) for the units and
+the cancellation of the occupation derivative.
 
 The read-only `onsite_correction` property gives a copy of the table.
 Changing it through the setter clears charge prediction history.
