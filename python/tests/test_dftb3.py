@@ -329,3 +329,36 @@ def test_hessian_uses_borrowed_method(mobile_water):
     assert result.hessian.shape == (9, 9)
     assert len(result.frequencies) == 3
     assert 0 < method.last_scc_iterations() <= method.max_iter
+
+
+@needs("ATV_BUILD_PATH")
+def test_string_preserves_each_evaluated_charge_column(mobile_water):
+    end = mobile_water.copy()
+    end["atoms"]["x"][1] += 0.08
+    path = atv.path.StringMethod(3, max_iter=1)
+    path.set_evaluator(_threeob())
+    path.run(mobile_water, end)
+    for i in range(3):
+        _check_snapshot(path.image(i))
+
+
+@needs("ATV_BUILD_PATH")
+def test_eigenvector_following_exports_charges_before_hessian_probes(mobile_water):
+    search = atv.path.EigenvectorFollowing()
+    search.set_evaluator(_threeob())
+    search.run(mobile_water, 0)
+    _check_snapshot(mobile_water)
+
+
+@needs("ATV_BUILD_PATH")
+def test_irc_retains_charges_for_each_bent_water(mobile_water):
+    # Both signs of the bend lower the energy of linear water.
+    atoms = mobile_water["atoms"]
+    atoms["x"][:] = [5.0, 5.96, 4.04]
+    atoms["y"][:] = atoms["z"][:] = 5.0
+    path = atv.path.Irc(max_steps=1)
+    path.set_evaluator(_threeob())
+    path.run(mobile_water, np.array([0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0]))
+    for image in (path.forward_image, path.backward_image):
+        _check_snapshot(image(0))
+        _check_snapshot(image(1))
