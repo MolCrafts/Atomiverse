@@ -187,6 +187,8 @@ def test_periodic_fermi_failed_solve(hydrogen):
     assert not method.last_electron_count() and not method.last_entropy()
     assert len(method.last_occupations()) == len(method.last_charges()) == 0
     assert np.isnan([method.last_energy(), method.last_internal_energy()]).all()
+    with pytest.raises(RuntimeError, match="periodic calc_energy"):
+        method.bands([[0, 0, 0]])
 
 
 def _periodic_water(cell, xyz, cutoff, mode):
@@ -379,11 +381,15 @@ def test_bands_use_converged_snapshot_and_frame_units(hydrogen):
     np.testing.assert_allclose(method.bands(path) * 27.211386245988, ev, rtol=1e-10)
     method.calc_energy(hydrogen)
     charges = method.last_charges()
+    occupations = method.last_occupations()
     energy = method.last_energy()
     hydrogen["atoms"]["x"][1] = 1.1
     np.testing.assert_array_equal(method.bands(path[::-1].tolist()), ev[::-1])
     np.testing.assert_array_equal(method.last_charges(), charges)
+    np.testing.assert_array_equal(method.last_occupations(), occupations)
     assert method.last_energy() == energy
+    with pytest.raises(TypeError):
+        method.bands([[0, 0]])
     with pytest.raises(ValueError, match="nonempty"):
         method.bands([])
     with pytest.raises(ValueError, match="finite"):

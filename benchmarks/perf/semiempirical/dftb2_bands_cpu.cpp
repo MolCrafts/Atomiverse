@@ -19,6 +19,13 @@ using namespace atv_perf;
 
 // atv_perf run --case semiempirical.dftb2-bands-cpu --size 11 --threads 1 --steps 1
 // mio-1-1, 300 K, Gamma SCC to 1e-10 e, Ewald 1e-11. Time the path after SCC.
+// AMD EPYC 9754, 242 carbon atoms, 968 bands at 40 points. One active thread
+// per program, best of five alternating pairs after a warm-up pair. Python
+// bands(path) took 18.13957 s (99.99% CPU). DFTB+ 26.1 Klines with
+// ReadInitialCharges and one diagonalization per point took 47.51457 s
+// (99.67% CPU). Including the initial SCC, 18.49637 s and 48.33383 s.
+// Maximum error over all results.tag eigenvalues was 2.1e-12 eV or less.
+// The next size (288 atoms) exceeded the 120 s limit in the reference warm-up.
 ATV_PERF_CASE(s, {"semiempirical.dftb2-bands-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
