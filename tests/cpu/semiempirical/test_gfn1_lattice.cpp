@@ -118,12 +118,16 @@ TEST(Gfn1Lattice, CalcForcesCountsImagesOnceAtEwaldSplit)
             for (int i = 0; i < frame.nlocal(); ++i)
             {
                 const int water = i / 3;
+                const int column = water / layers;
+                const int ix = column / 2;
+                const int iy = column % 2;
+                const int iz = water % layers;
                 const auto& r = xyz[i % 3];
                 frame.span(kAtom_tag)[i] = i + 1;
                 frame.span(kAtom_atomic_number)[i] = i % 3 == 0 ? 8 : 1;
-                frame.span(kAtom_x)[i] = (r[0] - 1.2) + a * (water / layers / 2);
-                frame.span(kAtom_y)[i] = (r[1] - 1.2) + a * (water / layers % 2);
-                frame.span(kAtom_z)[i] = (r[2] - 1.2) + a * (water % layers);
+                frame.span(kAtom_x)[i] = (r[0] - 1.2) + a * ix;
+                frame.span(kAtom_y)[i] = (r[1] - 1.2) + a * iy;
+                frame.span(kAtom_z)[i] = (r[2] - 1.2) + a * iz;
             }
             GFN1 method(0, 1, 0., DftbBoundary::lattice);
             method.set_convergence(1.e-9);
