@@ -1,8 +1,11 @@
 /// @file tests/cpu/semiempirical/test_dftb2_scc.cpp
 /// @brief Unit tests of the Γ charge loop of DFTB2 (src/cpu/semiempirical/dftb2_scc.cpp).
 
+#include <array>
 #include <cmath>
+#include <optional>
 #include <stdexcept>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -12,6 +15,7 @@
 
 #include "cpu/semiempirical/dftb2_helpers.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
+#include "support/reference.h"
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
@@ -76,4 +80,113 @@ TEST(DFTB2, ForcesMatchesDftbPlusH2Energy)
     dftb.calc_forces(f);
     constexpr double kPin = -18.36635052;
     EXPECT_NEAR(dftb.last_energy(), kPin, 5e-3);
+}
+
+namespace
+{
+using Cartesian = std::array<double, 3>;
+
+struct FieldResult
+{
+    double energy;
+    std::vector<double> charges;
+    std::vector<Cartesian> forces;
+
+    void read(atv_test::Reference& in) { in(energy, charges, forces); }
+};
+
+// DFTB+ 26.1, parser 12, molecular SCC 1e-10 e at 0 K, H=s, C/O=p.
+// results.tag extrapolated0_energy, gross_atomic_charges and forces for each geometry
+// below, in order: no field, ElectricField.External ±(0.04,-0.08,0.08) V/Å.
+// Cartesian origin (0,0,0). Convert with 1.8897261245650618 Bohr/Å and
+// 27.211386245988 eV/Ha. The bounds include SCC and interpolation error.
+TEST(DFTB2, SetElectricFieldMatchesMolecularEnergyShiftsChargesAndForces)
+{
+    using Fields = std::array<FieldResult, 3>;
+    const auto pins = atv_test::Reference::load<std::array<std::array<Fields, 3>, 2>>("dftb2_field");
+    constexpr std::array sets{DftbSkSet::MioSketch, DftbSkSet::ThreeOb};
+    constexpr std::array signs{0., 1., -1.};
+    for (std::size_t set = 0; set < sets.size(); ++set)
+    {
+        SCOPED_TRACE(set);
+        DFTB2 method{sets[set], DftbBoundary::cluster};
+        method.set_convergence(1e-10);
+        method.set_max_iter(300);
+        const auto check = [&](const std::vector<int>& species, const std::vector<Cartesian>& xyz, const Fields& refs) {
+            const auto n = species.size();
+            ASSERT_EQ(xyz.size(), n);
+            cpu::Frame frame(static_cast<int>(n));
+            frame.box = cpu::Box::cubic(6.);
+            for (std::size_t a = 0; a < n; ++a)
+            {
+                frame.span(kAtom_atomic_number)[a] = species[a];
+                frame.span(kAtom_x)[a] = xyz[a][0];
+                frame.span(kAtom_y)[a] = xyz[a][1];
+                frame.span(kAtom_z)[a] = xyz[a][2];
+            }
+            std::optional<double> baseline;
+            for (int state : {0, 1, 2, 0})
+            {
+                SCOPED_TRACE(state);
+                const auto& pin = refs[state];
+                const double sign = signs[state];
+                method.set_electric_field({sign * .04, -sign * .08, sign * .08});
+                method.calc_forces(frame);
+                const double energy = method.last_energy();
+                EXPECT_NEAR(energy, pin.energy, 1e-5);
+                if (!baseline)
+                    baseline = energy;
+                EXPECT_NEAR(energy - *baseline, pin.energy - refs[0].energy, 1e-5);
+                ASSERT_EQ(pin.charges.size(), n);
+                ASSERT_EQ(pin.forces.size(), n);
+                for (std::size_t a = 0; a < n; ++a)
+                {
+                    EXPECT_NEAR(frame.span(kAtom_charge)[a], pin.charges[a], 1e-5);
+                    EXPECT_NEAR(frame.span(kAtom_fx)[a], pin.forces[a][0], 1e-4);
+                    EXPECT_NEAR(frame.span(kAtom_fy)[a], pin.forces[a][1], 1e-4);
+                    EXPECT_NEAR(frame.span(kAtom_fz)[a], pin.forces[a][2], 1e-4);
+                }
+                // At fixed laboratory field, affine strain gives sym(F R^T)/volume.
+                const auto stress = method.calc_stress(frame);
+                constexpr std::array<int, 6> row{0, 1, 2, 0, 0, 1};
+                constexpr std::array<int, 6> col{0, 1, 2, 1, 2, 2};
+                for (int v = 0; v < 6; ++v)
+                {
+                    const int i = row[v];
+                    const int j = col[v];
+                    double virial = 0.;
+                    for (std::size_t a = 0; a < n; ++a)
+                        virial += .5 * (pin.forces[a][i] * xyz[a][j] + pin.forces[a][j] * xyz[a][i]);
+                    EXPECT_NEAR(stress[v], virial / frame.box.volume(), 1e-5);
+                }
+            }
+        };
+        std::vector<Cartesian> water{{0, 0, 0}, {.757, 0, .586}, {-.742, .062, .612}};
+        check({8, 1, 1}, water, pins[set][0]);
+        check({6, 8}, {{.2, .3, -.5}, {1.23, .02, -.11}}, pins[set][1]);
+        auto dimer = water;
+        for (auto [x, y, z] : water)
+            dimer.push_back({x + 1.98, y + .1, z + 2.02});
+        check({8, 1, 1, 8, 1, 1}, dimer, pins[set][2]);
+    }
+}
+} // namespace
+
+TEST(DFTB2, SetElectricFieldUsesFixedOriginForOpenShellIon)
+{
+    // H2+ has total force Q E. Translating along y changes the potential
+    // energy by -Q E_y dy while the internuclear separation stays fixed.
+    auto frame = qm::make_h2(1.05);
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster, 1, 2};
+    method.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+    method.set_convergence(1e-10);
+    method.set_electric_field({.04, -.08, .08});
+    method.calc_forces(frame);
+    const double before = method.last_energy();
+    EXPECT_NEAR(frame.span(kAtom_fx)[0] + frame.span(kAtom_fx)[1], .04, 1e-10);
+    EXPECT_NEAR(frame.span(kAtom_fy)[0] + frame.span(kAtom_fy)[1], -.08, 1e-10);
+    EXPECT_GT(frame.span(kAtom_charge)[1], frame.span(kAtom_charge)[0]);
+    frame.span(kAtom_y)[0] = frame.span(kAtom_y)[1] = 2.;
+    method.calc_energy(frame);
+    EXPECT_NEAR(method.last_energy() - before, .16, 1e-10);
 }
