@@ -1,0 +1,221 @@
+/// @file cpu/semiempirical/dftb3_method.h
+/// @brief Declaration of the SCC-DFTB3 method. Include dftb3.h to use it.
+#pragma once
+
+#include <array>
+#include <memory>
+#include <optional>
+#include <string>
+#include <variant>
+
+#include "atomiverse/cpu/component/qm_evaluator.h"
+#include "atomiverse/cpu/component/semiempirical.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_hubbard_derivs.h"
+#include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/semiempirical/scc_controls.h"
+
+namespace ATV::cpu::semiempirical
+{
+
+/// @brief SCC-DFTB3 energy (+ optional analytic nuclear forces) for H/C/N/O.
+///
+/// Third-order self-consistent-charge DFTB (Gaus et al., J. Chem. Theory
+/// Comput. **7**, 931 (2011), DOI 10.1021/ct100684s) on top of the
+/// Elstner DFTB2 skeleton: electronic tight-binding + second-order SCC +
+/// third-order charge fluctuation (\(U^{\mathrm{d}}\), \(\Gamma_{AB}\)) +
+/// pair repulsive. Integrals, onsite energies and Hubbard \(U\) come from
+/// static 3ob-3-1 or mio-style tables. Third-order Hubbard derivatives
+/// \(U^{\mathrm d}=dU/dq\) are **not** in those tables: supply them explicitly.
+/// An unsupported element or missing pair throws.
+///
+/// The SCC potential is the exact derivative
+/// \f$V_A=\partial(E^{(2)}+E^{(3)})/\partial\Delta q_A\f$, so the band
+/// energy double-counts by \f$E^{(2)}+2E^{(3)}\f$ (Euler:
+/// \f$\sum_A\Delta q_A V_A = 2E^{(2)}+3E^{(3)}\f$). Both live in
+/// `internal/dftb3_scc.h`.
+///
+/// Nuclear forces are the **closed-form** gradient at the converged SCC
+/// density — Hellmann–Feynman \f$\partial H^0/\partial R\f$, Pulay
+/// \f$-W\,\partial S/\partial R\f$ with the energy-weighted density
+/// \f$W_{\mu\nu}=\sum_o n_o\varepsilon_o C_{\mu o}C_{\nu o}\f$, the SCC shift
+/// on \f$\partial S/\partial R\f$, the fixed-Δq
+/// \f$\partial(E^{(2)}+E^{(3)})/\partial R\f$ (both the \f$\gamma\f$ and the
+/// non-symmetric \f$\Gamma\f$ radial derivatives), and the pair repulsive
+/// gradient. Because \f$H=\partial E/\partial P\f$ exactly, the density is stationary and no
+/// coupled-perturbed charge response is needed.
+///
+/// **ThreeOb:** The default cluster ignores the Frame cell. Select
+/// DftbBoundary::lattice for full 3D sampling (Γ by default), Ewald electrostatics,
+/// image-summed orbitals and repulsion, and configurable DampXH. Both use
+/// neutral closed shells and publish gross Mulliken charges.
+///
+/// **MioSketch PBC:** Γ-point lattice-image walk for H⁰/S, γ/Γ, repulsive, and analytic
+/// forces (same shape as DFTB2 MioSketch). Closed shell only; no multi-k,
+/// no cell stress, no dispersion.
+///
+/// Frame positions, energies, charges and forces follow the run unit style,
+/// and so do last_energy(), last_e2() and last_e3().
+///
+/// @code
+///   cpu::semiempirical::DFTB3 dftb3{cpu::semiempirical::DftbSkSet::ThreeOb};
+///   dftb3.set_hubbard_derivatives(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
+///   dftb3.set_hydrogen_damping(3.5);
+///   dftb3.calc_forces(frame);
+///   eval.on(evaluate::Phase::evaluate).add(std::move(dftb3));
+/// @endcode
+class DFTB3 : public cpu::Semiempirical,
+              public cpu::QmEvaluator,
+              public cpu::NeighborConsumer,
+              public ATV::semiempirical::SccControls
+{
+  public:
+    /// @brief DFTB3.
+    /// @param sk_set Slater–Koster parameter set: ThreeOb as an isolated
+    ///        cluster, or MioSketch in its image sum. MioSketch with the 3ob
+    ///        \(U^{\mathrm d}\) mixes two sets and matches no published
+    ///        parameterization.
+    explicit DFTB3(DftbSkSet sk_set);
+
+    /// @brief Select a 3ob cluster or three-dimensional lattice with Ewald SCC.
+    /// @param sk_set Slater–Koster set.
+    /// @param boundary Spatial boundary. MioSketch only accepts lattice.
+    DFTB3(DftbSkSet sk_set, DftbBoundary boundary);
+
+    /// @brief Slater–Koster parameter set.
+    /// @return Set given at construction.
+    [[nodiscard]] DftbSkSet sk_set() const;
+    /// @brief Spatial boundary.
+    /// @return Cluster or three-dimensional lattice.
+    [[nodiscard]] DftbBoundary boundary() const;
+
+    using Sampling = std::variant<ATV::electronic::MonkhorstPack, ATV::electronic::KPointList>;
+    /// @brief Set the Brillouin-zone quadrature for a periodic 3ob cell at zero temperature.
+    /// @param sampling Regular mesh or explicit fractional coordinates with nonnegative relative weights.
+    void set_k_points(Sampling sampling);
+    /// @return Configured sampling, defaulting to Γ alone.
+    [[nodiscard]] const Sampling& k_points() const;
+    /// @return Full image consumer for sampling beyond a single Γ point.
+    [[nodiscard]] inline const cpu::NeighborConsumer* as_neighbor_consumer() const override;
+    /// @return Required reach for screening, Ewald and orbital images [Å].
+    [[nodiscard]] AccReal neighbor_cutoff() const override;
+    /// @return Both directions of the periodic image rows.
+    [[nodiscard]] inline NeighborListMode neighbor_list_mode() const override;
+    /// @return Image positions and identities read by the periodic mesh.
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
+    /// @brief Convert the cutoff to the list owner's length units.
+    /// @param run Unit system of the attached driver.
+    /// @return Scale from Å to run length.
+    [[nodiscard]] inline units::Conversion cutoff_conversion(const units::UnitSystem& run) const override;
+
+    /// @brief Set short-range screening for 3ob pairs containing hydrogen, including H–H.
+    /// @param exponent Finite positive dimensionless exponent (default 4 for 3ob).
+    ///        std::nullopt disables damping while retaining full third order.
+    /// @throws std::invalid_argument for an invalid exponent or enabling damping on MioSketch.
+    void set_hydrogen_damping(std::optional<double> exponent);
+    /// @brief Hydrogen damping for both charge orders.
+    /// @return Dimensionless exponent or std::nullopt for undamped screening.
+    [[nodiscard]] std::optional<double> hydrogen_damping() const;
+
+    /// @brief Set the Hubbard derivatives \(U^{\mathrm d}=dU/dq\). Every
+    ///        element of an evaluated Frame needs one; there is no default.
+    /// @param derivatives_ha Value per atomic number [Ha], finite. Zero marks
+    ///        an element without a value, except that an explicit all-zero table
+    ///        selects the second-order limit for a ThreeOb cluster. The published 3ob-3-1 table is
+    ///        `basis_data::k3obHubbardDerivsHa`.
+    /// @throws std::invalid_argument for a non-finite value.
+    void set_hubbard_derivatives(const std::array<double, 96>& derivatives_ha);
+    /// @brief Hubbard derivatives by atomic number.
+    /// @return The supplied table [Ha], including explicit zeros, or std::nullopt before it is set.
+    [[nodiscard]] const std::optional<std::array<double, 96>>& hubbard_du_ha() const;
+
+    /// @brief Vertical singlets of a neutral closed-shell ThreeOb cluster, with the full SCC charge Hessian.
+    /// @param frame Atomic numbers and positions in Frame units. Frame and last results are preserved.
+    /// @param n_states Number of lowest roots, at least one.
+    /// @param n_occ_window Highest occupied orbitals to retain (zero selects all).
+    /// @param n_virt_window Lowest virtual orbitals to retain (zero selects all).
+    /// @return Energies [eV], transition dipoles [e·Å], oscillator strengths and dense response (up to 512 pairs).
+    /// @throws std::invalid_argument if the Hubbard derivative table is missing or incomplete.
+    /// @throws std::runtime_error if an orbital gap or a requested Casida eigenvalue ω² is zero or negative.
+    [[nodiscard]] TdDftbResult td_casida(const Frame& frame, int n_states, int n_occ_window = 0,
+                                         int n_virt_window = 0) const;
+
+    /// @brief Component name token `"dftb3"` (dimensionless).
+    [[nodiscard]] inline std::string name() const override;
+
+    /// @brief Replace the energy and gross charges, preserving forces.
+    /// @param frame Atomic numbers and positions in Frame units.
+    /// @return Total energy [Hartree] and iterations of the converged solve.
+    ATV::electronic::EnergyResult calc_energy(Frame& frame) override;
+    using cpu::Semiempirical::calc_energy;
+    /// @brief Replace energy, gross charges and nuclear forces.
+    /// @param frame Atomic numbers and positions in Frame units.
+    void calc_forces(Frame& frame) override;
+
+    /// @brief Analytic mechanical stress of a periodic ThreeOb cell at Gamma.
+    /// @param frame Atomic numbers, positions and periodic cell in Frame units.
+    /// Replaces energy, gross charges and the extensive virial (stress times volume)
+    /// in Frame units. Leaves nuclear forces unchanged.
+    /// @return Minus the energy derivative with respect to strain per volume in
+    /// Frame pressure units (eV/Å³ for electronic), ordered xx, yy, zz, xy, xz, yz.
+    /// @throws std::invalid_argument for a cluster, MioSketch or sampling beyond Gamma.
+    std::array<double, 6> calc_stress(Frame& frame);
+
+    /// @brief Prepare 3ob matrices, force scratch and the nested SCC plan.
+    /// @param ctx Driver frame and parent runtime.
+    void build(const BuildContext& ctx) override;
+
+    /// @brief Release the 3ob plan and its storage.
+    /// @param ctx Driver teardown context.
+    void destroy(const DestroyContext& ctx) override;
+
+    /// @brief One SCC-DFTB3 evaluation; adds `kEnergy` in Frame units.
+    ///
+    /// A force request also adds \(F=-\nabla E\) in Frame units.
+    ///
+    /// @param ctx Driver launch context (non-owning `frame` + services).
+    /// @throws std::invalid_argument when an element has no Hubbard
+    ///         derivative or when the Frame is empty.
+    /// @throws std::runtime_error on SCC nonconvergence.
+    void launch(const LaunchContext& ctx) override;
+
+    [[nodiscard]] inline std::string qm_evaluator_name() const override;
+    /// @brief Prepare the 3ob storage with an SCC plan of its own: nothing stays
+    ///        attached to the Runtime of the coupling.
+    /// @param qm_ctx Build context with the private QM frame.
+    inline void prepare(const BuildContext& qm_ctx) override;
+    inline void evaluate(const LaunchContext& qm_ctx) override;
+
+    /// @brief Last second-order SCC double-counting term \(E^{(2)}\) in the
+    ///        units of last_energy().
+    [[nodiscard]] double last_e2() const;
+
+    /// @brief Last third-order term \(E^{(3)}\) in the units of last_energy().
+    [[nodiscard]] double last_e3() const;
+
+    /// @brief SCC residual max|Δq_out − Δq_in| at exit [e]; below `tol()`
+    ///        whenever `launch` returned (it throws otherwise).
+    [[nodiscard]] double last_scc_residual() const;
+
+  private:
+    Sampling sampling_;
+    bool mesh_ = false;
+    struct Molecular;
+    std::shared_ptr<Molecular> workspace_;
+    [[nodiscard]] const std::array<double, 96>& require_derivatives_(const Frame& frame) const;
+    void prepare_(Frame& frame, Runtime* host);
+    void evaluate_(Frame& frame, bool want_forces, const LaunchContext* launch_ctx,
+                   std::array<double, 6>* stress = nullptr);
+    double molecular(Frame& frame, const std::array<double, 96>& derivatives, bool want_forces,
+                     const LaunchContext* launch_ctx, std::array<double, 6>* stress = nullptr);
+    double e2_ = 0;
+    double e3_ = 0;
+    double scc_residual_ = 0;
+    bool warned_mixed_set_ = false;
+    DftbSkSet sk_set_;
+    DftbBoundary boundary_;
+    std::optional<double> hydrogen_damping_;
+    std::optional<std::array<double, 96>> hubbard_du_ha_;
+};
+
+} // namespace ATV::cpu::semiempirical
