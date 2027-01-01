@@ -16,6 +16,11 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 
+#ifdef ATV_HAS_EVALUATE
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#endif
+
 #include "cpu/semiempirical/dftb2_helpers.h"
 #include "cpu/semiempirical/dftb2_predictor_probe.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
@@ -85,6 +90,78 @@ TEST(DFTB2, ForcesMatchesDftbPlusH2Energy)
     constexpr double kPin = -18.36635052;
     EXPECT_NEAR(dftb.last_energy(), kPin, 5e-3);
 }
+
+#ifdef ATV_HAS_EVALUATE
+TEST(DFTB2, EvaluateFindsMolecularNeighborsAcrossCellFace)
+{
+    // CO at the DFTB+ distance. The faces of the cell cut the bond in the last two positions.
+    auto carbon_monoxide = [](double x) {
+        auto frame = qm::make_h2(1.14);
+        frame.box = cpu::Box::cubic(16.);
+        frame.span(kAtom_x)[0] = x;
+        frame.span(kAtom_x)[1] = x + 1.14;
+        frame.span(kAtom_atomic_number)[0] = 6;
+        frame.span(kAtom_atomic_number)[1] = 8;
+        return frame;
+    };
+    auto shell = [] {
+        DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
+        method.set_shell_resolved_scc(true);
+        return method;
+    };
+    auto hubbard = [&] {
+        auto method = shell();
+        std::array<double, 96> u{};
+        u[8] = 4.;
+        method.set_spin({}, false, u);
+        return method;
+    };
+    auto radical = [] {
+        DFTB2 method{DftbSkSet::ThreeOb, DftbBoundary::cluster, 1, 2};
+        method.set_spin(basis_data::kDftbSpinConstantsPbeHa, true);
+        return method;
+    };
+    auto check = [&](const char* name, auto make) {
+        SCOPED_TRACE(name);
+        auto whole = carbon_monoxide(3.);
+        auto direct = make();
+        direct.set_convergence(1e-12);
+        direct.set_max_iter(300);
+        direct.calc_forces(whole);
+        auto run = [&](double x, double reach) {
+            auto frame = carbon_monoxide(x);
+            auto method = make();
+            method.set_convergence(1e-12);
+            method.set_max_iter(300);
+            cpu::Evaluate driver;
+            driver.set_units("metal");
+            driver.set_neighbor(cpu::NeighborList<>{reach, 0.1});
+            driver.set_evaluator_ref(method);
+            driver.run(frame);
+            return frame;
+        };
+        for (double x : {3., -0.32, 15.68})
+        {
+            SCOPED_TRACE(x);
+            const auto frame = run(x, 2.);
+            EXPECT_NEAR(frame.meta.get(kEnergy), whole.meta.get(kEnergy), 1e-9);
+            // The driver sorts the atoms by position, so match them by element.
+            const int swapped = frame.span(kAtom_atomic_number)[0] == 8;
+            for (int i = 0; i < 2; ++i)
+            {
+                const int row = i ^ swapped;
+                EXPECT_NEAR(frame.span(kAtom_charge)[row], whole.span(kAtom_charge)[i], 1e-9);
+                for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                    EXPECT_NEAR(frame.span(key)[row], whole.span(key)[i], 1e-8);
+            }
+            EXPECT_ANY_THROW(run(x, 0.5));
+        }
+    };
+    check("shell SCC", shell);
+    check("shell SCC with Hubbard U", hubbard);
+    check("3ob radical", radical);
+}
+#endif
 
 TEST(DFTB2, SetShellResolvedSccDetectsRedistributionAtFixedAtomicCharge)
 {
