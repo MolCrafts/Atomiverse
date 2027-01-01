@@ -140,13 +140,13 @@ void Dftb0Lattice::reserve(const Frame& frame, double reach)
 
 bool Dftb0Lattice::representative(int a, int b, const Image& n) { return a < b || (a == b && n > Image{}); }
 
-double Dftb0Lattice::assemble(const LaunchContext& ctx, double length)
+double Dftb0Lattice::assemble(const LaunchContext& ctx, double length, double frame_cutoff)
 {
     const auto& f = ctx.frame;
     const auto& md = ctx.runtime.md;
     const auto* list = md.full_pair_list;
     const double reach = cutoff(threeob_.empty() ? DftbSkSet::MioSketch : DftbSkSet::ThreeOb);
-    if (!list || list->inum != f.nlocal() || !(list->cutoff >= reach / length))
+    if (!list || list->inum != f.nlocal() || !(list->cutoff >= frame_cutoff))
         throw std::runtime_error("DFTB0: register a full NeighborList covering the selected table cutoff");
     if (f.nghost() && (!md.image_owner || md.image_owner_rows != f.n_total()))
         throw std::runtime_error("DFTB0: lattice requires local image owners");
@@ -463,10 +463,11 @@ void Dftb0Lattice::differentiate(std::vector<double>& fx, std::vector<double>& f
     }
 }
 
-double Dftb0Lattice::solve(const LaunchContext& ctx, double length, bool derivatives, std::vector<double>& charges,
-                           std::vector<double>& fx, std::vector<double>& fy, std::vector<double>& fz)
+double Dftb0Lattice::solve(const LaunchContext& ctx, double length, double frame_cutoff, bool derivatives,
+                           std::vector<double>& charges, std::vector<double>& fx, std::vector<double>& fy,
+                           std::vector<double>& fz)
 {
-    long double energy = assemble(ctx, length);
+    long double energy = assemble(ctx, length, frame_cutoff);
     for (std::size_t a = 0; a + 1 < offsets_.size(); ++a)
         charges[a] = threeob_.empty() ? el_[a]->n_val : threeob_[a]->n_val;
     for (std::size_t ik = 0; ik < points_.size(); ++ik)

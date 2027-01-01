@@ -52,6 +52,25 @@ namespace
 using basis_data::DftbElementRow;
 using basis_data::kDftbElements;
 
+constexpr auto bohr = units::PhysicalUnits::from_style(units::Style::electron).length();
+
+// The driver checks coverage before binding the next Frame. Convert directly
+// from the table unit so a previous Frame cannot round an exact cutoff up.
+class LatticeRows final : public NeighborConsumer
+{
+  public:
+    explicit LatticeRows(DftbSkSet set) : reach_(internal::Dftb0Lattice::cutoff(set) / units::kBohrInAngstrom) {}
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return reach_; }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override
+    {
+        return {bohr, run.physical().length()};
+    }
+
+  private:
+    double reach_;
+};
+
 const DftbElementRow& element_row(int z)
 {
     for (const auto& kDftbElement : kDftbElements)
@@ -777,25 +796,27 @@ void DFTB0::set_k_points(const ATV::electronic::MonkhorstPack& points)
 
 const NeighborConsumer* DFTB0::as_neighbor_consumer() const
 {
-    if (boundary_ == DftbBoundary::lattice || sk_set_ == DftbSkSet::ThreeOb || charge_ != 0 ||
-        electronic_temperature_ > 0)
+    if (boundary_ == DftbBoundary::lattice)
+    {
+        static const LatticeRows mio(DftbSkSet::MioSketch);
+        static const LatticeRows threeob(DftbSkSet::ThreeOb);
+        return sk_set_ == DftbSkSet::ThreeOb ? &threeob : &mio;
+    }
+    if (sk_set_ == DftbSkSet::ThreeOb || charge_ != 0 || electronic_temperature_ > 0)
         return this;
     return nullptr;
 }
 
 AccReal DFTB0::neighbor_cutoff() const
 {
-    if (!as_neighbor_consumer() || (boundary_ == DftbBoundary::lattice && !workspace_))
-        return 0.;
-    const double reach = internal::Dftb0Lattice::cutoff(sk_set_);
-    if (boundary_ == DftbBoundary::cluster)
-        return reach;
-    return units::Conversion{workspace_->frame_length, Workspace::angstrom}.inverse(reach);
+    if (boundary_ == DftbBoundary::lattice)
+        return workspace_ ? units::convert(as_neighbor_consumer()->neighbor_cutoff(), bohr, workspace_->frame_length)
+                          : 0.;
+    return as_neighbor_consumer() ? internal::Dftb0Lattice::cutoff(sk_set_) : 0.;
 }
 
 units::Conversion DFTB0::cutoff_conversion(const units::UnitSystem& run) const
 {
-    // A driver validates coverage before build() prepares the next Frame.
     if (workspace_ && workspace_->lattice)
         return {workspace_->frame_length, run.physical().length()};
     return run.length_from_angstrom;
@@ -948,8 +969,8 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
                 }
                 return;
             }
-            work.energy =
-                work.lattice->solve(ctx, length, want_forces || stress, work.charges, work.fx, work.fy, work.fz);
+            work.energy = work.lattice->solve(ctx, length, neighbor_cutoff(), want_forces || stress, work.charges,
+                                              work.fx, work.fy, work.fz);
         };
         if (run)
         {

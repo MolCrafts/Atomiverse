@@ -50,8 +50,9 @@ class Dftb0Lattice
         }
     }
     static void add_virial(Tensor& virial, const Vector& g, const Vector& d);
-    double solve(const LaunchContext& ctx, double length, bool derivatives, std::vector<double>& charges,
-                 std::vector<double>& fx, std::vector<double>& fy, std::vector<double>& fz);
+    double solve(const LaunchContext& ctx, double length, double frame_cutoff, bool derivatives,
+                 std::vector<double>& charges, std::vector<double>& fx, std::vector<double>& fy,
+                 std::vector<double>& fz);
     [[nodiscard]] const auto& bands() const { return bands_; }
     [[nodiscard]] const auto& virial() const { return virial_; }
 
@@ -86,7 +87,7 @@ class Dftb0Lattice
         std::vector<int> iwork;
         void diagonalize(int n, int occupied, double* eps);
     };
-    double assemble(const LaunchContext& ctx, double length);
+    double assemble(const LaunchContext& ctx, double length, double frame_cutoff);
     template <class T>
     void unpack(std::size_t ik, T* h, T* s);
     template <class T>

@@ -99,6 +99,22 @@ def test_threeob_lattice_driver_uses_frame_length():
     assert abs(metal.meta["energy"] - frame.meta["energy"]) < 1e-5
 
 
+@needs("ATV_BUILD_POTENTIALS")
+@pytest.mark.parametrize("table, cutoff", [(s.DftbSkSet.mio, 10.98), (s.DftbSkSet.threeob, 13.98)])
+def test_lattice_driver_accepts_exact_bohr_cutoff_after_angstrom(table, cutoff):
+    frame = _frame(A)
+    frame.box = molpy.Box.cube(5.0)
+    method = s.DFTB0(boundary=s.DftbBoundary.lattice, sk_set=table)
+    method.calc_energy(atv.units.convert(frame, "metal"))
+    parent = atv.units.convert(frame, "electron")
+    short = atv.Evaluate(units="electron").set_evaluator(method)
+    with pytest.raises(RuntimeError, match="interaction cutoff"):
+        short.set_neighbor(atv.neighbor.NeighborList(np.nextafter(cutoff, 0.0), 0.3)).run(parent)
+    driver = atv.Evaluate(units="electron").set_evaluator(method)
+    driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3)).run(parent)
+    assert method.neighbor_cutoff == cutoff
+
+
 def test_calc_forces_threeob():
     method = s.DFTB0(sk_set=s.DftbSkSet.threeob)
     assert method.sk_set == s.DftbSkSet.threeob
