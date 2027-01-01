@@ -818,6 +818,11 @@ PySCF is kept as a [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a
 After convergence, \(\mathrm{Tr}(PS)=N_e\) must still hold: the density
 represents two electrons in a closed-shell state.
 
+To follow the same RHF solution across a bond scan, try the
+[hydrogen chains and diazene example](https://github.com/MolCrafts/Atomiverse/tree/master/examples/literature/hf-hydrogen-diazene).
+It shows how fixing the two lowest orbitals after two canonical updates
+changes the energy relative to relaxing all eight occupied pairs in diazene.
+
 ### Density and HOMO
 
 Isosurfaces from the same H₂ / STO-3G RHF via `DensityCubeWriter` /
