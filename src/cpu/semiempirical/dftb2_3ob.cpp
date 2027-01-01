@@ -537,23 +537,24 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, double tol, int max_ite
             throw std::invalid_argument("DFTB2(ThreeOb): rebuild after "
                                         "changing the basis or occupation");
         }
+        auto& scratch = *force_3ob;
         if (mesh_3ob)
         {
             mesh_3ob->weight_density();
         }
         else if (molecule)
         {
-            open_shell_force_densities_3ob(*force_3ob);
+            open_shell_force_densities_3ob(scratch);
         }
         else if (filling)
         {
-            filling->density(*res.C, force_3ob->W, true);
+            filling->density(*res.C, scratch.W, true);
         }
         else
         {
-            internal::weighted_density(*res.C, *res.eps, n_ao, res.n_occ, 2., force_3ob->W, force_3ob->scaled);
+            internal::weighted_density(*res.C, *res.eps, n_ao, res.n_occ, 2., scratch.W, scratch.scaled);
         }
-        analytic_forces_3ob(*force_3ob, n_at, el, ao0, Z, xb, yb, zb, out_dq, fx, fy, fz, with_forces,
+        analytic_forces_3ob(scratch, n_at, el, ao0, Z, xb, yb, zb, out_dq, fx, fy, fz, with_forces,
                             with_stress ? out_stress.data() : nullptr, f.box.volume(), nullptr, dV, P, nullptr,
                             mesh_3ob ? &*mesh_3ob : nullptr, images, molecule);
         if (gamma_3ob)
