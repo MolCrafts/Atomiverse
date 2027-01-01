@@ -456,7 +456,13 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/cpcmx.cpp
         src/cpu/semiempirical/gfn1.cpp
         src/cpu/semiempirical/gfn1_alpb.cpp
+        src/cpu/semiempirical/gfn1_bond_orders.cpp
+        src/cpu/semiempirical/gfn1_build.cpp
+        src/cpu/semiempirical/gfn1_geometry.cpp
         src/cpu/semiempirical/gfn1_lattice.cpp
+        src/cpu/semiempirical/gfn1_neighbors.cpp
+        src/cpu/semiempirical/gfn1_results.cpp
+        src/cpu/semiempirical/gfn1_scc.cpp
         src/cpu/semiempirical/gfn2.cpp
         src/cpu/semiempirical/gfn2_gbsa.cpp
         src/cpu/semiempirical/gfn2_lattice.cpp
