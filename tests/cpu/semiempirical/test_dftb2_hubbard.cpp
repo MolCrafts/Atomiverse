@@ -6,6 +6,7 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/plan.h"
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
@@ -185,5 +186,187 @@ TEST(DFTB2, CalcForcesUsesTheSameHubbardMeshAtEveryDisplacement)
             EXPECT_NEAR(frame.span(kAtom_fy)[i], 0., 1e-4);
             EXPECT_NEAR(frame.span(kAtom_fz)[i], 0., 1e-4);
         }
+    }
+}
+
+TEST(DFTB2, CalcForcesWithOrbitalHubbardBlocks)
+{
+    // DFTB+ 26.1, neutral restricted NH3, mio-1-1 N=p H=s, 0 K, SCC 1e-10 e.
+    // OrbitalPotential Functional=FLL, N Shells={2} or {1 2}, UJ=2 eV.
+    // results.tag Mermin energy [Ha] and forces [Ha/Bohr], detailed.out
+    // Energy DFTB+U [Ha], l-shell populations and gross charges [e].
+    // Zero uses no OrbitalPotential (the parser rejects UJ=0).
+    constexpr double xyz[][3] = {{0, 0, 0}, {.95, .02, -.33}, {-.45, .84, -.38}, {-.48, -.79, -.37}};
+    struct Pin
+    {
+        const char* block;
+        double uj;
+        bool shell_scc;
+        double energy, correction;
+        double populations[5];
+        double charges[4];
+        double forces[4][3];
+    };
+    constexpr Pin pins[] = {{"p",
+                             2,
+                             false,
+                             -3.45303224565159,
+                             .0412330359,
+                             {1.46137794, 4.07427006, .82053312, .82551222, .81830666},
+                             {-.53564799, .17946688, .17448778, .18169334},
+                             {{-.004019124626, .027879266226, -.006054575700},
+                              {.014809884989, -.004366838359, .001234670483},
+                              {-.001065026948, -.001752146010, .008552888417},
+                              {-.009725733415, -.021760281858, -.003732983199}}},
+                            {"sp",
+                             2,
+                             false,
+                             -3.44179229541368,
+                             .0525694982,
+                             {1.47693770, 4.06367679, .81882184, .82411354, .81645012},
+                             {-.54061449, .18117816, .17588646, .18354988},
+                             {{-.004333277926, .027872890197, .004266653959},
+                              {.015545119937, -.004350236478, -.002220166871},
+                              {-.001255667459, -.001220980302, .005263097075},
+                              {-.009956174551, -.022301673417, -.007309584163}}},
+                            {"sp",
+                             2,
+                             true,
+                             -3.43811652329212,
+                             .0527474509,
+                             {1.47287591, 4.03273868, .83039198, .83624481, .82774862},
+                             {-.50561459, .16960802, .16375519, .17225138},
+                             {{-.004373577873, .027846327407, .005749767534},
+                              {.015494941123, -.004409455998, -.002719689717},
+                              {-.001270745015, -.001208452293, .004784956883},
+                              {-.009850618235, -.022228419116, -.007815034700}}},
+                            {"sp",
+                             0,
+                             false,
+                             -3.49446071573982,
+                             0,
+                             {1.46511005, 4.05284733, .82639213, .83160258, .82404791},
+                             {-.51795738, .17360787, .16839742, .17595209},
+                             {{-.004383003665, .027899481146, .005646220390},
+                              {.015192780569, -.004420796989, -.002698019582},
+                              {-.001115593879, -.001494993949, .004837918905},
+                              {-.009694183025, -.021983690208, -.007786119712}}}};
+    cpu::Frame frame(4);
+    frame.box = cpu::Box::cubic(12.);
+    for (int a = 0; a < 4; ++a)
+    {
+        frame.span(kAtom_atomic_number)[a] = a == 0 ? 7 : 1;
+        frame.span(kAtom_x)[a] = xyz[a][0];
+        frame.span(kAtom_y)[a] = xyz[a][1];
+        frame.span(kAtom_z)[a] = xyz[a][2];
+    }
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    method.set_convergence(1e-10);
+    method.set_max_iter(300);
+    for (const auto& pin : pins)
+    {
+        SCOPED_TRACE(::testing::Message() << pin.block << " U-J=" << pin.uj << " shell SCC=" << pin.shell_scc);
+        method.set_hubbard_correction({{7, {pin.block, pin.uj}}});
+        method.set_shell_resolved_scc(pin.shell_scc);
+        method.calc_forces(frame);
+        EXPECT_LE(method.last_scc_residual(), method.tol());
+        EXPECT_NEAR(method.last_energy(), pin.energy * units::kHartreeInEv, 1e-5);
+        EXPECT_NEAR(method.last_e_u(), pin.correction * units::kHartreeInEv, 1e-5);
+        const auto& p = method.last_shell_populations();
+        ASSERT_EQ(p.size(), 5u);
+        for (std::size_t i = 0; i < p.size(); ++i)
+            EXPECT_NEAR(p[i], pin.populations[i], 1e-5);
+        const std::array components{frame.span(kAtom_fx), frame.span(kAtom_fy), frame.span(kAtom_fz)};
+        for (int a = 0; a < 4; ++a)
+        {
+            EXPECT_NEAR(frame.span(kAtom_charge)[a], pin.charges[a], 1e-5);
+            for (int k = 0; k < 3; ++k)
+                EXPECT_NEAR(components[k][a], pin.forces[a][k] * units::kHartreePerBohrInEvPerAngstrom, 1e-4);
+        }
+        // Molecular virial in the chosen box from the signed oracle forces.
+        const auto stress = method.calc_stress(frame);
+        constexpr int axes[][2] = {{0, 0}, {1, 1}, {2, 2}, {0, 1}, {0, 2}, {1, 2}};
+        for (std::size_t k = 0; k < stress.size(); ++k)
+        {
+            const auto [i, j] = axes[k];
+            double virial = 0;
+            for (int a = 0; a < 4; ++a)
+                virial += xyz[a][i] * pin.forces[a][j];
+            EXPECT_NEAR(stress[k], virial * units::kHartreePerBohrInEvPerAngstrom / frame.box.volume(), 1e-5);
+        }
+    }
+}
+
+TEST(DFTB2, SetHubbardCorrectionRejectsConflictingModelsInEitherOrder)
+{
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    const std::map<int, std::pair<std::string, double>> p{{7, {"p", 2.}}};
+    std::array<double, 96> u{};
+    u[7] = 1.;
+    const std::vector<DftbOnsiteIntegral> rows{{7, {0, 1, 1, 1}, {0, 1, 1, 2}}};
+    method.set_hubbard_correction(p);
+    EXPECT_THROW(method.set_spin({}, false, u), std::invalid_argument);
+    EXPECT_THROW(method.set_onsite_correction(rows), std::invalid_argument);
+    EXPECT_THROW(method.set_range_separation(.3), std::invalid_argument);
+    EXPECT_EQ(method.hubbard_correction(), p);
+    method.set_hubbard_correction({});
+    method.set_range_separation(.3);
+    EXPECT_THROW(method.set_hubbard_correction(p), std::invalid_argument);
+    method.set_range_separation(std::nullopt);
+    method.set_spin({}, false, u);
+    EXPECT_THROW(method.set_hubbard_correction(p), std::invalid_argument);
+    method.set_spin({});
+    method.set_onsite_correction(rows);
+    EXPECT_THROW(method.set_hubbard_correction(p), std::invalid_argument);
+}
+
+TEST(DFTB2, CalcForcesRecoversDegenerateMoleculeWithInactiveHubbardBlocks)
+{
+    // DFTB+ 26.1, neutral restricted O2 along x at 1.21 angstrom, mio-1-1 O=p,
+    // Fermi 0 K, SCC 1e-10 e. Without OrbitalPotential the two pi* levels
+    // coincide. Rotating their orbitals must not prevent charge convergence.
+    // Controls use FLL Shells={2} or {1 2}, UJ=2 eV. results.tag Mermin
+    // energy [eV], first x force [eV/angstrom], detailed.out s population [e].
+    struct Pin
+    {
+        double energy, fx, s;
+    };
+    constexpr Pin plain[] = {{-176.2425831120, -0.436135312, 1.79452451}, {-176.2414010127, -0.443717255, 1.79458872}};
+    constexpr Pin p[] = {{-174.2852807421, -0.179756514, 1.79219336}, {-174.2840716765, -0.187509026, 1.79225968}};
+    constexpr Pin sp[] = {{-174.2622880075, -0.410746534, 1.79545815}, {-174.2611166263, -0.418268619, 1.79552209}};
+    auto frame = qm::make_o2(1.21);
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    method.set_convergence(1e-10);
+    method.set_max_iter(300);
+    for (bool shell : {false, true})
+    {
+        method.set_shell_resolved_scc(shell);
+        auto check = [&](int z, const char* block, double u, const Pin& pin) {
+            SCOPED_TRACE(::testing::Message() << "shell SCC=" << shell << " Z=" << z << " " << block << " U-J=" << u);
+            method.set_hubbard_correction({{z, {block, u}}});
+            ASSERT_NO_THROW(method.calc_forces(frame));
+            EXPECT_LE(method.last_scc_residual(), method.tol());
+            EXPECT_NEAR(method.last_energy(), pin.energy, 1e-5);
+            if (u == 0. || z != 8)
+            {
+                EXPECT_DOUBLE_EQ(method.last_e_u(), 0.);
+            }
+            const auto& populations = method.last_shell_populations();
+            ASSERT_EQ(populations.size(), 4u);
+            for (std::size_t a = 0; a < 2; ++a)
+            {
+                EXPECT_NEAR(populations[2 * a], pin.s, 1e-5);
+                EXPECT_NEAR(populations[2 * a + 1], 6. - pin.s, 1e-5);
+                EXPECT_NEAR(frame.span(kAtom_charge)[a], 0., 1e-5);
+                EXPECT_NEAR(frame.span(kAtom_fx)[a], a == 0 ? pin.fx : -pin.fx, 1e-4);
+                EXPECT_NEAR(frame.span(kAtom_fy)[a], 0., 1e-4);
+                EXPECT_NEAR(frame.span(kAtom_fz)[a], 0., 1e-4);
+            }
+        };
+        check(8, "p", 2., p[shell]);
+        check(8, "sp", 2., sp[shell]);
+        for (const char* block : {"s", "p", "sp"})
+            check(8, block, 0., plain[shell]);
+        check(7, "p", 2., plain[shell]); // No nitrogen in this frame.
     }
 }
