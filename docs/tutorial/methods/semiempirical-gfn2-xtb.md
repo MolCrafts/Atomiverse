@@ -77,8 +77,11 @@ stretching and for all displacements in a finite-difference Hessian.
 GFN2 checks the unwrapped distances before each SCC calculation. It raises
 an error if a pair is missing from the list or exceeds the cutoff, even if
 a closer periodic copy is listed. Repeating `Evaluate.run` on the same
-geometry preserves this check across periodic faces. A failed evaluation
-clears the method's last results.
+geometry preserves this check across periodic faces.
+
+GFN2 clears its previous results when it starts an evaluation. If the
+driver fails during setup, for example because no neighbor list was
+registered, GFN2 may still report the previous energy and charges.
 
 The list includes pairs strictly inside the cutoff plus the skin. GFN2
 accepts a listed pair exactly at the cutoff. Use a positive skin at equality.

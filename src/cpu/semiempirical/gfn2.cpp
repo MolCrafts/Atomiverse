@@ -862,13 +862,20 @@ void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Fra
     const double cutoff = rows.runtime.md.full_pair_list->cutoff * scale;
     if (!std::isfinite(cutoff) || cutoff <= 0.)
         throw std::runtime_error("GFN2 requires a finite positive NeighborList cutoff");
+    // A power of two keeps the cutoff square in range without rounding
+    // exact lengths up or down as a three-argument hypot can do.
+    int exponent = 0;
+    const double radius = std::frexp(cutoff, &exponent);
     std::ranges::fill(cn, 0.);
     coordination_pairs([&](int i, int j, const Grad3&, double r, double contact) {
         // A skin entry or a closer periodic copy cannot extend the cutoff.
         // Subtract in run units before any conversion of the positions.
         const auto& a = positions[i];
         const auto& b = positions[j];
-        if (!(std::hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]) <= cutoff))
+        const double dx = std::scalbn(a[0] - b[0], -exponent);
+        const double dy = std::scalbn(a[1] - b[1], -exponent);
+        const double dz = std::scalbn(a[2] - b[2], -exponent);
+        if (!(dx * dx + dy * dy + dz * dz <= radius * radius))
             throw std::runtime_error("GFN2: increase the NeighborList cutoff to cover the unwrapped molecule");
         const double count = cn_count(r, contact);
         cn[i] += count;

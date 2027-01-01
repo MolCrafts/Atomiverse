@@ -144,6 +144,31 @@ TEST(GFN2, LaunchChecksUnwrappedCutoffInRunUnits)
     }
 }
 
+TEST(GFN2, LaunchChecksExactCutoffAfterRotation)
+{
+    // Integer lengths in sixteenths of an angstrom are exact in binary.
+    for (auto [x, y, z, length] : {std::array{21, 0, 0, 21}, {19, 8, 4, 21}, {15, 0, 0, 15}, {11, 10, 2, 15}})
+    {
+        SCOPED_TRACE(x);
+        const double cutoff = length / 16.;
+        auto frame = qm::make_h2(x / 16.);
+        frame.box = cpu::Box{};
+        frame.span(kAtom_y)[1] = y / 16.;
+        frame.span(kAtom_z)[1] = z / 16.;
+        cpu::NeighborList<> neighbor(cutoff, .3);
+        cpu::FramePairs pairs(frame, neighbor);
+        const auto ctx = pairs.context();
+        auto rows = *ctx.runtime.md.full_pair_list;
+        ctx.runtime.md.full_pair_list = &rows;
+        GFN2 method;
+        method.build({ctx.runtime, frame});
+        EXPECT_NO_THROW(method.launch({ctx.runtime, frame}));
+        rows.cutoff = std::nextafter(cutoff, 0.);
+        EXPECT_THROW(method.launch({ctx.runtime, frame}), std::runtime_error);
+        EXPECT_EQ(method.last_scc_iterations(), 0);
+    }
+}
+
 TEST(GFN2, LaunchChecksInputDistanceAcrossPeriodicFace)
 {
     for (double origin : {0., -0.25 - 0x1p-49, -0.25 + 0x1p-49})
