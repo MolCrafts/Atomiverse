@@ -58,6 +58,7 @@
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/dftb3.h"
 #include "atomiverse/cpu/semiempirical/mndo.h"
 #include "atomiverse/cpu/semiempirical/pm3.h"
 #include "atomiverse/cpu/semiempirical/rm1.h"
@@ -119,6 +120,10 @@ void bind_live_evaluators(nb::class_<Handle>& cls)
         .def(
             "set_evaluator",
             [](Handle& self, ATV::cpu::semiempirical::PM3& method) { self.set_local_evaluator(method, "PM3"); },
+            nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def(
+            "set_evaluator",
+            [](Handle& self, ATV::cpu::semiempirical::DFTB3& method) { self.set_local_evaluator(method, "DFTB3"); },
             nb::arg("comp"), nb::keep_alive<1, 2>())
         // DFTB2 leads with its Driver<scc::Phase> base, so its Component
         // base sits at a nonzero offset too: convert in C++, never through

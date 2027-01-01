@@ -520,6 +520,8 @@ void bind_semiempirical(nb::module_& m)
                             "Neutral closed-shell CHNO. Choose threeob for cluster "
                             "(default) or lattice Ewald (Gamma by default) and call set_hubbard_derivatives. "
                             "Both use hydrogen damping with exponent 4.0 by default. "
+                            "MD, Minimize, MC and Hessian borrow the method via set_evaluator. "
+                            "Give NEB one method per image. "
                             "Call set_hydrogen_damping(3.5) or set_hydrogen_damping(None). Pass the "
                             "method to Evaluate.set_evaluator for a driver run.");
     dftb3.def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
