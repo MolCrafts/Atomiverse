@@ -431,6 +431,31 @@ TEST(DFTB0, CalcForcesThreeObLatticeRefreshesWrappedReorderedBasisInBohr)
     }
 }
 
+TEST(DFTB0, PrepareNeighborCellTracksEachLatticeThroughCompression)
+{
+    for (const auto table : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        auto frame = atv_test::semiempirical::make_h2(.75);
+        DFTB0 method(DftbBoundary::lattice, table);
+        DFTB0 other(DftbBoundary::lattice, table);
+        const auto* rows = method.as_neighbor_consumer();
+        ASSERT_NE(rows, nullptr);
+        EXPECT_NE(rows, other.as_neighbor_consumer());
+        cpu::Context runtime;
+        method.build({runtime, frame});
+
+        // Along y each H now sees its own image and three images of the other H.
+        frame.box = cpu::Box::orthorhombic(20., method.neighbor_cutoff() - .1, 20.);
+        cpu::FramePairs pairs(frame, method.neighbor_cutoff(), cpu::NeighborListMode::Full);
+        auto ctx = pairs.context();
+        ctx.frame.span(kAtom_atomic_number)[0] = ctx.frame.span(kAtom_atomic_number)[1] = 1;
+        EXPECT_THROW(method.launch(ctx), std::length_error);
+        rows->prepare_neighbor_cell(ctx.frame);
+        EXPECT_NO_THROW(method.launch(ctx));
+        EXPECT_TRUE(std::isfinite(method.last_energy()));
+    }
+}
+
 TEST(DFTB0, LaunchThreeObLatticeRequiresFullRowsCoveringTheTable)
 {
     auto frame = atv_test::semiempirical::make_water();

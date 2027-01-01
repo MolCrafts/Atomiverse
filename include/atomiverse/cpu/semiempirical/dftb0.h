@@ -145,6 +145,8 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
     double electronic_temperature_;
     ATV::electronic::MonkhorstPack mesh_;
     std::array<double, 6> stress_{};
+    class LatticeRows;
+    std::unique_ptr<LatticeRows> lattice_rows_;
     struct Workspace;
     std::unique_ptr<Workspace> workspace_;
     void prepare_(const Frame& frame, bool allow_resize);

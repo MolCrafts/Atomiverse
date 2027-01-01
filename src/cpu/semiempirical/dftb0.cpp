@@ -54,23 +54,6 @@ using basis_data::kDftbElements;
 
 constexpr auto bohr = units::PhysicalUnits::from_style(units::Style::electron).length();
 
-// The driver checks coverage before binding the next Frame. Convert directly
-// from the table unit so a previous Frame cannot round an exact cutoff up.
-class LatticeRows final : public NeighborConsumer
-{
-  public:
-    explicit LatticeRows(DftbSkSet set) : reach_(internal::Dftb0Lattice::cutoff(set) / units::kBohrInAngstrom) {}
-    [[nodiscard]] AccReal neighbor_cutoff() const override { return reach_; }
-    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
-    [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override
-    {
-        return {bohr, run.physical().length()};
-    }
-
-  private:
-    double reach_;
-};
-
 const DftbElementRow& element_row(int z)
 {
     for (const auto& kDftbElement : kDftbElements)
@@ -181,6 +164,32 @@ struct DFTB0::Workspace
         }
     };
     std::unique_ptr<QmPairs> qm;
+};
+
+// The driver checks coverage before binding the next Frame. Convert directly
+// from the table unit so a previous Frame cannot round an exact cutoff up.
+class DFTB0::LatticeRows final : public NeighborConsumer
+{
+  public:
+    explicit LatticeRows(DftbSkSet set) : reach_(internal::Dftb0Lattice::cutoff(set) / units::kBohrInAngstrom) {}
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return reach_; }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override
+    {
+        return {bohr, run.physical().length()};
+    }
+
+    void bind(Workspace* work) { work_ = work; }
+    [[nodiscard]] double frame_cutoff() const { return work_ ? units::convert(reach_, bohr, work_->frame_length) : 0.; }
+    void prepare_neighbor_cell(const Frame& frame) const override
+    {
+        if (work_)
+            work_->lattice->reserve(frame, frame_cutoff());
+    }
+
+  private:
+    Workspace* work_ = nullptr;
+    double reach_;
 };
 
 DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
@@ -781,6 +790,8 @@ DFTB0::DFTB0(DftbBoundary boundary, DftbSkSet sk_set, int charge, double electro
         throw std::invalid_argument("DFTB0: invalid Slater-Koster set");
     if (boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice)
         throw std::invalid_argument("DFTB0: invalid boundary");
+    if (boundary == DftbBoundary::lattice)
+        lattice_rows_ = std::make_unique<LatticeRows>(sk_set);
 }
 
 void DFTB0::set_k_points(const ATV::electronic::MonkhorstPack& points)
@@ -791,17 +802,15 @@ void DFTB0::set_k_points(const ATV::electronic::MonkhorstPack& points)
     clear_results_();
     stress_.fill(0.);
     mesh_ = points;
+    if (lattice_rows_)
+        lattice_rows_->bind(nullptr);
     workspace_.reset();
 }
 
 const NeighborConsumer* DFTB0::as_neighbor_consumer() const
 {
-    if (boundary_ == DftbBoundary::lattice)
-    {
-        static const LatticeRows mio(DftbSkSet::MioSketch);
-        static const LatticeRows threeob(DftbSkSet::ThreeOb);
-        return sk_set_ == DftbSkSet::ThreeOb ? &threeob : &mio;
-    }
+    if (lattice_rows_)
+        return lattice_rows_.get();
     if (sk_set_ == DftbSkSet::ThreeOb || charge_ != 0 || electronic_temperature_ > 0)
         return this;
     return nullptr;
@@ -809,12 +818,8 @@ const NeighborConsumer* DFTB0::as_neighbor_consumer() const
 
 AccReal DFTB0::neighbor_cutoff() const
 {
-    if (boundary_ == DftbBoundary::lattice)
-    {
-        if (!workspace_)
-            return 0.;
-        return units::convert(as_neighbor_consumer()->neighbor_cutoff(), bohr, workspace_->frame_length);
-    }
+    if (lattice_rows_)
+        return lattice_rows_->frame_cutoff();
     return as_neighbor_consumer() ? internal::Dftb0Lattice::cutoff(sk_set_) : 0.;
 }
 
@@ -898,6 +903,8 @@ void DFTB0::prepare_(const Frame& frame, bool allow_resize)
         if (!allow_resize)
             throw std::invalid_argument("DFTB0: basis dimensions changed, rebuild the driver before launch");
         workspace_ = std::make_unique<Workspace>(frame, *this);
+        if (lattice_rows_)
+            lattice_rows_->bind(workspace_.get());
     }
     if (!as_neighbor_consumer())
         return;
@@ -930,10 +937,8 @@ void DFTB0::build(const BuildContext& ctx)
     stress_.fill(0.);
     prepare_(ctx.frame, /*allow_resize=*/true);
     mutable_charges_().reserve(workspace_->n_at);
-    if (workspace_->lattice)
-    {
-        workspace_->lattice->reserve(ctx.frame, neighbor_cutoff());
-    }
+    if (lattice_rows_)
+        lattice_rows_->prepare_neighbor_cell(ctx.frame);
 }
 
 void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const LaunchContext* run)
@@ -982,7 +987,10 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
         else
         {
             FramePairs pairs(frame, neighbor_cutoff(), NeighborListMode::Full);
-            solve(pairs.context());
+            const auto ctx = pairs.context();
+            if (work.lattice)
+                work.lattice->reserve(frame, neighbor_cutoff(), ctx.runtime.md.full_pair_list);
+            solve(ctx);
         }
         if (stress)
         {
@@ -1083,6 +1091,8 @@ void DFTB0::evaluate(const LaunchContext& qm_ctx)
     const auto& frame = qm_ctx.frame;
     if (!workspace_ || !workspace_->qm || frame.nlocal() != workspace_->n_at)
         throw std::invalid_argument("DFTB0: prepare the QM model before evaluation");
+    if (lattice_rows_)
+        lattice_rows_->prepare_neighbor_cell(frame);
     auto& model = *workspace_->qm;
     const auto local = model.pairs.context();
     local.frame.box = frame.box;

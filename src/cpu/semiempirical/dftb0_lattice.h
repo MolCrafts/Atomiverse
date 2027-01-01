@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "atomiverse/cpu/component/component.h"
+#include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/electronic/k_points.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 #include "atomiverse/cpu/semiempirical/dftb_sk_set.h"
@@ -33,7 +34,7 @@ class Dftb0Lattice
     using Row = basis_data::DftbElementRow;
     Dftb0Lattice(const std::vector<const Row*>& elements, const std::vector<const basis_data::Dftb3obElement*>& threeob,
                  const std::vector<int>& offsets, int occupied, const ATV::electronic::MonkhorstPack& mesh);
-    void reserve(const Frame& frame, double reach);
+    void reserve(const Frame& frame, double reach, const PairList* snapshot = nullptr);
     static double cutoff(DftbSkSet set = DftbSkSet::MioSketch);
     static bool representative(int a, int b, const Image& n);
     // Pack the lower Hermitian triangle into a real directed image density.

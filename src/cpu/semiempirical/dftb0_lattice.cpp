@@ -121,8 +121,8 @@ double Dftb0Lattice::cutoff(DftbSkSet set)
 }
 
 // For each ordered pair the allowed fractional displacement lies in an
-// interval of width 2R/height on each axis. Reserve once at driver build.
-void Dftb0Lattice::reserve(const Frame& frame, double reach)
+// interval of width 2R/height on each axis. Refresh before force evaluation as the cell changes.
+void Dftb0Lattice::reserve(const Frame& frame, double reach, const PairList* snapshot)
 {
     std::size_t copies = 1;
     std::size_t translations = 1;
@@ -133,7 +133,8 @@ void Dftb0Lattice::reserve(const Frame& frame, double reach)
         translations *= 1 + 2 * static_cast<std::size_t>(std::ceil(span));
     }
     const auto atoms = offsets_.size() - 1;
-    bonds_.reserve(copies * atoms * (atoms + 1) / 2);
+    // A standalone full list already counts both directions of every bond.
+    bonds_.reserve(snapshot ? static_cast<std::size_t>(snapshot->total_pairs) / 2 : copies * atoms * (atoms + 1) / 2);
     images_.reserve(translations);
     phases_.reserve(translations);
 }
@@ -153,8 +154,6 @@ double Dftb0Lattice::assemble(const LaunchContext& ctx, double length, double fr
     const auto x = f.span(kAtom_x);
     const auto y = f.span(kAtom_y);
     const auto z = f.span(kAtom_z);
-    if (bonds_.capacity() == 0)
-        bonds_.reserve(static_cast<std::size_t>(list->total_pairs) / 2);
     images_.clear();
     bonds_.clear();
     list->for_each_pair([&](int a, int row) {
@@ -179,6 +178,8 @@ double Dftb0Lattice::assemble(const LaunchContext& ctx, double length, double fr
             throw std::invalid_argument("DFTB0: coincident atoms");
         const auto it = std::ranges::find(images_, n);
         const auto pos = static_cast<std::size_t>(it - images_.begin());
+        if (bonds_.size() == bonds_.capacity() || (it == images_.end() && images_.size() == images_.capacity()))
+            throw std::length_error("DFTB0: prepare the neighbor cell after deformation before launch");
         if (it == images_.end())
             images_.push_back(n);
         bonds_.push_back({a, b, pos, d, r, {}, {}, {}, {}});
