@@ -59,9 +59,6 @@ inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
     if (solvent)
     {
         reaction.reserve(frame.nlocal());
-        dV.resize(frame.nlocal());
-        if (owner->shell_resolved_scc_)
-            solvent_dq.resize(frame.nlocal());
     }
     if (owner->sk_set_ != DftbSkSet::MioSketch && frame.nlocal() > 0)
     {

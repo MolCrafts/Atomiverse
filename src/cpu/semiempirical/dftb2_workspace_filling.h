@@ -62,31 +62,4 @@ inline void DFTB2::Workspace::prepare_filling(const Frame& frame, Lookup lookup)
     pairs = occupied;
 }
 
-inline void DFTB2::Workspace::restricted_density(int n, int occupied, double to_ha)
-{
-    if (periodic_filling)
-    {
-        periodic_filling->set_spectrum(0, {eps.data(), eps.size()});
-        periodic_filling->fill(occupied);
-        const int active = periodic_filling->active_columns(0);
-        eigen->backtransform(H, active);
-        periodic_filling->scale_columns(0, H);
-        internal::build_density(H, n, active, 2., P);
-    }
-    else if (filling)
-    {
-        filling->fill(eps, to_ha);
-        eigen->backtransform(H, filling->active_columns());
-        filling->density(H, P, false);
-    }
-    else
-    {
-        // TD-DFTB consumes the virtual orbitals too.
-        const bool occupied_only =
-            owner->sk_set_ != DftbSkSet::MioSketch || onsite || solvent || owner->shell_resolved_scc_;
-        eigen->backtransform(H, occupied_only ? occupied : n);
-        internal::build_density(H, n, occupied, 2., P);
-    }
-}
-
 } // namespace ATV::cpu::semiempirical

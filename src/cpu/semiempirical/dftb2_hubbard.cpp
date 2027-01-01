@@ -119,8 +119,7 @@ double DFTB2::Workspace::hubbard_field(const Frame& f, const std::vector<double>
     return step;
 }
 
-void DFTB2::Workspace::hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host,
-                                      const PairList* neighbors)
+void DFTB2::Workspace::hubbard_forces(const Frame& f, Runtime* host, const PairList* neighbors)
 {
     const int n_at = f.nlocal();
     // Central FD of E_tot = E_SCC + E_U (full re-SCC at each displaced
@@ -147,10 +146,8 @@ void DFTB2::Workspace::hubbard_forces(const Frame& f, const std::vector<double>&
         double res = 0;
         int it = 0;
         EnergyTerms probe_terms;
-        double e = launch_mio(f, owner->tol(), owner->max_iter(), owner->mix_beta(), false, false, owner->charge_,
-                              owner->multiplicity_, owner->k_points_, owner->boundary_ == DftbBoundary::lattice,
-                              owner->ewald_cutoff_, owner->ewald_accuracy_, nullptr, nullptr, spin_w_ev, dq, spin, st,
-                              res, it, probe_terms, host, &probe_positions, neighbors);
+        double e = launch_mio(f, false, false, nullptr, {dq, spin, st, res, it, probe_terms}, host, neighbors,
+                              &probe_positions);
         e += hubbard_energy(f, dq);
         return e;
     };

@@ -15,12 +15,12 @@ class ReactionField
 
     void reserve(std::size_t n);
     void prepare(const Frame& frame, const GBSA& solvent, const LaunchContext* mounted);
-    [[nodiscard]] double potential(const std::vector<double>& dq, int a) const
+    [[nodiscard]] double potential(std::span<const double> dq, int a) const
     {
         const auto* row = matrix_.data() + static_cast<std::size_t>(a) * radius_.size();
         return std::inner_product(row, row + radius_.size(), dq.begin(), 0.);
     }
-    [[nodiscard]] double energy(const std::vector<double>& dq) const;
+    [[nodiscard]] double energy(std::span<const double> dq) const;
     [[nodiscard]] double surface() const { return surface_; }
     void add_gradient(const Frame& frame, const std::vector<double>& dq, Forces* force, std::array<double, 6>* stress);
 

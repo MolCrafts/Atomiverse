@@ -121,6 +121,8 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const bool scc_forces = want_forces && !any_u;
 
     EnergyTerms terms;
+    const internal::dftb2::ScfOutput output{
+        last_dq_, last_spin_, last_stress_, scc_residual_, mutable_scc_iterations_(), terms};
 
     // ── ASPC charge guess ────────────────────────────────────────────────
     // The state vector is [Δq, m] — the same concatenation ChargeMixer mixes,
@@ -132,7 +134,6 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         !std::equal(prepared.begin(), prepared.end(), species.data()))
         workspace_->prepare_spin(f);
     const auto& shells = workspace_->shells;
-    const auto& spin_w_ev = workspace_->atomic_w;
     auto& w = *workspace_;
     const auto depth = w.weights.size();
     const bool record = (depth > 0) && history_step;
@@ -142,8 +143,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const bool warm = same_identity && w.recorded == depth;
     if (warm)
         w.predict();
-    const double* guess_dq = warm ? w.prediction.data() : nullptr;
-    const double* guess_spin = warm ? guess_dq + w.charge_count() : nullptr;
+    const double* guess = warm ? w.prediction.data() : nullptr;
 
     const bool molecular_scc = molecular_scc_rows();
     const internal::MolecularRows molecule(molecular_scc || w.solvent, f, mounted);
@@ -152,7 +152,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const auto* neighbors = molecular_scc ? molecule.list() : nullptr;
     const PeriodicRows rows(*this, f, extent, mounted);
     if ((want_forces || want_stress) && !host)
-        w.prepare_force_3ob(f);
+        w.prepare_force(f);
     if (range_separation_)
     {
         set_energy_ev_(w.launch_lc(f, molecule.context(), terms, host, want_forces, want_stress));
@@ -162,16 +162,12 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         std::optional<internal::DftbImages> images;
         if (lattice_bc)
             images.emplace(*rows.context(), rows.reach());
-        set_energy_ev_(workspace_->launch_3ob(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, last_dq_,
-                                              last_stress_, scc_residual_, mutable_scc_iterations_(), terms, host,
-                                              images ? &*images : nullptr, guess_dq, neighbors));
+        set_energy_ev_(
+            w.launch_3ob(f, scc_forces, want_stress, guess, output, host, images ? &*images : nullptr, neighbors));
     }
     else
     {
-        set_energy_ev_(workspace_->launch_mio(
-            f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, charge_, multiplicity_, k_points_, lattice_bc,
-            ewald_cutoff_, ewald_accuracy_, guess_dq, guess_spin, spin_w_ev, last_dq_, last_spin_, last_stress_,
-            scc_residual_, mutable_scc_iterations_(), terms, host, nullptr, neighbors));
+        set_energy_ev_(w.launch_mio(f, scc_forces, want_stress, guess, output, host, neighbors));
     }
     w.add_solvation(f, want_forces, want_stress);
     // Keep the accepted predictor input independent of displaced +U probes.
@@ -190,7 +186,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         e_u_ = w.hubbard_energy(f, last_dq_);
         set_energy_ev_(energy_ev_() + e_u_);
         if (want_forces)
-            w.hubbard_forces(f, spin_w_ev, host, neighbors);
+            w.hubbard_forces(f, host, neighbors);
     }
 
     if (d3() && d3()->periodic)

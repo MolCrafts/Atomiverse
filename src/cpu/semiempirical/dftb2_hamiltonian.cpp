@@ -1,6 +1,7 @@
 /// @file src/cpu/semiempirical/dftb2_hamiltonian.cpp
 /// @brief Pair tables, lattice images, H0, overlap and repulsion of DFTB2 on the mio set.
 #include "dftb2_hamiltonian.h"
+#include "dftb2_pairs.h"
 
 #include <algorithm>
 #include <cmath>
@@ -108,15 +109,22 @@ internal::GammaLattice build_gamma(const std::vector<const DftbElementRow*>& el,
                                   ewald_cutoff,        ewald_accuracy};
 }
 
-void build_h0_s(int n_at, int n_ao, const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
-                const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-                bool periodic, linalg::RealMatrix& H0, linalg::RealMatrix& S, const std::vector<std::vector<int>>& rows)
+void build_h0_s(const MioSystem& system, bool periodic, linalg::RealMatrix& H0, linalg::RealMatrix& S,
+                const std::vector<std::vector<int>>& rows)
 {
+    const int n_at = system.atoms();
+    const int n_ao = system.orbitals();
+    const auto& el = system.elements;
+    const auto& ao0 = system.first;
+    const auto* type = system.species;
+    const auto* x = system.x;
+    const auto* y = system.y;
+    const auto* z = system.z;
     H0.resize({static_cast<std::size_t>(n_ao), static_cast<std::size_t>(n_ao)});
     S.resize(H0.shape());
     H0.fill(0.0);
     S.fill(0.0);
-    const auto images = lattice_images_for(box, el, periodic);
+    const auto images = lattice_images_for(*system.box, el, periodic);
 
     // Onsite (T = 0, a = b): diagonal e_s / e_p / e_d and S = 1.
     for (int a = 0; a < n_at; ++a)
@@ -170,11 +178,15 @@ void build_h0_s(int n_at, int n_ao, const std::vector<const DftbElementRow*>& el
     }
 }
 
-double repulsive_energy(int n_at, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
-                        const cpu::Box& box, const std::vector<const DftbElementRow*>& el, bool periodic,
-                        const std::vector<std::vector<int>>& rows)
+double repulsive_energy(const MioSystem& system, bool periodic, const std::vector<std::vector<int>>& rows)
 {
-    const auto images = lattice_images_for(box, el, periodic);
+    const int n_at = system.atoms();
+    const auto& el = system.elements;
+    const auto* type = system.species;
+    const auto* x = system.x;
+    const auto* y = system.y;
+    const auto* z = system.z;
+    const auto images = lattice_images_for(*system.box, el, periodic);
     double e_rep = 0;
     for (int a = 0; a < n_at; ++a)
     {
@@ -207,7 +219,7 @@ double repulsive_energy(int n_at, const int* type, const StorageReal* x, const S
     return e_rep;
 }
 
-void apply_shift(const linalg::RealMatrix& H0, const linalg::RealMatrix& S, const std::vector<double>& potential,
+void apply_shift(const linalg::RealMatrix& H0, const linalg::RealMatrix& S, std::span<const double> potential,
                  linalg::RealMatrix& H)
 {
     for (std::size_t j = 0; j < potential.size(); ++j)

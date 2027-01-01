@@ -23,8 +23,8 @@ class TrialCharges
     CplxMatrix* orbitals(std::size_t k) { return basis_.empty() || factored_ ? nullptr : &basis_[k]; }
 
     void screen(const Dftb2Filling& filling, double mu, const std::vector<std::vector<double>>& eps,
-                const std::vector<int>& ao0, const GammaLattice& gam, const std::vector<double>& dq,
-                std::vector<double>& dq_out);
+                const std::vector<int>& ao0, const GammaLattice& gam, std::span<const double> dq,
+                std::span<double> dq_out);
 
   private:
     void factor(const Dftb2Filling& filling, double mu, const std::vector<std::vector<double>>& eps,

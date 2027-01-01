@@ -60,6 +60,7 @@
 
 #include <cstddef>
 #include <ranges>
+#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/frame/box.h"
@@ -144,7 +145,7 @@ class GammaLattice
     /// @param dq Mulliken fluctuations [e], length `size()`.
     /// @param a Atom A.
     /// @return \f$V_A\f$ [eV].
-    [[nodiscard]] double potential(const std::vector<double>& dq, int a) const;
+    [[nodiscard]] double potential(std::span<const double> dq, int a) const;
 
     /// @brief \f$E^{(2)}=\tfrac12\sum_{AB}\gamma_{AB}\Delta q_A\Delta q_B\f$
     ///        [eV].

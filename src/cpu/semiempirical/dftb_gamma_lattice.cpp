@@ -370,7 +370,7 @@ void GammaLattice::refresh_points(const double* x, const double* y, const double
     }
 }
 
-double GammaLattice::potential(const std::vector<double>& dq, int a) const
+double GammaLattice::potential(std::span<const double> dq, int a) const
 {
     const double* ga = row(a);
     double v = 0.0;

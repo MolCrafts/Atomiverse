@@ -60,7 +60,7 @@ void DFTB2::Workspace::add_solvation(const Frame& frame, bool want_forces, bool 
         return;
     e_gb = reaction.energy(owner->last_dq_);
     e_surface = reaction.surface();
-    owner->set_energy_ev_(owner->energy_ev_() + e_gb + e_surface);
+    owner->set_energy_ev_(owner->energy_ev_() + e_surface);
     if (want_forces || want_stress)
     {
         reaction.add_gradient(frame, owner->last_dq_, want_forces ? &force : nullptr,
@@ -145,7 +145,7 @@ void ReactionField::prepare(const Frame& frame, const GBSA& solvent, const Launc
     assemble(frame, snapshot.context(), solvent);
 }
 
-double ReactionField::energy(const std::vector<double>& dq) const
+double ReactionField::energy(std::span<const double> dq) const
 {
     double sum = 0.;
     for (int i = 0; i < static_cast<int>(radius_.size()); ++i)
