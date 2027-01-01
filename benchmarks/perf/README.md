@@ -527,6 +527,12 @@ thread).
 | `semiempirical.nddo-energy-cold-cpu` | `semiempirical/nddo_energy_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1` | fresh CPU method, `run()`; net charge, monomer pins |
 | `semiempirical.nddo-energy-warm-cpu` | `semiempirical/nddo_energy_cpu.cpp` | SEMIEMPIRICAL | `am1 rm1` | `--steps` (20) `run()` calls on one CPU method; cold restart, net charge, monomer pins |
 
+For all-trans C560H562 (1122 atoms, 3364 spatial levels), alternate
+`atv_perf run --case semiempirical.gfn1-orbitals-cpu --variant polyene --size 280 --threads 1 --warmup 0 --repeats 1`
+with `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --etemp 300 --acc 0.0001 --iterations 500 --norestart --grad --json`.
+The maximum shell residual target is 2e-9 e. On AMD EPYC 9655 with one thread each,
+the best of five after warm-up was 68.8326 s for Atomiverse and 72.4271 s for xtb 6.8.0.
+
 For neutral H-(Gly)120-OH (843 atoms), use the geometry in
 `polyglycine_geometry.h` and the 1 M gas and solution standard state.
 Alternate Python `GFN1.calc_forces(frame)` with
@@ -537,12 +543,6 @@ in each pair. On an AMD EPYC 9754, the best of five pairs after one warm-up
 was 52.1383 s for Atomiverse and 60.5533 s for xtb 6.8.0 (1.16 times as fast).
 CPU time divided by wall time was 0.999 to 1.000 for Python and 0.997 to
 0.999 for xtb 6.8.0, consistent with one active thread each.
-
-For all-trans C560H562 (1122 atoms, 3364 spatial levels), alternate
-`atv_perf run --case semiempirical.gfn1-orbitals-cpu --variant polyene --size 280 --threads 1 --warmup 0 --repeats 1`
-with `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --etemp 300 --acc 0.0001 --iterations 500 --norestart --grad --json`.
-The maximum shell residual target is 2e-9 e. On AMD EPYC 9655 with one thread each,
-the best of five after warm-up was 68.8326 s for Atomiverse and 72.4271 s for xtb 6.8.0.
 
 See [`semiempirical/nddo_forces/README.md`](semiempirical/nddo_forces/README.md)
 and [`semiempirical/nddo_energy/README.md`](semiempirical/nddo_energy/README.md)
