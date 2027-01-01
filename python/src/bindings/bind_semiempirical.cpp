@@ -15,6 +15,7 @@
 #include "nddo_bindings.h"
 #include "result_array.h"
 
+#include <optional>
 #include <string>
 #include <type_traits>
 #include <utility>
@@ -23,6 +24,7 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/complex.h>
+#include <nanobind/stl/filesystem.h>
 #include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
@@ -310,13 +312,15 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::DftbOnsiteIntegral;
     using cpu::semiempirical::DftbSkSet;
     using cpu::semiempirical::GFN0;
+    using cpu::semiempirical::SlaterKosterSet;
     using cpu::semiempirical::TdDftbChannel;
     using cpu::semiempirical::TdDftbResult;
     using cpu::semiempirical::basis_data::DftbSpinConstant;
 
-    nb::class_<cpu::semiempirical::ALPB>(m, "ALPB", "Implicit solvent in the equal-volume standard state.")
+    using cpu::semiempirical::ALPB;
+    nb::class_<ALPB>(m, "ALPB", "Implicit solvent in the equal-volume standard state.")
         .def(nb::init<std::string_view>(), nb::arg("solvent"))
-        .def_prop_ro("solvent", &cpu::semiempirical::ALPB::solvent);
+        .def_prop_ro("solvent", &ALPB::solvent);
     bind_energy_result(m);
     bind_gfn1<cpu::semiempirical::GFN1, cpu::Component>(m, "GFN1", "cpu");
 #ifdef ATV_HAS_CUDA
@@ -426,6 +430,10 @@ void bind_semiempirical(nb::module_& m)
                "3-D lattice: image-summed H0/S/repulsive and, for SCC only, an Ewald-summed "
                "charge kernel.");
 
+    using cpu::semiempirical::CPCMX;
+    nb::class_<CPCMX>(m, "CPCMX", "CPCM-X free energy in water at 298.15 K (1 M gas and solution).")
+        .def(nb::init<std::string_view>(), nb::arg("solvent"))
+        .def_prop_ro("solvent", &CPCMX::solvent);
     using cpu::semiempirical::GFN2;
     nb::class_<GFN2, cpu::Component> gfn2(
         m, "GFN2",
@@ -443,6 +451,12 @@ void bind_semiempirical(nb::module_& m)
              "Replace the dimensionless shell spin coupling at fixed multiplicity. "
              "Use 1 for full molecular spin polarization or 0 to share spatial orbitals. "
              "Fermi filling requires zero scale.")
+        .def(
+            "last_dipole", [](const GFN2& method) { return to_vector_array(method.last_dipole()); },
+            "Converged cluster dipole about the input origin [e·Bohr], x, y, z.")
+        .def(
+            "last_quadrupole", [](const GFN2& method) { return to_vector_array(method.last_quadrupole()); },
+            "Traceless cluster quadrupole about the input origin [e·Bohr²], xx, xy, yy, xz, yz, zz.")
         .def_prop_ro("spin_scale", &GFN2::spin_scale, "Dimensionless shell spin coupling.")
         .def_prop_ro("boundary", &GFN2::boundary)
         .def_prop_ro("multiplicity", &GFN2::multiplicity, "Spin multiplicity 2S+1.")
@@ -452,11 +466,17 @@ void bind_semiempirical(nb::module_& m)
              "Pass (0, 0, 0) to remove it. Nonzero fields require cluster boundary.")
         .def_prop_ro("electric_field", &GFN2::electric_field, "Uniform electric field [Eh/(e·Bohr)], initially zero.");
     bind_last_bond_orders(gfn2);
-    gfn2.def("set_solvation", nb::overload_cast<std::optional<cpu::semiempirical::ALPB>>(&GFN2::set_solvation),
-             nb::arg("model").none(), "Use a molecular ALPB solvent during SCC or None for vacuum.")
-        .def_prop_ro("solvation", &GFN2::solvation)
+    gfn2.def(
+            "set_solvation", [](GFN2& self, CPCMX model) { self.set_solvation(model); }, nb::arg("model"),
+            "Select CPCMX for molecular energies with integer occupations. No CPCM-X gradients.")
+        .def(
+            "set_solvation", [](GFN2& self, std::optional<ALPB> model) { self.set_solvation(model); },
+            nb::arg("model").none(), "Use a molecular ALPB solvent during SCC or None for vacuum.")
+        .def_prop_ro("solvation", &GFN2::solvation, nb::rv_policy::copy)
+        .def("last_gas_energy", &GFN2::last_gas_energy, "CPCM-X gas energy in Frame units.")
+        .def("last_screened_energy", &GFN2::last_screened_energy, "CPCM-X conductor energy in Frame units.")
         .def("last_solvation_energy", &GFN2::last_solvation_energy,
-             "Solvent free energy at the accepted density in Frame units.");
+             "ALPB energy at the accepted density or CPCM-X solution minus gas energy in Frame units.");
     bind_scc_controls(gfn2);
     bind_entries(gfn2);
     bind_cell_stress(gfn2);
@@ -464,6 +484,9 @@ void bind_semiempirical(nb::module_& m)
     bind_last_scc(gfn2);
     bind_last_thermal(gfn2);
 
+    nb::class_<SlaterKosterSet>(m, "SlaterKosterSet",
+                                "Read simple H/C/N/O SKF grids and spline repulsion once. Include both directions.")
+        .def(nb::init<const std::filesystem::path&>(), nb::arg("directory"));
     nb::enum_<DftbSkSet>(m, "DftbSkSet",
                          "Which static Slater-Koster parameter set DFTB0 / DFTB2 / "
                          "DFTB3 uses. Both mio and 3ob are transcribed into "
@@ -572,20 +595,35 @@ void bind_semiempirical(nb::module_& m)
         .value("diagonal", DftbThirdOrder::diagonal, "On-site cubic terms only.");
     m.attr("k3obHubbardDerivsHa") = nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3> dftb3(m, "DFTB3",
-                            "For 3ob ions pass charge in e (positive removes electrons). The published Hubbard "
-                            "derivatives are preset for ions. Default with charge zero: "
-                            "Neutral closed-shell CHNO. Choose threeob for cluster "
-                            "(default) or lattice Ewald (Gamma by default) and call set_hubbard_derivatives. "
-                            "Both use hydrogen damping with exponent 4.0 by default. "
+                            "For CHNO choose threeob for a cluster (default) or lattice Ewald "
+                            "(Gamma by default). For ions pass charge in e (positive removes electrons). "
+                            "Use multiplicity > 1 and set_spin for open-shell threeob molecules at 0 K. "
+                            "For a neutral closed shell pass electronic_temperature [K] to obtain Mermin "
+                            "free energy and its forces. Ions, open shells and clusters with an explicit "
+                            "temperature use the published Hubbard derivatives. Otherwise call "
+                            "set_hubbard_derivatives. "
+                            "For a lattice, calc_stress uses the sampling set by set_k_points. "
+                            "Both 3ob boundaries use hydrogen damping with exponent 4.0 by default. "
                             "MD, Minimize, MC and Hessian borrow the method via set_evaluator. "
                             "Give NEB one method per image. "
                             "Call set_hydrogen_damping(3.5) or set_hydrogen_damping(None). Pass the "
                             "method to Evaluate.set_evaluator for a driver run.");
-    dftb3.def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
-        .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"), nb::arg("boundary"))
-        .def(nb::init<DftbSkSet, int>(), nb::arg("sk_set"), nb::arg("charge"))
-        .def(nb::init<DftbSkSet, DftbBoundary, int>(), nb::arg("sk_set"), nb::arg("boundary"), nb::arg("charge"))
+    dftb3.def(nb::init<DftbSkSet, int, int>(), nb::arg("sk_set"), nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
+        .def(nb::init<DftbSkSet, DftbBoundary, int, int>(), nb::arg("sk_set"), nb::arg("boundary"),
+             nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
+        .def(nb::init<DftbSkSet, double>(), nb::arg("sk_set"), nb::kw_only(), nb::arg("electronic_temperature"))
+        .def(nb::init<DftbSkSet, DftbBoundary, double>(), nb::arg("sk_set"), nb::arg("boundary"), nb::kw_only(),
+             nb::arg("electronic_temperature"))
         .def_prop_ro("charge", &DFTB3::charge, "Total molecular charge in e. Positive removes electrons.")
+        .def_prop_ro("electronic_temperature", &DFTB3::electronic_temperature, "Electronic temperature [K].")
+        .def_prop_ro("multiplicity", &DFTB3::multiplicity, "Spin multiplicity 2S+1.")
+        .def("set_spin", &DFTB3::set_spin, nb::arg("w_ha"), nb::arg("shell_resolved") = false,
+             "For open-shell threeob molecules at 0 K, supply spin constants [Ha], e.g. kDftbSpinConstantsPbeHa. "
+             "Use the outer-shell diagonal by default or full shell matrices with shell_resolved=True. "
+             "Open shells start with k3obHubbardDerivsHa and need a full molecular NeighborList in a driver.")
+        .def_prop_ro("shell_resolved_spin", &DFTB3::shell_resolved_spin, "Separate s and p spin populations.")
+        .def_prop_ro("spin_w_ha", &DFTB3::spin_w_ha, nb::rv_policy::copy, "Spin constants [Ha].")
+        .def("last_mulliken_spin", &DFTB3::last_mulliken_spin, "Atomic alpha minus beta populations [e].")
         .def_prop_ro("sk_set", &DFTB3::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB3::boundary, "Cluster or periodic lattice. MioSketch requires Gamma.")
         .def_prop_ro("neighbor_cutoff", &DFTB3::neighbor_cutoff, "Required periodic mesh neighbor cutoff [Å].")
@@ -615,7 +653,7 @@ void bind_semiempirical(nb::module_& m)
                 return self.td_casida(work, n_states, n_occ_window, n_virt_window);
             },
             nb::arg("frame"), nb::arg("n_states"), nb::arg("n_occ_window") = 0, nb::arg("n_virt_window") = 0,
-            "Return the lowest neutral closed-shell threeob cluster singlets [eV] with the full SCC charge Hessian. "
+            "Return the lowest neutral closed-shell threeob singlets [eV] at 0 K with the full SCC charge Hessian. "
             "Uses Frame lengths and preserves the Frame and last results. Windows count frontier orbitals "
             "(0 means all, 512 pairs maximum). A zero or negative squared excitation energy raises RuntimeError.")
         .def("last_e2", &DFTB3::last_e2, "Quadratic SCC energy in the units of last_energy().")
@@ -625,6 +663,7 @@ void bind_semiempirical(nb::module_& m)
     bind_cell_stress(dftb3);
     bind_last_results(dftb3);
     bind_last_scc(dftb3);
+    bind_last_thermal(dftb3);
 
     using cpu::semiempirical::GBSA;
     nb::class_<GBSA>(m, "GBSA", "Molecular reaction field and solvent-accessible surface.")
@@ -723,6 +762,9 @@ void bind_semiempirical(nb::module_& m)
                             "construction, the other settings through the set_* methods. The same "
                             "object is a force source for MD and geometry optimisation.");
     dftb2
+        .def(nb::init<SlaterKosterSet, DftbBoundary, int, int, double>(), nb::arg("sk_set"), nb::arg("boundary"),
+             nb::arg("charge") = 0, nb::arg("multiplicity") = 1, nb::arg("electronic_temperature") = 0.,
+             "Use imported SKF tables for a closed-shell cluster. Charge in e, temperature in K.")
         .def(nb::init<DftbSkSet, DftbBoundary, int, int, double>(), nb::arg("sk_set"),
              nb::arg("boundary") = DftbBoundary::lattice, nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
              nb::arg("electronic_temperature") = 0.,
@@ -752,6 +794,11 @@ void bind_semiempirical(nb::module_& m)
                      "Spin multiplicity 2S+1. Anything but 1 runs the collinear "
                      "spin-polarized path and needs the constants of set_spin.")
         .def_prop_ro("electronic_temperature", &DFTB2::electronic_temperature, "Electronic temperature [K].")
+        .def("set_range_separation", &DFTB2::set_range_separation, nb::arg("omega").none(),
+             "Switch a restricted mio cluster to OB2 base LC-DFTB (omega=0.3 per Bohr), or restore mio with None.")
+        .def_prop_ro("range_separation", &DFTB2::range_separation, "Inverse screening length [1/Bohr], or None.")
+        .def("last_e_exchange", &DFTB2::last_e_exchange, "Long-range exchange in Frame energy units.")
+        .def("last_homo_lumo_gap", &DFTB2::last_homo_lumo_gap, "LC HOMO-LUMO gap in Frame energy units, or None.")
         .def("set_shell_resolved_scc", &DFTB2::set_shell_resolved_scc, nb::arg("enabled"),
              "Mix mio cluster charge fluctuations by valence shell, independently of spin resolution.")
         .def_prop_ro("shell_resolved_scc", &DFTB2::shell_resolved_scc, "Whether SCC resolves valence shells.")

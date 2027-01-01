@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/dftb2.h
-/// @brief SCC-DFTB2 multi-element method (static in-tree SK tables, CPU).
+/// @brief SCC-DFTB2 multi-element method (static or imported SK tables).
 #pragma once
 
 #include <array>
@@ -22,6 +22,7 @@
 #include "atomiverse/cpu/semiempirical/dftb_onsite.h"
 #include "atomiverse/cpu/semiempirical/dftb_sk_set.h"
 #include "atomiverse/cpu/semiempirical/gbsa.h"
+#include "atomiverse/cpu/semiempirical/slater_koster_set.h"
 #include "atomiverse/cpu/semiempirical/td_dftb2.h"
 #include "atomiverse/electronic/k_points.h"
 #include "atomiverse/semiempirical/scc_controls.h"
@@ -32,6 +33,12 @@ namespace ATV::cpu::semiempirical
 namespace internal
 {
 struct Dftb2PredictorProbe;
+}
+
+inline bool operator==(const std::variant<DftbSkSet, SlaterKosterSet>& set, DftbSkSet builtin)
+{
+    const auto* value = std::get_if<DftbSkSet>(&set);
+    return value != nullptr && *value == builtin;
 }
 
 /// @brief SCC-DFTB2 energy (+ optional D3 or D4 dispersion, nuclear forces, cell
@@ -59,6 +66,11 @@ struct Dftb2PredictorProbe;
 ///   (HF + Pulay + SCC γ + repulsive; spin shifts on ∂S). The analytic
 ///   intensive cell stress is `last_stress()` [eV/Å³], with the extensive
 ///   virial on `kStress` [eV]: the pair virial of the same image bond terms.
+/// - `SlaterKosterSet(directory)`: simple-format A-B.skf files with repulsive
+///   splines for closed-shell clusters. The atomic SCC kernel uses Us [Ha].
+///   Standalone calls construct a full list. In a driver register a full
+///   NeighborList spanning the entire molecule, including distant charges.
+///   For optional D4, supply s8, a1 and a2 for this parameter set.
 /// - `DftbSkSet::ThreeOb`: `basis_data/dftb_3ob_tables.h` 3ob-3-1 radial H/S +
 ///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Neutral or ionic clusters
 ///   support collinear spin at 0 K. Periodic cells must be neutral and closed-shell
@@ -120,18 +132,17 @@ class DFTB2 : public cpu::Semiempirical,
 {
   public:
     /// @brief Declare nuclear forces for both the Driver and Component protocols.
-    /// @return True.
-    bool provides_force() const override { return true; }
+    /// @return False for the energy-only range-separated Hamiltonian.
+    bool provides_force() const override { return !range_separation_; }
     /// @brief Declare the cell virial supplied by the configured Hamiltonian.
-    /// @return False for on-site corrections or for +U outside a Γ lattice.
+    /// @return False for LC, on-site corrections or for +U outside a Γ lattice.
     bool provides_system_stress() const override;
 
-    /// @brief GBSA, shell SCC, open-shell 3ob and D4 need a full list spanning the molecule.
+    /// @brief LC, imported SKF, GBSA, shell SCC, open-shell 3ob and D4 need a full list spanning the molecule.
     ///        Periodic 3ob and D3 share one full image list.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
-        const bool spin_3ob = sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1;
-        return solvation() || shell_resolved_scc_ || spin_3ob || d4() || neighbor_cutoff() > 0 ? this : nullptr;
+        return solvation() || molecular_scc_rows() || d4() || neighbor_cutoff() > 0 ? this : nullptr;
     }
     /// @return Maximum range of periodic 3ob and D3 interactions [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
@@ -141,7 +152,8 @@ class DFTB2 : public cpu::Semiempirical,
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
 
     /// @brief SCC-DFTB2.
-    /// @param sk_set Slater–Koster parameter set. ThreeOb covers neutral and ionic
+    /// @param sk_set Built-in set or imported SKF tables for closed-shell clusters.
+    ///        ThreeOb covers neutral and ionic
     ///        molecules and neutral closed-shell lattices at 0 K.
     /// @param boundary Cluster or lattice Hamiltonian. A Frame always carries
     ///        a Box, so the box alone cannot say whether the caller means a
@@ -157,12 +169,13 @@ class DFTB2 : public cpu::Semiempirical,
     ///        potential across the mesh at fixed electron count.
     /// @throws std::invalid_argument for a value out of range or a combination
     ///         that has no implementation.
-    explicit DFTB2(DftbSkSet sk_set, DftbBoundary boundary = DftbBoundary::lattice, int charge = 0,
-                   int multiplicity = 1, double electronic_temperature = 0);
+    explicit DFTB2(const std::variant<DftbSkSet, SlaterKosterSet>& sk_set,
+                   DftbBoundary boundary = DftbBoundary::lattice, int charge = 0, int multiplicity = 1,
+                   double electronic_temperature = 0);
 
     /// @brief Slater–Koster parameter set.
     /// @return Set given at construction.
-    [[nodiscard]] DftbSkSet sk_set() const { return sk_set_; }
+    [[nodiscard]] std::variant<DftbSkSet, SlaterKosterSet> sk_set() const { return sk_set_; }
     /// @brief Boundary of the Hamiltonian and its SCC kernel.
     /// @return Cluster or lattice.
     [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
@@ -443,6 +456,27 @@ class DFTB2 : public cpu::Semiempirical,
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
     // as_embedding() default nullptr
 
+    /// @brief Switch a restricted mio cluster to the complete OB2 1-1 base Hamiltonian.
+    /// @param omega Inverse screening length [1/Bohr]. Only 0.3 matches the
+    ///        tabulated integrals. Pass nullopt to restore the original SK set.
+    /// The SCC tolerance also bounds every density matrix element [e].
+    /// Mounted evaluations need a full NeighborList spanning the molecule.
+    void set_range_separation(std::optional<double> omega);
+
+    /// @return OB2 inverse screening length [1/Bohr], empty for local SCC.
+    std::optional<double> range_separation() const { return range_separation_; }
+
+    /// @return Long-range exchange in Frame energy units, zero for local SCC.
+    double last_e_exchange() const { return in_frame_units_(e_exchange_); }
+
+    /// @return LC HOMO-LUMO gap in Frame energy units, empty without both levels.
+    std::optional<double> last_homo_lumo_gap() const
+    {
+        if (!gap_)
+            return std::nullopt;
+        return in_frame_units_(*gap_);
+    }
+
     /// @brief Last D3(BJ) or D4(BJ) dispersion energy (0 without a correction).
     ///
     /// This and the other `last_e_*` terms use the units of last_energy().
@@ -567,7 +601,13 @@ class DFTB2 : public cpu::Semiempirical,
     [[nodiscard]] bool has_hubbard_u() const;
     friend struct internal::Dftb2PredictorProbe;
     struct Workspace;
-    DftbSkSet sk_set_;
+    std::variant<DftbSkSet, SlaterKosterSet> sk_set_;
+    [[nodiscard]] const SlaterKosterSet* imported_set() const { return std::get_if<SlaterKosterSet>(&sk_set_); }
+    [[nodiscard]] bool molecular_scc_rows() const
+    {
+        return range_separation_ || imported_set() != nullptr || shell_resolved_scc_ ||
+               (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
+    }
     DftbBoundary boundary_;
     int charge_;
     int multiplicity_;
@@ -585,6 +625,9 @@ class DFTB2 : public cpu::Semiempirical,
     std::vector<double> last_shell_populations_;
     std::array<double, 96> u_eff_{};
     std::optional<std::vector<DftbOnsiteIntegral>> onsite_;
+    std::optional<double> range_separation_;
+    double e_exchange_ = 0;
+    std::optional<double> gap_;
     std::unique_ptr<Workspace> workspace_;
     std::vector<double> occupations_;
     double entropy_ = 0, internal_energy_ = 0;

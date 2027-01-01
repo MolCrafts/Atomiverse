@@ -28,8 +28,12 @@ void DFTB2::set_dispersion(std::optional<Dispersion> correction)
 {
     if (auto* params = correction ? std::get_if<DftbD4>(&*correction) : nullptr)
     {
+        if (range_separation_)
+            throw std::invalid_argument("LC-DFTB has no OB2 D4 fit");
         if (boundary_ != DftbBoundary::cluster)
             throw std::invalid_argument("DFTB2: molecular D4 requires boundary=cluster");
+        if (imported_set() && (!params->s8 || !params->a1 || !params->a2))
+            throw std::invalid_argument("DFTB2: supply s8, a1 and a2 for D4 with imported SKF tables");
         // DFTB-D4(BJ), DOI 10.1063/1.5143190. The ATM and pair-only fits differ.
         struct Fit
         {
@@ -56,6 +60,8 @@ void DFTB2::set_dispersion(std::optional<Dispersion> correction)
             if (!std::isfinite(value))
                 throw std::invalid_argument("DFTB2: the D3 damping parameters must be finite");
         }
+        if (d3->periodic && range_separation_)
+            throw std::invalid_argument("LC-DFTB requires molecular dispersion");
         if (d3->periodic && onsite_)
             throw std::invalid_argument("DFTB2: on-site correction needs cluster D3");
         if (d3->periodic && electronic_temperature_ > 0)

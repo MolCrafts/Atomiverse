@@ -8,7 +8,9 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb3_kmesh.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb_spin.h"
 #include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
+#include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -25,25 +27,45 @@ class Dftb3Density
     [[nodiscard]] double angstrom_per_length() const { return to_angstrom; }
     [[nodiscard]] double frame_energy(double ev) const { return ev * from_ev; }
     double prepare_geometry(Frame& frame, const DFTB3& method, const std::array<double, 96>& derivatives,
-                            const DftbImages* images = nullptr);
+                            const DftbImages* images = nullptr, const PairList* molecule = nullptr);
 
-    // q and next are electron excesses [e], opposite in sign to gross charges.
+    // Mix electron excesses [e] followed by alpha minus beta populations [e].
+    [[nodiscard]] std::size_t population_count() const { return n + (spin ? spin->layout.shift.size() : 0); }
+    void initialize(std::vector<double>& q, int charge) const;
     void shift(const std::vector<double>& q);
     void diagonalize();
     double populations(const std::vector<double>& q, std::vector<double>& next);
     struct Energy
     {
-        double total, second, third;
+        double total, second, third, internal, entropy;
     };
     [[nodiscard]] Energy energy_ev(const std::vector<double>& q, double repulsion_ha) const;
+    [[nodiscard]] std::span<const double> occupations() const
+    {
+        if (!filling)
+            return {};
+        return filling->occupations();
+    }
     void publish(Frame& frame, const std::vector<double>& q, bool want_forces, bool accumulate,
-                 const DftbImages* images, std::array<double, 6>* stress = nullptr);
+                 const DftbImages* images, std::array<double, 6>* stress = nullptr, const PairList* molecule = nullptr);
 
   private:
     /// @cond
     friend class ATV::cpu::semiempirical::DFTB3;
     /// @endcond
+    struct Spin
+    {
+        ShellSpin layout;
+        std::vector<double> charge, magnetic, diag;
+        linalg::RealMatrix h, p;
+        linalg::RealVector eps;
+    };
+    std::optional<Spin> spin;
+    int unpaired;
     int bind_atoms(Frame& frame, int charge);
+    void bind_spin(ShellSpin& layout, const DFTB3& method) const;
+    static void update_spin(Spin& channel, const std::vector<double>& populations);
+    double spin_energy(const std::vector<double>& q, std::vector<double>& moments) const;
     int n, m;
     std::vector<int> species, offset;
     std::vector<const basis_data::Dftb3obElement*> el;
@@ -53,7 +75,8 @@ class Dftb3Density
     std::unique_ptr<Dftb3Lattice> lattice;
     std::optional<Dftb3KMesh> mesh;
     int occ;
-    int orbital_count;
+    int requested_columns;
+    std::optional<Gfn1Filling> filling;
     linalg::RealVector eps;
     std::unique_ptr<FactoredOrbitals> eigen;
     std::unique_ptr<ForceScratch3ob> force;

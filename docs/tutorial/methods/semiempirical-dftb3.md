@@ -2,13 +2,15 @@
 
 ## Molecular 3ob-3-1
 
-Use a closed-shell molecule or ion containing H, C, N or O. The molecular
+Use a molecule or ion containing H, C, N or O. The molecular
 calculation uses raw distances even when the Frame carries a box. It does
-not include periodic images, spin polarization, cell stress or dispersion.
-For neutral molecules, supply the Hubbard derivatives in Hartree explicitly.
-[Molecular ions](#molecular-ions) use the published table by default.
-The read-only property `method.hubbard_du_ha` returns the table indexed
-by atomic number, or `None` if no table is set.
+not include periodic images, cell stress or dispersion.
+[Molecular ions](#molecular-ions), [open shells](#molecular-collinear-spin)
+and molecules with an explicit
+[electronic temperature](#electronic-temperature) use the published
+Hubbard derivatives by default. For other neutral molecules, supply the
+derivatives in Hartree explicitly. The read-only property `method.hubbard_du_ha`
+returns the table indexed by atomic number, or `None` if no table is set.
 An absent table, a nonfinite entry or a zero
 for a required element in a partially filled table raises an error. For
 a 3ob cluster, `method.set_hubbard_derivatives([0.0] * 96)` explicitly
@@ -61,12 +63,75 @@ print(frame.meta["energy"], frame["atoms"]["charge"], frame["atoms"]["fx"])
 
 The driver reuses the molecular workspace across geometry changes and atom
 reordering. Start a new driver run if the atom count, basis size or number
-of occupied orbitals changes. Each evaluation starts with an empty mixing
+of electrons changes. Each evaluation starts with an empty mixing
 history and distributes the total charge equally among the atoms.
 
-The stopping criterion is the maximum change in atomic population in e.
+The stopping criterion is the maximum change in charge or spin population in e.
 The defaults are `tol = 1e-8`, `max_iter = 50` and `mix_beta = 0.65`
 for 3ob. Exhausting the budget raises an error.
+
+### Electronic temperature
+
+For a small orbital gap, set a finite electronic temperature in K. A 3ob
+cluster then uses the published Hubbard derivatives. You can override them
+with `set_hubbard_derivatives`. Passing `electronic_temperature=0.0` selects
+the same table at zero temperature. Levels below a gap are doubly occupied.
+If the frontier is degenerate within 1e-12 Ha, its orbitals share the remaining
+electrons equally.
+
+```python
+threeob = atv.semiempirical.DftbSkSet.threeob
+warm = atv.semiempirical.DFTB3(threeob, electronic_temperature=300.0)
+forces = warm.calc_forces(frame)
+print(warm.last_occupations(), warm.last_electron_count())  # e
+print(warm.last_internal_energy(), warm.last_energy())  # Frame energy units
+print(warm.last_entropy())  # units of k_B
+```
+
+At each SCC step the chemical potential fixes the total electron count.
+Each spatial orbital can hold up to two electrons. The resulting density
+determines the charges and internal energy \(E\). The Frame and
+`last_energy()` report the Mermin free energy \(F=E-TS\).
+Forces are the negative gradient of \(F\) at fixed temperature and electron count.
+The temperature argument requires a neutral closed-shell 3ob molecule.
+For `td_casida`, use zero temperature.
+
+### Molecular collinear spin
+
+For a radical, choose the multiplicity \(2S+1\) at construction. A doublet
+has one more alpha than beta electron. A triplet has two more.
+Open shells start with the published 3ob Hubbard derivatives. For example,
+evaluate the amidogen radical at 0 K with positions in angstrom.
+
+```python
+se = atv.semiempirical
+radical = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([7, 1, 1], dtype=np.uint32),
+            "x": np.array([0.0, 1.07, -0.53]),
+            "y": np.array([0.0, 0.05, 0.97]),
+            "z": np.array([0.0, 0.0, 0.14]),
+        }
+    }
+)
+radical.meta["units_style"] = "electronic"
+model = se.DFTB3(se.DftbSkSet.threeob, multiplicity=2)
+model.set_spin(se.kDftbSpinConstantsPbeHa, shell_resolved=True)
+forces = model.calc_forces(radical)
+print(model.last_energy(), model.last_e3(), model.last_mulliken_spin())
+```
+
+The spin constants are in Hartree. By default each atom uses the diagonal
+entry for its outer shell. With `shell_resolved=True` the full matrix couples
+s and p populations. In both cases the solver mixes charge and spin together
+until the largest change in either falls below the SCC tolerance.
+The atomic moments are alpha minus beta Mulliken populations in electrons.
+The energy includes half the contraction of these spin populations with
+their magnetic shifts. The cubic term uses the total charge fluctuation.
+Standalone calls provide the full molecular neighbor list. For a driver,
+register a full list spanning the entire molecule because the charge
+interaction extends beyond the orbital cutoff.
 
 ### Hydrogen damping
 
@@ -110,13 +175,16 @@ with an acetate Frame use
 `atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, charge=-1).calc_forces(frame)`.
 This adds one electron to the 23 valence electrons of neutral CH₃COO.
 For ammonium, `charge=1` removes one electron from NH₄ and leaves eight.
-The count must be positive, even and at most twice the number of orbitals.
+The electron count must be positive and even for a closed shell.
+For an open shell, pass both `charge` and `multiplicity`. The alpha and
+beta electron counts must each fit within the available orbitals.
 The gross charges sum to `method.charge` in elementary charges.
 
 A nonzero charge selects the published `k3obHubbardDerivsHa` table.
-You can replace it with `set_hubbard_derivatives`. The neutral default
-(`charge=0`) still requires an explicit table. Periodic calculations and
-`td_casida` require a neutral system.
+You can replace it with `set_hubbard_derivatives`. The neutral closed-shell
+default (`charge=0`, `multiplicity=1`) requires an explicit table
+unless you set an electronic temperature.
+Periodic calculations and `td_casida` require a neutral closed shell.
 
 ## Periodic 3ob-3-1
 
@@ -175,7 +243,7 @@ long-range charge term includes both parts of the Ewald sum.
 ### Sampling beyond Γ
 
 For a periodic 3ob cell, use either a regular mesh or an explicit list.
-The following two choices sample the same three points for the water cell
+The first two choices sample the same three points for the water cell
 above. The first combines the weights of time-reversed partners. The second
 retains every point in the supplied order.
 
@@ -187,14 +255,22 @@ print(periodic.k_points.mesh, periodic.calc_forces(frame))
 periodic.set_k_points(se.KPointList([(-1 / 3, 0, 0), (0, 0, 0), (1 / 3, 0, 0)], [1, 1, 1]))
 periodic.calc_energy(frame)
 print(frame.meta["energy"], frame["atoms"]["charge"])
+periodic.set_k_points(se.MonkhorstPack((2, 2, 2)))
+print(periodic.calc_stress(frame))
 ```
 
 Coordinates are fractional in the reciprocal lattice. Weights must be
 finite and nonnegative, with a positive sum. The method normalizes them.
 Use `time_reversal=False` to keep a full regular mesh, or
 `periodic.set_k_points(se.MonkhorstPack())` to return to Γ alone.
-Clusters and the mixed mio set accept only Γ. Spin polarization, stress
-and dispersion are outside this calculation.
+Clusters and the mixed mio set accept only Γ. Spin polarization and
+dispersion are outside this calculation.
+
+For stress, keep the fractional k points fixed as the cell deforms. The
+shifted 2 by 2 by 2 mesh above has four time-reversal pairs. Each bond
+uses the density and energy-weighted density summed with its image phase
+and the k-point weights. The sign, units and component order are the same
+as at Γ.
 
 Standalone calls construct the image list from the Frame. For a driver run
 beyond Γ, register a neighbor list that covers `periodic.neighbor_cutoff`

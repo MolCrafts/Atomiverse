@@ -92,6 +92,7 @@ semiempirical.dftb2,semiempirical/dftb2-scc
 semiempirical.dftb2-bands,semiempirical/dftb2-fixed-density-band-path
 semiempirical.dftb2-hubbard,semiempirical/dftb-u-γ-point-cell-stress
 semiempirical.dftb2-periodic,semiempirical/γ-point-periodic-dftb2
+semiempirical.dftb2-sk-import,semiempirical/dftb2-molecular-skf-import
 semiempirical.dftb2-u-kmesh,semiempirical/dftb-u
 semiempirical.dftb3,semiempirical/dftb3
 semiempirical.dftb3-displacements,semiempirical/dftb3-live-evaluators
@@ -105,7 +106,10 @@ semiempirical.gfn1-wiberg,semiempirical/gfn1-wiberg-bond-orders
 semiempirical.gfn2,semiempirical/gfn2
 semiempirical.gfn2-fermi,semiempirical/gfn2-molecular-fermi-filling
 semiempirical.gfn2-alpb,semiempirical/gfn2-alpb
+semiempirical.gfn2-multipoles,semiempirical/gfn2-molecular-dipole-and-quadrupole
+semiempirical.gfn2-cpcmx,semiempirical/gfn2-cpcm-x-in-water
 semiempirical.gfn2-open-shell,semiempirical/gfn2
+semiempirical.gfn2-periodic,semiempirical/gfn2-periodic-energy-and-forces
 semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization
 semiempirical.gfn2-spin-doublet,semiempirical/gfn2-spin-polarization
 semiempirical.ipea,semiempirical/ipea-xtb
@@ -125,7 +129,9 @@ minimizer.fletcher-reeves,optimization/fletcher-reeves-cg
 minimizer.lbfgs,optimization/l-bfgs
 minimizer.polak-ribiere,optimization/polak-ribière-cg
 scf.g0w0-linearized-gap,excited-states/g0w0-spectral
+semiempirical.dftb3-fermi,semiempirical/dftb3-molecular-fermi-filling
 semiempirical.dftb3-fractional,semiempirical/dftb3-γ-h-dampxh
+semiempirical.dftb3-k-stress,semiempirical/dftb3-k-point-stress
 semiempirical.dftb3-stress,semiempirical/dftb3-gamma-stress
 semiempirical.dftb3-undamped,semiempirical/dftb3-γ-h-dampxh
 scf.open-casscf,post-hf/casscf
@@ -384,6 +390,7 @@ scf.uks-d4,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces
 semiempirical.dftb2-gbsa,semiempirical/dftb2-molecular-gbsa
 semiempirical.dftb2-shell-scc,semiempirical/molecular-shell-resolved-scc
 semiempirical.dftb2-onsite,semiempirical/on-site-correction
+semiempirical.lc-dftb,semiempirical/molecular-lc-dftb
 potentials.angle-cosine-shift-exp,force-fields/exponentially-shifted-cosine-angle-cosine-shift-exp
 md.nph,molecular-dynamics/nph-lammps-fix-nph
 md.nph-bath,molecular-dynamics/nph-lammps-fix-nph
@@ -439,6 +446,7 @@ scf.ip-adc2-density,excited-states/ip-adc-2-ionized-state-one-particle-densities
 potentials.bond-harmonic-shift,force-fields/shifted-harmonic-bonds-with-optional-truncation
 potentials.bond-harmonic-shift-cut,force-fields/shifted-harmonic-bonds-with-optional-truncation
 semiempirical.dftb3-kmesh,semiempirical/multi-k-periodic-dftb3
+semiempirical.dftb3-spin,semiempirical/molecular-3ob-spin-dftb3
 potentials.improper-inversion-harmonic,force-fields/harmonic-inversion-improper
 scf.ccsd-t-gradient,post-hf/ccsd-t-gradient-ccsd-hessian
 potentials.angle-cosine-squared-restricted,force-fields/restricted-squared-cosine-bend

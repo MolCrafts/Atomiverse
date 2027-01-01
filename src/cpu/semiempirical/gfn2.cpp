@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "cpcmx.h"
 #include "gfn1_mixing.h"
 #include "gfn2_lattice.h"
 #include "result_units.h"
@@ -541,6 +542,12 @@ void GFN2::set_spin_polarization(double scale)
     clear_results_();
 }
 
+CPCMX::CPCMX(std::string_view solvent)
+{
+    if (solvent != "water" && solvent != "h2o")
+        throw std::invalid_argument("CPCM-X: unavailable solvent, choose water");
+}
+
 void GFN2::set_electric_field(const std::array<double, 3>& field)
 {
     if (!std::ranges::all_of(field, is_finite))
@@ -553,12 +560,14 @@ void GFN2::set_electric_field(const std::array<double, 3>& field)
     clear_results_();
 }
 
-void GFN2::set_solvation(std::optional<ALPB> model)
+void GFN2::set_solvation(std::optional<Solvation> model)
 {
     if (model == solvation_)
         return;
     if (boundary_ == DftbBoundary::lattice)
-        throw std::invalid_argument("GFN2: ALPB requires cluster boundary");
+        throw std::invalid_argument("GFN2: ALPB and CPCM-X require cluster boundary");
+    if (model && std::holds_alternative<CPCMX>(*model) && electronic_temperature_ > 0.1)
+        throw std::invalid_argument("GFN2: CPCM-X requires integer occupations, use electronic_temperature=0 K");
     if (evaluation_)
         throw std::logic_error("GFN2: set solvation before build");
     solvation_ = model;
@@ -568,7 +577,7 @@ void GFN2::set_solvation(std::optional<ALPB> model)
 
 void GFN2::prepare_cutoff_(const Frame& frame)
 {
-    if (solvation_ && frame.nlocal() > 0)
+    if (solvation_ && std::holds_alternative<ALPB>(*solvation_) && frame.nlocal() > 0)
     {
         clear_results_();
         reach_ = internal::molecular_cutoff(frame);
@@ -589,6 +598,26 @@ void GFN2::calc_forces(Frame& frame)
 {
     prepare_cutoff_(frame);
     Semiempirical::calc_forces(frame);
+}
+
+void GFN2::require_molecular_moments_() const
+{
+    if (boundary_ != DftbBoundary::cluster)
+        throw std::logic_error("GFN2: molecular moments require cluster boundary");
+    if (last_charges().empty())
+        throw std::logic_error("GFN2: call calc_energy or calc_forces before reading molecular moments");
+}
+
+std::array<double, 3> GFN2::last_dipole() const
+{
+    require_molecular_moments_();
+    return molecular_dipole_;
+}
+
+std::array<double, 6> GFN2::last_quadrupole() const
+{
+    require_molecular_moments_();
+    return molecular_quadrupole_;
 }
 
 struct GFN2::SolveOut
@@ -703,6 +732,9 @@ struct GFN2::Evaluation
         Grad3 field{};
         std::array<double, 6> hessian{};
     };
+    std::unique_ptr<internal::Conductor> conductor;
+    bool screening = false;
+    SolveOut converge(const LaunchContext& ctx);
     std::unique_ptr<internal::Gfn2Lattice> lattice{};
     std::unique_ptr<scf::internal::LatticeDispersion> dispersion{};
     std::vector<Multipole> tensors{};
@@ -711,6 +743,7 @@ struct GFN2::Evaluation
     internal::Strain strain{};
     double rep = 0;
 
+    void lattice_positions(const Frame& frame);
     void periodic_geometry();
     template <bool derivative>
     void electrostatics();
@@ -745,6 +778,7 @@ struct GFN2::Evaluation
     double add_field(const Moments& q);
     /// Shell populations Δn and multipoles of the density.
     void moments_of_density();
+    void molecular_moments() const;
     /// Self-consistent D4: C6 scaled by the SCC charges q_A.
     scf::D4Result d4_of(const Moments& q, bool final);
     /// Shell potential ∂E/∂Δn_l of the isotropic terms.
@@ -1164,6 +1198,28 @@ void GFN2::Evaluation::moments_of_density()
     }
 }
 
+void GFN2::Evaluation::molecular_moments() const
+{
+    m.molecular_dipole_.fill(0.);
+    m.molecular_quadrupole_.fill(0.);
+    for (std::size_t a = 0; a < nat; ++a)
+    {
+        const auto& r = xyz[a];
+        const auto& mu = mom.mu[a];
+        for (std::size_t k = 0; k < r.size(); ++k)
+            m.molecular_dipole_[k] += mom.q[a] * r[k] + mu[k];
+
+        // From the atomic centre, the input origin lies at -R. Project only
+        // q RR + R mu + mu R, since the local tensor is already traceless.
+        constexpr double zero[6]{};
+        const Grad3 origin{-r[0], -r[1], -r[2]};
+        double shift[6];
+        origin_shift_quad(zero, mu.data(), origin.data(), mom.q[a], shift);
+        for (std::size_t k = 0; k < mom.th[a].size(); ++k)
+            m.molecular_quadrupole_[k] += mom.th[a][k] + shift[k];
+    }
+}
+
 scf::D4Result GFN2::Evaluation::d4_of(const Moments& q, bool final)
 {
     if (dispersion)
@@ -1503,6 +1559,8 @@ void GFN2::Evaluation::shift(bool trial)
     add_field(mom_in);
     if (solvent)
         solvent->energy(mom_in.q, vq);
+    else if (screening)
+        conductor->polarize(mom_in.q, vq);
     if (!trial || previous <= update_dispersion)
     {
         d4_of(mom_in, false); // neutral ATM has zero charge derivative
@@ -2020,6 +2078,54 @@ void GFN2::Evaluation::gradient()
     }
 }
 
+// The finite r^-5 charge tail uses a single cell of representatives.
+// Only a cluster spanning less than half a period in all three directions
+// has a unique contiguous image up to translation. For a crystal, including
+// a layer or chain, keep the primary-cell origin on every axis. Moving just
+// one projection changes which terms enter the finite three-dimensional sum.
+// Only the Ewald coordinates change. The full list owns the real-space images.
+void GFN2::Evaluation::lattice_positions(const Frame& frame)
+{
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    const auto& box = frame.box;
+    const auto origin = box.to_fractional({x[0], y[0], z[0]});
+    Vec3 lower = Vec3::zeros();
+    Vec3 upper = Vec3::zeros();
+    for (std::size_t a = 0; a < nat; ++a)
+    {
+        const auto s = box.to_fractional({x[a], y[a], z[a]});
+        for (int d = 0; d < 3; ++d)
+        {
+            xyz[a][d] = s[d];
+            const double offset = std::remainder(s[d] - origin[d], 1.);
+            lower[d] = std::min(lower[d], offset);
+            upper[d] = std::max(upper[d], offset);
+        }
+    }
+    // A point on a skew face can wrap to 1 - roundoff instead of 0.
+    constexpr double roundoff = 16 * std::numeric_limits<double>::epsilon();
+    const Vec3 extent = upper - lower;
+    const bool compact = std::max({extent[0], extent[1], extent[2]}) < 0.5 - roundoff;
+    for (auto& r : xyz)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            if (compact)
+            {
+                r[d] = std::remainder(r[d] - origin[d], 1.);
+            }
+            else
+            {
+                r[d] -= std::floor(r[d] + roundoff);
+            }
+        }
+        const auto point = box.to_cartesian({r[0], r[1], r[2]}) * (angstrom * kBohr);
+        r = {point[0], point[1], point[2]};
+    }
+}
+
 void GFN2::Evaluation::periodic_geometry()
 {
     dispersion->reset(Z);
@@ -2125,7 +2231,7 @@ double GFN2::Evaluation::periodic_aes(const Moments& q)
 
 // Outside 40 Bohr the erfc part is below 2e-12. Complete the two
 // algebraic tails on the Ewald translation grids, separately from the
-// neighbor sum. The 1/r^5 remainder uses the original cell origin.
+// neighbor sum. The 1/r^5 remainder uses one common cell of representatives.
 // The multipole remainder uses a normalized partition over the closest
 // images. All origins have the same inner sphere, whose weight is one.
 template <bool derivative>
@@ -2522,8 +2628,10 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
         mixer = internal::ChargeMixer(m.mix_beta(), internal::gfn1_history_depth(static_cast<int>(nsh)));
     occupations.resize(nbf);
     m.occupations_.reserve(nbf);
-    if (m.solvation_)
-        solvent.emplace(internal::AlpbFit::gfn2, m.solvation_->solvent(), n_at);
+    if (m.uses_cpcmx_())
+        conductor = std::make_unique<internal::Conductor>(nat);
+    else if (m.solvation_)
+        solvent.emplace(internal::AlpbFit::gfn2, std::get<ALPB>(*m.solvation_).solvent(), n_at);
     xyz.resize(nat);
     shells.resize(nsh);
     ao_shell.resize(nbf);
@@ -2599,19 +2707,22 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
     if (n_at != ctx.frame.nlocal())
         throw std::logic_error("GFN2: rebuild after a basis size change");
     std::copy_n(ctx.frame.span(kAtom_atomic_number).data(), n_at, Z.begin());
-    const auto xA = ctx.frame.span(kAtom_x);
-    const auto yA = ctx.frame.span(kAtom_y);
-    const auto zA = ctx.frame.span(kAtom_z);
-    for (int a = 0; a < n_at; ++a)
-    {
-        xyz[static_cast<std::size_t>(a)] = {static_cast<double>(xA[a]) * angstrom * kBohr,
-                                            static_cast<double>(yA[a]) * angstrom * kBohr,
-                                            static_cast<double>(zA[a]) * angstrom * kBohr};
-    }
-
     if (lattice)
     {
         lattice->update(ctx);
+        lattice_positions(ctx.frame);
+    }
+    else
+    {
+        const auto xA = ctx.frame.span(kAtom_x);
+        const auto yA = ctx.frame.span(kAtom_y);
+        const auto zA = ctx.frame.span(kAtom_z);
+        for (int a = 0; a < n_at; ++a)
+        {
+            xyz[static_cast<std::size_t>(a)] = {static_cast<double>(xA[a]) * angstrom * kBohr,
+                                                static_cast<double>(yA[a]) * angstrom * kBohr,
+                                                static_cast<double>(zA[a]) * angstrom * kBohr};
+        }
     }
     assign_basis();
     if (solvent)
@@ -2636,6 +2747,29 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
     }
     factor_overlap();
 
+    screening = conductor != nullptr;
+    if (!screening)
+        return converge(ctx);
+    const auto& md = ctx.runtime.md;
+    if (ctx.frame.nghost() && (!md.image_owner || md.image_owner_rows != ctx.frame.n_total()))
+        throw std::invalid_argument("GFN2: CPCM-X requires a single-process image owner map");
+    const std::span<const int> owners(md.image_owner, static_cast<std::size_t>(md.image_owner_rows));
+    conductor->prepare(md.full_pair_list, owners, angstrom, Z, xyz);
+    const auto screened = converge(ctx);
+    const double conductor_energy = screened.energy_eh + conductor->polarize(mom.q, vq);
+    const double solution = conductor_energy + conductor->correction();
+    screening = false;
+    auto gas = converge(ctx);
+    m.gas_ev_ = gas.energy_eh * units::kHartreeInEv;
+    m.screened_ev_ = conductor_energy * units::kHartreeInEv;
+    gas.energy_eh = solution;
+    gas.iterations += screened.iterations;
+    gas.residual = std::max(gas.residual, screened.residual);
+    return gas;
+}
+
+GFN2::SolveOut GFN2::Evaluation::converge(const LaunchContext& ctx)
+{
     mixer.reset(x_in.size(), m.mix_beta());
     std::ranges::fill(x_in, 0.);
     previous = 1.;
@@ -2756,11 +2890,15 @@ GFN2::GFN2(int charge, int multiplicity, DftbBoundary boundary, double spin_scal
 
 AccReal GFN2::neighbor_cutoff() const
 {
+    if (uses_cpcmx_())
+        return internal::Conductor::cutoff / (evaluation_ ? evaluation_->angstrom : 1.);
     return evaluation_ && evaluation_->lattice ? internal::Gfn2Lattice::range / kBohr / evaluation_->angstrom : 0.;
 }
 
 std::optional<double> GFN2::native_neighbor_cutoff_() const
 {
+    if (uses_cpcmx_())
+        return internal::Conductor::cutoff;
     if (!provides_system_stress())
         return reach_;
     return internal::Gfn2Lattice::range / kBohr;
@@ -2800,17 +2938,15 @@ std::array<double, 6> GFN2::calc_stress(Frame& frame)
 void GFN2::build(const BuildContext& ctx)
 {
     clear_results_();
-    if (solvation_ && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
-        throw std::invalid_argument("GFN2 ALPB requires a registered full NeighborList");
-    if (provides_system_stress())
+    if (solvation_ || provides_system_stress())
     {
         if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
-            throw std::invalid_argument("GFN2 lattice requires a full NeighborList");
+            throw std::invalid_argument("GFN2 lattice, ALPB and CPCM-X require a registered full NeighborList");
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
             const auto values = ctx.frame.span(key);
             if (!std::all_of(values.data(), values.data() + ctx.frame.nlocal(), is_finite))
-                throw std::invalid_argument("GFN2 lattice requires finite coordinates");
+                throw std::invalid_argument("GFN2 requires finite coordinates");
         }
     }
     const int n = ctx.frame.nlocal();
@@ -2870,6 +3006,7 @@ double GFN2::last_electron_count() const { return std::accumulate(occupations_.b
 void GFN2::clear_results_()
 {
     Semiempirical::clear_results_();
+    gas_ev_ = screened_ev_ = std::numeric_limits<double>::quiet_NaN();
     mutable_scc_iterations_() = 0;
     occupations_.clear();
     entropy_ = 0.;
@@ -2883,6 +3020,8 @@ void GFN2::launch(const LaunchContext& ctx)
     if (!provides_system_stress())
         open.emplace(ctx.frame);
 
+    if (uses_cpcmx_() && (ctx.forces_requested || ctx.stress_requested))
+        throw std::invalid_argument("GFN2: CPCM-X gradients and stress are unavailable, use calc_energy");
     auto& f = ctx.frame;
     if (f.nlocal() < 1)
         throw std::invalid_argument("GFN2: empty frame");
@@ -2896,6 +3035,8 @@ void GFN2::launch(const LaunchContext& ctx)
     set_energy_ev_((out.energy_eh - evaluation_->width_eh * entropy_) * units::kHartreeInEv);
     scc_residual_ = out.residual;
     mutable_scc_iterations_() = out.iterations;
+    if (!evaluation_->lattice)
+        evaluation_->molecular_moments();
     mutable_charges_() = output_.q;
     accept_results_(f);
     f.meta.get(kEnergy) += last_energy();

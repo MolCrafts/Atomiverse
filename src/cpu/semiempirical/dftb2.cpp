@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/dftb2.cpp
-/// @brief DFTB2 lifecycle and entry points for standalone and mounted evaluations.
+/// @brief DFTB2 lifecycle and entry points for standalone and mounted evaluations with built-in or imported SK tables.
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "dftb2_workspace.h"
 
@@ -9,6 +9,7 @@
 #include <optional>
 #include <stdexcept>
 #include <utility>
+#include <variant>
 
 #include "atomiverse/core/driver_template.h"
 #include "atomiverse/core/internal/scope_exit.h"
@@ -17,10 +18,13 @@
 
 namespace ATV::cpu::semiempirical
 {
-DFTB2::DFTB2(DftbSkSet sk_set, DftbBoundary boundary, int charge, int multiplicity, double electronic_temperature)
+DFTB2::DFTB2(const std::variant<DftbSkSet, SlaterKosterSet>& sk_set, DftbBoundary boundary, int charge,
+             int multiplicity, double electronic_temperature)
     : SccControls("DFTB2", 50, 0.3), sk_set_(sk_set), boundary_(boundary), charge_(charge), multiplicity_(multiplicity),
       electronic_temperature_(electronic_temperature), workspace_(std::make_unique<Workspace>(*this))
 {
+    if (imported_set() && (boundary != DftbBoundary::cluster || multiplicity != 1))
+        throw std::invalid_argument("DFTB2: imported SKF tables require a closed shell and boundary=cluster");
     if (multiplicity < 1)
         throw std::invalid_argument("DFTB2: multiplicity must be >= 1");
     if (!std::isfinite(electronic_temperature) || electronic_temperature < 0)
@@ -65,11 +69,12 @@ DFTB2::DFTB2(DFTB2&& other) noexcept(false)
       k_points_(other.k_points_), spin_w_ha_(std::move(other.spin_w_ha_)),
       shell_resolved_spin_(other.shell_resolved_spin_), shell_resolved_scc_(other.shell_resolved_scc_),
       last_shell_populations_(std::move(other.last_shell_populations_)), u_eff_(other.u_eff_),
-      onsite_(std::move(other.onsite_)), workspace_(std::move(other.workspace_)),
-      occupations_(std::move(other.occupations_)), entropy_(other.entropy_), internal_energy_(other.internal_energy_),
-      e_band_(other.e_band_), e_scc_(other.e_scc_), e_rep_(other.e_rep_), e_disp_(other.e_disp_), e_u_(other.e_u_),
-      scc_residual_(other.scc_residual_), last_stress_(other.last_stress_), stress_scale_(other.stress_scale_),
-      last_dq_(std::move(other.last_dq_)), last_spin_(std::move(other.last_spin_))
+      onsite_(std::move(other.onsite_)), range_separation_(other.range_separation_), e_exchange_(other.e_exchange_),
+      gap_(other.gap_), workspace_(std::move(other.workspace_)), occupations_(std::move(other.occupations_)),
+      entropy_(other.entropy_), internal_energy_(other.internal_energy_), e_band_(other.e_band_), e_scc_(other.e_scc_),
+      e_rep_(other.e_rep_), e_disp_(other.e_disp_), e_u_(other.e_u_), scc_residual_(other.scc_residual_),
+      last_stress_(other.last_stress_), stress_scale_(other.stress_scale_), last_dq_(std::move(other.last_dq_)),
+      last_spin_(std::move(other.last_spin_))
 {
     workspace_->owner = this;
 }
@@ -98,6 +103,8 @@ void DFTB2::prepare(const BuildContext& ctx)
 
 void DFTB2::build(const BuildContext& ctx)
 {
+    if (imported_set() && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
+        throw std::invalid_argument("DFTB2: register a full molecular NeighborList");
     if (ctx.runtime.exec.runtime)
     {
         build_on(*ctx.runtime.exec.runtime);
@@ -158,7 +165,8 @@ std::array<double, 6> DFTB2::calc_stress(Frame& frame)
 
 bool DFTB2::provides_system_stress() const
 {
-    return !onsite_ && (!has_hubbard_u() || (boundary_ == DftbBoundary::lattice && k_points_.is_gamma_only()));
+    return !range_separation_ && !onsite_ &&
+           (!has_hubbard_u() || (boundary_ == DftbBoundary::lattice && k_points_.is_gamma_only()));
 }
 
 void DFTB2::launch(const LaunchContext& ctx)
@@ -175,6 +183,8 @@ void DFTB2::launch(const LaunchContext& ctx)
         return;
     }
 
+    if (range_separation_ && ctx.stress_requested)
+        throw std::invalid_argument("LC-DFTB supports energy only, without forces or stress");
     const bool force = ctx.forces_requested;
     const bool stress = ctx.stress_requested && provides_system_stress();
     compute(ctx.frame, force, stress, !(ctx.runtime.exec.initializing_forces || ctx.runtime.exec.trial_evaluation),

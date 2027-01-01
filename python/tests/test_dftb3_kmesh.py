@@ -62,7 +62,9 @@ def test_evaluate_requires_registered_neighbor_list(method, water):
         atv.Evaluate(units="metal").set_evaluator(method).run(atv.units.convert(water, "metal"))
 
 
-def test_calc_stress_at_gamma_publishes_frame_units(method, water):
+@pytest.mark.parametrize("mesh", [(1, 1, 1), (2, 2, 2)])
+def test_calc_stress_publishes_frame_units(method, water, mesh):
+    method.set_k_points(se.MonkhorstPack(mesh))
     water["atoms"]["fx"] = np.ones(3)
     stress = np.asarray(method.calc_stress(water))
     np.testing.assert_array_equal(water["atoms"]["fx"], np.ones(3))
@@ -78,10 +80,17 @@ def test_calc_stress_at_gamma_publishes_frame_units(method, water):
         np.testing.assert_allclose(restored.meta["stress"], water.meta["stress"], atol=1e-12, rtol=0)
 
 
-def test_calc_stress_requires_threeob_gamma_lattice(method, water):
-    method.set_k_points(se.MonkhorstPack((3, 1, 1)))
-    for invalid in (method, se.DFTB3(se.DftbSkSet.threeob), se.DFTB3(se.DftbSkSet.mio)):
-        with pytest.raises(ValueError, match="ThreeOb lattice at Gamma"):
+def test_calc_stress_recovers_gamma_after_explicit_sampling(method, water):
+    gamma = method.calc_stress(water)
+    method.set_k_points(se.KPointList([[0, 0, 0], [0.25, 0, 0]], [1, 3]))
+    assert not np.allclose(method.calc_stress(water), gamma)
+    method.set_k_points(se.MonkhorstPack())
+    np.testing.assert_allclose(method.calc_stress(water), gamma, atol=1e-12, rtol=0)
+
+
+def test_calc_stress_requires_threeob_lattice(water):
+    for invalid in (se.DFTB3(se.DftbSkSet.threeob), se.DFTB3(se.DftbSkSet.mio)):
+        with pytest.raises(ValueError, match="ThreeOb lattice"):
             invalid.calc_stress(water)
 
 

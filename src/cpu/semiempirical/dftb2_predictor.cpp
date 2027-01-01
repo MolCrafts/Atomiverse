@@ -15,6 +15,8 @@ namespace ATV::cpu::semiempirical
 {
 void DFTB2::set_predictor(int order)
 {
+    if (range_separation_)
+        throw std::invalid_argument("LC-DFTB requires density mixing without a charge predictor");
     if (order < 0)
         throw std::invalid_argument("ASPC order must be non-negative");
     workspace_->weights = electronic::kolafa_aspc_weights(order + 2);

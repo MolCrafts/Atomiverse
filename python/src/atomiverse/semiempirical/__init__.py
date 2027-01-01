@@ -261,8 +261,9 @@ StdaXtbResult = _cpp.StdaXtbResult
 TdDftbChannel = _cpp.TdDftbChannel
 TdDftbResult = _cpp.TdDftbResult
 
-#: Closed-shell DFTB3. A nonzero molecular charge [e] selects the 3ob derivative table.
-#: For neutral systems call set_hubbard_derivatives before a run.
+#: Closed-shell DFTB3. A nonzero molecular charge [e] or an explicit
+#: electronic_temperature [K] selects the published 3ob derivative table.
+#: Otherwise call set_hubbard_derivatives before a run.
 #:
 #: For 3ob-3-1 molecular dynamics, supply atomic numbers, masses in amu and
 #: coordinates in angstroms on a metal-style Frame. The driver keeps the
@@ -284,9 +285,14 @@ DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 
+#: CPCM-X in water at 298.15 K for GFN2.calc_energy.
+CPCMX = _cpp.CPCMX
+
 #: GFN2-xTB for H/C/N/O/F/P/S. The default is an isolated singlet at 0 K.
 #: Set electronic_temperature in kelvin for molecular singlet free energy
 #: and forces with shared orbitals. last_entropy() is in units of k_B.
+#: For molecules, set_solvation accepts ALPB for energies and forces,
+#: CPCMX for energies with integer occupations, or None for vacuum.
 #: Set multiplicity=2 for a doublet or multiplicity=3 for a triplet.
 #: Isolated molecules accept spin_scale=1 for collinear spin polarization.
 #: Zero (default) shares spatial orbitals and is required on a lattice.
@@ -305,6 +311,11 @@ DftbSkSet = _cpp.DftbSkSet
 
 #: For on-site cubic terms only, call method.set_third_order(DftbThirdOrder.diagonal).
 DftbThirdOrder = _cpp.DftbThirdOrder
+
+#: Directory of simple A-B.skf tables for a complete subset of H(s), C/N/O(s,p).
+#: Both directions and self pairs need spline repulsion. The set owns the data.
+#: Use DFTB2(sk_set=SlaterKosterSet(directory), boundary=DftbBoundary.cluster).
+SlaterKosterSet = _cpp.SlaterKosterSet
 
 #: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
 DftbD3 = _cpp.DftbD3
@@ -337,6 +348,7 @@ kDftbSpinConstantsLdaHa = _cpp.kDftbSpinConstantsLdaHa
 __all__ = [
     "ALPB",
     "AM1",
+    "CPCMX",
     "DFTB0",
     "DFTB2",
     "DFTB3",
@@ -364,6 +376,7 @@ __all__ = [
     "MonkhorstPack",
     "PM3Result",
     "RM1Result",
+    "SlaterKosterSet",
     "StdaXtb",
     "StdaXtbResult",
     "TdDftbChannel",

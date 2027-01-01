@@ -2,7 +2,8 @@
 /// @brief Published 3ob-3-1 Hubbard derivatives \(U^{\mathrm d}=dU/dq\) [Ha]
 ///        (atomic units — NOT eV).
 ///
-/// Used for molecular ions or when the caller passes `basis_data::k3obHubbardDerivsHa` to
+/// Used by default for molecular ions and explicit electronic temperatures.
+/// For other calculations, pass `basis_data::k3obHubbardDerivsHa` to
 /// `DFTB3::set_hubbard_derivatives`.
 ///
 /// Provenance:
@@ -39,8 +40,8 @@ namespace basis_data
 ///        NOT eV), index = atomic number \(Z\).
 ///
 /// Only \(Z = 1, 6, 7, 8\) are nonzero (H −0.1857, C −0.1492, N −0.1535,
-/// O −0.1575). All other entries are 0.0 = unset. For neutral systems pass explicitly to
-/// DFTB3::set_hubbard_derivatives even when using the default damping.
+/// O −0.1575). All other entries are 0.0 = unset. For neutral systems
+/// without an explicit temperature, pass this table to DFTB3::set_hubbard_derivatives.
 inline constexpr std::array<double, 96> k3obHubbardDerivsHa = [] {
     std::array<double, 96> u{};
     u[1] = -0.1857;

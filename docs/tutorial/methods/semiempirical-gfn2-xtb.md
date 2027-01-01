@@ -123,6 +123,36 @@ Standalone calls register a full neighbor list spanning the molecule.
 For a driver, set the solvent before building and provide a full list
 covering every pair throughout the run. Lattice boundaries are unsupported.
 
+## Free energy in water
+
+For an isolated neutral molecule or ion, use [CPCM-X](https://doi.org/10.1021/acs.jpca.3c04382)
+to transfer the solute from a 1 mol/L ideal gas to a 1 mol/L solution at
+298.15 K. Keep the electronic temperature at 0 K. CPCM-X requires
+integer occupations and replaces any ALPB model selected earlier.
+
+```python
+method = atv.semiempirical.GFN2(charge=0)
+method.set_solvation(atv.semiempirical.CPCMX("water"))
+result = method.calc_energy(frame)
+print(result.energy_ha)  # solution energy in Hartree
+print(method.last_gas_energy(), method.last_screened_energy())  # eV
+print(method.last_solvation_energy())  # solution minus gas in eV
+method.set_solvation(None)  # return to the gas phase
+```
+
+The first SCC calculation polarizes the solute inside a conductor.
+The screened energy includes the cavity surface term. CPCM-X averages
+the screening charges over surface segments and adds the restoring,
+surface tension and standard state corrections. A second SCC calculation
+gives the isolated gas energy and the Mulliken charges written to the Frame.
+The iteration count includes both solves. Each has its own iteration limit.
+
+The Frame receives the total solution energy. All `last_*` energies use
+the Frame energy unit. Only water is tabulated. A request for another
+solvent, a lattice, forces or stress raises an error. In a driver, register
+a full neighbor list covering at least 12 Angstrom. The standalone call
+registers it for you.
+
 ## Static electric field
 
 Use the same isolated molecule and Frame as above. Supply a
@@ -196,6 +226,37 @@ and three beta orbitals relax separately. The energy becomes −97.30786 eV.
 The read-only `spin_scale` is a finite dimensionless multiplier. Zero
 (the default) shares spatial orbitals and is required for periodic cells.
 In C++ use `GFN2{0, 2, DftbBoundary::cluster, 1.0}` in `ATV::cpu::semiempirical`.
+
+## Periodic energies and forces
+
+Set `boundary=atv.semiempirical.DftbBoundary.lattice` to sum over periodic
+images at Γ. The cell vectors are the **columns** of the cell matrix.
+For a neutral singlet with three periodic axes, use the same Frame for
+energy, Mulliken charges and signed nuclear forces.
+
+```python
+import atomiverse as atv
+
+lattice = atv.semiempirical.DftbBoundary.lattice
+method = atv.semiempirical.GFN2(boundary=lattice)
+method.set_convergence(1e-9)
+method.set_max_iter(250)
+forces = method.calc_forces(frame)  # (atoms, 3), eV/Å in electronic units
+print(frame.meta["energy"])  # eV per cell
+print(frame["atoms"]["charge"])  # e per atom
+```
+
+For energy and charges alone use `method.calc_energy(frame)`. The example
+below shows how to construct a periodic Frame. Translating an atom by
+whole lattice vectors preserves its results. Doubling the cell changes the
+states sampled at Γ, so compare each supercell with its own calculation.
+
+The finite charge sum starts from the primary cell on all three axes for
+crystals, including layers and chains. A rigid translation that moves atoms
+across a face can change the residual of the truncated sum. Use the same
+origin when comparing crystal energies. If all sites fit within less than
+half a period in each of the three directions, the solver keeps the
+cluster together even when it crosses a face.
 
 ## Periodic stress
 
@@ -571,7 +632,7 @@ Atomiverse matches FD of xtb’s own energies, rotated-frame xtb and tblite
   not seed broken spin symmetry.
 - **No dipole–quadrupole / quadrupole–quadrupole pair ranks** (not GFN2
   terms).
-- No GBSA, CPCM-X, sTDA. GFN-FF is a classical force field and
+- No GBSA or sTDA. GFN-FF is a classical force field and
   outside this method.
 
 Sibling methods: GFN0 is [`gfn0-xtb-forces`](semiempirical-gfn0-xtb.md#gfn0-xtb-forces) /
