@@ -341,3 +341,32 @@ def test_combined_3ob_and_d3_cutoff_in_nanometers(hydrogen, delta):
     driver.set_evaluator(method).run(frame)
     result = atv.units.convert(frame, "electronic")
     np.testing.assert_allclose(result.meta["energy"], expected, atol=1e-10, rtol=0)
+
+
+def test_shell_scc_populations_and_toggle(hydrogen):
+    hydrogen["atoms"]["atomic_number"] = np.array([6, 8], dtype=np.uint32)
+    hydrogen["atoms"]["x"] = np.array([0.0, 1.14])
+    hydrogen.meta["units_style"] = "metal"
+    method = _cluster()
+    assert not method.shell_resolved_scc
+    method.set_shell_resolved_scc(True)
+    assert method.shell_resolved_scc
+    with pytest.raises(AttributeError):
+        method.shell_resolved_scc = False
+    forces = method.calc_forces(hydrogen)
+    assert len(method.last_shell_populations()) == 4
+    assert method.last_energy() == hydrogen.meta["energy"]
+    np.testing.assert_array_equal(method.last_charges(), hydrogen["atoms"]["charge"])
+    np.testing.assert_array_equal(forces, np.column_stack([hydrogen["atoms"][key] for key in ("fx", "fy", "fz")]))
+    with pytest.raises(ValueError, match="atomic SCC"):
+        method.td_casida(hydrogen, 1)
+    method.set_shell_resolved_scc(False)
+    assert not method.last_shell_populations()
+    assert not len(method.last_charges())
+
+
+def test_shell_scc_requires_mio_cluster():
+    se = atv.semiempirical
+    for model in (se.DFTB2(se.DftbSkSet.mio), se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster)):
+        with pytest.raises(ValueError, match="mio cluster"):
+            model.set_shell_resolved_scc(True)
