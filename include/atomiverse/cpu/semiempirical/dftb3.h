@@ -199,13 +199,13 @@ class DFTB3 : public cpu::Semiempirical,
     /// @param frame Atomic numbers and positions in Frame units.
     void calc_forces(Frame& frame) override;
 
-    /// @brief Analytic mechanical stress of a periodic ThreeOb cell at Gamma.
+    /// @brief Analytic mechanical stress of a periodic ThreeOb cell at fixed fractional k points.
     /// @param frame Atomic numbers, positions and periodic cell in Frame units.
     /// Replaces energy, gross charges and the extensive virial (stress times volume)
     /// in Frame units. Leaves nuclear forces unchanged.
     /// @return Minus the energy derivative with respect to strain per volume in
     /// Frame pressure units (eV/Å³ for electronic), ordered xx, yy, zz, xy, xz, yz.
-    /// @throws std::invalid_argument for a cluster, MioSketch or sampling beyond Gamma.
+    /// @throws std::invalid_argument for a cluster or MioSketch.
     std::array<double, 6> calc_stress(Frame& frame);
 
     /// @brief Prepare 3ob matrices, force scratch and the nested SCC plan.

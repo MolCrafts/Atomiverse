@@ -126,6 +126,7 @@ minimizer.lbfgs,optimization/l-bfgs
 minimizer.polak-ribiere,optimization/polak-ribière-cg
 scf.g0w0-linearized-gap,excited-states/g0w0-spectral
 semiempirical.dftb3-fractional,semiempirical/dftb3-γ-h-dampxh
+semiempirical.dftb3-k-stress,semiempirical/dftb3-k-point-stress
 semiempirical.dftb3-stress,semiempirical/dftb3-gamma-stress
 semiempirical.dftb3-undamped,semiempirical/dftb3-γ-h-dampxh
 scf.open-casscf,post-hf/casscf

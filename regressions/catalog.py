@@ -564,6 +564,12 @@ def dftb3_diagonal():
     return method
 
 
+def dftb3_k_stress():
+    method = dftb3_stress()
+    method.set_k_points(atv.semiempirical.MonkhorstPack((2, 2, 2)))
+    return method
+
+
 def dftb3_kmesh():
     se = atv.semiempirical
     method = se.DFTB3(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
@@ -3475,6 +3481,7 @@ METHODS = [
     Method("dftb3-charge", methanoate, evaluator(lambda: atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, charge=-1)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb3-diagonal", water, evaluator(dftb3_diagonal), _ISOLATED, (_SQM,)),
     Method("dftb3-fractional", water, evaluator(lambda: dftb3(3.5)), _ISOLATED, (_SQM,)),
+    Method("dftb3-k-stress", _skew_water, evaluator(dftb3_k_stress), frozenset({STRESS}), (_SQM,)),
     Method("dftb3-kmesh", water_box, evaluator(dftb3_kmesh), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb3-stress", _skew_water, evaluator(dftb3_stress), frozenset({STRESS}), (_SQM,)),
     Method("dftb3-undamped", water, evaluator(lambda: dftb3(None)), _ISOLATED, (_SQM,)),

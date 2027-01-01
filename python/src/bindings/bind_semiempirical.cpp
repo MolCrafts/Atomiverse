@@ -576,6 +576,7 @@ void bind_semiempirical(nb::module_& m)
                             "derivatives are preset for ions. Default with charge zero: "
                             "Neutral closed-shell CHNO. Choose threeob for cluster "
                             "(default) or lattice Ewald (Gamma by default) and call set_hubbard_derivatives. "
+                            "For a lattice, calc_stress uses the sampling set by set_k_points. "
                             "Both use hydrogen damping with exponent 4.0 by default. "
                             "MD, Minimize, MC and Hessian borrow the method via set_evaluator. "
                             "Give NEB one method per image. "

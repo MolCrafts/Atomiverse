@@ -446,6 +446,8 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
         const auto& ea = *el[static_cast<std::size_t>(a)];
         const int ia = ao0[static_cast<std::size_t>(a)];
         auto bond = [&](int b, double dx, double dy, double dz, double r, Dftb3KMesh::Image translation = {}) {
+            if (a == b && !stress_voigt)
+                return;
             const auto& eb = *el[b];
             const int ib = ao0[static_cast<std::size_t>(b)];
             const double dir[3] = {dx / r, dy / r, dz / r};
@@ -507,7 +509,7 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
 
             // F = −∂E/∂R; bond = R_B − R_A ⇒ F_A += ∂E/∂bond, F_B −= ∂E/∂bond
             // after converting Ha/Bohr → eV/Å.
-            if (want_forces && fx && fy && fz)
+            if (want_forces && a != b && fx && fy && fz)
             {
                 const double fax = dE_dbond[0] * fscale;
                 const double fay = dE_dbond[1] * fscale;
