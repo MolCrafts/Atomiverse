@@ -137,10 +137,8 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
     void evaluate(const LaunchContext& qm_ctx) override;
 
   private:
-    [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override
-    {
-        return boundary_ == DftbBoundary::cluster ? run.length_from_angstrom : units::Conversion{};
-    }
+    [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override;
+
     DftbSkSet sk_set_;
     DftbBoundary boundary_;
     int charge_;

@@ -145,7 +145,9 @@ struct DFTB0::Workspace
     std::vector<double> scratch, charges, fx, fy, fz;
     std::unique_ptr<internal::Dftb0Lattice> lattice;
     double energy = 0;
-    double length = 1, force_scale = 1, charge_scale = 1;
+    static constexpr auto angstrom = units::PhysicalUnits::from_style("electronic").length();
+    units::Unit frame_length = angstrom;
+    double force_scale = 1, charge_scale = 1;
 
     // Only a coupling owns a private model. FramePairs borrows the provider
     // and keeps its own wrapped coordinates, communicator and image owners.
@@ -783,9 +785,20 @@ const NeighborConsumer* DFTB0::as_neighbor_consumer() const
 
 AccReal DFTB0::neighbor_cutoff() const
 {
-    if (boundary_ == DftbBoundary::lattice)
-        return workspace_ ? internal::Dftb0Lattice::cutoff(sk_set_) / workspace_->length : 0.;
-    return as_neighbor_consumer() ? internal::Dftb0Lattice::cutoff(sk_set_) : 0.;
+    if (!as_neighbor_consumer() || (boundary_ == DftbBoundary::lattice && !workspace_))
+        return 0.;
+    const double reach = internal::Dftb0Lattice::cutoff(sk_set_);
+    if (boundary_ == DftbBoundary::cluster)
+        return reach;
+    return units::Conversion{workspace_->frame_length, Workspace::angstrom}.inverse(reach);
+}
+
+units::Conversion DFTB0::cutoff_conversion(const units::UnitSystem& run) const
+{
+    // A driver validates coverage before build() prepares the next Frame.
+    if (workspace_ && workspace_->lattice)
+        return {workspace_->frame_length, run.physical().length()};
+    return run.length_from_angstrom;
 }
 
 std::span<const GhostField> DFTB0::declare_ghosts() const
@@ -882,7 +895,7 @@ void DFTB0::prepare_(const Frame& frame, bool allow_resize)
     const auto run = units::has_frame_units(frame) ? units::PhysicalUnits::from_style(units::frame_profile(frame),
                                                                                       units::reduced_reference(frame))
                                                    : native;
-    workspace_->length = units::convert(1., run.length(), native.length());
+    workspace_->frame_length = run.length();
     workspace_->force_scale = units::convert(1., native.force(), run.force());
     workspace_->charge_scale = units::convert(1., native.charge(), run.charge());
 }
@@ -916,6 +929,7 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
     auto& work = *workspace_;
     if (as_neighbor_consumer())
     {
+        const double length = units::convert(1., work.frame_length, Workspace::angstrom);
         auto solve = [&](const LaunchContext& ctx) {
             if (!work.lattice)
             {
@@ -935,7 +949,7 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
                 return;
             }
             work.energy =
-                work.lattice->solve(ctx, work.length, want_forces || stress, work.charges, work.fx, work.fy, work.fz);
+                work.lattice->solve(ctx, length, want_forces || stress, work.charges, work.fx, work.fy, work.fz);
         };
         if (run)
         {
@@ -948,8 +962,7 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
         }
         if (stress)
         {
-            const double scale =
-                internal::pressure_per_ev_a3(frame) / (frame.box.volume() * work.length * work.length * work.length);
+            const double scale = internal::pressure_per_ev_a3(frame) / (frame.box.volume() * length * length * length);
             for (std::size_t k = 0; k < stress_.size(); ++k)
                 stress_[k] = work.lattice->virial()[k] * scale;
         }

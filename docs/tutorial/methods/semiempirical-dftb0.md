@@ -142,7 +142,9 @@ resets the retained stress to zero. Standalone calls build their own
 image list. In a driver, keep the cell on one process and register a full
 neighbour list. Cover at least 10.98 Bohr for mio-1-1 (6 Å suffices) or
 13.98 Bohr for 3ob-3-1 (7.4 Å suffices). A 6 Å list misses 3ob images.
-Convert these distances to the driver's length unit.
+Set the list cutoff in the driver's length unit. When you reuse the method,
+the driver converts the previous Frame's `neighbor_cutoff` to its own units
+for this check. After the run, `neighbor_cutoff` uses the new Frame's units.
 
 For each bond with displacement \(d=r_b+A n-r_a\), include one of
 \((a,b,n)\) and \((b,a,-n)\). Add its two-centre block with phase

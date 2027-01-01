@@ -89,6 +89,15 @@ def test_threeob_lattice_driver_uses_frame_length():
     for axis, column in zip("xyz", expected.T, strict=True):
         np.testing.assert_allclose(result["atoms"]["f" + axis], column, atol=1e-4, rtol=0)
 
+    metal = atv.units.convert(frame, "metal")
+    short = atv.Evaluate(units="metal").set_evaluator(method)
+    with pytest.raises(RuntimeError, match="interaction cutoff"):
+        short.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3)).run(metal)
+    driver = atv.Evaluate(units="metal").set_evaluator(method)
+    driver.set_neighbor(atv.neighbor.NeighborList(7.4, 0.3)).run(metal)
+    assert 7.39 < method.neighbor_cutoff <= 7.4
+    assert abs(metal.meta["energy"] - frame.meta["energy"]) < 1e-5
+
 
 def test_calc_forces_threeob():
     method = s.DFTB0(sk_set=s.DftbSkSet.threeob)
