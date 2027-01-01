@@ -2,7 +2,7 @@
 /// @brief Rys quadrature roots and weights for 2-electron integrals.
 ///
 /// nroots 1..5 (d-shells, Ltot <= 8) use the closed-form fits here; nroots 6
-/// through 9 (f/g shells, Ltot up to 17) use the iterative modified-Gram-Schmidt
+/// through 11 (f/g/h shells, Ltot up to 21) use the iterative Wheeler and Schmidt
 /// root finder in rys_roots_iterative.{h,cpp} — there are no Chebyshev fits past
 /// nroots 5, as high-order fits degrade in the intermediate-T regime.
 ///
@@ -13,6 +13,7 @@
 
 #include <cfloat>
 #include <cmath>
+#include <iterator>
 #include <stdexcept>
 #include <string>
 
@@ -24,6 +25,11 @@ namespace
 
 // ── Small-x / large-x polynomial tables ─────────────────────────────────
 #include "roots_for_x0.inl"
+
+constexpr int kTableSize = kRysMaxRoots * (kRysMaxRoots + 1) / 2;
+static_assert(std::size(POLY_SMALLX_R0) >= kTableSize && std::size(POLY_SMALLX_R1) >= kTableSize);
+static_assert(std::size(POLY_SMALLX_W0) >= kTableSize && std::size(POLY_SMALLX_W1) >= kTableSize);
+static_assert(std::size(POLY_LARGEX_RT) >= kTableSize && std::size(POLY_LARGEX_WW) >= kTableSize);
 
 #define PIE4 0.78539816339744827900
 #define SMALLX_LIMIT 3e-7
@@ -38,7 +44,7 @@ static int rys_root5(double x, double* roots, double* weights);
 
 void rys_roots(int nroots, double x, double* u, double* w)
 {
-    if (nroots < 1 || nroots > kIterativeRysMaxRoots)
+    if (nroots < 1 || nroots > kRysMaxRoots)
         throw std::invalid_argument("ATV::rys_roots: unsupported nroots=" + std::to_string(nroots));
     if (x <= SMALLX_LIMIT)
     {

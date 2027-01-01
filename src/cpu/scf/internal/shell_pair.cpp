@@ -66,7 +66,7 @@ ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints, doubl
     int n_screened = 0;
 
     // Reuse the self-ERI buffer, clearing only the current quartet.
-    double blk_buf[kMaxNCartOrbital * kMaxNCartOrbital * kMaxNCartOrbital * kMaxNCartOrbital];
+    std::vector<double> blk_buf;
 
     for (int si = 0; si < n_blocks; ++si)
     {
@@ -79,15 +79,14 @@ ShellBlockPairList::ShellBlockPairList(const internal::IntegralView& ints, doubl
 
             // Compute eri_block(Bsi, Bsj, Bsi, Bsj)
             const int buf_size = na * nb * na * nb;
-            for (int k = 0; k < buf_size; ++k)
-                blk_buf[k] = 0.0;
+            blk_buf.assign(buf_size, 0.0);
             if (omega > 0.)
             {
-                native::rys_eri_erf_block(Bsi, Bsj, Bsi, Bsj, omega, blk_buf);
+                native::rys_eri_erf_block(Bsi, Bsj, Bsi, Bsj, omega, blk_buf.data());
             }
             else
             {
-                native::eri_block(Bsi, Bsj, Bsi, Bsj, blk_buf);
+                native::eri_block(Bsi, Bsj, Bsi, Bsj, blk_buf.data());
             }
 
             // Block-level Schwarz bound: sqrt(max_{ia,ib} blk[ia,ib,ia,ib])

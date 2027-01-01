@@ -174,11 +174,11 @@ namespace
 //
 // Walks a `std::vector<basis_data::AtomBasis>` indexed by Z and emits
 // one native::Shell per Cartesian AO, applying the physical GTO
-// normalization (phys_norm_s .. phys_norm_g) to the stored contraction
+// normalization through h to the stored contraction
 // coefficients. `set_name` labels error messages (orbital BasisSet or
 // auxiliary AuxBasis name); `max_l` is the caller's angular cap —
-// kMaxLOrbital (g) for orbital bases whose shells feed the 4-center
-// engines, kMaxL (g) for density-fitting auxiliary bases that only ever
+// kMaxLOrbital for orbital bases whose shells feed the 4-center
+// engines, kMaxL for density-fitting auxiliary bases that only ever
 // reach the 2-/3-center Rys paths.
 
 /// @brief Elemental Z used for basis-table lookup.
@@ -268,11 +268,13 @@ ShellList build_shell_list_from_table(const AtomList& atoms, const std::vector<b
             // components of a given l share the same orientation-independent
             // normalization.
             const int n_cart = n_cart_of(sh.l);
-            double (*norm_at)(double) = (sh.l == 0)   ? native::phys_norm
-                                        : (sh.l == 1) ? native::phys_norm_p
-                                        : (sh.l == 2) ? native::phys_norm_d
-                                        : (sh.l == 3) ? native::phys_norm_f
-                                                      : native::phys_norm_g;
+            double (*norm_at)(double) =
+                (sh.l == 0)   ? native::phys_norm
+                : (sh.l == 1) ? native::phys_norm_p
+                : (sh.l == 2) ? native::phys_norm_d
+                : (sh.l == 3) ? native::phys_norm_f
+                : (sh.l == 4) ? native::phys_norm_g
+                              : +[](double alpha) { return native::phys_norm_g(alpha) * std::sqrt(4 * alpha); };
             for (int cart = 0; cart < n_cart; ++cart)
                 emit_shell(sh.l, cart, norm_at);
         }

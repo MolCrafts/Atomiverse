@@ -49,7 +49,7 @@ namespace ATV::cpu::xc
 
 /// @brief XC functional type selector.
 ///
-/// `LSDA`, `PZ81`, `PW92`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP` and `OptB88VdW` are pure
+/// `LSDA`, `PZ81`, `SlaterPW92`, `PW92`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP` and `OptB88VdW` are pure
 /// (semi-local) functionals. `B3LYP` and `PBE0` are global hybrids: their semi-local part
 /// is evaluated by `evaluate_xc` while a fixed fraction of exact HF exchange
 /// (`hybrid_exchange_fraction`) is added by the Fock builder. `CAMB3LYP` is
@@ -72,15 +72,16 @@ enum class XCType
     B3LYP,
     PBE0,
     B2PLYP,
-    CAMB3LYP, ///< Yanai CAM-B3LYP; RSH params via `rsh_exchange_params`.
-    PADE,     ///< GTH Padé LDA. Not an alias of `LSDA`.
-    PW86PBE,  ///< Original PW86 exchange and PBE correlation.
-    WB97M,    ///< ωB97M-V semilocal and exact exchange; the VV10 term is a setting of RKS and UKS.
-    PZ81,     ///< Slater exchange + original Perdew–Zunger (1981) correlation.
-    PW92,     ///< Molecular LDA_C_PW correlation alone, no exchange.
-    WB97X,    ///< Original Chai–Head-Gordon range-separated GGA hybrid (2008).
-    M062X,    ///< M06-2X global hybrid, 54% exact exchange. Requires tau via BuiltinXc::evaluate.
-    Custom    ///< Constructor-injected semi-local provider; not a built-in kernel.
+    CAMB3LYP,   ///< Yanai CAM-B3LYP; RSH params via `rsh_exchange_params`.
+    PADE,       ///< GTH Padé LDA. Not an alias of `LSDA`.
+    PW86PBE,    ///< Original PW86 exchange and PBE correlation.
+    WB97M,      ///< ωB97M-V semilocal and exact exchange; the VV10 term is a setting of RKS and UKS.
+    PZ81,       ///< Slater exchange + original Perdew–Zunger (1981) correlation.
+    PW92,       ///< Molecular LDA_C_PW correlation alone, no exchange.
+    WB97X,      ///< Original Chai–Head-Gordon range-separated GGA hybrid (2008).
+    M062X,      ///< M06-2X global hybrid, 54% exact exchange. Requires tau via BuiltinXc::evaluate.
+    SlaterPW92, ///< Slater exchange + original PW92 correlation, for CPU plane waves.
+    Custom      ///< Constructor-injected semi-local provider; not a built-in kernel.
 };
 
 namespace internal
@@ -92,6 +93,11 @@ constexpr bool requires_tau(XCType type) noexcept { return type == XCType::WB97M
 /// @param type Functional identity.
 /// @return True for VWN5 or Perdew–Zunger correlation.
 constexpr bool is_slater_lsda(XCType type) noexcept { return type == XCType::LSDA || type == XCType::PZ81; }
+
+/// @brief Identify the local functionals of CPU plane waves.
+/// @param type Functional identity.
+/// @return True for Slater exchange with VWN5, PZ81 or PW92 correlation.
+constexpr bool is_cpu_pw_local(XCType type) noexcept { return is_slater_lsda(type) || type == XCType::SlaterPW92; }
 } // namespace internal
 
 /// @brief Whether a functional is one of the four pure PBE variants.
@@ -155,7 +161,7 @@ RshExchangeParams rsh_exchange_params(XCType type);
 ///
 /// Returns the global-hybrid exact-exchange admixture: `0.20` for B3LYP,
 /// `0.25` for PBE0, `0.53` for B2PLYP, and `0.0` for every pure functional
-/// (`LSDA`, `PZ81`, `PW92`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`). A `0.0` return is the
+/// (`LSDA`, `PZ81`, `PW92`, `SlaterPW92`, `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`). A `0.0` return is the
 /// signal "pure functional, no exchange-matrix build".
 ///
 /// @param type XC functional type.
@@ -178,7 +184,7 @@ double hybrid_pt2_fraction(XCType type);
 ///
 /// True for `PBE`, `PBEsol`, `RevPBE`, `RPBE`, `PW86PBE`, `BLYP`, `OptB88VdW`, `B3LYP`,
 /// `PBE0`, `CAMB3LYP`, `B2PLYP`, `M062X`, `WB97X` and `WB97M`. False for the pure-LDA
-/// `LSDA`, `PZ81`, `PW92` and the GTH Padé `PADE`. Used to decide whether the XC grid engine must build
+/// `LSDA`, `PZ81`, `PW92`, `SlaterPW92` and the GTH Padé `PADE`. Used to decide whether the XC grid engine must build
 /// basis-function gradients.
 ///
 /// @param type XC functional type.
@@ -210,7 +216,7 @@ struct XCOutput
 /// 1e-15. PW86PBE masks small gradients here. Molecular BuiltinXc batches
 /// retain the analytic PW86 derivative even at zero gradient.
 ///
-/// @param type  Functional type (LSDA, PZ81, PW92, PBE, PBEsol, RevPBE, RPBE, PW86PBE, BLYP,
+/// @param type  Functional type (LSDA, PZ81, PW92, SlaterPW92, PBE, PBEsol, RevPBE, RPBE, PW86PBE, BLYP,
 ///              OptB88VdW, B3LYP, PBE0, CAMB3LYP, WB97X, B2PLYP or PADE).
 /// @param rho_a Alpha density at grid point [electrons/Bohr^3].
 /// @param rho_b Beta density at grid point [electrons/Bohr^3].

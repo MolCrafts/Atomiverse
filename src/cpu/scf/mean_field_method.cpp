@@ -649,10 +649,10 @@ void MeanFieldMethod<D>::drive_scf_core_(Frame& frame, const SCFInitialGuess* gu
     if constexpr (std::is_same_v<D, RHF>)
     {
         // Forces are first order in orbital error even when the energy is
-        // stationary. Cartesian g shells retain the trace components, and
+        // stationary. Cartesian g and h shells retain the trace components, and
         // small forces can still drift at a 1e-10 DIIS residual (seen for ZnH2).
         if (opts.forces && !ints.spherical() &&
-            std::any_of(ints.shells.begin(), ints.shells.end(), [](const auto& shell) { return shell.l == 4; }))
+            std::any_of(ints.shells.begin(), ints.shells.end(), [](const auto& shell) { return shell.l >= 4; }))
             eff_grad = std::min(eff_grad, 1e-11);
     }
     // Tight UHF references need to resolve differences below the absolute

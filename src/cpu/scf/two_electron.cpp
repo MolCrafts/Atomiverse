@@ -68,13 +68,9 @@ xt::xtensor<double, 4> internal::IntegralWorkspace::eri_dense(const ShellList& s
             const int nc = C.n_cart;
             const int nd = D.n_cart;
 
-            // Max block size (ff|ff) = 10⁴ doubles; zero only the actually-used
-            // na*nb*nc*nd prefix (eri_block accumulates into it), matching the
-            // ExactJK convention rather than `= {}`-clearing the whole buffer.
-            double blk[kMaxNCartOrbital * kMaxNCartOrbital * kMaxNCartOrbital * kMaxNCartOrbital];
-            const int blk_size = na * nb * nc * nd;
-            for (int z = 0; z < blk_size; ++z)
-                blk[z] = 0.0;
+            static thread_local std::vector<double> buffer;
+            buffer.assign(static_cast<std::size_t>(na) * nb * nc * nd, 0.0);
+            double* blk = buffer.data();
             native::eri_block(A, B, C, D, blk);
 
             // 8-fold-symmetry scatter into the disjoint cells owned by `left`.

@@ -2,8 +2,8 @@
 /// @brief McMurchie–Davidson shell tiles, including direct RHF derivatives.
 #include "atomiverse/core/gto.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/cart2sph.h"
+#include "atomiverse/cpu/scf/internal/cartesian_shell_pack.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/compat/cub/cub.cuh"
 #include "atomiverse/cuda/device/error.cuh"
@@ -20,7 +20,7 @@ namespace ATV::cuda::scf::internal
 namespace
 {
 constexpr int threads = 128;
-constexpr int order = 4 * cpu::scf::kMaxLOrbital + 1;
+constexpr int order = 4 * cpu::scf::internal::kCudaCartesianLgt1Max + 1;
 static_assert(order == 17);
 struct Shell
 {

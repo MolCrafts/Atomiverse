@@ -454,6 +454,31 @@ Unit-normalised Cartesian d components do not share one radial factor:
 must absorb that ratio so that a unit-normalised d shell maps to a \(5\times5\)
 unit spherical overlap.
 
+For an h shell (\(l=5\)), the 21 Cartesian monomials span 11 pure
+functions plus lower angular momenta. The real spherical columns run from
+\(m=-5\) to \(+5\). The primitive factor common to all Cartesian components
+is \((2\alpha/\pi)^{3/4}(4\alpha)^{5/2}\). To compare individually
+normalised Cartesian integrals, divide each AO slot by \(\sqrt{S_{ii}}\).
+This factor stays constant as the centre moves, so the same conversion
+applies to nuclear derivatives. Apply the spherical transformation once
+per slot, using coefficients for the chosen normalisation.
+
+For example, the Rys rule for four h functions needs 11 roots. A first
+derivative raises the maximum degree in the squared root from 20 to 21,
+still within the same rule. With the Gaussian integral headers included,
+the following evaluates the rule at a dimensionless Boys argument of 1.
+
+```cpp
+#include <atomiverse/cpu/scf/rys_roots.h>
+
+int main()
+{
+    double roots[11], weights[11];
+    ATV::cpu::scf::native::rys_roots(11, 1.0, roots, weights);
+    return weights[0] > 0.0 ? 0 : 1;
+}
+```
+
 ```cpp
 // def2-SVP is spherical by definition
 cpu::scf::RHF rhf{cpu::scf::BasisSet::Def2SVP};

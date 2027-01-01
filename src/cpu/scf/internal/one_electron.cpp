@@ -169,11 +169,11 @@ void overlap_bra_transform(const double* ket, const double* c, int nket, double*
 }
 
 constexpr void (*ket_transform[])(const double*, const double*, int, double*) = {
-    overlap_ket_transform<0>, overlap_ket_transform<1>, overlap_ket_transform<2>, overlap_ket_transform<3>,
-    overlap_ket_transform<4>};
+    overlap_ket_transform<0>, overlap_ket_transform<1>, overlap_ket_transform<2>,
+    overlap_ket_transform<3>, overlap_ket_transform<4>, overlap_ket_transform<5>};
 constexpr void (*bra_transform[])(const double*, const double*, int, double*,
                                   int) = {overlap_bra_transform<0>, overlap_bra_transform<1>, overlap_bra_transform<2>,
-                                          overlap_bra_transform<3>, overlap_bra_transform<4>};
+                                          overlap_bra_transform<3>, overlap_bra_transform<4>, overlap_bra_transform<5>};
 
 using Block = std::array<double, kBlockBuf1e>;
 

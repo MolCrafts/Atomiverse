@@ -1,8 +1,8 @@
 /// @file cpu/scf/rys_roots_iterative.cpp
-/// @brief Iterative Rys-quadrature root finder for nroots 6 through 9.
+/// @brief Iterative Rys-quadrature root finder for nroots 6 through 11.
 ///
 /// Two schemes cover the range: Jacobi polynomials with the Wheeler recursion
-/// for x <= 11, and modified Gram-Schmidt orthogonalization for x > 11. The
+/// for x <= 11, then ordinary moments with Schmidt or Wheeler. The
 /// Jacobi branch ends in a symmetric tridiagonal eigenproblem, solved by
 /// implicit-shift QL with eigenvectors (the EISPACK algorithm tql2). The
 /// Schmidt branch finds the roots of the Rys polynomial.
@@ -13,7 +13,7 @@
 /// @see rys_roots_iterative.h for the public declaration and algorithm
 ///      overview.
 /// @see rys_roots.cpp for the closed-form nroots-1..5 dispatcher that
-///      routes nroots 6 through 9 here.
+///      routes nroots 6 through 11 here.
 
 #include "rys_roots_iterative.h"
 
@@ -33,16 +33,16 @@ namespace
 // erf form of F_0.
 constexpr double kSqrtPiE4 = .8862269254527580136490837416705725913987747280611935641069038949264;
 constexpr double kSmlFloat64 = DBL_EPSILON * .5;
-// Breakpoint between the schemes: Jacobi at/below, Schmidt above.
+// Breakpoint between modified Jacobi and ordinary moments.
 constexpr double kJacobiBreakpoint = 11.0;
 // Miller-algorithm extra orders for double-precision Jacobi moments.
 constexpr int kFlockeExtraOrder = 20;
 
-// nroots <= 9. The Jacobi scheme works with 2*nroots moments and a
+// nroots <= 11. The Jacobi scheme works with 2*nroots moments and a
 // 2*nroots-long alpha/beta; the Wheeler / Schmidt working arrays scale
 // the same way. Generous fixed upper bounds keep everything on the
 // stack.
-constexpr int kNR = kIterativeRysMaxRoots;
+constexpr int kNR = kRysMaxRoots;
 constexpr int kN2 = 2 * kNR;
 constexpr int kMaxMoments = 2 * (kNR + 1) + 2;
 constexpr int kMaxN1 = kNR + 1;
@@ -466,7 +466,7 @@ int rys_wheeler_partial(int n, const double* alpha, const double* beta, const do
 
     // Symmetric tridiagonal: diagonal a[0..n-1], off-diagonal b[1..n-1].
     double diag[kNR];
-    double offd[kNR];
+    double offd[kNR]{};
     for (int i = 0; i < n; i++)
         diag[i] = a[i];
     for (int i = 0; i < n - 1; i++)
@@ -978,10 +978,20 @@ int rdk_rys_roots(int nroots, const double* fmt_ints, double* roots, double* wei
     return 0;
 }
 
-int rys_schmidt(int nroots, double x, double* roots, double* weights)
+int rys_ordinary_moments(int nroots, double x, double* roots, double* weights)
 {
-    double fmt_ints[kMaxMoments];
+    double fmt_ints[kMaxMoments]{};
     gamma_inc_like(fmt_ints, x, nroots * 2);
+    // For 10 and 11 roots, evaluating the high-degree polynomials at
+    // companion eigenvalues loses weight accuracy near the switch.
+    // Use Wheeler with monomials (x p_j = p_{j+1}, alpha = beta = 0).
+    // The symmetric tridiagonal solve gives w_i = F_0 * v[0,i]^2 and
+    // avoids evaluating the polynomials. Cost is O(n^3) with eigenvectors.
+    if (nroots >= 10)
+    {
+        constexpr double zero[kN2]{};
+        return rys_wheeler_partial(nroots, zero, zero, fmt_ints, roots, weights);
+    }
     return rdk_rys_roots(nroots, fmt_ints, roots, weights);
 }
 
@@ -989,18 +999,18 @@ int rys_schmidt(int nroots, double x, double* roots, double* weights)
 
 int rys_roots_iterative(int nroots, double x, double* u, double* w)
 {
-    // Jacobi at/below x = 11, Schmidt above; on failure, fall through to the
+    // Jacobi at/below x = 11, ordinary moments above; on failure, fall through to the
     // other scheme.
     int err = 0;
     if (x <= kJacobiBreakpoint)
     {
         err = rys_jacobi(nroots, x, u, w);
         if (err)
-            err = rys_schmidt(nroots, x, u, w);
+            err = rys_ordinary_moments(nroots, x, u, w);
     }
     else
     {
-        err = rys_schmidt(nroots, x, u, w);
+        err = rys_ordinary_moments(nroots, x, u, w);
         if (err)
             err = rys_jacobi(nroots, x, u, w);
     }

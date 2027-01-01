@@ -467,7 +467,7 @@ TEST(NativeIntegrals, NuclearBlockNearProductCenterMatchesCoincidentLimit)
     }
 }
 
-TEST(NativeIntegrals, ElectronicPotentialMatchesFullNuclearBlocksThroughG)
+TEST(NativeIntegrals, ElectronicPotentialMatchesFullNuclearBlocksThroughH)
 {
     namespace scf = ATV::cpu::scf;
     const double exponents[] = {1.1, 0.75};

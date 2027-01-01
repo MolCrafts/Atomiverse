@@ -67,7 +67,8 @@ void visit_quartets(const ShellBlockPairList& pairs, int left, Consume&& consume
     const auto& bra = pairs.pairs[left];
     const auto& A = pairs.blocks[bra.si];
     const auto& B = pairs.blocks[bra.sj];
-    double block[kMaxNCartOrbital * kMaxNCartOrbital * kMaxNCartOrbital * kMaxNCartOrbital];
+    static thread_local std::vector<double> values;
+    static thread_local std::vector<double> transformed;
     for (int right = 0; right <= left; ++right)
     {
         const auto& ket = pairs.pairs[right];
@@ -81,10 +82,11 @@ void visit_quartets(const ShellBlockPairList& pairs, int left, Consume&& consume
         std::array<int, 4> offsets{A.ao_start, B.ao_start, C.ao_start, D.ao_start};
         const bool reuse =
             central && stationary[bra.si] && stationary[bra.sj] && stationary[ket.si] && stationary[ket.sj];
+        double* block = nullptr;
         if (!reuse)
         {
-            const int size = A.n_cart * B.n_cart * C.n_cart * D.n_cart;
-            std::fill_n(block, size, 0.0);
+            values.assign(static_cast<std::size_t>(A.n_cart) * B.n_cart * C.n_cart * D.n_cart, 0.0);
+            block = values.data();
             if (!products.empty())
             {
                 products[left].accumulate(products[right], block, omega);
@@ -102,7 +104,9 @@ void visit_quartets(const ShellBlockPairList& pairs, int left, Consume&& consume
         {
             // Transform one shell quartet, never a dense n^4 intermediate.
             // Each axis is a small contraction with the existing basis map.
-            double scratch[kMaxNCartOrbital * kMaxNCartOrbital * kMaxNCartOrbital * kMaxNCartOrbital];
+            if (!reuse && transformed.size() < values.size())
+                transformed.resize(values.size());
+            double* scratch = transformed.data();
             const int shells[] = {bra.si, bra.sj, ket.si, ket.sj};
             for (int axis = 0; axis < 4; ++axis)
             {
@@ -118,7 +122,7 @@ void visit_quartets(const ShellBlockPairList& pairs, int left, Consume&& consume
                     continue;
                 }
                 int before = 1;
-                int after = 1;
+                std::ptrdiff_t after = 1;
                 for (int i = 0; i < axis; ++i)
                     before *= dims[i];
                 for (int i = axis + 1; i < 4; ++i)
@@ -127,16 +131,20 @@ void visit_quartets(const ShellBlockPairList& pairs, int left, Consume&& consume
                 {
                     for (int s = 0; s < new_dim; ++s)
                     {
-                        for (int j = 0; j < after; ++j)
+                        double* row = scratch + (i * new_dim + s) * after;
+                        std::fill_n(row, after, 0.0);
+                        for (int c = 0; c < old_dim; ++c)
                         {
-                            double v = 0;
-                            for (int c = 0; c < old_dim; ++c)
-                                v += T(c, s) * block[(i * old_dim + c) * after + j];
-                            scratch[(i * new_dim + s) * after + j] = v;
+                            const double weight = T(c, s);
+                            if (weight == 0.0)
+                                continue;
+                            const double* source = block + (i * old_dim + c) * after;
+                            for (std::ptrdiff_t j = 0; j < after; ++j)
+                                row[j] += weight * source[j];
                         }
                     }
                 }
-                std::copy_n(scratch, before * new_dim * after, block);
+                std::swap(scratch, block);
                 dims[axis] = new_dim;
             }
         }

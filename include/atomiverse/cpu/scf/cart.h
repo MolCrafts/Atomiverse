@@ -9,8 +9,8 @@ namespace ATV::cpu::scf
 {
 
 /// @brief Maximum angular momentum currently supported by the CPU
-///        integral engines. l = 4 → g.
-inline constexpr int kMaxL = 4;
+///        integral engines. l = 5 → h.
+inline constexpr int kMaxL = 5;
 
 /// @brief Maximum orbital angular momentum. Derivative raises are internal.
 inline constexpr int kMaxLOrbital = kMaxL;
@@ -22,10 +22,10 @@ inline constexpr int kMaxLOrbital = kMaxL;
 /// `n_cart_of(3) = 10`, `n_cart_of(4) = 15`.
 [[nodiscard]] constexpr int n_cart_of(int l) { return (l + 1) * (l + 2) / 2; }
 
-/// @brief Maximum Cartesian AO count at the largest supported l (g: 15).
+/// @brief Maximum Cartesian AO count at the largest supported l (h: 21).
 inline constexpr int kMaxNCart = n_cart_of(kMaxL);
 
-/// @brief Maximum Cartesian AO count of an orbital-basis shell (g: 15).
+/// @brief Maximum Cartesian AO count of an orbital-basis shell (h: 21).
 inline constexpr int kMaxNCartOrbital = n_cart_of(kMaxLOrbital);
 
 /// @brief Fill the `(l_x, l_y, l_z)` tuple for each Cartesian AO of

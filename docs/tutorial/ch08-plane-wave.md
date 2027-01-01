@@ -406,6 +406,11 @@ Choose `xc="PZ81"` in Python or `cpu::xc::XCType::PZ81` in C++ for Slater
 exchange with the original Perdew–Zunger fit. The `LSDA` name selects VWN5.
 The potential filename does not select the functional.
 
+`xc="PW92"` in Python, or `cpu::xc::XCType::SlaterPW92` in C++, combines
+Slater exchange with the original Perdew–Wang correlation on the CPU.
+The molecular name `PW92` is the correlation alone. Analytic stress needs
+fixed or Fermi–Dirac occupations.
+
 This isolated hydrogen example uses fixed occupations. A doublet has one
 alpha electron, an empty beta channel and zero smearing entropy.
 

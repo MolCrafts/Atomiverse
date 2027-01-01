@@ -439,7 +439,7 @@ bool qualifies_stress_tensor(cpu::xc::XCType functional, electronic::Smearing fi
         return order == 1 && (lsda_or_blyp || (!empty_seed && cpu::xc::is_pbe_family(functional)));
 
     const bool fixed_or_fd = filling == Smearing::none || filling == Smearing::fermi_dirac;
-    if (functional == XCType::PZ81)
+    if (functional == XCType::PZ81 || functional == XCType::SlaterPW92)
         return fixed_or_fd;
     return (fixed_or_fd || filling == Smearing::gaussian) && (lsda_or_blyp || cpu::xc::has_pbe_correlation(functional));
 }

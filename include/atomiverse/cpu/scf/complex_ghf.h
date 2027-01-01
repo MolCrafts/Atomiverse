@@ -34,8 +34,8 @@ namespace ATV::cpu::scf
 /// integrals stay non-relativistic and stream directly from AO shells.
 /// `calc_energy` writes `kEnergy` and `kEnergyElectronic` [eV]. `energy()` is
 /// Hartree. X2C-1e requires an all-electron basis with full-rank overlap.
-/// The spinor integral accepts shells through g (`kMaxLOrbital` = 4).
-/// The total energy has not been validated for g shells.
+/// The spinor integral accepts shells through h (`kMaxLOrbital` = 5).
+/// The total energy has not been validated for g and h shells.
 class ComplexGHF : public cpu::Driver<ATV::scf::Phase>, public HF
 {
   public:

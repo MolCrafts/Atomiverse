@@ -5,6 +5,7 @@
 ///        `FrameSpecies` and `DispersionTerm` (free functions).
 #include <gtest/gtest.h>
 
+#include <array>
 #include <cmath>
 
 #include "atomiverse/core/frame_schema.h"
@@ -175,4 +176,13 @@ TEST(DispersionTerm, ValidateDispersionRejectsInvalidTsSettings)
 {
     EXPECT_THROW(validate_dispersion(pw::TS{}, cpu::xc::XCType::LSDA), std::invalid_argument);
     EXPECT_THROW(validate_dispersion(pw::TS{0}, cpu::xc::XCType::PBE), std::invalid_argument);
+}
+
+TEST(DispersionTerm, AddDispersionDerivativesAcceptsStressWithoutForces)
+{
+    const std::array<double, 6> virial{1, -2, 3, -4, 5, -6};
+    std::array<double, 6> stress{1, 1, 1, 1, 1, 1};
+    add_dispersion_derivatives(8, nullptr, virial.data(), nullptr, &stress);
+    for (int lane = 0; lane < 6; ++lane)
+        EXPECT_DOUBLE_EQ(stress[lane], 1 + virial[lane] * units::kHartreeInEv / 8);
 }

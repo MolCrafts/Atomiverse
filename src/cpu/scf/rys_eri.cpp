@@ -7,10 +7,8 @@
 ///
 /// Conventions:
 ///  * Output buffer layout and normalization are those of `native::eri_block`.
-///  * No shell-level swaps: the 2D-VRR runs in the direction of the larger angular momentum
-///    (`i_base = li >= lj`, `k_base = lk >= ll`), then HRR shifts to the other.
-///  * Range: s, p, d, f shells (l ≤ 3) on all four centers; g shells (l = 4) on the 2-/3-center
-///    density-fitting paths, where the root demand stays within kRysMaxRoots (see rys_eri.h).
+///  * Canonicalize each shell pair for the recurrence and return caller AO order.
+///  * Range: s through h on all four centers, including first derivatives.
 
 #include "atomiverse/cpu/scf/rys_eri.h"
 #include "atomiverse/cpu/scf/cart.h"
@@ -414,7 +412,7 @@ void g_shift_ij(double* gaxis, const RysEnv& runtime_env, double rirj_d)
 thread_local std::vector<double> tls_g_buf;
 
 // Each index is an absolute offset in the three-axis recurrence buffer.
-// Bound all supported layouts, including the uncached g-shell fallback.
+// Bound all supported layouts, including the uncached g/h-shell fallback.
 constexpr int kMaxRysAxisWidth = 2 * kRysMaxL + 2;
 constexpr int kMaxRysShiftWidth = kRysMaxL + 2;
 static_assert(3 * kRysMaxRoots * kMaxRysAxisWidth * kMaxRysAxisWidth * kMaxRysShiftWidth * kMaxRysShiftWidth <=
@@ -1489,9 +1487,30 @@ void internal::RysDerivativePairs::accumulate_abc(int left, int right, double* o
 namespace
 {
 
+// Contraction tables of the canonical shapes, one set per thread. Coordinates
+// and coefficients never key them. The tables of all shapes take 60 MB through
+// g and six times that with h, so a shape with an h shell replaces the previous one.
+const DerivLayout& derivative_layout(const ShellBlock& a, const ShellBlock& b, const ShellBlock& c, const ShellBlock& d,
+                                     int center)
+{
+    static thread_local std::array<std::unique_ptr<DerivLayout>, kDerivativeShapes> layouts;
+    static thread_local std::unique_ptr<DerivLayout> large_layout;
+    static thread_local size_t large_shape = 0;
+    const size_t shape = derivative_shape(a, b, c, d, center);
+    const bool large = std::max(a.l, c.l) > 4;
+    auto& layout = large ? large_layout : layouts[shape];
+    if (!layout || (large && shape != large_shape))
+        layout = std::make_unique<DerivLayout>(a, b, c, d, center);
+    if (large)
+        large_shape = shape;
+    return *layout;
+}
+
 void rys_eri_deriv_dispatch(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D,
                             int deriv_center, double omega, double* out_axes)
 {
+    if (deriv_center < 0 || deriv_center > 3)
+        throw std::invalid_argument("rys_eri_block_deriv: deriv_center must be in [0, 3]");
     check_root_budget(A, B, C, D, /*extra_l=*/1);
     const bool swap_ab = A.l < B.l;
     const bool swap_cd = C.l < D.l;
@@ -1509,12 +1528,7 @@ void rys_eri_deriv_dispatch(const ShellBlock& A, const ShellBlock& B, const Shel
     static thread_local std::vector<PrimitivePair> ket_pairs;
     prepare_pairs(Ae, Be, bra_pairs);
     prepare_pairs(Ce, De, ket_pairs);
-    // Finite angular-shape cache; coordinates and coefficients never key it.
-    static thread_local std::array<std::unique_ptr<DerivLayout>, kDerivativeShapes> layouts;
-    auto& cached_layout = layouts[derivative_shape(Ae, Be, Ce, De, dc_kernel)];
-    if (!cached_layout)
-        cached_layout = std::make_unique<DerivLayout>(Ae, Be, Ce, De, dc_kernel);
-    const auto& layout = *cached_layout;
+    const auto& layout = derivative_layout(Ae, Be, Ce, De, dc_kernel);
     const size_t need = static_cast<size_t>(layout.env.g_size) * 3;
     if (tls_g_buf.size() < need)
         tls_g_buf.resize(need);
@@ -1585,8 +1599,6 @@ void rys_eri_erf_block_deriv(const ShellBlock& A, const ShellBlock& B, const She
 {
     if (!(omega >= 0.0) || !std::isfinite(omega))
         throw std::invalid_argument("rys_eri_erf_block_deriv: omega must be finite and >= 0");
-    if (deriv_center < 0 || deriv_center > 3)
-        throw std::invalid_argument("rys_eri_erf_block_deriv: deriv_center must be in [0, 3]");
     rys_eri_deriv_dispatch(A, B, C, D, deriv_center, omega, out_axes);
 }
 

@@ -274,7 +274,7 @@ class TestPwKnobDefaults:
 class TestPwKnobRoundTrip:
     """set_* → read-back through the property (pass-through only)."""
 
-    @pytest.mark.parametrize("name", ["LSDA", "PZ81", "PBE", "PW86PBE"])
+    @pytest.mark.parametrize("name", ["LSDA", "PZ81", "PW92", "PBE", "PW86PBE"])
     def test_xc_name_roundtrip(self, name: str) -> None:
         """A supported functional name survives the enum mapping."""
         assert _si2_method(xc=name).xc == name

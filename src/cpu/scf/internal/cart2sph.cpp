@@ -7,6 +7,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "atomiverse/core/real_harmonics.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/cart.h"
 
@@ -15,8 +16,6 @@ namespace ATV::cpu::scf::internal
 
 namespace
 {
-
-static_assert(kMaxL == 4, "resize CartToSph::matrix_/block_ arrays");
 
 /// (2n-1)!! with (-1)!! = 1.
 double dfact(int n)
@@ -102,6 +101,28 @@ CartToSph::CartToSph()
     {
         for (int j = 0; j < 9; ++j)
             matrix_[4](i, j) = kG[i][j];
+    }
+
+    // The generator enumerates 0, +1, -1, ... . Match by powers because
+    // the order of monomials within each harmonic is independent of AO order.
+    for (int l = 5; l <= kMaxL; ++l)
+    {
+        const auto harmonics = real_spherical_harmonics_normalized(l);
+        int powers[kMaxNCart][3];
+        fill_cart_comps(l, powers);
+        matrix_[l] = xt::zeros<double>({n_cart_of(l), 2 * l + 1});
+        for (int m = -l; m <= l; ++m)
+        {
+            const int source = m > 0 ? 2 * m - 1 : -2 * m;
+            for (const auto& term : harmonics[source])
+            {
+                for (int row = 0; row < n_cart_of(l); ++row)
+                {
+                    if (powers[row][0] == term.lx && powers[row][1] == term.ly && powers[row][2] == term.lz)
+                        matrix_[l](row, l + m) = term.coeff;
+                }
+            }
+        }
     }
 
     // Engine convention: block(l) = D(l) · matrix(l), with

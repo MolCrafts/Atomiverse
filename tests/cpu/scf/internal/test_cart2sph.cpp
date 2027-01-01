@@ -9,6 +9,7 @@
 ///   from pyscf.gto.mole import cart2sph
 ///   cart2sph(l, normalized='sp')   # l = 0..3
 
+#include "support/reference.h"
 #include <gtest/gtest.h>
 
 #include <stdexcept>
@@ -151,17 +152,26 @@ TEST(CartToSph, BlockSandwichesUnitNormalizedDShellOverlapToIdentity)
     }
 }
 
-/// Unsupported l throws — no fallback. l = 4 (g) is supported (see the shape
-/// test); the first unsupported l is 5 (h).
+TEST(CartToSph, MatrixMatchesNormalizedHHarmonics)
+{
+    // PySCF 2.15.1 gto.cart2sph(5, normalized="sp"), m = -5 through +5.
+    const auto ref = atv_test::Reference::load<xt::xtensor<double, 2>>("cart2sph_h");
+    const CartToSph tables;
+    const auto& h = tables.matrix(5);
+    ASSERT_EQ(h.shape(), ref.shape());
+    for (std::size_t i = 0; i < h.size(); ++i)
+        EXPECT_NEAR(h.data()[i], ref.data()[i], 1e-12) << i;
+}
+
 TEST(CartToSph, MatrixRejectsUnsupportedL)
 {
     const CartToSph t;
-    EXPECT_THROW((void)t.matrix(5), std::out_of_range);
+    EXPECT_THROW((void)t.matrix(6), std::out_of_range);
     EXPECT_THROW((void)t.matrix(-1), std::out_of_range);
 }
 
 TEST(CartToSph, BlockRejectsUnsupportedL)
 {
     const CartToSph t;
-    EXPECT_THROW((void)t.block(5), std::out_of_range);
+    EXPECT_THROW((void)t.block(6), std::out_of_range);
 }
