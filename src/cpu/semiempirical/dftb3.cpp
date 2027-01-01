@@ -26,6 +26,7 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_sk_tables.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_scc.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_block.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_table.h"
@@ -674,9 +675,9 @@ const std::array<double, 96>& DFTB3::require_derivatives_(const Frame& f) const
         return std::invalid_argument(std::string("DFTB3: no Hubbard derivative for Z=") + std::to_string(z) +
                                      "; call set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa)");
     };
-    if (!hubbard_du_ha_)
+    if (!hubbard_du_ha_ && !(sk_set_ == DftbSkSet::ThreeOb && internal::uses_spd_3ob(f)))
         throw missing(type[0]);
-    const auto& table = *hubbard_du_ha_;
+    const auto& table = hubbard_du_ha_ ? *hubbard_du_ha_ : basis_data::k3obHubbardDerivsHa;
     const bool second_order = sk_set_ == DftbSkSet::ThreeOb && boundary_ == DftbBoundary::cluster &&
                               std::ranges::all_of(table, [](double value) { return value == 0; });
     // Check completeness before element lookup so a missing derivative identifies Z.

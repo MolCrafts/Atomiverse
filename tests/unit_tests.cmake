@@ -817,6 +817,7 @@ atv_unit_test(cpu/semiempirical/internal/test_dftb2_3ob_lattice.cpp REQUIRES SEM
 atv_unit_test(cpu/semiempirical/internal/test_dftb2_filling.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_dftb3_damped_gamma.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_dftb3_density.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cpu/semiempirical/internal/test_dftb3_density_elements.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_dftb3_density_filling.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_dftb3_density_forces.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_dftb3_density_ions.cpp REQUIRES SEMIEMPIRICAL)

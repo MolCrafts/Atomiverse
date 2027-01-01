@@ -35,7 +35,7 @@ class Dftb3Lattice
 
   private:
     GammaLattice points;
-    GammaScreening screening[9][9]{};
+    GammaScreening screening[17][17]{};
     struct Gradient
     {
         double radial[3], cubic[3];

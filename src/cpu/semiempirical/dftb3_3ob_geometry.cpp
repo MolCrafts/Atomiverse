@@ -39,7 +39,8 @@ double Dftb3Density::prepare_geometry(Frame& f, const DFTB3& method, const std::
     {
         for (int i = offset[a]; i < offset[a + 1]; ++i)
         {
-            h0(i, i) = i == offset[a] ? el[a]->e_s : el[a]->e_p;
+            const int orbital = i - offset[a];
+            h0(i, i) = orbital == 0 ? el[a]->e_s : orbital < 4 ? el[a]->e_p : el[a]->e_d;
             s(i, i) = 1;
         }
     }

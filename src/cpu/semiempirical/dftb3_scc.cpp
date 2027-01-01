@@ -110,11 +110,11 @@ void Dftb3Scc::refresh(const std::vector<double>& u, const std::vector<double>& 
     // Bracket the 1e-10 Ha crossing and stop when the variation across the
     // bracket is below 1e-10. Cache this once per species pair. The unscreened
     // tail never ends.
-    GammaScreening screening[9][9]{};
+    GammaScreening screening[17][17]{};
     for (int z : species)
     {
-        if (z != 1 && z != 6 && z != 7 && z != 8)
-            throw std::invalid_argument("DFTB3: molecular 3ob requires CHNO");
+        if (z != 1 && z != 6 && z != 7 && z != 8 && z != 15 && z != 16)
+            throw std::invalid_argument("DFTB3: molecular 3ob requires H, C, N, O, P or S");
     }
     for (int a = 0; a < n_; ++a)
     {

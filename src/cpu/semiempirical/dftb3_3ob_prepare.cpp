@@ -31,7 +31,7 @@ int Dftb3Density::bind_atoms(Frame& f, int charge)
     std::int64_t electrons = -static_cast<std::int64_t>(charge);
     for (int a = 0; a < n; ++a)
     {
-        el[a] = &element_3ob(z[a]);
+        el[a] = &element_3ob(z[a], true);
         offset[a + 1] = offset[a] + el[a]->n_ao;
         electrons += static_cast<int>(el[a]->n_val);
         u[a] = el[a]->hubbard_u;
@@ -107,13 +107,13 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
         FramePairs snapshot(positions, neighbor);
         kernel.bind_cluster(NearestPairs(snapshot.context(), NeighborListMode::Full, reach, "DFTB3").list());
     }
-    if (lattice && method.as_neighbor_consumer())
+    if (lattice && (method.as_neighbor_consumer() || uses_spd_3ob(f)))
     {
         const Box box(f.box.cell() * (to_angstrom * units::kAngstromInBohr), f.box.periodic());
         if (!(box.volume() > 0.) || !std::isfinite(box.volume()) ||
             box.periodic() != std::array<bool, 3>{true, true, true})
             throw std::invalid_argument("DFTB3: lattice requires a fully periodic 3D cell");
-        const double reach = DftbImages::bond_cutoff() * units::kAngstromInBohr;
+        const double reach = spd_cutoff_3ob() * units::kAngstromInBohr;
         lattice->prepare_cell(box, reach);
         // Diagonal SCC also needs image rows at Gamma, where stress uses real orbitals.
         const auto points = cpu::electronic::sample_kpoints(method.k_points());

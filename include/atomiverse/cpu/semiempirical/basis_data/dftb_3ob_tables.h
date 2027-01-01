@@ -26,12 +26,13 @@ namespace basis_data {
 struct Dftb3obElement {
     int z;
     const char* sym;
-    int n_ao;       ///< 1 (s) or 4 (s+p)
+    int n_ao;       ///< 1 (s), 4 (sp) or 9 (spd)
     double n_val;   ///< valence e
     double e_s;     ///< [Ha]
     double e_p;     ///< [Ha]
     double hubbard_u; ///< [Ha] shell U (Us)
     double r_cut;   ///< electronic cutoff [Bohr]
+    double e_d = 0.; ///< [Ha] for spd rows
 };
 
 /// @brief Radial SK channels at one grid point (Ha / dimensionless).
@@ -50,6 +51,7 @@ struct Dftb3obPair {
     double rep_a1, rep_a2, rep_a3; ///< short-range exp(-a1*r+a2)+a3
     int n_rep_int;
     const double* rep_int; ///< flat: n_rep_int * (start,end,c0..c3[,c4,c5]) with stride 8
+    const double (*d)[12] = nullptr; ///< sd, pd(sigma,pi), dd(sigma,pi,delta) for H then S
 };
 
 inline constexpr Dftb3obElement kDftb3obElements[] = {

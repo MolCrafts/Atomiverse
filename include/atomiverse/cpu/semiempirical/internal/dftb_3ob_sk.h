@@ -18,7 +18,12 @@ void weighted_density(const linalg::RealMatrix& C, const linalg::RealVector& eps
                       linalg::RealMatrix& W, std::vector<double>& scaled);
 void ps_diagonal(const linalg::RealMatrix& P, const linalg::RealMatrix& S, int n_ao, std::vector<double>& out);
 double trace_product(const linalg::RealMatrix& a, const linalg::RealMatrix& b);
-const Dftb3obElement& element_3ob(int z);
+// Only third order has spd workspaces and the corresponding parameter set.
+inline constexpr Dftb3obElement k3obSpdElements[] = {{15, "P", 9, 5., -.51063909, -.20276532, .2894, 17.98, .52019087},
+                                                     {16, "S", 9, 6., -.63000872, -.25802653, .3288, 16.98, .32140766}};
+const Dftb3obElement& element_3ob(int z, bool include_d = false);
+bool uses_spd_3ob(const Frame& frame);
+double spd_cutoff_3ob();
 const Dftb3obPair& pair_3ob(int za, int zb, const SlaterKosterSet* tables = nullptr);
 // Pair grids can extend beyond both homoatomic grids (N-H, N-O).
 inline double sk_cutoff_3ob(int a, int b, const SlaterKosterSet* tables = nullptr)
@@ -34,7 +39,7 @@ void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int z
 void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int za, int zb, double dx, double dy,
                              double dz, double r, linalg::RealMatrix dH0[3], linalg::RealMatrix dS[3], int ia0, int ib0,
                              const SlaterKosterSet* tables = nullptr);
-// Weighted density and the three Cartesian derivatives of one s+p block.
+// Weighted density and the three Cartesian derivatives of one s+p+d block.
 struct ForceScratch3ob
 {
     linalg::RealMatrix W, dH0[3], dS[3];

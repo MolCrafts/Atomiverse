@@ -519,6 +519,7 @@ void bind_semiempirical(nb::module_& m)
         .value("threeob", DftbSkSet::ThreeOb,
                "DFTB.org 3ob-3-1 organic CHNO. DFTB0 accepts neutral closed-shell clusters. "
                "DFTB0 also accepts closed-shell ions. "
+               "DFTB3 also includes phosphorus and sulfur with d orbitals. "
                "DFTB2 accepts closed-shell molecules and ions, and open-shell clusters at 0 K with set_spin. "
                "For neutral closed-shell DFTB2 lattices at 0 K, set_k_points selects a mesh beyond Gamma.");
 
@@ -614,6 +615,9 @@ void bind_semiempirical(nb::module_& m)
         .value("diagonal", DftbThirdOrder::diagonal, "On-site cubic terms only.");
     m.attr("k3obHubbardDerivsHa") = nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3> dftb3(m, "DFTB3",
+                            "Threeob frames containing P or S use s, p and d orbitals on those atoms "
+                            "and the published Hubbard derivatives unless explicitly overridden. "
+                            "For a mounted P or S lattice register a full NeighborList even at Gamma. "
                             "For CHNO choose threeob for a cluster (default) or lattice Ewald "
                             "(Gamma by default). For ions pass charge in e (positive removes electrons). "
                             "Use multiplicity > 1 and set_spin for open-shell threeob molecules at 0 K. "

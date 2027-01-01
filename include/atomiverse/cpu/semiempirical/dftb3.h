@@ -28,7 +28,7 @@ enum class DftbThirdOrder
     diagonal ///< Retain only the derivative of each on-site Hubbard parameter.
 };
 
-/// @brief SCC-DFTB3 energy (+ optional analytic nuclear forces) for H/C/N/O.
+/// @brief SCC-DFTB3 energy (+ optional analytic nuclear forces) for H/C/N/O and 3ob P/S.
 ///
 /// Third-order self-consistent-charge DFTB (Gaus et al., J. Chem. Theory
 /// Comput. **7**, 931 (2011), DOI 10.1021/ct100684s) on top of the
@@ -37,7 +37,9 @@ enum class DftbThirdOrder
 /// pair repulsive. Integrals, onsite energies and Hubbard \(U\) come from
 /// static 3ob-3-1 or mio-style tables. Third-order Hubbard derivatives
 /// \(U^{\mathrm d}=dU/dq\) are separate. Supply them explicitly for neutral
-/// closed shells unless you specify an electronic temperature.
+/// closed shells unless you specify an electronic temperature or the 3ob
+/// frame contains phosphorus or sulfur. Both use the full spd basis from
+/// Gaus et al., J. Chem. Theory Comput. 10, 1518 (2014), DOI 10.1021/ct401002w.
 /// An unsupported element or missing pair throws.
 ///
 /// The SCC potential is the exact derivative
@@ -63,6 +65,7 @@ enum class DftbThirdOrder
 /// A cluster accepts a net charge and uses collinear spin at 0 K for multiplicity
 /// above one. Supply spin constants with set_spin(). A mounted open shell needs
 /// a full NeighborList spanning all atoms for the Coulomb tail.
+/// Mounted P/S lattices need full image rows even at Gamma.
 ///
 /// **MioSketch PBC:** Γ-point lattice-image walk for H⁰/S, γ/Γ, repulsive, and analytic
 /// forces (same shape as DFTB2 MioSketch). Closed shell only; no multi-k,
@@ -231,6 +234,7 @@ class DFTB3 : public cpu::Semiempirical,
     /// @brief Set the Hubbard derivatives \(U^{\mathrm d}=dU/dq\). Every
     ///        element of an evaluated Frame needs one. Ions, open shells and molecules with
     ///        an explicit temperature start with the published 3ob table.
+    ///        ThreeOb frames containing P or S use it when no table is set.
     /// @param derivatives_ha Value per atomic number [Ha], finite. Zero marks
     ///        an element without a value, except that an explicit all-zero table
     ///        selects the second-order limit for a ThreeOb cluster. The published 3ob-3-1 table is
