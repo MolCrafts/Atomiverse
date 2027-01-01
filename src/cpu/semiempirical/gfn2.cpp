@@ -1395,7 +1395,8 @@ void GFN2::Evaluation::thermal_response()
     };
     // P holds ΔH C. Project just the lower triangle in column panels.
     constexpr int panel = 128;
-    double trace = 0., susceptibility = 0.;
+    double trace = 0.;
+    double susceptibility = 0.;
     for (int j = 0; j < n_ao; j += panel)
     {
         const int count = std::min(n_ao - j, panel);
@@ -1492,7 +1493,9 @@ void GFN2::Evaluation::update_density()
                 gemm('N', 'T', rows, width, active, 1., orbitals + i, n_ao, c + lo, n_ao, 1., &P(i, lo), n_ao);
             }
             else
+            {
                 gemm('N', 'T', rows, width, active, 1., c + i, n_ao, c + lo, n_ao, 0., &P(i, lo), n_ao);
+            }
             return;
         }
         if (n_paired || !singles)
