@@ -3501,6 +3501,7 @@ METHODS = [
     Method("gfn2-fermi", lambda: hydrogen(2.5), evaluator(lambda: atv.semiempirical.GFN2(electronic_temperature=10000)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn2-alpb", water, evaluator(gfn2_alpb), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-field", water, evaluator(gfn2_field), frozenset({FORCE}), (_SQM,)),
+    Method("gfn2-periodic", _skew_water, evaluator(gfn2_lattice), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn2-stress", water_box, evaluator(gfn2_lattice), frozenset({FORCE, STRESS}), (_SQM,)),
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
     Method("ipea-open-shell", water, evaluator(lambda: atv.semiempirical.IPEA(charge=1, multiplicity=2)), frozenset({FORCE, SYMMETRY}), (_SQM,)),

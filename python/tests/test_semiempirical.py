@@ -837,6 +837,21 @@ def test_gfn2_electric_field_uses_input_origin():
     np.testing.assert_allclose(forces.sum(axis=0), [0, 0, net], atol=1e-7, rtol=0)
 
 
+def test_gfn2_periodic_forces_publish_frame_results():
+    frame = _make_h2_frame(0.79)
+    frame.box = molpy.Box.cube(5.0)
+    lattice = atv.semiempirical.DftbBoundary.lattice
+    method = atv.semiempirical.GFN2(boundary=lattice)
+    forces = method.calc_forces(frame)
+    assert method.boundary == lattice
+    assert frame.meta["units_style"] == "electronic"
+    assert method.last_energy() == frame.meta["energy"]
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    with pytest.raises(ValueError, match="multiplicity"):
+        atv.semiempirical.GFN2(multiplicity=3, boundary=lattice)
+
+
 def test_gfn2_hydrogen_fluoride():
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"

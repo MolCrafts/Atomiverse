@@ -106,6 +106,7 @@ semiempirical.gfn2,semiempirical/gfn2
 semiempirical.gfn2-fermi,semiempirical/gfn2-molecular-fermi-filling
 semiempirical.gfn2-alpb,semiempirical/gfn2-alpb
 semiempirical.gfn2-open-shell,semiempirical/gfn2
+semiempirical.gfn2-periodic,semiempirical/gfn2-periodic-energy-and-forces
 semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization
 semiempirical.gfn2-spin-doublet,semiempirical/gfn2-spin-polarization
 semiempirical.ipea,semiempirical/ipea-xtb
