@@ -847,7 +847,7 @@ void DFTB2::Workspace::freeze_bands(const Frame& frame, const internal::GammaLat
 std::vector<double> DFTB2::bands(std::span<const std::array<double, 3>> path) const
 {
     const auto& w = *workspace_;
-    if (boundary_ != DftbBoundary::lattice || last_charges().empty() || !w.band_frame)
+    if (!w.band_frame.has_value())
         throw std::logic_error("DFTB2 bands require a converged periodic calc_energy(frame)");
     const auto& frame = *w.band_frame;
     if (path.empty())
