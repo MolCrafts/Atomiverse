@@ -321,8 +321,11 @@ TEST(Gfn1Filling, FillRestrictedOnsiteSpectra)
         Gfn1Filling filling(Levels, pairs, Gfn1Filling::HartreeWidth{20000 * kB_ev_per_k / kHartreeInEv});
         for (int state = 0; state < 2; ++state)
         {
-            double free_energy{}, internal_energy{}, entropy{};
-            std::array<double, Levels> occupations{}, spectrum{};
+            double free_energy{};
+            double internal_energy{};
+            double entropy{};
+            std::array<double, Levels> occupations{};
+            std::array<double, Levels> spectrum{};
             std::array<double, Atoms> charges{};
             std::array<Vector, Atoms> forces{};
             pins(free_energy, internal_energy, entropy, occupations, charges, forces, spectrum);
