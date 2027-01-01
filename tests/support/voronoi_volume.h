@@ -211,6 +211,30 @@ void check_periodic_slabs()
         f.span(ATV::kAtom_x)[2] = shift + 5;
         check_volumes<Method>(f, std::array{56.8, 40., 64.8}, 1e-9);
     }
+
+    // The nearest pair straddles the bin boundary at 128 Å. Row 1 is
+    // two periods away. Rounding its displacement before wrapping changes
+    // the thin central slab. Row 3 only sees the pair after expansion.
+    // With a cross section of 2 Å², each volume in Å³ equals the sum
+    // of the two adjacent gaps in Å.
+    constexpr double center = 127.99999975;
+    constexpr double image = 1152.00000075;
+    constexpr double left = center - 0x1p-19;
+    constexpr double right = image - 1024;
+    constexpr std::array positions{center, image, left, 384.};
+    constexpr std::array slab_volumes{right - left, 384 - center, center + 128, 512 - (right - left)};
+    ATV::cpu::Frame ring(4);
+    ring.box = ATV::cpu::Box::orthorhombic(512, 1, 2);
+    for (double sign : {-1., 1.})
+    {
+        for (int i = 0; i < ring.nlocal(); ++i)
+        {
+            ring.span(ATV::kAtom_x)[i] = sign * positions[i];
+            ring.span(ATV::kAtom_y)[i] = 0;
+            ring.span(ATV::kAtom_z)[i] = 0;
+        }
+        check_volumes<Method>(ring, slab_volumes, 1e-9);
+    }
 }
 
 // Python 3.12.12 Fraction, with binary input coordinates in Å. Clip

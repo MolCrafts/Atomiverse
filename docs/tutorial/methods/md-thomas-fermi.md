@@ -514,6 +514,10 @@ np.testing.assert_allclose(volumes, [56, 40, 64], rtol=0, atol=1e-9)
 
 For a CUDA build, use `VoronoiVolume(device="cuda").volumes(frame)`.
 The default device is `"cpu"`. Device clipping uses double precision.
+For FP64 input coordinates, keep `ATV_REAL_STORAGE=double` when building.
+Both backends read the stored frame coordinates. Clipping cannot recover
+a gap lost when those coordinates were rounded to single precision.
+
 Cells that need more precision or exceed the initial capacity are retried
 on the device. Each queued site keeps the search radius it reached.
 The retry rebuilds all planes within that radius from the site coordinates,
