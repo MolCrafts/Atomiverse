@@ -186,27 +186,27 @@ void bind_nddo(nb::module_& m)
                 "Total energy [eV]: electrons plus core-core repulsion, energy_ha in eV.")
         .def_prop_ro(
             "orbital_energies_ev", [](const AM1Result& r) { return to_vector_array(r.orbital_energies_ev); },
-            "Restricted orbital energies in ascending order [eV]. Returns a copy.")
+            nb::rv_policy::move, "Restricted orbital energies in ascending order [eV]. Returns a copy.")
         .def_prop_ro(
-            "occupations", [](const AM1Result& r) { return to_vector_array(r.occupations); },
+            "occupations", [](const AM1Result& r) { return to_vector_array(r.occupations); }, nb::rv_policy::move,
             "Restricted occupations in orbital order [e]. Returns a copy.")
         .def_ro("homo_lumo_gap_ev", &AM1Result::homo_lumo_gap_ev,
                 "Restricted LUMO minus HOMO [eV]. NaN if either level is missing.")
         .def_prop_ro(
             "alpha_orbital_energies_ev",
-            [](const AM1Result& r) { return to_vector_array(r.alpha_orbital_energies_ev); },
+            [](const AM1Result& r) { return to_vector_array(r.alpha_orbital_energies_ev); }, nb::rv_policy::move,
             "Alpha orbital energies in ascending order [eV]. Returns a copy.")
         .def_prop_ro(
             "alpha_occupations", [](const AM1Result& r) { return to_vector_array(r.alpha_occupations); },
-            "Alpha occupations in orbital order [e]. Returns a copy.")
+            nb::rv_policy::move, "Alpha occupations in orbital order [e]. Returns a copy.")
         .def_ro("alpha_homo_lumo_gap_ev", &AM1Result::alpha_homo_lumo_gap_ev,
                 "Alpha LUMO minus HOMO [eV]. NaN if either level is missing.")
         .def_prop_ro(
             "beta_orbital_energies_ev", [](const AM1Result& r) { return to_vector_array(r.beta_orbital_energies_ev); },
-            "Beta orbital energies in ascending order [eV]. Returns a copy.")
+            nb::rv_policy::move, "Beta orbital energies in ascending order [eV]. Returns a copy.")
         .def_prop_ro(
             "beta_occupations", [](const AM1Result& r) { return to_vector_array(r.beta_occupations); },
-            "Beta occupations in orbital order [e]. Returns a copy.")
+            nb::rv_policy::move, "Beta occupations in orbital order [e]. Returns a copy.")
         .def_ro("beta_homo_lumo_gap_ev", &AM1Result::beta_homo_lumo_gap_ev,
                 "Beta LUMO minus HOMO [eV]. NaN if either level is missing.")
         .def_ro("mulliken_charges", &AM1Result::mulliken_charges,
