@@ -17,6 +17,7 @@ md.multiple-steps,molecular-dynamics/rrespa-lammps-run_style-respa
 md.nose-hoover,molecular-dynamics/nosé-hoover-chain-m-chain
 md.replica-exchange,sampling/t-remd
 md.ring-polymer,molecular-dynamics/pimd-skeleton
+md.voronoi-volume,electrodes/voronoi-volume-classical-p
 md.wall-region,molecular-dynamics/harmonic-sphere-and-infinite-cylinder-walls
 md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale
 montecarlo.grand-canonical,sampling/gcmc-μvt

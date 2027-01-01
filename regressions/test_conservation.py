@@ -116,6 +116,11 @@ class ProjectedSolid(Case):
     needs = ("ATV_BUILD_MD", "ATV_BUILD_FEM", "ATV_BUILD_POTENTIALS")
 
 
+class VoronoiTessellation(Case):
+    name = "voronoi-volume"
+    needs = ("ATV_BUILD_MD",)
+
+
 class DrivenNph(Case):
     name = "nph-bath"
     needs = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
@@ -126,6 +131,7 @@ ROWS = [
     HeatFlux(),
     Contact("continuum-contact", 0.001),
     ProjectedSolid(),
+    VoronoiTessellation(),
     Dynamics("adaptive-timestep", lambda: _with_velocities(argon(), 94.4), _adaptive, 0.010, 400, 1e-4),
     Bath("berendsen", lambda: atv.md.thermostat.Berendsen(2.0, 0.02, 0.002, T_stop=0.25)),
     Bath("temp-rescale", lambda: atv.md.thermostat.TempRescale(2, 2.0, 0.25, 0.01, 0.5)),
@@ -164,6 +170,13 @@ def _run(row, dt, steps, samples=20):
     if row.driver is _adaptive:
         assert 0 < min(intervals) < max(intervals) <= dt
     return np.array(energies) - energies[0], max(momenta)
+
+
+@cases("row", (row for row in ROWS if isinstance(row, VoronoiTessellation)))
+def test_periodic_cells_conserve_box_volume(row, check):
+    system = argon(side=5)
+    volumes = atv.md.VoronoiVolume().volumes(system.frame())
+    check("relative volume error", abs(sum(volumes) / system.volume - 1), 1e-10, "1")
 
 
 @cases("row", (row for row in ROWS if isinstance(row, Dynamics)))

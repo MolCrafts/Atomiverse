@@ -116,6 +116,7 @@
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "virtual_sites.h"
+#include "voronoi_volume.h"
 #ifdef ATV_HAS_FEM
 #include "atomiverse/cpu/multiscale/continuum_contact.h"
 #include "atomiverse/cpu/multiscale/continuum_tie.h"
@@ -1492,26 +1493,7 @@ void bind_md(nb::module_& m)
                      "T_C1 [temperature] at the last predicted state "
                      "(configurational thermostat only).");
 
-    nb::class_<cpu::VoronoiVolume>(m, "VoronoiVolume", "Unweighted periodic Voronoi cells for all sites in a snapshot.")
-        .def(nb::init<>())
-        .def(
-            "volumes",
-            [](const cpu::VoronoiVolume& self, const nb::object& frame) {
-                auto ref = borrow_molpy_frame(frame);
-                auto work = units::convert(cpu::internal::materialize(*ref, cpu::internal::EmptyHost::allow), "metal");
-                nb::gil_scoped_release release;
-                return self.volumes(work);
-            },
-            nb::arg("frame"),
-            "Return a list of volumes in Å³ in molpy.Frame row order. "
-            "Nonfinite coordinates raise ValueError with the zero-based row "
-            "index. "
-            "The input is unchanged. Supply physical units and a zero-origin, "
-            "fully periodic orthorhombic box. Empty frames and missing or "
-            "triclinic boxes raise ValueError. Missing coordinates, nonzero "
-            "origins and partial periodicity raise RuntimeError. Sites closer "
-            "than 1e-6 Å under periodic images raise RuntimeError with their "
-            "row indices.");
+    ATV::python::bind_voronoi_volume<cpu::VoronoiVolume>(m, "VoronoiVolume");
 
     using cpu::SpeciesDensityProfile;
     nb::class_<SpeciesDensityProfile, cpu::Component>(

@@ -14,7 +14,6 @@
 #endif
 #if defined(ATV_HAS_KSPACE) && defined(ATV_HAS_NEIGHBOR)
 #include "atomiverse/cuda/longrange/lj_pme.cuh"
-#include "bind_modules.h"
 #include "lj_pme_params.h"
 #endif
 #if defined(ATV_HAS_MD) || defined(ATV_HAS_MINIMIZER)
@@ -33,6 +32,7 @@
 #include "atomiverse/cuda/potentials/pair_gaussian_coul.cuh"
 #include "obc_bindings.h"
 #endif
+#include "bind_modules.h"
 #include "capture_stats.h"
 #include "deform_setter.h"
 #include "electrode_history.h"
@@ -99,6 +99,7 @@
 #include "atomiverse/cuda/observe/classical_polarization.cuh"
 #include "atomiverse/cuda/observe/electrode_charge.cuh"
 #include "atomiverse/cuda/observe/internal/potential_profile.cuh"
+#include "atomiverse/cuda/observe/voronoi_volume.h"
 #include "atomiverse/cuda/potentials/angle_charmm.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine.cuh"
 #include "atomiverse/cuda/potentials/angle_cosine_squared.cuh"
@@ -108,6 +109,7 @@
 #include "dfield.h"
 #include "qeq.h"
 #include "virtual_sites.h"
+#include "voronoi_volume.h"
 #ifdef ATV_HAS_CLASS2
 #include "atomiverse/cpu/potentials/class2/angle_class2.h"
 #include "atomiverse/cpu/potentials/class2/bond_class2.h"
@@ -920,6 +922,7 @@ void bind_cuda(nb::module_& m)
 #endif
     nb::class_<CudaEvaluateHandle> eval(m, "_CudaEvaluate");
 #ifdef ATV_HAS_MD
+    ATV::python::bind_voronoi_volume<cuda::VoronoiVolume>(m, "_CudaVoronoiVolume");
     ATV::python::bind_charging_work<cuda::electrodes::ChargingWork>(m, "_CudaChargingWork", "cuda");
     ATV::python::bind_endpoint_energies<cuda::internal::HarmonicEndpointWork>(m, eval, "_HarmonicEndpointWork");
 #endif
