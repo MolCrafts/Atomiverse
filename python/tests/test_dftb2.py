@@ -106,6 +106,28 @@ def test_thermal_electronic_energy_excludes_d3(hydrogen):
     assert d.last_internal_energy() - d.last_e_rep() - d.last_e_disp() == pytest.approx(electronic, abs=1e-12)
 
 
+def test_d4_options(hydrogen):
+    se = atv.semiempirical
+    method = _cluster()
+    method.set_dispersion(se.DftbD3(periodic=True))
+    method.set_dispersion(se.DftbD4(three_body=True, s6=0.9, s8=1.1, a1=0.5, a2=4.3))
+    params = method.dispersion
+    assert isinstance(params, se.DftbD4) and params.three_body
+    assert (params.s6, params.s8, params.a1, params.a2) == (0.9, 1.1, 0.5, 4.3)
+    assert method.calc_forces(hydrogen).shape == (2, 3)
+    assert method.last_e_disp() < 0
+    with pytest.raises(ValueError, match="finite"):
+        method.set_dispersion(se.DftbD4(a2=np.nan))
+    assert isinstance(method.dispersion, se.DftbD4)
+    method.set_dispersion(se.DftbD3())
+    assert isinstance(method.dispersion, se.DftbD3)
+    method.set_dispersion(se.DftbD4())
+    method.set_dispersion(None)
+    assert method.dispersion is None
+    with pytest.raises(ValueError, match="cluster"):
+        se.DFTB2(se.DftbSkSet.mio).set_dispersion(se.DftbD4())
+
+
 def test_d3_options():
     d = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
     assert d.dispersion is None
@@ -369,3 +391,53 @@ def test_bands_use_converged_snapshot_and_frame_units(hydrogen):
     method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
     with pytest.raises(RuntimeError, match="periodic calc_energy"):
         method.bands(path)
+
+
+def test_shell_scc_populations_and_toggle(hydrogen):
+    hydrogen["atoms"]["atomic_number"] = np.array([6, 8], dtype=np.uint32)
+    hydrogen["atoms"]["x"] = np.array([0.0, 1.14])
+    hydrogen.meta["units_style"] = "metal"
+    method = _cluster()
+    assert not method.shell_resolved_scc
+    method.set_shell_resolved_scc(True)
+    assert method.shell_resolved_scc
+    with pytest.raises(AttributeError):
+        method.shell_resolved_scc = False
+    forces = method.calc_forces(hydrogen)
+    assert len(method.last_shell_populations()) == 4
+    assert method.last_energy() == hydrogen.meta["energy"]
+    np.testing.assert_array_equal(method.last_charges(), hydrogen["atoms"]["charge"])
+    np.testing.assert_array_equal(forces, np.column_stack([hydrogen["atoms"][key] for key in ("fx", "fy", "fz")]))
+    with pytest.raises(ValueError, match="atomic SCC"):
+        method.td_casida(hydrogen, 1)
+    method.set_shell_resolved_scc(False)
+    assert not method.last_shell_populations()
+    assert not len(method.last_charges())
+
+
+def test_shell_scc_requires_mio_cluster():
+    se = atv.semiempirical
+    for model in (se.DFTB2(se.DftbSkSet.mio), se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster)):
+        with pytest.raises(ValueError, match="mio cluster"):
+            model.set_shell_resolved_scc(True)
+
+
+def test_electric_field(hydrogen):
+    method = _cluster()
+    field = (0.1, -0.02, 0.03)  # V/Å
+    method.set_electric_field(field)
+    np.testing.assert_array_equal(method.electric_field, field)
+    forces = method.calc_forces(hydrogen)
+    np.testing.assert_array_equal(forces, np.column_stack([hydrogen["atoms"][k] for k in ("fx", "fy", "fz")]))
+    np.testing.assert_array_equal(method.last_charges(), hydrogen["atoms"]["charge"])
+    assert method.last_energy() == hydrogen.meta["energy"]
+    with pytest.raises(ValueError, match="finite"):
+        method.set_electric_field((0, np.nan, 0))
+    with pytest.raises(TypeError):
+        method.set_electric_field((0, 1))
+    np.testing.assert_array_equal(method.electric_field, field)
+    method.set_electric_field((0, 0, 0))
+    assert len(method.last_charges()) == 0
+    lattice = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
+    with pytest.raises(ValueError, match="cluster"):
+        lattice.set_electric_field(field)
