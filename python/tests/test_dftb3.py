@@ -143,3 +143,30 @@ def test_open_shell_threeob():
         np.testing.assert_array_equal(np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"]), force)
     with pytest.raises(ValueError, match="3ob cluster"):
         se.DFTB3(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice, multiplicity=2)
+
+
+def test_threeob_phosphorus_sulfur_forces():
+    se = atv.semiempirical
+    frame = _molecule([15, 16, 1], [[0.0, 0.0, 0.0], [1.91, 0.04, -0.03], [-0.26, 1.39, 0.12]])
+    method = se.DFTB3(se.DftbSkSet.threeob)
+    forces = method.calc_forces(frame)
+    assert forces.shape == (3, 3)
+    assert np.isfinite(forces).all()
+    assert np.isfinite(frame.meta["energy"])
+    assert np.isfinite(method.last_e3())
+    assert frame["atoms"]["charge"].shape == (3,)
+    du = list(se.k3obHubbardDerivsHa)
+    du[16] = 0.0
+    method.set_hubbard_derivatives(du)
+    with pytest.raises(ValueError, match="Z=16"):
+        method.calc_forces(frame)
+
+
+def test_threeob_periodic_sulfur_at_gamma():
+    se = atv.semiempirical
+    frame = _molecule([16, 1, 1], [[0.0, 0.0, 0.0], [1.34, 0.02, -0.01], [-0.16, 1.31, 0.05]])
+    frame.box = molpy.Box.cube(6.5)
+    method = se.DFTB3(se.DftbSkSet.threeob, se.DftbBoundary.lattice)
+    assert np.isfinite(method.calc_energy(frame).energy_ha)
+    assert method.calc_forces(frame).shape == (3, 3)
+    assert np.isfinite(method.calc_stress(frame)).all()

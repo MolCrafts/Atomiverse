@@ -35,6 +35,8 @@ TdDftbResult = _cpp.TdDftbResult
 
 #: Closed-shell DFTB3. A nonzero molecular charge [e] or an explicit
 #: electronic_temperature [K] selects the published 3ob derivative table.
+#: ThreeOb also selects that table for frames containing P or S. Both
+#: elements use nine orbitals (s, p and d). Explicit derivatives take priority.
 #: Otherwise call set_hubbard_derivatives before a run.
 #:
 #: For 3ob-3-1 molecular dynamics, supply atomic numbers, masses in amu and

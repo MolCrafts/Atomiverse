@@ -6,6 +6,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <span>
 #include <stdexcept>
 
@@ -20,30 +21,69 @@ namespace ATV::cpu::semiempirical
 {
 namespace
 {
-double lattice_reach()
+// The driver checks the contract before build(), when no Frame is bound.
+// Every image sum needs the Ewald radius. The runtime checks the complete
+// species and dispersion requirement after build(), before making the halo.
+struct EwaldRows final : NeighborConsumer
 {
-    static const double reach = [] {
-        double radius = internal::Dftb3Lattice::ewald_cutoff;
-        for (const auto& a : basis_data::kDftb3obElements)
+    [[nodiscard]] AccReal neighbor_cutoff() const override
+    {
+        return internal::Dftb3Lattice::ewald_cutoff * units::kBohrInAngstrom;
+    }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override
+    {
+        return run.length_from_angstrom;
+    }
+};
+
+// With no frame, report a safe upper bound for callers sizing a list.
+double lattice_reach(std::span<const int> species = {})
+{
+    const auto present = [&](int z) { return species.empty() || std::ranges::find(species, z) != species.end(); };
+    double radius = internal::Dftb3Lattice::ewald_cutoff;
+    const std::span<const basis_data::Dftb3obElement> groups[]{basis_data::kDftb3obElements, internal::k3obSpdElements};
+    for (const auto& a : groups | std::views::join)
+    {
+        if (!present(a.z))
+            continue;
+        for (const auto& b : groups | std::views::join)
         {
-            for (const auto& b : basis_data::kDftb3obElements)
+            if (present(b.z))
                 radius = std::max(radius, internal::Dftb3Scc::screening_cutoff(a.hubbard_u, b.hubbard_u));
         }
-        return std::max(radius * units::kBohrInAngstrom, internal::DftbImages::bond_cutoff());
-    }();
-    return reach;
+    }
+    return std::max(radius * units::kBohrInAngstrom, internal::spd_cutoff_3ob());
 }
 } // namespace
+
+bool DFTB3::needs_scc_images_() const
+{
+    if (boundary_ != DftbBoundary::lattice)
+        return false;
+    return mesh_ || third_order_ == DftbThirdOrder::diagonal ||
+           (workspace_ && std::ranges::any_of(workspace_->density.el, [](const auto* e) { return e->n_ao == 9; }));
+}
+
+const NeighborConsumer* DFTB3::as_neighbor_consumer() const
+{
+    if (!needs_scc_images_())
+        return dispersion_ || multiplicity_ > 1 ? this : nullptr;
+    if (workspace_)
+        return this;
+    static const EwaldRows ewald;
+    return &ewald;
+}
 
 AccReal DFTB3::neighbor_cutoff() const
 {
     const double cutoff = dispersion_ ? dispersion_->cutoff : 0.;
     if (boundary_ != DftbBoundary::lattice || sk_set_ != DftbSkSet::ThreeOb)
         return cutoff;
-    // Full Gamma SCC needs explicit image rows only for standalone stress.
+    // Stress and spd Gamma calls also request the SCC reach once the frame is known.
     if (dispersion_ && !needs_scc_images_())
         return cutoff;
-    return std::max(cutoff, lattice_reach());
+    return std::max(cutoff, workspace_ ? lattice_reach(workspace_->density.species) : lattice_reach());
 }
 
 std::span<const GhostField> DFTB3::declare_ghosts() const
@@ -101,11 +141,16 @@ double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, boo
     std::optional<internal::DftbImages> rows;
     std::optional<LaunchContext> standalone;
     const double scale = w.density.angstrom_per_length();
-    const double cutoff = stress ? std::max(neighbor_cutoff(), lattice_reach()) : neighbor_cutoff();
+    // Include translated d blocks at Gamma, even for energy alone.
+    const bool image_rows =
+        stress != nullptr || needs_scc_images_() || (boundary_ == DftbBoundary::lattice && internal::uses_spd_3ob(f));
+    double cutoff = dispersion_ ? dispersion_->cutoff : 0.;
+    if (image_rows)
+        cutoff = std::max(cutoff, lattice_reach(std::span(f.span(kAtom_atomic_number).data(), f.nlocal())));
     const double reach = cutoff / scale;
     const internal::MolecularRows molecular_rows(multiplicity_ > 1, f, launch_ctx, reach);
     const auto* neighbors = molecular_rows.context();
-    if (!neighbors && (as_neighbor_consumer() || stress))
+    if (!neighbors && (as_neighbor_consumer() || image_rows))
     {
         // A cluster ignores the Frame box, even for a wrapped input.
         std::optional<Frame> open;
@@ -121,7 +166,7 @@ double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, boo
         if (w.density.dispersion)
             w.density.dispersion->reserve_images(neighbors->frame);
     }
-    if (needs_scc_images_() || stress)
+    if (image_rows)
         rows.emplace(*neighbors, reach, scale * units::kAngstromInBohr);
     const auto* images = rows ? &*rows : nullptr;
     const auto* molecule = multiplicity_ > 1 ? molecular_rows.list() : nullptr;

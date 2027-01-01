@@ -1,12 +1,20 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
+#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
+#include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_p_tables.h"
+#include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_ps_tables.h"
+#include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_reverse_tables.h"
+#include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_s_tables.h"
+#include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_sp_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_kmesh.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
+#include "dftb_d_block.h"
 #include <algorithm>
 #include <cmath>
+#include <span>
 // Column-major GEMM. Spelled out here rather than reached through an array
 // library for the same reason `eigensolve.h` declares its LAPACK entry points
 // by hand: these are rank-k updates on raw buffers in the SCC inner loop, and
@@ -79,24 +87,65 @@ double trace_product(const linalg::RealMatrix& a, const linalg::RealMatrix& b)
 
 // ── 3ob-3-1 path (internal Ha / Bohr; public eV / Å) ───────────────────
 
-const Dftb3obElement& element_3ob(int z)
+namespace
+{
+constexpr std::span<const Dftb3obPair> groups[]{kDftb3obPairs,           basis_data::k3obPPairs,
+                                                basis_data::k3obSPairs,  basis_data::k3obReversePairs,
+                                                basis_data::k3obPsPairs, basis_data::k3obSpPairs};
+}
+
+bool uses_spd_3ob(const Frame& frame)
+{
+    const auto* numbers = frame.span(kAtom_atomic_number).data();
+    return std::ranges::any_of(std::span(numbers, frame.nlocal()), [](int z) {
+        return std::ranges::find(k3obSpdElements, z, &Dftb3obElement::z) != std::end(k3obSpdElements);
+    });
+}
+
+double spd_cutoff_3ob()
+{
+    static const double reach = [] {
+        double radius = 0.;
+        for (auto group : groups)
+        {
+            for (const auto& p : group)
+                radius = std::max({radius, p.rep_cutoff, p.grid * p.n_grid + 1.});
+        }
+        return radius * units::kBohrInAngstrom;
+    }();
+    return reach;
+}
+
+const Dftb3obElement& element_3ob(int z, bool include_d)
 {
     for (const auto& kDftb3obElement : kDftb3obElements)
     {
         if (kDftb3obElement.z == z)
             return kDftb3obElement;
     }
-    throw std::runtime_error("ThreeOb: unsupported element Z=" + std::to_string(z) + " (H/C/N/O only)");
+    if (include_d)
+    {
+        for (const auto& element : k3obSpdElements)
+        {
+            if (element.z == z)
+                return element;
+        }
+    }
+    throw std::runtime_error("ThreeOb: unsupported element Z=" + std::to_string(z) +
+                             (include_d ? " (H/C/N/O/P/S only)" : " (H/C/N/O only)"));
 }
 
 const Dftb3obPair& pair_3ob(int za, int zb, const SlaterKosterSet* tables)
 {
     if (tables)
         return tables->pair(za, zb);
-    for (const auto& pair : kDftb3obPairs)
+    for (auto group : groups)
     {
-        if (pair.z_a == za && pair.z_b == zb)
-            return pair;
+        for (const auto& pair : group)
+        {
+            if (pair.z_a == za && pair.z_b == zb)
+                return pair;
+        }
     }
     throw std::runtime_error("ThreeOb: no SK table for pair Z=" + std::to_string(za) + "-" + std::to_string(zb));
 }
@@ -104,13 +153,14 @@ const Dftb3obPair& pair_3ob(int za, int zb, const SlaterKosterSet* tables)
 namespace
 {
 
-// Uniform eight-point Lagrange interpolation. Accumulate all eight
+// Uniform eight-point Lagrange interpolation. Accumulate all radial
 // channels together so each point is read exactly once.
-void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8], double* derivative = nullptr)
+template <std::size_t N>
+void interp_3ob_sk(const Dftb3obPair& p, double r, double (&out)[N], double* derivative = nullptr)
 {
     if (derivative)
-        std::fill_n(derivative, 8, 0.);
-    std::fill_n(out, 8, 0.);
+        std::fill_n(derivative, N, 0.);
+    std::fill_n(out, N, 0.);
     const double end = p.n_grid * p.grid;
     if (r >= end + 1)
         return;
@@ -130,14 +180,26 @@ void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8], double* deriva
                     w *= (x - j) / (i - j);
                 }
             }
-            const auto& t = p.sk[last - 8 + i];
-            const double v[] = {t.h_ss, t.h_sp, t.h_pps, t.h_ppp, t.s_ss, t.s_sp, t.s_pps, t.s_ppp};
-            for (int k = 0; k < 8; ++k)
-                y[k] += w * v[k];
-            if (slope)
+            const int row = last - 8 + i;
+            auto add = [&](const double* v) {
+                for (std::size_t k = 0; k < N; ++k)
+                    y[k] += w * v[k];
+                if (slope)
+                {
+                    for (std::size_t k = 0; k < N; ++k)
+                        slope[k] += dw * v[k] / p.grid;
+                }
+            };
+            if constexpr (N == 12)
             {
-                for (int k = 0; k < 8; ++k)
-                    slope[k] += dw * v[k] / p.grid;
+                add(p.d[row]);
+            }
+            else
+            {
+                static_assert(N == 8);
+                const auto& t = p.sk[row];
+                const double v[] = {t.h_ss, t.h_sp, t.h_pps, t.h_ppp, t.s_ss, t.s_sp, t.s_pps, t.s_ppp};
+                add(v);
             }
         }
     };
@@ -149,14 +211,14 @@ void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8], double* deriva
     // Quintic continuation to zero over the last Bohr, matching value,
     // slope and curvature at the final grid point.
     constexpr double h = 1e-5;
-    double l[8]{};
-    double m[8]{};
-    double u[8]{};
+    double l[N]{};
+    double m[N]{};
+    double u[N]{};
     sample(end - h, l);
     sample(end, m);
     sample(end + h, u);
     const double x = end + 1 - r;
-    for (int k = 0; k < 8; ++k)
+    for (std::size_t k = 0; k < N; ++k)
     {
         const double d = (l[k] - u[k]) / (2 * h);
         const double dd = (l[k] + u[k] - 2 * m[k]) / (h * h);
@@ -167,6 +229,37 @@ void interp_3ob_sk(const Dftb3obPair& p, double r, double out[8], double* deriva
         if (derivative)
             derivative[k] = -((5 * c * x + 4 * b) * x + 3 * a) * x * x;
     }
+}
+
+// Only ordered pairs with d orbitals on the second centre have sd/pd data.
+class DChannels
+{
+  public:
+    DChannels(const Dftb3obElement& a, const Dftb3obElement& b, double r, bool derivative)
+    {
+        if (b.n_ao == 9)
+            interp_3ob_sk(pair_3ob(a.z, b.z), r, value_, derivative ? slope_ : nullptr);
+    }
+
+    template <bool Derivative>
+    [[nodiscard]] double d_channel(int matrix, int channel, double /*r*/) const
+    {
+        return (Derivative ? slope_ : value_)[6 * matrix + channel];
+    }
+
+  private:
+    double value_[12]{};
+    double slope_[12]{};
+};
+
+template <bool Derivative, class Write>
+void rotate_d(const Dftb3obElement& a, const Dftb3obElement& b, double r, const double* dir, Write write)
+{
+    if (a.n_ao < 9 && b.n_ao < 9)
+        return;
+    const DChannels ab(a, b, r, Derivative);
+    const DChannels ba(b, a, r, Derivative);
+    d_block<Derivative>(ab, ba, a.n_ao, b.n_ao, r, dir, write);
 }
 
 } // namespace
@@ -256,7 +349,7 @@ void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int z
     // A_p-B_s uses B_s-A_p with the bond direction reversed.
     double Hps = Hsp;
     double Sps = Ssp;
-    if (ea.n_ao == 4 && za != zb)
+    if (ea.n_ao >= 4 && za != zb)
     {
         const Dftb3obPair& p_ba = pair_3ob(zb, za, tables);
         double rev[8];
@@ -272,22 +365,26 @@ void fill_sk_block_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb, int z
         S(ib0 + j, ia0 + i) = sv;
     };
 
+    const double dir[3] = {l, m, n};
+    rotate_d<false>(ea, eb, r, dir, [&](int matrix, int i, int j, const BondScalar& v) {
+        auto& block = matrix == 0 ? H0 : S;
+        block(ia0 + i, ib0 + j) = block(ib0 + j, ia0 + i) = v.value;
+    });
     set_hs(0, 0, Hss, Sss);
-    if (ea.n_ao >= 1 && eb.n_ao == 4)
+    if (ea.n_ao >= 1 && eb.n_ao >= 4)
     {
         set_hs(0, 1, l * Hsp, l * Ssp);
         set_hs(0, 2, m * Hsp, m * Ssp);
         set_hs(0, 3, n * Hsp, n * Ssp);
     }
-    if (ea.n_ao == 4 && eb.n_ao >= 1)
+    if (ea.n_ao >= 4 && eb.n_ao >= 1)
     {
         set_hs(1, 0, -l * Hps, -l * Sps);
         set_hs(2, 0, -m * Hps, -m * Sps);
         set_hs(3, 0, -n * Hps, -n * Sps);
     }
-    if (ea.n_ao == 4 && eb.n_ao == 4)
+    if (ea.n_ao >= 4 && eb.n_ao >= 4)
     {
-        const double dir[3] = {l, m, n};
         for (int a = 0; a < 3; ++a)
         {
             for (int b = 0; b < 3; ++b)
@@ -334,7 +431,7 @@ void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
     double Sps = Ssp;
     double dHps = dHsp;
     double dSps = dSsp;
-    if (ea.n_ao == 4 && za != zb)
+    if (ea.n_ao >= 4 && za != zb)
     {
         const Dftb3obPair& p_ba = pair_3ob(zb, za, tables);
         double rev[8];
@@ -346,6 +443,10 @@ void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
         dSps = drev[5];
     }
 
+    rotate_d<true>(ea, eb, r, dir, [&](int matrix, int i, int j, const BondScalar& v) {
+        for (int k = 0; k < 3; ++k)
+            (matrix == 0 ? dH0[k] : dS[k])(ia0 + i, ib0 + j) = v.gradient[k];
+    });
     auto ddir = [&](int alpha, int k) {
         const double dab = (alpha == k) ? 1.0 : 0.0;
         return (dab - dir[alpha] * dir[k]) * inv_r;
@@ -357,7 +458,7 @@ void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
         dH0[k](ia0, ib0) = dHss * dr_dk;
         dS[k](ia0, ib0) = dSss * dr_dk;
 
-        if (ea.n_ao >= 1 && eb.n_ao == 4)
+        if (ea.n_ao >= 1 && eb.n_ao >= 4)
         {
             for (int a = 0; a < 3; ++a)
             {
@@ -365,7 +466,7 @@ void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
                 dS[k](ia0, ib0 + 1 + a) = ddir(a, k) * Ssp + dir[a] * dSsp * dr_dk;
             }
         }
-        if (ea.n_ao == 4 && eb.n_ao >= 1)
+        if (ea.n_ao >= 4 && eb.n_ao >= 1)
         {
             for (int a = 0; a < 3; ++a)
             {
@@ -373,7 +474,7 @@ void fill_sk_block_deriv_3ob(const Dftb3obElement& ea, const Dftb3obElement& eb,
                 dS[k](ia0 + 1 + a, ib0) = -(ddir(a, k) * Sps + dir[a] * dSps * dr_dk);
             }
         }
-        if (ea.n_ao == 4 && eb.n_ao == 4)
+        if (ea.n_ao >= 4 && eb.n_ao >= 4)
         {
             const double dHsig = dHpps - dHppp;
             const double dSsig = dSpps - dSppp;
@@ -400,8 +501,8 @@ ForceScratch3ob::ForceScratch3ob(int orbitals, int occupied) : scaled(static_cas
     W.resize({m, m});
     for (int i = 0; i < 3; ++i)
     {
-        dH0[i].resize({4, 4});
-        dS[i].resize({4, 4});
+        dH0[i].resize({9, 9});
+        dS[i].resize({9, 9});
     }
 }
 
@@ -461,7 +562,7 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
 
     constexpr double fscale = units::kHartreePerBohrInEvPerAngstrom;
 
-    // One SK block spans at most 4×4 AOs (s + p). Sizing this scratch by the
+    // One SK block spans at most 9×9 AOs (s + p + d). Sizing this scratch by the
     // whole basis and re-zeroing it per pair-image made the force walk
     // O(N²·n_ao²): 141 MB of memset for every bond in a 1088-atom cell.
     // `set_block_derivative` assigns every element it reads back, so the
@@ -499,8 +600,8 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
                     {
                         for (int j = 0; j < nb; ++j)
                         {
-                            const double p = mesh ? image_p[4 * i + j] : P(ia + i, ib + j);
-                            const double w = mesh ? image_w[4 * i + j] : W(ia + i, ib + j);
+                            const double p = mesh ? image_p[nb * i + j] : P(ia + i, ib + j);
+                            const double w = mesh ? image_w[nb * i + j] : W(ia + i, ib + j);
                             const double dh = dH0[k](i, j);
                             const double ds = dS[k](i, j);
                             acc += p * (dh + shift * ds) - w * ds;

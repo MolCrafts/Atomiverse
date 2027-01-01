@@ -118,6 +118,8 @@ void Dftb3KMesh::add_block(Image image, int a, int b, int na, int nb, const lina
                            const linalg::RealMatrix& s)
 {
     const auto id = index(image);
+    // The two centres occupy equal halves of the local matrix (sp or spd).
+    const auto second = h.shape(1) / 2;
     for (auto& k : points_)
     {
         std::visit(
@@ -138,8 +140,8 @@ void Dftb3KMesh::add_block(Image image, int a, int b, int na, int nb, const lina
                     {
                         if (b + j >= a + i)
                         {
-                            m.h0(b + j, a + i) += phase * h(i, 4 + j);
-                            m.s(b + j, a + i) += phase * s(i, 4 + j);
+                            m.h0(b + j, a + i) += phase * h(i, second + j);
+                            m.s(b + j, a + i) += phase * s(i, second + j);
                         }
                     }
                 }
@@ -470,7 +472,7 @@ void Dftb3KMesh::project(Image image, int a, int b, int na, int nb, Block& p, Bl
                 {
                     for (int j = 0; j < nb; ++j)
                     {
-                        const auto index_ab = 4 * i + j;
+                        const auto index_ab = nb * i + j;
                         // A self-image block straddles the diagonal. Only the
                         // lower triangle of P and cP-W has been populated.
                         const int row = std::max(b + j, a + i);

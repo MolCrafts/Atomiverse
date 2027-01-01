@@ -14,7 +14,7 @@ Dftb3Lattice::Dftb3Lattice(int atoms, double cutoff)
       blocks(2 * static_cast<std::size_t>(atoms))
 {
     for (auto& m : blocks)
-        m.resize({8, 8});
+        m.resize({18, 18});
     for (auto& v : field)
         v.resize(atoms);
 }
@@ -66,6 +66,8 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
     {
         if (!std::isfinite(x[a]) || !std::isfinite(y[a]) || !std::isfinite(z[a]) || !std::isfinite(du[a]) || du[a] == 0)
             throw std::invalid_argument("DFTB3: invalid position or Hubbard derivative");
+        if (element_3ob(species[a], true).n_ao == 9 && !list)
+            throw std::runtime_error("DFTB3: register a full NeighborList for periodic phosphorus and sulfur");
         box.wrap_into(x[a], y[a], z[a], nullptr);
         for (int b = 0; b <= a; ++b)
         {
@@ -97,7 +99,7 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
         auto& ht = blocks[2 * static_cast<std::size_t>(a)];
         auto& st = blocks[2 * static_cast<std::size_t>(a) + 1];
         const int za = species[a];
-        const auto& ea = element_3ob(za);
+        const auto& ea = element_3ob(za, true);
         for (int b = a; b < n; ++b)
         {
             const auto ab = a * species.size() + b;
@@ -113,7 +115,7 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
         }
         auto visit = [&](int b, double vx, double vy, double vz, double r2, std::array<int, 3> translation) {
             const int zb = species[b];
-            const auto& eb = element_3ob(zb);
+            const auto& eb = element_3ob(zb, true);
             const auto& pair = pair_3ob(za, zb);
             const double sk = sk_cutoff_3ob(za, zb);
             const auto& [screen, damping] = screening[za][zb];
@@ -159,7 +161,7 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
                 rep += (a == b ? .5 : 1.) * rep_3ob(pair, r);
             if (r > sk)
                 return;
-            fill_sk_block_3ob(ea, eb, za, zb, vx, vy, vz, r, ht, st, 0, 4);
+            fill_sk_block_3ob(ea, eb, za, zb, vx, vy, vz, r, ht, st, 0, 9);
             if (mesh)
             {
                 mesh->add_block(translation, offset[a], offset[b], ea.n_ao, eb.n_ao, ht, st);
@@ -171,8 +173,8 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
                 {
                     const int p = offset[a] + l;
                     const int q = offset[b] + m;
-                    h(p, q) += ht(l, 4 + m);
-                    s(p, q) += st(l, 4 + m);
+                    h(p, q) += ht(l, 9 + m);
+                    s(p, q) += st(l, 9 + m);
                     if (a != b)
                     {
                         h(q, p) = h(p, q);

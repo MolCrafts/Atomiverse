@@ -8,6 +8,7 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
 import atomiverse as atv
+from _dftb3 import _molecule
 
 se = atv.semiempirical
 
@@ -115,3 +116,42 @@ def test_diagonal_lattice_uses_image_rows(method, water):
     assert np.asarray(method.calc_stress(water)).shape == (6,)
     method.set_k_points(se.MonkhorstPack((3, 1, 1)))
     assert method.calc_forces(water).shape == (3, 3)
+
+
+@pytest.mark.parametrize("mesh, diagonal", [(2, False), (1, True), (2, True)])
+@pytest.mark.parametrize("cutoff, covered", [(None, False), (12.0, False), (13.0, True), (15.0, True)])
+def test_evaluate_neighbor_coverage_for_water(method, water, mesh, diagonal, cutoff, covered):
+    # A 13 Angstrom list covers the 24 Bohr Ewald radius and all CHNO
+    # screening and orbital ranges. No phosphorus or sulfur is present.
+    method.set_k_points(se.MonkhorstPack((mesh, 1, 1)))
+    if diagonal:
+        method.set_third_order(se.DftbThirdOrder.diagonal)
+    driver = atv.Evaluate(units="metal").set_evaluator(method)
+    if cutoff is not None:
+        driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3))
+    frame = atv.units.convert(water, "metal")
+    if not covered:
+        with pytest.raises(RuntimeError, match=r"[Nn]eighbor|cutoff"):
+            driver.run(frame)
+    else:
+        driver.run(frame)
+        assert np.isfinite(frame.meta["energy"])
+
+
+@pytest.mark.parametrize("mesh", [1, 2])
+@pytest.mark.parametrize("covered", [False, True])
+def test_evaluate_neighbor_coverage_for_phosphine(method, mesh, covered):
+    # P-P screening reaches beyond 13 Angstrom, including periodic self images.
+    frame = _molecule([15, 1, 1, 1], [[0.0, 0.0, 0.0], [0.0, 0.0, 1.43], [1.41, 0.02, -0.13], [-0.16, 1.38, -0.17]])
+    frame.box = molpy.Box.cube(7.0)
+    frame = atv.units.convert(frame, "metal")
+    method.set_k_points(se.MonkhorstPack((mesh, 1, 1)))
+    cutoff = method.neighbor_cutoff if covered else 13.0
+    driver = atv.Evaluate(units="metal").set_evaluator(method)
+    driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3))
+    if covered:
+        driver.run(frame)
+        assert np.isfinite(frame.meta["energy"])
+    else:
+        with pytest.raises(RuntimeError, match=r"[Nn]eighbor|cutoff"):
+            driver.run(frame)
