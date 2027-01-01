@@ -10,6 +10,7 @@
 #include <numeric>
 #include <random>
 #include <span>
+#include <stdexcept>
 #include <type_traits>
 #include <vector>
 
@@ -83,6 +84,16 @@ void check_periodic_slabs()
     f.span(ATV::kAtom_x)[1] = 1e17 + 48;
     f.span(ATV::kAtom_x)[2] = 3;
     check_volumes<Method>(f, std::array{40., 56., 64.}, 1e-9);
+
+    // A common translation preserves the gaps of 2, 3 and 5.1 Å.
+    f.box = ATV::cpu::Box::orthorhombic(10.1, 4, 4);
+    for (const double shift : {0., 4503599625.})
+    {
+        f.span(ATV::kAtom_x)[0] = shift;
+        f.span(ATV::kAtom_x)[1] = shift + 2;
+        f.span(ATV::kAtom_x)[2] = shift + 5;
+        check_volumes<Method>(f, std::array{56.8, 40., 64.8}, 1e-9);
+    }
 }
 
 template <class Method>
@@ -149,7 +160,16 @@ void check_periodic_pairs()
     f.span(ATV::kAtom_z)[1] = 1e-6;
     check_volumes<Method>(f, std::array{80., 80.}, 1e-9);
 
+    // Adjacent doubles here are only 2^-20 Å apart, below the cutoff.
+    f.box = ATV::cpu::Box::orthorhombic(10.4, 4, 4);
+    f.span(ATV::kAtom_x)[0] = 4503599627.370496;
+    f.span(ATV::kAtom_x)[1] = 4503599627.370495;
+    f.span(ATV::kAtom_y)[1] = 0;
+    f.span(ATV::kAtom_z)[1] = 0;
+    EXPECT_THROW((void)Method{}.volumes(f), std::runtime_error);
+
     f.box = ATV::cpu::Box::orthorhombic(100000, 100000, 1);
+    f.span(ATV::kAtom_x)[0] = 0;
     f.span(ATV::kAtom_x)[1] = 1e-6;
     f.span(ATV::kAtom_y)[1] = 1e-7;
     f.span(ATV::kAtom_z)[1] = 2e-7;
@@ -158,6 +178,11 @@ void check_periodic_pairs()
     f.span(ATV::kAtom_x)[1] = 7.4e-7;
     f.span(ATV::kAtom_y)[1] = -6.7e-7;
     f.span(ATV::kAtom_z)[1] = 9.1e-8;
+    check_volumes<Method>(f, std::array{5e9, 5e9}, 5e9 * 1e-9);
+    // The oblique cut crosses the broad face near two opposite corners.
+    f.span(ATV::kAtom_x)[1] = 1e-10;
+    f.span(ATV::kAtom_y)[1] = 1e-10;
+    f.span(ATV::kAtom_z)[1] = 1e-5;
     check_volumes<Method>(f, std::array{5e9, 5e9}, 5e9 * 1e-9);
 }
 } // namespace atv_test

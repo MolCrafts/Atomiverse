@@ -30,9 +30,7 @@ class VoronoiSite
     ATV_VORONOI_HD int index(int d, double x, double length, int bins)
     {
         const double r = std::fmod(x, length);
-        // Once subtraction can lose a whole cutoff, keep the signed
-        // remainder instead. A small partner would otherwise disappear.
-        position_[d] = std::abs(x) * DBL_EPSILON >= kCoincident ? r : x;
+        position_[d] = x;
         const double wrapped = r < 0 ? r + length : r;
         const int i = static_cast<int>(wrapped / length * bins);
         bin_[d] = i < bins ? i : bins - 1;
@@ -66,7 +64,12 @@ class VoronoiSite
         for (int d = 0; d < 3; ++d)
         {
             const double length = box.length(d);
-            const double delta = other.position_[d] - position_[d];
+            // Nearby coordinates retain their difference even far from the
+            // origin. If the difference can lose a whole cutoff, reduce
+            // both endpoints so a small partner still contributes.
+            double delta = other.position_[d] - position_[d];
+            if (std::abs(delta) * DBL_EPSILON >= kCoincident)
+                delta = std::remainder(other.position_[d], length) - std::remainder(position_[d], length);
             // Rounding a quotient can leave the wrong nearest image.
             dr[d] = delta;
             if (std::abs(delta) > 0.5 * length)

@@ -92,14 +92,18 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
             const Vec3& b = poly[(k + 1) % m];
             const double da = dot3(a, nrm) - h;
             const double db = dot3(b, nrm) - h;
-            if (da <= eps)
-            {
+            // The tolerance decides whether to cut at all. Once cutting,
+            // keep only the shared boundary on both faces. A tolerance
+            // band can cover a finite area on a nearly parallel face.
+            if (da <= 0)
                 np.push_back(a);
-                if (std::abs(da) <= eps)
-                    cap.push_back(a);
-            }
-            if ((da < -eps && db > eps) || (db < -eps && da > eps))
+            if ((da <= 0) != (db <= 0))
             {
+                if (da == 0 || db == 0)
+                {
+                    cap.push_back(da == 0 ? a : b);
+                    continue;
+                }
                 // Both faces traverse this edge in opposite directions.
                 // Start at the nearer endpoint (inside on a tie) so they
                 // produce the same cap vertex even across a very long edge.

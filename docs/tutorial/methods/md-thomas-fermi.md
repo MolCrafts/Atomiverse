@@ -345,9 +345,11 @@ cuboid. This leaves at most eight images per other site.
 The search visits each periodic bin at most once per pass. For each
 candidate pair, it applies the minimum-image convention to the coordinate
 difference. Using the original difference avoids rounding separately
-wrapped sites across the coincidence threshold. When the rounding error
-of a coordinate can reach that threshold, the search first reduces that
-coordinate by whole periods so a smaller partner is still resolved.
+wrapped sites across the coincidence threshold. Nearby sites retain their
+separation even after a large common translation. If the rounding error
+in the difference can reach the threshold, the search reduces both
+coordinates by whole periods before subtracting them again. This keeps
+a small coordinate from being lost next to a large one.
 The nearest remainder keeps each displacement within half a period.
 For a nonzero component \(d\) of the nearest displacement, the other
 possible component is \(d-\operatorname{sign}(d)L\). Combining these
@@ -362,9 +364,11 @@ device each face is projected along its largest normal component and
 clipped against the other planes in parallel with the other faces.
 This costs at most \(O(m^2 k)\) work for polygons of at most \(k\)
 vertices. Adjacent CPU faces compute a shared intersection from the same
-edge endpoint. The plane tolerance accounts for rounding at the face
-distance. For projected faces it uses the projected normal so that nearly
-parallel bisectors still resolve narrow cuts.
+edge endpoint. The CPU uses the plane tolerance to ignore cuts within
+rounding error. For an active cut, only edges crossing the plane supply
+vertices of the new face. This prevents overlap with a nearly parallel
+face. For projected faces the tolerance uses the projected normal so
+that nearly parallel bisectors still resolve narrow cuts.
 Both methods sum pyramid volumes about the site. The cells
 tile the box, so their volumes sum to the box volume up to rounding.
 
