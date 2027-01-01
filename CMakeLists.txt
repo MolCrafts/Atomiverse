@@ -410,11 +410,17 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/stda_xtb_orbitals.cpp
         src/cpu/semiempirical/td_dftb2.cpp
         src/cpu/semiempirical/td_dftb2_kmesh.cpp
+        src/cpu/semiempirical/td_dftb3.cpp
         src/cpu/semiempirical/dftb0.cpp
         src/cpu/semiempirical/dftb0_lattice.cpp
         src/cpu/semiempirical/gfn0.cpp
         src/cpu/semiempirical/dftb_3ob_sk.cpp
         src/cpu/semiempirical/dftb3_3ob.cpp
+        src/cpu/semiempirical/dftb3_3ob_density.cpp
+        src/cpu/semiempirical/dftb3_3ob_geometry.cpp
+        src/cpu/semiempirical/dftb3_3ob_prepare.cpp
+        src/cpu/semiempirical/dftb3_3ob_publish.cpp
+        src/cpu/semiempirical/dftb3_3ob_settings.cpp
         src/cpu/semiempirical/dftb3.cpp
         src/cpu/semiempirical/dftb3_kmesh.cpp
         src/cpu/semiempirical/dftb3_lattice.cpp
