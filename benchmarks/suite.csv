@@ -157,6 +157,7 @@ semiempirical.dftb2-u-kmesh,semiempirical/dftb-u,DFTB+,--size 2 --threads 1
 semiempirical.gfn0-forces,semiempirical/gfn0,xtb,--size 256
 semiempirical.gfn1,semiempirical/gfn1,xtb,--size 88
 semiempirical.gfn1-alpb,semiempirical/gfn1-alpb,xtb,--variant peptide --size 120 --threads 1
+semiempirical.gfn1-wiberg,semiempirical/gfn1-wiberg-bond-orders,xtb,--variant polyene --size 220 --threads 1
 semiempirical.gfn2,semiempirical/gfn2,xtb,
 semiempirical.gfn2-open-shell,semiempirical/gfn2,xtb,--size 384 --threads 1
 semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization,tblite,--variant peptide --size 144 --threads 1

@@ -92,6 +92,12 @@ def GFN1(
     alpha count before smearing. Both use eV regardless of Frame units.
     A missing frontier level gives a NaN gap even with a valid spectrum.
 
+    After calc_energy(frame) or calc_forces(frame), last_bond_orders() returns
+    a copy of the symmetric, dimensionless Wiberg matrix in Frame atom order.
+    Both axes index atoms. The diagonal is zero. Open shells include the spin
+    density, and thermal calculations use the accepted fractional occupations.
+    The shape is (0, 0) whenever last_charges() is empty.
+
     On CPU, SCC failure or a change to the convergence tolerance, mixing
     fraction or iteration limit restores the initial result state. Orbital
     energies, occupations and charges are empty. The gap, free energy and

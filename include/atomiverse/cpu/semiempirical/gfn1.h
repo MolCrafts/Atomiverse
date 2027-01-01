@@ -117,6 +117,11 @@ class GFN1 : public cpu::Semiempirical,
     /// @brief Spin-summed occupations in ascending orbital energy order.
     /// @return Electrons per orbital, with the same lifetime as last_orbital_energies().
     [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
+    /// @brief Wiberg bond orders from the accepted total and spin densities.
+    /// @return Dimensionless symmetric N by N matrix in row-major Frame order,
+    ///         with zero diagonal. Empty whenever last_charges() is empty.
+    ///         Valid until the next evaluation or change of settings.
+    [[nodiscard]] std::span<const double> last_bond_orders() const { return bond_orders_; }
     /// @brief Accepted density trace.
     /// @return Tr(PS) [electrons].
     [[nodiscard]] double last_electron_count() const { return electron_count_; }
@@ -142,7 +147,7 @@ class GFN1 : public cpu::Semiempirical,
 
     struct Workspace;
     std::shared_ptr<Workspace> work_;
-    std::vector<double> occupations_, orbital_energies_;
+    std::vector<double> occupations_, orbital_energies_, bond_orders_;
     std::size_t n_alpha_ = 0;
     double electron_count_ = 0, entropy_ = 0, internal_energy_ = 0;
     double scc_residual_ = 0;

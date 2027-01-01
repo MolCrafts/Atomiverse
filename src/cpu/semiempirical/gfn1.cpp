@@ -23,6 +23,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_tables.h"
 #include "atomiverse/cpu/semiempirical/basis_data/xtb_units.h"
@@ -118,6 +119,7 @@ struct ThermalScc
     double solvation = 0;
     std::unique_ptr<internal::ChargeMixer> mixer;
     std::vector<double> q_out, q_at, ao_shift;
+    std::vector<std::size_t> ao_atom;
     linalg::RealMatrix H;
     linalg::RealVector energies;
     std::unique_ptr<internal::FactoredOrbitals> orbitals;
@@ -137,6 +139,9 @@ struct ThermalScc
         energies.resize({static_cast<std::size_t>(n)});
         for (auto* matrix : {&H, &out.P, &out.W})
             matrix->resize(sys.S.shape());
+        ao_atom.resize(n);
+        for (const auto& shell : sys.sh)
+            std::fill_n(ao_atom.begin() + shell.ao0, shell.nao, shell.atom);
         ao_shift.resize(n);
         q_out.resize(sys.n_sh);
         q_at.resize(sys.n_at);
@@ -237,6 +242,57 @@ struct ThermalScc
         scc.on(Phase::mix).add(SccStep{Phase::mix, "scc_mix", [this] { mix(); }});
         scc.add_criterion_ref(criterion);
     }
+    // Mayer extension of the Wiberg index. Reduce the AO matrix
+    // (PS) .* (PS)^T by atom, including entries beyond the support of S.
+    // After the gradient, H0 and W are available as scratch matrices.
+    void bond_orders(std::span<double> orders)
+    {
+        using linalg::internal::gemm;
+        const int n = sys.n_ao;
+        const std::size_t atoms = sys.n_at;
+        auto& ps = sys.H0;
+        std::ranges::fill(orders, 0.);
+        const auto accumulate = [&](const linalg::RealMatrix& density) {
+            // Restrict the contraction index to the measured overlap band.
+            const int block = overlap_band == n - 1 ? n : 128;
+            for (int j = 0; j < n; j += block)
+            {
+                const int width = std::min(block, n - j);
+                const int first = std::max(0, j - overlap_band);
+                const int end = std::min(n, j + width + overlap_band);
+                gemm('N', 'N', n, width, end - first, 1., &density(0, first), n, &sys.S(first, j), n, 0., &ps(0, j), n);
+            }
+            for (int mu = 0; mu < n; ++mu)
+            {
+                const auto a = ao_atom[mu];
+                for (int nu = 0; nu < mu; ++nu)
+                {
+                    const auto b = ao_atom[nu];
+                    if (a == b)
+                        continue;
+                    const double term = ps(mu, nu) * ps(nu, mu);
+                    orders[a * atoms + b] += term;
+                    orders[b * atoms + a] += term;
+                }
+            }
+        };
+        accumulate(out.P);
+        if (sys.unpaired)
+        {
+            // P = P_alpha + P_beta. Adding the spin-density contraction
+            // gives twice the sum of the two separate spin contractions.
+            const int active = filling->active_columns();
+            for (int j = 0; j < active; ++j)
+            {
+                const double spin = filling->spin_occupation(j);
+                for (int i = 0; i < n; ++i)
+                    ps(i, j) = spin * H(i, j);
+            }
+            gemm('N', 'T', n, n, active, 1., ps.data(), n, H.data(), n, 0., out.W.data(), n);
+            accumulate(out.W);
+        }
+    }
+
     void mix()
     {
         if (criterion.accepts())
@@ -496,6 +552,7 @@ void GFN1::clear_results_()
     mutable_scc_iterations_() = 0;
     orbital_energies_.clear();
     occupations_.clear();
+    bond_orders_.clear();
     n_alpha_ = 0;
     electron_count_ = 0;
     entropy_ = 0;
@@ -556,6 +613,7 @@ void GFN1::build(const BuildContext& ctx)
     w.forces.resize(n);
     occupations_.reserve(w.thermal.sys.n_ao);
     orbital_energies_.reserve(w.thermal.sys.n_ao);
+    bond_orders_.reserve(static_cast<std::size_t>(n) * n);
     mutable_charges_().reserve(n);
     auto* host = ctx.runtime.exec.runtime;
     if (!host)
@@ -605,6 +663,8 @@ void GFN1::launch(const LaunchContext& ctx)
         orbital_energies_[i] = thermal.energies[i] * ev_per_hartree;
     auto& charges = mutable_charges_();
     charges.resize(n_at);
+    bond_orders_.resize(charges.size() * charges.size());
+    thermal.bond_orders(bond_orders_);
     for (int i = 0; i < n_at; ++i)
         charges[i] = -thermal.q_at[i];
     auto charge_column = f.span(kAtom_charge);
