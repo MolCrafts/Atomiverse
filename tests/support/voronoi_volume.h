@@ -190,6 +190,18 @@ void check_competing_cuts()
     constexpr double g = 5.206857224493433e-6;
     constexpr double t = 9 * 0x1p-20;
     for (const auto& [length, points, expected] : {
+             // Move the third site across the refinement radius of the
+             // first pair, then reverse the pair and perturb its image
+             // by one double-precision spacing. Use exact periodic gaps.
+             Cell{1988,
+                  {{1.2e-6, 1.2e-6, 0}, {3976, 0, 0}, {0.013134, 0, 0}},
+                  {982210499.652808, 2946310376.913633, 3928341395.433559}},
+             Cell{1988,
+                  {{1.2e-6, 1.2e-6, 0}, {3976, 0, 0}, {0.013136, 0, 0}},
+                  {982210487.9645103, 2946310374.937561, 3928341409.0979285}},
+             Cell{1988,
+                  {{-3975.9999999999995, 0, 0}, {1.2e-6, 1.2e-6, 0}, {0.013138, 0, 0}},
+                  {2946310000.7906466, 982210848.4512154, 3928341422.758138}},
              // Reduce each input modulo the period in exact arithmetic.
              // Both outer rows are at opposite diagonal offsets from row 0.
              Cell{1988,
