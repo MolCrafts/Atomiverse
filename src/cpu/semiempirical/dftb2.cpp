@@ -91,6 +91,7 @@ void DFTB2::build_on(Runtime& rt)
 {
     workspace_->prepare_dispersion(rt.frame());
     workspace_->prepare_spin(rt.frame());
+    workspace_->prepare_force_3ob(rt.frame());
     cpu::Driver<ATV::scc::Phase>::build_on(rt);
 }
 
@@ -98,6 +99,7 @@ void DFTB2::prepare(const BuildContext& ctx)
 {
     workspace_->prepare_dispersion(ctx.frame);
     workspace_->prepare_spin(ctx.frame);
+    workspace_->prepare_force_3ob(ctx.frame);
     cpu::Driver<ATV::scc::Phase>::build();
 }
 
@@ -113,7 +115,6 @@ void DFTB2::build(const BuildContext& ctx)
     {
         prepare(ctx);
     }
-    workspace_->prepare_force_3ob(ctx.frame);
 }
 
 void DFTB2::destroy(const DestroyContext& ctx)

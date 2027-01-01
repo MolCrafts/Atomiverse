@@ -1,6 +1,8 @@
 /// @file tests/cpu/semiempirical/test_dftb2_lc.cpp
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/plan.h"
 #include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
@@ -173,6 +175,28 @@ TEST(DFTB2, SetRangeSeparationRequiresMatchedTablesAndRestrictedCluster)
     model.set_solvation(solvent);
     EXPECT_THROW(model.set_range_separation(.3), std::invalid_argument);
     EXPECT_TRUE(model.provides_force());
+}
+
+TEST(DFTB2, BuildOnPreparesRangeSeparatedForces)
+{
+    auto frame = atv_test::semiempirical::make_water();
+    Plan<cpu::Component> outer;
+    cpu::Runtime runtime;
+    runtime.init();
+    runtime.load(outer);
+    runtime.set_frame(frame);
+    runtime.build_components();
+    cpu::FramePairs full(frame, 2., cpu::NeighborListMode::Full);
+    runtime.context().md.full_pair_list = full.context().runtime.md.full_pair_list;
+    DFTB2 model{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    model.set_range_separation(.3);
+    model.build_on(runtime);
+    frame.begin_resolution_window(cpu::kResolveBudgetPerLaunch);
+    model.launch({runtime.context(), frame, 0, 0, true, false});
+    EXPECT_NO_THROW(frame.end_resolution_window("dftb2"));
+    EXPECT_NE(frame.span(kAtom_fx)[1], 0.);
+    model.destroy_on(runtime);
+    runtime.destroy_components();
 }
 
 TEST(DFTB2, LaunchRangeSeparatedRequiresEveryPartner)
