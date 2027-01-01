@@ -28,11 +28,23 @@ const basis_data::Gfn2Solvent& parameters(std::string_view name)
 }
 } // namespace
 
-GBSA::GBSA(std::string_view name) : GBSA(parameters(name).dielectric, {}, 0., parameters(name).probe_angstrom, .3)
+GBSA::Dielectric::Dielectric(std::string_view name)
 {
-    solvent.emplace(name);
-    for (const auto& element : basis_data::kGfn2Elements)
-        radii.emplace(element.z, internal::intrinsic_radius(element.z));
+    const auto& fit = parameters(name);
+    value_ = fit.dielectric;
+    name_ = fit.name;
+    probe_ = fit.probe_angstrom;
+}
+
+std::map<int, double> GBSA::Dielectric::intrinsic_radii() const
+{
+    std::map<int, double> radii;
+    if (name_)
+    {
+        for (const auto& element : basis_data::kGfn2Elements)
+            radii.emplace(element.z, internal::intrinsic_radius(element.z));
+    }
+    return radii;
 }
 
 namespace internal

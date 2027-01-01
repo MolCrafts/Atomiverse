@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <map>
 #include <memory>
 #include <optional>
@@ -75,32 +76,42 @@ struct DftbOnsiteIntegral
 /// @brief Generalized Born solvent and a solvent-accessible surface for a molecule.
 struct GBSA
 {
-    /// @brief Select a fitted GFN2 solvent in the equal-volume standard state.
-    /// @param name Solvent name such as "water" or "acetone".
-    /// @throws std::invalid_argument if the fit is unavailable.
-    explicit GBSA(std::string_view name);
-    GBSA() : GBSA(0., {}, 0.) {}
-
-    /// @brief Specify the DFTB2 reaction field and surface explicitly.
-    /// @param epsilon Relative permittivity.
-    /// @param intrinsic Intrinsic radii by atomic number [Å].
-    /// @param tension Surface energy density [eV/Å²].
-    /// @param probe Solvent probe radius [Å].
-    /// @param width Surface half-width [Å].
-    GBSA(double epsilon, std::map<int, double> intrinsic, double tension, double probe = 1.4, double width = 0.)
-        : dielectric(epsilon), radii(std::move(intrinsic)), surface_tension(tension), probe_radius(probe),
-          smoothing(width)
+    /// @brief Relative permittivity, supplied explicitly or by a solvent fit.
+    /// The first field accepts either input so GBSA remains an aggregate
+    /// with the DFTB2 fields in their original order.
+    class Dielectric
     {
-    }
+      public:
+        /// @param epsilon Relative permittivity for an explicit DFTB2 cavity.
+        explicit(false) Dielectric(double epsilon) : value_(epsilon) {}
+
+        /// @param name Fitted GFN2 solvent in the equal-volume standard state.
+        /// @throws std::invalid_argument if the fit is unavailable.
+        explicit(false) Dielectric(std::string_view name);
+        template <std::convertible_to<std::string_view> Name>
+        explicit(false) Dielectric(const Name& name) : Dielectric(std::string_view{name})
+        {
+        }
+
+        /// @return Relative permittivity.
+        explicit(false) operator double() const { return value_; }
+
+      private:
+        friend struct GBSA;
+        double value_;
+        std::optional<std::string_view> name_;
+        double probe_ = 1.4;
+        [[nodiscard]] std::map<int, double> intrinsic_radii() const;
+    };
+
+    Dielectric dielectric = 0.;                                 ///< Relative permittivity or a fitted solvent name.
+    std::map<int, double> radii = dielectric.intrinsic_radii(); ///< Intrinsic radii by atomic number [Å].
+    double surface_tension = 0.;             ///< DFTB2 surface energy density [eV/Å²]. GFN2 uses element-specific fits.
+    double probe_radius = dielectric.probe_; ///< Solvent probe radius [Å].
+    double smoothing = dielectric.name_ ? .3 : 0.; ///< Surface half-width [Å]. Zero uses exact spherical patches.
+    std::optional<std::string> solvent{dielectric.name_}; ///< Name for a fitted solvent, empty for explicit parameters.
 
     bool operator==(const GBSA&) const = default;
-
-    std::optional<std::string> solvent; ///< Name for a fitted solvent, empty for explicit parameters.
-    double dielectric;                  ///< Relative permittivity of the solvent.
-    std::map<int, double> radii;        ///< Intrinsic radii by atomic number [Å].
-    double surface_tension;             ///< DFTB2 surface energy density [eV/Å²]. GFN2 uses element-specific fits.
-    double probe_radius;                ///< Solvent probe radius [Å].
-    double smoothing;                   ///< Surface half-width [Å]. Zero uses exact spherical patches.
 };
 
 /// @brief D3(BJ) dispersion correction of `DFTB2`, with the published

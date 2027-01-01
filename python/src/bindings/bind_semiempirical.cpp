@@ -588,7 +588,9 @@ void bind_semiempirical(nb::module_& m)
         .def_ro("solvent", &GBSA::solvent, "Solvent name for GFN2 or None for DFTB2.")
         .def(nb::init<double, std::map<int, double>, double, double, double>(), nb::arg("dielectric"), nb::arg("radii"),
              nb::arg("surface_tension"), nb::arg("probe_radius") = 1.4, nb::arg("smoothing") = 0.)
-        .def_ro("dielectric", &GBSA::dielectric, "Relative solvent permittivity.")
+        .def_prop_ro(
+            "dielectric", [](const GBSA& model) -> double { return model.dielectric; },
+            "Relative solvent permittivity.")
         .def_ro("radii", &GBSA::radii, "Intrinsic radii by atomic number [Å].")
         .def_ro("surface_tension", &GBSA::surface_tension, "Surface free energy per area [eV/Å²].")
         .def_ro("smoothing", &GBSA::smoothing, "Surface half-width [Å]. Zero uses exact patches.")
