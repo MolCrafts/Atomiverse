@@ -43,7 +43,8 @@ void calculate(std::string_view series, std::string_view scan, const std::array<
         }
     }
     RealMatrix s;
-    const RHF reference{BasisSet::STO3G};
+    RHF reference{BasisSet::STO3G};
+    reference.set_threads(1);
     const auto initial = reference.initial_density(frame, &s);
     const auto& p = result.density;
     const RealMatrix ps = dot(p, s);
@@ -74,8 +75,10 @@ template <std::size_t N>
 void chains(bool quick)
 {
     for (const std::string_view scan : {"0.5", "0.9", "1.3", "1.7", "2.1", "2.5"})
+    {
         if (!quick || scan == "0.9")
             calculate("H" + std::to_string(N), scan, chain<N>(std::stod(std::string(scan))), false);
+    }
 }
 } // namespace
 

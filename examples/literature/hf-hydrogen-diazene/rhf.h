@@ -28,7 +28,7 @@ constexpr auto alpha = SlaterDeterminant::Spin::alpha;
 constexpr double energy_tol = 1e-11;
 constexpr double residual_tol = 1e-8;
 constexpr int max_cycles = 300;
-constexpr int history = 8;
+constexpr std::size_t history = 8;
 
 struct Result
 {
@@ -93,8 +93,10 @@ inline RealMatrix extrapolate(std::deque<Iteration>& pairs)
         std::array<double, history * history> gram{};
         std::array<double, history> weights{};
         for (std::size_t i = 0; i < n; ++i)
+        {
             for (std::size_t j = 0; j <= i; ++j)
                 gram[i * n + j] = gram[j * n + i] = xt::sum(pairs[i].error * pairs[j].error)();
+        }
         if (linalg::try_pulay_coefficients(gram.data(), static_cast<int>(n), weights.data()))
         {
             RealMatrix f = weights[0] * pairs[0].fock;
@@ -119,7 +121,7 @@ inline Result frozen_space(const Frame& frame)
     guess.P_alpha = start;
     hf.calc_energy(frame, &guess);
     const auto& eps = hf.determinant().orbital_energies(alpha);
-    if (hf.iterations() != 2 || hf.converged() || eps.size() != 12 || !std::is_sorted(eps.begin(), eps.end()))
+    if (hf.iterations() != 2 || hf.converged() || eps.size() != 12 || !std::ranges::is_sorted(eps))
         throw std::runtime_error("Expected two unmixed canonical updates with 12 ordered levels");
     const auto& c = hf.determinant().coefficients(alpha);
     const RealMatrix pc = linalg::build_density_matrix(c, 2, 12, 2);
