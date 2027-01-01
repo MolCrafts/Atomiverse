@@ -148,11 +148,24 @@ def test_calc_stress_and_extensive_virial(nx):
     np.testing.assert_allclose(frame.meta["stress"], np.asarray(stress) * (5.17 * 5.26 * 4.19 * nx), atol=1e-12, rtol=0)
 
 
-def test_mesh_rejected_without_changing_gamma():
+def test_mesh_stress_and_return_to_gamma():
     d = model()
-    with pytest.raises(ValueError, match="Gamma"):
-        d.set_k_points(atv.semiempirical.MonkhorstPack((2, 1, 1)))
-    d.calc_energy(crystal(1))
+    se = atv.semiempirical
+    frame = crystal(1)
+    for folded in (False, True):
+        mesh = se.MonkhorstPack((3, 1, 1), time_reversal=folded)
+        d.set_k_points(mesh)
+        assert d.k_points.time_reversal == folded
+        stress = d.calc_stress(frame)
+        assert len(stress) == 6
+        assert np.isfinite(stress).all()
+        assert d.last_energy() == frame.meta["energy"]
+        np.testing.assert_array_equal(frame["atoms"]["charge"], d.last_charges())
+        assert d.calc_forces(frame).shape == (6, 3)
+        with pytest.raises(ValueError, match="cluster"):
+            se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster).set_k_points(mesh)
+    d.set_k_points(se.MonkhorstPack())
+    d.calc_energy(frame)
     assert d.last_energy() == pytest.approx(PINS[1][0], abs=1e-5, rel=0)
 
 

@@ -1,36 +1,17 @@
 #pragma once
-#include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/linalg/matrix.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_scc.h"
 #include "atomiverse/cpu/semiempirical/slater_koster_set.h"
-#include <span>
+
+#include <stdexcept>
 
 namespace ATV::cpu::semiempirical::internal
 {
 using basis_data::Dftb3obElement;
 using basis_data::Dftb3obPair;
-// Distinct molecular partners from a full list, plus their cached SCC kernel.
-class MolecularSkRows
-{
-  public:
-    struct Partner
-    {
-        int atom;
-        double gamma;
-    };
-    void resize(int n);
-    void refresh(const LaunchContext& ctx);
-    void refresh(const Frame& frame, const LaunchContext* mounted);
-    std::span<Partner> row(int a) { return std::span(partners_).subspan(static_cast<std::size_t>(a) * width_, width_); }
-
-  private:
-    std::size_t width_ = 0;
-    std::vector<Partner> partners_;
-    std::vector<int> seen_;
-};
-
 void build_density(const linalg::RealMatrix& C, int n_ao, int n_occ, double fill, linalg::RealMatrix& P);
 /// Build only the energy-weighted density when SCC already supplied P.
 void weighted_density(const linalg::RealMatrix& C, const linalg::RealVector& eps_orb, int n_ao, int n_occ, double fill,
@@ -67,6 +48,25 @@ struct ForceScratch3ob
     }
 };
 
+// Open positions are already unwrapped. Ignore periodic copies and visit
+// each owned pair once, including distant partners in the 1/R charge tail.
+template <class Visit>
+void molecular_bonds_3ob(const PairList& list, int a, Visit&& visit)
+{
+    int count = 0;
+    for (int j = 0; j < list.numneigh[a]; ++j)
+    {
+        const int b = list.neighbors[list.firstneigh[a] + j];
+        if (b >= list.inum)
+            continue;
+        ++count;
+        if (b > a)
+            visit(b);
+    }
+    if (count != list.inum - 1)
+        throw std::runtime_error("DFTB2: register a full NeighborList covering the entire molecule");
+}
+
 class DftbImages;
 class Dftb3Lattice;
 class Dftb3KMesh;
@@ -77,5 +77,5 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
                          double* stress_voigt /* nullable, length 6 */, double vol_a3, const Dftb3Scc* third,
                          const std::vector<double>& dV, const linalg::RealMatrix& P, Dftb3Lattice* lattice = nullptr,
                          const Dftb3KMesh* mesh = nullptr, const DftbImages* images = nullptr,
-                         const SlaterKosterSet* tables = nullptr, MolecularSkRows* molecular = nullptr);
+                         const PairList* molecule = nullptr, const SlaterKosterSet* tables = nullptr);
 } // namespace ATV::cpu::semiempirical::internal

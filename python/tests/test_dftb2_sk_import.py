@@ -31,6 +31,8 @@ def test_import_owns_tables(tmp_path):
     np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
     with pytest.raises(ValueError, match="cluster"):
         se.DFTB2(method.sk_set, boundary=se.DftbBoundary.lattice)
+    with pytest.raises(ValueError, match="s8, a1 and a2"):
+        method.set_dispersion(se.DftbD4())
 
 
 def test_import_needs_reverse_pair(tmp_path):
