@@ -73,6 +73,23 @@ def test_threeob_lattice_mesh_results_and_invalidation():
     np.testing.assert_array_equal(method.last_stress(), np.zeros(6))
 
 
+@needs("ATV_BUILD_POTENTIALS")
+def test_threeob_lattice_driver_uses_frame_length():
+    frame = _frame(A)
+    frame.box = molpy.Box.cube(5.0)
+    method = s.DFTB0(boundary=s.DftbBoundary.lattice, sk_set=s.DftbSkSet.threeob)
+    method.set_k_points(s.MonkhorstPack((3, 1, 1)))
+    expected = method.calc_forces(frame)
+    parent = atv.units.convert(frame, "electron")
+    driver = atv.Evaluate(units="electron").set_evaluator(method)
+    driver.set_neighbor(atv.neighbor.NeighborList(14.0, 0.3)).run(parent)
+    assert 13.0 < method.neighbor_cutoff <= 14.0
+    result = atv.units.convert(parent, "electronic")
+    assert abs(result.meta["energy"] - frame.meta["energy"]) < 1e-5
+    for axis, column in zip("xyz", expected.T, strict=True):
+        np.testing.assert_allclose(result["atoms"]["f" + axis], column, atol=1e-4, rtol=0)
+
+
 def test_calc_forces_threeob():
     method = s.DFTB0(sk_set=s.DftbSkSet.threeob)
     assert method.sk_set == s.DftbSkSet.threeob

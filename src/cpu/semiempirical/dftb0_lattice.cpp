@@ -397,7 +397,7 @@ void Dftb0Lattice::differentiate(std::vector<double>& fx, std::vector<double>& f
         const auto& d = bond.d;
         const int a = bond.a;
         const int b = bond.b;
-        double radial;
+        double radial = 0.;
         bool hopping = true;
         if (threeob_.empty())
         {
@@ -415,16 +415,18 @@ void Dftb0Lattice::differentiate(std::vector<double>& fx, std::vector<double>& f
             radial = rep_3ob_dr(pair_3ob(ea.z, eb.z), r);
             hopping = r < sk_cutoff_3ob(ea.z, eb.z);
             if (hopping)
+            {
                 fill_sk_block_deriv_3ob(ea, eb, ea.z, eb.z, d[0] * scale, d[1] * scale, d[2] * scale, r, worker.dh,
                                         worker.ds, 0, 0);
+            }
         }
         const double slope = radial / bond.r;
         Vector g{d[0] * slope, d[1] * slope, d[2] * slope};
         if (hopping)
         {
-            for (int j = 0; j < offsets_[b + 1] - offsets_[b]; ++j)
+            for (int i = 0; i < offsets_[a + 1] - offsets_[a]; ++i)
             {
-                for (int i = 0; i < offsets_[a + 1] - offsets_[a]; ++i)
+                for (int j = 0; j < offsets_[b + 1] - offsets_[b]; ++j)
                 {
                     const int m = i + 4 * j;
                     for (int k = 0; k < 3; ++k)
@@ -436,10 +438,10 @@ void Dftb0Lattice::differentiate(std::vector<double>& fx, std::vector<double>& f
         {
             if (!threeob_.empty())
                 g[k] *= units::kHartreePerBohrInEvPerAngstrom;
-            if (bond.a != bond.b)
+            if (a != b)
             {
-                worker.forces[bond.a][k] += g[k];
-                worker.forces[bond.b][k] -= g[k];
+                worker.forces[a][k] += g[k];
+                worker.forces[b][k] -= g[k];
             }
         }
         add_virial(worker.virial, g, d);
