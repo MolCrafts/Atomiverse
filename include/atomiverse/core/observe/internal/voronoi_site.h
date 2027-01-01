@@ -25,6 +25,34 @@ class VoronoiSite
         return 1e-12 * normal + 8 * DBL_EPSILON * std::abs(h);
     }
 
+    // Adjacent faces traverse a crossing in opposite directions. Start
+    // at the closer endpoint (inside on a tie) for identical rounding.
+    // Interpolation across a long edge can cancel a thin cell's width.
+    // Solve n.p = h for the coordinate with the largest |n| instead.
+    template <int N>
+    ATV_VORONOI_HD static void intersect(const double* a, const double* b, double da, double db, const double* n,
+                                         double h, double* p)
+    {
+        const bool from_a = std::abs(da) < std::abs(db) || (da == -db && da < 0);
+        const double* start = from_a ? a : b;
+        const double* end = from_a ? b : a;
+        const double t = from_a ? da / (da - db) : db / (db - da);
+        int axis = 0;
+        for (int d = 1; d < N; ++d)
+        {
+            if (std::abs(n[d]) > std::abs(n[axis]))
+                axis = d;
+        }
+        for (int d = 0; d < N; ++d)
+        {
+            if (d == axis)
+                continue;
+            p[d] = std::fma(t, end[d] - start[d], start[d]);
+            h = std::fma(-n[d], p[d], h);
+        }
+        p[axis] = start[axis] == end[axis] ? start[axis] : h / n[axis];
+    }
+
     ATV_VORONOI_HD int index(int d, double x, double length, int bins)
     {
         // Keep the centred representative for large translations.

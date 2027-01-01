@@ -49,6 +49,11 @@ TEST(VoronoiVolume, VolumesGivesFullBoxToSingleAtom)
 
 TEST(VoronoiVolume, VolumesSplitPeriodicSlabsInRowOrder) { atv_test::check_periodic_slabs<ATV::cpu::VoronoiVolume>(); }
 
+TEST(VoronoiVolume, VolumesPreserveObliqueCellsUnderAxisPermutations)
+{
+    atv_test::check_oblique_cells<ATV::cpu::VoronoiVolume>();
+}
+
 TEST(VoronoiVolume, VolumesGivesQuarterCellForFcc) { atv_test::check_fcc_volumes<ATV::cpu::VoronoiVolume>(); }
 
 TEST(VoronoiVolume, VolumesTileBoxForPerturbedLattice)

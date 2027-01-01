@@ -371,8 +371,11 @@ rounding error. For an active cut, only edges crossing the plane supply
 vertices of the new face. This prevents overlap with a nearly parallel
 face. For projected faces the tolerance uses the projected normal so
 that nearly parallel bisectors still resolve narrow cuts.
-For a cut parallel to a coordinate plane, solving directly for the
-fixed coordinate preserves thin slabs even in long boxes.
+To preserve thin slabs in long boxes, both methods solve the cutting
+plane equation for the coordinate with the largest normal component
+in magnitude. They interpolate the other coordinates along the edge.
+The CPU keeps distinct intersections on the new face, since merging
+nearby vertices can leave gaps between faces.
 
 On a projected face let \(k\) be the axis with largest \(|a_k|\) and
 \(u,v\) the remaining axes. Substitute

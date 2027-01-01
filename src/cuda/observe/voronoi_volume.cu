@@ -126,15 +126,12 @@ __device__ double face_volume(const Plane* planes, int count, int face, const Bo
             }
             if (crossing)
             {
-                // Interpolate from the closer endpoint. For a cut parallel
-                // to an axis, solve directly for the fixed coordinate so
-                // a narrow face survives even on a very long edge.
-                const bool from_prev = fabs(last) < fabs(dist) || (last == -dist && last < 0);
-                const auto start = from_prev ? prev : cur;
-                const auto end = from_prev ? cur : prev;
-                const double t = from_prev ? last / (last - dist) : dist / (dist - last);
-                polygon[1 - side][m++] = {B == 0 ? C / A : fma(t, end.x - start.x, start.x),
-                                          A == 0 ? C / B : fma(t, end.y - start.y, start.y)};
+                const double first[]{prev.x, prev.y};
+                const double second[]{cur.x, cur.y};
+                const double normal[]{A, B};
+                double point[2];
+                VoronoiSite::intersect<2>(first, second, last, dist, normal, C, point);
+                polygon[1 - side][m++] = {point[0], point[1]};
             }
             if (keep)
                 polygon[1 - side][m++] = cur;

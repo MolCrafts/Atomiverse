@@ -80,20 +80,32 @@ void check_periodic_slabs()
     f.span(ATV::kAtom_x)[2] = 5;
     check_volumes<Method>(f, std::array{58., 40., 62.}, 1e-9);
 
-    // Bisectors at +/- gap/2 cut a very narrow cell out of a long edge.
-    // A volume sum cannot detect errors in this middle slab.
-    f.box = ATV::cpu::Box::orthorhombic(100000, 1, 1);
+    // Tilting the two bisectors adds tilt^2/gap to their separation.
+    // The periodic transverse images remove the same volume at the edges.
+    // Inversion exchanges the outer cells, even in a very long box.
     constexpr auto gap = static_cast<ATV::StorageReal>(1.1e-6);
     f.span(ATV::kAtom_x)[1] = gap;
     f.span(ATV::kAtom_x)[2] = -gap;
-    constexpr double outer = (100000 - gap) / 2;
-    const auto thin = Method{}.volumes(f);
-    ASSERT_EQ(thin.size(), 3u);
-    EXPECT_NEAR(thin[0], gap, 1e-9 * gap);
-    EXPECT_NEAR(thin[1], outer, 1e-9 * outer);
-    EXPECT_NEAR(thin[2], outer, 1e-9 * outer);
-    if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
-        compare_voronoi_volumes(f, thin);
+    for (double length : {10., 80., 100000.})
+    {
+        f.box = ATV::cpu::Box::orthorhombic(length, 1, 1);
+        for (double tilt : {0., 1e-12})
+        {
+            f.span(ATV::kAtom_y)[0] = 0;
+            f.span(ATV::kAtom_y)[1] = tilt;
+            f.span(ATV::kAtom_y)[2] = -tilt;
+            const double outer = (length - gap) / 2;
+            const auto thin = Method{}.volumes(f);
+            ASSERT_EQ(thin.size(), 3u);
+            EXPECT_NEAR(thin[0], gap, 1e-9 * gap);
+            EXPECT_NEAR(thin[1], outer, 1e-9 * outer);
+            EXPECT_NEAR(thin[2], outer, 1e-9 * outer);
+            if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
+                compare_voronoi_volumes(f, thin);
+        }
+    }
+    for (int i = 0; i < 3; ++i)
+        f.span(ATV::kAtom_y)[i] = 2;
 
     f.box = ATV::cpu::Box::orthorhombic(10, 4, 4);
     // The translated site at x = 8 Å must still resolve its partner at 3 Å.
@@ -139,6 +151,42 @@ void check_periodic_slabs()
         f.span(ATV::kAtom_x)[2] = shift + 5;
         check_volumes<Method>(f, std::array{56.8, 40., 64.8}, 1e-9);
     }
+}
+
+// A close pair cuts a narrow facet near a box edge. Permuting axes
+// must preserve every row as well as the total volume.
+template <class Method>
+void check_oblique_cells()
+{
+    ATV::cpu::Frame f(3);
+    constexpr std::array lengths{100000., 1., 1.};
+    constexpr std::array near{1.5e-10, 7e-11, 1.5e-5};
+    constexpr std::array far{33300., 0.25, 0.75};
+    std::array axes{0, 1, 2};
+    std::vector<double> original;
+    do
+    {
+        f.box = ATV::cpu::Box::orthorhombic(lengths[axes[0]], lengths[axes[1]], lengths[axes[2]]);
+        int d = 0;
+        for (auto key : {ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z})
+        {
+            auto x = f.span(key);
+            const int axis = axes[d++];
+            x[0] = 0;
+            x[1] = near[axis];
+            x[2] = far[axis];
+        }
+        const auto v = Method{}.volumes(f);
+        ASSERT_EQ(v.size(), 3u);
+        EXPECT_NEAR(std::accumulate(v.begin(), v.end(), 0.), f.box.volume(), 1e-10 * f.box.volume());
+        if (original.empty())
+            original = v;
+        else
+            for (std::size_t i = 0; i < v.size(); ++i)
+                EXPECT_NEAR(v[i], original[i], 1e-9 * original[i]);
+        if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
+            compare_voronoi_volumes(f, v);
+    } while (std::ranges::next_permutation(axes).found);
 }
 
 template <class Method>

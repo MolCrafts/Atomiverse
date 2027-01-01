@@ -29,8 +29,6 @@ using Vec3 = std::array<double, 3>;
 using Polygon = std::vector<Vec3>;
 using Cell = std::vector<Polygon>;
 
-constexpr double kMergeEps = 1e-10; ///< [Å] cap-face duplicate merge.
-
 double dot3(const Vec3& a, const Vec3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
 
 Vec3 cross3(const Vec3& a, const Vec3& b)
@@ -79,17 +77,9 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
     if (std::ranges::none_of(cell, [&](const Polygon& face) { return std::ranges::any_of(face, outside); }))
         return false;
 
-    // Interpolation along a long edge can lose the entire width of
-    // a thin slab. An axial plane fixes one coordinate exactly.
-    int axis = -1;
-    for (int d = 0; d < 3; ++d)
-    {
-        if (nrm[(d + 1) % 3] == 0 && nrm[(d + 2) % 3] == 0)
-            axis = d;
-    }
     Cell out;
     out.reserve(cell.size() + 1);
-    Polygon cap; // points on the cutting plane (unordered, with duplicates)
+    Polygon cap;
     for (const Polygon& poly : cell)
     {
         Polygon np;
@@ -108,45 +98,29 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
             if ((da <= 0) == (db <= 0))
                 continue;
 
-            // Both faces traverse this edge in opposite directions.
-            // Start at the nearer endpoint (inside on a tie) so they
-            // produce the same cap vertex even across a very long edge.
-            const bool from_a = std::abs(da) < std::abs(db) || (da == -db && da < 0);
-            const Vec3& start = from_a ? a : b;
-            const Vec3& end = from_a ? b : a;
-            const double t = from_a ? da / (da - db) : db / (db - da);
-            Vec3 p{};
-            for (int d = 0; d < 3; ++d)
-                p[d] = std::fma(t, end[d] - start[d], start[d]);
-            if (axis >= 0)
-                p[axis] = h / nrm[axis];
-            // A crossing at an endpoint is already in the retained loop.
-            if (t > 0)
+            // Reuse a retained endpoint exactly, including on the cap.
+            Vec3 p = da == 0 ? a : b;
+            if (da != 0 && db != 0)
+            {
+                VoronoiSite::intersect<3>(a.data(), b.data(), da, db, nrm.data(), h, p.data());
                 np.push_back(p);
-            cap.push_back(p);
+            }
+            // Merging nearby but distinct points opens a gap between
+            // the cap and its neighbors that later cuts can magnify.
+            if (std::ranges::find(cap, p) == cap.end())
+                cap.push_back(p);
         }
         if (np.size() >= 3)
             out.push_back(std::move(np));
     }
 
-    // Deduplicate cap points and order them around the plane normal.
-    Polygon uniq;
-    for (const Vec3& p : cap)
-    {
-        const auto same_vertex = [&](const Vec3& q) {
-            const Vec3 d{p[0] - q[0], p[1] - q[1], p[2] - q[2]};
-            return dot3(d, d) < kMergeEps * kMergeEps;
-        };
-        if (std::ranges::none_of(uniq, same_vertex))
-            uniq.push_back(p);
-    }
-    if (uniq.size() >= 3)
+    if (cap.size() >= 3)
     {
         Vec3 c{0.0, 0.0, 0.0};
-        for (const Vec3& p : uniq)
+        for (const Vec3& p : cap)
         {
             for (int d = 0; d < 3; ++d)
-                c[d] += p[d] / static_cast<double>(uniq.size());
+                c[d] += p[d] / static_cast<double>(cap.size());
         }
         // In-plane basis (u, v) orthogonal to the cut normal.
         Vec3 ref{1.0, 0.0, 0.0};
@@ -157,12 +131,12 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
         for (int d = 0; d < 3; ++d)
             u[d] /= un;
         const Vec3 v = cross3(nrm, u);
-        std::ranges::sort(uniq, [&](const Vec3& a, const Vec3& b) {
+        std::ranges::sort(cap, [&](const Vec3& a, const Vec3& b) {
             const Vec3 pa{a[0] - c[0], a[1] - c[1], a[2] - c[2]};
             const Vec3 pb{b[0] - c[0], b[1] - c[1], b[2] - c[2]};
             return std::atan2(dot3(pa, v), dot3(pa, u)) < std::atan2(dot3(pb, v), dot3(pb, u));
         });
-        out.push_back(std::move(uniq));
+        out.push_back(std::move(cap));
     }
     cell = std::move(out);
     return true;
