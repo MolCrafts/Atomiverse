@@ -4,8 +4,8 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/linalg/internal/lapack.h"
 #include "atomiverse/cpu/units/frame.h"
-#include "dftb2_molecular_rows.h"
 #include "gfn2_lattice.h"
+#include "gfn2_pairs.h"
 #include "result_units.h"
 #include "xtb_multipoles.h"
 #include "xtb_system.h"
@@ -51,9 +51,6 @@ using basis_data::kGfn2AesDmp5;
 using basis_data::kGfn2AesKexp;
 using basis_data::kGfn2AesRmax;
 using basis_data::kGfn2AesShift;
-using basis_data::kGfn2CnKa;
-using basis_data::kGfn2CnKb;
-using basis_data::kGfn2CnShift;
 using basis_data::kGfn2D4A1;
 using basis_data::kGfn2D4A2;
 using basis_data::kGfn2D4S6;
@@ -68,6 +65,8 @@ using basis_data::kGfn2Rexp;
 using basis_data::kGfn2Wexp;
 using basis_data::kXtbEvInHartree;
 
+using internal::cn_count;
+using internal::dcn_count_dr;
 using internal::basis::kPi;
 constexpr double kBohr = units::kAngstromInBohr;
 
@@ -223,77 +222,6 @@ void shell_ints(const Shell& si, const double Ai[3], const Shell& sj, const doub
             }
         }
     }
-}
-
-// The radius is scaled into [0.5, 1). Near equality the three squares,
-// two additions and radius square can together lose several low bits.
-// Use the error bound only to select the comparison, never as extra reach.
-bool within_cutoff(double x, double y, double z, double radius)
-{
-    const double gap = x * x + y * y + z * z - radius * radius;
-    if (!std::isfinite(gap) || std::abs(gap) > 4 * std::numeric_limits<double>::epsilon())
-        return gap <= 0.;
-
-    // Compute the sign of x^2 + y^2 + z^2 - radius^2. FMA splits each
-    // product into two parts. FastTwoSum keeps their nonzero parts in
-    // increasing magnitude, so the largest remaining part gives the sign.
-    std::array<double, 8> parts{};
-    std::size_t size = 0;
-    auto add = [&](double term) {
-        std::size_t kept = 0;
-        for (std::size_t k = 0; k < size; ++k)
-        {
-            double other = parts[k];
-            if (std::abs(term) < std::abs(other))
-                std::swap(term, other);
-            const double sum = term + other;
-            const double low = other - (sum - term);
-            if (low != 0.)
-                parts[kept++] = low;
-            term = sum;
-        }
-        if (term != 0.)
-            parts[kept++] = term;
-        size = kept;
-    };
-    auto add_product = [&](double a, double b) {
-        const double product = std::fma(a, b, 0.);
-        add(std::fma(a, b, -product));
-        add(product);
-    };
-    add_product(x, x);
-    add_product(y, y);
-    add_product(z, z);
-    add_product(-radius, radius);
-    return size == 0 || parts[size - 1] < 0.;
-}
-
-// GFN2 coordination number CN' (Bannwarth et al. 2019): double-exponential
-// counting f(R) = [1 + e^{-k_a(R0/R - 1)}]^{-1} [1 + e^{-k_b((R0+R_s)/R - 1)}]^{-1}
-// with R0 = 4/3 (R_A^cov + R_B^cov) [Bohr], k_a = 10, k_b = 20, R_s = 2 Bohr.
-double cn_count(double r, double r0)
-{
-    if (r < 1e-12)
-        return 0;
-    const double rco = (4.0 / 3.0) * r0;
-    const double fa = 1.0 / (1.0 + std::exp(-kGfn2CnKa * (rco / r - 1.0)));
-    const double fb = 1.0 / (1.0 + std::exp(-kGfn2CnKb * ((rco + kGfn2CnShift) / r - 1.0)));
-    return fa * fb;
-}
-
-double dcn_count_dr(double r, double r0)
-{
-    if (r < 1e-12)
-        return 0;
-    const double rco = (4.0 / 3.0) * r0;
-    const double ea = std::exp(-kGfn2CnKa * (rco / r - 1.0));
-    const double eb = std::exp(-kGfn2CnKb * ((rco + kGfn2CnShift) / r - 1.0));
-    const double fa = 1.0 / (1.0 + ea);
-    const double fb = 1.0 / (1.0 + eb);
-    // df/dr = -e k R0' / r^2 / (1+e)^2 for each factor.
-    const double dfa = -fa * fa * ea * kGfn2CnKa * rco / (r * r);
-    const double dfb = -fb * fb * eb * kGfn2CnKb * (rco + kGfn2CnShift) / (r * r);
-    return dfa * fb + fa * dfb;
 }
 
 using Grad3 = std::array<double, 3>;
@@ -654,7 +582,8 @@ struct GFN2::Evaluation
     std::vector<int> ao_atom;
     std::vector<double> cn;
     std::vector<int> partners, seen;
-    std::vector<Grad3> positions; ///< Continuous molecular positions in run units.
+    std::vector<Grad3> positions; ///< Continuous coordinates before length conversion.
+    double input_to_run = 1.;
     struct Wrap
     {
         TagInt tag;
@@ -766,8 +695,6 @@ struct GFN2::Evaluation
     void prepare(const BuildContext& ctx, std::size_t nsh, std::size_t nbf);
     SolveOut run(const LaunchContext& ctx, const LaunchContext& rows);
     void assign_basis();
-    template <class Visit>
-    void coordination_pairs(Visit visit) const;
     void coordination_numbers(const LaunchContext& rows, const Frame& frame);
     void shell_parameters();
     void integrals();
@@ -796,7 +723,6 @@ struct GFN2::Evaluation
     void solve_density();
     double energy();
     void gradient();
-    void coordination_gradient();
     void add_band_gradient();
     void add_multipole_gradient();
 };
@@ -864,25 +790,6 @@ void GFN2::Evaluation::assign_basis()
     }
 }
 
-// Molecular CN' has no finite cutoff. Visit each distinct pair once in
-// both passes, using the same owner rows even after the nested SCC solve.
-template <class Visit>
-void GFN2::Evaluation::coordination_pairs(Visit visit) const
-{
-    for (int i = 0; i < n_at; ++i)
-    {
-        const auto row = std::span(partners).subspan(U(i) * (nat - 1), nat - 1);
-        for (const int j : row)
-        {
-            if (j >= i)
-                continue;
-            Grad3 delta{};
-            const double r = internal::distance(xyz[i], xyz[j], delta.data());
-            visit(i, j, delta, r, el[i]->rcov * kBohr + el[j]->rcov * kBohr);
-        }
-    }
-}
-
 void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Frame& frame)
 {
     // A private QM molecule can expand without bound. Normalize only the
@@ -901,28 +808,7 @@ void GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const Fra
         }
         qm->neighbor.launch(rows);
     }
-    internal::dftb2::molecular_partners(rows, partners, seen, "GFN2");
-    const double cutoff = rows.runtime.md.full_pair_list->cutoff * scale;
-    if (!std::isfinite(cutoff) || cutoff <= 0.)
-        throw std::runtime_error("GFN2 requires a finite positive NeighborList cutoff");
-    // Scale by a power of two to keep the cutoff square in range.
-    int exponent = 0;
-    const double radius = std::frexp(cutoff, &exponent);
-    std::ranges::fill(cn, 0.);
-    coordination_pairs([&](int i, int j, const Grad3&, double r, double contact) {
-        // A skin entry or a closer periodic copy cannot extend the cutoff.
-        // Subtract in run units before any conversion of the positions.
-        const auto& a = positions[i];
-        const auto& b = positions[j];
-        const double dx = std::scalbn(a[0] - b[0], -exponent);
-        const double dy = std::scalbn(a[1] - b[1], -exponent);
-        const double dz = std::scalbn(a[2] - b[2], -exponent);
-        if (!within_cutoff(dx, dy, dz, radius))
-            throw std::runtime_error("GFN2: increase the NeighborList cutoff to cover the unwrapped molecule");
-        const double count = cn_count(r, contact);
-        cn[i] += count;
-        cn[j] += count;
-    });
+    internal::Gfn2Pairs{xyz, el, partners}.coordination(rows, seen, positions, input_to_run, scale, cn);
 }
 
 void GFN2::Evaluation::shell_parameters()
@@ -1664,17 +1550,6 @@ double GFN2::Evaluation::energy()
     return e_h0 + e_ies + e3 + e_rep + d4.energy + e_aes + e_field + (polarized() ? spin_energy(m.packed_) : 0.);
 }
 
-// Each pair adds f(r) to both CN' values. Contract their energy slopes
-// directly in O(N²) time with O(1) extra space per pair, without a Jacobian.
-void GFN2::Evaluation::coordination_gradient()
-{
-    coordination_pairs([&](int i, int j, const Grad3& delta, double r, double contact) {
-        if (r < 1e-12)
-            return;
-        scatter(i, j, delta, delta, (dEdcn[i] + dEdcn[j]) * dcn_count_dr(r, contact) / r);
-    });
-}
-
 /// Overlap, H⁰, anisotropic potential, Coulomb and repulsion terms at fixed P.
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel contracts every AO derivative of the pair
 void GFN2::Evaluation::add_band_gradient()
@@ -1964,7 +1839,7 @@ void GFN2::Evaluation::gradient()
         return;
     }
     add_multipole_gradient();
-    coordination_gradient();
+    internal::Gfn2Pairs{xyz, el, partners}.add_gradient(dEdcn, g);
 
     for (int a = 0; a < n_at; ++a)
     {
@@ -2597,6 +2472,26 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx, const LaunchConte
         }
         for (int d = 0; d < 3; ++d)
             xyz[a][d] = position[d] * angstrom * kBohr;
+    }
+
+    // Recover positions in the original length unit by tag after the list
+    // sorted its rows. A private QM frame has its own geometry.
+    if (const auto* input = ctx.runtime.exec.input_geometry; input && !lattice && !qm)
+    {
+        const auto from =
+            units::PhysicalUnits::from_style(units::frame_profile(*input), units::reduced_reference(*input));
+        input_to_run = units::convert(1., from.length(), ctx.runtime.units.physical().length());
+        const auto& index = input->meta.get(kTagIndex);
+        const auto x = input->span(kAtom_x);
+        const auto y = input->span(kAtom_y);
+        const auto z = input->span(kAtom_z);
+        const auto image = input->span(kAtom_image);
+        for (int i = 0; i < n_at; ++i)
+        {
+            const int row = index.at(tags[i]);
+            const auto shift = cpu::internal::image_offset(input->box, image.data(), row);
+            positions[i] = {x[row] + shift[0], y[row] + shift[1], z[row] + shift[2]};
+        }
     }
 
     if (lattice)
