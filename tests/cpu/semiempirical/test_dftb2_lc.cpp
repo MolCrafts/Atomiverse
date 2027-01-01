@@ -108,6 +108,9 @@ TEST(DFTB2, SetRangeSeparationRequiresMatchedTablesAndRestrictedCluster)
     EXPECT_FALSE(model.provides_force());
     EXPECT_FALSE(model.provides_system_stress());
     EXPECT_THROW(model.set_predictor(1), std::invalid_argument);
+    EXPECT_THROW(model.set_shell_resolved_scc(true), std::invalid_argument);
+    EXPECT_THROW(model.set_electric_field({0.1, 0., 0.}), std::invalid_argument);
+    EXPECT_THROW(model.set_dispersion(DftbD4{}), std::invalid_argument);
     model.set_range_separation(std::nullopt);
     EXPECT_TRUE(model.provides_force());
 }
@@ -119,7 +122,7 @@ TEST(DFTB2, LaunchRangeSeparatedRequiresEveryPartner)
     model.set_range_separation(.3);
     ASSERT_EQ(model.as_neighbor_consumer(), &model);
     cpu::Context missing;
-    EXPECT_THROW(model.launch({missing, frame, 0, 0, false, false}), std::runtime_error);
+    EXPECT_THROW(model.launch({missing, frame, 0, 0, false, false}), std::invalid_argument);
     cpu::FramePairs short_list(frame, 1., cpu::NeighborListMode::Full);
     EXPECT_THROW(model.launch({short_list.context().runtime, frame, 0, 0, false, false}), std::runtime_error);
     cpu::FramePairs full(frame, 2., cpu::NeighborListMode::Full);

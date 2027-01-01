@@ -194,6 +194,23 @@ TEST(GFN2, ConstructorRejectsInvalidSpinCoupling)
     EXPECT_THROW((GFN2{0, 1, DftbBoundary::lattice, 1.}), std::invalid_argument);
 }
 
+TEST(GFN2, SetSpinPolarizationProtectsPreparedOrbitalChannels)
+{
+    cpu::Context ctx;
+    auto h2 = qm::make_h2();
+    GFN2 method{0, 3};
+    method.build({ctx, h2});
+    EXPECT_THROW(method.set_spin_polarization(1.), std::logic_error);
+    EXPECT_EQ(method.spin_scale(), 0.);
+    method.destroy({ctx, h2});
+    method.set_spin_polarization(1.);
+    method.build({ctx, h2});
+    method.set_spin_polarization(0.5);
+    EXPECT_THROW(method.set_spin_polarization(0.), std::logic_error);
+    EXPECT_EQ(method.spin_scale(), 0.5);
+    method.destroy({ctx, h2});
+}
+
 TEST(GFN2, CalcForcesMatchesSpinPolarizedMolecules)
 {
     // tblite 0.8.0, GFN2-xTB, neutral, uhf=M-1, spin-polarization 0 and 1,
@@ -213,14 +230,17 @@ TEST(GFN2, CalcForcesMatchesSpinPolarizedMolecules)
             frame.span(kAtom_z)[i] = static_cast<StorageReal>(atom[3]);
         }
         GFN2 common{0, multiplicity};
-        GFN2 method{0, multiplicity, DftbBoundary::cluster, 1.};
-        for (auto* model : {&common, &method})
-        {
-            model->set_max_iter(500);
-            model->set_convergence(2e-9);
-            model->calc_forces(frame);
-            EXPECT_LT(model->last_scc_residual(), model->tol());
-        }
+        GFN2 method{0, multiplicity};
+        method.set_spin_polarization(1.);
+        cpu::Frame shared_frame = frame;
+        const auto evaluate = [](GFN2& model, cpu::Frame& geometry) {
+            model.set_max_iter(500);
+            model.set_convergence(2e-9);
+            model.calc_forces(geometry);
+            EXPECT_LT(model.last_scc_residual(), model.tol());
+        };
+        evaluate(common, shared_frame);
+        evaluate(method, frame);
         EXPECT_NEAR(common.last_energy(), shared, 1e-4);
         EXPECT_NEAR(method.last_energy(), molecule.energy, 1e-4);
         EXPECT_NEAR(method.last_energy() - common.last_energy(), shift, 1e-4);
@@ -238,6 +258,21 @@ TEST(GFN2, CalcForcesMatchesSpinPolarizedMolecules)
         method.set_convergence(2e-10);
         method.calc_forces(frame);
         EXPECT_NEAR(energy, method.last_energy(), 1e-10 * 27.211386245988);
+
+        // At zero scale the same orbitals must give identical results, even after a split solve.
+        method.set_spin_polarization(0.);
+        EXPECT_TRUE(std::isnan(method.last_energy()));
+        EXPECT_TRUE(method.last_charges().empty());
+        EXPECT_EQ(method.last_scc_iterations(), 0);
+        EXPECT_EQ(method.last_scc_residual(), 0.);
+        evaluate(method, frame);
+        EXPECT_DOUBLE_EQ(method.last_energy(), common.last_energy());
+        EXPECT_TRUE(std::ranges::equal(method.last_charges(), common.last_charges()));
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        {
+            for (std::size_t i = 0; i < molecule.atoms.size(); ++i)
+                EXPECT_DOUBLE_EQ(frame.span(key)[i], shared_frame.span(key)[i]);
+        }
     };
     check(2, -96.92236607057697, -0.385492362061413,
           {"CH3",

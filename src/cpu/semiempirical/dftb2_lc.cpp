@@ -8,8 +8,7 @@
 #include <stdexcept>
 
 #include "atomiverse/cpu/linalg/internal/blas.h"
-#include "atomiverse/cpu/neighbor/frame_pairs.h"
-#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_ob2_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_block.h"
@@ -97,10 +96,11 @@ void DFTB2::set_range_separation(std::optional<double> omega)
             throw std::invalid_argument("LC-DFTB: OB2 base requires omega = 0.3 per Bohr");
         if (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster || multiplicity_ != 1 ||
             electronic_temperature_ > 0 || onsite_ || has_hubbard_u() || shell_resolved_spin_ || !spin_w_ha_.empty() ||
-            predictor_order() || (dispersion_ && dispersion_->periodic))
+            predictor_order() || (d3() && d3()->periodic) || d4() || shell_resolved_scc_ ||
+            electric_field_ != std::array<double, 3>{})
         {
             throw std::invalid_argument("LC-DFTB: switch from a restricted mio cluster at 0 K without spin, on-site "
-                                        "terms, u_eff, periodic D3 or predictor");
+                                        "terms, u_eff, shell SCC, field, D4, periodic D3 or predictor");
         }
     }
     range_separation_ = omega;
@@ -149,35 +149,12 @@ void DFTB2::Workspace::prepare_lc(const Frame& frame)
     owner->last_spin_.reserve(atoms);
 }
 
-double DFTB2::Workspace::assemble_lc(const Frame& frame, const LaunchContext* mounted, LcDensity& state)
+double DFTB2::Workspace::assemble_lc(const Frame& frame, const LaunchContext* mounted, const PairList& list,
+                                     LcDensity& state)
 {
     const auto& offset = state.offsets;
     const int atoms = frame.nlocal();
-    // Gamma has no radial cutoff. Standalone calls register a full list
-    // on the unwrapped molecule without generating any periodic images.
-    std::optional<Frame> whole;
-    std::optional<NeighborList<>> provider;
-    std::optional<FramePairs> snapshot;
-    const PairList* list = mounted ? mounted->runtime.md.full_pair_list : nullptr;
-    if (!mounted)
-    {
-        whole.emplace(atoms);
-        double diameter2 = 0.;
-        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
-        {
-            const auto column = frame.span(key);
-            std::copy_n(column.data(), atoms, whole->span(key).data());
-            const auto [lo, hi] = std::minmax_element(column.data(), column.data() + atoms);
-            const double width = static_cast<double>(*hi) - *lo;
-            diameter2 += width * width;
-        }
-        if (!std::isfinite(diameter2))
-            throw std::invalid_argument("LC-DFTB: invalid molecular diameter");
-        provider.emplace(std::sqrt(diameter2) * 1.001 + .01, .01);
-        snapshot.emplace(*whole, *provider);
-        list = snapshot->context().runtime.md.full_pair_list;
-    }
-    if (!list || list->inum != atoms)
+    if (list.inum != atoms)
         throw std::runtime_error("LC-DFTB needs a full NeighborList spanning the molecule");
     const auto x = frame.span(kAtom_x);
     const auto y = frame.span(kAtom_y);
@@ -207,9 +184,9 @@ double DFTB2::Workspace::assemble_lc(const Frame& frame, const LaunchContext* mo
         }
         set_kernel(a, a, 0.);
         int count = 0;
-        for (int index = 0; index < list->numneigh[a]; ++index)
+        for (int index = 0; index < list.numneigh[a]; ++index)
         {
-            const int b = molecular_owner(mounted, list->neighbors[list->firstneigh[a] + index], atoms);
+            const int b = molecular_owner(mounted, list.neighbors[list.firstneigh[a] + index], atoms);
             if (b == a || state.seen[b] == a)
                 continue;
             state.seen[b] = a;
@@ -237,7 +214,7 @@ double DFTB2::Workspace::assemble_lc(const Frame& frame, const LaunchContext* mo
     return repulsive;
 }
 
-double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* mounted,
+double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* mounted, const PairList& list,
                                    internal::dftb2::EnergyTerms& terms, Runtime* host, bool forces, bool stress)
 {
     if (forces || stress)
@@ -248,7 +225,7 @@ double DFTB2::Workspace::launch_lc(const Frame& frame, const LaunchContext* moun
     const auto& offset = state.offsets;
     const int n = offset.back();
     const int atoms = frame.nlocal();
-    terms.repulsive = assemble_lc(frame, mounted, state);
+    terms.repulsive = assemble_lc(frame, mounted, list, state);
     eigen->factor(S);
     auto& dq = owner->last_dq_;
     auto& d = state.delta;

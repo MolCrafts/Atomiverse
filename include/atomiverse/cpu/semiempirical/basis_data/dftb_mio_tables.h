@@ -16,6 +16,8 @@
 
 #include <cstddef>
 
+#include "atomiverse/core/unit_constants.h"
+
 namespace ATV {
 namespace cpu {
 namespace semiempirical {
@@ -30,6 +32,7 @@ struct DftbElementRow {
     double e_s;       ///< onsite s energy [eV]
     double e_p;       ///< onsite p energy [eV] (unused when n_ao==1)
     double hubbard_u; ///< Hubbard U [eV]
+    double hubbard_p; ///< p-shell Hubbard U [eV], unused for H
     double r_cut;     ///< pair cutoff [Å]
 };
 
@@ -37,12 +40,12 @@ struct DftbElementRow {
 // Onsite energies and Hubbard U: transcribed mio-1-1 (Ha→eV) for **every**
 // element here, not just H — e.g. C reads Es = −0.50489172 Ha and Us = 0.3647
 // Ha straight from `C-C.skf`. Without orbital-resolved charges the s-shell U is
-// used, which is what these rows carry; Up and Ud do not enter.
+// used. The neutral s shell holds two electrons except on H (one).
 inline constexpr DftbElementRow kDftbElements[] = {
-    {1, "H", 1, 1.0, -6.492647642847, 0.000000000000, 11.415176530192, 5.810366},
-    {6, "C", 4, 4.0, -13.738803605321, -5.288671967091, 9.923992563912, 5.810366},
-    {7, "N", 4, 5.0, -17.415287197432, -7.094769768916, 11.725386333396, 5.810366},
-    {8, "O", 4, 6.0, -23.914249514572, -9.037763156895, 13.480520746262, 5.810366},
+    {1, "H", 1, 1.0, -6.492647642847, 0.000000000000, 11.415176530192, 0., 5.810366},
+    {6, "C", 4, 4.0, -13.738803605321, -5.288671967091, 9.923992563912, 0.387425 * units::kHartreeInEv, 5.810366},
+    {7, "N", 4, 5.0, -17.415287197432, -7.094769768916, 11.725386333396, 0.45642 * units::kHartreeInEv, 5.810366},
+    {8, "O", 4, 6.0, -23.914249514572, -9.037763156895, 13.480520746262, 0.523305 * units::kHartreeInEv, 5.810366},
 };
 } // namespace basis_data
 } // namespace semiempirical

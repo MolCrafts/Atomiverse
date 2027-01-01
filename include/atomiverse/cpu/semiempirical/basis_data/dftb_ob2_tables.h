@@ -7892,10 +7892,10 @@ inline constexpr double OO_end[] = {
     0.09549721935001404,
 };
 inline constexpr DftbElementRow elements[] = {
-    {1, "H", 1, 1.0, -2.305308017490E-01 * units::kHartreeInEv, 0.000000000000E+00 * units::kHartreeInEv, 3.929203225170E-01 * units::kHartreeInEv, 11.36 * units::kBohrInAngstrom},
-    {6, "C", 4, 4.0, -6.176701816496E-01 * units::kHartreeInEv, -1.688259649380E-01 * units::kHartreeInEv, 3.493750334509E-01 * units::kHartreeInEv, 11.36 * units::kBohrInAngstrom},
-    {7, "N", 4, 5.0, -7.979447829645E-01 * units::kHartreeInEv, -2.669685396941E-01 * units::kHartreeInEv, 4.223174533261E-01 * units::kHartreeInEv, 11.36 * units::kBohrInAngstrom},
-    {8, "O", 4, 6.0, -9.957804904726E-01 * units::kHartreeInEv, -3.733147131786E-01 * units::kHartreeInEv, 4.911835919043E-01 * units::kHartreeInEv, 11.36 * units::kBohrInAngstrom},
+    {1, "H", 1, 1.0, -2.305308017490E-01 * units::kHartreeInEv, 0.000000000000E+00 * units::kHartreeInEv, 3.929203225170E-01 * units::kHartreeInEv, 0., 11.36 * units::kBohrInAngstrom},
+    {6, "C", 4, 4.0, -6.176701816496E-01 * units::kHartreeInEv, -1.688259649380E-01 * units::kHartreeInEv, 3.493750334509E-01 * units::kHartreeInEv, 3.493750334509E-01 * units::kHartreeInEv, 11.36 * units::kBohrInAngstrom},
+    {7, "N", 4, 5.0, -7.979447829645E-01 * units::kHartreeInEv, -2.669685396941E-01 * units::kHartreeInEv, 4.223174533261E-01 * units::kHartreeInEv, 4.223174533261E-01 * units::kHartreeInEv, 11.36 * units::kBohrInAngstrom},
+    {8, "O", 4, 6.0, -9.957804904726E-01 * units::kHartreeInEv, -3.733147131786E-01 * units::kHartreeInEv, 4.911835919043E-01 * units::kHartreeInEv, 4.911835919043E-01 * units::kHartreeInEv, 11.36 * units::kBohrInAngstrom},
 };
 inline constexpr MioSkPairData pairs[] = {
     {1, 1, 518, 0.020000, HH_Hss, HH_Hsp, HH_Hsp, HH_Hsp, HH_Sss, HH_Hsp, HH_Hsp, HH_Hsp, 23, 2.08059, {2.230306601255489e+00, 9.819130187677499e-01, -2.064380892245302e-01}, HH_start, HH_cubic, HH_end},

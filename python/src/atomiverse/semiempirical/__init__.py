@@ -73,6 +73,14 @@ def GFN1(
 ):
     """GFN1-xTB for isolated H/C/N/O molecules, also P and S on CPU.
 
+    Use method.set_solvation(ALPB("water")) for an aqueous solution and
+    method.set_solvation(None) for vacuum. ALPB uses equal volumes of ideal gas
+    and solution. The SCC potential acts on CM5 charges. last_charges() gives
+    Mulliken charges in e. last_solvation_energy() gives the solvent contribution
+    at the solution density in Frame units. To include electronic relaxation,
+    subtract the vacuum total energy at the same geometry from the solution total.
+    A driver must register a full neighbor list spanning the entire molecule.
+
     P and S each contribute nine orbitals (3s, 3p, 3d).
 
     Set multiplicity to one plus the unpaired count. Above 0.1 K CPU
@@ -154,6 +162,10 @@ def PM3(
     """Construct native PM3 with the same Frame/results contract as MNDO."""
     return backend_type(device, "PM3", "_CudaPM3")(charge, multiplicity)
 
+
+#: Analytical linearized Poisson-Boltzmann solvent for GFN1. Use a
+#: lowercase fitted name, for example ``ALPB("water")`` or ``ALPB("acetone")``.
+ALPB = _cpp.ALPB
 
 #: What ``calc_energy(frame)`` of the DFTB and xTB methods returns.
 EnergyResult = _cpp.EnergyResult
@@ -249,6 +261,7 @@ DftbSkSet = _cpp.DftbSkSet
 
 #: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
 DftbD3 = _cpp.DftbD3
+DftbD4 = _cpp.DftbD4
 
 #: Shell integrals [Ha] for the molecular on-site correction.
 DftbOnsiteIntegral = _cpp.DftbOnsiteIntegral
@@ -270,6 +283,7 @@ kDftbSpinConstantsPbeHa = _cpp.kDftbSpinConstantsPbeHa
 kDftbSpinConstantsLdaHa = _cpp.kDftbSpinConstantsLdaHa
 
 __all__ = [
+    "ALPB",
     "AM1",
     "DFTB0",
     "DFTB2",
@@ -285,6 +299,7 @@ __all__ = [
     "AM1Result",
     "DftbBoundary",
     "DftbD3",
+    "DftbD4",
     "DftbOnsiteIntegral",
     "DftbSkSet",
     "DftbSpinConstant",

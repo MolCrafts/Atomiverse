@@ -25,6 +25,7 @@
 #include "atomiverse/cpu/electronic/aspc_predictor.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -42,7 +43,7 @@ DFTB2::DFTB2(DftbSkSet sk_set, DftbBoundary boundary, int charge, int multiplici
         throw std::invalid_argument("DFTB2: a positive electronic_temperature needs a closed shell");
     if (sk_set == DftbSkSet::ThreeOb && boundary == DftbBoundary::lattice && electronic_temperature > 0)
         throw std::invalid_argument("DFTB2: periodic ThreeOb requires zero electronic temperature");
-    if (sk_set == DftbSkSet::ThreeOb && (multiplicity != 1 || (boundary != DftbBoundary::cluster && charge != 0)))
+    if (sk_set == DftbSkSet::ThreeOb && boundary == DftbBoundary::lattice && (multiplicity != 1 || charge != 0))
         throw std::invalid_argument("DFTB2: ThreeOb requires a closed shell and a neutral lattice");
     cpu::Driver<ATV::scc::Phase>::build();
 }
@@ -59,9 +60,32 @@ void DFTB2::set_ewald(double cutoff, double accuracy)
     reset_predictor();
 }
 
-void DFTB2::set_dispersion(std::optional<DftbD3> d3)
+void DFTB2::set_dispersion(std::optional<Dispersion> correction)
 {
-    if (d3)
+    if (auto* params = correction ? std::get_if<DftbD4>(&*correction) : nullptr)
+    {
+        if (range_separation_)
+            throw std::invalid_argument("LC-DFTB has no OB2 D4 fit");
+        if (boundary_ != DftbBoundary::cluster)
+            throw std::invalid_argument("DFTB2: molecular D4 requires boundary=cluster");
+        // DFTB-D4(BJ), DOI 10.1063/1.5143190. The ATM and pair-only fits differ.
+        struct Fit
+        {
+            double s8, a1, a2;
+        };
+        constexpr Fit mio[]{{1.1948145, 0.6074567, 4.9336133}, {1.2916225, 0.5965326, 4.8778602}};
+        constexpr Fit three_ob[]{{0.4727337, 0.5467502, 4.4955068}, {0.6635015, 0.5523240, 4.3537076}};
+        const auto& fit = (sk_set_ == DftbSkSet::MioSketch ? mio : three_ob)[params->three_body];
+        params->s8 = params->s8.value_or(fit.s8);
+        params->a1 = params->a1.value_or(fit.a1);
+        params->a2 = params->a2.value_or(fit.a2);
+        for (double value : {params->s6, *params->s8, *params->a1, *params->a2})
+        {
+            if (!std::isfinite(value))
+                throw std::invalid_argument("DFTB2: the D4 damping parameters must be finite");
+        }
+    }
+    else if (const auto* d3 = correction ? std::get_if<DftbD3>(&*correction) : nullptr)
     {
         if (!(d3->cutoff > 0.0) || !std::isfinite(d3->cutoff))
             throw std::invalid_argument("DFTB2: the D3 cutoff must be finite and > 0");
@@ -77,7 +101,8 @@ void DFTB2::set_dispersion(std::optional<DftbD3> d3)
         if (d3->periodic && electronic_temperature_ > 0)
             throw std::invalid_argument("DFTB2: a positive electronic_temperature needs cluster D3");
     }
-    dispersion_ = d3;
+    dispersion_ = correction;
+    invalidate_results();
     workspace_->dispersion_params = nullptr;
 }
 
@@ -86,16 +111,29 @@ void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
     (void)k_points.validate();
     if (boundary_ != DftbBoundary::lattice && !k_points.is_gamma_only())
         throw std::invalid_argument("DFTB2: a cluster has no reciprocal cell; a k mesh needs boundary=lattice");
-    if (sk_set_ == DftbSkSet::ThreeOb && !k_points.is_gamma_only())
-        throw std::invalid_argument("DFTB2: periodic ThreeOb supports only Gamma");
-    if (k_points_ != k_points && electronic_temperature_ > 0)
+    if (k_points_ != k_points && (electronic_temperature_ > 0 || sk_set_ == DftbSkSet::ThreeOb))
     {
+        workspace_->mesh_3ob.reset();
         workspace_->periodic_filling.reset();
         workspace_->spin_species.clear();
         invalidate_results();
     }
     k_points_ = k_points;
     reset_predictor();
+}
+
+void DFTB2::set_shell_resolved_scc(bool enabled)
+{
+    if (enabled && range_separation_)
+        throw std::invalid_argument("LC-DFTB requires atomic SCC");
+    if (enabled == shell_resolved_scc_)
+        return;
+    if (enabled && (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster || onsite_))
+        throw std::invalid_argument("DFTB2: shell SCC requires a mio cluster without on-site correction");
+    shell_resolved_scc_ = enabled;
+    workspace_->spin_species.clear();
+    reset_predictor();
+    invalidate_results();
 }
 
 void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_resolved,
@@ -108,8 +146,10 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
         throw std::invalid_argument("LC-DFTB does not support spin or u_eff");
     if (hubbard && onsite_)
         throw std::invalid_argument("DFTB2: on-site correction is incompatible with u_eff");
-    if ((shell_resolved || hubbard) && (sk_set_ != DftbSkSet::MioSketch || electronic_temperature_ > 0))
-        throw std::invalid_argument("DFTB2: shell-resolved spin and u_eff need MioSketch at 0 K");
+    if (hubbard && (sk_set_ != DftbSkSet::MioSketch || electronic_temperature_ > 0))
+        throw std::invalid_argument("DFTB2: u_eff needs MioSketch at 0 K");
+    if (shell_resolved && electronic_temperature_ > 0)
+        throw std::invalid_argument("DFTB2: shell-resolved spin needs 0 K");
     if (shell_resolved && boundary_ != DftbBoundary::cluster)
         throw std::invalid_argument("DFTB2: shell-resolved spin needs boundary=cluster");
     spin_w_ha_ = std::move(w_ha);
@@ -144,10 +184,12 @@ void DFTB2::invalidate_results()
     clear_results_();
     e_exchange_ = 0.;
     gap_.reset();
+    e_disp_ = 0.;
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
     last_dq_.clear();
     last_spin_.clear();
+    last_shell_populations_.clear();
     last_stress_.fill(0.);
     stress_scale_ = 1.;
     scc_residual_ = 0.;
@@ -186,9 +228,11 @@ DFTB2::DFTB2(DFTB2&& other) noexcept(false)
       cpu::Driver<ATV::scc::Phase>(static_cast<cpu::Driver<ATV::scc::Phase>&&>(other)),
       SccControls(static_cast<SccControls&&>(other)), sk_set_(other.sk_set_), boundary_(other.boundary_),
       charge_(other.charge_), multiplicity_(other.multiplicity_),
-      electronic_temperature_(other.electronic_temperature_), ewald_cutoff_(other.ewald_cutoff_),
-      ewald_accuracy_(other.ewald_accuracy_), dispersion_(other.dispersion_), k_points_(other.k_points_),
-      spin_w_ha_(std::move(other.spin_w_ha_)), shell_resolved_spin_(other.shell_resolved_spin_), u_eff_(other.u_eff_),
+      electronic_temperature_(other.electronic_temperature_), electric_field_(other.electric_field_),
+      ewald_cutoff_(other.ewald_cutoff_), ewald_accuracy_(other.ewald_accuracy_), dispersion_(other.dispersion_),
+      k_points_(other.k_points_), spin_w_ha_(std::move(other.spin_w_ha_)),
+      shell_resolved_spin_(other.shell_resolved_spin_), shell_resolved_scc_(other.shell_resolved_scc_),
+      last_shell_populations_(std::move(other.last_shell_populations_)), u_eff_(other.u_eff_),
       onsite_(std::move(other.onsite_)), range_separation_(other.range_separation_), e_exchange_(other.e_exchange_),
       gap_(other.gap_), workspace_(std::move(other.workspace_)), occupations_(std::move(other.occupations_)),
       entropy_(other.entropy_), internal_energy_(other.internal_energy_), e_band_(other.e_band_), e_scc_(other.e_scc_),
@@ -252,7 +296,9 @@ void DFTB2::prepare_neighbor_cell(const Frame& frame) const
     }
     else
     {
-        workspace_->gamma_3ob->prepare_cell(Workspace::cell_in_angstrom(frame));
+        const auto box = Workspace::cell_in_angstrom(frame);
+        workspace_->gamma_3ob->prepare_cell(box);
+        workspace_->prepare_mesh_3ob(box);
     }
 }
 
@@ -400,8 +446,9 @@ void DFTB2::Workspace::predict()
     }
 }
 
-void DFTB2::Workspace::accept(const std::vector<double>& dq, const std::vector<double>& spins)
+void DFTB2::Workspace::accept(const std::vector<double>& atomic_dq, const std::vector<double>& spins)
 {
+    const auto& dq = owner->shell_resolved_scc_ ? shell_dq : atomic_dq;
     std::ranges::copy(dq, accepted.begin());
     auto spin = accepted.begin() + static_cast<std::ptrdiff_t>(dq.size());
     if (spins.empty())
@@ -484,6 +531,42 @@ double checked_extent(const Frame& f)
     }
     return extent;
 }
+
+// Coulomb screening tends to 1/R. Shell SCC and LC need all molecule
+// members, including those beyond the Slater-Koster cutoffs.
+class MolecularRows
+{
+  public:
+    MolecularRows(bool resolved, const Frame& frame, double extent, const LaunchContext* mounted)
+    {
+        if (!resolved)
+            return;
+        if (mounted)
+        {
+            list_ = mounted->runtime.md.full_pair_list;
+        }
+        else
+        {
+            // The open snapshot excludes periodic replicas. With every
+            // component in [-extent, extent], distances are at most sqrt(12) times extent.
+            Frame positions(frame.nlocal());
+            for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+                std::copy_n(frame.span(key).data(), frame.nlocal(), positions.span(key).data());
+            provider_.emplace(4. * extent + 1., 0.);
+            snapshot_.emplace(positions, *provider_);
+            list_ = snapshot_->context().runtime.md.full_pair_list;
+        }
+        if (!list_)
+            throw std::invalid_argument("DFTB2: register a full NeighborList covering the molecule");
+    }
+
+    [[nodiscard]] const PairList* list() const { return list_; }
+
+  private:
+    std::optional<NeighborList<>> provider_;
+    std::optional<FramePairs> snapshot_;
+    const PairList* list_ = nullptr;
+};
 
 // Both sums borrow the same list. A standalone snapshot owns the wrapped
 // positions and their images until the last dispersion derivative is read.
@@ -581,12 +664,14 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     if (warm)
         w.predict();
     const double* guess_dq = warm ? w.prediction.data() : nullptr;
-    const double* guess_spin = warm ? guess_dq + n_at_launch : nullptr;
+    const double* guess_spin = warm ? guess_dq + w.charge_count() : nullptr;
 
+    const MolecularRows molecule(shell_resolved_scc_ || range_separation_, f, extent, mounted);
+    const auto* neighbors = molecule.list();
     const PeriodicRows rows(*this, f, extent, mounted);
     if (range_separation_)
     {
-        set_energy_ev_(w.launch_lc(f, mounted, terms, host, want_forces, want_stress));
+        set_energy_ev_(w.launch_lc(f, mounted, *neighbors, terms, host, want_forces, want_stress));
     }
     else if (sk_set_ == DftbSkSet::ThreeOb)
     {
@@ -597,15 +682,14 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
             w.prepare_force_3ob(f);
         set_energy_ev_(workspace_->launch_3ob(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, last_dq_,
                                               last_stress_, scc_residual_, mutable_scc_iterations_(), terms, host,
-                                              images ? &*images : nullptr, guess_dq));
-        last_spin_.assign(static_cast<std::size_t>(f.nlocal()), 0.0);
+                                              images ? &*images : nullptr, guess_dq, mounted));
     }
     else
     {
-        set_energy_ev_(workspace_->launch_mio(f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, charge_,
-                                              multiplicity_, k_points_, lattice_bc, ewald_cutoff_, ewald_accuracy_,
-                                              guess_dq, guess_spin, spin_w_ev, last_dq_, last_spin_, last_stress_,
-                                              scc_residual_, mutable_scc_iterations_(), terms, host));
+        set_energy_ev_(workspace_->launch_mio(
+            f, tol(), max_iter(), mix_beta(), scc_forces, want_stress, charge_, multiplicity_, k_points_, lattice_bc,
+            ewald_cutoff_, ewald_accuracy_, guess_dq, guess_spin, spin_w_ev, last_dq_, last_spin_, last_stress_,
+            scc_residual_, mutable_scc_iterations_(), terms, host, nullptr, neighbors));
     }
     // Keep the accepted predictor input independent of displaced +U probes.
     if (record)
@@ -623,27 +707,13 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         e_u_ = w.hubbard_energy(f, last_dq_);
         set_energy_ev_(energy_ev_() + e_u_);
         if (want_forces)
-            w.hubbard_forces(f, spin_w_ev, host);
+            w.hubbard_forces(f, spin_w_ev, host, neighbors);
     }
 
-    // Optional Grimme D3(BJ): geometry-only additive correction (no SCC re-entry).
-    e_disp_ = 0.0;
-    if (dispersion_)
-    {
-        if (dispersion_->periodic)
-            open.reset(); // Mounted image displacements use wrapped owned rows.
-        e_disp_ = w.add_dispersion(f, *dispersion_, want_forces, want_stress, rows.context());
-        set_energy_ev_(energy_ev_() + e_disp_);
-    }
-
-    // Γ, multi-k and D3 vary both off-diagonal strain entries together.
-    // Each paired derivative gives twice the mechanical shear stress.
-    if (want_stress)
-    {
-        for (std::size_t v = 3; v < last_stress_.size(); ++v)
-            last_stress_[v] *= 0.5;
-    }
-
+    if (d3() && d3()->periodic)
+        open.reset(); // Mounted image displacements use wrapped owned rows.
+    e_disp_ = w.finish_dispersion(f, want_forces, want_stress, rows.context());
+    set_energy_ev_(energy_ev_() + e_disp_);
     internal_energy_ = energy_ev_();
     if (w.periodic_filling)
     {
