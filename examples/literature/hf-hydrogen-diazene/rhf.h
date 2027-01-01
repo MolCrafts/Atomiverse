@@ -39,11 +39,11 @@ struct Result
     double total;
     int cycles;
     double residual;
-    double gap;
     RealMatrix density;
+    double active_gap = 0;
     double offset = 0;
     double active = 0;
-    RealMatrix core;
+    RealMatrix core{};
     std::array<double, 2> levels{};
 };
 
@@ -59,8 +59,6 @@ inline Result all_electron(const Frame& frame)
     // RHF measures E and the residual before advancing the determinant.
     // Replay to that input density so the exported projector belongs to E.
     const int cycles = hf.iterations();
-    const double energy = hf.energy();
-    const double residual = hf.diis_error();
     RHF replay{BasisSet::STO3G, 0, energy_tol, cycles - 1};
     replay.set_threads(1);
     replay.set_convergence(energy_tol, residual_tol);
@@ -68,10 +66,7 @@ inline Result all_electron(const Frame& frame)
     replay.calc_energy(frame);
     if (replay.iterations() != cycles - 1)
         throw std::runtime_error("Could not reproduce the accepted RHF density");
-    const auto& det = replay.determinant();
-    const auto& eps = det.orbital_energies(alpha);
-    const auto occupied = det.n_electrons(alpha);
-    return {energy, cycles, residual, eps(occupied) - eps(occupied - 1), det.density_total(), 0, 0, {}};
+    return {hf.energy(), cycles, hf.diis_error(), replay.determinant().density_total()};
 }
 
 // An unmixed update diagonalizes F(P) C = S C eps. With a complete C,
@@ -224,7 +219,7 @@ inline Result frozen_space(const Frame& frame)
         {
             const RealMatrix p = pc + valence;
             const auto levels = linalg::diagonalize_fock(f, identity).first;
-            return {total, cycle, residual, levels(6) - levels(5), p, offset, active, pc, {eps(0), eps(1)}};
+            return {total, cycle, residual, p, levels(6) - levels(5), offset, active, pc, {eps(0), eps(1)}};
         }
         if (cycle == max_cycles)
             break;

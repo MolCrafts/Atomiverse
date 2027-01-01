@@ -43,32 +43,33 @@ void calculate(std::string_view series, std::string_view scan, const std::array<
         }
     }
     RealMatrix s;
-    RHF reference{BasisSet::STO3G};
-    reference.set_threads(1);
-    const auto initial = reference.initial_density(frame, &s);
-    const auto& p = result.density;
-    const RealMatrix ps = dot(p, s);
-    if (!(std::isfinite(result.total) && result.gap > 0 && result.residual < residual_tol &&
-          std::abs(xt::sum(p * s)() - electrons) < 1e-9 && xt::norm_l2(dot(ps, p) - 2 * p)() < 1e-9 &&
-          (!freeze || xt::norm_l2(dot(ps, result.core) - 2 * result.core)() < 1e-9)))
-        throw std::runtime_error("Invalid RHF density, gap or residual");
-    // Rebuild the AO functional independently after the solve. Project
-    // both commutator indices off the core before testing stationarity.
     RHF step{BasisSet::STO3G, 0, energy_tol, 1};
     step.set_threads(1);
     step.set_diis(0);
+    const auto initial = step.initial_density(frame, &s);
+    const auto& p = result.density;
+    const RealMatrix ps = dot(p, s);
+    if (!(std::isfinite(result.total) && result.residual < residual_tol &&
+          std::abs(xt::sum(p * s)() - electrons) < 1e-9 && xt::norm_l2(dot(ps, p) - 2 * p)() < 1e-9 &&
+          (!freeze || xt::norm_l2(dot(ps, result.core) - 2 * result.core)() < 1e-9)))
+        throw std::runtime_error("Invalid RHF density or residual");
+    // Rebuild the AO functional independently after the solve. Project
+    // both commutator indices off the core before testing stationarity.
     const auto f = physical_fock(step, frame, s, p);
+    const auto& eps = step.determinant().orbital_energies(alpha);
+    const int pairs = electrons / 2;
+    const double gap = freeze ? result.active_gap : eps(pairs) - eps(pairs - 1);
     RealMatrix x = linalg::sym_power(s, -0.5);
     if (freeze)
         x -= 0.5 * dot(result.core, dot(s, x));
     const double rebuilt = xt::norm_l2(linalg::diis_error(f, p, s, x))();
-    if (!(std::abs(result.total - step.energy()) < 1e-9 && rebuilt < residual_tol))
-        throw std::runtime_error("AO energy or residual failed at the returned density");
+    if (!(std::abs(result.total - step.energy()) < 1e-9 && gap > 0 && rebuilt < residual_tol))
+        throw std::runtime_error("Energy, gap or residual check failed at the returned density");
     std::cout << R"({"series":")" << series << R"(","scan":")" << scan << R"(","model":")"
               << (freeze ? "frozen" : "all") << R"(","E_Ha":)" << result.total << R"(,"Enn_Ha":)" << nuclear
-              << R"(,"cycles":)" << result.cycles << R"(,"gap_Ha":)" << result.gap << R"(,"residual_Ha":)"
-              << result.residual << R"(,"ao_Ha":)" << step.energy() << R"(,"ao_residual_Ha":)" << rebuilt
-              << R"(,"pairs":)" << electrons / 2 << R"(,"P":)";
+              << R"(,"cycles":)" << result.cycles << R"(,"gap_Ha":)" << gap << R"(,"residual_Ha":)" << result.residual
+              << R"(,"ao_Ha":)" << step.energy() << R"(,"ao_residual_Ha":)" << rebuilt << R"(,"pairs":)" << pairs
+              << R"(,"P":)";
     matrix(p);
     std::cout << R"(,"S":)";
     matrix(s);

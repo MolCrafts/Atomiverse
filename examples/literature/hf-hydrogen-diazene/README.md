@@ -14,6 +14,7 @@ to its location. Use a fresh Release build directory.
 
 ```sh
 cmake --preset cpu-unit-hf -B build-hf -G Ninja -DCMAKE_BUILD_TYPE=Release \
+  -DATV_MOLPY_PATH="${ATV_MOLPY_PATH:-$PWD/../molpy}" \
   -DATV_BUILD_HF=ON -DATV_BUILD_EXAMPLES=ON -DATV_BUILD_TESTS=ON \
   -DATV_BUILD_CUDA=OFF -DATV_BUILD_HIP=OFF
 cmake --build build-hf --target hf_hydrogen_diazene test_hf_hydrogen_diazene --parallel 2
@@ -36,9 +37,13 @@ and degrees for S10/S11. The model is `all` for chains and controls and
 `P` is the **total** spin-summed AO density, `Pc` the fixed part, `S`
 the overlap and `minao` the initial density. The occupied `pairs` have
 occupation two and all other orbitals have occupation zero. `cycles`
-counts the final RHF loop, excluding the two core updates. The gap
-and residual are in Ha and refer to the space that was optimized. For all-electron RHF the driver tests the
-incoming density, then advances the determinant. To export that accepted
+counts the final RHF loop, excluding the two core updates.
+
+The HOMO–LUMO gap (`gap_Ha`) comes from the physical Fock matrix at
+the exported density. Frozen runs use its projection into the active
+space. The residual is in Ha and refers to the same optimized space.
+For all-electron RHF the driver tests the incoming density, then
+advances the determinant. To export that accepted
 density, the example replays the cold solve for `cycles − 1` updates.
 The reported count excludes the replay. This extra work is included in
 the wall time. The separate `ao_Ha` and `ao_residual_Ha` checks rebuild
@@ -133,8 +138,12 @@ use the same input and criteria above with the following PySCF calls.
 The full comparison requires a unique entry for every geometry and
 model, total-energy differences ≤ 1e−7 Ha and a signed TS separation
 discrepancy ≤ 0.1 mHa. It also checks the active plus constant energy,
-electron trace, idempotency, positive gap, unchanged core and variational
-ordering. The frozen and relaxed occupied projectors must stay within
+electron trace, idempotency, positive gap and variational ordering.
+For frozen runs it checks that the occupied space contains both orbitals
+represented by the supplied `Pc`. The compact table has no core projectors,
+so this check alone cannot identify those orbitals.
+
+The frozen and relaxed occupied projectors must stay within
 1e−3 in Frobenius norm in the overlap metric. This branch check is specific
 to these scans. The independent reference distances range from 5.62e−5 to
 2.72e−4. A change of one occupied orbital can give a distance of order one.
@@ -150,9 +159,11 @@ rotations within the occupied space.
 | Diazene, fixed core | 18 | 5.97e−13 | 1.06e−7 |
 | Diazene, all-electron control | 18 | 6.26e−13 | 8.83e−11 |
 
-The maximum frozen-projector distance is 1.37e−13. All occupied overlap
-singular values exceed 0.99999999999999. Using the rounded CSV instead
-changes the reported errors by at most 5e−13 Ha per point.
+In the reviewed run we also compared each core projector with the one
+from the independent two-cycle PySCF calculation, using the same metric
+with `Pc` in place of `P`. The maximum distance across 18 points was 1.37e−13.
+All occupied overlap singular values exceed 0.99999999999999. Using the
+rounded CSV changes the reported errors by at most 5e−13 Ha per point.
 
 | Sampled maximum | Atomiverse (Ha) | PySCF (Ha) |
 |---|---:|---:|
