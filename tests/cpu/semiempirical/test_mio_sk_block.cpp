@@ -5,11 +5,20 @@
 
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_block.h"
+#include "atomiverse/cpu/semiempirical/internal/mio_sk_table.h"
 
 namespace
 {
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
+
+TEST(MioSkTable, DChannelRejectsAbsentOrbitals)
+{
+    const cpu::semiempirical::internal::MioSkTable ch(6, 1);
+    const cpu::semiempirical::internal::MioSkTable ph(15, 1);
+    EXPECT_THROW((void)ch.d_channel<false>(0, 0, 1.), std::invalid_argument);
+    EXPECT_THROW((void)ph.d_channel<true>(1, 0, 1.), std::invalid_argument);
+}
 
 // mio-1-1 v1.1.0 P-S.skf and S-P.skf, radial row 200 (4 Bohr).
 // Along +z the Slater-Koster projections select individual grid entries.

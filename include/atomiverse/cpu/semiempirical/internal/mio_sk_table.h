@@ -54,6 +54,11 @@ class MioSkTable
     template <bool Derivative>
     [[nodiscard]] double d_channel(int matrix, int channel, double r) const
     {
+        if (d_ == nullptr || matrix < 0 || matrix > 1 || channel < 0 || channel >= 6 ||
+            d_->channels[matrix][channel] == nullptr)
+        {
+            throw std::invalid_argument("MioSkTable: requested d channel is absent for this ordered pair");
+        }
         const auto* tab = d_->channels[matrix][channel];
         const double scale = matrix == 0 ? units::kHartreeInEv : 1.;
         if constexpr (Derivative)
@@ -239,7 +244,10 @@ class MioSkTable
     static double poly_interp(const double* xp, const double* yp, double xx)
     {
         constexpr int nn = nInterNew;
-        std::array<double, nn + 1> X{}, C{}, D{}; // Eight interpolation nodes, indexed from one.
+        // Eight interpolation nodes, indexed from one.
+        std::array<double, nn + 1> X{};
+        std::array<double, nn + 1> C{};
+        std::array<double, nn + 1> D{};
         for (int i = 1; i <= nn; ++i)
         {
             X[static_cast<std::size_t>(i)] = xp[i - 1];

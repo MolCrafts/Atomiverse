@@ -69,8 +69,10 @@ double max_sk_cutoff(const std::vector<const DftbElementRow*>& el)
 const DftbElementRow& element_row(int z)
 {
     for (const auto& row : basis_data::kMioSpdElements)
+    {
         if (row.z == z)
             return row;
+    }
     for (const auto& row : basis_data::kDftbElements)
     {
         if (row.z == z)

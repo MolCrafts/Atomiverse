@@ -283,7 +283,7 @@ const NeighborConsumer* DFTB2::as_neighbor_consumer() const
 {
     // The basis is known after build, before the runtime configures full rows.
     const bool spin_3ob = sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1;
-    const bool molecular = solvation() || shell_resolved_scc_ || workspace_->has_d_shell || spin_3ob || d4();
+    const bool molecular = solvation() || shell_resolved_scc_ || workspace_->has_d_shell || spin_3ob || d4() != nullptr;
     return molecular || neighbor_cutoff() > 0 ? this : nullptr;
 }
 
