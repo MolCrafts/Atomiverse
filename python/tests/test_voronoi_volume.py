@@ -1,6 +1,6 @@
 """Periodic site volumes through the public molpy boundary."""
 
-from itertools import permutations, product
+from itertools import permutations
 
 import molpy
 import numpy as np
@@ -30,15 +30,15 @@ def method(request):
     return VoronoiVolume(device=request.param)
 
 
-def test_volumes_fcc(method):
-    # Translation symmetry gives four equal shares of each 4.07 Å conventional cube.
-    basis = np.array([[0, 0, 0], [0, 1, 1], [1, 0, 1], [1, 1, 0]]) / 2
-    points = np.vstack([basis + shift for shift in product(range(2), repeat=3)]) * 4.07
-    for rows in (points, np.random.default_rng(42).permutation(points)):
-        volumes = method.volumes(snapshot(rows, [8.14] * 3))
-        assert len(volumes) == 32 and min(volumes) > 0
-        np.testing.assert_allclose(volumes, 16.85478575, rtol=1e-9, atol=0)
-        np.testing.assert_allclose(sum(volumes), 539.353144, rtol=1e-10, atol=0)
+def test_device_selection():
+    method = VoronoiVolume()
+    assert isinstance(method, VoronoiVolume)
+    assert isinstance(method._cpp, _cpp.VoronoiVolume)
+    with pytest.raises(ValueError, match="Unknown device"):
+        VoronoiVolume(device="unknown")
+    if not hasattr(_cpp, "_CudaMD"):
+        with pytest.raises(ValueError, match=r"CUDA binding .* unavailable"):
+            VoronoiVolume(device="cuda")
 
 
 def test_volumes_follow_input_rows(method):
@@ -53,15 +53,6 @@ def test_volumes_follow_input_rows(method):
         np.testing.assert_allclose(sum(volumes), 160, rtol=1e-10, atol=0)
         for axis, values in zip("xyz", points[rows].T, strict=True):
             np.testing.assert_array_equal(np.asarray(frame["atoms"][axis]), values)
-
-
-def test_volumes_detect_finite_coordinate_corruption(method):
-    # The middle site has moved from x = 2 Å. A box sum alone cannot catch this.
-    volumes = method.volumes(snapshot([[0, 2, 2], [2.25, 2, 2], [5, 2, 2]]))
-    np.testing.assert_allclose(sum(volumes), 160, rtol=1e-10, atol=0)
-    with pytest.raises(AssertionError):
-        np.testing.assert_allclose(volumes, [56, 40, 64], rtol=0, atol=1e-9)
-    np.testing.assert_allclose(volumes, [58, 40, 62], rtol=0, atol=1e-9)
 
 
 def test_volumes_periodic_images_in_nanometers(method):

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cfloat>
 #include <cmath>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
@@ -17,20 +18,26 @@ namespace ATV::observe::internal
 class VoronoiSite
 {
   public:
-    // Resolve narrow faces of oblique pairs near the separation cutoff.
-    static constexpr double kOnPlaneEps = 1e-12; ///< Plane distance tolerance [Å].
-    static constexpr double kCoincident = 1e-6;  ///< Minimum site separation [Å].
+    static constexpr double kCoincident = 1e-6; ///< Minimum site separation [Å].
 
-    ATV_VORONOI_HD void index(int d, double x, double length, int bins)
+    // For n.p = h, allow 1e-12 Å along the normal and account for
+    // rounding of the dot product and offset on distant faces.
+    [[nodiscard]] ATV_VORONOI_HD static double plane_tolerance(double h, double normal)
     {
-        position_[d] = x;
+        return 1e-12 * normal + 8 * DBL_EPSILON * std::abs(h);
+    }
+
+    ATV_VORONOI_HD int index(int d, double x, double length, int bins)
+    {
         const double r = std::fmod(x, length);
+        // Once subtraction can lose a whole cutoff, keep the signed
+        // remainder instead. A small partner would otherwise disappear.
+        position_[d] = std::abs(x) * DBL_EPSILON >= kCoincident ? r : x;
         const double wrapped = r < 0 ? r + length : r;
         const int i = static_cast<int>(wrapped / length * bins);
         bin_[d] = i < bins ? i : bins - 1;
+        return bin_[d];
     }
-
-    [[nodiscard]] ATV_VORONOI_HD int bin(int d) const { return bin_[d]; }
 
     // Visit each bin once, even if the search spans several periods.
     ATV_VORONOI_HD void window(int d, double range, double length, int bins, int& start, int& width) const
@@ -57,8 +64,17 @@ class VoronoiSite
     {
         double dr[3];
         for (int d = 0; d < 3; ++d)
-            dr[d] = other.position_[d] - position_[d];
-        box.min_image(dr[0], dr[1], dr[2]);
+        {
+            const double length = box.length(d);
+            const double delta = other.position_[d] - position_[d];
+            // Rounding a quotient can leave the wrong nearest image.
+            dr[d] = delta;
+            if (std::abs(delta) > 0.5 * length)
+            {
+                dr[d] =
+                    std::abs(delta) <= length ? delta - std::copysign(length, delta) : std::remainder(delta, length);
+            }
+        }
         const double r = distance(dr[0], dr[1], dr[2]);
         if (r < kCoincident)
             return false;

@@ -1,0 +1,163 @@
+#pragma once
+
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/observe/voronoi_volume.h"
+
+#include <algorithm>
+#include <array>
+#include <gtest/gtest.h>
+#include <numeric>
+#include <random>
+#include <span>
+#include <type_traits>
+#include <vector>
+
+namespace atv_test
+{
+// Check every device row against the CPU tessellation, even for cells
+// with identical analytic volumes.
+inline void compare_voronoi_volumes(const ATV::cpu::Frame& frame, std::span<const double> device)
+{
+    const auto reference = ATV::cpu::VoronoiVolume{}.volumes(frame);
+    ASSERT_EQ(reference.size(), static_cast<std::size_t>(frame.nlocal()));
+    ASSERT_EQ(device.size(), reference.size());
+    for (std::size_t i = 0; i < device.size(); ++i)
+    {
+        EXPECT_GT(reference[i], 0);
+        EXPECT_GT(device[i], 0);
+        EXPECT_NEAR(device[i], reference[i], 1e-9 * reference[i]);
+    }
+    for (const auto values : {std::span<const double>(reference), device})
+        EXPECT_NEAR(std::accumulate(values.begin(), values.end(), 0.), frame.box.volume(), 1e-10 * frame.box.volume());
+}
+
+template <class Method>
+void check_volumes(const ATV::cpu::Frame& frame, std::span<const double> expected, double tolerance)
+{
+    const auto v = Method{}.volumes(frame);
+    ASSERT_EQ(v.size(), expected.size());
+    for (std::size_t i = 0; i < v.size(); ++i)
+    {
+        EXPECT_GT(v[i], 0);
+        EXPECT_NEAR(v[i], expected[i], tolerance);
+    }
+    if constexpr (std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
+    {
+        EXPECT_NEAR(std::accumulate(v.begin(), v.end(), 0.), frame.box.volume(), 1e-10 * frame.box.volume());
+    }
+    else
+    {
+        compare_voronoi_volumes(frame, v);
+    }
+}
+
+template <class Method>
+void check_periodic_slabs()
+{
+    ATV::cpu::Frame f(3);
+    f.box = ATV::cpu::Box::orthorhombic(10, 4, 4);
+    // Half the two adjacent gaps times the transverse area of 16 Å².
+    constexpr std::array x{0., 2., 15.};
+    constexpr std::array volume{56., 40., 64.};
+    std::array rows{0, 1, 2};
+    do
+    {
+        std::array<double, 3> expected{};
+        for (int i = 0; i < 3; ++i)
+        {
+            f.span(ATV::kAtom_x)[i] = x[rows[i]];
+            f.span(ATV::kAtom_y)[i] = 2;
+            f.span(ATV::kAtom_z)[i] = 2;
+            expected[i] = volume[rows[i]];
+        }
+        check_volumes<Method>(f, expected, 1e-9);
+    } while (std::ranges::next_permutation(rows).found);
+    // Moving the middle site changes two volumes without changing the total.
+    f.span(ATV::kAtom_x)[0] = 0;
+    f.span(ATV::kAtom_x)[1] = 2.25;
+    f.span(ATV::kAtom_x)[2] = 5;
+    check_volumes<Method>(f, std::array{58., 40., 62.}, 1e-9);
+
+    // The translated site at x = 8 Å must still resolve its partner at 3 Å.
+    f.span(ATV::kAtom_x)[1] = 1e17 + 48;
+    f.span(ATV::kAtom_x)[2] = 3;
+    check_volumes<Method>(f, std::array{40., 56., 64.}, 1e-9);
+}
+
+template <class Method>
+void check_fcc_volumes()
+{
+    // FCC translation symmetry gives each site one quarter of a 4.07 Å cube.
+    constexpr double a = 4.07;
+    constexpr double volume = a * a * a / 4;
+    for (const int cells : {1, 2})
+    {
+        const int n = 4 * cells * cells * cells;
+        ATV::cpu::Frame f(n);
+        f.box = ATV::cpu::Box::cubic(cells * a);
+        std::vector<int> rows(n);
+        std::iota(rows.begin(), rows.end(), 0);
+        const std::vector<double> expected(n, volume);
+        for (int order = 0; order < 2; ++order)
+        {
+            if (order)
+                std::ranges::shuffle(rows, std::mt19937{42});
+            for (int i = 0; i < n; ++i)
+            {
+                const int cell = rows[i] / 4;
+                const int basis = rows[i] % 4;
+                const int layer = cell / (cells * cells);
+                f.span(ATV::kAtom_x)[i] = a * (layer + 0.5 * (basis >> 1));
+                f.span(ATV::kAtom_y)[i] = a * (cell / cells % cells + 0.5 * (basis & 1));
+                f.span(ATV::kAtom_z)[i] = a * (cell % cells + (basis == 1 || basis == 2 ? 0.5 : 0.));
+            }
+            check_volumes<Method>(f, expected, volume * 1e-9);
+        }
+        if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
+        {
+            std::mt19937 rng(17);
+            std::uniform_real_distribution<double> shift(-0.08, 0.08);
+            for (auto axis : {ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z})
+            {
+                for (int i = 0; i < n; ++i)
+                    f.span(axis)[i] += shift(rng);
+            }
+            compare_voronoi_volumes(f, Method{}.volumes(f));
+        }
+    }
+}
+
+template <class Method>
+void check_periodic_pairs()
+{
+    // Inversion about the midpoint exchanges the two sites.
+    ATV::cpu::Frame f(2);
+    f.box = ATV::cpu::Box::orthorhombic(10, 4, 4);
+    f.span(ATV::kAtom_x)[0] = 0;
+    f.span(ATV::kAtom_y)[0] = 0;
+    f.span(ATV::kAtom_z)[0] = 0;
+    f.span(ATV::kAtom_y)[1] = 1;
+    f.span(ATV::kAtom_z)[1] = 0;
+    for (const double x : {8., 1e17 + 16, 1e17 + 48, -1e17 - 48})
+    {
+        f.span(ATV::kAtom_x)[1] = x;
+        check_volumes<Method>(f, std::array{80., 80.}, 1e-9);
+    }
+    f.span(ATV::kAtom_x)[1] = 1e-8;
+    f.span(ATV::kAtom_y)[1] = 2e-8;
+    f.span(ATV::kAtom_z)[1] = 1e-6;
+    check_volumes<Method>(f, std::array{80., 80.}, 1e-9);
+
+    f.box = ATV::cpu::Box::orthorhombic(100000, 100000, 1);
+    f.span(ATV::kAtom_x)[1] = 1e-6;
+    f.span(ATV::kAtom_y)[1] = 1e-7;
+    f.span(ATV::kAtom_z)[1] = 2e-7;
+    check_volumes<Method>(f, std::array{5e9, 5e9}, 5e9 * 1e-9);
+    // The image bisector almost parallels a self-image face.
+    f.span(ATV::kAtom_x)[1] = 7.4e-7;
+    f.span(ATV::kAtom_y)[1] = -6.7e-7;
+    f.span(ATV::kAtom_z)[1] = 9.1e-8;
+    check_volumes<Method>(f, std::array{5e9, 5e9}, 5e9 * 1e-9);
+}
+} // namespace atv_test

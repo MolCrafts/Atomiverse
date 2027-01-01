@@ -29,7 +29,6 @@ using Vec3 = std::array<double, 3>;
 using Polygon = std::vector<Vec3>;
 using Cell = std::vector<Polygon>;
 
-constexpr double kOnPlaneEps = VoronoiSite::kOnPlaneEps;
 constexpr double kMergeEps = 1e-10; ///< [Å] cap-face duplicate merge.
 
 double dot3(const Vec3& a, const Vec3& b) { return a[0] * b[0] + a[1] * b[1] + a[2] * b[2]; }
@@ -75,21 +74,9 @@ double max_vertex_norm(const Cell& cell)
 /// @return True when the plane actually cut the cell.
 bool clip_cell(Cell& cell, const Vec3& nrm, double h)
 {
-    bool any_out = false;
-    for (const Polygon& poly : cell)
-    {
-        for (const Vec3& p : poly)
-        {
-            if (dot3(p, nrm) - h > kOnPlaneEps)
-            {
-                any_out = true;
-                break;
-            }
-        }
-        if (any_out)
-            break;
-    }
-    if (!any_out)
+    const double eps = VoronoiSite::plane_tolerance(h, 1);
+    const auto outside = [&](const Vec3& p) { return dot3(p, nrm) - h > eps; };
+    if (std::ranges::none_of(cell, [&](const Polygon& face) { return std::ranges::any_of(face, outside); }))
         return false;
 
     Cell out;
@@ -105,25 +92,24 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
             const Vec3& b = poly[(k + 1) % m];
             const double da = dot3(a, nrm) - h;
             const double db = dot3(b, nrm) - h;
-            const bool a_in = da <= kOnPlaneEps;
-            const bool b_in = db <= kOnPlaneEps;
-            if (a_in)
+            if (da <= eps)
             {
                 np.push_back(a);
-                if (std::abs(da) <= kOnPlaneEps)
+                if (std::abs(da) <= eps)
                     cap.push_back(a);
-                if (!b_in && da < -kOnPlaneEps)
-                {
-                    const double t = da / (da - db);
-                    const Vec3 p{a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])};
-                    np.push_back(p);
-                    cap.push_back(p);
-                }
             }
-            else if (b_in && db < -kOnPlaneEps)
+            if ((da < -eps && db > eps) || (db < -eps && da > eps))
             {
-                const double t = da / (da - db);
-                const Vec3 p{a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1]), a[2] + t * (b[2] - a[2])};
+                // Both faces traverse this edge in opposite directions.
+                // Start at the nearer endpoint (inside on a tie) so they
+                // produce the same cap vertex even across a very long edge.
+                const bool from_a = std::abs(da) < std::abs(db) || (da == -db && da < 0);
+                const Vec3& start = from_a ? a : b;
+                const Vec3& end = from_a ? b : a;
+                const double t = from_a ? da / (da - db) : db / (db - da);
+                Vec3 p{};
+                for (int d = 0; d < 3; ++d)
+                    p[d] = std::fma(t, end[d] - start[d], start[d]);
                 np.push_back(p);
                 cap.push_back(p);
             }
@@ -136,17 +122,11 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
     Polygon uniq;
     for (const Vec3& p : cap)
     {
-        bool dup = false;
-        for (const Vec3& q : uniq)
-        {
+        const auto same_vertex = [&](const Vec3& q) {
             const Vec3 d{p[0] - q[0], p[1] - q[1], p[2] - q[2]};
-            if (dot3(d, d) < kMergeEps * kMergeEps)
-            {
-                dup = true;
-                break;
-            }
-        }
-        if (!dup)
+            return dot3(d, d) < kMergeEps * kMergeEps;
+        };
+        if (std::ranges::none_of(uniq, same_vertex))
             uniq.push_back(p);
     }
     if (uniq.size() >= 3)
@@ -203,7 +183,7 @@ struct Bins
 {
     const Box& box;
     double initial_range;
-    std::array<int, 3> shape{};
+    int shape[3]{};
     std::vector<VoronoiSite> sites;
     std::vector<int> first, next;
 
@@ -211,13 +191,7 @@ struct Bins
     {
         const int n = frame.nlocal();
         initial_range = std::max(VoronoiSite::kCoincident, 2 * std::cbrt(box.volume() / n));
-        int count = 1;
-        for (int d = 0; d < 3; ++d)
-        {
-            const int available = n / count;
-            shape[d] = static_cast<int>(std::clamp(box.length(d) / initial_range, 1.0, static_cast<double>(available)));
-            count *= shape[d];
-        }
+        const int count = internal::voronoi_bins(frame, initial_range, shape);
         first.assign(count, -1);
         next.resize(n);
         sites.resize(n);
@@ -229,10 +203,7 @@ struct Bins
             const Vec3 position{x[i], y[i], z[i]};
             int key = 0;
             for (int d = 0; d < 3; ++d)
-            {
-                sites[i].index(d, position[d], box.length(d), shape[d]);
-                key = key * shape[d] + sites[i].bin(d);
-            }
+                key = key * shape[d] + sites[i].index(d, position[d], box.length(d), shape[d]);
             next[i] = std::exchange(first[key], i);
         }
     }
@@ -281,6 +252,18 @@ struct Bins
 };
 
 } // namespace
+
+int internal::voronoi_bins(const Frame& frame, double spacing, int (&shape)[3])
+{
+    int count = 1;
+    for (int d = 0; d < 3; ++d)
+    {
+        const int available = frame.nlocal() / count;
+        shape[d] = static_cast<int>(std::clamp(frame.box.length(d) / spacing, 1.0, static_cast<double>(available)));
+        count *= shape[d];
+    }
+    return count;
+}
 
 void internal::validate_voronoi_snapshot(const Frame& frame)
 {

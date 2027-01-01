@@ -343,9 +343,12 @@ period toward the origin makes it at least as close to every point in the
 cuboid. This leaves at most eight images per other site.
 
 The search visits each periodic bin at most once per pass. For each
-candidate pair, it subtracts the original coordinates and applies the
-minimum-image convention once. This preserves the sign of small differences
-and avoids rounding separately wrapped sites across the coincidence threshold.
+candidate pair, it applies the minimum-image convention to the coordinate
+difference. Using the original difference avoids rounding separately
+wrapped sites across the coincidence threshold. When the rounding error
+of a coordinate can reach that threshold, the search first reduces that
+coordinate by whole periods so a smaller partner is still resolved.
+The nearest remainder keeps each displacement within half a period.
 For a nonzero component \(d\) of the nearest displacement, the other
 possible component is \(d-\operatorname{sign}(d)L\). Combining these
 choices retains both bisectors even at half a period.
@@ -358,7 +361,11 @@ For \(m\) candidates in a shell, the CPU sorts the planes in
 device each face is projected along its largest normal component and
 clipped against the other planes in parallel with the other faces.
 This costs at most \(O(m^2 k)\) work for polygons of at most \(k\)
-vertices. Both methods sum pyramid volumes about the site. The cells
+vertices. Adjacent CPU faces compute a shared intersection from the same
+edge endpoint. The plane tolerance accounts for rounding at the face
+distance. For projected faces it uses the projected normal so that nearly
+parallel bisectors still resolve narrow cuts.
+Both methods sum pyramid volumes about the site. The cells
 tile the box, so their volumes sum to the box volume up to rounding.
 
 ### Independent geometry checks

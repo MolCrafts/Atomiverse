@@ -35,17 +35,14 @@ struct Grid
     int sites;
 };
 
-__global__ void index_sites(int n, Grid g, const StorageReal* xyz, VoronoiSite* sites, int* keys, int* rows)
+__global__ void index_sites(Grid g, const StorageReal* xyz, VoronoiSite* sites, int* keys, int* rows)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i >= n)
+    if (i >= g.sites)
         return;
     int key = 0;
     for (int d = 0; d < 3; ++d)
-    {
-        sites[i].index(d, xyz[d * n + i], g.box.length(d), g.bins[d]);
-        key = key * g.bins[d] + sites[i].bin(d);
-    }
+        key = key * g.bins[d] + sites[i].index(d, xyz[d * g.sites + i], g.box.length(d), g.bins[d]);
     keys[i] = key;
     rows[i] = i;
 }
@@ -110,7 +107,9 @@ __device__ double face_volume(const Plane* planes, int count, int face, const Bo
         for (int d = 0; d < 3; ++d)
             slack += p.a.v[d] * (p.a.v[d] - f.a.v[d]);
         const double C = 0.5 * (slack + A * f.a.v[u] + B * f.a.v[v]);
-        const double eps = VoronoiSite::kOnPlaneEps * sqrt(2 * p.half_norm2);
+        // Measure distance in the projected face. The original 3D normal
+        // would erase narrow cuts when the two planes are nearly parallel.
+        const double eps = VoronoiSite::plane_tolerance(C, sqrt(A * A + B * B));
         auto prev = polygon[side][size - 1];
         double last = A * prev.x + B * prev.y - C;
         int m = 0;
@@ -321,13 +320,7 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
     Grid grid{box.as<double>(), {}, n};
     double spacing = std::cbrt(box.volume() / n);
     double diagonal = std::hypot(box.length(0), box.length(1), box.length(2));
-    int bins = 1;
-    for (int d = 0; d < 3; ++d)
-    {
-        grid.bins[d] =
-            std::clamp(static_cast<int>(std::min(static_cast<double>(n), box.length(d) / spacing)), 1, n / bins);
-        bins *= grid.bins[d];
-    }
+    const int bins = cpu::internal::voronoi_bins(frame, spacing, grid.bins);
     if (n > (INT_MAX - 10) / 8)
         throw std::length_error("VoronoiVolume: too many image planes");
     const int max_images = 6 + 8 * (n - 1);
@@ -369,7 +362,7 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
     ATV_CUDA_CHECK(cudaMemsetAsync(queue, 0, sizeof(int)));
     ATV_CUDA_CHECK(cudaMemsetAsync(collision, 0x7f, n * sizeof(int)));
     int groups = (n + threads - 1) / threads;
-    index_sites<<<groups, threads>>>(n, grid, xyz, sites, keys, rows);
+    index_sites<<<groups, threads>>>(grid, xyz, sites, keys, rows);
     ATV_CUDA_CHECK(cudaGetLastError());
     ATV_CUDA_CHECK(cub::DeviceRadixSort::SortPairs(temp, bytes_sort, keys, sorted, rows, order, n));
     bin_ranges<<<groups, threads>>>(n, sorted, begin, end);

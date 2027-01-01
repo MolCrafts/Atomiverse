@@ -13,6 +13,7 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/voronoi_volume.h"
+#include "support/voronoi_volume.h"
 
 using namespace ATV;
 
@@ -46,30 +47,9 @@ TEST(VoronoiVolume, VolumesGivesFullBoxToSingleAtom)
     EXPECT_NEAR(v[0], 60.0, 1e-10);
 }
 
-TEST(VoronoiVolume, VolumesSplitsUnequalOneDimensionalSpacing)
-{
-    // Sites at x = 0, 2, 5 in Lx = 10: periodic 1D widths 3.5 / 2.5 / 4.0.
-    auto f = frame_at({{0.0, 2.0, 2.0}, {2.0, 2.0, 2.0}, {5.0, 2.0, 2.0}}, 10.0, 4.0, 4.0);
-    const auto v = cpu::VoronoiVolume{}.volumes(f);
-    ASSERT_EQ(v.size(), 3u);
-    EXPECT_NEAR(v[0], 3.5 * 16.0, 1e-9);
-    EXPECT_NEAR(v[1], 2.5 * 16.0, 1e-9);
-    EXPECT_NEAR(v[2], 4.0 * 16.0, 1e-9);
-}
+TEST(VoronoiVolume, VolumesSplitPeriodicSlabsInRowOrder) { atv_test::check_periodic_slabs<ATV::cpu::VoronoiVolume>(); }
 
-TEST(VoronoiVolume, VolumesGivesQuarterCellForFcc)
-{
-    // FCC conventional cell: 4 sites, each Voronoi cell (rhombic
-    // dodecahedron) has volume a0^3/4 exactly.
-    const double a0 = 4.07;
-    auto f = frame_at(
-        {{0.0, 0.0, 0.0}, {0.0, 0.5 * a0, 0.5 * a0}, {0.5 * a0, 0.0, 0.5 * a0}, {0.5 * a0, 0.5 * a0, 0.0}}, a0, a0, a0);
-    const auto v = cpu::VoronoiVolume{}.volumes(f);
-    const double vfcc = a0 * a0 * a0 / 4.0;
-    ASSERT_EQ(v.size(), 4u);
-    for (double vi : v)
-        EXPECT_NEAR(vi, vfcc, vfcc * 1e-9);
-}
+TEST(VoronoiVolume, VolumesGivesQuarterCellForFcc) { atv_test::check_fcc_volumes<ATV::cpu::VoronoiVolume>(); }
 
 TEST(VoronoiVolume, VolumesTileBoxForPerturbedLattice)
 {
@@ -137,26 +117,9 @@ TEST(VoronoiVolume, VolumesUseRelativeCoordinatesAtCoincidenceThreshold)
     EXPECT_THROW((void)cpu::VoronoiVolume{}.volumes(f), std::runtime_error);
 }
 
-TEST(VoronoiVolume, VolumesResolveNarrowFacesOfAnObliquePair)
+TEST(VoronoiVolume, VolumesBisectTranslatedAndObliquePairs)
 {
-    // Inversion about the midpoint exchanges the two sites, even when
-    // the bisectors from neighboring images cut very narrow faces.
-    const auto f = frame_at({{0, 0, 0}, {1e-8, 2e-8, 1e-6}}, 10, 4, 4);
-    const auto volumes = cpu::VoronoiVolume{}.volumes(f);
-    ASSERT_EQ(volumes.size(), 2u);
-    for (double volume : volumes)
-        EXPECT_NEAR(volume, 80, 1e-9);
-}
-
-TEST(VoronoiVolume, VolumesKeepDistinctImagesAfterLargeTranslations)
-{
-    // The period count exceeds 2^53. Adding one to it in double precision
-    // can lose the second image. Inversion exchanges the two cells.
-    const auto f = frame_at({{0, 0, 0}, {1e17 + 16, 1, 0}}, 10, 4, 4);
-    const auto volumes = cpu::VoronoiVolume{}.volumes(f);
-    ASSERT_EQ(volumes.size(), 2u);
-    for (double volume : volumes)
-        EXPECT_NEAR(volume, 80, 1e-9);
+    atv_test::check_periodic_pairs<ATV::cpu::VoronoiVolume>();
 }
 
 TEST(VoronoiVolume, VolumesRejectsCoincidentSites)
