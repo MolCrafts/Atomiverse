@@ -13,6 +13,7 @@
 #include "atomiverse/core/mat3.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/voronoi_volume.h"
+#include "support/voronoi_volume.h"
 
 using namespace ATV;
 
@@ -46,30 +47,19 @@ TEST(VoronoiVolume, VolumesGivesFullBoxToSingleAtom)
     EXPECT_NEAR(v[0], 60.0, 1e-10);
 }
 
-TEST(VoronoiVolume, VolumesSplitsUnequalOneDimensionalSpacing)
+TEST(VoronoiVolume, VolumesSplitPeriodicSlabsInRowOrder) { atv_test::check_periodic_slabs<ATV::cpu::VoronoiVolume>(); }
+
+TEST(VoronoiVolume, VolumesPreserveObliqueCellsUnderAxisPermutations)
 {
-    // Sites at x = 0, 2, 5 in Lx = 10: periodic 1D widths 3.5 / 2.5 / 4.0.
-    auto f = frame_at({{0.0, 2.0, 2.0}, {2.0, 2.0, 2.0}, {5.0, 2.0, 2.0}}, 10.0, 4.0, 4.0);
-    const auto v = cpu::VoronoiVolume{}.volumes(f);
-    ASSERT_EQ(v.size(), 3u);
-    EXPECT_NEAR(v[0], 3.5 * 16.0, 1e-9);
-    EXPECT_NEAR(v[1], 2.5 * 16.0, 1e-9);
-    EXPECT_NEAR(v[2], 4.0 * 16.0, 1e-9);
+    atv_test::check_oblique_cells<ATV::cpu::VoronoiVolume>();
 }
 
-TEST(VoronoiVolume, VolumesGivesQuarterCellForFcc)
+TEST(VoronoiVolume, VolumesResolveCompetingCutsUnderAxisPermutations)
 {
-    // FCC conventional cell: 4 sites, each Voronoi cell (rhombic
-    // dodecahedron) has volume a0^3/4 exactly.
-    const double a0 = 4.07;
-    auto f = frame_at(
-        {{0.0, 0.0, 0.0}, {0.0, 0.5 * a0, 0.5 * a0}, {0.5 * a0, 0.0, 0.5 * a0}, {0.5 * a0, 0.5 * a0, 0.0}}, a0, a0, a0);
-    const auto v = cpu::VoronoiVolume{}.volumes(f);
-    const double vfcc = a0 * a0 * a0 / 4.0;
-    ASSERT_EQ(v.size(), 4u);
-    for (double vi : v)
-        EXPECT_NEAR(vi, vfcc, vfcc * 1e-9);
+    atv_test::check_competing_cuts<ATV::cpu::VoronoiVolume>();
 }
+
+TEST(VoronoiVolume, VolumesGivesQuarterCellForFcc) { atv_test::check_fcc_volumes<ATV::cpu::VoronoiVolume>(); }
 
 TEST(VoronoiVolume, VolumesTileBoxForPerturbedLattice)
 {
@@ -100,7 +90,7 @@ TEST(VoronoiVolume, VolumesTileBoxForPerturbedLattice)
         sum += vi;
     }
     const double vbox = 8.0 * a * a * a;
-    EXPECT_NEAR(sum, vbox, vbox * 1e-8);
+    EXPECT_NEAR(sum, vbox, vbox * 1e-10);
 }
 
 TEST(VoronoiVolume, VolumesRejectsEmptyFrame)
@@ -118,8 +108,61 @@ TEST(VoronoiVolume, VolumesRejectsTriclinicBox)
     EXPECT_THROW((void)cpu::VoronoiVolume{}.volumes(f), std::invalid_argument);
 }
 
+TEST(VoronoiVolume, VolumesRejectsOpenAxes)
+{
+    auto f = frame_at({{1, 2, 3}}, 10, 4, 4);
+    f.box = cpu::Box(Mat3::diagonal(10, 4, 4), {true, false, true});
+    EXPECT_THROW((void)cpu::VoronoiVolume{}.volumes(f), std::invalid_argument);
+}
+
+TEST(VoronoiVolume, VolumesUseRelativeCoordinatesAtCoincidenceThreshold)
+{
+    atv_test::check_coincidence_threshold<ATV::cpu::VoronoiVolume>();
+}
+
+TEST(VoronoiVolume, VolumesBisectTranslatedAndObliquePairs)
+{
+    atv_test::check_periodic_pairs<ATV::cpu::VoronoiVolume>();
+}
+
 TEST(VoronoiVolume, VolumesRejectsCoincidentSites)
 {
     auto f = frame_at({{1.0, 1.0, 1.0}, {1.0, 1.0, 1.0}}, 10.0, 10.0, 10.0);
     EXPECT_THROW((void)cpu::VoronoiVolume{}.volumes(f), std::runtime_error);
+}
+
+TEST(VoronoiVolume, VolumesExpandPastEmptyBinsAndWrapAcrossFaces)
+{
+    // Twelve unequal gaps on a thin ring, with one void much wider than
+    // the initial search. Each pair of bisectors spans half the two gaps.
+    constexpr std::array<double, 12> x{0, 1, 3, 6, 10, 15, 21, 28, 36, 45, 55, 66};
+    std::vector<std::array<double, 3>> positions;
+    positions.reserve(x.size());
+    for (std::size_t i = 0; i < x.size(); ++i)
+        positions.push_back({x[i] + (i % 2 == 0 ? 200 : -100), 0, 0});
+    const auto f = frame_at(positions, 100, 1, 1);
+    const auto volumes = cpu::VoronoiVolume{}.volumes(f);
+    ASSERT_EQ(volumes.size(), x.size());
+    for (std::size_t i = 0; i < x.size(); ++i)
+    {
+        const double left = i == 0 ? x.back() - 100 : x[i - 1];
+        const double right = i + 1 == x.size() ? x.front() + 100 : x[i + 1];
+        EXPECT_NEAR(volumes[i], 0.5 * (right - left), 1e-9);
+    }
+}
+
+TEST(VoronoiVolume, VolumesBisectLongBoxesInEveryOrientation)
+{
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        std::array<double, 3> lengths{1, 1, 1};
+        lengths[axis] = 100000;
+        std::array<double, 3> second{};
+        second[axis] = -17;
+        const auto f = frame_at({{0, 0, 0}, second}, lengths[0], lengths[1], lengths[2]);
+        const auto volumes = cpu::VoronoiVolume{}.volumes(f);
+        ASSERT_EQ(volumes.size(), 2u);
+        for (const double v : volumes)
+            EXPECT_NEAR(v, 50000, 50000 * 1e-10);
+    }
 }

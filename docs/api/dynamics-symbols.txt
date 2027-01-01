@@ -286,6 +286,7 @@
 ::: ATV::cuda::PairLJCutCoulLong
 ::: ATV::cuda::path::Dimer
 ::: ATV::cuda::PimInducedDipole
+::: ATV::cuda::VoronoiVolume
 ::: ATV::longrange::EwaldSum
 ::: ATV::longrange::PppmAccuracyKind
 ::: ATV::longrange::PppmAccuracyRequest
