@@ -107,8 +107,10 @@ double spd_cutoff_3ob()
     static const double reach = [] {
         double radius = 0.;
         for (auto group : groups)
+        {
             for (const auto& p : group)
                 radius = std::max({radius, p.rep_cutoff, p.grid * p.n_grid + 1.});
+        }
         return radius * units::kBohrInAngstrom;
     }();
     return reach;
@@ -124,8 +126,10 @@ const Dftb3obElement& element_3ob(int z, bool include_d)
     if (include_d)
     {
         for (const auto& element : k3obSpdElements)
+        {
             if (element.z == z)
                 return element;
+        }
     }
     throw std::runtime_error("ThreeOb: unsupported element Z=" + std::to_string(z) +
                              (include_d ? " (H/C/N/O/P/S only)" : " (H/C/N/O only)"));
@@ -138,8 +142,10 @@ const Dftb3obPair& pair_3ob(int za, int zb, const SlaterKosterSet* tables)
     for (auto group : groups)
     {
         for (const auto& pair : group)
+        {
             if (pair.z_a == za && pair.z_b == zb)
                 return pair;
+        }
     }
     throw std::runtime_error("ThreeOb: no SK table for pair Z=" + std::to_string(za) + "-" + std::to_string(zb));
 }
@@ -179,8 +185,10 @@ void interp_3ob_sk(const Dftb3obPair& p, double r, double (&out)[N], double* der
                 for (std::size_t k = 0; k < N; ++k)
                     y[k] += w * v[k];
                 if (slope)
+                {
                     for (std::size_t k = 0; k < N; ++k)
                         slope[k] += dw * v[k] / p.grid;
+                }
             };
             if constexpr (N == 12)
             {
@@ -224,16 +232,24 @@ void interp_3ob_sk(const Dftb3obPair& p, double r, double (&out)[N], double* der
 }
 
 // Only ordered pairs with d orbitals on the second centre have sd/pd data.
-struct DChannels
+class DChannels
 {
-    double value[12]{};
-    double slope[12]{};
+  public:
+    DChannels(const Dftb3obElement& a, const Dftb3obElement& b, double r, bool derivative)
+    {
+        if (b.n_ao == 9)
+            interp_3ob_sk(pair_3ob(a.z, b.z), r, value_, derivative ? slope_ : nullptr);
+    }
 
     template <bool Derivative>
-    double d_channel(int matrix, int channel, double) const
+    [[nodiscard]] double d_channel(int matrix, int channel, double /*r*/) const
     {
-        return (Derivative ? slope : value)[6 * matrix + channel];
+        return (Derivative ? slope_ : value_)[6 * matrix + channel];
     }
+
+  private:
+    double value_[12]{};
+    double slope_[12]{};
 };
 
 template <bool Derivative, class Write>
@@ -241,11 +257,8 @@ void rotate_d(const Dftb3obElement& a, const Dftb3obElement& b, double r, const 
 {
     if (a.n_ao < 9 && b.n_ao < 9)
         return;
-    DChannels ab, ba;
-    if (b.n_ao == 9)
-        interp_3ob_sk(pair_3ob(a.z, b.z), r, ab.value, Derivative ? ab.slope : nullptr);
-    if (a.n_ao == 9)
-        interp_3ob_sk(pair_3ob(b.z, a.z), r, ba.value, Derivative ? ba.slope : nullptr);
+    const DChannels ab(a, b, r, Derivative);
+    const DChannels ba(b, a, r, Derivative);
     d_block<Derivative>(ab, ba, a.n_ao, b.n_ao, r, dir, write);
 }
 

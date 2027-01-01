@@ -106,7 +106,7 @@ double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, boo
     const double scale = w.density.angstrom_per_length();
     // Include translated d blocks at Gamma, even for energy alone.
     const bool image_rows =
-        stress || needs_scc_images_() || (boundary_ == DftbBoundary::lattice && internal::uses_spd_3ob(f));
+        stress != nullptr || needs_scc_images_() || (boundary_ == DftbBoundary::lattice && internal::uses_spd_3ob(f));
     const double cutoff = image_rows ? std::max(neighbor_cutoff(), lattice_reach()) : neighbor_cutoff();
     const double reach = cutoff / scale;
     const internal::MolecularRows molecular_rows(multiplicity_ > 1, f, launch_ctx, reach);
