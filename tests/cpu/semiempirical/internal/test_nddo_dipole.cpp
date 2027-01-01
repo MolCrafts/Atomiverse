@@ -142,9 +142,9 @@ TEST(NddoDipole, NddoDipoleReproducesPointChargesAndTotalFromPackedDensity)
         SCOPED_TRACE(ATV::semiempirical::nddo_method_name(pin.method));
         SCOPED_TRACE(pin.sites.size());
         cpu::Frame frame(static_cast<int>(pin.sites.size()));
-        auto* x = frame.span(kAtom_x);
-        auto* y = frame.span(kAtom_y);
-        auto* z = frame.span(kAtom_z);
+        auto x = frame.span(kAtom_x);
+        auto y = frame.span(kAtom_y);
+        auto z = frame.span(kAtom_z);
         for (std::size_t a = 0; a < pin.sites.size(); ++a)
         {
             const auto& site = pin.sites[a];
