@@ -430,6 +430,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb_3ob_sk.cpp
         src/cpu/semiempirical/dftb3_3ob.cpp
         src/cpu/semiempirical/dftb3.cpp
+        src/cpu/semiempirical/dftb3_dispersion.cpp
         src/cpu/semiempirical/dftb3_kmesh.cpp
         src/cpu/semiempirical/dftb3_lattice.cpp
         src/cpu/semiempirical/dftb3_scc.cpp

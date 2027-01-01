@@ -13,7 +13,8 @@ namespace ATV::cpu::semiempirical::internal
 class MolecularRows
 {
   public:
-    MolecularRows(bool needed, const Frame& frame, const LaunchContext* mounted) : context_(mounted)
+    MolecularRows(bool needed, const Frame& frame, const LaunchContext* mounted, double minimum_reach = 0.)
+        : context_(mounted)
     {
         if (!needed || mounted)
             return;
@@ -31,7 +32,8 @@ class MolecularRows
             const double span = static_cast<double>(*hi) - *lo;
             diameter2 += span * span;
         }
-        provider_.emplace(std::sqrt(diameter2) * 1.001 + .01, .01);
+        // Open-shell DFTB3 can share these rows with a longer D3 cutoff in Frame units.
+        provider_.emplace(std::max(std::sqrt(diameter2) * 1.001 + .01, minimum_reach), .01);
         snapshot_.emplace(positions, *provider_);
         context_ = &local_.emplace(snapshot_->context());
     }
