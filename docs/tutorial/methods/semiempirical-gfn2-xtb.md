@@ -114,6 +114,29 @@ redistributes each population among the orbitals while preserving both
 counts. The sum of the two arrays is `last_occupations()`. Entropy uses
 the individual probabilities for each spin.
 
+## Orbital spectrum
+
+Return to the phosphine sulfide Frame from the first example. Read the
+levels and occupations from the same converged calculation.
+
+```python
+method = atv.semiempirical.GFN2(electronic_temperature=300)
+method.calc_energy(frame)
+levels = method.last_orbital_energies()  # eV
+occupations = method.last_occupations()  # electrons per level
+print(method.last_homo_lumo_gap())  # eV
+```
+
+The arrays are independent copies in ascending energy order, including
+repeated and unoccupied levels. Levels and gaps stay in eV for every Frame
+unit style. The gap is the spacing across the integer alpha electron count
+before thermal smearing. For separate spin channels, the levels and gap
+refer to alpha, while occupations sum both channels by level index.
+
+Before a successful calculation, after a failed solve or after changing
+settings, the arrays are empty and the gap is NaN. The gap is also NaN if
+there is no occupied level or no higher level.
+
 ## Molecular ALPB solvation
 
 Use the isolated molecule above. The solvent reaction field acts on the
@@ -141,6 +164,68 @@ is zero after a successful call.
 Standalone calls register a full neighbor list spanning the molecule.
 For a driver, set the solvent before building and provide a full list
 covering every pair throughout the run. Lattice boundaries are unsupported.
+
+## GBSA in solution
+
+For the molecule above, compare the solution and vacuum energies at the
+same geometry. Select the model before building a driver.
+
+```python
+method.set_solvation(None)
+method.calc_energy(frame)
+vacuum = method.last_energy()
+method.set_solvation(atv.semiempirical.GBSA("water"))
+forces = method.calc_forces(frame)
+print(method.last_energy() - vacuum, method.last_solvation_energy())  # eV
+method.set_solvation(None)
+```
+
+The first value includes relaxation of the electron density. The second is
+the solvent term at the converged solution density. Both refer to equal
+volumes of gas and solution (1 mol/L in each phase). The fitted constant
+is included once per molecule. No pressure correction is added.
+
+GBSA couples Mulliken charges to the Still reaction field and the
+charge-dependent hydrogen bond term at each SCC step. The surface term uses
+a 230-point angular grid per atom. Forces include the response of the
+surface and the Born radii to nuclear motion. Standalone calls register a
+full neighbor list automatically. In a driver, supply a full list spanning
+the molecule throughout its motion.
+
+Use a fitted name in lowercase. The choices are `acetone`, `acetonitrile`,
+`benzene`, `ch2cl2`, `chcl3`, `cs2`, `dmf`, `dmso`, `ether`, `hexane`,
+`methanol`, `thf`, `toluene` and `water`. An unknown name raises
+`ValueError`. Use `set_solvation(None)` to restore vacuum.
+
+## Free energy in water
+
+For an isolated neutral molecule or ion, use [CPCM-X](https://doi.org/10.1021/acs.jpca.3c04382)
+to transfer the solute from a 1 mol/L ideal gas to a 1 mol/L solution at
+298.15 K. Keep the electronic temperature at 0 K. CPCM-X requires
+integer occupations and replaces any ALPB or GBSA model selected earlier.
+
+```python
+method = atv.semiempirical.GFN2(charge=0)
+method.set_solvation(atv.semiempirical.CPCMX("water"))
+result = method.calc_energy(frame)
+print(result.energy_ha)  # solution energy in Hartree
+print(method.last_gas_energy(), method.last_screened_energy())  # eV
+print(method.last_solvation_energy())  # solution minus gas in eV
+method.set_solvation(None)  # return to the gas phase
+```
+
+The first SCC calculation polarizes the solute inside a conductor.
+The screened energy includes the cavity surface term. CPCM-X averages
+the screening charges over surface segments and adds the restoring,
+surface tension and standard state corrections. A second SCC calculation
+gives the isolated gas energy and the Mulliken charges written to the Frame.
+The iteration count includes both solves. Each has its own iteration limit.
+
+The Frame receives the total solution energy. All `last_*` energies use
+the Frame energy unit. Only water is tabulated. A request for another
+solvent, a lattice, forces or stress raises an error. In a driver, register
+a full neighbor list covering at least 12 Angstrom. The standalone call
+registers it for you.
 
 ## Static electric field
 
@@ -215,6 +300,37 @@ and three beta orbitals relax separately. The energy becomes −97.30786 eV.
 The read-only `spin_scale` is a finite dimensionless multiplier. Zero
 (the default) shares spatial orbitals and is required for periodic cells.
 In C++ use `GFN2{0, 2, DftbBoundary::cluster, 1.0}` in `ATV::cpu::semiempirical`.
+
+## Periodic energies and forces
+
+Set `boundary=atv.semiempirical.DftbBoundary.lattice` to sum over periodic
+images at Γ. The cell vectors are the **columns** of the cell matrix.
+For a neutral singlet with three periodic axes, use the same Frame for
+energy, Mulliken charges and signed nuclear forces.
+
+```python
+import atomiverse as atv
+
+lattice = atv.semiempirical.DftbBoundary.lattice
+method = atv.semiempirical.GFN2(boundary=lattice)
+method.set_convergence(1e-9)
+method.set_max_iter(250)
+forces = method.calc_forces(frame)  # (atoms, 3), eV/Å in electronic units
+print(frame.meta["energy"])  # eV per cell
+print(frame["atoms"]["charge"])  # e per atom
+```
+
+For energy and charges alone use `method.calc_energy(frame)`. The example
+below shows how to construct a periodic Frame. Translating an atom by
+whole lattice vectors preserves its results. Doubling the cell changes the
+states sampled at Γ, so compare each supercell with its own calculation.
+
+The finite charge sum starts from the primary cell on all three axes for
+crystals, including layers and chains. A rigid translation that moves atoms
+across a face can change the residual of the truncated sum. Use the same
+origin when comparing crystal energies. If all sites fit within less than
+half a period in each of the three directions, the solver keeps the
+cluster together even when it crosses a face.
 
 ## Periodic stress
 
@@ -590,8 +706,9 @@ Atomiverse matches FD of xtb’s own energies, rotated-frame xtb and tblite
   not seed broken spin symmetry.
 - **No dipole–quadrupole / quadrupole–quadrupole pair ranks** (not GFN2
   terms).
-- No GBSA, CPCM-X, sTDA. GFN-FF is a classical force field and
-  outside this method.
+- ALPB, GBSA and CPCM-X require an isolated molecule. CPCM-X provides
+  energies only, in water with integer occupations.
+- sTDA is outside this method. GFN-FF is a separate classical force field.
 
 Sibling methods: GFN0 is [`gfn0-xtb-forces`](semiempirical-gfn0-xtb.md#gfn0-xtb-forces) /
 [`gfn0-xtb-analytic-hessian`](semiempirical-gfn0-xtb.md#gfn0-xtb-analytic-hessian);

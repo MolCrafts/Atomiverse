@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numbers>
 #include <numeric>
 #include <stdexcept>
 #include <tuple>
@@ -52,6 +53,63 @@ TEST(GFN2, LaunchRejectsIncompatibleMultiplicityBeforeScc)
     reject(1, 4);  // more singles than electrons
     reject(-1, 4); // three alpha electrons in two orbitals
     reject(0, std::numeric_limits<int>::max());
+}
+
+TEST(GFN2, LastMomentsRequireConvergedCluster)
+{
+    for (auto boundary : {DftbBoundary::cluster, DftbBoundary::lattice})
+    {
+        const GFN2 method(0, 1, boundary);
+        EXPECT_THROW((void)method.last_dipole(), std::logic_error);
+        EXPECT_THROW((void)method.last_quadrupole(), std::logic_error);
+    }
+}
+
+TEST(GFN2, LastOrbitalEnergiesMatchNeutralWaterAndItsCation)
+{
+    // xtb 6.8.0 water.xyz --gfn 2 --chrg Q --uhf Q --etemp T --acc 0.0005
+    // --iterations 250 --norestart --parallel 1 --json. Coordinates below in Angstrom.
+    // xtbout.json reports levels and gap in eV and occupations in e to eight
+    // decimals. Use the 1e-4 eV and 1e-5 e acceptance limits at 1e-8 e SCC.
+    auto frame = qm::make_water();
+    frame.span(kAtom_x)[1] = 0.9572;
+    frame.span(kAtom_x)[2] = -0.239;
+    frame.span(kAtom_y)[2] = 0.927;
+    const auto check = [&](int charge, double temperature, const std::array<double, 6>& levels,
+                           const std::array<double, 6>& occupations, double gap) {
+        GFN2 method{charge, charge + 1, DftbBoundary::cluster, 0., temperature};
+        method.set_convergence(1e-8);
+        method.set_max_iter(250);
+        cpu::Context ctx;
+        method.build({ctx, frame});
+        method.launch({ctx, frame, 0, 0, false});
+        ASSERT_EQ(method.last_orbital_energies().size(), levels.size());
+        ASSERT_EQ(method.last_occupations().size(), occupations.size());
+        for (std::size_t i = 0; i < levels.size(); ++i)
+        {
+            EXPECT_NEAR(method.last_orbital_energies()[i], levels[i], 1e-4);
+            EXPECT_NEAR(method.last_occupations()[i], occupations[i], 1e-5);
+        }
+        EXPECT_NEAR(method.last_homo_lumo_gap(), gap, 1e-4);
+    };
+    check(0, 10000., {-18.55221423, -15.41585016, -14.00788352, -12.17891769, 2.47655738, 6.70992630},
+          {1.99999977, 1.99999111, 1.99995443, 1.99961951, 0.00043201, 0.00000318}, 14.65547506);
+    check(1, 0., {-29.95438820, -27.03877538, -25.91634928, -24.51467449, -7.11406421, -2.59952346},
+          {2., 2., 2., 1., 0., 0.}, 17.40061027);
+}
+
+TEST(GFN2, LastHomoLumoGapRequiresBothFrontierLevels)
+{
+    auto frame = qm::make_h2();
+    for (int charge : {2, -2})
+    {
+        GFN2 method{charge};
+        cpu::Context ctx;
+        method.build({ctx, frame});
+        method.launch({ctx, frame, 0, 0, false});
+        EXPECT_EQ(method.last_orbital_energies().size(), 2U);
+        EXPECT_TRUE(std::isnan(method.last_homo_lumo_gap()));
+    }
 }
 
 TEST(GFN2, ElectricFieldDefaultsToZero)
@@ -465,6 +523,8 @@ TEST_P(GFN2Reference, LaunchMatchesThirdPeriodMolecules)
     frame.meta.get(kEnergy) = 0;
     GFN2 method;
     method.set_max_iter(250);
+    if (molecule.name == "ph3s")
+        method.set_convergence(2e-9);
     cpu::Context context;
     method.build({context, frame});
     method.launch({context, frame, 0, 0, operation != Operation::energy});
@@ -487,6 +547,23 @@ TEST_P(GFN2Reference, LaunchMatchesThirdPeriodMolecules)
         }
     }
     EXPECT_LT(std::abs(total), 1e-12);
+    if (molecule.name == "ph3s")
+    {
+        // xtb 6.8.0 (103e542), ph3s from gfn2_ps.npy before and after the rigid motion above.
+        // --gfn 2 --etemp 0 --acc 0.0001 --iterations 500 --norestart --json --parallel 1
+        // Both "full" rows in atomic units before Fortran output rounding (2e-9 e SCC).
+        const bool moved = operation == Operation::rotated;
+        const auto dipole = moved ? std::array{-1.031368604747257, -1.279317378935511, -1.119837085892446}
+                                  : std::array{-0.089495370884091, 0.057504456436513, -1.985722304332927};
+        const auto quad = moved ? std::array{-4.720001223874460,  -11.206527120544655, 9.096254606502829,
+                                             -16.218443770580844, -10.198814938186063, -4.376253382628368}
+                                : std::array{4.446954214169057,  0.006786075385957, 4.565305167182277,
+                                             -0.427360603368463, 0.298691088805529, -9.012259381351337};
+        for (std::size_t k = 0; k < dipole.size(); ++k)
+            EXPECT_NEAR(method.last_dipole()[k], dipole[k], 1e-4);
+        for (std::size_t k = 0; k < quad.size(); ++k)
+            EXPECT_NEAR(method.last_quadrupole()[k], quad[k], 1e-4);
+    }
 }
 
 INSTANTIATE_TEST_SUITE_P(PhosphorusSulfur, GFN2Reference,
@@ -873,3 +950,289 @@ TEST(GFN2, SetSolvationRestoresVacuumAfterSolventChange)
             EXPECT_EQ(frame.span(key)[i], vacuum.span(key)[i]);
     }
 }
+
+// xtb 6.8.0 with CPCM-X 1.1.0, coordinates below in Angstrom.
+// --gfn 2 --etemp 0 --acc 0.01 --norestart --chrg Q, with and without --cpcmx water.
+// Gas TOTAL ENERGY, conductor SUMMARY total energy, final TOTAL ENERGY [Eh]
+// and final charges file [e]. SCC limits 1e-8 Eh and 2e-7 e. Absolute
+// comparison limits 1e-4 eV and 1e-4 e include surface and SCC convergence.
+TEST(GFN2, CalcEnergyCpcmxWater)
+{
+    auto frame = qm::make_water();
+    frame.span(kAtom_x)[1] = 0.9572;
+    frame.span(kAtom_x)[2] = -0.2399872;
+    frame.span(kAtom_y)[2] = 0.927297;
+    GFN2 method;
+    method.set_solvation(CPCMX{"water"});
+    method.calc_energy(frame);
+    EXPECT_NEAR(method.last_gas_energy(), -5.070371682489 * units::kHartreeInEv, 1e-4);
+    EXPECT_NEAR(method.last_screened_energy(), -5.079980851290 * units::kHartreeInEv, 1e-4);
+    EXPECT_NEAR(method.last_energy(), -5.078300138342 * units::kHartreeInEv, 1e-4);
+    ASSERT_EQ(method.last_charges().size(), 3u);
+    EXPECT_NEAR(method.last_charges()[0], -0.56356745, 1e-4);
+    EXPECT_NEAR(method.last_charges()[1], 0.28180010, 1e-4);
+    EXPECT_NEAR(method.last_charges()[2], 0.28176735, 1e-4);
+}
+
+TEST(GFN2, CalcEnergyCpcmxAmmonium)
+{
+    auto frame = qm::make_ch4();
+    frame.span(kAtom_atomic_number)[0] = 7;
+    for (int i = 1; i < 5; ++i)
+    {
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            frame.span(key)[i] = std::copysign(0.59, frame.span(key)[i]);
+    }
+    GFN2 method(1);
+    method.set_solvation(CPCMX{"water"});
+    method.calc_energy(frame);
+    EXPECT_NEAR(method.last_gas_energy(), -4.494698241030 * units::kHartreeInEv, 1e-4);
+    EXPECT_NEAR(method.last_screened_energy(), -4.626901356604 * units::kHartreeInEv, 1e-4);
+    EXPECT_NEAR(method.last_energy(), -4.627023351236 * units::kHartreeInEv, 1e-4);
+    ASSERT_EQ(method.last_charges().size(), 5u);
+    EXPECT_NEAR(method.last_charges()[0], -0.22389387, 1e-4);
+    for (std::size_t i = 1; i < 5; ++i)
+        EXPECT_NEAR(method.last_charges()[i], 0.30597347, 1e-4);
+}
+
+TEST(GFN2, SetSolvationRejectsUnavailableInputs)
+{
+    EXPECT_THROW((CPCMX{"unknown"}), std::invalid_argument);
+    GFN2 periodic(0, 1, DftbBoundary::lattice);
+    EXPECT_THROW(periodic.set_solvation(CPCMX{"water"}), std::invalid_argument);
+    GFN2 method;
+    method.set_solvation(CPCMX{"water"});
+    cpu::Context ctx;
+    auto frame = qm::make_water();
+    EXPECT_THROW(method.build({ctx, frame}), std::invalid_argument);
+    EXPECT_THROW(method.calc_forces(frame), std::invalid_argument);
+}
+
+TEST(GFN2, CalcEnergyCpcmxOrganicSolutes)
+{
+    // xtb 6.8.0, same CPCM-X 1.1.0 settings as water. Input rows are
+    // Z, x, y, z [Angstrom]. Methanol, HCOO- and benzene test the
+    // C-H tension, negative charge and effective ring atom count.
+    auto check = [](int charge, const std::vector<std::array<double, 4>>& atoms, double gas, double screened,
+                    double solution) {
+        cpu::Frame frame(static_cast<LocalInt>(atoms.size()));
+        frame.box = cpu::Box::cubic(25.);
+        for (std::size_t i = 0; i < atoms.size(); ++i)
+        {
+            frame.span(kAtom_atomic_number)[i] = static_cast<int>(atoms[i][0]);
+            frame.span(kAtom_tag)[i] = static_cast<TagInt>(i + 1);
+            frame.span(kAtom_mass)[i] = 1.;
+            frame.span(kAtom_x)[i] = static_cast<StorageReal>(atoms[i][1]);
+            frame.span(kAtom_y)[i] = static_cast<StorageReal>(atoms[i][2]);
+            frame.span(kAtom_z)[i] = static_cast<StorageReal>(atoms[i][3]);
+        }
+        GFN2 method(charge);
+        method.set_solvation(CPCMX{"water"});
+        method.calc_energy(frame);
+        EXPECT_NEAR(method.last_gas_energy(), gas * units::kHartreeInEv, 1e-4);
+        EXPECT_NEAR(method.last_screened_energy(), screened * units::kHartreeInEv, 1e-4);
+        EXPECT_NEAR(method.last_energy(), solution * units::kHartreeInEv, 1e-4);
+    };
+    check(0,
+          {{6, 0., 0., 0.},
+           {8, 1.43, 0., 0.},
+           {1, -.38, 1.02, 0.},
+           {1, -.38, -.51, .88},
+           {1, -.38, -.51, -.88},
+           {1, 1.74, .90, 0.}},
+          -8.223049483418, -8.231084252689, -8.227668957194);
+    check(-1, {{6, 0., 0., 0.}, {8, .62, 1.09, 0.}, {8, .62, -1.09, 0.}, {1, -1.10, 0., 0.}}, -10.991156802350,
+          -11.107776079734, -11.114127150325);
+    std::vector<std::array<double, 4>> benzene;
+    for (const double radius : {1.4, 2.47})
+    {
+        for (int i = 0; i < 6; ++i)
+        {
+            const double angle = std::numbers::pi * i / 3.;
+            benzene.push_back({radius == 1.4 ? 6. : 1., radius * std::cos(angle), radius * std::sin(angle), 0.});
+        }
+    }
+    check(0, benzene, -15.877943162791, -15.882809901725, -15.880115871439);
+}
+
+TEST(GFN2, CalcEnergyCpcmxTranslatedAnthracene)
+{
+    // xtb 6.8.0 with CPCM-X 1.1.0, --gfn 2 --etemp 0 --acc 0.0005 --iterations 250
+    // --norestart --parallel 1 --chrg Q --uhf |Q|, with and without --cpcmx water.
+    // Gas TOTAL ENERGY, screened SUMMARY total energy and final TOTAL ENERGY [Eh].
+    // At 1e-8 e SCC convergence, allow 1e-4 eV including surface convergence.
+    // Planar anthracene in Angstrom. Ten CH sites and four fused carbons
+    // give 18 effective ring atoms on either side of a box face.
+    constexpr double h = .7 * std::numbers::sqrt3;
+    constexpr double end = 1.24 * std::numbers::sqrt3;
+    constexpr double xy[][2] = {{.7, h},
+                                {-.7, h},
+                                {-1.4, 0},
+                                {-.7, -h},
+                                {.7, -h},
+                                {1.4, 2 * h},
+                                {.7, 3 * h},
+                                {-.7, 3 * h},
+                                {-1.4, 2 * h},
+                                {1.4, 4 * h},
+                                {.7, 5 * h},
+                                {-.7, 5 * h},
+                                {-1.4, 4 * h},
+                                {1.4, 0},
+                                {2.48, 0},
+                                {-2.48, 0},
+                                {-1.24, -end},
+                                {1.24, -end},
+                                {2.48, 2 * h},
+                                {-2.48, 2 * h},
+                                {2.48, 4 * h},
+                                {1.24, 4 * h + end},
+                                {-1.24, 4 * h + end},
+                                {-2.48, 4 * h}};
+    auto check = [&](int charge, double gas, double screened, double solution) {
+        SCOPED_TRACE(charge);
+        GFN2 method(charge, 1 + std::abs(charge));
+        method.set_max_iter(250);
+        method.set_solvation(CPCMX{"water"});
+        for (double shift : {0., 11.})
+        {
+            SCOPED_TRACE(shift);
+            cpu::Frame frame(std::size(xy));
+            frame.box = cpu::Box::cubic(32.);
+            for (int i = 0; i < frame.nlocal(); ++i)
+            {
+                frame.span(kAtom_atomic_number)[i] = i < 14 ? 6 : 1;
+                frame.span(kAtom_tag)[i] = i + 1;
+                frame.span(kAtom_mass)[i] = i < 14 ? 12.011 : 1.008;
+                frame.span(kAtom_x)[i] = static_cast<StorageReal>(xy[i][0] + shift);
+                frame.span(kAtom_y)[i] = static_cast<StorageReal>(xy[i][1] + shift);
+                frame.span(kAtom_z)[i] = 0.;
+            }
+            method.calc_energy(frame);
+            EXPECT_NEAR(method.last_gas_energy(), gas * units::kHartreeInEv, 1e-4);
+            EXPECT_NEAR(method.last_screened_energy(), screened * units::kHartreeInEv, 1e-4);
+            EXPECT_NEAR(method.last_energy(), solution * units::kHartreeInEv, 1e-4);
+        }
+    };
+    check(0, -35.056897930370, -35.063601098043, -35.063346396903);
+    check(-1, -35.255495962471, -35.327790293369, -35.340936685752);
+    check(1, -34.614640271340, -34.686428395137, -34.668102715709);
+}
+
+namespace
+{
+// tblite 0.8.0 Calculator("GFN2-xTB"), neutral singlet, all axes periodic,
+// 0 K, accuracy 5e-5, max-iter 250, mixer-damping 0.4. Each cell has its
+// own Gamma calculation. Rows store Z, Cartesian xyz [Å], charge [e] and
+// -gradient [eV/Å]. Energy [eV], 27.211386245988 eV/Eh, 1.8897261245650618 Bohr/Å.
+struct Crystal
+{
+    Mat3 cell;
+    Molecule motif;
+
+    void read(atv_test::Reference& in)
+    {
+        for (int i = 0; i < 3; ++i)
+        {
+            for (int j = 0; j < 3; ++j)
+                in(cell(i, j));
+        }
+        in(motif);
+    }
+};
+
+class GFN2Periodic : public testing::TestWithParam<int>
+{
+};
+
+TEST_P(GFN2Periodic, CalcForcesMatchesIceAndUreaAcrossCellFaces)
+{
+    const auto crystal = atv_test::Reference::load<std::vector<Crystal>>("gfn2_periodic").at(GetParam());
+    const auto& [name, energy, atoms] = crystal.motif;
+    SCOPED_TRACE(name);
+    cpu::Frame frame(static_cast<LocalInt>(atoms.size()));
+    frame.box = cpu::Box(crystal.cell);
+    for (std::size_t i = 0; i < atoms.size(); ++i)
+    {
+        frame.span(kAtom_tag)[i] = static_cast<TagInt>(i + 1);
+        frame.span(kAtom_atomic_number)[i] = static_cast<int>(atoms[i][0]);
+        frame.span(kAtom_x)[i] = static_cast<StorageReal>(atoms[i][1]);
+        frame.span(kAtom_y)[i] = static_cast<StorageReal>(atoms[i][2]);
+        frame.span(kAtom_z)[i] = static_cast<StorageReal>(atoms[i][3]);
+    }
+    GFN2 method{0, 1, DftbBoundary::lattice};
+    method.set_max_iter(250);
+    method.set_convergence(1e-9);
+    const auto check = [&](cpu::Frame& cell) {
+        method.calc_forces(cell);
+        EXPECT_NEAR(cell.meta.get(kEnergy), energy, 1e-4);
+        for (std::size_t i = 0; i < atoms.size(); ++i)
+        {
+            SCOPED_TRACE(i);
+            EXPECT_NEAR(cell.span(kAtom_charge)[i], atoms[i][4], 1e-4);
+            EXPECT_NEAR(cell.span(kAtom_fx)[i], atoms[i][5], 1e-3);
+            EXPECT_NEAR(cell.span(kAtom_fy)[i], atoms[i][6], 1e-3);
+            EXPECT_NEAR(cell.span(kAtom_fz)[i], atoms[i][7], 1e-3);
+        }
+    };
+    check(frame);
+    cpu::Frame shifted = frame;
+    const auto move = [&](std::size_t i, const Vec3& image) {
+        const auto shift = crystal.cell * image;
+        shifted.span(kAtom_x)[i] += static_cast<StorageReal>(shift[0]);
+        shifted.span(kAtom_y)[i] += static_cast<StorageReal>(shift[1]);
+        shifted.span(kAtom_z)[i] += static_cast<StorageReal>(shift[2]);
+    };
+    move(1, {2, -1, 1});
+    move(atoms.size() - 1, {-1, 0, 0});
+    check(shifted);
+    // Identical Gamma problem, so compare at SCC precision (1e-9 e).
+    EXPECT_NEAR(shifted.meta.get(kEnergy), frame.meta.get(kEnergy), 1e-8);
+    for (std::size_t i = 0; i < atoms.size(); ++i)
+    {
+        EXPECT_NEAR(shifted.span(kAtom_charge)[i], frame.span(kAtom_charge)[i], 1e-8);
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            EXPECT_NEAR(shifted.span(key)[i], frame.span(key)[i], 1e-7);
+    }
+}
+
+INSTANTIATE_TEST_SUITE_P(Gamma, GFN2Periodic, testing::Range(0, 4));
+
+TEST(GFN2, CalcForcesMatchesPolarIceLayerAcrossFace)
+{
+    // tblite 0.8.0 Calculator("GFN2-xTB"), same settings and units as Crystal.
+    // Repeat distorted ice Ic 1 x 2 x 2 and extend x to 22 Å, keeping all
+    // three axes periodic. The finite charge sum depends on the layer's
+    // position in the cell, even though it spans less than half the x period.
+    const auto ice = atv_test::Reference::load<std::vector<Crystal>>("gfn2_periodic").front();
+    const auto& atoms = ice.motif.atoms;
+    ASSERT_EQ(atoms.size(), 24U);
+    const double y = ice.cell(1, 1);
+    const double z = ice.cell(2, 2);
+    GFN2 method{0, 1, DftbBoundary::lattice};
+    method.set_max_iter(250);
+    method.set_convergence(1e-9);
+    const auto check = [&](double dx, bool wrap, double energy) {
+        SCOPED_TRACE(dx);
+        SCOPED_TRACE(wrap);
+        cpu::Frame frame(96);
+        frame.box = cpu::Box(Mat3::diagonal(22., 2 * y, 2 * z));
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            const auto& atom = atoms[i % 24];
+            const double x = atom[1] + dx;
+            const int layer = i / 48;
+            frame.span(kAtom_tag)[i] = i + 1;
+            frame.span(kAtom_atomic_number)[i] = static_cast<int>(atom[0]);
+            frame.span(kAtom_x)[i] = static_cast<StorageReal>(wrap && x < 0 ? x + 22. : x);
+            frame.span(kAtom_y)[i] = static_cast<StorageReal>(atom[2] + layer * y);
+            frame.span(kAtom_z)[i] = static_cast<StorageReal>(atom[3] + (i / 24 % 2) * z);
+        }
+        method.calc_forces(frame);
+        EXPECT_NEAR(frame.meta.get(kEnergy), energy, 1e-4);
+    };
+    check(6., false, -4412.997576625679);
+    check(-1.32, false, -4412.9973204652015);
+    check(-1.32, true, -4412.9973204652015);
+}
+} // namespace

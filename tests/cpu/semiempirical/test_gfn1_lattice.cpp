@@ -42,7 +42,7 @@ TEST(Gfn1Lattice, CalcEnergyIncludesSitesBeyondDispersionRange)
 // in Eh/Bohr converted to eV/Angstrom. Each Gamma cell is independent.
 // The wrapped input translates H1 by the second lattice vector.
 // Absolute acceptance limits: 1e-4 eV/cell, 1e-4 e, 1e-3 eV/Angstrom.
-void check_crystal(int copies, bool wrap)
+cpu::Frame crystal(int copies, bool wrap)
 {
     Mat3 h;
     h(0, 0) = copies * 5.31;
@@ -64,6 +64,12 @@ void check_crystal(int copies, bool wrap)
         f.span(kAtom_y)[a] = xyz[a % 6][1] + (wrap && a == 1 ? 5.68 : 0.);
         f.span(kAtom_z)[a] = xyz[a % 6][2];
     }
+    return f;
+}
+
+void check_crystal(int copies, bool wrap)
+{
+    auto f = crystal(copies, wrap);
     GFN1 method(0, 1, 0., DftbBoundary::lattice);
     method.set_convergence(1e-9);
     method.calc_forces(f);
@@ -92,6 +98,35 @@ void check_crystal(int copies, bool wrap)
 TEST(Gfn1Lattice, CalcForcesSkewWaterCell) { check_crystal(1, false); }
 TEST(Gfn1Lattice, CalcForcesWrappedHydrogen) { check_crystal(1, true); }
 TEST(Gfn1Lattice, CalcForcesDoubledCell) { check_crystal(2, false); }
+
+TEST(Gfn1Lattice, CalcStressSkewWaterAndReplica)
+{
+    // Same tblite 0.8.0 inputs above with GFN1 D3(BJ). Convert singlepoint
+    // virial to compression-positive eV/Angstrom^3 by -27.211386245988 / det(h).
+    // Absolute limit 1e-5 eV/Angstrom^3 for each Cartesian entry.
+    constexpr double sigma[][3][3] = {{{-.002565236844, .001977080394, -.001299447819},
+                                       {.001977080394, -.003685163742, .001175237054},
+                                       {-.001299447819, .001175237054, -.001311658583}},
+                                      {{-.002970902125, .001940510726, -.001273331614},
+                                       {.001940510726, -.003681732939, .001178521153},
+                                       {-.001273331614, .001178521153, -.001330722530}}};
+    constexpr int index[][3] = {{0, 3, 4}, {3, 1, 5}, {4, 5, 2}};
+    GFN1 method(0, 1, 0., DftbBoundary::lattice);
+    method.set_convergence(1e-9);
+    for (int copies : {1, 2})
+    {
+        SCOPED_TRACE(copies);
+        auto frame = crystal(copies, false);
+        frame.span(kAtom_fx)[0] = 1.;
+        const auto stress = method.calc_stress(frame);
+        EXPECT_EQ(frame.span(kAtom_fx)[0], 1.);
+        for (int i = 0; i < 3; ++i)
+        {
+            for (int j = 0; j < 3; ++j)
+                EXPECT_NEAR(stress[index[i][j]], sigma[copies - 1][i][j], 1.e-5);
+        }
+    }
+}
 
 TEST(Gfn1Lattice, CalcForcesCountsImagesOnceAtEwaldSplit)
 {

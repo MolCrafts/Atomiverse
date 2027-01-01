@@ -177,6 +177,8 @@ void fill_casida_matrix(TdDftbResult& out, const std::vector<double>& de, std::s
 TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel channel, int n_occ_window,
                               int n_virt_window, double coupling_scale) const
 {
+    if (range_separation_)
+        throw std::invalid_argument("LC-DFTB requires a range-separated response kernel");
     if (solvation())
         throw std::invalid_argument("DFTB2: remove GBSA before computing excitations");
     if (shell_resolved_scc_)
@@ -216,6 +218,8 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
     for (int a = 0; a < n_at; ++a)
     {
         el[static_cast<std::size_t>(a)] = &element_row(type[a]);
+        if (el[a]->n_ao > 4)
+            throw std::invalid_argument("TD-DFTB needs an s/p basis (H/C/N/O)");
         n_elec += el[static_cast<std::size_t>(a)]->n_val;
         ao0[static_cast<std::size_t>(a) + 1] = ao0[static_cast<std::size_t>(a)] + el[static_cast<std::size_t>(a)]->n_ao;
     }

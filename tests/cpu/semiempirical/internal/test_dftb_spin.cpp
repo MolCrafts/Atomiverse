@@ -4,6 +4,7 @@
 ///        conversion in `collapse_spin_w_ev`.
 
 #include "atomiverse/core/units.h"
+#include <array>
 #include <gtest/gtest.h>
 #include <limits>
 
@@ -31,7 +32,7 @@ TEST(ShellSpin, ContractCouplesShellsAndKeepsHydrogenScalar)
     shells.append(8, 4, basis_data::kDftbSpinConstantsPbeHa);
     shells.append(1, 1, basis_data::kDftbSpinConstantsPbeHa);
     EXPECT_EQ(shells.ao_shell, (std::vector<int>{0, 1, 1, 1, 2}));
-    shells.contract({0.25, -0.25, 1.0});
+    shells.contract(std::array{0.25, -0.25, 1.0});
     EXPECT_NEAR(shells.shift[0], -0.005 * 0.25 * ATV::units::kHartreeInEv, 1e-14);
     EXPECT_NEAR(shells.shift[1], -0.002 * 0.25 * ATV::units::kHartreeInEv, 1e-14);
     EXPECT_NEAR(shells.shift[2], -0.072 * ATV::units::kHartreeInEv, 1e-14);
@@ -50,7 +51,7 @@ TEST(ShellSpin, AppendRejectsInvalidActiveBlocks)
     EXPECT_THROW(shells.append(8, 4, table), std::invalid_argument);
 
     shells.append(1, 1, table);
-    shells.contract({1.0});
+    shells.contract(std::array{1.0});
     ASSERT_EQ(shells.w_ev.size(), 1u);
     EXPECT_NEAR(shells.shift[0], -0.072 * ATV::units::kHartreeInEv, 1e-14);
 }

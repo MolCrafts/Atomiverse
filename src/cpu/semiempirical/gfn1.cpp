@@ -1,7 +1,6 @@
 /// @file src/cpu/semiempirical/gfn1.cpp
 /// GFN1-xTB energy and analytic nuclear forces (H/C/N/O/P/S).
 #include "atomiverse/cpu/semiempirical/gfn1.h"
-#include "alpb_field.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/dynamics/atom_sort.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -11,6 +10,7 @@
 #include "gfn1_mixing.h"
 #include "gfn1_predictor.h"
 #include "gfn1_symmetry.h"
+#include "gfn_born.h"
 
 #include <algorithm>
 #include <array>
@@ -117,7 +117,7 @@ struct ThermalScc
 {
     Gfn1System sys;
     SccOut out;
-    std::optional<internal::AlpbField> solvent;
+    std::optional<internal::GfnBorn> solvent;
     double solvation = 0;
     std::unique_ptr<internal::ChargeMixer> mixer;
     std::vector<double> q_out, q_at, ao_shift;
@@ -550,6 +550,22 @@ void GFN1::calc_forces(Frame& frame)
     Semiempirical::calc_forces(frame);
 }
 
+std::array<double, 6> GFN1::calc_stress(Frame& frame)
+{
+    if (!provides_system_stress())
+        throw std::invalid_argument("GFN1 stress requires lattice boundary");
+    evaluate_alone_(frame, false, true);
+    const auto run = units::has_frame_units(frame) ? units::PhysicalUnits::from_style(units::frame_profile(frame),
+                                                                                      units::reduced_reference(frame))
+                                                   : units::PhysicalUnits::from_style("electronic");
+    const auto length = run.length();
+    const units::Conversion pressure(run.energy() / (length * length * length), run.pressure());
+    auto stress = frame.meta.get(kStress);
+    for (auto& value : stress)
+        value = pressure(value / frame.box.volume());
+    return stress;
+}
+
 void GFN1::set_electric_field(const std::array<double, 3>& field)
 {
     if (!std::ranges::all_of(field, [](double x) { return std::isfinite(x); }))
@@ -730,7 +746,8 @@ void GFN1::launch(const LaunchContext& ctx)
     AccReal* fz = f.span(kAtom_fz);
 
     const bool do_f = ctx.forces_requested;
-    internal_energy_ = work_->evaluate(ctx, *this, do_f);
+    const bool do_stress = ctx.stress_requested && provides_system_stress();
+    internal_energy_ = work_->evaluate(ctx, *this, do_f || do_stress);
     auto& thermal = work_->thermal;
     const auto& out = thermal.out;
     solvation_ev_ = thermal.solvation * units::kHartreeInEv;
@@ -761,6 +778,13 @@ void GFN1::launch(const LaunchContext& ctx)
     f.meta.get(kEnergy) += energy_ev_() * work_->energy;
     f.meta.get(kEnergyElectronic) += energy_ev_() * work_->energy;
 
+    if (do_stress && work_->lattice)
+    {
+        auto& virial = f.meta.get(kStress);
+        const auto& strain = work_->lattice->strain();
+        for (std::size_t k = 0; k < strain.size(); ++k)
+            virial[k] -= strain[k] * units::kHartreeInEv * work_->energy;
+    }
     if (do_f)
     {
         const double fac = units::kHartreePerBohrInEvPerAngstrom * work_->force;
