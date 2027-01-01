@@ -80,6 +80,7 @@ __device__ double face_volume(const Plane* planes, int count, int face, const Bo
     }
     const int u = (k + 1) % 3;
     const int v = (k + 2) % 3;
+    const double inverse = 1 / f.a.v[k];
     const double h = f.half_norm2 / f.a.v[k];
     const double a = f.a.v[u] / f.a.v[k];
     const double b = f.a.v[v] / f.a.v[k];
@@ -98,8 +99,16 @@ __device__ double face_volume(const Plane* planes, int count, int face, const Bo
             continue;
         Plane p = planes[j];
         // Substitute z = h - a*x - b*y into this bisector.
-        const double A = p.a.v[u] - p.a.v[k] * a;
-        const double B = p.a.v[v] - p.a.v[k] * b;
+        // Form each projected coefficient as a compensated determinant.
+        // Dividing first can turn a zero coefficient into a spurious cut
+        // when periodic images agree on two long axes.
+        const auto projected = [&](int d) {
+            const double product = p.a.v[k] * f.a.v[d];
+            const double error = std::fma(-p.a.v[k], f.a.v[d], product);
+            return (std::fma(p.a.v[d], f.a.v[k], -product) + error) * inverse;
+        };
+        const double A = projected(u);
+        const double B = projected(v);
         // At the midpoint f.a/2 the slack is p.a dot (p.a - f.a)/2.
         // Subtract components before multiplying to retain narrow faces
         // when the two image vectors nearly coincide.

@@ -159,38 +159,44 @@ template <class Method>
 void check_oblique_cells()
 {
     ATV::cpu::Frame f(3);
-    constexpr std::array lengths{100000., 1., 1.};
-    constexpr std::array near{1.5e-10, 7e-11, 1.5e-5};
-    constexpr std::array far{33300., 0.25, 0.75};
-    std::array axes{0, 1, 2};
-    std::vector<double> original;
-    do
+    using Point = std::array<double, 3>;
+    // Equal x and y displacements can put two distinct intersections
+    // at the same rounded polar angle on a long, narrow face.
+    for (const auto& [lengths, near, far] : {
+             std::array{Point{100000., 1., 1.}, Point{1.5e-10, 7e-11, 1.5e-5}, Point{33300., 0.25, 0.75}},
+             std::array{Point{1e6, 1e6, 1.}, Point{1e-4, 1e-4, 1e-12}, Point{5e5, 333000., 0.75}},
+         })
     {
-        f.box = ATV::cpu::Box::orthorhombic(lengths[axes[0]], lengths[axes[1]], lengths[axes[2]]);
-        int d = 0;
-        for (auto key : {ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z})
+        std::array axes{0, 1, 2};
+        std::vector<double> original;
+        do
         {
-            auto x = f.span(key);
-            const int axis = axes[d++];
-            x[0] = 0;
-            x[1] = near[axis];
-            x[2] = far[axis];
-        }
-        const auto v = Method{}.volumes(f);
-        ASSERT_EQ(v.size(), 3u);
-        EXPECT_NEAR(std::accumulate(v.begin(), v.end(), 0.), f.box.volume(), 1e-10 * f.box.volume());
-        if (original.empty())
-        {
-            original = v;
-        }
-        else
-        {
-            for (std::size_t i = 0; i < v.size(); ++i)
-                EXPECT_NEAR(v[i], original[i], 1e-9 * original[i]);
-        }
-        if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
-            compare_voronoi_volumes(f, v);
-    } while (std::ranges::next_permutation(axes).found);
+            f.box = ATV::cpu::Box::orthorhombic(lengths[axes[0]], lengths[axes[1]], lengths[axes[2]]);
+            int d = 0;
+            for (auto key : {ATV::kAtom_x, ATV::kAtom_y, ATV::kAtom_z})
+            {
+                auto x = f.span(key);
+                const int axis = axes[d++];
+                x[0] = 0;
+                x[1] = near[axis];
+                x[2] = far[axis];
+            }
+            const auto v = Method{}.volumes(f);
+            ASSERT_EQ(v.size(), 3u);
+            EXPECT_NEAR(std::accumulate(v.begin(), v.end(), 0.), f.box.volume(), 1e-10 * f.box.volume());
+            if (original.empty())
+            {
+                original = v;
+            }
+            else
+            {
+                for (std::size_t i = 0; i < v.size(); ++i)
+                    EXPECT_NEAR(v[i], original[i], 1e-9 * original[i]);
+            }
+            if constexpr (!std::is_same_v<Method, ATV::cpu::VoronoiVolume>)
+                compare_voronoi_volumes(f, v);
+        } while (std::ranges::next_permutation(axes).found);
+    }
 }
 
 template <class Method>

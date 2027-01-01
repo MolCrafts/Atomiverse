@@ -79,10 +79,13 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
 
     Cell out;
     out.reserve(cell.size() + 1);
-    Polygon cap;
+    using Edge = std::pair<Vec3, Vec3>;
+    std::vector<Edge> edges;
     for (const Polygon& poly : cell)
     {
         Polygon np;
+        Edge edge;
+        bool pending = false;
         const std::size_t m = poly.size();
         for (std::size_t k = 0; k < m; ++k)
         {
@@ -105,38 +108,38 @@ bool clip_cell(Cell& cell, const Vec3& nrm, double h)
                 VoronoiSite::intersect<3>(a.data(), b.data(), da, db, nrm.data(), h, p.data());
                 np.push_back(p);
             }
-            // Merging nearby but distinct points opens a gap between
-            // the cap and its neighbors that later cuts can magnify.
-            if (std::ranges::find(cap, p) == cap.end())
-                cap.push_back(p);
+            // A clipped face runs from the exit to the entry along the
+            // cut. The cap shares that edge in the opposite direction.
+            (da > 0 ? edge.first : edge.second) = p;
+            if (pending && edge.first != edge.second)
+                edges.push_back(edge);
+            pending = !pending;
         }
         if (np.size() >= 3)
             out.push_back(std::move(np));
     }
 
-    if (cap.size() >= 3)
+    // Join the exact endpoints shared by adjacent faces. Sorting by
+    // polar angle can swap distinct vertices on a very thin cap.
+    while (!edges.empty())
     {
-        Vec3 c{0.0, 0.0, 0.0};
-        for (const Vec3& p : cap)
+        Polygon cap;
+        cap.reserve(edges.size());
+        auto next = edges.end() - 1;
+        do
         {
-            for (int d = 0; d < 3; ++d)
-                c[d] += p[d] / static_cast<double>(cap.size());
-        }
-        // In-plane basis (u, v) orthogonal to the cut normal.
-        Vec3 ref{1.0, 0.0, 0.0};
-        if (std::abs(nrm[0]) > 0.9)
-            ref = {0.0, 1.0, 0.0};
-        Vec3 u = cross3(nrm, ref);
-        const double un = std::sqrt(dot3(u, u));
-        for (int d = 0; d < 3; ++d)
-            u[d] /= un;
-        const Vec3 v = cross3(nrm, u);
-        std::ranges::sort(cap, [&](const Vec3& a, const Vec3& b) {
-            const Vec3 pa{a[0] - c[0], a[1] - c[1], a[2] - c[2]};
-            const Vec3 pb{b[0] - c[0], b[1] - c[1], b[2] - c[2]};
-            return std::atan2(dot3(pa, v), dot3(pa, u)) < std::atan2(dot3(pb, v), dot3(pb, u));
-        });
-        out.push_back(std::move(cap));
+            cap.push_back(next->first);
+            const Vec3 end = next->second;
+            *next = edges.back();
+            edges.pop_back();
+            if (end == cap.front())
+                break;
+            next = std::ranges::find(edges, end, &Edge::first);
+            if (next == edges.end())
+                throw std::runtime_error("VoronoiVolume: open cut boundary");
+        } while (true);
+        if (cap.size() >= 3)
+            out.push_back(std::move(cap));
     }
     cell = std::move(out);
     return true;

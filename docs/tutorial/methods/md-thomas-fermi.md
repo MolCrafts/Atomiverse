@@ -374,12 +374,20 @@ that nearly parallel bisectors still resolve narrow cuts.
 To preserve thin slabs in long boxes, both methods solve the cutting
 plane equation for the coordinate with the largest normal component
 in magnitude. They interpolate the other coordinates along the edge.
-The CPU keeps distinct intersections on the new face, since merging
-nearby vertices can leave gaps between faces.
+Each clipped CPU face supplies an edge of the new face. Joining those
+edges at their shared endpoints takes at most \(O(k^2)\) comparisons.
+This preserves the boundary order even when distinct vertices on a
+long, thin face have the same rounded polar angle.
 
 On a projected face let \(k\) be the axis with largest \(|a_k|\) and
 \(u,v\) the remaining axes. Substitute
 \(p_k=h-(a_u p_u+a_v p_v)/a_k\), where \(h=|a|^2/(2a_k)\).
+A second bisector with normal \(b\) then has coefficient
+\((b_u a_k-b_k a_u)/a_k\) along \(u\), and similarly along \(v\).
+Fused multiply-add operations recover the rounding error in the second
+product before division. This keeps a zero coefficient exact when two
+images share the same components along \(u\) and \(k\).
+
 The area scale \(|a|/|a_k|\) times the pyramid height \(|a|/2\)
 equals \(|h|\). A projected polygon with signed shoelace sum \(S\)
 therefore contributes \(|hS|/6\) to the volume.
