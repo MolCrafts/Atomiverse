@@ -51,7 +51,7 @@ void add_bond_strain(const double (&dE_dR)[3], const double (&R)[3], double (&dE
 void add_gamma_gradient(const internal::GammaLattice& gam, const std::vector<double>& dq, bool want_forces, AccReal* fx,
                         AccReal* fy, AccReal* fz, double* dE_de)
 {
-    const std::size_t n = dq.size();
+    const std::size_t n = gam.molecular_rows().empty() ? dq.size() : gam.molecular_rows().size();
     const bool f = want_forces && fx != nullptr && fy != nullptr && fz != nullptr;
     if (!f && dE_de == nullptr)
         return;
@@ -81,15 +81,16 @@ void add_gamma_gradient(const internal::GammaLattice& gam, const std::vector<dou
 template <class Density>
 double contract_block(const linalg::RealMatrix& dH0, const linalg::RealMatrix& dS, const Density& Pa, const Density& Pb,
                       const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, int ia, int na, int ib, int nb,
-                      double shift_a, double shift_b, const internal::ShellSpin* shells)
+                      double shift_a, double shift_b, const internal::ShellSpin* shells, double p_a = 0.,
+                      double p_b = 0.)
 {
     double acc = 0;
     for (int i = 0; i < na; ++i)
     {
         for (int j = 0; j < nb; ++j)
         {
-            const double dh = dH0(i, j);
             const double ds = dS(i, j);
+            const double dh = dH0(i, j) + ((i ? p_a : 0.) + (j ? p_b : 0.)) * ds;
             double spin = 0.0;
             if (shells)
             {
@@ -143,6 +144,35 @@ void add_self_image_strain(const std::vector<const DftbElementRow*>& el, const s
 
 } // namespace
 
+double add_field(const std::array<double, 3>& field, const std::vector<double>& dq, const StorageReal* x,
+                 const StorageReal* y, const StorageReal* z, double volume, bool with_forces,
+                 std::array<std::vector<AccReal>, 3>& force, double* stress)
+{
+    if (field == std::array<double, 3>{})
+        return 0.;
+    // dq counts excess electrons. The net atomic charge is -dq. The
+    // derivative through the overlap is already in the SCC pair gradient.
+    double energy = 0.;
+    double strain[6]{};
+    for (std::size_t a = 0; a < dq.size(); ++a)
+    {
+        energy += dq[a] * field_shift(field, x[a], y[a], z[a]);
+        if (with_forces)
+        {
+            for (int k = 0; k < 3; ++k)
+                force[k][a] -= dq[a] * field[k];
+        }
+        if (stress)
+            add_bond_strain({dq[a] * field[0], dq[a] * field[1], dq[a] * field[2]}, {x[a], y[a], z[a]}, strain);
+    }
+    if (stress)
+    {
+        for (int v = 0; v < 6; ++v)
+            stress[v] -= strain[v] / volume;
+    }
+    return energy;
+}
+
 template <class Density>
 void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
                             const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
@@ -151,15 +181,21 @@ void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& 
                             const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx, AccReal* fy,
                             AccReal* fz, bool want_forces, double* stress_voigt /* nullable, length 6 */,
                             const Density& Pa, const Density& Pb, const internal::ShellSpin* shells,
-                            const double* field)
+                            const std::array<double, 3>& field, const double* atomic_shift)
 {
     // In resolved mode contract_block adds ±(W m) at the two AO endpoints.
-    // The charge potential remains common to every shell on the atom.
+    // Use the s shift as the common part. Each p endpoint contributes
+    // half the difference to the overlap derivative, for both spins.
+    std::vector<double> p_shift(n_at, 0.);
     std::vector<double> eps_at_a(static_cast<std::size_t>(n_at), 0.0);
     std::vector<double> eps_at_b(static_cast<std::size_t>(n_at), 0.0);
     for (int a = 0; a < n_at; ++a)
     {
-        const double shift = gam.potential(dq, a) + (field ? field[a] : 0.);
+        const int site = gam.first_site(a);
+        const double s_shift = gam.potential(dq, site);
+        if (gam.first_site(a + 1) > site + 1)
+            p_shift[a] = 0.5 * (gam.potential(dq, site + 1) - s_shift);
+        const double shift = s_shift + field_shift(field, x[a], y[a], z[a]) + (atomic_shift ? atomic_shift[a] : 0.);
         const double vs = shells ? 0.0 : spin_w_ev[static_cast<std::size_t>(a)] * mspin[static_cast<std::size_t>(a)];
         eps_at_a[static_cast<std::size_t>(a)] = shift + vs;
         eps_at_b[static_cast<std::size_t>(a)] = shift - vs;
@@ -188,7 +224,7 @@ void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& 
         const auto xa = static_cast<double>(x[a]);
         const auto ya = static_cast<double>(y[a]);
         const auto za = static_cast<double>(z[a]);
-        for (int b = a + 1; b < n_at; ++b)
+        for (int b : gam.upper_neighbors(a))
         {
             const auto& eb = *el[static_cast<std::size_t>(b)];
             const int ib = ao0[static_cast<std::size_t>(b)];
@@ -220,8 +256,8 @@ void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& 
                     internal::MioSketchPair{ea, eb}.set_block_derivative(dx, dy, dz, r, dH0, dS, 0, 0);
                     for (int k = 0; k < 3; ++k)
                     {
-                        const double acc =
-                            contract_block(dH0[k], dS[k], Pa, Pb, Wa, Wb, ia, na, ib, nb, shift_a, shift_b, shells);
+                        const double acc = contract_block(dH0[k], dS[k], Pa, Pb, Wa, Wb, ia, na, ib, nb, shift_a,
+                                                          shift_b, shells, p_shift[a], p_shift[b]);
                         // Factor 2: only the A–B upper block is contracted.
                         F_a[k] += 2.0 * acc;
                     }
@@ -285,7 +321,8 @@ template void analytic_forces_stress(int n_at, const std::vector<const DftbEleme
                                      const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx,
                                      AccReal* fy, AccReal* fz, bool want_forces, double* stress_voigt,
                                      const linalg::RealMatrix& Pa, const linalg::RealMatrix& Pb,
-                                     const internal::ShellSpin* shells, const double* field);
+                                     const internal::ShellSpin* shells, const std::array<double, 3>& field,
+                                     const double* atomic_shift);
 template void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& el,
                                      const std::vector<int>& ao0, const int* type, const StorageReal* x,
                                      const StorageReal* y, const StorageReal* z, const cpu::Box& box,
@@ -294,7 +331,7 @@ template void analytic_forces_stress(int n_at, const std::vector<const DftbEleme
                                      const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx,
                                      AccReal* fy, AccReal* fz, bool want_forces, double* stress_voigt,
                                      const HalfDensity& Pa, const HalfDensity& Pb, const internal::ShellSpin* shells,
-                                     const double* field);
+                                     const std::array<double, 3>& field, const double* atomic_shift);
 
 namespace
 {

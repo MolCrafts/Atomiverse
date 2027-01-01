@@ -106,7 +106,7 @@ internal::GammaLattice build_gamma(const std::vector<const DftbElementRow*>& el,
 
 void build_h0_s(int n_at, int n_ao, const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
                 const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-                bool periodic, linalg::RealMatrix& H0, linalg::RealMatrix& S)
+                bool periodic, linalg::RealMatrix& H0, linalg::RealMatrix& S, const std::vector<std::vector<int>>& rows)
 {
     H0.resize({static_cast<std::size_t>(n_ao), static_cast<std::size_t>(n_ao)});
     S.resize(H0.shape());
@@ -145,8 +145,10 @@ void build_h0_s(int n_at, int n_ao, const std::vector<const DftbElementRow*>& el
         const auto xa = static_cast<double>(x[a]);
         const auto ya = static_cast<double>(y[a]);
         const auto za = static_cast<double>(z[a]);
-        for (int b = 0; b < n_at; ++b)
+        const int count = rows.empty() ? n_at : static_cast<int>(rows[a].size());
+        for (int k = 0; k < count; ++k)
         {
+            const int b = rows.empty() ? k : rows[a][k];
             const auto& eb = *el[static_cast<std::size_t>(b)];
             const int ib = ao0[static_cast<std::size_t>(b)];
             const auto xb = static_cast<double>(x[b]);
@@ -168,7 +170,8 @@ void build_h0_s(int n_at, int n_ao, const std::vector<const DftbElementRow*>& el
 }
 
 double repulsive_energy(int n_at, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
-                        const cpu::Box& box, const std::vector<const DftbElementRow*>& el, bool periodic)
+                        const cpu::Box& box, const std::vector<const DftbElementRow*>& el, bool periodic,
+                        const std::vector<std::vector<int>>& rows)
 {
     const auto images = lattice_images_for(box, el, periodic);
     double e_rep = 0;
@@ -178,8 +181,10 @@ double repulsive_energy(int n_at, const int* type, const StorageReal* x, const S
         const auto xa = static_cast<double>(x[a]);
         const auto ya = static_cast<double>(y[a]);
         const auto za = static_cast<double>(z[a]);
-        for (int b = 0; b < n_at; ++b)
+        const int count = rows.empty() ? n_at : static_cast<int>(rows[a].size());
+        for (int k = 0; k < count; ++k)
         {
+            const int b = rows.empty() ? k : rows[a][k];
             const auto& eb = *el[static_cast<std::size_t>(b)];
             const auto xb = static_cast<double>(x[b]);
             const auto yb = static_cast<double>(y[b]);

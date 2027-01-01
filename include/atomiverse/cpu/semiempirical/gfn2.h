@@ -56,6 +56,13 @@ class GFN2 : public cpu::Semiempirical,
     explicit GFN2(int charge = 0, int multiplicity = 1, DftbBoundary boundary = DftbBoundary::cluster,
                   double spin_scale = 0.);
 
+    /// @brief Replace the collinear spin interaction without changing the multiplicity.
+    /// @param scale Finite, dimensionless multiplier of the shell spin constants.
+    ///        One gives the full interaction. Zero restores shared spatial orbitals.
+    /// @throws std::invalid_argument for a nonfinite scale or nonzero lattice coupling.
+    /// @throws std::logic_error if switching orbital layouts between build and destroy.
+    void set_spin_polarization(double scale);
+
     /// @brief Scale of the collinear spin interaction on isolated molecules.
     /// @return Dimensionless multiplier of the shell spin constants.
     [[nodiscard]] double spin_scale() const { return spin_scale_; }
@@ -112,6 +119,7 @@ class GFN2 : public cpu::Semiempirical,
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
   private:
+    void clear_results_() override;
     [[nodiscard]] std::optional<double> native_neighbor_cutoff_() const override;
     struct SolveOut;
     struct Evaluation;
