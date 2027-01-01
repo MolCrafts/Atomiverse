@@ -13,6 +13,8 @@ dftb2/shell-resolved-scc.md.inc
 
 dftb2/d4-dispersion.md.inc
 
+dftb2/lc-dftb.md.inc
+
 dftb2/onsite-correction.md.inc
 
 dftb2/water-dynamics.md.inc
