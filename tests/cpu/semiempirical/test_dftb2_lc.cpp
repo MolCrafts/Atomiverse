@@ -19,12 +19,13 @@ struct Site
     double x, y, z = 0.;
 };
 
-// DFTB+ 26.1, parser 8, GenFormat cluster [Angstrom], OB2 1-1 base,
+// DFTB+ 26.1, parser 8, TypesAndCoordinates [Bohr], OB2 1-1 base,
 // H=s, C/N/O=p, restricted 0 K, RangeSeparated=LC { Screening=MatrixBased {} },
 // Broyden, 250 cycles, SCC 1e-10 e. detailed.out Total energy and Energy Fock
 // [Ha, 10 decimals], Atomic gross charges [e, 8 decimals], results.tag frontier
-// eigenvalues [Ha]. Fixed absolute limits include output rounding and the
-// conversion of the input coordinates to Bohr.
+// eigenvalues [Ha]. Multiply the sites below [Angstrom] by 1.8897261245650618
+// to match the length conversion exactly. The fixed absolute limits cover
+// output rounding and the matched SCC tolerance.
 void check(DFTB2& model, const std::vector<Site>& sites, double total, double exchange, double homo, double lumo,
            const std::vector<double>& charges)
 {
@@ -64,17 +65,17 @@ TEST(DFTB2, CalcEnergyRangeSeparatedPolyenes)
                             {1, 1.16047404107115, 1.76},
                             {6, 2.42487113059643, -.06},
                             {7, 3.42946059898638, -.64}};
-    check(model, sites, -13.7227390116, -.5331591154, -.304917338374756, .0437112990058283,
-          {-.40405148, .21851122, .22416309, .13365462, .07569906, -.21024884, .09114587, .21089435, -.33976790});
+    check(model, sites, -13.7227390031, -.5331591040, -.304917339261625, .0437112553617958,
+          {-.40405151, .21851122, .22416310, .13365462, .07569907, -.21024882, .09114587, .21089433, -.33976788});
     sites.pop_back();
     sites.insert(sites.end(), {{1, 2.42487113059643, -1.15},
                                {6, 3.58534517166758, .61},
                                {1, 3.58534517166758, 1.7},
                                {6, 4.84974226119286, -.12},
                                {7, 5.85433172958281, -.7}});
-    check(model, sites, -18.7790315620, -.7561105389, -.287057003889327, .00354750429191264,
-          {-.39850936, .21625915, .22376568, .12292456, .06867254, -.22573663, .07937037, -.01276389, .07404569,
-           -.11272780, .08789670, .20659119, -.32978820});
+    check(model, sites, -18.7790315617, -.7561105193, -.287057006371982, .00354747050949522,
+          {-.39850939, .21625915, .22376569, .12292455, .06867254, -.22573661, .07937037, -.01276389, .07404569,
+           -.11272779, .08789671, .20659116, -.32978818});
 }
 
 TEST(DFTB2, CalcEnergyRangeSeparatedAmmoniaFormaldehyde)
@@ -85,12 +86,12 @@ TEST(DFTB2, CalcEnergyRangeSeparatedAmmoniaFormaldehyde)
     model.set_max_iter(250);
     std::vector<Site> sites{{7, 0, 0}, {1, -.38, .94}, {1, -.38, -.47, .81}, {1, -.38, -.47, -.81},
                             {6, 5, 0}, {8, 6.21, 0},   {1, 4.44, .94},       {1, 4.44, -.94}};
-    check(model, sites, -11.0229333911, -.3016131006, -.317721321537666, .0388683249045515,
-          {-.59157658, .19711933, .19722863, .19722863, .30274022, -.36172748, .02949246, .02949478});
+    check(model, sites, -11.0229333951, -.3016130977, -.317721334666099, .0388682792168479,
+          {-.59157656, .19711933, .19722863, .19722863, .30274021, -.36172750, .02949247, .02949479});
     for (int a = 4; a < 8; ++a)
         sites[a].x += 4.;
-    check(model, sites, -11.0223380285, -.3017242244, -.321020037732911, .0355037292030023,
-          {-.58818642, .19599119, .19609761, .19609761, .30109240, -.35826609, .02858691, .02858677});
+    check(model, sites, -11.0223380325, -.3017242216, -.321020050542466, .035503683798531,
+          {-.58818640, .19599119, .19609761, .19609761, .30109240, -.35826611, .02858692, .02858678});
 }
 
 TEST(DFTB2, SetRangeSeparationRequiresMatchedTablesAndRestrictedCluster)
