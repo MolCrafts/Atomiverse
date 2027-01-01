@@ -2895,8 +2895,7 @@ void GFN2::launch(const LaunchContext& ctx)
     // vectors were back-transformed. Undo the parameter conversion for spectra.
     const auto& levels = evaluation_->alpha_channel.energies;
     orbital_energies_.resize(levels.size());
-    std::transform(levels.begin(), levels.end(), orbital_energies_.begin(),
-                   [](double eh) { return eh / kXtbEvInHartree; });
+    std::ranges::transform(levels, orbital_energies_.begin(), [](double eh) { return eh / kXtbEvInHartree; });
     occupations_ = evaluation_->occupations;
     entropy_ = evaluation_->entropy;
     internal_energy_ = out.energy_eh * units::kHartreeInEv;
