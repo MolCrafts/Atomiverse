@@ -809,9 +809,6 @@ ImageBlocks band_blocks(const Frame& frame, bool mio, std::span<const double> ch
     FramePairs pairs(frame, neighbor);
     const auto ctx = pairs.context();
     const internal::DftbImages images(ctx, reach);
-    const auto x = ctx.frame.span(kAtom_x);
-    const auto y = ctx.frame.span(kAtom_y);
-    const auto z = ctx.frame.span(kAtom_z);
     const auto species = frame.span(kAtom_atomic_number);
     const auto n = static_cast<std::size_t>(offsets.back());
     const double unit = mio ? 1. : units::kHartreeInEv;
@@ -856,11 +853,7 @@ ImageBlocks band_blocks(const Frame& frame, bool mio, std::span<const double> ch
                 internal::fill_sk_block_3ob(internal::element_3ob(za), internal::element_3ob(zb), za, zb, scale * dx,
                                             scale * dy, scale * dz, scale * r, h, s, 0, 4);
             }
-            const auto t = frame.box.to_fractional({dx + x[a] - x[b], dy + y[a] - y[b], dz + z[a] - z[b]});
-            std::array<int, 3> image{};
-            for (int k = 0; k < 3; ++k)
-                image[k] = static_cast<int>(std::round(t[k]));
-            auto& entries = blocks[image];
+            auto& entries = blocks[images.translation(a, b, dx, dy, dz)];
             for (int i = offsets[a]; i < offsets[a + 1]; ++i)
             {
                 for (int j = offsets[b]; j < offsets[b + 1] && j <= i; ++j)
@@ -881,7 +874,8 @@ void DFTB2::Workspace::freeze_bands(const Frame& frame, const internal::GammaLat
 {
     const int count = frame.nlocal();
     auto& snapshot = band_frame.emplace(count);
-    snapshot.box = frame.box;
+    // The lattice Hamiltonian sums images in all three directions.
+    snapshot.box = Box(frame.box.cell());
     for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         std::copy_n(frame.span(key).data(), count, snapshot.span(key).data());
     std::copy_n(frame.span(kAtom_atomic_number).data(), count, snapshot.span(kAtom_atomic_number).data());

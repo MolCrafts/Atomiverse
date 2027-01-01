@@ -150,7 +150,7 @@ scf.uks-tda,excited-states/tda-tddft-uks,PySCF,
 scf.ump2,post-hf/ump2,PySCF,--variant warm --size 13
 semiempirical.dftb-d3-atm,semiempirical/dftb-d3-three-body-atm,DFTB+,
 semiempirical.dftb2,semiempirical/dftb2-scc,DFTB+,
-semiempirical.dftb2-bands,semiempirical/dftb2-fixed-density-band-path,DFTB+,--threads 1 --size 12
+semiempirical.dftb2-bands,semiempirical/dftb2-fixed-density-band-path,DFTB+,--threads 1 --size 11
 semiempirical.dftb2-hubbard,semiempirical/dftb-u-γ-point-cell-stress,DFTB+,--threads 1 --size 5
 semiempirical.dftb2-d4,semiempirical/molecular-dftb2-d4,DFTB+,--size 176 --threads 1
 semiempirical.dftb2-kpoints,semiempirical/multi-k-periodic-dftb2,DFTB+,

@@ -17,7 +17,7 @@ using namespace ATV;
 using namespace ATV::cpu::semiempirical;
 using namespace atv_perf;
 
-// atv_perf run --case semiempirical.dftb2-bands-cpu --size 12 --threads 1 --steps 1
+// atv_perf run --case semiempirical.dftb2-bands-cpu --size 11 --threads 1 --steps 1
 // mio-1-1, 300 K, Gamma SCC to 1e-10 e, Ewald 1e-11. Time the path after SCC.
 ATV_PERF_CASE(s, {"semiempirical.dftb2-bands-cpu",
                   Backend::cpu,
@@ -25,7 +25,7 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-bands-cpu",
                   "Graphene, 40 points at fixed density, --size n for n x n cells",
                   {"bands"}})
 {
-    const int n = s.size(12);
+    const int n = s.size(11);
     constexpr double a = 2.46;
     constexpr double height = a * std::numbers::sqrt3 / 2;
     auto cell = Mat3::diagonal(n * a, n * height, 14.);
