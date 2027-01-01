@@ -524,6 +524,11 @@ void GFN2::set_electric_field(const std::array<double, 3>& field)
         throw std::invalid_argument("GFN2: a nonzero electric field requires cluster boundary");
     electric_field_ = field;
     clear_results_();
+}
+
+void GFN2::clear_results_()
+{
+    Semiempirical::clear_results_();
     mutable_scc_iterations_() = 0;
     scc_residual_ = 0;
 }
@@ -572,13 +577,13 @@ struct GFN2::Evaluation
     std::vector<int> sh0 = std::vector<int>(nat + 1, 0);
     int n_ao = 0;
     int n_sh = 0;
-    int n_paired = 0;
-    int n_occ = 0;
+    int& n_paired = m.n_paired_;
+    int& n_occ = m.n_occ_;
     int n_virt = 0;
     std::vector<std::array<double, 3>> xyz; ///< Positions [Bohr].
     std::vector<Shell> shells;
     std::vector<int> ao_shell;
-    std::vector<int> ao_atom;
+    std::vector<int>& ao_atom = m.ao_atom_;
     std::vector<double> cn;
     std::vector<double> selfe;
     std::vector<double> hardness;
@@ -594,10 +599,12 @@ struct GFN2::Evaluation
     linalg::RealMatrix& H0 = m.core_;
     struct Channel
     {
-        linalg::RealMatrix fock, orbitals, reference;
+        explicit Channel(linalg::RealMatrix& coefficients) : orbitals(coefficients) {}
+        linalg::RealMatrix& orbitals;
+        linalg::RealMatrix fock, reference;
         linalg::RealVector energies;
     };
-    Channel alpha_channel, beta_channel;
+    Channel alpha_channel{m.alpha_}, beta_channel{m.beta_};
     linalg::RealMatrix difference;
     std::vector<double> spin_shift;
     [[nodiscard]] bool polarized() const { return m.spin_scale_ != 0.; }
@@ -2498,6 +2505,50 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
     return out;
 }
 
+std::vector<double> GFN2::last_bond_orders() const
+{
+    const auto atoms = last_charges().size();
+    std::vector<double> orders(atoms * atoms);
+    if (atoms == 0 || n_occ_ == 0)
+        return orders;
+
+    // Mayer extension of the Wiberg index in a nonorthogonal basis.
+    // The SCC density is tiled for local integrals. Form the full Pσ S
+    // as Cσ (S Cσ)ᵀ here so even distant orbital blocks contribute.
+    const auto n = ao_atom_.size();
+    const int dim = static_cast<int>(n);
+    linalg::RealMatrix sc({n, static_cast<std::size_t>(n_occ_)});
+    linalg::RealMatrix ps({n, n});
+    const auto accumulate = [&](const linalg::RealMatrix& c, int occupied, double weight) {
+        using linalg::internal::gemm;
+        gemm('N', 'N', dim, occupied, dim, 1., overlap_.data(), dim, c.data(), dim, 0., sc.data(), dim);
+        gemm('N', 'T', dim, dim, occupied, 1., c.data(), dim, sc.data(), dim, 0., ps.data(), dim);
+        for (std::size_t mu = 0; mu < n; ++mu)
+        {
+            const auto a = static_cast<std::size_t>(ao_atom_[mu]);
+            for (std::size_t nu = 0; nu < mu; ++nu)
+            {
+                const auto b = static_cast<std::size_t>(ao_atom_[nu]);
+                if (a == b)
+                    continue;
+                const double term = weight * ps(mu, nu) * ps(nu, mu);
+                orders[a * atoms + b] += term;
+                orders[b * atoms + a] += term;
+            }
+        }
+    };
+    // 2 (Wα + Wβ) includes the spin density even for shared orbitals.
+    if (spin_scale_ == 0. && n_occ_ == n_paired_)
+        accumulate(alpha_, n_occ_, 4.);
+    else
+    {
+        accumulate(alpha_, n_occ_, 2.);
+        if (n_paired_)
+            accumulate(spin_scale_ == 0. ? alpha_ : beta_, n_paired_, 2.);
+    }
+    return orders;
+}
+
 void GFN2::destroy(const DestroyContext& ctx)
 {
     if (evaluation_ && evaluation_->scc.execution_plan())
@@ -2568,6 +2619,7 @@ std::array<double, 6> GFN2::calc_stress(Frame& frame)
 
 void GFN2::build(const BuildContext& ctx)
 {
+    clear_results_();
     if (provides_system_stress())
     {
         if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
@@ -2626,17 +2678,18 @@ void GFN2::build(const BuildContext& ctx)
 
 void GFN2::invalidate_inputs(InputChange changes, const BuildContext& ctx)
 {
+    clear_results_();
     if (evaluation_ && evaluation_->lattice && has_input_change(changes, InputChange::Cell))
         evaluation_->lattice->prepare(ctx.frame.box);
 }
 
 void GFN2::launch(const LaunchContext& ctx)
 {
+    clear_results_();
     std::optional<cpu::internal::OpenPositions> open;
     if (!provides_system_stress())
         open.emplace(ctx.frame);
 
-    clear_results_();
     auto& f = ctx.frame;
     if (f.nlocal() < 1)
         throw std::invalid_argument("GFN2: empty frame");

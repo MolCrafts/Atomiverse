@@ -84,6 +84,19 @@ class GpwBerry(Case):
         return berry.compute(method, frame)
 
 
+class Gfn2Wiberg(Case):
+    """Dimensionless bond orders in the two atom indices of the input Frame."""
+
+    name = "gfn2-wiberg"
+    needs = ("ATV_BUILD_SEMIEMPIRICAL",)
+
+    def orders(self, system):
+        method = atv.semiempirical.GFN2()
+        method.set_convergence(2e-9)
+        method.calc_energy(system.frame())
+        return method.last_bond_orders()
+
+
 class OrbitalTransfer(Case):
     """Occupied neutral water orbitals in two different AO spaces."""
 
