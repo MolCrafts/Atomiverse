@@ -1,7 +1,7 @@
 # Examples
 
 Each example shows one concept of the public API and runs as a normal user
-program. Examples demonstrate usage only: timing lives in
+program. Examples demonstrate usage only, with the one exception below. Timing lives in
 [`benchmarks/`](../benchmarks/README.md), and checks against physical principles live in [`regressions/`](../regressions/README.md).
 
 | Directory | Audience | How it runs |
@@ -10,6 +10,7 @@ program. Examples demonstrate usage only: timing lives in
 | [`python/`](python/) | Python API (`import atomiverse`) | `python examples/python/<script>.py` |
 | [`cli/`](cli/) | `atomiverse -in` input decks | `atomiverse -in examples/cli/in.lj` |
 | [`extensions/`](extensions/) | Out-of-tree projects against an installed Atomiverse | their own CMake project (`find_package(Atomiverse)`) |
+| [Hydrogen and diazene](literature/hf-hydrogen-diazene/README.md) | Reconstruct published RHF scans with the public C++ API | HF and examples enabled, target `hf_hydrogen_diazene` |
 
 ## C++ (`cpp/`)
 
@@ -67,3 +68,8 @@ tree, so a new directory here needs no other registration.
 3. No comparisons against other engines and no recorded results here.
 4. Add a row to the table above and link it from the tutorial chapter that
    explains the concept.
+
+The reviewed hydrogen and diazene literature example is the sole exception.
+It has its own HF-gated directory and may include the cited inputs, a compact
+independent reference table, checks, a plot recipe and a reviewed comparison.
+Keep raw runs, reference drivers and timing logs outside the repository.
