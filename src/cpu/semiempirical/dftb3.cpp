@@ -656,8 +656,8 @@ void DFTB3::calc_forces(Frame& frame) { evaluate_(frame, true, nullptr); }
 
 std::array<double, 6> DFTB3::calc_stress(Frame& frame)
 {
-    if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice || mesh_)
-        throw std::invalid_argument("DFTB3: stress requires a ThreeOb lattice at Gamma");
+    if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice)
+        throw std::invalid_argument("DFTB3: stress requires a ThreeOb lattice");
     std::array<double, 6> stress{};
     evaluate_(frame, false, nullptr, &stress);
     return stress;
@@ -710,6 +710,8 @@ void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ct
     if (boundary_ == DftbBoundary::cluster)
         open.emplace(f);
     clear_results_();
+    occupations_.clear();
+    entropy_ = 0.;
     const auto& derivatives = require_derivatives_(f);
     auto publish_energy = [&](double value) {
         auto& energy = f.meta.get(kEnergy);

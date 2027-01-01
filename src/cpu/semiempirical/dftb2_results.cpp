@@ -33,6 +33,8 @@ void DFTB2::invalidate_results()
 {
     workspace_->band_frame.reset();
     clear_results_();
+    e_exchange_ = 0.;
+    gap_.reset();
     workspace_->e_gb = workspace_->e_surface = 0.;
     e_disp_ = 0.;
     e_u_ = 0.;

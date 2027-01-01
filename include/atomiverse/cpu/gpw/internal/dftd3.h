@@ -37,6 +37,7 @@
 
 namespace ATV::cpu
 {
+class Box;
 class Frame;
 struct LaunchContext;
 class NearestPairs;
@@ -90,7 +91,9 @@ struct AtmWorkspace
     /// @param cutoff Maximum triangle edge [Bohr].
     void resize(int n, const double* cell, double cutoff = 40.);
     /// @brief Add triangles through the squared edge cutoff [Bohr²] and optionally their derivatives.
-    void accumulate(double cutoff2, D3Result& result, std::vector<double>& adjoint, bool gradients);
+    /// @param box Lattice [Å] for edges joining two images of one atom in a neighbor list.
+    void accumulate(double cutoff2, D3Result& result, std::vector<double>& adjoint, bool gradients,
+                    const Box* box = nullptr);
 };
 
 /// @brief Grimme D3(BJ) over a full periodic neighbor list.

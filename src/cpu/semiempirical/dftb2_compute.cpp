@@ -8,7 +8,6 @@
 #include <cmath>
 #include <cstddef>
 #include <functional>
-#include <limits>
 #include <optional>
 #include <stdexcept>
 
@@ -18,7 +17,7 @@
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
-#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "dftb_molecular_rows.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -44,42 +43,6 @@ double checked_extent(const Frame& f)
     return extent;
 }
 
-// The molecular Coulomb terms need every atom, even beyond the SK cutoffs.
-// Share one full list on unwrapped positions, separate from periodic images.
-class MolecularRows
-{
-  public:
-    MolecularRows(bool needed, const Frame& frame, const LaunchContext* mounted) : context_(mounted)
-    {
-        if (!needed || mounted)
-            return;
-        const int n = frame.nlocal();
-        Frame positions(n);
-        positions.box = Box{};
-        double diameter2 = 0.;
-        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-        {
-            const auto* column = frame.span(key).data();
-            std::copy_n(column, n, positions.span(key).data());
-            const auto [lo, hi] = std::minmax_element(column, column + n);
-            const double span = static_cast<double>(*hi) - *lo;
-            diameter2 += span * span;
-        }
-        provider_.emplace(std::sqrt(diameter2) * 1.001 + .01, .01);
-        snapshot_.emplace(positions, *provider_);
-        context_ = &local_.emplace(snapshot_->context());
-    }
-
-    [[nodiscard]] const LaunchContext* context() const { return context_; }
-    [[nodiscard]] const PairList* list() const { return context_ ? context_->runtime.md.full_pair_list : nullptr; }
-
-  private:
-    std::optional<NeighborList<>> provider_;
-    std::optional<FramePairs> snapshot_;
-    std::optional<LaunchContext> local_;
-    const LaunchContext* context_;
-};
-
 // Both sums borrow the same list. A standalone snapshot owns the wrapped
 // positions and their images until the last dispersion derivative is read.
 class PeriodicRows
@@ -92,9 +55,7 @@ class PeriodicRows
             return;
         if (!mounted)
         {
-            // Pad only the candidate radius because the cell list has a strict distance bound.
-            const double pad = 16 * std::numeric_limits<StorageReal>::epsilon() * std::max(reach_, extent);
-            snapshot_.emplace(frame, reach_ + pad, NeighborListMode::Full);
+            snapshot_.emplace(frame, internal::DftbImages::snapshot_reach(reach_, extent), NeighborListMode::Full);
             context_ = &local_.emplace(snapshot_->context());
             return;
         }
@@ -116,6 +77,13 @@ class PeriodicRows
     std::optional<LaunchContext> local_;
 };
 } // namespace
+
+bool DFTB2::molecular_scc_rows() const
+{
+    // The basis is known after build, before the runtime configures full rows.
+    return range_separation_ || imported_set() != nullptr || shell_resolved_scc_ || workspace_->has_d_shell ||
+           (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
+}
 
 void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_step, const LaunchContext* mounted)
 {
@@ -177,13 +145,17 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double* guess_dq = warm ? w.prediction.data() : nullptr;
     const double* guess_spin = warm ? guess_dq + w.charge_count() : nullptr;
 
-    const bool molecular_scc = shell_resolved_scc_ || (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
-    const MolecularRows molecule(molecular_scc || w.solvent, f, mounted);
+    const bool molecular_scc = molecular_scc_rows();
+    const internal::MolecularRows molecule(molecular_scc || w.solvent, f, mounted);
     if (w.solvent)
         w.reaction.prepare(f, *w.solvent, molecule.context());
     const auto* neighbors = molecular_scc ? molecule.list() : nullptr;
     const PeriodicRows rows(*this, f, extent, mounted);
-    if (sk_set_ == DftbSkSet::ThreeOb)
+    if (range_separation_)
+    {
+        set_energy_ev_(w.launch_lc(f, molecule.context(), terms, host, want_forces, want_stress));
+    }
+    else if (sk_set_ != DftbSkSet::MioSketch)
     {
         std::optional<internal::DftbImages> images;
         if (lattice_bc)

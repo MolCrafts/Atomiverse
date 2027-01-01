@@ -14,6 +14,8 @@ namespace ATV::cpu::semiempirical
 {
 void DFTB2::set_shell_resolved_scc(bool enabled)
 {
+    if (enabled && range_separation_)
+        throw std::invalid_argument("LC-DFTB requires atomic SCC");
     if (enabled == shell_resolved_scc_)
         return;
     if (enabled && (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster || onsite_))
@@ -30,6 +32,8 @@ void DFTB2::set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_
     if (!std::ranges::all_of(u_eff, [](double u) { return u >= 0.0 && std::isfinite(u); }))
         throw std::invalid_argument("DFTB2: u_eff must be finite and >= 0 eV");
     const bool hubbard = std::ranges::any_of(u_eff, [](double u) { return u > 0.0; });
+    if (range_separation_ && (hubbard || shell_resolved || !w_ha.empty()))
+        throw std::invalid_argument("LC-DFTB does not support spin or u_eff");
     if (hubbard && solvation())
         throw std::invalid_argument("DFTB2: remove GBSA before setting u_eff");
     if (hubbard && onsite_)
