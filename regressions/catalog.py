@@ -776,6 +776,12 @@ def _dhf_gaunt(frame):
     return method.calc_energy(frame).energy_ha * HARTREE
 
 
+def _dftb2_d4():
+    method = dftb2_3ob_charge()
+    method.set_dispersion(atv.semiempirical.DftbD4(three_body=True))
+    return method
+
+
 def _dftb_d3(three_body: bool):
     method = dftb2("lattice")
     # Keep the finite differences between the image shells at 8.106 and 8.197 Å.
@@ -3348,6 +3354,7 @@ METHODS = [
     Method("dftb2-shell-scc", water, evaluator(dftb2_shell_scc), _ISOLATED, (_SQM,)),
     Method("dftb2-onsite", water, evaluator(dftb2_onsite), _ISOLATED, (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
+    Method("dftb2-d4", methanoate, evaluator(_dftb2_d4), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-d3-bj", _skew_water, evaluator(lambda: _dftb_d3(False)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d3-atm", _skew_water, evaluator(lambda: _dftb_d3(True)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb3", water, evaluator(dftb3), _ISOLATED, (_SQM,)),

@@ -60,9 +60,30 @@ void DFTB2::set_ewald(double cutoff, double accuracy)
     reset_predictor();
 }
 
-void DFTB2::set_dispersion(std::optional<DftbD3> d3)
+void DFTB2::set_dispersion(std::optional<Dispersion> correction)
 {
-    if (d3)
+    if (auto* params = correction ? std::get_if<DftbD4>(&*correction) : nullptr)
+    {
+        if (boundary_ != DftbBoundary::cluster)
+            throw std::invalid_argument("DFTB2: molecular D4 requires boundary=cluster");
+        // DFTB-D4(BJ), DOI 10.1063/1.5143190. The ATM and pair-only fits differ.
+        struct Fit
+        {
+            double s8, a1, a2;
+        };
+        constexpr Fit mio[]{{1.1948145, 0.6074567, 4.9336133}, {1.2916225, 0.5965326, 4.8778602}};
+        constexpr Fit three_ob[]{{0.4727337, 0.5467502, 4.4955068}, {0.6635015, 0.5523240, 4.3537076}};
+        const auto& fit = (sk_set_ == DftbSkSet::MioSketch ? mio : three_ob)[params->three_body];
+        params->s8 = params->s8.value_or(fit.s8);
+        params->a1 = params->a1.value_or(fit.a1);
+        params->a2 = params->a2.value_or(fit.a2);
+        for (double value : {params->s6, *params->s8, *params->a1, *params->a2})
+        {
+            if (!std::isfinite(value))
+                throw std::invalid_argument("DFTB2: the D4 damping parameters must be finite");
+        }
+    }
+    else if (const auto* d3 = correction ? std::get_if<DftbD3>(&*correction) : nullptr)
     {
         if (!(d3->cutoff > 0.0) || !std::isfinite(d3->cutoff))
             throw std::invalid_argument("DFTB2: the D3 cutoff must be finite and > 0");
@@ -76,7 +97,8 @@ void DFTB2::set_dispersion(std::optional<DftbD3> d3)
         if (d3->periodic && electronic_temperature_ > 0)
             throw std::invalid_argument("DFTB2: a positive electronic_temperature needs cluster D3");
     }
-    dispersion_ = d3;
+    dispersion_ = correction;
+    invalidate_results();
     workspace_->dispersion_params = nullptr;
 }
 
@@ -150,6 +172,7 @@ std::array<double, 6> DFTB2::last_stress() const
 void DFTB2::invalidate_results()
 {
     clear_results_();
+    e_disp_ = 0.;
     occupations_.clear();
     entropy_ = internal_energy_ = 0;
     last_dq_.clear();
@@ -665,24 +688,10 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
             w.hubbard_forces(f, spin_w_ev, host, neighbors);
     }
 
-    // Optional Grimme D3(BJ): geometry-only additive correction (no SCC re-entry).
-    e_disp_ = 0.0;
-    if (dispersion_)
-    {
-        if (dispersion_->periodic)
-            open.reset(); // Mounted image displacements use wrapped owned rows.
-        e_disp_ = w.add_dispersion(f, *dispersion_, want_forces, want_stress, rows.context());
-        set_energy_ev_(energy_ev_() + e_disp_);
-    }
-
-    // Γ, multi-k and D3 vary both off-diagonal strain entries together.
-    // Each paired derivative gives twice the mechanical shear stress.
-    if (want_stress)
-    {
-        for (std::size_t v = 3; v < last_stress_.size(); ++v)
-            last_stress_[v] *= 0.5;
-    }
-
+    if (d3() && d3()->periodic)
+        open.reset(); // Mounted image displacements use wrapped owned rows.
+    e_disp_ = w.finish_dispersion(f, want_forces, want_stress, rows.context());
+    set_energy_ev_(energy_ev_() + e_disp_);
     internal_energy_ = energy_ev_();
     if (w.periodic_filling)
     {

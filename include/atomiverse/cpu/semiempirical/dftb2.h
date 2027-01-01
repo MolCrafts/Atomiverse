@@ -8,6 +8,7 @@
 #include <span>
 #include <string>
 #include <utility>
+#include <variant>
 #include <vector>
 
 #include "atomiverse/cpu/component/neighbor_protocol.h"
@@ -95,7 +96,21 @@ struct DftbD3
     double a2 = 3.6017;
 };
 
-/// @brief SCC-DFTB2 energy (+ optional D3 dispersion, nuclear forces, cell
+/// @brief Molecular D4(BJ) with EEQ2019 charges constrained to the molecular charge.
+///
+/// Unspecified coefficients take the mio or 3ob fit for the selected terms
+/// (DOI 10.1063/1.5143190). Coordination, pair and triple cutoffs are
+/// 30, 60 and 40 Bohr. The EEQ Coulomb matrix has no distance cutoff.
+struct DftbD4
+{
+    bool three_body = false;  ///< Include neutral Axilrod-Teller-Muto triples (s9 = 1).
+    double s6 = 1.;           ///< C6 scale (dimensionless).
+    std::optional<double> s8; ///< C8 scale (dimensionless).
+    std::optional<double> a1; ///< BJ radius scale (dimensionless).
+    std::optional<double> a2; ///< BJ radius offset [Bohr].
+};
+
+/// @brief SCC-DFTB2 energy (+ optional D3 or D4 dispersion, nuclear forces, cell
 ///        stress) for H/C/N/O.
 ///
 /// Self-consistent-charge DFTB2 (Elstner et al., Phys. Rev. B **58**, 7260
@@ -126,6 +141,11 @@ struct DftbD3
 ///   undamped second-order charge interaction by Ewald and include self-images
 ///   in the analytic cell stress. An attached run needs a full NeighborList
 ///   covering neighbor_cutoff().
+///
+/// For a cluster, `set_dispersion(DftbD4{})` adds the D4 energy, analytic
+/// forces (including charge response) and virial after SCC. The Mulliken
+/// charges are unchanged. A mounted calculation needs a full NeighborList
+/// spanning the molecule. Standalone calls provide it automatically.
 ///
 /// Optional **Grimme DFT-D3(BJ)** (`set_dispersion`) is a geometry-only additive
 /// correction using in-tree Grimme tables and the published DFTB3-D3(BJ)
@@ -181,10 +201,10 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return False for on-site corrections or for +U outside a Γ lattice.
     bool provides_system_stress() const override;
 
-    /// @brief Molecular shell SCC needs a full list spanning the molecule. Periodic 3ob and D3 share one full image list.
+    /// @brief Shell SCC and D4 need a full list spanning the molecule. Periodic 3ob and D3 share a full image list.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
-        return shell_resolved_scc_ || neighbor_cutoff() > 0 ? this : nullptr;
+        return shell_resolved_scc_ || d4() || neighbor_cutoff() > 0 ? this : nullptr;
     }
     /// @return Maximum range of periodic 3ob and D3 interactions [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
@@ -243,15 +263,17 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Accuracy (dimensionless).
     [[nodiscard]] double ewald_accuracy() const { return ewald_accuracy_; }
 
-    /// @brief Add the D3(BJ) correction, or take it away.
-    /// @param d3 Range, damping and terms; std::nullopt for no dispersion,
+    /// @brief Select one dispersion correction, replacing any previous choice.
+    using Dispersion = std::variant<DftbD3, DftbD4>;
+    /// @brief D4 requires the cluster boundary and uses the SK-specific fit by default.
+    /// @param correction D3 or D4 parameters; std::nullopt for no dispersion,
     ///        which is the default.
     /// @throws std::invalid_argument for a non-positive cutoff, a non-finite
     ///         damping value, or a periodic sum with Fermi filling.
-    void set_dispersion(std::optional<DftbD3> d3);
+    void set_dispersion(std::optional<Dispersion> correction);
     /// @brief Dispersion correction.
     /// @return Its parameters; empty without one.
-    [[nodiscard]] const std::optional<DftbD3>& dispersion() const { return dispersion_; }
+    [[nodiscard]] const std::optional<Dispersion>& dispersion() const { return dispersion_; }
 
     /// @brief Sample the Brillouin zone.
     ///
@@ -460,7 +482,7 @@ class DFTB2 : public cpu::Semiempirical,
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
     // as_embedding() default nullptr
 
-    /// @brief Last D3(BJ) dispersion energy (0 without a correction).
+    /// @brief Last D3(BJ) or D4(BJ) dispersion energy (0 without a correction).
     ///
     /// This and the other `last_e_*` terms use the units of last_energy().
     double last_e_disp() const { return in_frame_units_(e_disp_); }
@@ -591,7 +613,9 @@ class DFTB2 : public cpu::Semiempirical,
     double electronic_temperature_;
     double ewald_cutoff_ = 10.0;
     double ewald_accuracy_ = 1e-8;
-    std::optional<DftbD3> dispersion_;
+    std::optional<Dispersion> dispersion_;
+    const DftbD3* d3() const { return dispersion_ ? std::get_if<DftbD3>(&*dispersion_) : nullptr; }
+    const DftbD4* d4() const { return dispersion_ ? std::get_if<DftbD4>(&*dispersion_) : nullptr; }
     ATV::electronic::MonkhorstPack k_points_;
     std::vector<basis_data::DftbSpinConstant> spin_w_ha_;
     bool shell_resolved_spin_ = false;
