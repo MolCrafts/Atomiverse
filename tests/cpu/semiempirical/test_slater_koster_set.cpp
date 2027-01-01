@@ -1,4 +1,5 @@
 /// @file tests/cpu/semiempirical/test_slater_koster_set.cpp
+#include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/semiempirical/slater_koster_set.h"
 #include "cpu/semiempirical/dftb2_predictor_probe.h"
@@ -6,10 +7,69 @@
 #include "support/data_path.h"
 
 #include <array>
+#include <filesystem>
+#include <fstream>
 #include <gtest/gtest.h>
+#include <string>
+#include <string_view>
+#include <unistd.h>
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
+
+namespace
+{
+void check_hydrogen_grid(std::string_view row, bool supported)
+{
+    SCOPED_TRACE(std::string(row));
+    const auto dir = std::filesystem::temp_directory_path() / ("atv_skf_" + std::to_string(::getpid()));
+    ASSERT_TRUE(std::filesystem::create_directory(dir));
+    const ATV::detail::ScopeExit cleanup([&] {
+        std::error_code ec;
+        std::filesystem::remove_all(dir, ec);
+    });
+    std::ofstream file(dir / "H-H.skf");
+    file << "0.4, 12, 1\n0 0 -0.25 0 0 0 0.4 0 0 1\n20*0\n";
+    for (int i = 0; i < 12; ++i)
+        file << (i == 4 ? row : "20*0") << '\n';
+    file << "Spline\n1 4.0\n2 1 0\n1 4 6*0\n";
+    file.close();
+    ASSERT_TRUE(file.good());
+    if (supported)
+    {
+        EXPECT_NO_THROW((void)SlaterKosterSet(dir));
+    }
+    else
+    {
+        EXPECT_THROW((void)SlaterKosterSet(dir), std::invalid_argument);
+    }
+}
+} // namespace
+
+TEST(SlaterKosterSet, ConstructorRejectsMalformedGridNumbers)
+{
+    check_hydrogen_grid("9*0 -2.2d-1 9*0 +2.2D-1", true);
+    check_hydrogen_grid("9*+0 1*-2.2E-1 9*0 +0.22,", true);
+    check_hydrogen_grid("9*0 +-0.22 9*0 .22", false);
+    check_hydrogen_grid("9*0 1*+-2.2D-1 9*0 .22", false);
+    check_hydrogen_grid("9*0 --0.22 9*0 .22", false);
+    check_hydrogen_grid("9*0 -0.22 9*0 ++.22", false);
+    check_hydrogen_grid("9*0 -0.22,,9*0 .22", false);
+}
+
+TEST(SlaterKosterSet, ConstructorRejectsHydrogenPairChannelsOutsideSS)
+{
+    // H-H has only ss in both the Hamiltonian and the overlap block.
+    check_hydrogen_grid("9*0 -0.2 9*0 0.2", true);
+    for (int column = 0; column < 20; ++column)
+    {
+        SCOPED_TRACE(column);
+        std::string row;
+        for (int i = 0; i < 20; ++i)
+            row += i == column ? "0.1 " : "0 ";
+        check_hydrogen_grid(row, column == 9 || column == 19);
+    }
+}
 
 TEST(SlaterKosterSet, ConstructorImportsBothBondDirectionsInOneSccStep)
 {
