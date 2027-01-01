@@ -262,8 +262,10 @@ TEST(Dftb3Density, PublishRefreshesTheSameWorkspaceOnDisplacedWater)
         }
         expected.energy *= units::kHartreeInEv;
         for (auto& atom : expected.forces)
+        {
             for (auto& component : atom)
                 component *= units::kHartreeInEv * units::kAngstromInBohr;
+        }
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
             std::fill_n(frame.span(key).data(), 3, 0.);
         apply_density_map(frame, method, density, expected, true, true, nullptr);

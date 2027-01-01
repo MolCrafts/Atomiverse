@@ -291,6 +291,7 @@ def test_rejected_translation_restores_electronic_state(mobile_water):
         np.testing.assert_array_equal(mobile_water["atoms"][axis], before["atoms"][axis])
     assert driver.current_energy() == pytest.approx(before.meta["energy"], abs=1e-5, rel=0)
     assert method.last_energy() == pytest.approx(driver.current_energy(), abs=1e-5, rel=0)
+    np.testing.assert_allclose(method.last_charges(), before["atoms"]["charge"], rtol=0, atol=1e-5)
     np.testing.assert_allclose(mobile_water["atoms"]["charge"], before["atoms"]["charge"], rtol=0, atol=1e-5)
 
 
