@@ -262,17 +262,17 @@ void Gfn1Lattice::electrostatics(Gfn1System& sys, bool derivatives)
     std::ranges::fill(dg, Triple{});
     for (int a = 0; a < sys.n_at; ++a)
     {
-        grid_.row(a, 40., [&](const Image& image) {
-            real_space(sys, dg, a, image.atom, image.r, image.squared, grid_.alpha());
-        });
         ewald_block(sys, a, a, dg);
         for (int b : sites(a))
             ewald_block(sys, a, b, dg);
     }
 }
 
-// The reciprocal operator is dense. Complete the algebraic tail on
-// the 40 Bohr translation grid, including its outer corners.
+// The registered list supplies each distinct site. Its wrapped displacement
+// spans less than one cell along each fractional axis, so the translation
+// grid covers the full 40 Bohr sphere and the outer corners. Use one
+// distance per image to choose the direct or tail formula, since a ghost
+// coordinate can round to the other side of the split.
 void Gfn1Lattice::ewald_block(Gfn1System& sys, int a, int b, std::span<Triple> dg)
 {
     const bool derivatives = !dg.empty();
@@ -293,8 +293,9 @@ void Gfn1Lattice::ewald_block(Gfn1System& sys, int a, int b, std::span<Triple> d
             d[k] = delta[k] + offset[k];
             r2 += d[k] * d[k];
         }
-        if (r2 > 1600.)
-            real_space(sys, dg, a, b, d, r2, 0.);
+        if (a == b && r2 == 0.)
+            continue; // The on-site hardness and self correction are added below.
+        real_space(sys, dg, a, b, d, r2, r2 <= 1600. ? alpha : 0.);
     }
     const double self = a == b ? 2 * alpha / std::sqrt(kPi) : 0.;
     double sum1 = zero1 - self;
