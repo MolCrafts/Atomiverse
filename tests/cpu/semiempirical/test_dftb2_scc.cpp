@@ -374,8 +374,7 @@ TEST(DFTB2, SetExternalPotentialMatchesMolecularEnergyChargesAndForces)
             DFTB2 method{set, DftbBoundary::cluster};
             method.set_external_potential(potential, gradient);
             method.set_predictor(0);
-            // Allow for interpolation differences in the independent starting charges.
-            method.set_convergence(1e-6);
+            method.set_convergence(1e-11);
             method.set_max_iter(1);
             internal::Dftb2PredictorProbe::seed(method, frame, pin.charges);
             method.calc_forces(frame);
