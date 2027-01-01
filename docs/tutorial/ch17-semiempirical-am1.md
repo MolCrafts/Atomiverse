@@ -51,6 +51,7 @@ sum are refused before the SCF, naming the pairs.
 | Total energy \(E_\mathrm{elec}+E_\mathrm{nuc}\) | eV | `frame.meta.get(kEnergy)` |
 | Heat of formation \(\Delta H_f\) (MOPAC-style) | kcal/mol, or Frame energy unit | `last_result().heat_of_formation_kcal_mol` (C++), or `last_heat_of_formation()` |
 | Mulliken-like charges | e | `kAtom_charge` |
+| Molecular dipole | Debye (D) | `dipole_debye` (x, y, z) and `dipole_norm_debye` on the result |
 | Nuclear forces | eV/Å | `kAtom_fx/fy/fz` when the phase requests forces |
 
 Heat of formation follows the OpenMOPAC convention:
@@ -63,6 +64,26 @@ Heat of formation follows the OpenMOPAC convention:
 with \(e_\mathrm{isol}\) from the selected method's parameter table,
 and \(E_\mathrm{atom}\) the experimental gas-phase atomic heats at 298 K. Keep this convention and
 the reference program's printed precision with any numerical comparison.
+
+For AM1, RM1, MNDO and PM3, a molecular dipole includes both the net atomic
+charges and the displacement of electron density within each atom. In the
+s,p basis the component along axis \(j\) is
+
+\[
+\mu_j = F \sum_A \left[q_A R_{Aj} - 2 a_0 d_A P_{s_A,p_{Aj}}\right].
+\]
+
+Here \(P\) is the converged spin-summed density, \(d_A\) is the on-site
+s–p position integral in Bohr, \(a_0\) converts Bohr to Å, and
+\(F \approx 4.8032\) D/(e Å). Both symmetric density entries contribute.
+Atoms with only an s orbital contribute just the charge term. Add the
+vectors before taking the norm. In CO the two contributions nearly cancel.
+
+The origin is (0, 0, 0) in the unwrapped input coordinates. A translation
+by \(\mathbf t\) Å changes the dipole by \(F Q\mathbf t\) for net charge
+\(Q\) in e. For ions, account for this shift when comparing with an ordinary
+OpenMOPAC single point, which uses the center of mass. The
+[roadmap](../roadmap/semiempirical.md#1-nddo) lists backend support.
 
 Forces use **three-direction analytic differentiation** of the same pair
 integrals and core–core repulsion as the energy. The derivatives are contracted
@@ -233,6 +254,25 @@ atoms.insert("y", np.array([0.0, 0.0, 0.93]))
 atoms.insert("z", np.array([0.0, 0.0, 0.10]))
 frame["atoms"] = atoms
 
+method = atv.semiempirical.AM1()
+result = method.calc_energy(frame)
+print("Dipole (D)", result.dipole_debye, "Magnitude (D)", result.dipole_norm_debye)
+forces = method.calc_forces(frame)
+print("Dipole after forces (D)", method.last_result().dipole_debye)
+```
+
+Python returns a snapshot from `calc_energy` and `last_result()`. The
+latter also gives the result after a nested evaluation. Each vector is an
+owned NumPy copy. A failed solve clears the current dipole. Both properties
+are `None` when unavailable, including on the AM1 MPI energy task.
+A zero dipole has three zero components and magnitude zero. In C++,
+`dipole_debye` and `dipole_norm_debye()` are optional. Copy the result to
+keep it across evaluations. Forces use the same SCF dipole even when the
+gradient uses a corrected density.
+
+To run a CUDA evaluation with the same Frame, continue with this example.
+
+```python
 method = atv.semiempirical.AM1(device="cuda")
 method.set_convergence(density_tol=1e-10, energy_tol=1e-12)
 method.set_max_iter(1000)

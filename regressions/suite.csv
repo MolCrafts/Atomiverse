@@ -86,6 +86,7 @@ scf.rks,dft/rks-molecular-gradient
 scf.spin,hartree-fock/uhf-molecular-energy
 scf.wb97m-v,dft/ωb97m-v-ωb97m-no-vv10
 semiempirical.am1,semiempirical/am1
+semiempirical.am1-dipole,semiempirical/nddo-molecular-dipole
 semiempirical.am1-displacements,semiempirical/fd-hessian-via-vib-hessian
 semiempirical.dftb0,semiempirical/dftb0
 semiempirical.dftb2,semiempirical/dftb2-scc
@@ -123,8 +124,11 @@ semiempirical.gfn2-spin-fermi,semiempirical/gfn2-spin-constrained-fermi-filling
 semiempirical.gfn2-spin-doublet,semiempirical/gfn2-spin-polarization
 semiempirical.ipea,semiempirical/ipea-xtb
 semiempirical.mndo,semiempirical/mndo
+semiempirical.mndo-dipole,semiempirical/nddo-molecular-dipole
 semiempirical.pm3,semiempirical/pm3
+semiempirical.pm3-dipole,semiempirical/nddo-molecular-dipole
 semiempirical.rm1,semiempirical/rm1
+semiempirical.rm1-dipole,semiempirical/nddo-molecular-dipole
 potentials.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline
 semiempirical.gfn0-fermi,semiempirical/gfn0-fractional-occupations
 semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells

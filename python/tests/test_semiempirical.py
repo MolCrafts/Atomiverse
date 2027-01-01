@@ -284,6 +284,41 @@ class TestAM1:
     @pytest.mark.parametrize(
         "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
     )
+    def test_dipole_snapshots_and_failed_solve(self, factory):
+        method = factory()
+        assert method.last_result().dipole_debye is None
+        assert method.last_result().dipole_norm_debye is None
+        method.set_convergence(1e-11, 1e-12)
+        frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), _BOX_MOPAC)
+        energy = method.calc_energy(frame)
+        vector = energy.dipole_debye
+        assert vector.shape == (3,) and vector.dtype == np.float64
+        assert 1 < energy.dipole_norm_debye < 3  # water, in Debye
+        assert energy.dipole_norm_debye == pytest.approx(np.linalg.norm(vector))
+        for name in ("dipole_debye", "dipole_norm_debye"):
+            with pytest.raises(AttributeError):
+                setattr(energy, name, None)
+        vector[:] = 0
+        assert np.linalg.norm(energy.dipole_debye) > 1
+
+        frame.meta["units_style"] = "real"
+        assert method.calc_forces(frame).shape == (3, 3)
+        forces = method.last_result()
+        np.testing.assert_allclose(forces.dipole_debye, energy.dipole_debye, atol=1e-8, rtol=0)
+        method.set_max_iter(1)
+        with pytest.raises(RuntimeError, match="did not converge"):
+            method.calc_energy(frame)
+        failed = method.last_result()
+        assert not failed.converged and failed.dipole_debye is None and failed.dipole_norm_debye is None
+        assert method.has_density()
+        method.set_max_iter(300)
+        assert method.calc_energy(frame).dipole_debye is not None
+        assert forces.converged and forces.dipole_debye is not None
+        assert failed.dipole_debye is None
+
+    @pytest.mark.parametrize(
+        "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
+    )
     def test_borrowed_evaluate_keeps_method_alive(self, factory) -> None:
         """Mounting adds an owning Python reference without cloning controls."""
         import sys

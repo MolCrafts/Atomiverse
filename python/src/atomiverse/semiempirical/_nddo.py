@@ -1,4 +1,12 @@
-"""NDDO methods and their results."""
+"""NDDO methods and their results.
+
+AM1Result, RM1Result, MNDOResult and PM3Result share the same fields.
+Read dipole_debye (an owned x, y, z array) and dipole_norm_debye in Debye
+from calc_energy(frame) or the local CPU method's last_result() snapshot
+after calc_forces(frame) or a nested evaluation. Both are None when
+unavailable, including after a failed solve. The dipole of an ion depends
+on the unwrapped input origin.
+"""
 
 from atomiverse._binding import _cpp, backend_type
 
