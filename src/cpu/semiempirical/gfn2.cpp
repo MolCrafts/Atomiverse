@@ -622,6 +622,7 @@ struct GFN2::Evaluation
         QmPairs(const Frame& frame, double reach) : neighbor(reach, 0.), pairs(frame, neighbor) {}
     };
     std::unique_ptr<QmPairs> qm;
+    void refresh_qm(Frame& frame);
     std::vector<double> selfe;
     std::vector<double> hardness;
     std::vector<double> gam3;
@@ -2677,40 +2678,42 @@ void GFN2::invalidate_inputs(InputChange changes, const BuildContext& ctx)
         evaluation_->lattice->prepare(ctx.frame.box);
 }
 
+void GFN2::Evaluation::refresh_qm(Frame& frame)
+{
+    const auto cutoff = m.native_neighbor_cutoff_(frame);
+    if (!cutoff)
+        throw std::logic_error("GFN2: missing QM neighbor cutoff");
+    const double reach = *cutoff / angstrom;
+    if (!qm || reach > qm->neighbor.supported_cutoff())
+    {
+        qm = std::make_unique<QmPairs>(frame, reach);
+        return;
+    }
+    const auto snapshot = qm->pairs.context();
+    snapshot.frame.box = frame.box;
+    for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+        std::copy_n(frame.span(key).data(), n_at, snapshot.frame.span(key).data());
+    std::fill_n(snapshot.frame.span(kAtom_image).data(), 3 * n_at, ImageInt{0});
+    md::wrap_owned(snapshot.frame, n_at);
+    snapshot.runtime.md.comm->borders(snapshot);
+    qm->neighbor.launch(snapshot);
+}
+
 void GFN2::prepare(const BuildContext& qm_ctx)
 {
     clear_results_();
-    auto& frame = qm_ctx.frame;
     Context local;
-    prepare_basis_({local, frame});
-    const double reach = *native_neighbor_cutoff_(frame) / evaluation_->angstrom;
-    evaluation_->qm = std::make_unique<Evaluation::QmPairs>(frame, reach);
+    prepare_basis_({local, qm_ctx.frame});
+    evaluation_->refresh_qm(qm_ctx.frame);
 }
 
 void GFN2::evaluate(const LaunchContext& qm_ctx)
 {
     clear_results_();
-    auto& frame = qm_ctx.frame;
-    if (!evaluation_ || !evaluation_->qm || frame.nlocal() != evaluation_->n_at)
+    if (!evaluation_ || !evaluation_->qm || qm_ctx.frame.nlocal() != evaluation_->n_at)
         throw std::invalid_argument("GFN2: prepare the QM geometry before evaluation");
-    auto& model = evaluation_->qm;
-    const double reach = *native_neighbor_cutoff_(frame) / evaluation_->angstrom;
-    if (reach > model->neighbor.supported_cutoff())
-    {
-        model = std::make_unique<Evaluation::QmPairs>(frame, reach);
-    }
-    else
-    {
-        const auto local = model->pairs.context();
-        local.frame.box = frame.box;
-        for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
-            std::copy_n(frame.span(key).data(), frame.nlocal(), local.frame.span(key).data());
-        std::fill_n(local.frame.span(kAtom_image).data(), 3 * frame.nlocal(), ImageInt{0});
-        md::wrap_owned(local.frame, frame.nlocal());
-        local.runtime.md.comm->borders(local);
-        model->neighbor.launch(local);
-    }
-    evaluate_with_rows_(qm_ctx, model->pairs.context());
+    evaluation_->refresh_qm(qm_ctx.frame);
+    evaluate_with_rows_(qm_ctx, evaluation_->qm->pairs.context());
 }
 
 void GFN2::launch(const LaunchContext& ctx)

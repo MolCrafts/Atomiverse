@@ -585,9 +585,13 @@ TEST_P(GFN2Reference, LaunchMatchesThirdPeriodMolecules)
     GFN2 method;
     method.set_max_iter(250);
     if (operation == Operation::energy)
+    {
         method.calc_energy(frame);
+    }
     else
+    {
         method.calc_forces(frame);
+    }
     EXPECT_LT(method.last_scc_residual(), 1e-8);
     EXPECT_NEAR(method.last_energy(), molecule.energy, 1e-4);
     EXPECT_EQ(frame.meta.get(kEnergy), method.last_energy());
