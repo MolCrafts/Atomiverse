@@ -34,6 +34,9 @@ TEST(Gfn2XtbTables, ElementsIncludeEmptyPolarizationShells)
         EXPECT_EQ(e.n_prim[2], 3);
         if (e.z == 17)
         {
+            EXPECT_DOUBLE_EQ(e.level[0], -29.278781);
+            EXPECT_DOUBLE_EQ(e.level[1], -12.673758);
+            EXPECT_DOUBLE_EQ(e.level[2], -0.240338);
             EXPECT_DOUBLE_EQ(e.zeta[2], 2.476089);
             EXPECT_DOUBLE_EQ(e.kcn[2], 0.1672768);
             EXPECT_DOUBLE_EQ(e.shpoly[2], 0.38045622);
@@ -63,6 +66,8 @@ TEST(Gfn2XtbTables, ElementsIncludeBoronValenceShells)
             EXPECT_EQ(row.n_prim[s], 4);
             EXPECT_EQ(row.refocc[s], 2 - s);
         }
+        EXPECT_DOUBLE_EQ(row.level[0], -9.224376);
+        EXPECT_DOUBLE_EQ(row.level[1], -7.419002);
         EXPECT_EQ(row.rcov, 0.77);
         EXPECT_EQ(row.rpoly, 0.84);
         return;

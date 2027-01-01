@@ -40,6 +40,7 @@ struct Gfn2ElementRow
     double rcov = 0;      ///< Pyykkö covalent radius [Å] (CN', ×4/3).
     /// H⁰ polynomial radius [Å]; differs from the CN radius for B, O, F, P, S and Cl.
     double rpoly = 0;
+    bool supports_lattice = false; ///< Verified for periodic calculations.
 };
 
 /// @brief GFN2-xTB H/B/C/N/O/F/P/S/Cl.
@@ -66,7 +67,8 @@ inline constexpr Gfn2ElementRow kGfn2Elements[] = {
      1.0,
      2.20,
      0.32,
-     0.32},
+     0.32,
+     true},
     // B
     {5,
      2,
@@ -112,7 +114,8 @@ inline constexpr Gfn2ElementRow kGfn2Elements[] = {
      3.0,
      2.55,
      0.75,
-     0.75},
+     0.75,
+     true},
     // N
     {7,
      2,
@@ -135,7 +138,8 @@ inline constexpr Gfn2ElementRow kGfn2Elements[] = {
      3.0,
      3.04,
      0.71,
-     0.71},
+     0.71,
+     true},
     // O
     {8,
      2,
@@ -158,7 +162,8 @@ inline constexpr Gfn2ElementRow kGfn2Elements[] = {
      2.0,
      3.44,
      0.63,
-     0.64},
+     0.64,
+     true},
     // F (Z = 9).
     {9,
      2,
@@ -181,7 +186,8 @@ inline constexpr Gfn2ElementRow kGfn2Elements[] = {
      1.0,
      3.98,
      0.64,
-     0.60},
+     0.60,
+     true},
     // P and S. KCN and GAM3 scaled by 0.1, POLY and AXC by 0.01.
     {15,
      3,
@@ -204,7 +210,8 @@ inline constexpr Gfn2ElementRow kGfn2Elements[] = {
      3,
      2.19,
      1.10,
-     1.09},
+     1.09,
+     true},
     {16,
      3,
      {0, 1, 2},
@@ -226,7 +233,8 @@ inline constexpr Gfn2ElementRow kGfn2Elements[] = {
      3,
      2.58,
      1.02,
-     1.04},
+     1.04,
+     true},
     // Cl
     {17,
      3,

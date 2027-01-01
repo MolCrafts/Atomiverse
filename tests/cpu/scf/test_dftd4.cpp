@@ -1,3 +1,4 @@
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/dftd4.h"
 #include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
@@ -96,6 +97,31 @@ TEST(Dftd4, FixedChargeDispersionRespondsToFluorineCharge)
     EXPECT_NE(dq, 0);
     const double minus = energy(q - h);
     EXPECT_NEAR(dq, (energy(q + h) - minus) / (2 * h), 1e-12);
+}
+
+TEST(Dftd4, FixedChargeDispersionMatchesBoronAndChlorineMolecules)
+{
+    using namespace cpu::scf::internal;
+    // xtb 6.8.0 (103e542) mol.xyz --gfn 2 --grad --json --etemp 0 --acc 0.0001
+    // --norestart --chrg 0 --uhf 0 --parallel 1. XYZ in Angstrom, xtbout.json
+    // partial charges in e, and the "-> dispersion" line in Eh.
+    auto check = [](const std::vector<int>& z, std::vector<std::array<double, 3>> xyz, const std::vector<double>& q,
+                    double reference) {
+        for (auto& position : xyz)
+            for (double& coordinate : position)
+                coordinate *= units::kAngstromInBohr;
+        std::vector<double> shift;
+        const auto result = fixed_charge_dispersion(D4Reference::GFN2, z, xyz, q, 1, 2.7, 0.52, 5, 5, shift);
+        // Charges are printed to eight decimals and the dispersion energy to twelve.
+        EXPECT_NEAR(result.energy, reference, 1e-10);
+    };
+    check({5, 1, 1, 1}, {{0, 0, 0}, {1.20, 0.04, -0.03}, {-0.62, 1.01, 0.07}, {-0.55, -1.06, -0.02}},
+          {0.24497462, -0.08349949, -0.08003784, -0.08143729}, -0.000591492558);
+    check({6, 17, 1, 1, 1},
+          {{0, 0, 0}, {0.07, -0.08, 1.81}, {1.03, 0.04, -0.36}, {-0.54, 0.90, -0.33}, {-0.48, -0.87, -0.42}},
+          {-0.02532164, -0.19844865, 0.07453899, 0.07349837, 0.07573293}, -0.001299768013);
+    check({5, 17, 9, 9}, {{0.03, -0.02, 0.06}, {1.76, 0.17, -0.11}, {-0.74, 1.09, 0.19}, {-0.58, -1.23, -0.09}},
+          {0.59888032, -0.14238208, -0.22783550, -0.22866274}, -0.001526245645);
 }
 
 TEST(Dftd4, FixedChargeDispersionRespondsToBothAtomicCharges)

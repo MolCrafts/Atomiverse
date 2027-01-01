@@ -25,12 +25,13 @@ namespace
 {
 const Gfn2ElementRow& element_row(int z, DftbBoundary boundary)
 {
-    if (boundary == DftbBoundary::lattice && (z == 5 || z == 17))
-        throw std::invalid_argument("GFN2: B and Cl require the cluster boundary");
     for (const auto& row : kGfn2Elements)
     {
-        if (row.z == z)
-            return row;
+        if (row.z != z)
+            continue;
+        if (boundary == DftbBoundary::lattice && !row.supports_lattice)
+            throw std::invalid_argument("GFN2: element Z=" + std::to_string(z) + " requires the cluster boundary");
+        return row;
     }
     throw std::runtime_error("GFN2: unsupported element Z=" + std::to_string(z) +
                              " (static tables cover H/B/C/N/O/F/P/S/Cl)");
