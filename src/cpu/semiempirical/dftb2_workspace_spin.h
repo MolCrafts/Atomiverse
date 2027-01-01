@@ -5,6 +5,7 @@
 #include "dftb2_workspace_filling.h"
 #include "dftb2_workspace_gamma.h"
 #include "dftb2_workspace_state.h"
+#include "gfn1_mixing.h"
 
 #include <algorithm>
 #include <stdexcept>
@@ -56,6 +57,8 @@ inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
         shell_dq.resize(reference.size());
         owner->last_shell_populations_.reserve(fll ? 2 * static_cast<std::size_t>(frame.nlocal()) : reference.size());
     }
+    if (mixer.depth() != mixing_depth())
+        mixer.reset(0, owner->mix_beta(), mixing_depth());
     prepare_basis(frame);
     if (solvent)
     {
@@ -69,6 +72,18 @@ inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
     // A failed filling or spin-table check must not cache this species order.
     spin_species.assign(numbers, numbers + frame.nlocal());
     prepare_predictor();
+}
+
+inline int DFTB2::Workspace::mixing_depth() const
+{
+    // Shell populations add residuals. Their square root keeps the Gram work
+    // within the quadratic charge shift.
+    const int depth = owner->shell_resolved_scc_ ? internal::gfn1_history_depth(charge_offsets.back())
+                                                 : internal::dftb2::kSccMixDepth;
+    // Independent thermal spin populations introduce additional slowly
+    // relaxing modes. Retain more charge/spin residuals for their coupled
+    // Anderson solve. The mixer drops linearly dependent history itself.
+    return owner->multiplicity_ > 1 && owner->electronic_temperature_ > 0 ? std::max(depth, 24) : depth;
 }
 
 inline void DFTB2::Workspace::prepare_predictor()

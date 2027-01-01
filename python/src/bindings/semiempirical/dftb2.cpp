@@ -96,7 +96,9 @@ void bind_dftb2(nb::module_& m)
         .def("last_e_exchange", &DFTB2::last_e_exchange, "Long-range exchange in Frame energy units.")
         .def("last_homo_lumo_gap", &DFTB2::last_homo_lumo_gap, "LC HOMO-LUMO gap in Frame energy units, or None.")
         .def("set_shell_resolved_scc", &DFTB2::set_shell_resolved_scc, nb::arg("enabled"),
-             "Mix mio cluster charge fluctuations by valence shell, independently of spin resolution.")
+             "Mix mio cluster charge fluctuations by valence shell, independently of spin resolution. "
+             "In a driver, use a full NeighborList covering every pair on one rank. Periodic copies count "
+             "once per atom. Supply continuous coordinates or wrapped coordinates with image flags.")
         .def_prop_ro("shell_resolved_scc", &DFTB2::shell_resolved_scc, "Whether SCC resolves valence shells.")
         .def("last_shell_populations", &DFTB2::last_shell_populations,
              "Gross Mulliken populations [e] by atom, s then p (only s for H). Available with shell SCC or FLL.")

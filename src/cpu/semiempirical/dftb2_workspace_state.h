@@ -59,7 +59,8 @@ struct DFTB2::Workspace
     gpw::D3PeriodicWorkspace periodic_d3;
     const dispersion::D3Params* dispersion_params = nullptr;
     void prepare_dispersion(const Frame& frame);
-    double finish_dispersion(Frame& f, bool want_forces, bool want_stress, const LaunchContext* context);
+    double finish_dispersion(Frame& f, bool want_forces, bool want_stress, const LaunchContext* context,
+                             const PairList* molecule);
     double add_d3(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress, const LaunchContext* image_ctx);
 
     std::optional<internal::Gfn1Filling> filling;
@@ -157,11 +158,9 @@ struct DFTB2::Workspace
     void prepare_lc(const Frame& frame);
 
     std::optional<internal::dftb2::OnsiteBlocks> onsite;
-    // Independent thermal spin populations introduce additional slowly
-    // relaxing modes. Retain more charge/spin residuals for their coupled
-    // Anderson solve. The mixer drops linearly dependent history itself.
-    internal::ChargeMixer mixer{
-        0.3, owner->multiplicity_ > 1 && owner->electronic_temperature_ > 0 ? 24 : internal::dftb2::kSccMixDepth};
+    internal::ChargeMixer mixer{0.3, internal::dftb2::kSccMixDepth};
+    /// Iterates to retain for the prepared charge sites.
+    [[nodiscard]] int mixing_depth() const;
     void set_residual(double value) { residual = value; }
 
     template <class Shift, class Diagonalize, class Charges, class Accept, class Mix>

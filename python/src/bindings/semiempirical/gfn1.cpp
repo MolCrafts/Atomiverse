@@ -39,7 +39,8 @@ void bind_method(nb::module_& m, const char* name, const char* device)
             .def("set_solvation", &Method::set_solvation, nb::arg("model").none(),
                  "Pass GBSA('water') for aqueous GBSA with the GFN1 fit. "
                  "Use an ALPB solvent during molecular SCC or None for vacuum.")
-            .def_prop_ro("solvation", &Method::solvation, nb::rv_policy::copy)
+            .def_prop_ro("solvation", &Method::solvation, nb::rv_policy::copy,
+                         "Independent copy of the solvent model or None for vacuum.")
             .def("last_solvation_energy", &Method::last_solvation_energy,
                  "Solvent free energy at the accepted density in Frame units.");
         cls.def("set_electric_field", &Method::set_electric_field, nb::arg("field"),

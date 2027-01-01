@@ -148,9 +148,9 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double* guess = warm ? w.prediction.data() : nullptr;
 
     const bool molecular_scc = molecular_scc_rows();
-    const internal::MolecularRows molecule(molecular_scc || w.solvent, f, mounted);
+    const internal::MolecularRows molecule(molecular_scc || w.solvent || d4() != nullptr, f, mounted);
     if (w.solvent)
-        w.reaction.prepare(f, *w.solvent, molecule.context());
+        w.reaction.prepare(f, *w.solvent, molecule.list());
     const auto* neighbors = molecular_scc ? molecule.list() : nullptr;
     const PeriodicRows rows(*this, f, extent, mounted);
     if ((want_forces || want_stress) && !host)
@@ -189,7 +189,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
 
     if (d3() && d3()->periodic)
         open.reset(); // Mounted image displacements use wrapped owned rows.
-    e_disp_ = w.finish_dispersion(f, want_forces, want_stress, d4() ? molecule.context() : rows.context());
+    e_disp_ = w.finish_dispersion(f, want_forces, want_stress, rows.context(), molecule.list());
     set_energy_ev_(energy_ev_() + e_disp_);
     internal_energy_ = energy_ev_();
     if (w.periodic_filling)

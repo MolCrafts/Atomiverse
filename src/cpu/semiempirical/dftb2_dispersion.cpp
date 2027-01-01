@@ -18,7 +18,6 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
-#include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 
 namespace ATV::cpu::semiempirical
@@ -74,7 +73,8 @@ void DFTB2::set_dispersion(std::optional<Dispersion> correction)
 
 // The SCC and D3 derivatives vary both off-diagonal strain entries
 // together. Convert to tensor shear before adding the molecular D4 virial.
-double DFTB2::Workspace::finish_dispersion(Frame& f, bool want_forces, bool want_stress, const LaunchContext* context)
+double DFTB2::Workspace::finish_dispersion(Frame& f, bool want_forces, bool want_stress, const LaunchContext* context,
+                                           const PairList* molecule)
 {
     double energy = 0.;
     if (const auto* params = owner->d3())
@@ -87,13 +87,13 @@ double DFTB2::Workspace::finish_dispersion(Frame& f, bool want_forces, bool want
     }
     if (owner->d4())
     {
-        energy = internal::dftb2::add_d4(*owner, f, context, want_forces ? &force : nullptr,
+        energy = internal::dftb2::add_d4(*owner, f, molecule, want_forces ? &force : nullptr,
                                          want_stress ? &stress : nullptr);
     }
     return energy;
 }
 
-double internal::dftb2::add_d4(const DFTB2& method, const Frame& f, const LaunchContext* mounted,
+double internal::dftb2::add_d4(const DFTB2& method, const Frame& f, const PairList* list,
                                std::array<std::vector<AccReal>, 3>* forces, std::array<double, 6>* stress)
 {
     const auto& correction = method.dispersion();
@@ -106,29 +106,12 @@ double internal::dftb2::add_d4(const DFTB2& method, const Frame& f, const Launch
     const auto* species = f.span(kAtom_atomic_number).data();
     const std::vector<int> numbers(species, species + n);
     std::vector<std::array<double, 3>> positions(n);
-    std::optional<Frame> molecule;
-    std::optional<FramePairs> snapshot;
-    if (!mounted)
-        molecule.emplace(n); // No periodic copies, even in a wrapping box.
-    double reach = 0.;
     const std::array keys{kAtom_x, kAtom_y, kAtom_z};
     for (int d = 0; d < 3; ++d)
     {
         const auto* x = f.span(keys[d]).data();
         for (int i = 0; i < n; ++i)
             positions[i][d] = (static_cast<double>(x[i]) - x[0]) * units::kAngstromInBohr;
-        if (molecule && n > 0)
-        {
-            std::copy_n(x, n, molecule->span(keys[d]).data());
-            const auto [lo, hi] = std::minmax_element(x, x + n);
-            reach = std::hypot(reach, static_cast<double>(*hi) - *lo);
-        }
-    }
-    const PairList* list = mounted ? mounted->runtime.md.full_pair_list : nullptr;
-    if (molecule)
-    {
-        auto& pairs = snapshot.emplace(*molecule, reach + 1., NeighborListMode::Full);
-        list = pairs.context().runtime.md.full_pair_list;
     }
     if (!list)
         throw std::runtime_error("DFTB2 D4 requires a full NeighborList spanning the molecule");

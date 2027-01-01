@@ -37,6 +37,8 @@ class MolecularRows
             const auto* column = frame.span(key).data();
             if (!std::all_of(column, column + n, [](StorageReal value) { return std::isfinite(value); }))
                 throw std::invalid_argument("DFTB: non-finite molecular coordinate");
+            if (n == 0)
+                continue;
             std::copy_n(column, n, positions.span(key).data());
             const auto [lo, hi] = std::minmax_element(column, column + n);
             const double span = static_cast<double>(*hi) - *lo;

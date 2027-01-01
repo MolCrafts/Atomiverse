@@ -146,7 +146,7 @@ GammaLattice::GammaLattice(std::vector<int> offsets, std::vector<double> hubbard
                 row.push_back(b);
         }
         if (static_cast<int>(row.size()) != atoms - 1)
-            throw std::invalid_argument("DFTB2: extend the full NeighborList to cover the entire molecule");
+            throw std::invalid_argument("DFTB2: increase the full NeighborList cutoff to cover the entire molecule");
 
         // Two different shells have the same centre. The finite R -> 0
         // integral depends on both exponents, even on a single atom.

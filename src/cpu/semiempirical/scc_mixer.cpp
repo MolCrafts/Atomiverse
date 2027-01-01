@@ -11,28 +11,38 @@ namespace ATV::cpu::semiempirical::internal
 
 ChargeMixer::ChargeMixer(double beta, int depth) : beta_(beta), depth_(static_cast<std::size_t>(depth))
 {
-    if (depth < 1)
-        throw std::invalid_argument("ChargeMixer: depth must be >= 1");
-    reset(0, beta);
+    reset(0, beta, depth);
 }
 
-void ChargeMixer::reset(std::size_t size, double beta)
+void ChargeMixer::reserve(std::size_t size, int depth)
+{
+    if (depth < 1)
+        throw std::invalid_argument("ChargeMixer: depth must be >= 1");
+    const auto rows = static_cast<std::size_t>(depth);
+    // Retain inactive rows when a solve uses fewer residuals or populations.
+    x_.resize(std::max(rows, x_.size()));
+    f_.resize(std::max(rows, f_.size()));
+    for (std::size_t j = 0; j < rows; ++j)
+    {
+        x_[j].resize(std::max(size, x_[j].size()));
+        f_[j].resize(std::max(size, f_[j].size()));
+    }
+    mixed_.reserve(size);
+    gram_.resize(std::max((rows + 1) * (rows + 1), gram_.size()));
+    rhs_.resize(std::max(rows + 1, rhs_.size()));
+    coefficients_.resize(std::max(rows + 1, coefficients_.size()));
+}
+
+void ChargeMixer::reset(std::size_t size, double beta, std::optional<int> depth)
 {
     if (!(beta > 0.0) || beta > 1.0)
         throw std::invalid_argument("ChargeMixer: beta must be in (0, 1]");
+    const int active = depth.value_or(this->depth());
+    reserve(size, active);
+    depth_ = static_cast<std::size_t>(active);
     beta_ = beta;
     first_ = count_ = 0;
-    x_.resize(depth_);
-    f_.resize(depth_);
-    for (std::size_t j = 0; j < depth_; ++j)
-    {
-        x_[j].resize(size);
-        f_[j].resize(size);
-    }
     mixed_.resize(size);
-    gram_.resize((depth_ + 1) * (depth_ + 1));
-    rhs_.resize(depth_ + 1);
-    coefficients_.resize(depth_ + 1);
 }
 
 bool ChargeMixer::pulay_coefficients()

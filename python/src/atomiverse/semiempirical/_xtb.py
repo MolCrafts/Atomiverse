@@ -27,8 +27,9 @@ def GFN1(
     (frame.meta["stress"]). It preserves existing forces.
 
     Use method.set_solvation(GBSA("water")) or method.set_solvation(ALPB("water"))
-    for an aqueous solution. Pass None for vacuum. Both use equal volumes of gas
-    and solution. The SCC potential acts on CM5 charges. last_charges() gives
+    for an aqueous solution. Pass None for vacuum. Set the solvent before a driver
+    builds the method. method.solvation returns an independent copy of the selection,
+    which set_solvation restores. Both use equal volumes of gas and solution. The SCC potential acts on CM5 charges. last_charges() gives
     Mulliken charges in e. last_solvation_energy() gives the solvent contribution
     at the solution density in Frame units. To include electronic relaxation,
     subtract the vacuum total energy at the same geometry from the solution total.
