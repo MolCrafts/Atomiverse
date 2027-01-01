@@ -4,7 +4,7 @@
 #include "atomiverse/cpu/observe/voronoi_volume.h"
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/observe/internal/voronoi_site.h"
+#include "atomiverse/core/observe/internal/voronoi_face.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/internal/voronoi_snapshot.h"
@@ -23,8 +23,9 @@ namespace ATV::cpu
 namespace
 {
 using observe::internal::VoronoiPlane;
-using observe::internal::VoronoiShear;
+using observe::internal::VoronoiPoint;
 using observe::internal::VoronoiSite;
+using observe::internal::VoronoiWide;
 
 using Vec3 = std::array<double, 3>;
 /// Convex cell as independent face loops (no shared vertex indexing — faces
@@ -60,13 +61,13 @@ Cell box_cuboid(double h0, double h1, double h2)
     };
 }
 
-double max_vertex_norm(const Cell& cell, const VoronoiShear& shear)
+double max_vertex_norm(const Cell& cell)
 {
     double r2 = 0.0;
     for (const Polygon& poly : cell)
     {
         for (const Vec3& p : poly)
-            r2 = std::max(r2, shear.radius2(p.data()));
+            r2 = std::max(r2, dot3(p, p));
     }
     return std::sqrt(r2);
 }
@@ -196,7 +197,8 @@ struct Bins
     }
 
     /// Collect the next spherical shell in the infinite lattice of bins.
-    void collect(int i, double inner, double outer, std::vector<VoronoiPlane>& planes) const
+    template <class T>
+    void collect(int i, double inner, double outer, std::vector<VoronoiPlane<T>>& planes) const
     {
         const auto& origin = sites[i];
         std::array<int, 3> start{};
@@ -218,11 +220,17 @@ struct Bins
                     {
                         if (j == i)
                             continue;
-                        const auto add = [&](double x, double y, double z, double r) {
-                            if (r > inner)
+                        const auto add = [&](T x, T y, T z, double r) {
+                            if constexpr (std::is_same_v<T, VoronoiWide>)
+                            {
+                                planes.push_back({{x, y, z}, T(0.5) * (x * x + y * y + z * z)});
+                            }
+                            else if (r > inner)
+                            {
                                 planes.push_back({{x / r, y / r, z / r}, 0.5 * r});
+                            }
                         };
-                        if (!origin.visit_images(sites[j], box, outer, add))
+                        if (!origin.visit_images<T>(sites[j], box, outer, add))
                         {
                             throw std::runtime_error("VoronoiVolume: coincident sites (rows " + std::to_string(i) +
                                                      ", " + std::to_string(j) + ")");
@@ -231,7 +239,47 @@ struct Bins
                 }
             }
         }
-        std::ranges::sort(planes, {}, &VoronoiPlane::offset);
+        if constexpr (std::is_same_v<T, double>)
+            std::ranges::sort(planes, {}, &VoronoiPlane<double>::offset);
+    }
+
+    // Restart with the original sites, including every earlier shell.
+    // No previously rounded vertex becomes input to the refined pass.
+    [[nodiscard]] double refined_volume(int row, double range, double diagonal) const
+    {
+        using T = VoronoiWide;
+        std::vector<VoronoiPlane<T>> planes;
+        std::vector<VoronoiPoint<T>> scratch;
+        while (true)
+        {
+            collect(row, 0, range, planes);
+            for (int d = 0; d < 3; ++d)
+            {
+                const T length(box.length(d));
+                for (double sign : {-1., 1.})
+                {
+                    VoronoiPlane<T> p{{}, T(0.5) * length * length};
+                    p.nrm[d] = T(sign) * length;
+                    planes.push_back(p);
+                }
+            }
+            const auto count = static_cast<int>(planes.size());
+            const int capacity = count + 4;
+            scratch.resize(2ULL * capacity);
+            double radius2 = 0;
+            double volume = 0;
+            for (int face = 0; face < count; ++face)
+            {
+                const double contribution =
+                    face_volume(planes.data(), count, face, box, radius2, scratch.data(), capacity);
+                if (contribution < 0)
+                    throw std::runtime_error("VoronoiVolume: invalid projected polygon");
+                volume += contribution;
+            }
+            if (range >= diagonal || 4 * radius2 * (1 + 16 * DBL_EPSILON) <= range * range)
+                return volume;
+            range = std::min(diagonal, 2 * range);
+        }
     }
 };
 
@@ -284,12 +332,14 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
     const Bins bins(frame);
     const auto& box = frame.box;
     std::vector<double> out(n);
-    std::vector<VoronoiPlane> planes;
+    std::vector<VoronoiPlane<double>> planes;
+    const double diagonal = std::hypot(box.length(0), box.length(1), box.length(2));
+    const double shortest = std::min({box.length(0), box.length(1), box.length(2)});
     for (int i = 0; i < n; ++i)
     {
         Cell cell = box_cuboid(0.5 * box.length(0), 0.5 * box.length(1), 0.5 * box.length(2));
-        VoronoiShear shear;
-        double rmax = max_vertex_norm(cell, shear);
+        double rmax = 0.5 * diagonal;
+        bool refine = VoronoiSite::needs_refinement(shortest, diagonal);
         // A bisector beyond the farthest remaining vertex cannot cut
         // the cell. Expand the search only for sites next to a void.
         double inner = 0;
@@ -297,28 +347,21 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
         do
         {
             bins.collect(i, inner, outer, planes);
-            if (inner == 0 && !planes.empty() && planes.front().offset * VoronoiShear::kSpanRatio < 2 * rmax)
-            {
-                shear.select(planes.data(), static_cast<int>(planes.size()), box);
-                for (int step = 0; step < 2 && shear.axis(step) >= 0; ++step)
-                {
-                    for (auto& point : std::views::join(cell))
-                        point[shear.axis(step)] += shear.shift(point.data(), step);
-                }
-            }
-            for (auto& p : planes)
+            if (!planes.empty() && VoronoiSite::needs_refinement(2 * planes.front().offset, diagonal))
+                refine = true;
+            if (refine)
+                break;
+            for (const auto& p : planes)
             {
                 if (p.offset >= rmax)
                     break;
-                if (shear.axis() >= 0)
-                    shear.transform_normal(p.nrm);
                 if (clip_cell(cell, {p.nrm[0], p.nrm[1], p.nrm[2]}, p.offset))
-                    rmax = max_vertex_norm(cell, shear);
+                    rmax = max_vertex_norm(cell);
             }
             inner = outer;
             outer *= 2;
         } while (inner < 2 * rmax);
-        const double volume = cell_volume(cell);
+        const double volume = refine ? bins.refined_volume(i, outer, diagonal) : cell_volume(cell);
         if (!(volume > 0 && std::isfinite(volume)))
             throw std::runtime_error("VoronoiVolume: invalid volume at row " + std::to_string(i));
         out[static_cast<std::size_t>(i)] = volume;

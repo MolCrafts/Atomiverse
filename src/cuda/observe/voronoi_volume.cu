@@ -1,5 +1,5 @@
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/observe/internal/voronoi_site.h"
+#include "atomiverse/core/observe/internal/voronoi_face.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/internal/voronoi_snapshot.h"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -19,8 +19,9 @@ namespace ATV::cuda
 namespace
 {
 using observe::internal::VoronoiPlane;
-using observe::internal::VoronoiShear;
+using observe::internal::VoronoiPoint;
 using observe::internal::VoronoiSite;
+using observe::internal::VoronoiWide;
 constexpr int threads = 128;
 constexpr int max_planes = 512;
 constexpr int max_vertices = 64;
@@ -56,121 +57,6 @@ __global__ void bin_ranges(int n, const int* keys, int* begin, int* end)
         end[key] = i + 1;
 }
 
-// Project along the largest normal component. The other two coordinates
-// start in the exact bounding rectangle of the self-image cuboid.
-__device__ double face_volume(const VoronoiPlane* planes, int count, int face, const BoxGeometry<double>& box,
-                              const VoronoiShear& shear, double& radius2, int* overflow, double2* scratch, int capacity)
-{
-    const VoronoiPlane f = planes[face];
-    int k = VoronoiShear::dominant_axis<3>(f.nrm);
-    // Project along a free axis if its span can cancel a large part
-    // of the offset. Keep both narrow coordinates in the polygon.
-    if (k == shear.axis() || k == shear.axis(1))
-    {
-        double span[3]{};
-        for (int d = 0; d < 3; ++d)
-        {
-            if (d != shear.axis() && d != shear.axis(1))
-                span[d] = fabs(f.nrm[d]) * box.half_l[d];
-        }
-        if (span[0] + span[1] + span[2] >= 0.5 * f.offset)
-            k = VoronoiShear::dominant_axis<3>(span);
-    }
-    const int u = (k + 1) % 3;
-    const int v = (k + 2) % 3;
-    const double inverse = 1 / f.nrm[k];
-    const double h = f.offset / f.nrm[k];
-    const double a = f.nrm[u] / f.nrm[k];
-    const double b = f.nrm[v] / f.nrm[k];
-    const double x = shear.extent(u, box.half_l);
-    const double y = shear.extent(v, box.half_l);
-    double2* polygon[] = {scratch, scratch + capacity};
-    polygon[0][0] = {-x, -y};
-    polygon[0][1] = {x, -y};
-    polygon[0][2] = {x, y};
-    polygon[0][3] = {-x, y};
-    int size = 4;
-    int side = 0;
-    for (int j = 0; j < count; ++j)
-    {
-        if (j == face)
-            continue;
-        const VoronoiPlane p = planes[j];
-        const auto projected = [&](double value, double base) {
-            return VoronoiShear::determinant(value, p.nrm[k], base, f.nrm[k]) * inverse;
-        };
-        const double A = projected(p.nrm[u], f.nrm[u]);
-        const double B = projected(p.nrm[v], f.nrm[v]);
-        double C = 0;
-        double eps = 0;
-        if (shear.axis() >= 0)
-        {
-            // The transformed normal is no longer the displacement.
-            // Project the stored offset directly. A tolerance band can
-            // otherwise keep an exterior vertex along a thin strip.
-            C = projected(p.offset, f.offset);
-        }
-        else
-        {
-            // At the midpoint f.a/2 the slack is p.a dot (p.a - f.a)/2.
-            // Subtract before multiplying for nearly coincident images.
-            double slack = 0;
-            for (int d = 0; d < 3; ++d)
-                slack += p.nrm[d] * (p.nrm[d] - f.nrm[d]);
-            C = 0.5 * (slack + A * f.nrm[u] + B * f.nrm[v]);
-            eps = VoronoiSite::plane_tolerance(C, sqrt(A * A + B * B));
-        }
-        auto prev = polygon[side][size - 1];
-        double last = A * prev.x + B * prev.y - C;
-        int m = 0;
-        for (int i = 0; i < size; ++i)
-        {
-            auto cur = polygon[side][i];
-            double dist = A * cur.x + B * cur.y - C;
-            const bool crossing = (last < -eps && dist > eps) || (last > eps && dist < -eps);
-            const bool keep = dist <= eps;
-            if (static_cast<int>(crossing) + static_cast<int>(keep) > capacity - m)
-            {
-                atomicExch(overflow, 1);
-                return 0;
-            }
-            if (crossing)
-            {
-                const double first[]{prev.x, prev.y};
-                const double second[]{cur.x, cur.y};
-                const double normal[]{A, B};
-                double point[2];
-                VoronoiSite::intersect<2>(first, second, last, dist, normal, C, point);
-                polygon[1 - side][m++] = {point[0], point[1]};
-            }
-            if (keep)
-                polygon[1 - side][m++] = cur;
-            last = dist;
-            prev = cur;
-        }
-        if (m < 3)
-            return 0;
-        side = 1 - side;
-        size = m;
-    }
-    double area2 = 0;
-    auto prev = polygon[side][size - 1];
-    for (int i = 0; i < size; ++i)
-    {
-        auto cur = polygon[side][i];
-        double z = h - a * cur.x - b * cur.y;
-        double point[3];
-        point[u] = cur.x;
-        point[v] = cur.y;
-        point[k] = z;
-        radius2 = fmax(radius2, shear.radius2(point));
-        area2 += prev.x * cur.y - prev.y * cur.x;
-        prev = cur;
-    }
-    // The projection Jacobian cancels the normal length in the pyramid height.
-    return fabs(h * area2) / 6;
-}
-
 struct CellMeasure
 {
     double radius2, volume;
@@ -184,11 +70,17 @@ struct MergeMeasure
     }
 };
 
+template <class T>
 __device__ bool collect_planes(Grid g, double range, double diagonal, const VoronoiSite* sites, const int* begin,
-                               const int* end, const int* rows, int* collision, int row, VoronoiPlane* planes,
+                               const int* end, const int* rows, int* collision, int row, VoronoiPlane<T>* planes,
                                int limit, int* count)
 {
     bool close = false;
+    if constexpr (std::is_same_v<T, double>)
+    {
+        for (int d = 0; d < 3; ++d)
+            close = close || VoronoiSite::needs_refinement(g.box.length(d), diagonal);
+    }
     const auto& origin = sites[row];
     int width[3];
     int start[3];
@@ -214,25 +106,26 @@ __device__ bool collect_planes(Grid g, double range, double diagonal, const Voro
             int j = rows[pos];
             if (j == row)
                 continue;
-            const auto add = [&](double x, double y, double z, double r) {
+            const auto add = [&](T x, T y, T z, double r) {
                 const int slot = atomicAdd(count, 1);
                 if (slot < limit)
                 {
-                    planes[slot] = {{x, y, z}, 0.5 * r * r};
-                    close = close || r * VoronoiShear::kSpanRatio < 2 * diagonal;
+                    planes[slot] = {{x, y, z}, T(0.5) * (x * x + y * y + z * z)};
+                    if constexpr (std::is_same_v<T, double>)
+                        close = close || VoronoiSite::needs_refinement(r, diagonal);
                 }
             };
-            if (!origin.visit_images(sites[j], g.box, range, add))
+            if (!origin.visit_images<T>(sites[j], g.box, range, add))
                 atomicMin(collision + row, j);
         }
     }
     return __syncthreads_or(static_cast<int>(close)) != 0;
 }
 
-template <int lanes>
+template <int lanes, class T>
 __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSite* sites, const int* begin,
-                          const int* end, const int* rows, double* out, int* collision, int row, VoronoiPlane* planes,
-                          int limit, double2* polygon, int capacity, int* queue)
+                          const int* end, const int* rows, double* out, int* collision, int row,
+                          VoronoiPlane<T>* planes, int limit, VoronoiPoint<T>* polygon, int capacity, int* queue)
 {
     __shared__ int count, overflow;
     using Reduce = cub::BlockReduce<CellMeasure, lanes>;
@@ -244,8 +137,8 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
         if (lane < 6)
         {
             double l = g.box.length(lane / 2);
-            VoronoiPlane p{{}, 0.5 * l * l};
-            p.nrm[lane / 2] = (lane % 2 ? l : -l);
+            VoronoiPlane<T> p{{}, T(0.5) * T(l) * T(l)};
+            p.nrm[lane / 2] = T(lane % 2 ? l : -l);
             planes[lane] = p;
         }
         if (lane == 0)
@@ -263,31 +156,29 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
                 out[row] = 0;
             return;
         }
-        if (count <= limit)
+        // The retry kernel re-collects from the input sites with
+        // compensated coordinates, including all previous shells.
+        if (count <= limit && !close)
         {
-            VoronoiShear shear;
-            if (close)
-                shear.select(planes + 6, count - 6, g.box);
-            if (shear.axis() >= 0)
-            {
-                // All lanes must read the original planes first.
-                __syncthreads();
-                for (int i = lane; i < count; i += lanes)
-                    shear.transform_normal(planes[i].nrm);
-                __syncthreads();
-            }
             CellMeasure local{};
             for (int i = lane; i < count; i += lanes)
             {
-                local.volume +=
-                    face_volume(planes, count, i, g.box, shear, local.radius2, &overflow, polygon, capacity);
+                const double contribution = face_volume(planes, count, i, g.box, local.radius2, polygon, capacity);
+                if (contribution < 0)
+                {
+                    atomicExch(&overflow, 1);
+                }
+                else
+                {
+                    local.volume += contribution;
+                }
             }
             auto aggregate = Reduce(scratch).Reduce(local, MergeMeasure{});
             if (!lane)
                 cell = aggregate;
             __syncthreads();
         }
-        if (count > limit || overflow)
+        if (close || count > limit || overflow)
         {
             if (!lane)
             {
@@ -302,7 +193,7 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
             }
             return;
         }
-        if (range >= diagonal || 4 * cell.radius2 <= range * range)
+        if (range >= diagonal || 4 * cell.radius2 * (1 + 16 * DBL_EPSILON) <= range * range)
         {
             if (!lane)
                 out[row] = cell.volume;
@@ -316,8 +207,8 @@ __device__ void clip_cell(Grid g, double range, double diagonal, const VoronoiSi
 __global__ void volumes_kernel(Grid g, double range, double diagonal, const VoronoiSite* sites, const int* begin,
                                const int* end, const int* rows, double* out, int* collision, int* queue)
 {
-    __shared__ VoronoiPlane planes[max_planes];
-    double2 polygon[2 * max_vertices];
+    __shared__ VoronoiPlane<double> planes[max_planes];
+    VoronoiPoint<double> polygon[2 * max_vertices];
     clip_cell<threads>(g, range, diagonal, sites, begin, end, rows, out, collision, blockIdx.x, planes, max_planes,
                        polygon, max_vertices, queue);
 }
@@ -327,7 +218,8 @@ __global__ void volumes_kernel(Grid g, double range, double diagonal, const Voro
 constexpr int spill_threads = 32;
 __global__ void retry_cells(Grid g, double range, double diagonal, const VoronoiSite* sites, const int* begin,
                             const int* end, const int* rows, double* out, int* collision, const int* queue,
-                            VoronoiPlane* planes, int limit, double2* polygons, int capacity, int* next)
+                            VoronoiPlane<VoronoiWide>* planes, int limit, VoronoiPoint<VoronoiWide>* polygons,
+                            int capacity, int* next)
 {
     auto block = static_cast<size_t>(blockIdx.x);
     auto lane = block * spill_threads + threadIdx.x;
@@ -357,7 +249,8 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
         throw std::length_error("VoronoiVolume: too many image planes");
     const int max_images = 6 + 8 * (n - 1);
     const auto stride = [](int planes, int vertices) {
-        return sizeof(VoronoiPlane) * planes + sizeof(double2) * 2 * vertices * spill_threads;
+        return sizeof(VoronoiPlane<VoronoiWide>) * planes +
+               sizeof(VoronoiPoint<VoronoiWide>) * 2 * vertices * spill_threads;
     };
     // Reuse the same arena at every tier. Only the last tier needs to
     // accommodate a cell bounded by all possible image planes.
@@ -369,7 +262,7 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
     ATV_CUDA_CHECK(device_malloc(&data, arena + n * (sizeof(VoronoiSite) + sizeof(double)) + 3 * bytes +
                                             (2ULL * bins + 7ULL * n + 2) * sizeof(int)));
     std::unique_ptr<unsigned char, decltype(&cudaFree)> storage(data, cudaFree);
-    auto* planes = reinterpret_cast<VoronoiPlane*>(data);
+    auto* planes = reinterpret_cast<VoronoiPlane<VoronoiWide>*>(data);
     auto* sites = reinterpret_cast<VoronoiSite*>(data + arena);
     auto* out = reinterpret_cast<double*>(sites + n);
     auto* xyz = reinterpret_cast<StorageReal*>(out + n);
@@ -410,7 +303,7 @@ std::vector<double> VoronoiVolume::volumes(const cpu::Frame& frame) const
     while (true)
     {
         const int blocks = static_cast<int>(std::min(static_cast<size_t>(n), arena / stride(limit, capacity)));
-        auto* polygons = reinterpret_cast<double2*>(planes + static_cast<size_t>(blocks) * limit);
+        auto* polygons = reinterpret_cast<VoronoiPoint<VoronoiWide>*>(planes + static_cast<size_t>(blocks) * limit);
         bool last = limit == max_images && capacity >= max_images + 4;
         if (!last)
             ATV_CUDA_CHECK(cudaMemsetAsync(next, 0, sizeof(int)));

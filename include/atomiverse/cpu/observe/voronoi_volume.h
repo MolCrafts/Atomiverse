@@ -26,7 +26,8 @@ class Frame;
 /// convex bisector clipping: the initial cell is the box cuboid centred on
 /// the site (the self-image bisectors of an orthorhombic lattice), clipped
 /// by the perpendicular-bisector half-spaces of every neighbor image that
-/// can reach the cell, nearest first.
+/// can reach the cell. Ordinary cells are clipped nearest first. Thin
+/// cells use compensated arithmetic on each projected face.
 ///
 /// @code
 /// cpu::VoronoiVolume vv;

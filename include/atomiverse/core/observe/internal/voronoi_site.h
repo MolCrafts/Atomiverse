@@ -2,6 +2,7 @@
 
 #include <cfloat>
 #include <cmath>
+#include <type_traits>
 
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_VORONOI_HD __host__ __device__
@@ -12,166 +13,59 @@
 namespace ATV::observe::internal
 {
 
-// The half-space nrm.p <= offset. Positive rescaling leaves the cut unchanged.
-struct VoronoiPlane
-{
-    double nrm[3];
-    double offset;
-};
-
-// A thin oblique slab can lose its width in the rounded coordinates
-// of distant vertices. Store n.p/n[k] as coordinate k instead. This
-// shear preserves volumes and maps the close bisector to an axial cut.
-class VoronoiShear
+// Keep an unevaluated sum through cancellation in image translations,
+// projected offsets and long, narrow polygons. TwoSum works in either
+// operand order. An explicit FMA rounds the product before its residual.
+class VoronoiWide
 {
   public:
-    static constexpr double kSpanRatio = 0x1p20;
+    ATV_VORONOI_HD VoronoiWide() = default;
+    ATV_VORONOI_HD explicit VoronoiWide(double value) : hi_(value), lo_(0) {}
+    ATV_VORONOI_HD explicit operator double() const { return hi_; }
 
-    [[nodiscard]] ATV_VORONOI_HD int axis(int step = 0) const { return axes_[step]; }
-
-    // Compensated determinant. In particular, identical components
-    // cancel exactly, even if their products need rounding.
-    [[nodiscard]] ATV_VORONOI_HD static double determinant(double a, double b, double c, double d)
+    ATV_VORONOI_HD VoronoiWide operator+(VoronoiWide b) const
     {
-        const double product = b * c;
-        return std::fma(a, d, -product) + std::fma(-b, c, product);
+        const auto s = sum(hi_, b.hi_);
+        const auto t = sum(lo_, b.lo_);
+        const auto r = sum(s.hi_, s.lo_ + t.hi_);
+        return sum(r.hi_, r.lo_ + t.lo_);
     }
 
-    template <int N>
-    [[nodiscard]] ATV_VORONOI_HD static int dominant_axis(const double* n)
+    ATV_VORONOI_HD VoronoiWide operator-(VoronoiWide b) const { return *this + VoronoiWide(-b.hi_, -b.lo_); }
+
+    ATV_VORONOI_HD VoronoiWide operator*(VoronoiWide b) const
     {
-        int axis = 0;
-        for (int d = 1; d < N; ++d)
-        {
-            if (std::abs(n[d]) > std::abs(n[axis]))
-                axis = d;
-        }
-        return axis;
+        const double product = std::fma(hi_, b.hi_, 0.0);
+        const double error = std::fma(hi_, b.hi_, -product);
+        return sum(product, error + (hi_ * b.lo_ + lo_ * b.hi_));
     }
 
-    // Prefer opposing cuts to a closer one-sided cut. After fixing the
-    // first direction, eliminate its pivot from the other normals and
-    // choose the second pivot from the two remaining coordinates.
-    template <class Box>
-    ATV_VORONOI_HD void select(const VoronoiPlane* planes, int count, const Box& box)
+    ATV_VORONOI_HD VoronoiWide operator/(VoronoiWide b) const
     {
-        for (int step = 0; step < 2; ++step)
-        {
-            double best = DBL_MAX;
-            bool paired = false;
-            for (int i = 0; i < count; ++i)
-            {
-                auto p = planes[i];
-                if (step)
-                    eliminate(p.nrm, 0);
-                double span[3];
-                for (int d = 0; d < 3; ++d)
-                    span[d] = step && d == axis() ? 0 : std::abs(p.nrm[d]) * box.length(d);
-                const int k = dominant_axis<3>(span);
-                if (span[k] <= kSpanRatio * p.offset)
-                    continue;
-                const double transverse = span[(k + 1) % 3] + span[(k + 2) % 3];
-                if (step && transverse <= kSpanRatio * p.offset)
-                    continue;
-                const double opposite = opposite_offset(planes, count, i);
-                const bool opposed = opposite < span[k] / kSpanRatio;
-                if (!opposed && (paired || step || transverse <= kSpanRatio * p.offset))
-                    continue;
-                // Compare widths as fractions of the projected box span.
-                const double size = opposed ? (p.offset + opposite) / span[k] : p.offset;
-                if (opposed == paired && size >= best)
-                    continue;
-                paired = opposed;
-                best = size;
-                axes_[step] = k;
-                for (int d = 0; d < 3; ++d)
-                    normals_[step][d] = p.nrm[d];
-            }
-            if (!paired)
-                break;
-        }
-    }
-
-    ATV_VORONOI_HD void transform_normal(double* n) const
-    {
-        eliminate(n, 0);
-        if (axis(1) >= 0)
-            eliminate(n, 1);
-    }
-
-    [[nodiscard]] ATV_VORONOI_HD double shift(const double* p, int step = 0) const
-    {
-        const int k = axis(step);
-        const int i = (k + 1) % 3;
-        const int j = (k + 2) % 3;
-        const auto* n = normals_[step];
-        return (n[i] * p[i] + n[j] * p[j]) / n[k];
-    }
-
-    // Undo the shears in reverse order for physical distance pruning.
-    [[nodiscard]] ATV_VORONOI_HD double radius2(const double* p) const
-    {
-        double x[]{p[0], p[1], p[2]};
-        if (axis(1) >= 0)
-            x[axis(1)] -= shift(x, 1);
-        if (axis() >= 0)
-            x[axis()] -= shift(x);
-        return x[0] * x[0] + x[1] * x[1] + x[2] * x[2];
-    }
-
-    [[nodiscard]] ATV_VORONOI_HD double extent(int d, const double* half) const
-    {
-        double bounds[]{half[0], half[1], half[2]};
-        for (int step = 0; step < 2 && axis(step) >= 0; ++step)
-        {
-            const int k = axis(step);
-            const auto* n = normals_[step];
-            for (int i = 0; i < 3; ++i)
-            {
-                if (i != k)
-                    bounds[k] += std::abs(n[i] / n[k]) * bounds[i];
-            }
-        }
-        return bounds[d];
+        const double q = hi_ / b.hi_;
+        const auto remainder = *this - b * VoronoiWide(q);
+        return sum(q, remainder.hi_ / b.hi_);
     }
 
   private:
-    // Express the nearest opposing offset in the current normal's scale.
-    [[nodiscard]] ATV_VORONOI_HD static double opposite_offset(const VoronoiPlane* planes, int count, int i)
+    ATV_VORONOI_HD VoronoiWide(double hi, double lo) : hi_(hi), lo_(lo) {}
+
+    ATV_VORONOI_HD static VoronoiWide sum(double a, double b)
     {
-        const auto* a = planes[i].nrm;
-        const int k = dominant_axis<3>(a);
-        double offset = DBL_MAX;
-        for (int j = 0; j < count; ++j)
-        {
-            const auto* b = planes[j].nrm;
-            if (a[k] * b[k] >= 0)
-                continue;
-            // Allow rounding of proportional normals. This affects only
-            // the choice of coordinates, never which planes are clipped.
-            const double tol = 8 * DBL_EPSILON * std::abs(a[k] * b[k]);
-            const int u = (k + 1) % 3;
-            const int v = (k + 2) % 3;
-            if (std::abs(determinant(a[u], a[k], b[u], b[k])) <= tol &&
-                std::abs(determinant(a[v], a[k], b[v], b[k])) <= tol)
-                offset = std::fmin(offset, -planes[j].offset * a[k] / b[k]);
-        }
-        return offset;
+        const double s = a + b;
+        const double z = s - a;
+        return {s, (a - (s - z)) + (b - z)};
     }
 
-    ATV_VORONOI_HD void eliminate(double* n, int step) const
-    {
-        const int k = axis(step);
-        const auto* a = normals_[step];
-        for (int d = 0; d < 3; ++d)
-        {
-            if (d != k)
-                n[d] = determinant(n[d], n[k], a[d], a[k]) / a[k];
-        }
-    }
+    double hi_, lo_;
+};
 
-    int axes_[2]{-1, -1};
-    double normals_[2][3]{};
+// The half-space nrm.p <= offset. Positive rescaling leaves the cut unchanged.
+template <class T>
+struct VoronoiPlane
+{
+    T nrm[3];
+    T offset;
 };
 
 /// A site, its periodic representative and its spatial bin.
@@ -179,6 +73,25 @@ class VoronoiSite
 {
   public:
     static constexpr double kCoincident = 1e-6; ///< Minimum site separation [Å].
+
+    // Beyond 18 bits of cancellation the rounding of box-scale vertices
+    // can approach the volume error budget. Test self images as well.
+    [[nodiscard]] ATV_VORONOI_HD static bool needs_refinement(double residual, double scale)
+    {
+        return residual * 0x1p18 < scale;
+    }
+
+    template <int N, class T>
+    [[nodiscard]] ATV_VORONOI_HD static int dominant_axis(const T* n)
+    {
+        int axis = 0;
+        for (int d = 1; d < N; ++d)
+        {
+            if (std::abs(static_cast<double>(n[d])) > std::abs(static_cast<double>(n[axis])))
+                axis = d;
+        }
+        return axis;
+    }
 
     // For n.p = h, allow 1e-12 Å along the normal and account for
     // rounding of the dot product and offset on distant faces.
@@ -199,7 +112,7 @@ class VoronoiSite
         const double* start = from_a ? a : b;
         const double* end = from_a ? b : a;
         const double t = from_a ? da / (da - db) : db / (db - da);
-        int axis = VoronoiShear::dominant_axis<N>(n);
+        int axis = dominant_axis<N>(n);
         if (start[axis] == end[axis])
         {
             // A fixed coordinate cannot recover a lost strip width.
@@ -263,7 +176,7 @@ class VoronoiSite
     // Return false for a coincident pair. Apply the minimum-image convention
     // once, before adding any lattice translation. For each axis only the
     // nearest component and its opposite across the seam can have |a| < L.
-    template <class Box, class Visit>
+    template <class T, class Box, class Visit>
     [[nodiscard]] ATV_VORONOI_HD bool visit_images(const VoronoiSite& other, const Box& box, double range,
                                                    Visit visit) const
     {
@@ -290,24 +203,46 @@ class VoronoiSite
             return false;
         if (r > range)
             return true;
-        visit(dr[0], dr[1], dr[2], r);
+        // Preserve the FP64 coincidence decision above. For a direct
+        // displacement or one seam crossing, keep the subtraction tail
+        // through the lattice shift. Multiple periods use the same
+        // rounded relative displacement as min_image, unless the large
+        // translation rule above already centred the endpoints.
+        T nearest[3];
+        for (int d = 0; d < 3; ++d)
+        {
+            nearest[d] = T(dr[d]);
+            if constexpr (std::is_same_v<T, VoronoiWide>)
+            {
+                const double length = box.length(d);
+                const double delta = std::abs(other.original_[d] - original_[d]);
+                if (delta <= 1.5 * length || delta * DBL_EPSILON > plane_tolerance(0, 1))
+                {
+                    nearest[d] = T(other.position_[d]) - T(position_[d]);
+                    const double shift = static_cast<double>(nearest[d]) - dr[d];
+                    if (std::abs(shift) > 0.5 * length)
+                        nearest[d] = nearest[d] - T(std::copysign(length, shift));
+                }
+            }
+        }
+        visit(nearest[0], nearest[1], nearest[2], r);
 
-        double opposite[3];
+        T opposite[3];
         int mask = 0;
         for (int d = 0; d < 3; ++d)
         {
             const double length = box.length(d);
-            opposite[d] = dr[d] - std::copysign(length, dr[d]);
-            if (std::abs(opposite[d]) < length && std::abs(opposite[d]) <= range)
+            opposite[d] = nearest[d] - T(std::copysign(length, dr[d]));
+            if (dr[d] != 0 && std::abs(static_cast<double>(opposite[d])) <= range)
                 mask |= 1 << d;
         }
         // Each nonempty subset selects a distinct translated image.
         for (int bits = mask; bits; bits = (bits - 1) & mask)
         {
-            const double x = bits & 1 ? opposite[0] : dr[0];
-            const double y = bits & 2 ? opposite[1] : dr[1];
-            const double z = bits & 4 ? opposite[2] : dr[2];
-            const double radius = distance(x, y, z);
+            const T x = bits & 1 ? opposite[0] : nearest[0];
+            const T y = bits & 2 ? opposite[1] : nearest[1];
+            const T z = bits & 4 ? opposite[2] : nearest[2];
+            const double radius = distance(static_cast<double>(x), static_cast<double>(y), static_cast<double>(z));
             if (radius <= range)
                 visit(x, y, z, radius);
         }

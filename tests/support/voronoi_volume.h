@@ -182,7 +182,7 @@ void check_competing_cuts()
     using Point = std::array<double, 3>;
     struct Cell
     {
-        double length;
+        double length{};
         std::vector<Point> points;
         std::vector<double> expected;
     };
@@ -194,6 +194,14 @@ void check_competing_cuts()
              Cell{1988,
                   {{0, 0, 0}, {1.2e-6, 2.4e-6, 3.6e-6}, {-1.2e-6, -2.4e-6, -3.6e-6}, {2.4e-6, -1.2e-6, 1.2e-6}},
                   {11.06600317996096, 3055446431.395648, 3382815693.007827, 1418600136.530522}},
+             // Wrapping the negative components rounds the input itself.
+             // Recompute the pins from these doubles across the seam.
+             Cell{1988,
+                  {{0, 0, 0},
+                   {1.2e-6, 2.4e-6, 3.6e-6},
+                   {1987.9999988, 1987.9999976, 1987.9999964},
+                   {2.4e-6, 1987.9999988, 1.2e-6}},
+                  {36.56701553109136, 3055446422.964102, 3382815666.5423512, 1418600145.9265313}},
          })
     {
         ATV::cpu::Frame frame(static_cast<int>(points.size()));

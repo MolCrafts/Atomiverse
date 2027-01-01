@@ -387,56 +387,56 @@ their shared endpoints takes at most \(O(k^2)\) comparisons.
 This preserves the boundary order even when distinct vertices on a
 long, thin face have the same rounded polar angle.
 
-A thin oblique cell can lose its width when a vertex lies far from
-the site. For a candidate plane \(n\cdot p=c\), choose \(j\) with
-largest \(|n_j|L_j\). This measures how much each term varies across
-the box. In a long box a small coefficient can multiply a large
-coordinate. When both \(|n_j|L_j\) and
-\(\sum_{i\ne j}|n_i|L_i\) exceed \(2^{20}c\), cancellation can cost
-over 20 bits of precision.
+### Precision for thin cells
 
-An opposing pair of close planes bounds a thin strip. A nearer
-one-sided cut can point across it. For each normal \(n\), express the
-closest opposite cut as \(-n\cdot p\le c'\). If both offsets are below
-\(|n_j|L_j/2^{20}\), rank the pair by its fractional width
-\((c+c')/(|n_j|L_j)\). Choose the narrowest pair first, including
-axial pairs. Without a pair, choose the nearest oblique plane satisfying
-both cancellation bounds above.
+A close neighbor can bound a narrow cell whose vertices lie far from
+the site. Subtracting two rounded vertex coordinates can then lose most
+of the width. Several such constraints can act at once, even when no
+two normals point in exactly opposite directions.
 
-Replace \(p_j\) by \(n\cdot p/n_j\). This shear has determinant one
-and stores the small distance directly. For an axial pair the
-coordinate already has this form. Transform the remaining normals
-and repeat for a second opposing pair if both remaining axes can
-lose precision. Leave the first coordinate fixed. For example, two
-strips can constrain \(x+y\) and \(y+z\) while \(y\) spans the box.
-Undo the shears in reverse order to measure distances for pruning.
-Finding opposing planes among \(m\) candidates takes at most
-\(O(m^2)\) work and is needed only for close cuts. Transforming
-each plane costs constant time.
+Let \(D\) be the diagonal of the box. If a neighbor distance or box
+edge is below \(D/2^{18}\), the calculation restarts for that site.
+The ratio estimates the bits lost when subtracting box-scale coordinates.
+Losing 18 bits can amplify a rounding error of \(2^{-52}\) to about
+\(6\times10^{-11}\). The new pass includes all earlier neighbors.
+It stores each displacement, offset and vertex coordinate as the sum of
+two doubles. TwoSum recovers the rounding error of an addition and a
+fused multiply-add recovers the error of a product.
 
-On a projected face let \(k\) be the axis with largest \(|a_k|\) and
-\(u,v\) the remaining axes. Substitute
-\(p_k=h-(a_u p_u+a_v p_v)/a_k\), where \(h=|a|^2/(2a_k)\).
-A second bisector with normal \(b\) then has coefficient
-\((b_u a_k-b_k a_u)/a_k\) along \(u\), and similarly along \(v\).
-Fused multiply-add operations recover the rounding error in the second
-product before division. This keeps a zero coefficient exact when two
-images share the same components along \(u\) and \(k\).
+The coincidence test still uses the original minimum-image convention.
+For a direct difference or a single period shift, the refined geometry
+retains the subtraction error across the seam. For larger shifts it uses
+the rounded relative displacement unless the large-translation rule
+above calls for centred endpoints. The refined pass adds image shifts
+before forming \(h_a=a\cdot a/2\), without normalizing the plane.
 
-After a shear, write the transformed face as \(b\cdot p=c\), with
-the original offset \(c\). If projection would eliminate a selected
-coordinate, sum \(|b_i|L_i/2\) over the remaining unselected axes.
-When this sum reaches \(c/2\), eliminate the unselected coordinate
-with largest \(|b_i|L_i\). This keeps the narrow coordinates in the
-polygon when a long axis can cancel the offset. Project the offset with
-the same determinant as the normal components and clip at the exact
-boundary so a tolerance band cannot widen the strip.
+For each face \(a\cdot p=h_a\), choose \(k\) with largest \(|a_k|\).
+Write \(u,v\) for the other axes. Substitute
+\(p_k=(h_a-a_u p_u-a_v p_v)/a_k\) into \(b\cdot p\le h_b\)
+and multiply by \(|a_k|\). The resulting cut is \(A p_u+B p_v\le C\),
+where
 
-The area scale \(|a|/|a_k|\) times the pyramid height \(|a|/2\)
-equals \(|h|\). A projected polygon with signed shoelace sum \(S\)
-therefore contributes \(|hS|/6\) to the volume.
-Both methods sum pyramid volumes about the site. The cells
-tile the box, so their volumes sum to the box volume up to rounding.
+\[
+ (A,B,C)=\operatorname{sign}(a_k)
+ (a_k b_u-b_k a_u,\ a_k b_v-b_k a_v,\ a_k h_b-b_k h_a).
+\]
+
+Clip the projected box rectangle by these cuts. If both coefficients
+vanish, the sign of \(C\) decides which parallel face survives. Count a
+coincident face once. The ordinary device pass divides these coefficients
+by \(|a_k|\) and evaluates the offset using the slack at \(a/2\).
+It also requests refinement when two distant planes almost coincide.
+In that scaling the test is
+\(|A|L_u/2+|B|L_v/2+|C|<h_b/2^{18}\).
+
+Sum signed triangle areas about one polygon vertex. If \(S\) is twice
+this projected area, the face contributes \(|h_a S/a_k|/6\) to the
+volume. The projection factor \(|a|/|a_k|\) cancels the normal length
+in the pyramid height \(h_a/|a|\). Recover \(p_k\) to measure the
+physical radius for the next search. Each pass over \(m\) planes uses
+at most \(O(m^2 k)\) operations for at most \(k\) vertices per face.
+Each active face needs two polygon buffers of \(O(k)\) coordinates.
+The measured volumes sum to the box volume up to rounding.
 
 ### Independent geometry checks
 
@@ -487,14 +487,16 @@ np.testing.assert_allclose(volumes, [56, 40, 64], rtol=0, atol=1e-9)
 ```
 
 For a CUDA build, use `VoronoiVolume(device="cuda").volumes(frame)`.
-The default device is `"cpu"`. Device clipping uses double precision. Cells
-with unusually many neighbors are retried on the device using larger
-scratch space reserved at setup. The initial workspace holds 512 planes
-per cell and 64 vertices per face. Retries allow up to \(6+8(N-1)\)
+The default device is `"cpu"`. Device clipping uses double precision.
+Cells that need more precision or exceed the initial capacity are retried
+on the device. Retries share an arena reserved at setup and use two
+doubles per scalar. The initial workspace holds 512 planes per cell and
+64 vertices per face. Retries allow up to \(6+8(N-1)\)
 planes for \(N\) sites and up to four more vertices than planes per face.
 A face can start with four corners and each cut can add one vertex.
-The device must have enough memory for the
-snapshot and the largest retry. A failed allocation raises an error.
+The largest retry reserves one array of planes and two polygon buffers
+for each of 32 parallel faces. The device must have enough memory for the
+snapshot and that workspace. A failed allocation raises an error.
 
 Use a nonempty frame with a fully periodic, zero-origin orthorhombic box
 and positive finite edge lengths. Supply `atoms.x`, `atoms.y` and `atoms.z`.
