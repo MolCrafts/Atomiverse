@@ -10,6 +10,7 @@
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_density.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb3_dispersion.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 #include "support/reference.h"
@@ -94,6 +95,40 @@ TEST(Dftb3Density, ApplyDispersionMatchesUracilStackAndCrystal)
     check_stack(false, true, pins[1]);
     check_stack(true, false, pins[2]);
     check_stack(true, true, pins[3]);
+}
+
+TEST(Dftb3Dispersion, EvaluateIncludesSelfImagesAtCutoff)
+{
+    // DFTB+ 26.1, 3ob-3-1, neutral H2 at Gamma, ThirdOrderFull, H derivative
+    // -0.1857 Ha, damping exponent 4, SCC 1e-10 e, Ewald 1e-13. Orthorhombic
+    // cell (7, 16, 18) Bohr, H atoms on x at shift and shift + 1.375 Bohr.
+    // DftD3 BJ parameters as above, Cutoff = CutoffCN. Differences in
+    // results.tag mermin_energy [eV] and forces [eV/A] from the bare crystal.
+    // Both images at +/-7 Bohr belong to the sum even after translation.
+    constexpr double b = units::kAngstromInBohr;
+    constexpr std::array species{1, 1};
+    for (double shift : {0., .75})
+    {
+        auto frame = atv_test::semiempirical::make_h2();
+        frame.box = cpu::Box(Mat3::diagonal(7 / b, 16 / b, 18 / b));
+        frame.span(kAtom_x)[0] = shift / b;
+        frame.span(kAtom_x)[1] = (shift + 1.375) / b;
+        cpu::FramePairs rows(frame, 7.1 / b, cpu::NeighborListMode::Full);
+        for (double cutoff : {6.999999, 7., 7.000001})
+        {
+            for (bool atm : {false, true})
+            {
+                SCOPED_TRACE(::testing::Message() << "shift " << shift << " cutoff " << cutoff << " ATM " << atm);
+                internal::Dftb3Dispersion d3(frame, DftbD3{true, atm, cutoff / b}, 1.);
+                const auto& correction = d3.evaluate(rows.context(), species, true);
+                const double energy = cutoff < 7 ? -0.00509579461049 : (atm ? -0.00642501105414 : -0.00642342072449);
+                const double fx = cutoff < 7 ? -0.00346406594358 : (atm ? -0.00389581680022 : -0.00389119958896);
+                EXPECT_NEAR(correction.energy * units::kHartreeInEv, energy, 1e-5);
+                EXPECT_NEAR(correction.forces[0][0] * units::kHartreePerBohrInEvPerAngstrom, fx, 1e-4);
+                EXPECT_NEAR(correction.forces[1][0] * units::kHartreePerBohrInEvPerAngstrom, -fx, 1e-4);
+            }
+        }
+    }
 }
 
 TEST(DFTB3, SetDispersionValidatesBoundaryAndDamping)
