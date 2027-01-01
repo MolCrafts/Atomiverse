@@ -18,9 +18,9 @@ ATV_PERF_CASE(s, {"semiempirical.gfn2-cpu",
     // atv_perf run --case semiempirical.gfn2-cpu --size 90 --threads 1 --warmup 0 --repeats 1 --json -
     // One warm-up round, then best of five alternating rounds on one AMD EPYC 9965 thread.
     // The chain has 453 atoms and 2436 AOs.
-    // calc_forces at 1e-8 e took 21.0203 s.
+    // calc_forces at 1e-8 e took 22.2799 s.
     // xtb mol.xyz --gfn 2 --grad --chrg 0 --uhf 0 --etemp 0 --acc 0.0005
-    // --iterations 250 --norestart --parallel 1 --json took 30.7245 s with xtb 6.8.0.
+    // --iterations 250 --norestart --parallel 1 --json took 32.9561 s with xtb 6.8.0.
     // HO–[P(=S)(OH)–O]n–H, 5n+3 atoms and 27n+6 orbitals.
     // Adjacent units are related by a half turn about the chain axis.
     const int n = s.size(90);
