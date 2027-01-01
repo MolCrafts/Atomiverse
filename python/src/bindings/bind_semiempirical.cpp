@@ -407,14 +407,20 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::GFN2;
     nb::class_<GFN2, cpu::Component> gfn2(
         m, "GFN2",
+        "Set electronic_temperature [K] for molecular singlet Helmholtz free energy and forces. Default: "
         "H/C/N/O/F/P/S GFN2-xTB at 0 K. Set multiplicity to one plus the number of unpaired electrons. "
         "Use spin_scale=1 for collinear molecular spin polarization. Zero shares spatial orbitals. "
         "Lattice mode requires zero scale and a neutral singlet in a 3D periodic cell at Gamma.");
     gfn2.def(nb::init<int, int, DftbBoundary, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
              nb::arg("boundary") = DftbBoundary::cluster, nb::arg("spin_scale") = 0.)
+        .def(nb::init<int, int, DftbBoundary, double, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
+             nb::arg("boundary") = DftbBoundary::cluster, nb::arg("spin_scale") = 0., nb::kw_only(),
+             nb::arg("electronic_temperature"))
+        .def_prop_ro("electronic_temperature", &GFN2::electronic_temperature, "Electronic temperature [K].")
         .def("set_spin_polarization", &GFN2::set_spin_polarization, nb::arg("scale"),
              "Replace the dimensionless shell spin coupling at fixed multiplicity. "
-             "Use 1 for full molecular spin polarization or 0 to share spatial orbitals.")
+             "Use 1 for full molecular spin polarization or 0 to share spatial orbitals. "
+             "Fermi filling requires zero scale.")
         .def_prop_ro("spin_scale", &GFN2::spin_scale, "Dimensionless shell spin coupling.")
         .def_prop_ro("boundary", &GFN2::boundary)
         .def_prop_ro("multiplicity", &GFN2::multiplicity, "Spin multiplicity 2S+1.")
@@ -428,6 +434,7 @@ void bind_semiempirical(nb::module_& m)
     bind_cell_stress(gfn2);
     bind_last_results(gfn2);
     bind_last_scc(gfn2);
+    bind_last_thermal(gfn2);
 
     nb::enum_<DftbSkSet>(m, "DftbSkSet",
                          "Which static Slater-Koster parameter set DFTB0 / DFTB2 / "

@@ -4,6 +4,7 @@
 
 #include <array>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
@@ -21,7 +22,7 @@ namespace ATV::cpu::semiempirical
 /// @brief GFN2-xTB energy and analytic nuclear forces for H/C/N/O/F/P/S
 ///        (Bannwarth, Ehlert, Grimme, JCTC 2019).
 ///
-/// Molecular energy with integer occupations at 0 K: STO-*n*G valence basis, CN'-shifted H⁰
+/// Molecular Helmholtz free energy with Fermi occupations (integer at 0 K): STO-*n*G valence basis, CN'-shifted H⁰
 /// (double-exponential CN), shell-resolved isotropic SCC, on-site
 /// third-order, anisotropic electrostatics (charge–dipole, dipole–dipole,
 /// charge–quadrupole) + dipole/quadrupole AXC on cumulative atomic
@@ -51,10 +52,33 @@ class GFN2 : public cpu::Semiempirical,
     ///        populations differ by multiplicity − 1.
     /// @param boundary Isolated cluster or neutral three-dimensional singlet lattice at Gamma.
     /// @param spin_scale Finite, dimensionless shell spin coupling. Zero shares spatial orbitals.
-    /// @throws std::invalid_argument for invalid multiplicity or scale, or a lattice
+    /// @param electronic_temperature Electronic temperature [K]. Above 0.1 K, use
+    ///        Fermi filling for isolated singlets with shared spatial orbitals.
+    /// @throws std::invalid_argument for negative or nonfinite temperature, unsupported
+    ///         thermal filling, invalid multiplicity or scale, or a lattice
     ///         with charge, unpaired electrons or nonzero spin coupling.
     explicit GFN2(int charge = 0, int multiplicity = 1, DftbBoundary boundary = DftbBoundary::cluster,
-                  double spin_scale = 0.);
+                  double spin_scale = 0., double electronic_temperature = 0.);
+
+    /// @brief Temperature for electronic occupations.
+    /// @return Temperature [K].
+    [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
+
+    /// @brief Spin-summed occupations, by level index within each spin channel.
+    /// @return Electrons per orbital [e], empty without a result.
+    [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
+
+    /// @brief Integrated orbital occupations.
+    /// @return Electron count [e].
+    [[nodiscard]] double last_electron_count() const;
+
+    /// @brief Electronic entropy at fixed electron count.
+    /// @return Entropy in units of the Boltzmann constant.
+    [[nodiscard]] double last_entropy() const { return entropy_; }
+
+    /// @brief Total energy before subtracting the electronic entropy term.
+    /// @return Internal energy in the Frame units of last_energy().
+    [[nodiscard]] double last_internal_energy() const { return in_frame_units_(internal_energy_); }
 
     /// @brief Replace the collinear spin interaction without changing the multiplicity.
     /// @param scale Finite, dimensionless multiplier of the shell spin constants.
@@ -143,7 +167,11 @@ class GFN2 : public cpu::Semiempirical,
     int charge_;
     int multiplicity_;
     DftbBoundary boundary_;
+    void clear_results_() override;
     double spin_scale_;
+    double electronic_temperature_;
+    std::vector<double> occupations_;
+    double entropy_ = 0, internal_energy_ = 0;
     std::array<double, 3> electric_field_{};
 };
 
