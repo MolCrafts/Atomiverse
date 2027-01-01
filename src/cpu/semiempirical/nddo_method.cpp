@@ -103,8 +103,29 @@ NddoMethod::NddoMethod(NddoMethod&& other) noexcept(false)
       }()),
       NddoControls(other), iterations_(other.iterations_), energy_(other.energy_),
       heat_of_formation_(other.heat_of_formation_), energy_scale_(other.energy_scale_),
-      charges_(std::move(other.charges_)), workspace_(std::move(other.workspace_))
+      charges_(std::move(other.charges_)), engine_(std::move(other.engine_)), workspace_(std::move(other.workspace_))
 {
+}
+
+void NddoMethod::rebuild_(const cpu::Frame& reference, bool sto6g)
+{
+    discard_evaluation();
+    invalidate_result();
+    engine_ = std::make_unique<NDDOSolver>(method(), charge(), multiplicity(), sto6g);
+    if (units::needs_conversion(reference, "electronic"))
+        engine_->build(units::convert(reference, "electronic"));
+    else
+        engine_->build(reference);
+}
+
+void NddoMethod::invalidate_result()
+{
+    clear_results_();
+    iterations_ = 0;
+    if (workspace_)
+        workspace_->density_residual = std::numeric_limits<double>::infinity();
+    if (engine_)
+        engine_->invalidate_result();
 }
 
 void NddoMethod::clear_results_()
@@ -289,8 +310,7 @@ void NddoMethod::publish_(NDDOSolver& solver, cpu::Frame& frame, bool forces_req
 try
 {
     // Unit conversion and geometry validation can fail before the SCF starts.
-    clear_results_();
-    solver.invalidate_result();
+    invalidate_result();
     if (units::needs_conversion(frame, "electronic"))
     {
         units::evaluate_in(frame, "electronic", [&](Frame& native) {
@@ -325,7 +345,9 @@ try
 catch (...)
 {
     clear_results_();
-    solver.invalidate_result();
+    // A failed SCF retains its own iteration count, trial energy and charges.
+    if (solver.result().converged)
+        solver.invalidate_result();
     throw;
 }
 

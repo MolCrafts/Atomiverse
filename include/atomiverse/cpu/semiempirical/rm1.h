@@ -2,7 +2,6 @@
 /// @brief RM1 concrete method.
 #pragma once
 
-#include <memory>
 #include <string_view>
 
 #include "atomiverse/cpu/component/qm_evaluator.h"
@@ -77,10 +76,6 @@ class RM1 : public NddoMethod, public cpu::QmEvaluator
     /// @param accumulate true → `+=` energy/forces; false → `=`. Charges
     ///        always overwrite.
     void publish(cpu::Frame& frame, bool forces_requested, bool accumulate) override;
-
-  private:
-    void sync_engine_();
-    std::unique_ptr<NDDOSolver> engine_;
 };
 
 } // namespace ATV::cpu::semiempirical

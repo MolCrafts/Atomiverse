@@ -300,6 +300,7 @@
 ::: ATV::cpu::semiempirical::GFN2::calc_stress
 ::: ATV::cpu::semiempirical::IPEA
 ::: ATV::cpu::semiempirical::NDDODiagonalizer::spectrum_packed
+::: ATV::cpu::semiempirical::NddoMethod::invalidate_result
 ::: ATV::cpu::semiempirical::RM1
 ::: ATV::cpu::semiempirical::SlaterKosterSet
 ::: ATV::cpu::xc::evaluate_xc

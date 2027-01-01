@@ -32,7 +32,8 @@ struct NDDOResult : ATV::electronic::EnergyResult
     SemiEmpiricalMethod method = SemiEmpiricalMethod::AM1;
     /// @brief `energy_ha` in eV.
     double total_energy_ev = 0.0;
-    double heat_of_formation_kcal_mol = 0.0;
+    /// @brief Heat of formation [kcal/mol], NaN until convergence.
+    double heat_of_formation_kcal_mol = std::numeric_limits<double>::quiet_NaN();
     std::vector<double> mulliken_charges;
     /// @brief Nuclear Cartesian forces [eV/Å], layout (fx0,fy0,fz0, fx1, …).
     /// Empty unless the method's force evaluation succeeds.

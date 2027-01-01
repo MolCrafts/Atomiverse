@@ -546,7 +546,9 @@ class TestNddoOrbitals:
         np.testing.assert_array_equal(result.orbital_energies_ev, levels)
 
     @pytest.mark.parametrize("charge, multiplicity", [(0, 1), (1, 2)])
-    def test_failed_trial_withdraws_levels_but_keeps_accepted_guess(self, charge, multiplicity):
+    @pytest.mark.parametrize("entry", ["calc_energy", "calc_forces"])
+    @pytest.mark.parametrize("failure", ["units", "overlap", "iterations"])
+    def test_failed_trial_withdraws_levels_but_keeps_accepted_guess(self, charge, multiplicity, entry, failure):
         method = atv.semiempirical.AM1(charge=charge, multiplicity=multiplicity)
         xyz = _c2v_water_coords(0.96, 104.5)
         original = _make_water_frame(xyz, _BOX_MOPAC)
@@ -561,26 +563,37 @@ class TestNddoOrbitals:
                 copy = getattr(snapshot, field)
                 assert not np.shares_memory(copy, saved[field])
                 copy[0] = np.nan
-        for length, error in [(1.06, RuntimeError), (0.0, ValueError)]:
-            method.set_max_iter(1)
-            moved = xyz.copy()
-            moved[1, 0] = length
-            with pytest.raises(error):
-                method.calc_forces(_make_water_frame(moved, _BOX_MOPAC))
-            failed = method.last_result()
-            assert not failed.converged and method.has_density()
-            assert np.isnan(method.last_energy()) and method.last_charges().size == 0
-            for prefix in ("", "alpha_", "beta_"):
-                assert getattr(failed, prefix + "orbital_energies_ev").size == 0
-                assert getattr(failed, prefix + "occupations").size == 0
-                assert np.isnan(getattr(failed, prefix + "homo_lumo_gap_ev"))
-            # Two iterations suffice at the accepted geometry only with the retained guess.
-            method.set_max_iter(2)
-            current = method.calc_energy(original)
-            assert current.converged and not failed.converged
-            for field, values in saved.items():
-                np.testing.assert_array_equal(getattr(snapshot, field), values)
-                np.testing.assert_allclose(getattr(current, field), values, rtol=0, atol=1e-5)
+        heat = snapshot.heat_of_formation_kcal_mol
+        assert np.isfinite(heat)
+        method.set_max_iter(1)
+        moved = xyz.copy()
+        moved[1, 0] = 0.0 if failure == "overlap" else 1.06
+        trial = _make_water_frame(moved, _BOX_MOPAC)
+        if failure == "units":
+            trial.meta["units_style"] = "unknown"
+        with pytest.raises(RuntimeError if failure == "iterations" else ValueError):
+            getattr(method, entry)(trial)
+        failed = method.last_result()
+        assert not failed.converged and method.has_density()
+        assert np.isnan(failed.heat_of_formation_kcal_mol) and np.isnan(method.last_heat_of_formation())
+        assert snapshot.converged and snapshot.heat_of_formation_kcal_mol == heat
+        if failure == "iterations":
+            assert failed.iterations == 1 and failed.total_energy_ev != snapshot.total_energy_ev
+        else:
+            assert failed.iterations == 0 and np.isnan(failed.total_energy_ev)
+            assert np.isnan(failed.energy_ha) and len(failed.mulliken_charges) == 0
+        assert np.isnan(method.last_energy()) and method.last_charges().size == 0
+        for prefix in ("", "alpha_", "beta_"):
+            assert getattr(failed, prefix + "orbital_energies_ev").size == 0
+            assert getattr(failed, prefix + "occupations").size == 0
+            assert np.isnan(getattr(failed, prefix + "homo_lumo_gap_ev"))
+        # Two iterations suffice at the accepted geometry only with the retained guess.
+        method.set_max_iter(2)
+        current = method.calc_energy(original)
+        assert current.converged and not failed.converged
+        for field, values in saved.items():
+            np.testing.assert_array_equal(getattr(snapshot, field), values)
+            np.testing.assert_allclose(getattr(current, field), values, rtol=0, atol=1e-5)
 
     def test_hydrogen_has_no_frontier_pair_and_cannot_mount(self):
         frame = _gfn_frame([1], np.zeros((1, 3)))

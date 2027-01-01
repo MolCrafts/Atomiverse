@@ -1,10 +1,6 @@
-#include "atomiverse/cpu/units/frame.h"
 /// @file src/cpu/semiempirical/mndo.cpp
-#include "atomiverse/cpu/semiempirical/internal/nddo_solver.h"
 #include "atomiverse/cpu/semiempirical/mndo.h"
-#include <utility>
-
-#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/semiempirical/internal/nddo_solver.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -16,29 +12,10 @@ MNDO::MNDO(int charge, int multiplicity)
 MNDO::~MNDO() = default;
 
 // NOLINTNEXTLINE(bugprone-unsafe-to-allow-exceptions): a method that is solving refuses the move
-MNDO::MNDO(MNDO&& other) noexcept(false)
-    : NddoMethod(static_cast<NddoMethod&&>(other)), engine_(std::move(other.engine_))
-{
-}
+MNDO::MNDO(MNDO&& other) noexcept(false) : NddoMethod(static_cast<NddoMethod&&>(other)) {}
 
-void MNDO::sync_engine_()
-{
-    discard_evaluation();
-    clear_results_();
-    engine_ = std::make_unique<NDDOSolver>(method(), charge(), multiplicity());
-}
-void MNDO::build(const cpu::Frame& reference)
-{
-    sync_engine_();
-    if (units::needs_conversion(reference, "electronic"))
-    {
-        engine_->build(units::convert(reference, "electronic"));
-    }
-    else
-    {
-        engine_->build(reference);
-    }
-}
+void MNDO::build(const cpu::Frame& reference) { rebuild_(reference); }
+
 MNDOResult& MNDO::calc_energy(const cpu::Frame& frame)
 {
     cpu::Frame whole(frame);
@@ -47,13 +24,13 @@ MNDOResult& MNDO::calc_energy(const cpu::Frame& frame)
 MNDOResult& MNDO::calc_energy(cpu::Frame& frame)
 {
     publish(frame, /*forces_requested=*/false, /*accumulate=*/false);
-    return engine_->result();
+    return engine()->result();
 }
 
 MNDOResult& MNDO::calc_forces(cpu::Frame& frame)
 {
     publish(frame, /*forces_requested=*/true, /*accumulate=*/false);
-    return engine_->result();
+    return engine()->result();
 }
 
 void MNDO::prepare(const cpu::BuildContext& qm_ctx)
@@ -66,10 +43,10 @@ void MNDO::prepare(const cpu::BuildContext& qm_ctx)
 
 void MNDO::publish(cpu::Frame& frame, bool forces_requested, bool accumulate)
 {
-    if (!engine_ || !engine_->built())
+    if (!built())
         build(frame);
-    engine_->set_controls(*this);
-    publish_(*engine_, frame, forces_requested, accumulate);
+    engine()->set_controls(*this);
+    publish_(*engine(), frame, forces_requested, accumulate);
 }
 
 void MNDO::evaluate(const cpu::LaunchContext& qm_ctx) { publish_in_context_(qm_ctx, /*accumulate=*/false); }
@@ -78,12 +55,12 @@ void MNDO::reset_history()
 {
     discard_evaluation();
     clear_results_();
-    if (engine_)
-        engine_->reset_history();
+    if (engine())
+        engine()->reset_history();
 }
 const MNDOResult& MNDO::last_result() const
 {
-    if (!engine_)
+    if (!engine())
     {
         static const MNDOResult empty = [] {
             MNDOResult result;
@@ -92,8 +69,8 @@ const MNDOResult& MNDO::last_result() const
         }();
         return empty;
     }
-    return engine_->last_result();
+    return engine()->last_result();
 }
-bool MNDO::built() const noexcept { return engine_ && engine_->built(); }
-bool MNDO::has_density() const noexcept { return engine_ && engine_->has_density(); }
+bool MNDO::built() const noexcept { return engine() && engine()->built(); }
+bool MNDO::has_density() const noexcept { return engine() && engine()->has_density(); }
 } // namespace ATV::cpu::semiempirical

@@ -852,9 +852,12 @@ for availability.
 
 In Python, `calc_forces(frame)` still returns the force array in Frame units.
 Use `method.last_result()` for a snapshot after either call. Each orbital
-array access returns an independent NumPy copy. A failed solve leaves the
-current result unconverged with empty orbital arrays, while an earlier
-snapshot remains usable. In C++, copy the borrowed `NDDOResult` before
+array access returns an independent NumPy copy. If Frame import fails or
+the solve fails to converge, `method.last_result().converged` is false.
+Orbital arrays are empty, and the gaps and `heat_of_formation_kcal_mol`
+are NaN. An unfinished SCF can still report its trial energy and iteration
+count. A rejected Frame leaves the accepted density and earlier snapshots
+intact. In C++, copy the borrowed `NDDOResult` before
 calling the method again, rebuilding it or resetting its history.
 
 The classes in `cuda::semiempirical` have the same standalone calls for neutral

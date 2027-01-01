@@ -36,8 +36,7 @@ ATV::semiempirical::NDDOResult run_am1(cpu::semiempirical::AM1& method, const nb
         if (method.sto6g())
             throw std::runtime_error("AM1 with STO-6G overlaps requires "
                                      "a local run");
-        auto frame = borrow_molpy_frame(frame_obj);
-        cpu::Frame work = cpu::from_molpy(*frame);
+        auto [frame, work] = import_method_frame(method, frame_obj);
         cpu::task::AM1Params p{};
         p.charge = method.charge();
         p.multiplicity = method.multiplicity();

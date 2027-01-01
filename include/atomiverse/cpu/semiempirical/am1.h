@@ -2,9 +2,7 @@
 /// @brief AM1 concrete method.
 #pragma once
 
-#include <memory>
 #include <string_view>
-#include <utility>
 
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -114,9 +112,7 @@ class AM1 : public NddoMethod, public cpu::QmEvaluator
 
   private:
     void validate_nested_() const override;
-    void sync_engine_();
     bool sto6g_;
-    std::unique_ptr<NDDOSolver> engine_;
 };
 
 } // namespace ATV::cpu::semiempirical

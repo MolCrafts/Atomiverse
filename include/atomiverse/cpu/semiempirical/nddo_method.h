@@ -39,6 +39,9 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     bool requires_full_frame() const override { return true; }
     ~NddoMethod() override;
     void invalidate_inputs(InputChange changes, cpu::Runtime& runtime) override;
+    /// @brief Withdraw the current result before importing a new Frame.
+    /// The accepted density remains available for the next solve.
+    void invalidate_result();
     /// @brief Drop the accepted density and the last results.
     virtual void reset_history() = 0;
 
@@ -117,6 +120,10 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     /// @param controls Values to copy.
     explicit NddoMethod(const ATV::semiempirical::NddoControls& controls);
 
+    /// Replace the solver and build its orbital layout in electronic units.
+    void rebuild_(const cpu::Frame& reference, bool sto6g = false);
+    NDDOSolver* engine() const noexcept { return engine_.get(); }
+
     /// @brief Run the NDDO self-consistency loop on an already-built solver.
     /// @param solver Inner NDDO engine. Must already be `build()`-ed.
     /// @param frame Whole molecule in the electronic unit profile, see `publish_`. Not modified.
@@ -157,6 +164,7 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     std::vector<double> charges_;
     virtual void validate_nested_() const {}
     void commit_evaluation() noexcept override;
+    std::unique_ptr<NDDOSolver> engine_;
     NDDOSolver* pending_solver_ = nullptr;
     /// Parent Runtime while nested (`build_on`); null for standalone entries.
     cpu::Runtime* host_runtime_ = nullptr;

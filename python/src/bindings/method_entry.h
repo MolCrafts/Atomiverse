@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include <nanobind/nanobind.h>
@@ -40,6 +41,23 @@ inline void publish_energy(ATV::cpu::Frame& work, molrs::FrameRef& frame)
     ATV::cpu::to_molpy(work, frame);
 }
 
+/// @brief Borrow and import the input before releasing the GIL. A rejected
+/// Frame must withdraw the previous result without dropping the SCF guess.
+template <class Method>
+auto import_method_frame(Method& method, const nb::object& frame_obj)
+try
+{
+    auto frame = borrow_molpy_frame(frame_obj);
+    auto work = ATV::cpu::from_molpy(*frame);
+    return std::pair{std::move(frame), std::move(work)};
+}
+catch (...)
+{
+    if constexpr (requires { method.invalidate_result(); })
+        method.invalidate_result();
+    throw;
+}
+
 /// @brief Evaluate locally and publish the energy and any charges, preserving forces.
 /// @param method Borrowed method.
 /// @param frame_obj A `molpy.Frame`, unchanged when the evaluation fails.
@@ -47,8 +65,7 @@ inline void publish_energy(ATV::cpu::Frame& work, molrs::FrameRef& frame)
 template <class Method>
 auto frame_energy(Method& method, const nb::object& frame_obj)
 {
-    auto frame = borrow_molpy_frame(frame_obj);
-    auto work = ATV::cpu::from_molpy(*frame);
+    auto [frame, work] = import_method_frame(method, frame_obj);
     auto result = [&] {
         const nb::gil_scoped_release release;
         return method.calc_energy(work);
@@ -72,8 +89,7 @@ auto method_energy(Method& method, const nb::object& frame_obj)
 template <class Method>
 ForceArray method_forces(Method& method, const nb::object& frame_obj)
 {
-    auto frame = borrow_molpy_frame(frame_obj);
-    auto work = ATV::cpu::from_molpy(*frame);
+    auto [frame, work] = import_method_frame(method, frame_obj);
     {
         nb::gil_scoped_release release;
         method.calc_forces(work);

@@ -128,11 +128,7 @@ void NDDOSolver::build(const cpu::Frame& reference)
     n_atoms_ = reference.nlocal();
     scf_delta_ = std::numeric_limits<double>::infinity();
     scf_energy_delta_ = std::numeric_limits<double>::infinity();
-    result_.iterations = 0;
-    result_.energy_ha = 0.0;
-    result_.total_energy_ev = 0.0;
-    result_.heat_of_formation_kcal_mol = 0.0;
-    result_.mulliken_charges.assign(static_cast<std::size_t>(n_atoms_), 0.0);
+    result_.mulliken_charges.reserve(static_cast<std::size_t>(n_atoms_));
     if (unrestricted_)
     {
         result_.alpha_orbital_energies_ev.reserve(n);
@@ -325,6 +321,11 @@ void NDDOSolver::compute_orbitals()
 void NDDOSolver::invalidate_result() noexcept
 {
     result_.converged = false;
+    result_.iterations = 0;
+    result_.energy_ha = std::numeric_limits<double>::quiet_NaN();
+    result_.total_energy_ev = std::numeric_limits<double>::quiet_NaN();
+    result_.heat_of_formation_kcal_mol = std::numeric_limits<double>::quiet_NaN();
+    result_.mulliken_charges.clear();
     result_.forces_ev_a.clear();
     result_.orbital_energies_ev.clear();
     result_.occupations.clear();
@@ -472,6 +473,7 @@ void NDDOSolver::scf_check()
     result_.iterations = scf_iter_;
     result_.total_energy_ev = total_ev;
     result_.energy_ha = total_ev * units::kEvInHartree;
+    result_.mulliken_charges.resize(system_.atoms.size());
     atomic_charges_from_packed_density(system_, scf_density_, result_.mulliken_charges);
     scf_energy_delta_ = energy_delta;
     if (scf_delta_ <= density_tol() && energy_delta <= energy_tol())

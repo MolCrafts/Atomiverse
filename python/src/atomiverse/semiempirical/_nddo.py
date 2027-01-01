@@ -18,7 +18,9 @@ def AM1(
     and homo_lumo_gap_ev. Energies stay in eV. Open-shell AM1 prefixes
     each name with alpha_ or beta_. Each array access returns a copy.
     Unavailable channels have empty arrays. Gaps are NaN without both
-    occupied and empty levels. Failed solves clear current orbital data.
+    occupied and empty levels. After a rejected Frame or failed solve,
+    last_result() reports empty orbital arrays, NaN gaps and NaN heat
+    of formation. Earlier snapshots remain valid.
 
     Use multiplicity=2 for a doublet or 3 for a triplet. Standalone run
     and forces solve separate spin densities above multiplicity 1, with

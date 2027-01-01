@@ -49,7 +49,7 @@ void bind_nddo_method(nb::module_& m, const char* name, const char* device, bool
     {
         cls.def("last_result", &Method::last_result, nb::rv_policy::copy,
                 "Snapshot of the last local solve, including orbital energies [eV] and occupations [e]. "
-                "A failed solve leaves an unconverged result with empty orbital arrays.");
+                "A rejected Frame or failed solve leaves empty orbital arrays, NaN gaps and NaN heat of formation.");
     }
     bind_last_results(cls);
     bind_last_scc(cls);
