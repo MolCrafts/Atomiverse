@@ -14,7 +14,8 @@ class ReactionField
     using Forces = std::array<std::vector<AccReal>, 3>;
 
     void reserve(std::size_t n);
-    void prepare(const Frame& frame, const GBSA& solvent, const LaunchContext* mounted);
+    void prepare(const Frame& frame, const GBSA& solvent, const LaunchContext* mounted,
+                 const PairList* resolved = nullptr);
     [[nodiscard]] double potential(const std::vector<double>& dq, int a) const
     {
         const auto* row = matrix_.data() + static_cast<std::size_t>(a) * radius_.size();
@@ -25,7 +26,7 @@ class ReactionField
     void add_gradient(const Frame& frame, const std::vector<double>& dq, Forces* force, std::array<double, 6>* stress);
 
   private:
-    void assemble(const Frame& frame, const LaunchContext& ctx, const GBSA& solvent);
+    void assemble(const Frame& frame, const GBSA& solvent);
     double smooth_surface(int i, const GBSA& solvent);
     std::vector<int> nearby_;
     std::vector<std::pair<int, Vec3>> derivatives_;

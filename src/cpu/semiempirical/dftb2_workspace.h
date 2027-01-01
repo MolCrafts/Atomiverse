@@ -25,6 +25,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_filling.h"
@@ -98,6 +99,9 @@ struct DFTB2::Workspace
 {
     using Base = cpu::Driver<ATV::scc::Phase>;
     DFTB2* owner;
+    PairList molecular_rows;
+    std::vector<int> seen;
+    void prepare_molecular_rows(int n);
     std::optional<GBSA> solvent;
     internal::dftb2::ReactionField reaction;
     std::vector<double> solvent_dq; // Atomic totals when the SCC variables are shell populations.
@@ -482,7 +486,8 @@ struct DFTB2::Workspace
     [[nodiscard]] double hubbard_field(const Frame& f, const std::vector<double>& dq);
     void hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host,
                         const PairList* neighbors = nullptr);
-    double finish_dispersion(Frame& f, bool want_forces, bool want_stress, const LaunchContext* context);
+    double finish_dispersion(Frame& f, bool want_forces, bool want_stress, const LaunchContext* context,
+                             const PairList* molecule);
     double add_d3(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress, const LaunchContext* image_ctx);
     void require_finite(bool want_forces, bool want_stress) const;
 

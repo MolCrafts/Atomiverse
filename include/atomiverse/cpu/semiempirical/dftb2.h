@@ -217,8 +217,7 @@ class DFTB2 : public cpu::Semiempirical,
     ///        Periodic 3ob and D3 share one full image list.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
-        const bool spin_3ob = sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1;
-        return solvation() || shell_resolved_scc_ || spin_3ob || d4() || neighbor_cutoff() > 0 ? this : nullptr;
+        return solvation() || needs_molecular_scc_rows() || d4() || neighbor_cutoff() > 0 ? this : nullptr;
     }
     /// @return Maximum range of periodic 3ob and D3 interactions [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
@@ -639,6 +638,10 @@ class DFTB2 : public cpu::Semiempirical,
     void publish(Frame& frame, bool forces, bool stress, bool accumulate) const;
     void accept_units(const Frame& frame);
     void invalidate_results();
+    [[nodiscard]] bool needs_molecular_scc_rows() const
+    {
+        return shell_resolved_scc_ || (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
+    }
     [[nodiscard]] bool has_hubbard_u() const;
     friend struct internal::Dftb2PredictorProbe;
     struct Workspace;

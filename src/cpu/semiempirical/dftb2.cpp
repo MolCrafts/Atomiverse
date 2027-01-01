@@ -3,6 +3,7 @@
 ///        charge predictor. The physics is in dftb2_hamiltonian, dftb2_scc, dftb2_scc_kmesh,
 ///        dftb2_3ob, dftb2_forces, dftb2_dispersion, dftb2_hubbard and td_dftb2.
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "dftb2_molecular_rows.h"
 #include "dftb2_workspace.h"
 #include "result_units.h"
 
@@ -295,8 +296,29 @@ void DFTB2::prepare_neighbor_cell(const Frame& frame) const
     }
 }
 
+void DFTB2::Workspace::prepare_molecular_rows(int n)
+{
+    if ((!owner->needs_molecular_scc_rows() && !owner->d4()) || molecular_rows.inum == n)
+        return;
+    if (n > 1 && n - 1 > std::numeric_limits<int>::max() / n)
+        throw std::length_error("DFTB2: molecular NeighborList exceeds the pair index range");
+
+    auto& rows = molecular_rows;
+    rows.ilist.resize(n);
+    std::iota(rows.ilist.begin(), rows.ilist.end(), 0);
+    rows.numneigh.assign(n, n - 1);
+    rows.firstneigh.resize(n);
+    for (int i = 0; i < n; ++i)
+        rows.firstneigh[i] = i * (n - 1);
+    rows.total_pairs = n * (n - 1);
+    rows.neighbors.resize(rows.total_pairs);
+    seen.resize(n);
+    rows.inum = rows.n_rows = n;
+}
+
 void DFTB2::build_on(Runtime& rt)
 {
+    workspace_->prepare_molecular_rows(rt.frame().nlocal());
     workspace_->prepare_dispersion(rt.frame());
     workspace_->prepare_spin(rt.frame());
     cpu::Driver<ATV::scc::Phase>::build_on(rt);
@@ -304,6 +326,7 @@ void DFTB2::build_on(Runtime& rt)
 
 void DFTB2::prepare(const BuildContext& ctx)
 {
+    workspace_->prepare_molecular_rows(ctx.frame.nlocal());
     workspace_->prepare_dispersion(ctx.frame);
     workspace_->prepare_spin(ctx.frame);
     cpu::Driver<ATV::scc::Phase>::build();
@@ -654,11 +677,26 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const double* guess_dq = warm ? w.prediction.data() : nullptr;
     const double* guess_spin = warm ? guess_dq + w.charge_count() : nullptr;
 
-    const bool molecular_scc = shell_resolved_scc_ || (sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1);
+    const bool molecular_scc = needs_molecular_scc_rows();
     const MolecularRows molecule(molecular_scc || w.solvent, f, mounted);
+    const PairList* partners = nullptr;
+    if (mounted && (molecular_scc || d4()))
+    {
+        // A new atom count or a changed correction can require new storage.
+        w.prepare_molecular_rows(n_at_launch);
+        auto& rows = w.molecular_rows;
+        if (shell_resolved_scc_)
+            internal::dftb2::molecular_partners<std::invalid_argument>(*mounted, rows.neighbors, w.seen,
+                                                                       "DFTB2 shell SCC");
+        else
+            internal::dftb2::molecular_partners(*mounted, rows.neighbors, w.seen, "DFTB2");
+        partners = &rows;
+    }
     if (w.solvent)
-        w.reaction.prepare(f, *w.solvent, molecule.context());
-    const auto* neighbors = molecular_scc ? molecule.list() : nullptr;
+        w.reaction.prepare(f, *w.solvent, molecule.context(), partners);
+    if (!mounted)
+        partners = molecule.list();
+    const auto* neighbors = molecular_scc ? partners : nullptr;
     const PeriodicRows rows(*this, f, extent, mounted);
     if (sk_set_ == DftbSkSet::ThreeOb)
     {
@@ -700,7 +738,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
 
     if (d3() && d3()->periodic)
         open.reset(); // Mounted image displacements use wrapped owned rows.
-    e_disp_ = w.finish_dispersion(f, want_forces, want_stress, d4() ? molecule.context() : rows.context());
+    e_disp_ = w.finish_dispersion(f, want_forces, want_stress, rows.context(), partners);
     set_energy_ev_(energy_ev_() + e_disp_);
     internal_energy_ = energy_ev_();
     if (w.periodic_filling)

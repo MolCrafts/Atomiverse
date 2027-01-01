@@ -25,7 +25,8 @@ namespace ATV::cpu::semiempirical
 
 // The SCC and D3 derivatives vary both off-diagonal strain entries
 // together. Convert to tensor shear before adding the molecular D4 virial.
-double DFTB2::Workspace::finish_dispersion(Frame& f, bool want_forces, bool want_stress, const LaunchContext* context)
+double DFTB2::Workspace::finish_dispersion(Frame& f, bool want_forces, bool want_stress, const LaunchContext* context,
+                                           const PairList* molecule)
 {
     double energy = 0.;
     if (const auto* params = owner->d3())
@@ -38,13 +39,13 @@ double DFTB2::Workspace::finish_dispersion(Frame& f, bool want_forces, bool want
     }
     if (owner->d4())
     {
-        energy = internal::dftb2::add_d4(*owner, f, context, want_forces ? &force : nullptr,
+        energy = internal::dftb2::add_d4(*owner, f, molecule, want_forces ? &force : nullptr,
                                          want_stress ? &stress : nullptr);
     }
     return energy;
 }
 
-double internal::dftb2::add_d4(const DFTB2& method, const Frame& f, const LaunchContext* mounted,
+double internal::dftb2::add_d4(const DFTB2& method, const Frame& f, const PairList* list,
                                std::array<std::vector<AccReal>, 3>* forces, std::array<double, 6>* stress)
 {
     const auto& correction = method.dispersion();
@@ -59,7 +60,7 @@ double internal::dftb2::add_d4(const DFTB2& method, const Frame& f, const Launch
     std::vector<std::array<double, 3>> positions(n);
     std::optional<Frame> molecule;
     std::optional<FramePairs> snapshot;
-    if (!mounted)
+    if (!list)
         molecule.emplace(n); // No periodic copies, even in a wrapping box.
     double reach = 0.;
     const std::array keys{kAtom_x, kAtom_y, kAtom_z};
@@ -75,7 +76,6 @@ double internal::dftb2::add_d4(const DFTB2& method, const Frame& f, const Launch
             reach = std::hypot(reach, static_cast<double>(*hi) - *lo);
         }
     }
-    const PairList* list = mounted ? mounted->runtime.md.full_pair_list : nullptr;
     if (molecule)
     {
         auto& pairs = snapshot.emplace(*molecule, reach + 1., NeighborListMode::Full);
