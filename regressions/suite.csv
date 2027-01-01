@@ -442,6 +442,7 @@ potentials.hybrid-bonded,force-fields/hybrid-bonded-styles
 scf.gks-multicollinear-pbe,dft/molecular-dft-u-δscf-dft-gks
 semiempirical.dftb2-fermi-periodic,semiempirical/multi-k-periodic-dftb2
 semiempirical.dftb2-field,semiempirical/dftb2-molecular-electric-field
+semiempirical.dftb2-spin-fermi,semiempirical/dftb2-molecular-fermi-filling
 potentials.angle-cross,force-fields/stretch-stretch-and-stretch-bend-angle-cross
 potentials.bond-nonlinear,force-fields/nonlinear-bond
 scf.mbd-forces,dft/molecular-mbd-rsscs
