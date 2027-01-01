@@ -148,8 +148,8 @@ template <typename D>
 bool MeanFieldMethod<D>::prepare_projection_(const Frame& frame)
 {
     // RHF and UHF inspect seeds on fresh methods. A supported MINAO
-    // projection consumes only S and the normalized target shells. Keep
-    // the full rebuild for Hcore fallback and environment validation.
+    // projection consumes only S and the normalized target shells.
+    // Everything else takes the full rebuild.
     if constexpr (std::is_same_v<D, RHF>)
     {
         if (static_cast<const D*>(this)->periodic())
@@ -157,13 +157,14 @@ bool MeanFieldMethod<D>::prepare_projection_(const Frame& frame)
     }
     if constexpr (std::is_same_v<D, RHF> || std::is_same_v<D, UHF>)
     {
-        if (init_guess_ == InitGuess::MINAO && !x2c_ && ecp_.empty() && internal::default_orbital_ecp(basis_).empty() &&
-            point_charges_.empty() && external_field_ == std::array<double, 3>{} && solvent_eps_ == 0)
+        if ((init_guess_ == InitGuess::Auto || init_guess_ == InitGuess::MINAO) && !x2c_ && ecp_.empty() &&
+            internal::default_orbital_ecp(basis_).empty() && point_charges_.empty() &&
+            external_field_ == std::array<double, 3>{} && solvent_eps_ == 0)
         {
             AtomList atoms{frame, charge_, ghost_atoms_};
             ShellList shells{atoms, basis_, std::is_same_v<D, UHF>};
             ints_atoms_ = std::move(atoms.atoms);
-            if (minao_supported(integral_view_()))
+            if (minao_obstacle(integral_view_()).empty())
             {
                 const bool spherical = angular_convention(basis_) == basis_data::AngularConvention::Spherical;
                 ints_n_basis_cart_ = shells.n_basis;
@@ -195,8 +196,8 @@ void MeanFieldMethod<D>::refuse_unsupported_(const internal::IntegralView& ints)
         if (self.symmetry_ &&
             (self.periodic() || mom_ != MomStyle::Off || soscf_ || ri_ != RI::None || coulomb_ != Coulomb::Direct ||
              !point_charges_.empty() || external_field_ != std::array<double, 3>{} || solvent_eps_ != 0 || x2c_ ||
-             ints.has_ecp || dispersion_ || cpmd_ ||
-             (init_guess_ != InitGuess::MINAO && init_guess_ != InitGuess::Hcore)))
+             ints.has_ecp || dispersion_ || cpmd_ || init_guess_ == InitGuess::Hueckel ||
+             init_guess_ == InitGuess::SAP))
         {
             throw std::invalid_argument("RHF symmetry requires isolated all-electron exact HF, MINAO or Hcore and no "
                                         "orbital rotations, fields or embedding");

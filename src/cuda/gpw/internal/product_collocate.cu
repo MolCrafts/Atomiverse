@@ -77,10 +77,7 @@ __global__ void collocate_products_sphere_kernel(const DeviceProduct* __restrict
     __shared__ ProductWindow window;
     __shared__ ProductAxisPoint cache[kProductAxisCacheSize];
     if (threadIdx.x == 0)
-    {
-        const double magnitude = product.mag > 0.0 ? product.mag : fabs(product.weight);
-        window = product_window(grid, product, magnitude);
-    }
+        window = product_window(grid, product, product.mag);
     __syncthreads();
     if (!(window.radius2 > 0.0))
         return;

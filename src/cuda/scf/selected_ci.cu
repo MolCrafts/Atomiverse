@@ -20,7 +20,6 @@
 
 namespace ATV::cuda::scf
 {
-#if CUDART_VERSION >= 12040
 namespace
 {
 using Mask = internal::Occupation;
@@ -750,12 +749,6 @@ void SelectedCI::evaluate(const SCFWorkspace& ws, cuda::Context& ctx, cuda::Fram
     result_.matvecs = host.actions;
     result_.workspace_bytes = w.bytes;
 }
-#else
-void SelectedCI::evaluate(const SCFWorkspace&, cuda::Context&, cuda::Frame&)
-{
-    throw std::runtime_error("SelectedCI requires CUDA 12.4 conditional graphs");
-}
-#endif
 
 cpu::scf::SelectedCIResult SelectedCI::calc_energy(cpu::Frame& frame)
 {

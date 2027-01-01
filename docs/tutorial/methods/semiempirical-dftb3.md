@@ -2,12 +2,13 @@
 
 ## Molecular 3ob-3-1
 
-Use a neutral closed-shell molecule containing H, C, N or O. The molecular
+Use a closed-shell molecule or ion containing H, C, N or O. The molecular
 calculation uses raw distances even when the Frame carries a box. It does
 not include periodic images, spin polarization or cell stress.
-Supply the published Hubbard derivatives in Hartree explicitly. The table
-is indexed by atomic number. The read-only property `method.hubbard_du_ha`
-returns `None` until you set the table, then returns the supplied values.
+For neutral molecules, supply the Hubbard derivatives in Hartree explicitly.
+[Molecular ions](#molecular-ions) use the published table by default.
+The read-only property `method.hubbard_du_ha` returns the table indexed
+by atomic number, or `None` if no table is set.
 An absent table, a nonfinite entry or a zero
 for a required element in a partially filled table raises an error. For
 a 3ob cluster, `method.set_hubbard_derivatives([0.0] * 96)` explicitly
@@ -60,8 +61,8 @@ print(frame.meta["energy"], frame["atoms"]["charge"], frame["atoms"]["fx"])
 
 The driver reuses the molecular workspace across geometry changes and atom
 reordering. Start a new driver run if the atom count, basis size or number
-of occupied orbitals changes. Each evaluation starts with zero charge
-fluctuations and an empty mixing history.
+of occupied orbitals changes. Each evaluation starts with an empty mixing
+history and distributes the total charge equally among the atoms.
 
 The stopping criterion is the maximum change in atomic population in e.
 The defaults are `tol = 1e-8`, `max_iter = 50` and `mix_beta = 0.65`
@@ -84,7 +85,7 @@ method.set_dispersion(None)
 The pair cutoff is in Å. Coordination numbers and all three edges of each
 ATM triangle use the smaller of this cutoff and 40 Bohr. The 3ob defaults
 are `s6=1`, `s8=0.5883`, `a1=0.5719` and `a2=3.6017` Bohr.
-The correction changes total energy and nuclear forces. It leaves the SCC
+The correction changes total energy, nuclear forces and lattice stress at Γ. It leaves the SCC
 charges, quadratic and cubic terms, and vertical excitation energies unchanged.
 
 For a 3ob lattice, pass `periodic=True` to `DftbD3`. The image sum includes
@@ -129,6 +130,21 @@ q_Aq_B\left[\partial_R\gamma_{AB}+
 The force uses the negative gradient, including the derivatives of the
 orbital, overlap and repulsive terms.
 
+## Molecular ions
+
+Pass the net charge as an integer in elementary charges. For example,
+with an acetate Frame use
+`atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, charge=-1).calc_forces(frame)`.
+This adds one electron to the 23 valence electrons of neutral CH₃COO.
+For ammonium, `charge=1` removes one electron from NH₄ and leaves eight.
+The count must be positive, even and at most twice the number of orbitals.
+The gross charges sum to `method.charge` in elementary charges.
+
+A nonzero charge selects the published `k3obHubbardDerivsHa` table.
+You can replace it with `set_hubbard_derivatives`. The neutral default
+(`charge=0`) still requires an explicit table. Periodic calculations and
+`td_casida` require a neutral system.
+
 ## Periodic 3ob-3-1
 
 Choose `boundary=atv.semiempirical.DftbBoundary.lattice` explicitly. The default
@@ -158,6 +174,32 @@ short-range image terms. Use `periodic.set_hydrogen_damping(4.0)` to restore
 the 3ob default.
 The mixed set `DftbSkSet.mio` uses an undamped finite image sum at Γ.
 Enabling damping on this set raises `ValueError`.
+
+### Stress at Γ
+
+For a 3ob lattice at Γ, request the stress with the same parameters as the
+energy. For example, restore the standard damping on the water cell above.
+
+```python
+periodic.set_hydrogen_damping(4.0)
+xx, yy, zz, xy, xz, yz = periodic.calc_stress(frame)
+print(frame.meta["stress"])
+```
+
+The return values are tensor entries in the Frame pressure unit (eV/Å³
+for electronic units). Positive stress means compression. At fixed
+fractional coordinates, the negative energy derivative with respect to
+strain is the virial. The Frame stores this virial in energy units, equal
+to stress times volume. A symmetric shear changes two matrix entries, so
+its derivative includes twice the corresponding off-diagonal virial.
+
+The calculation updates energy and gross charges and preserves forces.
+With periodic D3 enabled, both the returned stress and the Frame virial
+include the pair correction and any requested ATM triples.
+It contracts the orbital, overlap, repulsive and short-range charge
+derivatives with the full bond vectors, including periodic translations.
+An atom's own images contribute even when their forces cancel. The
+long-range charge term includes both parts of the Ewald sum.
 
 ### Sampling beyond Γ
 
@@ -378,7 +420,7 @@ For homonuclear H₂ at \(r=0.74\) Å, \(\Delta q\equiv 0\) so
 | Item | Status |
 | ---- | ------ |
 | Absolute \(E\) vs DFTB+ for H₂O | use the 3ob method; see the linked record |
-| Spin / cell stress / D3 / TD-DFTB on DFTB3 | not implemented |
+| Spin / cell stress / D3 / TD-DFTB on MioSketch | not implemented |
 
 ## References
 

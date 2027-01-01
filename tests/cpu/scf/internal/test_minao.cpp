@@ -1,6 +1,6 @@
 /// @file tests/cpu/scf/internal/test_minao.cpp
 /// @brief Unit tests of free functions `build_minao_density` and
-///        `minao_supported` (cpu/scf/internal/minao.h): the MINAO guess
+///        `minao_obstacle` (cpu/scf/internal/minao.h): the MINAO guess
 ///        density matches `pyscf.scf.hf.init_guess_by_minao`.
 ///
 /// Reference density matrices were snapshot from PySCF 2.12 at tight
@@ -142,7 +142,7 @@ TEST(Minao, BuildMinaoDensityMatchesPyscf)
     {
         // PySCF 2.15.1, spherical water.
         const cpu::scf::internal::IntegralWorkspace pack{make_water(), cpu::scf::BasisSet::Def2SVP, 0, false};
-        ASSERT_TRUE(cpu::scf::minao_supported(pack, nullptr, true));
+        ASSERT_EQ(cpu::scf::minao_obstacle(pack, true), "");
         const auto density = cpu::scf::build_minao_density(pack);
         EXPECT_NEAR(xt::sum(density * pack.S)(), 9.986265399988273, 1e-9);
     }
@@ -243,7 +243,7 @@ TEST(Minao, BuildMinaoDensityMatchesPyscf)
         }
         const int charge = pin.z == 2 && (pin.distance != 0.0) ? 1 : 0;
         const cpu::scf::internal::IntegralWorkspace pack{frame, cpu::scf::BasisSet::STO3G, charge};
-        ASSERT_TRUE(cpu::scf::minao_supported(pack));
+        ASSERT_EQ(cpu::scf::minao_obstacle(pack), "");
         const auto density = cpu::scf::build_minao_density(pack);
         ASSERT_EQ(density.size(), pin.density.size());
         // PySCF normalizes the rounded STO-3G contractions. Change AO
@@ -276,7 +276,7 @@ TEST(Minao, BuildMinaoDensityMatchesPyscf)
         cpu::Frame frame(1);
         frame.span(kAtom_atomic_number)[0] = pin.z;
         const cpu::scf::internal::IntegralWorkspace pack{frame, cpu::scf::BasisSet::Pople631G, 0, false};
-        ASSERT_TRUE(cpu::scf::minao_supported(pack));
+        ASSERT_EQ(cpu::scf::minao_obstacle(pack), "");
         const auto density = cpu::scf::build_minao_density(pack);
         ASSERT_EQ(pack.n_basis, 13);
         EXPECT_NEAR(density(0, 0) * pack.S(0, 0), pin.first, 1e-9);
@@ -322,32 +322,27 @@ TEST(Minao, BuildMinaoDensityIsSymmetric)
     }
 }
 
-TEST(Minao, MinaoSupportedAcceptsWater)
+TEST(Minao, ObstacleIsEmptyForWater)
 {
     auto frame_h2o = make_water();
     auto integrals_h2o = cpu::scf::internal::IntegralWorkspace{frame_h2o, cpu::scf::BasisSet::STO3G, 0, false};
-    EXPECT_TRUE(cpu::scf::minao_supported(integrals_h2o));
+    EXPECT_EQ(cpu::scf::minao_obstacle(integrals_h2o), "");
 }
 
-TEST(Minao, MinaoSupportedRejectsMissingDataAndUnsupportedPacks)
+TEST(Minao, ObstacleNamesMissingDataAndUnsupportedPacks)
 {
     using namespace cpu::scf;
     cpu::Frame frame(1);
     frame.span(kAtom_atomic_number)[0] = 18;
     const cpu::scf::internal::IntegralWorkspace argon{frame, BasisSet::Pople631G};
-    int missing_z = 0;
-    EXPECT_FALSE(minao_supported(argon, &missing_z));
-    EXPECT_EQ(missing_z, 18);
+    EXPECT_NE(minao_obstacle(argon).find("Z=18"), std::string::npos);
     EXPECT_THROW(build_minao_density(argon), std::runtime_error);
     const auto water = make_water();
     const cpu::scf::internal::IntegralWorkspace spherical{water, BasisSet::Def2SVP};
-    EXPECT_FALSE(minao_supported(spherical, &missing_z));
-    EXPECT_EQ(missing_z, 0);
+    EXPECT_NE(minao_obstacle(spherical).find("spherical"), std::string::npos);
     cpu::scf::internal::IntegralWorkspace ecp{water, BasisSet::STO3G};
     ecp.has_ecp = true;
-    missing_z = 18;
-    EXPECT_FALSE(minao_supported(ecp, &missing_z));
-    EXPECT_EQ(missing_z, 0);
+    EXPECT_NE(minao_obstacle(ecp).find("core potential"), std::string::npos);
 }
 
 TEST(Minao, BuildMinaoDensityProjectsIntoSphericalMetric)
@@ -355,7 +350,7 @@ TEST(Minao, BuildMinaoDensityProjectsIntoSphericalMetric)
     using namespace cpu::scf;
     const cpu::scf::internal::IntegralWorkspace pack{make_water(), BasisSet::Def2SVP};
     ASSERT_TRUE(pack.spherical());
-    ASSERT_TRUE(minao_supported(pack, nullptr, true));
+    ASSERT_EQ(minao_obstacle(pack, true), "");
     const auto density = build_minao_density(pack);
     ASSERT_EQ(density.shape(), pack.S.shape());
     // PySCF 2.15.1 scf.hf.init_guess_by_minao, spherical def2-SVP water.
@@ -377,7 +372,7 @@ TEST(Minao, BuildMinaoDensityOmitsGhostOccupations)
     frame.span(kAtom_atomic_number)[1] = 1;
     frame.span(kAtom_z)[1] = 0.77;
     const cpu::scf::internal::IntegralWorkspace pack{frame, cpu::scf::BasisSet::STO3G, 0, false, {}, {1}};
-    ASSERT_TRUE(cpu::scf::minao_supported(pack));
+    ASSERT_EQ(cpu::scf::minao_obstacle(pack), "");
     const auto p = cpu::scf::build_minao_density(pack);
     // Only the He column remains, hence a rank-one density on two AOs.
     EXPECT_NEAR(p(0, 0) * p(1, 1), p(0, 1) * p(1, 0), 1e-14);

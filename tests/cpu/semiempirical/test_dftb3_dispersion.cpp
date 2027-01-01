@@ -4,11 +4,13 @@
 #include <functional>
 #include <gtest/gtest.h>
 #include <limits>
+#include <optional>
 #include <vector>
 
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_density.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_dispersion.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -53,10 +55,16 @@ void check_stack(bool periodic, bool atm, const Pin& pin)
         frame.span(kAtom_z)[i] = 1.42 + 3.36 * layer;
     }
     DFTB3 method(DftbSkSet::ThreeOb, periodic ? DftbBoundary::lattice : DftbBoundary::cluster);
+    const double lattice_reach = method.neighbor_cutoff();
     method.set_dispersion(DftbD3{periodic, atm, 22 * units::kBohrInAngstrom});
-    cpu::FramePairs rows(frame, method.neighbor_cutoff() + .1, cpu::NeighborListMode::Full);
+    const double reach = std::max(lattice_reach, method.neighbor_cutoff());
+    cpu::FramePairs rows(frame, reach + .1, cpu::NeighborListMode::Full);
+    std::optional<internal::DftbImages> images;
+    if (periodic)
+        images.emplace(rows.context(), reach, units::kAngstromInBohr);
+    const auto* list = images ? &*images : nullptr;
     internal::Dftb3Density density(frame, method, true);
-    const double rep = density.prepare_geometry(frame, method, basis_data::k3obHubbardDerivsHa);
+    const double rep = density.prepare_geometry(frame, method, basis_data::k3obHubbardDerivsHa, list);
     // One charge update at the independent fixed point.
     std::vector<double> q(24);
     std::vector<double> next(24);
@@ -65,7 +73,8 @@ void check_stack(bool periodic, bool atm, const Pin& pin)
     density.diagonalize();
     EXPECT_LT(density.populations(q, next), 1e-5);
     const auto bare = density.energy_ev(next, rep);
-    density.publish(frame, next, true, false, nullptr);
+    std::array<double, 6> bare_stress{};
+    density.publish(frame, next, true, false, list, periodic ? &bare_stress : nullptr);
     const cpu::Frame initial(frame);
     density.apply_dispersion(rows.context(), true);
     EXPECT_LT(density.populations(q, next), 1e-5);
@@ -73,7 +82,22 @@ void check_stack(bool periodic, bool atm, const Pin& pin)
     EXPECT_NEAR(corrected.total - bare.total, pin.energy, 1e-5);
     EXPECT_EQ(corrected.second, bare.second);
     EXPECT_EQ(corrected.third, bare.third);
-    density.publish(frame, next, true, false, nullptr);
+    std::array<double, 6> stress{};
+    density.publish(frame, next, true, false, list, periodic ? &stress : nullptr);
+    if (periodic)
+    {
+        // DFTB+ 26.1 results.tag stress increments for the crystal above.
+        // Ha/Bohr^3 to eV/Å³, tensor components xx, yy, zz, xy, xz, yz.
+        constexpr double delta[2][6]{
+            {-.00261697119966, -.00300943127200, -.00476953013164, .00003081239710, -.00002408295763, -.00000381795939},
+            {-.00245789656261, -.00280397384277, -.00460422872415, .00003021312603, -.00002392919405,
+             -.00000339458909}};
+        for (std::size_t i = 0; i < stress.size(); ++i)
+        {
+            EXPECT_NEAR(stress[i] - bare_stress[i], delta[atm][i], 1e-5) << i;
+            EXPECT_NEAR(frame.meta.get(kStress)[i], stress[i] * frame.box.volume(), 1e-12);
+        }
+    }
     for (int i = 0; i < 24; ++i)
     {
         EXPECT_EQ(initial.span(kAtom_charge)[i], frame.span(kAtom_charge)[i]);
@@ -161,6 +185,51 @@ TEST(DFTB3, CalcForcesKeepsSelfImagesOnCellFace)
             EXPECT_NEAR(face[0], inside[0], 1e-5);
             EXPECT_NEAR(face[1], inside[1], 1e-4);
             EXPECT_NEAR(face[2], inside[2], 1e-4);
+        }
+    }
+}
+
+TEST(DFTB3, CalcStressIncludesDispersionAndPreservesForces)
+{
+    // DFTB+ 26.1 results.tag stress increments [eV/Å³], same 3ob and
+    // BJ parameters as above, Cutoff = CutoffCN = 13 Bohr. Gamma H2
+    // with positions and lattice vectors in Bohr. Symmetry fixes q = 0.
+    constexpr double delta[2][6]{
+        {-.00062288927656, -.00060935634518, -.00040847045804, .00009742804880, .00007816034567, .00004789703687},
+        {-.00060571984862, -.00059292383732, -.00038677989630, .00010014798649, .00008066917141, .00004930266538}};
+    auto frame = atv_test::semiempirical::make_h2();
+    units::annotate(frame, "electronic");
+    auto cell = Mat3::diagonal(5.5, 6.5, 7.5);
+    cell(0, 1) = 1.3;
+    cell(0, 2) = -1.6;
+    cell(1, 2) = 2.2;
+    frame.box = cpu::Box(cell * units::kBohrInAngstrom);
+    for (int i = 0; i < 2; ++i)
+    {
+        frame.span(kAtom_x)[i] = (.25 + i) * units::kBohrInAngstrom;
+        frame.span(kAtom_y)[i] = (.50 + .8 * i) * units::kBohrInAngstrom;
+        frame.span(kAtom_z)[i] = (.75 + .6 * i) * units::kBohrInAngstrom;
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            frame.span(key)[i] = 42. + i;
+    }
+    DFTB3 method(DftbSkSet::ThreeOb, DftbBoundary::lattice);
+    method.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
+    method.set_convergence(1e-10);
+    method.set_max_iter(1);
+    const auto bare = method.calc_stress(frame);
+    for (bool atm : {false, true})
+    {
+        method.set_dispersion(DftbD3{true, atm, 13 * units::kBohrInAngstrom});
+        const auto stress = method.calc_stress(frame);
+        for (std::size_t i = 0; i < stress.size(); ++i)
+        {
+            EXPECT_NEAR(stress[i] - bare[i], delta[atm][i], 1e-5) << i;
+            EXPECT_NEAR(frame.meta.get(kStress)[i], stress[i] * frame.box.volume(), 1e-12);
+        }
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        {
+            EXPECT_EQ(frame.span(key)[0], 42.);
+            EXPECT_EQ(frame.span(key)[1], 43.);
         }
     }
 }

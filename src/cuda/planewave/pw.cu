@@ -447,13 +447,9 @@ PW::DerivativePublication PW::evaluate_electronic_(const cpu::Frame& frame, cons
                                  " requires a converged SCF: raise max_iter, lower mix_beta, "
                                  "increase pulay_depth or use smearing for a metal.");
     };
-#if CUDART_VERSION < 12040
-    constexpr bool resident = false;
-#else
     const bool resident = (smearing() == electronic::Smearing::fermi_dirac || !use_smear) && limit > 0 &&
                           this->criteria_.size() == 1 && this->criteria_[0] == &loop_->criterion &&
                           this->plan_.components().size() == 5;
-#endif
     const bool gamma = n_kpts == 1 && prob.mesh.gv_k[0].kvec.norm_squared() == 0;
     if (xc() == cpu::xc::XCType::PZ81 && !(resident && gamma && (use_smear || spin_polarized())))
     {

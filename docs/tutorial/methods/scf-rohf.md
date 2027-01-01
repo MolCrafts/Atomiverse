@@ -52,7 +52,7 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(40.0)
 
 method = atv.scf.ROHF(basis="def2-SVP", n_alpha=29, n_beta=27, tol=1e-12, max_iter=200)
-method.set_init_guess("minao")
+method.set_init_guess("hcore")
 method.set_damping(0.0)
 method.set_diis(12, start=1)
 method.set_convergence(method.tol, residual=1e-8)
@@ -85,7 +85,7 @@ frame["atoms"] = atoms
 frame.box = molpy.Box.cube(20.0)
 
 mf = atv.scf.ROHF("def2-SVP", 9, 7)
-mf.set_init_guess("minao")
+mf.set_init_guess("hcore")
 mf.set_convergence(1e-11, residual=1e-8)
 mf.set_damping(0.0)
 mf.set_diis(12, start=1)

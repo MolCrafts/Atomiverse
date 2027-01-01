@@ -12,22 +12,29 @@
 
 using namespace ATV::cpu::semiempirical::basis_data;
 
-TEST(IpeaTables, ElementsCoverHcnoWithExtraDiffuseShell)
+TEST(IpeaTables, ElementsCoverDiffuseAndValenceShells)
 {
-    EXPECT_EQ(std::size(kIpeaElements), 4u);
-    int mask = 0;
-    for (const auto& row : kIpeaElements)
-        mask |= (1 << row.z);
-    EXPECT_TRUE(mask & (1 << 1));
-    EXPECT_TRUE(mask & (1 << 6));
-    EXPECT_TRUE(mask & (1 << 7));
-    EXPECT_TRUE(mask & (1 << 8));
-    // Extra (n+1)s on C/N/O; H is double-ζ 1s+2s.
-    EXPECT_EQ(kIpeaElements[0].n_shell, 2);
-    EXPECT_EQ(kIpeaElements[1].n_shell, 3);
-    EXPECT_EQ(kIpeaElements[2].n_shell, 3);
-    EXPECT_EQ(kIpeaElements[3].n_shell, 3);
-    EXPECT_FALSE(kIpeaElements[1].valence[2]);
+    // Ásgeirsson et al., Chem. Sci. 2017, IPEA-xTB main-group shells.
+    constexpr int species[] = {1, 6, 7, 8, 15, 16};
+    ASSERT_EQ(std::size(kIpeaElements), std::size(species));
+    for (std::size_t i = 0; i < std::size(species); ++i)
+    {
+        const auto& row = kIpeaElements[i];
+        EXPECT_EQ(row.z, species[i]);
+        ASSERT_EQ(row.n_shell, row.z == 1 ? 2 : 3);
+        if (row.z == 15 || row.z == 16)
+        {
+            EXPECT_EQ(row.ang[2], 2);
+            EXPECT_EQ(row.nprim[2], 4);
+            EXPECT_TRUE(row.valence[2]);
+            EXPECT_EQ(row.n_ao, 9);
+        }
+        else
+        {
+            EXPECT_FALSE(row.valence[row.n_shell - 1]);
+            EXPECT_EQ(row.ang[row.n_shell - 1], 0);
+        }
+    }
     EXPECT_DOUBLE_EQ(kIpeaElements[3].rad, 0.64); // xtb atomicRad(8) [Å]
 }
 

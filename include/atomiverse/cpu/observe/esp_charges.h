@@ -6,8 +6,8 @@
 ///   V(r) = Σ_A Z_A/|r−R_A| − Σ_{μν} P_μν ⟨μ|1/|r−r′||ν⟩
 /// on a deterministic grid and solve the Lagrange-constrained least squares
 ///   min Σ_k (V_k − Σ_A q_A/|r_k−R_A|)²   s.t.   Σ_A q_A = q_tot
-/// (KKT linear system; SVD minimum-norm fallback when the system is
-/// degenerate — buried / coincident atoms must not diverge).
+/// (KKT linear system). A grid that does not determine every charge, as with
+/// coincident atoms, is an error.
 ///
 /// For a spherical basis, `scf::internal::electronic_potential` transforms
 /// the density to Cartesian form once per fit (Pcart = C P Cᵀ). It contracts

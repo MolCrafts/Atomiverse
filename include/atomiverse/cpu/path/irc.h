@@ -111,7 +111,8 @@ class Irc : private internal::StaticForces
     struct Branch
     {
         std::vector<double> energies, coordinates;
-        std::vector<double> samples; ///< x, y, z, fx, fy, fz columns per image.
+        std::vector<double> samples;      ///< x, y, z, fx, fy, fz columns per image.
+        std::vector<StorageReal> charges; ///< One column per image when the evaluator updates charges.
         double max_force = 0;
         bool converged = false;
     };

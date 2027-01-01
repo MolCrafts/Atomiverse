@@ -48,7 +48,7 @@ TEST(RESPCharges, FitPotentialPreservesIonChargeAcrossFrameUnits)
         EXPECT_NEAR(charge.inverse(other[i]), q[i], 1e-10);
 }
 
-TEST(RESPCharges, FitPotentialUsesUnrestrainedMinimumNorm)
+TEST(RESPCharges, FitPotentialWithoutRestraintMatchesMkAndNeedsADeterminingGrid)
 {
     auto f = h2o_frame();
     const auto grid = cpu::MKCharges{}.grid(f);
@@ -56,9 +56,8 @@ TEST(RESPCharges, FitPotentialUsesUnrestrainedMinimumNorm)
     EXPECT_EQ(RESPCharges{0.}.fit_potential(v, grid, f, 0.), cpu::MKCharges{}.fit_potential(v, grid, f, 0.));
     cpu::Frame h(2);
     h.span(kAtom_atomic_number)[0] = h.span(kAtom_atomic_number)[1] = 1;
-    auto q = RESPCharges{}.fit_potential({.1}, {{2, 0, 0}}, h, 1.);
-    EXPECT_NEAR(q[0], .5, 1e-9);
-    EXPECT_NEAR(q[1], .5, 1e-9);
+    // Two hydrogens at one place: only the sum of their charges is determined.
+    EXPECT_THROW((void)RESPCharges{}.fit_potential({.1}, {{2, 0, 0}}, h, 1.), std::runtime_error);
 }
 
 TEST(RESPCharges, FitPotentialRejectsInvalidInputs)

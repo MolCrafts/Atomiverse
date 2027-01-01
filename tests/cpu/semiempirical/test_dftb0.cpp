@@ -5,6 +5,8 @@
 
 #include <array>
 #include <cmath>
+#include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <utility>
 
@@ -324,3 +326,244 @@ TEST(DFTB0, LaunchUsesParentLengthForThreeObNeighbors)
     }
 }
 #endif
+
+TEST(DFTB0, CalcEnergyRejectsImpossibleElectronCounts)
+{
+    auto frame = atv_test::semiempirical::make_h2();
+    EXPECT_EQ(DFTB0().charge(), 0);
+    EXPECT_THROW(DFTB0(DftbBoundary::lattice, DftbSkSet::MioSketch, 2), std::invalid_argument);
+    for (auto sk : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        for (int charge : {1, 2, 4, -4, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()})
+        {
+            SCOPED_TRACE(charge);
+            DFTB0 method(DftbBoundary::cluster, sk, charge);
+            EXPECT_THROW(method.calc_energy(frame), std::invalid_argument);
+            EXPECT_TRUE(method.last_charges().empty());
+            EXPECT_TRUE(std::isnan(method.last_energy()));
+        }
+    }
+}
+
+TEST(DFTB0, CalcForcesFillsTheLastOrbitalAndRechecksSpecies)
+{
+    auto frame = atv_test::semiempirical::make_fluorine_atom();
+    frame.span(kAtom_atomic_number)[0] = 1;
+    DFTB0 method(DftbBoundary::cluster, DftbSkSet::MioSketch, -1);
+    method.calc_forces(frame);
+    EXPECT_NEAR(frame.span(kAtom_charge)[0], -1., 1e-12);
+    frame.span(kAtom_atomic_number)[0] = 8;
+    EXPECT_THROW(method.calc_forces(frame), std::invalid_argument);
+    EXPECT_TRUE(method.last_charges().empty());
+    EXPECT_TRUE(std::isnan(method.last_energy()));
+}
+
+TEST(DFTB0, LaunchRequiresFullNeighborsForIons)
+{
+    auto frame = atv_test::semiempirical::make_water();
+    cpu::FramePairs pairs(frame, 8., cpu::NeighborListMode::Half);
+    auto ctx = pairs.context();
+    for (int i = 0; i < frame.nlocal(); ++i)
+        ctx.frame.span(kAtom_atomic_number)[i] = frame.span(kAtom_atomic_number)[i];
+    DFTB0 method(DftbBoundary::cluster, DftbSkSet::MioSketch, 2);
+    ASSERT_EQ(method.as_neighbor_consumer(), &method);
+    method.build({ctx.runtime, ctx.frame});
+    EXPECT_THROW(method.launch(ctx), std::runtime_error);
+}
+
+namespace
+{
+// DFTB+ 26.1 library, mio-1-1, SCC=No, Fermi 0 K, H:s C/N/O:p, PrintForces=Yes.
+// Charge and coordinates (Å) below. get_energy in eV, then get_gross_charges
+// in e and minus get_gradients in eV/Å. 1.8897261245650618 Bohr/Å and 27.211386245988 eV/Ha.
+struct IonSite
+{
+    int z;
+    std::array<double, 3> position;
+    double charge;
+    std::array<double, 3> force;
+};
+
+template <std::size_t N>
+void check_ion(const std::array<IonSite, N>& sites, int charge, double energy, double energy_3ob)
+{
+    cpu::Frame frame(N);
+    frame.box = cpu::Box::cubic(30.);
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = sites[i].z;
+        frame.span(kAtom_x)[i] = sites[i].position[0];
+        frame.span(kAtom_y)[i] = sites[i].position[1];
+        frame.span(kAtom_z)[i] = sites[i].position[2];
+    }
+    DFTB0 method(DftbBoundary::cluster, DftbSkSet::MioSketch, charge);
+    method.calc_forces(frame);
+    EXPECT_NEAR(frame.meta.get(kEnergy), energy, 1e-5);
+    const auto q = method.last_charges();
+    ASSERT_EQ(q.size(), N);
+    EXPECT_NEAR(std::accumulate(q.begin(), q.end(), 0.), charge, 1e-5);
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        SCOPED_TRACE(i);
+        EXPECT_NEAR(frame.span(kAtom_charge)[i], sites[i].charge, 1e-5);
+        EXPECT_NEAR(frame.span(kAtom_fx)[i], sites[i].force[0], 1e-4);
+        EXPECT_NEAR(frame.span(kAtom_fy)[i], sites[i].force[1], 1e-4);
+        EXPECT_NEAR(frame.span(kAtom_fz)[i], sites[i].force[2], 1e-4);
+    }
+    // DFTB+ 26.1 get_energy on the same ion with 3ob-3-1 instead of mio-1-1.
+    DFTB0 threeob(DftbBoundary::cluster, DftbSkSet::ThreeOb, charge);
+    threeob.calc_energy(frame);
+    EXPECT_NEAR(frame.meta.get(kEnergy), energy_3ob, 1e-5);
+}
+} // namespace
+
+TEST(DFTB0, CalcForcesRemovesOneElectronForAmmonium)
+{
+    constexpr std::array<IonSite, 5> ammonium{{
+        {7, {0., 0., 0.}, .176302418016, {-.87178950830, -.66748849207, 1.40809744250}},
+        {1, {.62, .60, .56}, .207671207756, {-.37041168402, -.18354124488, -.24751765850}},
+        {1, {-.59, -.61, .63}, .204891025407, {.96812270144, .91068361810, -.86581061314}},
+        {1, {-.62, .54, -.59}, .205844044908, {-.19204162682, .42986791935, -.03095195299}},
+        {1, {.55, -.58, -.61}, .205291303914, {.46612011771, -.48952180050, -.26381721788}},
+    }};
+    check_ion(ammonium, 1, -101.82271416173381, -102.67512372633823);
+}
+
+TEST(DFTB0, CalcForcesAddsOneElectronForAcetate)
+{
+    constexpr std::array<IonSite, 7> acetate{{
+        {6, {0., 0., 0.}, -.302776127809, {1.43413977391, -.97116696101, .45752457608}},
+        {6, {1.52, .02, .01}, .886852778372, {-4.53107169162, -1.08046629687, .12970523834}},
+        {8, {2.16, 1.08, -.04}, -.900327880938, {2.07839373161, 3.64618728526, -.19311253912}},
+        {8, {2.13, -1.10, .07}, -.989070577883, {1.66493722140, -2.86814234443, .13244457135}},
+        {1, {-.36, .98, .14}, .095561064304, {-.63464905874, 1.38653264619, .04148742933}},
+        {1, {-.39, -.62, .83}, .099166580380, {.19539114476, .03555212800, -.42702985665}},
+        {1, {-.33, -.39, -.96}, .110594163574, {-.20714112131, -.14849645715, -.14101941934}},
+    }};
+    check_ion(acetate, -1, -311.9424875391698, -311.27192996632283);
+}
+
+TEST(DFTB0, CalcEnergyConservesElectronsAtDegeneracy)
+{
+    // Separated H atoms have identical, uncoupled 1s levels. Fermi-Dirac
+    // filling gives one electron per orbital and ln(2) per spin state.
+    auto frame = atv_test::semiempirical::make_h2(9.);
+    for (auto tables : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        DFTB0 method(DftbBoundary::cluster, tables, 0, 300.);
+        method.calc_energy(frame);
+        const auto occ = method.last_occupations();
+        ASSERT_EQ(occ.size(), 2u);
+        EXPECT_NEAR(occ[0], 1., 1e-12);
+        EXPECT_NEAR(occ[1], 1., 1e-12);
+        EXPECT_NEAR(method.last_entropy(), 4. * std::log(2.), 1e-12);
+        EXPECT_NEAR(method.last_electron_count(), 2., 1e-12);
+        EXPECT_NEAR(method.last_internal_energy() - method.last_energy(),
+                    300. * (1.380649e-23 / 1.602176634e-19) * method.last_entropy(), 1e-12);
+    }
+}
+
+TEST(DFTB0, CalcEnergyDefaultsToIntegerFilling)
+{
+    auto frame = atv_test::semiempirical::make_h2();
+    DFTB0 method;
+    method.calc_energy(frame);
+    const auto occ = method.last_occupations();
+    ASSERT_EQ(occ.size(), 2u);
+    EXPECT_EQ(occ[0], 2.);
+    EXPECT_EQ(occ[1], 0.);
+    EXPECT_EQ(method.last_entropy(), 0.);
+    EXPECT_EQ(method.last_energy(), method.last_internal_energy());
+}
+
+TEST(DFTB0, LaunchRequiresFullNeighborsForThermalMio)
+{
+    DFTB0 method(DftbBoundary::cluster, DftbSkSet::MioSketch, 0, 3000.);
+    ASSERT_EQ(method.as_neighbor_consumer(), &method);
+    auto frame = atv_test::semiempirical::make_h2();
+    cpu::FramePairs pairs(frame, method.neighbor_cutoff(), cpu::NeighborListMode::Half);
+    auto& runtime = pairs.context().runtime;
+    method.build({runtime, frame});
+    EXPECT_THROW(method.launch({runtime, frame}), std::runtime_error);
+}
+
+TEST(DFTB0, CalcForcesMatchesThermalHydrogenRing)
+{
+    // DFTB+ 26.1, distorted H4 (mio gap 0.453 eV), SCC=No, neutral, H:s.
+    // Input in bohr, Fermi width k_B T in Ha, PrintForces=Yes. No SCC tolerance.
+    // detailed.out Total energy (10 decimals in Ha), results.tag mermin_energy,
+    // filling, gross_atomic_charges and forces (Ha/bohr). The absolute limits
+    // include the different finite differences of the radial interpolants.
+    constexpr double hartree = 27.211386245988;
+    constexpr double force_unit = hartree * 1.8897261245650618;
+    constexpr std::array<std::array<double, 3>, 4> xyz{
+        {{0., 0., 0.}, {1.02, .03, 0.}, {1., 1.08, .05}, {-.02, 1.06, -.03}}};
+    cpu::Frame frame(4);
+    frame.box = cpu::Box::cubic(30.);
+    for (int i = 0; i < 4; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_x)[i] = xyz[i][0];
+        frame.span(kAtom_y)[i] = xyz[i][1];
+        frame.span(kAtom_z)[i] = xyz[i][2];
+    }
+    struct Reference
+    {
+        DftbSkSet tables;
+        double temperature, internal, free;
+        std::array<double, 4> occupations, charges;
+        std::array<std::array<double, 3>, 4> forces;
+    };
+    constexpr Reference cases[] = {
+        {DftbSkSet::MioSketch,
+         1500.,
+         -1.0836423232,
+         -1.09159590941480,
+         {2., 1.70472324338795, .295276756612055, 3.53430872952220e-37},
+         {-.033429480992, .033496115123, -.025484673091, .025418038960},
+         {{{.049791391062, -.126526199694, -.000724486658},
+           {-.051126670799, -.120724135695, -.001762697266},
+           {-.048925582451, .124496774406, -.002065107906},
+           {.050260862188, .122753560983, .004552291831}}}},
+        {DftbSkSet::MioSketch,
+         6000.,
+         -1.0754956355,
+         -1.12639651395021,
+         {1.99999401579672, 1.21571611311766, .784289869788884, 1.29673532688228e-9},
+         {-.010734545345, .011974605633, -.006192954470, .004952894182},
+         {{{-.014017136074, -.065339633735, -.002432958646},
+           {.015529510027, -.061487473461, .001291751220},
+           {.014952172404, .063152526920, -.000052173601},
+           {-.016464546357, .063674580276, .001193381027}}}},
+        {DftbSkSet::ThreeOb,
+         6000.,
+         -1.0743137555,
+         -1.12521464511839,
+         {1.99999401559191, 1.21571544215497, .784290540956378, 1.29675010760019e-9},
+         {-.010734652569, .011974709081, -.006193075234, .004953018721},
+         {{{-.022389574940, -.068476168761, -.002351254357},
+           {.024034114213, -.065327111092, .001097145177},
+           {.022883459899, .067397254835, .000770595181},
+           {-.024527999172, .066406025019, .000483513999}}}},
+    };
+    for (const auto& ref : cases)
+    {
+        SCOPED_TRACE(ref.temperature);
+        DFTB0 method(DftbBoundary::cluster, ref.tables, 0, ref.temperature);
+        method.calc_forces(frame);
+        EXPECT_NEAR(method.last_internal_energy(), ref.internal * hartree, 1e-5);
+        EXPECT_NEAR(method.last_energy(), ref.free * hartree, 1e-5);
+        EXPECT_NEAR(method.last_entropy() * ref.temperature * (1.380649e-23 / 1.602176634e-19),
+                    (ref.internal - ref.free) * hartree, 1e-5);
+        ASSERT_EQ(method.last_occupations().size(), 4u);
+        for (int i = 0; i < 4; ++i)
+        {
+            EXPECT_NEAR(method.last_occupations()[i], ref.occupations[i], 1e-5);
+            EXPECT_NEAR(frame.span(kAtom_charge)[i], ref.charges[i], 1e-5);
+            EXPECT_NEAR(frame.span(kAtom_fx)[i], ref.forces[i][0] * force_unit, 1e-4);
+            EXPECT_NEAR(frame.span(kAtom_fy)[i], ref.forces[i][1] * force_unit, 1e-4);
+            EXPECT_NEAR(frame.span(kAtom_fz)[i], ref.forces[i][2] * force_unit, 1e-4);
+        }
+    }
+}

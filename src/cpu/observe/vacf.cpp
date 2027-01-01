@@ -5,10 +5,8 @@
 #include "atomiverse/cpu/observe/vacf.h"
 
 #include <cstddef>
-#include <exception>
+#include <format>
 #include <stdexcept>
-
-#include "atomiverse/core/log.h"
 
 namespace ATV
 {
@@ -31,66 +29,29 @@ VACF::VACF(double dt, int resolution, int freq)
 
 void VACF::on_snapshot(const cpu::FrameSnapshot& snap)
 {
-    if (invalid_input_)
-        return;
     const int n = snap.n_owned;
-    if (n <= 0)
-        return;
-    if (!gate_.admit(n)) // constant atom count required (single-rank MVP)
-        return;
+    gate_.require(n);
 
     // Snapshot velocity fields are double (widened from StorageReal at capture).
 
-    // Worker thread: a molpy refusal is tallied for finalize(), not a
-    // reason to stop the run.
-    try
-    {
-        input_.pack(scratch_, snap.tag, snap.vx, snap.vy, snap.vz, n, snap.step, freq_ > 0 ? freq_ : 1);
-        acc_.push(scratch_, dt_);
-        ++n_frames_;
-    }
-    catch (const std::exception& e)
-    {
-        rejected_.record(e);
-        invalid_input_ = true;
-    }
+    input_.pack(scratch_, snap.tag, snap.vx, snap.vy, snap.vz, n, snap.step, freq_ > 0 ? freq_ : 1);
+    acc_.push(scratch_, dt_);
+    ++n_frames_;
 }
 
 void VACF::finalize()
 {
-    if (invalid_input_)
-    {
-        ATV_WARN("[vacf] invalid trajectory input: {}; no result", rejected_.first_reason());
-        return;
-    }
-    if (gate_.rejected() > 0)
-    {
-        ATV_WARN("[vacf] rejected {} snapshot(s) with a changed atom count "
-                 "(constant count required)",
-                 gate_.rejected());
-    }
-    if (rejected_.count() > 0)
-        ATV_WARN("[vacf] molpy refused {} snapshot(s); first: {}", rejected_.count(), rejected_.first_reason());
-    if (n_frames_ <= resolution_)
-    {
-        ATV_WARN("[vacf] {} frame(s) accumulated; lags 0..{} need at least {} "
-                 "— lower `resolution` or capture more frames. No result",
-                 n_frames_, resolution_, resolution_ + 1);
-        return;
-    }
-
-    // finalize() runs from the Runtime's shutdown (a destructor path), so a
-    // molpy error is reported, not thrown.
-    try
-    {
+    outcome_.evaluate("vacf", [this] {
+        if (n_frames_ <= resolution_)
+        {
+            throw std::runtime_error(
+                std::format("VACF: {} frames for lags 0..{}, which need {}. Lower `resolution` or run longer.",
+                            n_frames_, resolution_, resolution_ + 1));
+        }
         const cpu::compute::TimeCorrelation curve = acc_.finish();
         vacf_curve_ = curve.values();
         lag_times_ = curve.lag_times();
-    }
-    catch (const std::exception& e)
-    {
-        ATV_WARN("[vacf] no result: {}", e.what());
-    }
+    });
 }
 
 } // namespace ATV

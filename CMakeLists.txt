@@ -400,6 +400,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2_3ob_lattice.cpp
         src/cpu/semiempirical/dftb2_dispersion.cpp
         src/cpu/semiempirical/dftb2_forces.cpp
+        src/cpu/semiempirical/dftb2_gbsa.cpp
         src/cpu/semiempirical/dftb2_hamiltonian.cpp
         src/cpu/semiempirical/dftb2_hubbard.cpp
         src/cpu/semiempirical/dftb2_onsite.cpp
@@ -433,7 +434,10 @@ if(ATV_BUILD_SEMIEMPIRICAL)
     endif()
     list(
         APPEND ATOMIVERSE_SRCS
+        src/cpu/semiempirical/alpb_field.cpp
         src/cpu/semiempirical/gfn1.cpp
+        src/cpu/semiempirical/gfn1_alpb.cpp
+        src/cpu/semiempirical/gfn1_lattice.cpp
         src/cpu/semiempirical/gfn2.cpp
         src/cpu/semiempirical/gfn2_lattice.cpp
         src/cpu/semiempirical/ipea.cpp
@@ -1630,7 +1634,8 @@ get_target_property(_atv_sources atomiverse SOURCES)
 atv_mark_hip_sources(${_atv_sources})
 
 if(ATV_BUILD_CUDA)
-    find_package(CUDAToolkit REQUIRED)
+    # Conditional graphs.
+    find_package(CUDAToolkit 12.4 REQUIRED)
 endif()
 find_package(BLAS REQUIRED)
 find_package(LAPACK REQUIRED)

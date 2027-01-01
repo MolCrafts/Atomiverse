@@ -14,6 +14,8 @@ from catalog import (
     SYMMETRY,
     Case,
     ChargeFit,
+    Gfn1Wiberg,
+    Gfn2Wiberg,
     GpwBerry,
     OrbitalTransfer,
     cases,
@@ -62,6 +64,16 @@ def test_energy_and_forces_follow_the_symmetry_of_space(method, baseline, check)
         same(method(system.rotated(turn), FORCE), "rotation", lambda: start.forces @ turn.T)
 
 
+@cases("row", [Gfn2Wiberg()])
+def test_bond_orders_follow_both_atom_indices(row, check):
+    system = water()
+    start = row.orders(system)
+    moved = system.rotated(_rotation()).moved([0.37, -0.21, 0.53])
+    check("rigid_motion", abs(row.orders(moved) - start), 1e-7, "1")
+    order = [1, 0, 2]
+    check("exchange", abs(row.orders(system.swapped(0, 1)) - start[np.ix_(order, order)]), 1e-7, "1")
+
+
 @cases("row", [OrbitalTransfer()])
 def test_orbital_projection_is_translation_invariant(row, check):
     a = water()
@@ -84,6 +96,17 @@ def test_orbital_projection_is_translation_invariant(row, check):
     shifted, _, _ = transfer.project(moved_a, moved_b, c)
     check("translated_overlap", abs(transfer.cross_overlap(moved_a, moved_b) - t), 1e-12, "1")
     check("translated_coefficients", abs(shifted - y), 1e-10, "1")
+
+
+@cases("row", [Gfn1Wiberg()])
+def test_thermal_bond_orders_transform_with_both_atom_indices(row, check):
+    system = water()
+    orders = row.orders(system)
+    check("reciprocity", abs(orders - orders.T), 0, "1")
+    check("diagonal", abs(orders.diagonal()), 0, "1")
+    order = [2, 1, 0]
+    transformed = system.swapped(0, 2).rotated(_rotation()).moved([0.37, -0.21, 0.53])
+    check("permutation_and_rigid_motion", abs(row.orders(transformed) - orders[np.ix_(order, order)]), 1e-7, "1")
 
 
 @cases("row", [lookup_method("projected-bands")])

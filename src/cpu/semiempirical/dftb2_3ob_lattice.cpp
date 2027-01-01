@@ -17,9 +17,9 @@ namespace ATV::cpu::semiempirical
 {
 AccReal DFTB2::neighbor_cutoff() const
 {
-    const double d3 = dispersion_ && dispersion_->periodic ? dispersion_->cutoff : 0.;
+    const double d3_cutoff = d3() && d3()->periodic ? d3()->cutoff : 0.;
     if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice)
-        return d3;
+        return d3_cutoff;
     // The driver asks before the species are known. Bound every ordered pair.
     static const double reach = [] {
         const auto& softest =
@@ -27,7 +27,7 @@ AccReal DFTB2::neighbor_cutoff() const
         return std::max(internal::DftbImages::bond_cutoff(),
                         internal::GammaLattice::short_range_cutoff(softest.hubbard_u * units::kHartreeInEv));
     }();
-    return std::max({reach, ewald_cutoff_, d3});
+    return std::max({reach, ewald_cutoff_, d3_cutoff});
 }
 
 double internal::DftbImages::snapshot_reach(double cutoff, double extent)
@@ -72,15 +72,15 @@ DftbImages::DftbImages(const LaunchContext& ctx, double cutoff, double length_sc
       z_(ctx.frame.span(kAtom_z))
 {
     if (!list_ || !(list_->cutoff >= cutoff) || list_->inum != local_)
-        throw std::runtime_error("3ob: register a full NeighborList covering the interaction cutoff");
+        throw std::runtime_error("DFTB: register a full NeighborList covering the interaction cutoff");
     if (ctx.frame.nghost() > 0)
     {
         if (!owner_ || ctx.runtime.md.image_owner_rows != ctx.frame.n_total())
-            throw std::runtime_error("3ob needs image owners on one rank");
+            throw std::runtime_error("DFTB needs image owners on one rank");
         for (int row = local_; row < ctx.frame.n_total(); ++row)
         {
             if (owner_[row] < 0 || owner_[row] >= local_)
-                throw std::runtime_error("3ob: periodic image has no local owner");
+                throw std::runtime_error("DFTB: periodic image has no local owner");
         }
     }
 }

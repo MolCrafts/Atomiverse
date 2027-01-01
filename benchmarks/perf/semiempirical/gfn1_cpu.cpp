@@ -1,3 +1,4 @@
+#include "../polyglycine_geometry.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 #include "gfn1_formamide.h"
@@ -42,6 +43,32 @@ ATV_PERF_CASE(s, {"semiempirical.gfn1-cpu",
     gfn1_formamide<ATV::cpu::Evaluate, ATV::cpu::semiempirical::GFN1>(s);
 }
 
+ATV_PERF_CASE(s, {"semiempirical.gfn1-alpb-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "Aqueous GFN1 ALPB forces on a neutral glycine chain",
+                  {"peptide"}})
+{
+    const int residues = s.size(120);
+    auto frame = polyglycine::geometry(residues, false);
+    cpu::semiempirical::GFN1 model{0, 1, 300};
+    model.set_solvation(cpu::semiempirical::ALPB{"water"});
+    model.set_convergence(2e-9);
+    model.set_max_iter(500);
+    auto run = [&] { model.calc_forces(frame); };
+    s.warmup(run);
+    s.measure(1, "call", run);
+    s.metric("scc_iterations", model.last_scc_iterations(), "count");
+    s.metric("solvation_energy", model.last_solvation_energy(), "eV");
+    if (residues == 120)
+    {
+        constexpr auto reference = "xtb 6.8.0 --gfn 1 --alpb water --grad --etemp 300 --acc 0.0001 on H-(Gly)120-OH";
+        s.check_oracle("total", model.last_energy(), -45090.192642927606, 1e-4, 0., "eV", reference);
+        s.check_oracle("solvent", model.last_solvation_energy(), -27.19942089484769, 1e-4, 0., "eV", reference);
+    }
+    s.check_invariant("shell_residual", model.last_scc_residual(), model.tol(), "e", "Maximum shell SCC residual");
+}
+
 ATV_PERF_CASE(s, {"semiempirical.gfn1-orbitals-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
@@ -49,5 +76,36 @@ ATV_PERF_CASE(s, {"semiempirical.gfn1-orbitals-cpu",
                   {"polyene"}})
 {
     gfn1_polyene(s);
+}
+
+ATV_PERF_CASE(s, {"semiempirical.gfn1-wiberg-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "GFN1 energy and Wiberg bond orders on an all-trans polyene, size in double bonds",
+                  {"polyene"}})
+{
+    const int pairs = s.size(220);
+    cpu::Frame frame(4 * pairs + 2);
+    set_polyene(frame);
+    cpu::semiempirical::GFN1 method{0, 1, 300};
+    method.set_convergence(2e-9);
+    method.set_max_iter(500);
+    auto run = [&] {
+        method.calc_energy(frame);
+        return method.last_bond_orders();
+    };
+    s.warmup(run);
+    s.measure(1, "call", run);
+    const auto orders = method.last_bond_orders();
+    const auto n = static_cast<std::size_t>(frame.nlocal());
+    s.metric("scc_iterations", method.last_scc_iterations(), "count");
+    s.check_invariant("shell_residual", method.last_scc_residual(), method.tol(), "e", "Maximum shell SCC residual");
+    if (pairs == 220)
+    {
+        s.check_oracle("terminal_cc", orders[3], 1.860782496417687, 1e-5, 0., "1",
+                       "xtb 6.8.0 --gfn 1 --wbo --acc 0.0001 --etemp 300 on C440H442, entry 1,4");
+    }
+    s.check_invariant("terminal_symmetry", std::abs(orders[3] - orders[3 * n]), 0., "1",
+                      "The terminal C=C order is symmetric in the two carbon indices");
 }
 } // namespace

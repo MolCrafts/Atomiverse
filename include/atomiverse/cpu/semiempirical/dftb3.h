@@ -18,10 +18,12 @@
 namespace ATV::cpu::semiempirical
 {
 
-namespace internal
+/// @brief Terms retained in the cubic charge energy of 3ob.
+enum class DftbThirdOrder
 {
-class Dftb3Density;
-}
+    full,    ///< Include both directed derivatives of every pair.
+    diagonal ///< Retain only the derivative of each on-site Hubbard parameter.
+};
 
 /// @brief SCC-DFTB3 energy (+ optional analytic nuclear forces) for H/C/N/O.
 ///
@@ -31,7 +33,7 @@ class Dftb3Density;
 /// third-order charge fluctuation (\(U^{\mathrm{d}}\), \(\Gamma_{AB}\)) +
 /// pair repulsive. Integrals, onsite energies and Hubbard \(U\) come from
 /// static 3ob-3-1 or mio-style tables. Third-order Hubbard derivatives
-/// \(U^{\mathrm d}=dU/dq\) are **not** in those tables: supply them explicitly.
+/// \(U^{\mathrm d}=dU/dq\) are **not** in those tables. Neutral calculations require an explicit table.
 /// An unsupported element or missing pair throws.
 ///
 /// The SCC potential is the exact derivative
@@ -53,7 +55,8 @@ class Dftb3Density;
 /// **ThreeOb:** The default cluster ignores the Frame cell. Select
 /// DftbBoundary::lattice for full 3D sampling (Γ by default), Ewald electrostatics,
 /// image-summed orbitals and repulsion, and configurable DampXH. Both use
-/// neutral closed shells and publish gross Mulliken charges.
+/// closed shells and publish gross Mulliken charges. Only a cluster
+/// accepts a nonzero total charge, with the published 3ob derivatives by default.
 ///
 /// **MioSketch PBC:** Γ-point lattice-image walk for H⁰/S, γ/Γ, repulsive, and analytic
 /// forces (same shape as DFTB2 MioSketch). Closed shell only; no multi-k,
@@ -80,23 +83,36 @@ class DFTB3 : public cpu::Semiempirical,
     ///        cluster, or MioSketch in its image sum. MioSketch with the 3ob
     ///        \(U^{\mathrm d}\) mixes two sets and matches no published
     ///        parameterization.
-    explicit DFTB3(DftbSkSet sk_set)
-        : DFTB3(sk_set, sk_set == DftbSkSet::MioSketch ? DftbBoundary::lattice : DftbBoundary::cluster)
+    /// @param charge Net molecular charge [e]. Positive removes electrons.
+    explicit DFTB3(DftbSkSet sk_set, int charge = 0)
+        : DFTB3(sk_set, sk_set == DftbSkSet::MioSketch ? DftbBoundary::lattice : DftbBoundary::cluster, charge)
     {
     }
 
     /// @brief Select a 3ob cluster or three-dimensional lattice with Ewald SCC.
     /// @param sk_set Slater–Koster set.
     /// @param boundary Spatial boundary. MioSketch only accepts lattice.
-    DFTB3(DftbSkSet sk_set, DftbBoundary boundary)
-        : SccControls("DFTB3", 50, sk_set == DftbSkSet::ThreeOb ? 0.65 : 0.3), sk_set_(sk_set), boundary_(boundary)
+    /// @param charge Net charge [e]. A ThreeOb cluster must retain a positive even
+    ///        electron count within the basis capacity. A lattice requires zero.
+    DFTB3(DftbSkSet sk_set, DftbBoundary boundary, int charge = 0)
+        : SccControls("DFTB3", 50, sk_set == DftbSkSet::ThreeOb ? 0.65 : 0.3), sk_set_(sk_set), boundary_(boundary),
+          charge_(charge)
     {
         if (sk_set == DftbSkSet::ThreeOb)
             hydrogen_damping_ = 4.0;
         if ((boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice) ||
             (sk_set == DftbSkSet::MioSketch && boundary != DftbBoundary::lattice))
             throw std::invalid_argument("DFTB3: unsupported boundary for SK set");
+        if (charge != 0)
+        {
+            if (sk_set != DftbSkSet::ThreeOb || boundary != DftbBoundary::cluster)
+                throw std::invalid_argument("DFTB3: nonzero charge requires a ThreeOb cluster");
+            hubbard_du_ha_ = basis_data::k3obHubbardDerivsHa;
+        }
     }
+
+    /// @return Net molecular charge [e].
+    [[nodiscard]] int charge() const { return charge_; }
 
     /// @brief Slater–Koster parameter set.
     /// @return Set given at construction.
@@ -111,17 +127,25 @@ class DFTB3 : public cpu::Semiempirical,
     void set_k_points(Sampling sampling);
     /// @return Configured sampling, defaulting to Γ alone.
     [[nodiscard]] const Sampling& k_points() const { return sampling_; }
-    /// @brief Add geometry-only D3(BJ) energy and forces after 3ob charge convergence.
+    /// @brief Select the cubic charge expansion independently of hydrogen damping.
+    /// @param order Full (default) or diagonal. For electron excess q, diagonal
+    ///        gives E3 = sum(U' q^3)/6 and a local potential U' q^2/2.
+    /// @throws std::invalid_argument for diagonal order with MioSketch.
+    void set_third_order(DftbThirdOrder order);
+    /// @return Selected cubic approximation.
+    [[nodiscard]] DftbThirdOrder third_order() const { return third_order_; }
+
+    /// @brief Add geometry-only D3(BJ) energy, forces and Gamma stress after 3ob charge convergence.
     /// @param d3 Damping and cutoff [Å] with the same boundary as the Hamiltonian,
     ///           or std::nullopt to remove dispersion. Configure before building the driver.
     void set_dispersion(std::optional<DftbD3> d3);
     /// @brief Read the 3ob dispersion correction.
     /// @return Selected dispersion or std::nullopt (default).
     [[nodiscard]] const std::optional<DftbD3>& dispersion() const { return dispersion_; }
-    /// @return Full neighbor consumer for D3 or sampling beyond a single Γ point.
+    /// @return Full neighbor consumer for D3, diagonal lattice SCC or sampling beyond Γ.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
-        return mesh_ || dispersion_ ? this : nullptr;
+        return needs_scc_images_() || dispersion_ ? this : nullptr;
     }
     /// @return Maximum reach of the periodic mesh and dispersion [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
@@ -142,7 +166,7 @@ class DFTB3 : public cpu::Semiempirical,
 
     /// @brief Set short-range screening for 3ob pairs containing hydrogen, including H–H.
     /// @param exponent Finite positive dimensionless exponent (default 4 for 3ob).
-    ///        std::nullopt disables damping while retaining full third order.
+    ///        std::nullopt disables damping without changing the cubic approximation.
     /// @throws std::invalid_argument for an invalid exponent or enabling damping on MioSketch.
     void set_hydrogen_damping(std::optional<double> exponent);
     /// @brief Hydrogen damping for both charge orders.
@@ -150,7 +174,7 @@ class DFTB3 : public cpu::Semiempirical,
     [[nodiscard]] std::optional<double> hydrogen_damping() const { return hydrogen_damping_; }
 
     /// @brief Set the Hubbard derivatives \(U^{\mathrm d}=dU/dq\). Every
-    ///        element of an evaluated Frame needs one; there is no default.
+    ///        element of an evaluated Frame needs one. Ions start with the published 3ob table.
     /// @param derivatives_ha Value per atomic number [Ha], finite. Zero marks
     ///        an element without a value, except that an explicit all-zero table
     ///        selects the second-order limit for a ThreeOb cluster. The published 3ob-3-1 table is
@@ -183,6 +207,15 @@ class DFTB3 : public cpu::Semiempirical,
     /// @brief Replace energy, gross charges and nuclear forces.
     /// @param frame Atomic numbers and positions in Frame units.
     void calc_forces(Frame& frame) override;
+
+    /// @brief Analytic mechanical stress of a periodic ThreeOb cell at Gamma.
+    /// @param frame Atomic numbers, positions and periodic cell in Frame units.
+    /// Replaces energy, gross charges and the extensive virial (stress times volume)
+    /// in Frame units. Leaves nuclear forces unchanged.
+    /// @return Minus the energy derivative with respect to strain per volume in
+    /// Frame pressure units (eV/Å³ for electronic), ordered xx, yy, zz, xy, xz, yz.
+    /// @throws std::invalid_argument for a cluster, MioSketch or sampling beyond Gamma.
+    std::array<double, 6> calc_stress(Frame& frame);
 
     /// @brief Prepare 3ob matrices, force scratch and the nested SCC plan.
     /// @param ctx Driver frame and parent runtime.
@@ -221,23 +254,29 @@ class DFTB3 : public cpu::Semiempirical,
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
   private:
-    friend class internal::Dftb3Density;
+    [[nodiscard]] bool needs_scc_images_() const
+    {
+        return mesh_ || (boundary_ == DftbBoundary::lattice && third_order_ == DftbThirdOrder::diagonal);
+    }
     std::optional<DftbD3> dispersion_;
     Sampling sampling_;
     bool mesh_ = false;
+    DftbThirdOrder third_order_ = DftbThirdOrder::full;
     struct Molecular;
     std::shared_ptr<Molecular> workspace_;
     [[nodiscard]] const std::array<double, 96>& require_derivatives_(const Frame& frame) const;
     void prepare_(Frame& frame, Runtime* host);
-    void evaluate_(Frame& frame, bool want_forces, const LaunchContext* launch_ctx);
+    void evaluate_(Frame& frame, bool want_forces, const LaunchContext* launch_ctx,
+                   std::array<double, 6>* stress = nullptr);
     double molecular(Frame& frame, const std::array<double, 96>& derivatives, bool want_forces,
-                     const LaunchContext* launch_ctx);
+                     const LaunchContext* launch_ctx, std::array<double, 6>* stress = nullptr);
     double e2_ = 0;
     double e3_ = 0;
     double scc_residual_ = 0;
     bool warned_mixed_set_ = false;
     DftbSkSet sk_set_;
     DftbBoundary boundary_;
+    int charge_;
     std::optional<double> hydrogen_damping_;
     std::optional<std::array<double, 96>> hubbard_du_ha_;
 };

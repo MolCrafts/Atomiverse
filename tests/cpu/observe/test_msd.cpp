@@ -82,27 +82,23 @@ TEST(MSD, FinalizeComputesCurveAndEinsteinDiffusionFromSnapshots)
     EXPECT_NEAR(msd.diffusion(), c * (fit.fit_start + fit.fit_end) / dt / (2.0 * 3), 1e-9);
 }
 
-// Fewer than window + 1 frames: molpy refuses the unresolved lags, so the
-// observer leaves curve empty / D NaN (finalize never
-// throws — it runs on the Runtime's shutdown path).
-TEST(MSD, FinalizeLeavesNoResultForTooShortRun)
+TEST(MSD, CurveNamesWhyThereIsNoResult)
 {
     ATV::MSD msd{/*dt=*/1.0, /*freq=*/0, /*window=*/5};
     for (int t = 0; t < 3; ++t)
         msd.on_snapshot(BallisticFrame(1.0, 2.0, t, 100.0).snap);
-    EXPECT_NO_THROW(msd.finalize());
-    EXPECT_TRUE(msd.curve().empty());
-    EXPECT_TRUE(std::isnan(msd.diffusion()));
+    EXPECT_THROW((void)msd.curve(), std::logic_error); // the run has not ended
+    msd.finalize();
+    EXPECT_THROW((void)msd.curve(), std::runtime_error); // 3 frames, 6 needed
+    EXPECT_THROW((void)msd.diffusion(), std::runtime_error);
 }
 
-// A step longer than half the cell height is a wrapped trajectory: molpy
-// refuses that snapshot and the observer counts only accepted frames.
-TEST(MSD, OnSnapshotSkipsWrappedStep)
+// A step longer than half the cell height is a wrapped trajectory. The error stops the run.
+TEST(MSD, OnSnapshotRejectsWrappedStep)
 {
     ATV::MSD msd{/*dt=*/1.0, /*freq=*/0, /*window=*/1};
     msd.on_snapshot(BallisticFrame(1.0, 2.0, 0, /*box=*/10.0).snap);
-    msd.on_snapshot(BallisticFrame(6.0, 0.0, 1, /*box=*/10.0).snap); // 6 Å > 5
-    EXPECT_EQ(msd.n_frames(), 1);
+    EXPECT_THROW(msd.on_snapshot(BallisticFrame(6.0, 0.0, 1, /*box=*/10.0).snap), std::exception); // 6 Å > 5
 }
 
 TEST(MSD, ConstructorRejectsNonPositiveDtOrWindow)

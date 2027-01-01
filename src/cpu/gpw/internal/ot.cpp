@@ -92,33 +92,9 @@ OtPrecondSingleInverse::OtPrecondSingleInverse(const RealMatrix& H, const RealMa
     RealMatrix M = H - 2.0 * dot(SC, dot(cThc, xt::transpose(SC)));
 
     // Lowest generalized eigenvalue of (M, S) — dense stand-in for Arnoldi.
-    double min_ev = 0.0;
-    try
-    {
-        auto [evals, evecs] = linalg::diagonalize_fock_generalized(M, S);
-        (void)evecs;
-        min_ev = evals(0);
-        for (double t : evals)
-            min_ev = std::min(min_ev, t);
-    }
-    catch (...)
-    {
-        try
-        {
-            const RealMatrix Sh =
-                linalg::sym_function(S, [](double t) { return t > 1e-12 ? 1.0 / std::sqrt(t) : 0.0; });
-            const RealMatrix Morth = dot(Sh, dot(M, Sh));
-            auto [evals, evecs] = xt::linalg::eigh(Morth);
-            (void)evecs;
-            min_ev = evals(0);
-            for (double t : evals)
-                min_ev = std::min(min_ev, t);
-        }
-        catch (...)
-        {
-            min_ev = max_ev;
-        }
-    }
+    const auto [evals, evecs] = linalg::diagonalize_fock_generalized(M, S);
+    (void)evecs;
+    const double min_ev = *std::ranges::min_element(evals);
 
     // Shift the virtual floor.
     double pre_shift = std::max(1.5 * (min_ev - max_ev), gap);

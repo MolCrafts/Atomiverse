@@ -211,3 +211,34 @@ TEST(DFTB3, SetKPointsRequiresPeriodicThreeObAndNonnegativeWeights)
     method.set_k_points(electronic::KPointList{{{0., 0., 0.}}, {5.}});
     EXPECT_EQ(method.as_neighbor_consumer(), nullptr);
 }
+
+TEST(DFTB3, BuildRejectsInvalidChargedOccupations)
+{
+    auto frame = qm::make_h2();
+    cpu::Context ctx;
+    for (int charge : {1, -1, 2, 4, -4, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()})
+    {
+        SCOPED_TRACE(charge);
+        DFTB3 method{DftbSkSet::ThreeOb, charge};
+        EXPECT_THROW(method.build({ctx, frame}), std::invalid_argument);
+    }
+    EXPECT_THROW(DFTB3(DftbSkSet::ThreeOb, DftbBoundary::lattice, 1), std::invalid_argument);
+    EXPECT_THROW(DFTB3(DftbSkSet::MioSketch, -1), std::invalid_argument);
+    DFTB3 filled{DftbSkSet::ThreeOb, -2};
+    EXPECT_NO_THROW(filled.build({ctx, frame}));
+    EXPECT_THROW((void)filled.td_casida(frame, 1), std::invalid_argument);
+}
+
+TEST(DFTB3, CalcForcesFillsTheOnlyOrbitalOfHydride)
+{
+    cpu::Frame frame(1);
+    frame.span(kAtom_atomic_number)[0] = 1;
+    frame.span(kAtom_x)[0] = frame.span(kAtom_y)[0] = frame.span(kAtom_z)[0] = 0.;
+    DFTB3 method{DftbSkSet::ThreeOb, -1};
+    // The initial population is exact on one site. No partner can exert a force.
+    method.set_max_iter(1);
+    method.calc_forces(frame);
+    EXPECT_NEAR(frame.span(kAtom_charge)[0], -1., 1e-12);
+    for (const auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        EXPECT_EQ(frame.span(key)[0], 0.);
+}

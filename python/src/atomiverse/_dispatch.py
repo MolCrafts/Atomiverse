@@ -63,10 +63,8 @@ if has_domain("pw"):
     EVALUATOR_DISPATCH[_cpp.PW] = "set_evaluator_pw"
 
 
-#: Borrowed native methods with multiple inheritance in C++: their Component /
-#: DriverNode base sits at a nonzero offset, so each is bound through its own
-#: concrete setter rather than a base-class cast. Only the names this
-#: extension carries.
+#: Borrowed methods with concrete setters. Some have a Component or
+#: DriverNode base at a nonzero offset and need the C++ conversion.
 CONCRETE_METHOD_TYPES: tuple[type, ...] = tuple(
     getattr(_cpp, name)
     for name in (
@@ -75,6 +73,7 @@ CONCRETE_METHOD_TYPES: tuple[type, ...] = tuple(
         "MNDO",
         "PM3",
         "DFTB2",
+        "DFTB3",
         "KRHF",
         "KUHF",
         "_CudaAM1",

@@ -47,7 +47,7 @@ class ROKS : public MeanFieldMethod<ROKS>
     /// @brief Exchange–correlation functional.
     [[nodiscard]] xc::XCType xc() const { return xc_type_; }
 
-    /// @brief Construct ROKS (MINAO guess, Fine grid, 0.5 damping,
+    /// @brief Construct ROKS (automatic guess, Fine grid, 0.5 damping,
     ///        DIIS 6 vectors from iteration 1, energy tolerance 1e-8 Ha).
     /// @param basis Basis set.
     /// @param n_alpha Spin-up electrons.

@@ -1,6 +1,7 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_kmesh.h"
 #include <algorithm>
+#include <limits>
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_damped_gamma.h"
@@ -31,9 +32,9 @@ void Dftb3Lattice::prepare_cell(const Box& box, double max_bond)
     // The first refresh (build) fixes the reciprocal basis and row capacities.
     // Later refreshes must fit even if the species assignment changes.
 
-    for (int a = 0; a < n - 1; ++a)
+    for (int a = 0; a < n; ++a)
     {
-        const auto required = images * (n - a - 1);
+        const auto required = images * (n - a);
         if (!rows[a].capacity())
         {
             rows[a].reserve(required);
@@ -50,12 +51,15 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
                              const std::vector<double>& u, const std::vector<double>& du, std::vector<double>& x,
                              std::vector<double>& y, std::vector<double>& z, linalg::RealMatrix& h,
                              linalg::RealMatrix& s, Dftb3Scc& kernel, std::optional<double> exponent,
-                             const DftbImages* list, Dftb3KMesh* mesh)
+                             const DftbImages* list, Dftb3KMesh* mesh, bool diagonal)
 {
+    if (diagonal && !list)
+        throw std::runtime_error("DFTB3: register a full NeighborList for diagonal lattice SCC");
     const int n = points.size();
     if (!(box.volume() > 0) || !std::isfinite(box.volume()) || box.periodic() != std::array<bool, 3>{true, true, true})
         throw std::invalid_argument("DFTB3: lattice requires a fully periodic 3D cell");
-    GammaScreening screening[9][9]{};
+    for (auto& row : screening)
+        std::ranges::fill(row, GammaScreening{});
     double max_bond = 0;
     double max_radius = 0;
     for (int a = 0; a < n; ++a)
@@ -77,7 +81,7 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
         }
     }
     points.refresh_points(x.data(), y.data(), z.data(), box, list);
-    if (!list)
+    if (!mesh)
         prepare_cell(box, max_bond);
     if (mesh)
         mesh->reset(h);
@@ -130,13 +134,13 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
             }
             if (r <= screen)
             {
-                const DampedGamma g(r, u[a], u[b], damping);
+                const DampedGamma g(r, u[a], u[b], damping, diagonal);
                 forward.gamma += g.value - 1 / r;
                 reverse.gamma = forward.gamma;
                 forward.directed += g.u * du[a];
                 if (a != b)
                 {
-                    const DampedGamma other(r, u[b], u[a], damping);
+                    const DampedGamma other(r, u[b], u[a], damping, diagonal);
                     reverse.directed += other.u * du[b];
                     const double dir[] = {vx / r, vy / r, vz / r};
                     for (int d = 0; d < 3; ++d)
@@ -147,7 +151,9 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
                     }
                 }
             }
-            if (a != b && r <= std::max(sk, pair.rep_cutoff))
+            // At Gamma, both signs of a self-image survive a strain even
+            // though neither contributes to the net nuclear force.
+            if ((a != b || (list && !mesh)) && r <= std::max(sk, pair.rep_cutoff))
                 rows[a].push_back({b, vx, vy, vz, r, translation});
             if (r < pair.rep_cutoff)
                 rep += (a == b ? .5 : 1.) * rep_3ob(pair, r);
@@ -258,6 +264,34 @@ void Dftb3Lattice::add_forces(const std::vector<double>& q, AccReal* fx, AccReal
         }
         for (int d = 0; d < 3; ++d)
             out[d][a] += field[d][a] * units::kHartreePerBohrInEvPerAngstrom;
+    }
+}
+
+void Dftb3Lattice::add_strain(const std::vector<double>& q, const std::vector<int>& species,
+                              const std::vector<double>& u, const std::vector<double>& du, const DftbImages& images,
+                              double* strain) const
+{
+    points.add_gradient(q.data(), nullptr, nullptr, nullptr, strain, &images);
+    // The directed sum has a half for gamma and a third for Gamma_AB.
+    // Only the short-range remainder of gamma is missing from the Ewald sum.
+    // Contract each image before summing, including A=B and nonzero translation.
+    for (int a = 0; a < points.size(); ++a)
+    {
+        images.for_each(
+            a, std::numeric_limits<double>::infinity(), [&](int b, double x, double y, double z, double r2) {
+                const auto& [cutoff, damping] = screening[species[a]][species[b]];
+                if (r2 > cutoff * cutoff)
+                    return;
+                const double r = std::sqrt(r2);
+                const DampedGamma g(r, u[a], u[b], damping);
+                const double weight = q[a] * q[b] * (.5 * (g.radial + 1 / r2) + q[a] * du[a] * g.ur / 3.) / r;
+                strain[0] += weight * x * x;
+                strain[1] += weight * y * y;
+                strain[2] += weight * z * z;
+                strain[3] += 2 * weight * x * y;
+                strain[4] += 2 * weight * x * z;
+                strain[5] += 2 * weight * y * z;
+            });
     }
 }
 } // namespace ATV::cpu::semiempirical::internal

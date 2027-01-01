@@ -22,7 +22,7 @@ namespace ATV::cpu::scf
 class RHF : public MeanFieldMethod<RHF>
 {
   public:
-    /// @brief Construct RHF (MINAO guess, no density damping).
+    /// @brief Construct RHF (automatic guess, no density damping).
     /// @param basis Basis set (e.g. `BasisSet::STO3G`).
     /// @param charge Molecular charge [e] (electrons = ΣZ − charge).
     /// @param tol Energy / residual tolerance [Ha] (see `set_convergence`).

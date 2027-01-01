@@ -23,6 +23,7 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/complex.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
@@ -158,11 +159,25 @@ void bind_scc_controls(Class& cls)
         .def_prop_ro("mix_beta", &Method::mix_beta, "Mixing fraction.");
 }
 
+template <class Class>
+void bind_last_bond_orders(Class& cls)
+{
+    using Method = Class::Type;
+    cls.def(
+        "last_bond_orders",
+        [](const Method& self) {
+            const auto n = self.last_charges().size();
+            return to_matrix_array(self.last_bond_orders(), n, n);
+        },
+        "Dimensionless Wiberg bond orders in Frame order. Returns a symmetric (N, N) copy with zero diagonal, "
+        "or an empty (0, 0) array when no converged result is available.");
+}
+
 template <class Method, class... Base>
 void bind_gfn1(nb::module_& m, const char* name, const char* device)
 {
     nb::class_<Method, Base...> cls(m, name,
-                                    "Molecular GFN1-xTB for H/C/N/O, plus P and S on CPU. The energy is "
+                                    "GFN1-xTB for H/C/N/O, plus P and S on CPU. The energy is "
                                     "the electronic Helmholtz free energy.");
     cls.def_prop_ro("device", [device](const Method&) { return device; })
         .def(nb::init<int, int, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
@@ -177,6 +192,18 @@ void bind_gfn1(nb::module_& m, const char* name, const char* device)
     bind_last_thermal(cls);
     if constexpr (std::is_same_v<Method, cpu::semiempirical::GFN1>)
     {
+        bind_last_bond_orders(cls);
+        cls.def(nb::init<int, int, double, cpu::semiempirical::DftbBoundary>(), nb::arg("charge"),
+                nb::arg("multiplicity"), nb::arg("electronic_temperature"), nb::arg("boundary"))
+            .def_prop_ro("boundary", &Method::boundary, "Isolated cluster or neutral periodic cell at Gamma.")
+            .def("set_solvation", &Method::set_solvation, nb::arg("model").none(),
+                 "Use an ALPB solvent during molecular SCC or None for vacuum.")
+            .def_prop_ro("solvation", &Method::solvation)
+            .def("last_solvation_energy", &Method::last_solvation_energy,
+                 "Solvent free energy at the accepted density in Frame units.");
+        cls.def("set_electric_field", &Method::set_electric_field, nb::arg("field"),
+                "Apply a uniform field [Eh/(e Bohr)] at the input origin. Set (0, 0, 0) to disable.")
+            .def_prop_ro("electric_field", &Method::electric_field, "Cartesian field [Eh/(e Bohr)], initially zero.");
         cls.def(
                "last_orbital_energies",
                [](const Method& method) { return to_vector_array(method.last_orbital_energies()); },
@@ -287,6 +314,9 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::TdDftbResult;
     using cpu::semiempirical::basis_data::DftbSpinConstant;
 
+    nb::class_<cpu::semiempirical::ALPB>(m, "ALPB", "Implicit solvent in the equal-volume standard state.")
+        .def(nb::init<std::string_view>(), nb::arg("solvent"))
+        .def_prop_ro("solvent", &cpu::semiempirical::ALPB::solvent);
     bind_energy_result(m);
     bind_gfn1<cpu::semiempirical::GFN1, cpu::Component>(m, "GFN1", "cpu");
 #ifdef ATV_HAS_CUDA
@@ -347,6 +377,7 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::IPEA;
     nb::class_<IPEA, cpu::Component> ipea(m, "IPEA",
                                           "Restricted H/C/N/O IPEA-xTB free energy at 300 K, including open shells. "
+                                          "P and S are also supported, with all five 3d orbitals. "
                                           "SCC failure raises RuntimeError. Call "
                                           "set_compute_vip or set_compute_vea for the vertical ionization energy or "
                                           "electron affinity. For isolated NVE dynamics pass the method to "
@@ -398,11 +429,20 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::GFN2;
     nb::class_<GFN2, cpu::Component> gfn2(
         m, "GFN2",
+        "Set electronic_temperature [K] for molecular singlet Helmholtz free energy and forces. Default: "
         "H/C/N/O/F/P/S GFN2-xTB at 0 K. Set multiplicity to one plus the number of unpaired electrons. "
         "Use spin_scale=1 for collinear molecular spin polarization. Zero shares spatial orbitals. "
         "Lattice mode requires zero scale and a neutral singlet in a 3D periodic cell at Gamma.");
     gfn2.def(nb::init<int, int, DftbBoundary, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
              nb::arg("boundary") = DftbBoundary::cluster, nb::arg("spin_scale") = 0.)
+        .def(nb::init<int, int, DftbBoundary, double, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
+             nb::arg("boundary") = DftbBoundary::cluster, nb::arg("spin_scale") = 0., nb::kw_only(),
+             nb::arg("electronic_temperature"))
+        .def_prop_ro("electronic_temperature", &GFN2::electronic_temperature, "Electronic temperature [K].")
+        .def("set_spin_polarization", &GFN2::set_spin_polarization, nb::arg("scale"),
+             "Replace the dimensionless shell spin coupling at fixed multiplicity. "
+             "Use 1 for full molecular spin polarization or 0 to share spatial orbitals. "
+             "Fermi filling requires zero scale.")
         .def_prop_ro("spin_scale", &GFN2::spin_scale, "Dimensionless shell spin coupling.")
         .def_prop_ro("boundary", &GFN2::boundary)
         .def_prop_ro("multiplicity", &GFN2::multiplicity, "Spin multiplicity 2S+1.")
@@ -411,11 +451,18 @@ void bind_semiempirical(nb::module_& m)
              "Replace the static Cartesian electric field [Eh/(e·Bohr)] at the input coordinate origin. "
              "Pass (0, 0, 0) to remove it. Nonzero fields require cluster boundary.")
         .def_prop_ro("electric_field", &GFN2::electric_field, "Uniform electric field [Eh/(e·Bohr)], initially zero.");
+    bind_last_bond_orders(gfn2);
+    gfn2.def("set_solvation", nb::overload_cast<std::optional<cpu::semiempirical::ALPB>>(&GFN2::set_solvation),
+             nb::arg("model").none(), "Use a molecular ALPB solvent during SCC or None for vacuum.")
+        .def_prop_ro("solvation", &GFN2::solvation)
+        .def("last_solvation_energy", &GFN2::last_solvation_energy,
+             "Solvent free energy at the accepted density in Frame units.");
     bind_scc_controls(gfn2);
     bind_entries(gfn2);
     bind_cell_stress(gfn2);
     bind_last_results(gfn2);
     bind_last_scc(gfn2);
+    bind_last_thermal(gfn2);
 
     nb::enum_<DftbSkSet>(m, "DftbSkSet",
                          "Which static Slater-Koster parameter set DFTB0 / DFTB2 / "
@@ -427,10 +474,11 @@ void bind_semiempirical(nb::module_& m)
         .value("mio", DftbSkSet::MioSketch,
                "DFTB.org mio-1-1 H/C/N/O — onsite energies, Hubbard U, the "
                "two-centre grids and the spline repulsive.")
-        .value(
-            "threeob", DftbSkSet::ThreeOb,
-            "DFTB.org 3ob-3-1 organic CHNO. DFTB0 accepts neutral closed-shell clusters. "
-            "DFTB2 accepts closed-shell molecules and ions, and neutral closed-shell Gamma cells at zero temperature.");
+        .value("threeob", DftbSkSet::ThreeOb,
+               "DFTB.org 3ob-3-1 organic CHNO. DFTB0 accepts neutral closed-shell clusters. "
+               "DFTB0 also accepts closed-shell ions. "
+               "DFTB2 accepts closed-shell molecules and ions, and open-shell clusters at 0 K with set_spin. "
+               "For neutral closed-shell DFTB2 lattices at 0 K, set_k_points selects a mesh beyond Gamma.");
 
     nb::class_<DftbOnsiteIntegral>(
         m, "DftbOnsiteIntegral",
@@ -518,21 +566,35 @@ void bind_semiempirical(nb::module_& m)
     bind_monkhorst_pack(m);
     bind_k_point_list(m);
     using cpu::semiempirical::DFTB3;
+    using cpu::semiempirical::DftbThirdOrder;
+    nb::enum_<DftbThirdOrder>(m, "DftbThirdOrder")
+        .value("full", DftbThirdOrder::full, "On-site and off-site cubic terms.")
+        .value("diagonal", DftbThirdOrder::diagonal, "On-site cubic terms only.");
     m.attr("k3obHubbardDerivsHa") = nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3> dftb3(m, "DFTB3",
+                            "For 3ob ions pass charge in e (positive removes electrons). The published Hubbard "
+                            "derivatives are preset for ions. Default with charge zero: "
                             "Neutral closed-shell CHNO. Choose threeob for cluster "
                             "(default) or lattice Ewald (Gamma by default) and call set_hubbard_derivatives. "
                             "Both use hydrogen damping with exponent 4.0 by default. "
+                            "MD, Minimize, MC and Hessian borrow the method via set_evaluator. "
+                            "Give NEB one method per image. "
                             "Call set_hydrogen_damping(3.5) or set_hydrogen_damping(None). Pass the "
                             "method to Evaluate.set_evaluator for a driver run.");
     dftb3.def(nb::init<DftbSkSet>(), nb::arg("sk_set"))
         .def(nb::init<DftbSkSet, DftbBoundary>(), nb::arg("sk_set"), nb::arg("boundary"))
+        .def(nb::init<DftbSkSet, int>(), nb::arg("sk_set"), nb::arg("charge"))
+        .def(nb::init<DftbSkSet, DftbBoundary, int>(), nb::arg("sk_set"), nb::arg("boundary"), nb::arg("charge"))
+        .def_prop_ro("charge", &DFTB3::charge, "Total molecular charge in e. Positive removes electrons.")
         .def_prop_ro("sk_set", &DFTB3::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB3::boundary, "Cluster or periodic lattice. MioSketch requires Gamma.")
         .def_prop_ro("neighbor_cutoff", &DFTB3::neighbor_cutoff, "Required periodic mesh neighbor cutoff [Å].")
         .def("set_k_points", &DFTB3::set_k_points, nb::arg("sampling"),
              "Sample periodic threeob at 0 K with a MonkhorstPack mesh or a KPointList of nonnegative weights.")
         .def_prop_ro("k_points", &DFTB3::k_points, nb::rv_policy::copy, "Configured sampling, Gamma by default.")
+        .def("set_third_order", &DFTB3::set_third_order, nb::arg("order"),
+             "Select full (default) or diagonal third order for 3ob. Hydrogen damping is independent.")
+        .def_prop_ro("third_order", &DFTB3::third_order, "Cubic charge approximation.")
         .def("set_hydrogen_damping", &DFTB3::set_hydrogen_damping, nb::arg("exponent").none(),
              "Set a finite positive exponent for 3ob X-H and H-H screening (default 4.0) in clusters or lattices. "
              "Pass None to keep full third order without damping. MioSketch accepts only None.")
@@ -560,8 +622,33 @@ void bind_semiempirical(nb::module_& m)
         .def("last_e3", &DFTB3::last_e3, "Cubic SCC energy in the units of last_energy().");
     bind_scc_controls(dftb3);
     bind_entries(dftb3);
+    bind_cell_stress(dftb3);
     bind_last_results(dftb3);
     bind_last_scc(dftb3);
+
+    using cpu::semiempirical::GBSA;
+    nb::class_<GBSA>(m, "GBSA", "Molecular reaction field and solvent-accessible surface.")
+        .def(nb::init<double, std::map<int, double>, double, double, double>(), nb::arg("dielectric"), nb::arg("radii"),
+             nb::arg("surface_tension"), nb::arg("probe_radius") = 1.4, nb::arg("smoothing") = 0.)
+        .def_ro("dielectric", &GBSA::dielectric, "Relative solvent permittivity.")
+        .def_ro("radii", &GBSA::radii, "Intrinsic radii by atomic number [Å].")
+        .def_ro("surface_tension", &GBSA::surface_tension, "Surface free energy per area [eV/Å²].")
+        .def_ro("smoothing", &GBSA::smoothing, "Surface half-width [Å]. Zero uses exact patches.")
+        .def_ro("probe_radius", &GBSA::probe_radius, "Probe radius [Å].");
+
+    using cpu::semiempirical::DftbD4;
+    nb::class_<DftbD4>(m, "DftbD4",
+                       "Molecular D4(BJ) with EEQ2019 charges summing to DFTB2.charge. "
+                       "Use method.set_dispersion(DftbD4(...)) to replace D3. "
+                       "Omitted coefficients use the mio or 3ob fit for the selected terms.")
+        .def(nb::init<bool, double, std::optional<double>, std::optional<double>, std::optional<double>>(),
+             nb::arg("three_body") = false, nb::arg("s6") = 1., nb::arg("s8").none() = nb::none(),
+             nb::arg("a1").none() = nb::none(), nb::arg("a2").none() = nb::none())
+        .def_ro("three_body", &DftbD4::three_body, "Include neutral ATM triples (s9=1).")
+        .def_ro("s6", &DftbD4::s6, "C6 scale (dimensionless).")
+        .def_ro("s8", &DftbD4::s8, "C8 scale (dimensionless).")
+        .def_ro("a1", &DftbD4::a1, "BJ radius scale (dimensionless).")
+        .def_ro("a2", &DftbD4::a2, "BJ radius offset [Bohr].");
 
     using cpu::semiempirical::DftbD3;
     nb::class_<DftbD3>(m, "DftbD3",
@@ -584,18 +671,25 @@ void bind_semiempirical(nb::module_& m)
         .def_ro("a2", &DftbD3::a2, "BJ radius offset [Bohr].");
     dftb3
         .def("set_dispersion", &DFTB3::set_dispersion, nb::arg("d3").none(),
-             "Add D3(BJ) energy and forces for threeob. Match periodic to the boundary. None removes D3.")
+             "Add D3(BJ) energy, forces and Gamma stress for threeob. Match periodic to the boundary. None removes D3.")
         .def_prop_ro("dispersion", &DFTB3::dispersion, nb::rv_policy::copy, "DftbD3 parameters or None.");
     nb::class_<DFTB0, cpu::Component> dftb0(
         m, "DFTB0",
         "Neutral closed-shell tight binding with mio-1-1 (default) or 3ob-3-1 (clusters only). "
+        "For closed-shell molecular ions, pass charge in e. "
         "A mio lattice requires a global gap above 1e-8 Hartree.");
     dftb0
-        .def(nb::init<DftbBoundary, DftbSkSet>(), nb::arg("boundary") = DftbBoundary::cluster,
-             nb::arg("sk_set") = DftbSkSet::MioSketch)
+        .def(nb::init<DftbBoundary, DftbSkSet, int, double>(), nb::arg("boundary") = DftbBoundary::cluster,
+             nb::arg("sk_set") = DftbSkSet::MioSketch, nb::kw_only(), nb::arg("charge") = 0,
+             nb::arg("electronic_temperature") = 0.,
+             "Positive electronic_temperature [K] selects molecular Fermi-Dirac filling at fixed electron "
+             "count. Energy and forces then refer to the Mermin free energy. In a driver register a full "
+             "NeighborList covering neighbor_cutoff.")
+        .def_prop_ro("charge", &DFTB0::charge, "Molecular charge in e. Positive removes electrons. Default zero.")
+        .def_prop_ro("electronic_temperature", &DFTB0::electronic_temperature, "Electronic temperature [K].")
         .def_prop_ro("sk_set", &DFTB0::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("neighbor_cutoff", &DFTB0::neighbor_cutoff,
-                     "3ob reach in Å, available before build. Zero for mio clusters. "
+                     "Cluster reach in Å, available before build. Zero for neutral mio clusters at 0 K. "
                      "For mio lattices, zero until prepared, then in Frame length units.")
         .def_prop_ro("boundary", &DFTB0::boundary, "Cluster or lattice Hamiltonian.")
         .def("set_k_points", &DFTB0::set_k_points, nb::arg("k_points"),
@@ -616,6 +710,7 @@ void bind_semiempirical(nb::module_& m)
             "Sampled k points by ascending band, in Frame energy units.");
     bind_entries(dftb0);
     bind_last_results(dftb0);
+    bind_last_thermal(dftb0);
     bind_cell_stress(dftb0);
 
     // No Python base: DFTB2's cpu::Component base is not its first base
@@ -640,13 +735,19 @@ void bind_semiempirical(nb::module_& m)
              "spin multiplicity 2S+1 and electronic_temperature [K]. A "
              "declared cell counts as a lattice, so an isolated molecule must "
              "say boundary=cluster. A positive temperature needs a "
+             "mio cluster with fixed spin counts or a "
              "closed shell. Lattice mio shares one chemical potential across k points. "
+             "For thermal open shells call set_spin(kDftbSpinConstantsPbeHa) before evaluation. "
+             "Each spin has its own chemical potential. last_occupations() gives all alpha "
+             "then all beta orbitals in increasing energy order within each spin [0 to 1 e]. "
              "For threeob, positive charge removes electrons and negative charge "
              "adds them. The singlet count must be even and fit the basis. At positive temperature "
              "energy, forces and stress use the Mermin free energy at fixed electron count. "
-             "A threeob lattice must be neutral "
-             "and closed-shell at 0 K. It uses undamped second-order SCC at Gamma and needs a "
-             "NeighborList in a driver.")
+             "Open-shell threeob molecules need set_spin at 0 K. In a driver, register a full "
+             "NeighborList covering the molecule. Standalone calls provide their own list. "
+             "A threeob lattice must be neutral and closed-shell at 0 K. It uses undamped second-order "
+             "SCC and needs a full NeighborList in a driver. Use set_k_points to sample threeob "
+             "beyond the default Gamma point.")
         .def_prop_ro("neighbor_cutoff", &DFTB2::neighbor_cutoff, "Maximum periodic 3ob and D3 cutoff [Å].")
         .def_prop_ro("sk_set", &DFTB2::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("boundary", &DFTB2::boundary, "Cluster or lattice Hamiltonian (see DftbBoundary).")
@@ -655,6 +756,11 @@ void bind_semiempirical(nb::module_& m)
                      "Spin multiplicity 2S+1. Anything but 1 runs the collinear "
                      "spin-polarized path and needs the constants of set_spin.")
         .def_prop_ro("electronic_temperature", &DFTB2::electronic_temperature, "Electronic temperature [K].")
+        .def("set_shell_resolved_scc", &DFTB2::set_shell_resolved_scc, nb::arg("enabled"),
+             "Mix mio cluster charge fluctuations by valence shell, independently of spin resolution.")
+        .def_prop_ro("shell_resolved_scc", &DFTB2::shell_resolved_scc, "Whether SCC resolves valence shells.")
+        .def("last_shell_populations", &DFTB2::last_shell_populations,
+             "Gross Mulliken populations [e] by atom, s then p (only s for H). Empty without a shell SCC result.")
         .def("set_onsite_correction", &DFTB2::set_onsite_correction, nb::arg("rows").none(),
              "Supply DftbOnsiteIntegral rows for every element or None to disable. Restricted mio clusters at 0 K "
              "without U, periodic D3, stress or TD response. Both ss entries must be zero. "
@@ -669,20 +775,51 @@ void bind_semiempirical(nb::module_& m)
              "kDftbSpinConstantsPbeHa fits both SK sets. The atomic spin energy "
              "uses the diagonal of the highest occupied shell (H W_ss, C/N/O "
              "W_pp); shell_resolved uses the full matrices, for open-shell mio "
+             "and threeob "
              "clusters. u_eff is the DFTB+U parameter per atomic number [eV], for "
-             "mio at Gamma without stress. An omitted argument is off.")
+             "mio at 0 K. Changing the mesh or u_eff clears corrected results. "
+             "On a mesh, the equal-filling correction applies once to the weighted "
+             "Mulliken populations. Forces use central differences of the corrected energy. "
+             "With u_eff, calc_stress requires a Gamma-only lattice and includes the "
+             "response of the SCC charges. An omitted argument is off.")
         .def_prop_ro("spin_w_ha", &DFTB2::spin_w_ha, "Spin constants per element [Hartree].")
         .def_prop_ro("shell_resolved_spin", &DFTB2::shell_resolved_spin,
                      "Whether open shells resolve the spin by shell.")
         .def_prop_ro("u_eff", &DFTB2::u_eff, "Effective Hubbard parameter per atomic number [eV].")
         .def("set_k_points", &DFTB2::set_k_points, nb::arg("k_points"),
              "Sample the Brillouin zone on a MonkhorstPack mesh. More than Gamma "
-             "needs mio with boundary=lattice. At positive electronic temperature, changing "
+             "for a collinear open shell needs mio with boundary=lattice. "
+             "For threeob, with +U or at positive electronic temperature, changing "
              "the mesh clears the last results and SCC convergence status.")
         .def_prop_ro("k_points", &DFTB2::k_points, nb::rv_policy::copy, "Monkhorst-Pack mesh; Gamma by default.")
+        .def("set_solvation", &DFTB2::set_solvation, nb::arg("solvent").none(),
+             "Couple GBSA to the molecular SCC loop. None restores vacuum.")
+        .def_prop_ro("solvation", &DFTB2::solvation, nb::rv_policy::copy, "GBSA parameters or None.")
+        .def("last_e_gb", &DFTB2::last_e_gb, "Electrostatic reaction energy in Frame energy units.")
+        .def("last_e_surface", &DFTB2::last_e_surface, "Cavity surface energy in Frame energy units.")
+        .def(
+            "bands",
+            [](const DFTB2& self, const std::vector<std::array<double, 3>>& path) {
+                std::vector<double> values;
+                {
+                    nb::gil_scoped_release release;
+                    values = self.bands(path);
+                }
+                return to_matrix_array(values, path.size(), values.size() / path.size());
+            },
+            nb::arg("path"),
+            "After calc_energy, evaluate fractional reciprocal points at fixed density. Rows follow path order. "
+            "Columns are ascending eigenvalues in Frame energy units, alpha then beta for open shells. No Fermi shift.")
+        .def(
+            "set_dispersion", [](DFTB2& self, DftbD4 d4) { self.set_dispersion(d4); }, nb::arg("d4"),
+            "Replace any previous correction with molecular D4(BJ). Read resolved parameters from dispersion.")
         .def("set_dispersion", &DFTB2::set_dispersion, nb::arg("d3").none(),
              "Add the DFT-D3(BJ) correction with the given DftbD3 parameters; None removes it.")
-        .def_prop_ro("dispersion", &DFTB2::dispersion, nb::rv_policy::copy, "DftbD3 parameters, or None.")
+        .def_prop_ro("dispersion", &DFTB2::dispersion, nb::rv_policy::copy, "DftbD3 or DftbD4 parameters, or None.")
+        .def("set_electric_field", &DFTB2::set_electric_field, nb::arg("vector"),
+             "Apply a uniform field [V/Å] during cluster SCC. The potential is zero at the Cartesian origin. "
+             "Pass (0, 0, 0) to turn it off.")
+        .def_prop_ro("electric_field", &DFTB2::electric_field, "Cartesian electric field [V/Å].")
         .def("set_ewald", &DFTB2::set_ewald, nb::arg("cutoff"), nb::arg("accuracy") = 1e-8,
              "Set the real-space cutoff [Å] and the relative accuracy in (0, 1) "
              "of the periodic charge kernel. The energy does not depend on the "
@@ -728,6 +865,7 @@ void bind_semiempirical(nb::module_& m)
         .def("last_e_rep", &DFTB2::last_e_rep,
              "Pair repulsive energy. Without +U, the electronic energy is "
              "d.last_internal_energy() - d.last_e_rep() - d.last_e_disp().")
+        .def("last_e_u", &DFTB2::last_e_u, "Atomic equal-filling correction in the units of last_energy().")
         .def("last_e_disp", &DFTB2::last_e_disp, "D3(BJ) energy including optional ATM; 0 without a correction.")
         .def("last_stress", &DFTB2::last_stress,
              "Intensive cell stress of the last evaluation as returned by "

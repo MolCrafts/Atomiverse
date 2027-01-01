@@ -654,6 +654,15 @@ ATV::electronic::EnergyResult DFTB3::calc_energy(Frame& frame)
 
 void DFTB3::calc_forces(Frame& frame) { evaluate_(frame, true, nullptr); }
 
+std::array<double, 6> DFTB3::calc_stress(Frame& frame)
+{
+    if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice || mesh_)
+        throw std::invalid_argument("DFTB3: stress requires a ThreeOb lattice at Gamma");
+    std::array<double, 6> stress{};
+    evaluate_(frame, false, nullptr, &stress);
+    return stress;
+}
+
 const std::array<double, 96>& DFTB3::require_derivatives_(const Frame& f) const
 {
     const int n_at = f.nlocal();
@@ -681,7 +690,7 @@ const std::array<double, 96>& DFTB3::require_derivatives_(const Frame& f) const
     return table;
 }
 
-void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ctx)
+void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ctx, std::array<double, 6>* stress)
 {
     const bool accumulate = launch_ctx != nullptr;
     auto* host = launch_ctx ? launch_ctx->runtime.exec.runtime : nullptr;
@@ -710,7 +719,7 @@ void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ct
     };
     if (sk_set_ == DftbSkSet::ThreeOb)
     {
-        publish_energy(molecular(f, derivatives, want_forces, launch_ctx));
+        publish_energy(molecular(f, derivatives, want_forces, launch_ctx, stress));
         accept_results_(f);
         return;
     }

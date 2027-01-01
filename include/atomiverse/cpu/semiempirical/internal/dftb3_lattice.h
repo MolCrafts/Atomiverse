@@ -1,6 +1,7 @@
 #pragma once
 #include <optional>
 
+#include "atomiverse/cpu/semiempirical/internal/dftb3_damped_gamma.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma_lattice.h"
 
@@ -24,13 +25,17 @@ class Dftb3Lattice
                    const std::vector<double>& u, const std::vector<double>& du, std::vector<double>& x,
                    std::vector<double>& y, std::vector<double>& z, linalg::RealMatrix& h, linalg::RealMatrix& s,
                    Dftb3Scc& kernel, std::optional<double> exponent, const DftbImages* list = nullptr,
-                   Dftb3KMesh* mesh = nullptr);
+                   Dftb3KMesh* mesh = nullptr, bool diagonal = false);
     void add_forces(const std::vector<double>& q, AccReal* fx, AccReal* fy, AccReal* fz,
                     const DftbImages* list = nullptr);
+    // Fixed-charge strain derivative [Ha], with paired off-diagonal strains.
+    void add_strain(const std::vector<double>& q, const std::vector<int>& species, const std::vector<double>& u,
+                    const std::vector<double>& du, const DftbImages& images, double* strain) const;
     [[nodiscard]] const auto& bonds(int a) const { return rows[a]; }
 
   private:
     GammaLattice points;
+    GammaScreening screening[9][9]{};
     struct Gradient
     {
         double radial[3], cubic[3];

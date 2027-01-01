@@ -40,6 +40,9 @@ class StaticForces : public Evaluate
     /// Forces, energy and virial of the positions in @p at, written to @p at.
     void evaluate(Frame& at, BigInt step = 0);
 
+    /// Copy the last evaluated charges in run units, if a component updates them.
+    void write_charges(Frame& at) const;
+
     /// Publish the geometry-optimization metrics of an accepted point: its
     /// energy and forces on the free atoms, and the change since the last
     /// point unless this is the first one. Pass the same sorted free_axes offsets
@@ -59,6 +62,7 @@ class StaticForces : public Evaluate
     bool has_neighbor_list() const { return this->scan_pending_infra_().has_neighbor_list; }
 
   protected:
+    [[nodiscard]] bool writes_charges() const { return writes_charges_; }
     void install_defaults() override;
     void validate_components() const override;
 
@@ -69,6 +73,7 @@ class StaticForces : public Evaluate
     void publish_results(Frame& at, Frame& work);
     void write_result(Frame& at) const;
 
+    bool writes_charges_ = false;
     std::optional<Frame> frame_;
     std::vector<TagInt> tags_;
     std::vector<StorageReal> last_; ///< Previous positions in free-axis order or by column.

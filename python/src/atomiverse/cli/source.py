@@ -41,22 +41,15 @@ def package_version() -> str:
     to ``atomiverse.__version__``.
 
     @return Version string.
-    @raises ConfigError: when neither metadata nor ``__version__`` is available.
     """
     from importlib.metadata import PackageNotFoundError, version
 
     try:
         return version("atomiverse")
     except PackageNotFoundError:
-        pass
-    try:
         from atomiverse import __version__
 
         return __version__
-    except Exception as exc:  # pragma: no cover
-        raise ConfigError(
-            "cannot determine atomiverse version (package not installed and __version__ unavailable)"
-        ) from exc
 
 
 def read_source_version(python_dir: Path) -> str:

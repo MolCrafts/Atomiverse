@@ -69,9 +69,26 @@ def GFN1(
     multiplicity: int = 1,
     electronic_temperature: float = 0,
     *,
+    boundary=_cpp.DftbBoundary.cluster,
     device: str = "cpu",
 ):
-    """GFN1-xTB for isolated H/C/N/O molecules, also P and S on CPU.
+    """GFN1-xTB for H/C/N/O molecules and crystals, also P and S on CPU.
+
+    The default treats the atoms as an isolated molecule. For a neutral
+    three-dimensional periodic cell at Gamma, pass
+    ``boundary=atv.semiempirical.DftbBoundary.lattice``. Use the Frame box
+    with lattice vectors as columns. Standalone calls register the image
+    list. In a driver, cover 50 Bohr (26.46 Å) and half the longest
+    cell diagonal with the neighbor list.
+    The returned energy is per cell. Forces follow the Frame units.
+
+    Use method.set_solvation(ALPB("water")) for an aqueous solution and
+    method.set_solvation(None) for vacuum. ALPB uses equal volumes of ideal gas
+    and solution. The SCC potential acts on CM5 charges. last_charges() gives
+    Mulliken charges in e. last_solvation_energy() gives the solvent contribution
+    at the solution density in Frame units. To include electronic relaxation,
+    subtract the vacuum total energy at the same geometry from the solution total.
+    A driver must register a full neighbor list spanning the entire molecule.
 
     P and S each contribute nine orbitals (3s, 3p, 3d).
 
@@ -84,6 +101,12 @@ def GFN1(
     alpha count before smearing. Both use eV regardless of Frame units.
     A missing frontier level gives a NaN gap even with a valid spectrum.
 
+    After calc_energy(frame) or calc_forces(frame), last_bond_orders() returns
+    a copy of the symmetric, dimensionless Wiberg matrix in Frame atom order.
+    Both axes index atoms. The diagonal is zero. Open shells include the spin
+    density, and thermal calculations use the accepted fractional occupations.
+    The shape is (0, 0) whenever last_charges() is empty.
+
     On CPU, SCC failure or a change to the convergence tolerance, mixing
     fraction or iteration limit restores the initial result state. Orbital
     energies, occupations and charges are empty. The gap, free energy and
@@ -91,12 +114,21 @@ def GFN1(
     residual are zero. Rejected or unchanged settings preserve the result.
     Failed calc_energy and calc_forces calls leave the Frame unchanged.
 
+    set_electric_field((Fx, Fy, Fz)) applies a uniform field in atomic units
+    (Hartree per elementary charge per Bohr). The potential vanishes at the
+    input origin, so translating a charged molecule changes its energy.
+    Changing the field clears the last results. Use (0, 0, 0) to switch it off.
+
     CPU iteration counts include any initial block charge estimates.
-    Convergence always requires the full molecular shell residual.
+    Convergence always requires the full shell residual.
     calc_energy(frame) writes free energy. calc_forces(frame) also returns analytic forces.
     Drivers borrow this instance.
     CUDA needs dense matrices that fit device memory and 32-bit indexing.
     """
+    if device == "cpu":
+        return _cpp.GFN1(charge, multiplicity, electronic_temperature, boundary)
+    if boundary != _cpp.DftbBoundary.cluster:
+        raise ValueError("GFN1 lattice requires device='cpu'")
     return backend_type(device, "GFN1", "_CudaGFN1")(charge, multiplicity, electronic_temperature)
 
 
@@ -155,6 +187,10 @@ def PM3(
     return backend_type(device, "PM3", "_CudaPM3")(charge, multiplicity)
 
 
+#: Analytical linearized Poisson-Boltzmann solvent for GFN1. Use a
+#: lowercase fitted name, for example ``ALPB("water")`` or ``ALPB("acetone")``.
+ALPB = _cpp.ALPB
+
 #: What ``calc_energy(frame)`` of the DFTB and xTB methods returns.
 EnergyResult = _cpp.EnergyResult
 
@@ -194,7 +230,7 @@ def AM1BCCCharges(method=None, correction: str = "bcc", *, device: str | None = 
 
 
 IPEA = _cpp.IPEA
-#: Non-SCC neutral closed-shell CHNO molecules (mio or threeob) and insulating lattices (mio).
+#: Non-SCC closed-shell CHNO molecules and ions (mio or threeob), neutral insulating lattices (mio).
 DFTB0 = _cpp.DFTB0
 GFN0 = _cpp.GFN0
 
@@ -225,12 +261,32 @@ StdaXtbResult = _cpp.StdaXtbResult
 TdDftbChannel = _cpp.TdDftbChannel
 TdDftbResult = _cpp.TdDftbResult
 
-#: Neutral closed-shell DFTB3. Call set_hubbard_derivatives before a run.
+#: Closed-shell DFTB3. A nonzero molecular charge [e] selects the 3ob derivative table.
+#: For neutral systems call set_hubbard_derivatives before a run.
+#:
+#: For 3ob-3-1 molecular dynamics, supply atomic numbers, masses in amu and
+#: coordinates in angstroms on a metal-style Frame. The driver keeps the
+#: method alive. Read its SCC diagnostics after a run::
+#:
+#:     se = atv.semiempirical
+#:     method = se.DFTB3(se.DftbSkSet.threeob)
+#:     method.set_hubbard_derivatives(se.k3obHubbardDerivsHa)
+#:     md = atv.md.MD(units="metal")
+#:     md.set_integrator(atv.md.integrator.VelocityVerlet(0.0001))  # ps
+#:     md.set_evaluator(method)
+#:     md.run(frame, 4)
+#:     print(method.last_scc_residual())  # e
+#:
+#: Minimize, MC and vibration.Hessian also borrow a configured method via
+#: set_evaluator. For path.NEB pass a list with a distinct method per image,
+#: including the endpoints. Each image owns a separate charge iteration.
 DFTB3 = _cpp.DFTB3
 #: Published 3ob-3-1 Hubbard derivatives [Ha], indexed by atomic number.
 k3obHubbardDerivsHa = _cpp.k3obHubbardDerivsHa
 
-#: GFN2-xTB for H/C/N/O/F/P/S at 0 K. The default is an isolated singlet.
+#: GFN2-xTB for H/C/N/O/F/P/S. The default is an isolated singlet at 0 K.
+#: Set electronic_temperature in kelvin for molecular singlet free energy
+#: and forces with shared orbitals. last_entropy() is in units of k_B.
 #: Set multiplicity=2 for a doublet or multiplicity=3 for a triplet.
 #: Isolated molecules accept spin_scale=1 for collinear spin polarization.
 #: Zero (default) shares spatial orbitals and is required on a lattice.
@@ -247,8 +303,17 @@ DftbBoundary = _cpp.DftbBoundary
 #: Pass the set first to DFTB2 and DFTB3.
 DftbSkSet = _cpp.DftbSkSet
 
+#: For on-site cubic terms only, call method.set_third_order(DftbThirdOrder.diagonal).
+DftbThirdOrder = _cpp.DftbThirdOrder
+
 #: D3(BJ) dispersion parameters for ``DFTB2.set_dispersion`` and ``DFTB3.set_dispersion``.
 DftbD3 = _cpp.DftbD3
+
+#: Molecular D4(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
+DftbD4 = _cpp.DftbD4
+
+#: Molecular reaction field and surface parameters for ``DFTB2.set_solvation``.
+GBSA = _cpp.GBSA
 
 #: Shell integrals [Ha] for the molecular on-site correction.
 DftbOnsiteIntegral = _cpp.DftbOnsiteIntegral
@@ -270,10 +335,12 @@ kDftbSpinConstantsPbeHa = _cpp.kDftbSpinConstantsPbeHa
 kDftbSpinConstantsLdaHa = _cpp.kDftbSpinConstantsLdaHa
 
 __all__ = [
+    "ALPB",
     "AM1",
     "DFTB0",
     "DFTB2",
     "DFTB3",
+    "GBSA",
     "GFN0",
     "GFN1",
     "GFN2",
@@ -285,9 +352,11 @@ __all__ = [
     "AM1Result",
     "DftbBoundary",
     "DftbD3",
+    "DftbD4",
     "DftbOnsiteIntegral",
     "DftbSkSet",
     "DftbSpinConstant",
+    "DftbThirdOrder",
     "EnergyResult",
     "GasteigerCharges",
     "KPointList",

@@ -41,13 +41,13 @@ class Dftb3Density
     };
     [[nodiscard]] Energy energy_ev(const std::vector<double>& q, double repulsion_ha) const;
     void publish(Frame& frame, const std::vector<double>& q, bool want_forces, bool accumulate,
-                 const DftbImages* images);
+                 const DftbImages* images, std::array<double, 6>* stress = nullptr);
 
   private:
     /// @cond
     friend class ATV::cpu::semiempirical::DFTB3;
     /// @endcond
-    int bind_atoms(Frame& frame);
+    int bind_atoms(Frame& frame, int charge);
     int n, m;
     std::vector<int> species, offset;
     std::vector<const basis_data::Dftb3obElement*> el;

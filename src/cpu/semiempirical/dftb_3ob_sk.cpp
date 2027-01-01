@@ -401,7 +401,7 @@ ForceScratch3ob::ForceScratch3ob(int orbitals, int occupied) : scaled(static_cas
     }
 }
 
-/// Closed-form nuclear gradient (+ optional intensive stress) for **restricted**
+/// Closed-form nuclear gradient (+ optional intensive stress) for spin-summed
 /// SCC-DFTB2/3 on 3ob tables. Internally Ha/Bohr; writes Frame forces in eV/Å and
 /// stress in eV/Å³ Voigt (xx,yy,zz,xy,xz,yz), mechanical convention
 /// σ = −(1/Ω)∂E/∂ε — same assembly and same sign as the restricted MioSketch
@@ -418,8 +418,10 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
                          AccReal* fx, AccReal* fy, AccReal* fz, bool want_forces,
                          double* stress_voigt /* nullable, length 6 */, double vol_a3, const Dftb3Scc* third,
                          const std::vector<double>& dV, const linalg::RealMatrix& P, Dftb3Lattice* lattice,
-                         const Dftb3KMesh* mesh, const DftbImages* images)
+                         const Dftb3KMesh* mesh, const DftbImages* images, const PairList* molecule)
 {
+    if (third && !lattice && !molecule)
+        throw std::logic_error("DFTB3: molecular forces require a complete NeighborList");
     auto dist = [&](int i, int j, double& dx, double& dy, double& dz) {
         dx = x_b[static_cast<std::size_t>(j)] - x_b[static_cast<std::size_t>(i)];
         dy = y_b[static_cast<std::size_t>(j)] - y_b[static_cast<std::size_t>(i)];
@@ -490,9 +492,17 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
             for (int k = 0; k < 3; ++k)
             {
                 dE_dbond[k] += dErep_dr * dir[k];
-                // Each directed row supplies half the two-sided derivative.
-                if (images && !lattice)
+                // Mesh rows keep one orientation except for self-images.
+                if (images && !lattice && (!mesh || a == b))
                     dE_dbond[k] *= 0.5;
+            }
+
+            // The periodic third-order rows include both T and -T for
+            // self-images, but only one orientation for distinct atoms.
+            if (lattice && a == b)
+            {
+                for (double& component : dE_dbond)
+                    component *= .5;
             }
 
             // F = −∂E/∂R; bond = R_B − R_A ⇒ F_A += ∂E/∂bond, F_B −= ∂E/∂bond
@@ -526,7 +536,14 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
         };
         if (images && !lattice)
         {
-            images->bonds(a, bond);
+            if (mesh)
+            {
+                images->translated_bonds(a, bond);
+            }
+            else
+            {
+                images->bonds(a, bond);
+            }
         }
         else if (lattice)
         {
@@ -535,18 +552,26 @@ void analytic_forces_3ob(ForceScratch3ob& scratch, int n_at, const std::vector<c
         }
         else
         {
-            for (int b = a + 1; b < n_at; ++b)
-            {
+            auto direct = [&](int b) {
                 double dx = 0;
                 double dy = 0;
                 double dz = 0;
                 const double r = dist(a, b, dx, dy, dz);
                 if (r >= 1e-12)
                     bond(b, dx, dy, dz, r);
+            };
+            if (molecule)
+            {
+                molecular_bonds_3ob(*molecule, a, direct);
+            }
+            else
+            {
+                for (int b = a + 1; b < n_at; ++b)
+                    direct(b);
             }
         }
     }
-    if (lattice)
+    if (lattice && want_forces)
         lattice->add_forces(dq, fx, fy, fz, images);
     if (stress_voigt)
     {

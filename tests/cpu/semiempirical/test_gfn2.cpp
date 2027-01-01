@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/semiempirical/gfn2.h"
 
@@ -188,10 +189,113 @@ struct Molecule
     void read(atv_test::Reference& in) { in(name, energy, atoms); }
 };
 
+TEST(GFN2, LastBondOrdersMatchesFullMolecularMatrices)
+{
+    // tblite 0.8.0 GFN2-xTB singlepoint, neutral singlets, 0 K, accuracy 1e-4,
+    // max-iter 500. Benzene, formaldehyde and distorted formaldehyde.
+    // gfn2_wiberg.npy stores energy [eV], (Z, xyz [Å], q [e]) and bond-orders
+    // in row order. 1.8897261245650618 Bohr/Å, 27.211386245988 eV/Eh.
+    // xtb 6.8.0 --gfn 2 --wbo --acc 0.0001 --etemp 0 agrees on printed
+    // entries. Its 2e-9 e wavefunction threshold sets the SCC tolerance.
+    struct Reference
+    {
+        double energy{};
+        std::vector<std::array<double, 5>> atoms;
+        std::vector<double> orders;
+
+        void read(atv_test::Reference& in) { in(energy, atoms, orders); }
+    };
+    GFN2 method;
+    method.set_convergence(2e-9);
+    method.set_max_iter(500);
+    const auto cases = atv_test::Reference::load<std::vector<Reference>>("gfn2_wiberg");
+    ASSERT_EQ(cases.size(), 3U);
+    for (const auto& ref : cases)
+    {
+        SCOPED_TRACE(ref.energy);
+        const auto n = ref.atoms.size();
+        cpu::Frame frame(static_cast<LocalInt>(n));
+        frame.box = cpu::Box::cubic(20.);
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            const auto& atom = ref.atoms[i];
+            frame.span(kAtom_atomic_number)[i] = static_cast<int>(atom[0]);
+            frame.span(kAtom_x)[i] = static_cast<StorageReal>(atom[1]);
+            frame.span(kAtom_y)[i] = static_cast<StorageReal>(atom[2]);
+            frame.span(kAtom_z)[i] = static_cast<StorageReal>(atom[3]);
+        }
+        method.calc_energy(frame);
+        const auto orders = method.last_bond_orders();
+        ASSERT_EQ(orders.size(), n * n);
+        ASSERT_EQ(ref.orders.size(), orders.size());
+        ASSERT_EQ(method.last_charges().size(), n);
+        EXPECT_NEAR(method.last_energy(), ref.energy, 1e-4);
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            EXPECT_NEAR(method.last_charges()[i], ref.atoms[i][4], 1e-4);
+            EXPECT_EQ(orders[i * n + i], 0.);
+            for (std::size_t j = 0; j < n; ++j)
+            {
+                EXPECT_EQ(orders[i * n + j], orders[j * n + i]);
+                EXPECT_NEAR(orders[i * n + j], ref.orders[i * n + j], 1e-5) << i << ", " << j;
+            }
+        }
+    }
+}
+
+TEST(GFN2, LastBondOrdersIncludesSpinDensity)
+{
+    // xtb 6.8.0 --gfn 2 --wbo --uhf 2 --etemp 0 --acc 0.0001,
+    // neutral O2 at 1.21 Å. The wbo file reports 2.0000000000000013.
+    auto frame = qm::make_h2(1.21);
+    frame.span(kAtom_atomic_number)[0] = frame.span(kAtom_atomic_number)[1] = 8;
+    GFN2 method{0, 3};
+    method.set_convergence(2e-9);
+    method.calc_forces(frame);
+    EXPECT_NEAR(method.last_bond_orders().at(1), 2., 1e-5);
+}
+
+TEST(GFN2, LastBondOrdersClearsOnInputChangeOrFailure)
+{
+    GFN2 method;
+    auto frame = qm::make_water();
+    EXPECT_TRUE(method.last_bond_orders().empty());
+    method.calc_energy(frame);
+    ASSERT_EQ(method.last_bond_orders().size(), 9U);
+    method.set_electric_field({0.001, 0., 0.});
+    EXPECT_TRUE(method.last_bond_orders().empty());
+    method.calc_energy(frame);
+    ASSERT_EQ(method.last_bond_orders().size(), 9U);
+    method.set_convergence(2e-9);
+    EXPECT_TRUE(method.last_bond_orders().empty());
+    method.calc_energy(frame);
+    ASSERT_EQ(method.last_bond_orders().size(), 9U);
+    frame.span(kAtom_atomic_number)[0] = 2;
+    EXPECT_THROW(method.calc_energy(frame), std::runtime_error);
+    EXPECT_TRUE(method.last_bond_orders().empty());
+}
+
 TEST(GFN2, ConstructorRejectsInvalidSpinCoupling)
 {
     EXPECT_THROW((GFN2{0, 1, DftbBoundary::cluster, std::numeric_limits<double>::infinity()}), std::invalid_argument);
     EXPECT_THROW((GFN2{0, 1, DftbBoundary::lattice, 1.}), std::invalid_argument);
+}
+
+TEST(GFN2, SetSpinPolarizationProtectsPreparedOrbitalChannels)
+{
+    cpu::Context ctx;
+    auto h2 = qm::make_h2();
+    GFN2 method{0, 3};
+    method.build({ctx, h2});
+    EXPECT_THROW(method.set_spin_polarization(1.), std::logic_error);
+    EXPECT_EQ(method.spin_scale(), 0.);
+    method.destroy({ctx, h2});
+    method.set_spin_polarization(1.);
+    method.build({ctx, h2});
+    method.set_spin_polarization(0.5);
+    EXPECT_THROW(method.set_spin_polarization(0.), std::logic_error);
+    EXPECT_EQ(method.spin_scale(), 0.5);
+    method.destroy({ctx, h2});
 }
 
 TEST(GFN2, CalcForcesMatchesSpinPolarizedMolecules)
@@ -213,13 +317,23 @@ TEST(GFN2, CalcForcesMatchesSpinPolarizedMolecules)
             frame.span(kAtom_z)[i] = static_cast<StorageReal>(atom[3]);
         }
         GFN2 common{0, multiplicity};
-        GFN2 method{0, multiplicity, DftbBoundary::cluster, 1.};
-        for (auto* model : {&common, &method})
+        GFN2 method{0, multiplicity};
+        method.set_spin_polarization(1.);
+        cpu::Frame shared_frame = frame;
+        const auto evaluate = [](GFN2& model, cpu::Frame& geometry) {
+            model.set_max_iter(500);
+            model.set_convergence(2e-9);
+            model.calc_forces(geometry);
+            EXPECT_LT(model.last_scc_residual(), model.tol());
+        };
+        evaluate(common, shared_frame);
+        evaluate(method, frame);
+        if (molecule.name == "CH3")
         {
-            model->set_max_iter(500);
-            model->set_convergence(2e-9);
-            model->calc_forces(frame);
-            EXPECT_LT(model->last_scc_residual(), model->tol());
+            // First C-H entry of the total bond-orders matrix, tblite 0.8.0
+            // with the same settings and coordinates as the energy below.
+            EXPECT_NEAR(common.last_bond_orders().at(1), 0.9950602218506386, 1e-5);
+            EXPECT_NEAR(method.last_bond_orders().at(1), 0.9886862726671877, 1e-5);
         }
         EXPECT_NEAR(common.last_energy(), shared, 1e-4);
         EXPECT_NEAR(method.last_energy(), molecule.energy, 1e-4);
@@ -238,6 +352,22 @@ TEST(GFN2, CalcForcesMatchesSpinPolarizedMolecules)
         method.set_convergence(2e-10);
         method.calc_forces(frame);
         EXPECT_NEAR(energy, method.last_energy(), 1e-10 * 27.211386245988);
+
+        // At zero scale the same orbitals must give identical results, even after a split solve.
+        method.set_spin_polarization(0.);
+        EXPECT_TRUE(std::isnan(method.last_energy()));
+        EXPECT_TRUE(method.last_charges().empty());
+        EXPECT_TRUE(method.last_bond_orders().empty());
+        EXPECT_EQ(method.last_scc_iterations(), 0);
+        EXPECT_EQ(method.last_scc_residual(), 0.);
+        evaluate(method, frame);
+        EXPECT_DOUBLE_EQ(method.last_energy(), common.last_energy());
+        EXPECT_TRUE(std::ranges::equal(method.last_charges(), common.last_charges()));
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        {
+            for (std::size_t i = 0; i < molecule.atoms.size(); ++i)
+                EXPECT_DOUBLE_EQ(frame.span(key)[i], shared_frame.span(key)[i]);
+        }
     };
     check(2, -96.92236607057697, -0.385492362061413,
           {"CH3",
@@ -396,5 +526,226 @@ TEST(GFN2, LaunchMatchesPhosphinoDoublet)
         EXPECT_NEAR(frame.span(kAtom_fx)[i], atoms[i][5], 1e-3);
         EXPECT_NEAR(frame.span(kAtom_fy)[i], atoms[i][6], 1e-3);
         EXPECT_NEAR(frame.span(kAtom_fz)[i], atoms[i][7], 1e-3);
+    }
+}
+
+TEST(GFN2, ConstructorChecksElectronicTemperature)
+{
+    EXPECT_EQ(GFN2{}.electronic_temperature(), 0.);
+    for (double kelvin : {-1., std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+        EXPECT_THROW((GFN2{0, 1, DftbBoundary::cluster, 0., kelvin}), std::invalid_argument);
+    EXPECT_THROW((GFN2{0, 1, DftbBoundary::lattice, 0., 300.}), std::invalid_argument);
+    EXPECT_THROW((GFN2{0, 1, DftbBoundary::cluster, 1., 300.}), std::invalid_argument);
+    EXPECT_THROW((GFN2{0, 3, DftbBoundary::cluster, 0., 300.}), std::invalid_argument);
+}
+
+TEST(GFN2, CalcForcesUsesThermalDensityAndFreeEnergyOnNarrowGapChain)
+{
+    // xtb 6.8.0 (103e542), neutral H4 singlet, XYZ [Å] below, gap 0.359 eV at 0 K.
+    // --gfn 2 --grad --etemp T --acc 0.0005 --iterations 250 --norestart --parallel 1 --json
+    // SCC thresholds 1e-8 e and 5e-10 Eh. Total energy [Eh] from stdout, gradient [Eh/Bohr],
+    // partial charges and fractional occupation [e] from xtbout.json. Its eight decimal
+    // places give S/kB to within 1e-5 from -2 sum[p ln p + (1-p) ln(1-p)], p = f/2.
+    constexpr double xyz[][3] = {{0, 0, 0}, {2.15, 0, 0}, {2.90, 0.03, 0}, {5., 0.04, 0.02}};
+    struct Reference
+    {
+        double kelvin, free_energy, entropy;
+        double occupations[4], charges[4], gradient[4][3];
+    };
+    constexpr Reference cases[] = {{0.,
+                                    -1.788365430881,
+                                    0.,
+                                    {2., 2., 0., 0.},
+                                    {-0.04112046, 0.04010698, 0.03984656, -0.03883308},
+                                    {{-0.01304518949, 0.00003955534, 0.00000087847},
+                                     {0.05016744655, 0.00122529367, 0.00002828597},
+                                     {-0.05026956875, -0.00128936622, -0.00016569219},
+                                     {0.01314731168, 0.00002451721, 0.00013652775}}},
+                                   {300.,
+                                    -1.788369122260,
+                                    0.0308050494,
+                                    {2., 1.99805952, 0.00194048, 0.},
+                                    {-0.04109820, 0.04008544, 0.03982281, -0.03881005},
+                                    {{-0.01302619542, 0.00003953296, 0.00000087653},
+                                     {0.05013272647, 0.00122479761, 0.00002827461},
+                                     {-0.05023540610, -0.00128877657, -0.00016549657},
+                                     {0.01312887506, 0.00002444600, 0.00013634543}}},
+                                   {10000.,
+                                    -1.865175500660,
+                                    2.9962880254,
+                                    {1.94556803, 1.13813240, 0.91629955, 0.00000002},
+                                    {-0.04639683, 0.04613207, 0.04547351, -0.04520875},
+                                    {{-0.00302634952, 0.00002936776, 0.00000012972},
+                                     {0.03541379158, 0.00109650991, 0.00002301038},
+                                     {-0.03565564860, -0.00111092897, -0.00006266301},
+                                     {0.00326820655, -0.00001494870, 0.00003952290}}}};
+    cpu::Frame frame(4);
+    frame.box = cpu::Box::cubic(20.);
+    for (int i = 0; i < 4; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = static_cast<StorageReal>(xyz[i][0]);
+        frame.span(kAtom_y)[i] = static_cast<StorageReal>(xyz[i][1]);
+        frame.span(kAtom_z)[i] = static_cast<StorageReal>(xyz[i][2]);
+    }
+    for (const auto& ref : cases)
+    {
+        SCOPED_TRACE(ref.kelvin);
+        GFN2 method{0, 1, DftbBoundary::cluster, 0., ref.kelvin};
+        method.set_max_iter(250);
+        method.calc_forces(frame);
+        ASSERT_EQ(method.last_occupations().size(), 4u);
+        EXPECT_NEAR(method.last_electron_count(), 4., 1e-12);
+        EXPECT_NEAR(method.last_entropy(), ref.entropy, 1e-5);
+        EXPECT_NEAR(method.last_energy(), ref.free_energy * units::kHartreeInEv, 1e-4);
+        const double ts = ref.kelvin * 3.166808578545117e-6 * ref.entropy * units::kHartreeInEv;
+        EXPECT_NEAR(method.last_internal_energy() - method.last_energy(), ts, 1e-4);
+        for (int i = 0; i < 4; ++i)
+        {
+            EXPECT_NEAR(method.last_occupations()[i], ref.occupations[i], 1e-5);
+            EXPECT_NEAR(method.last_charges()[i], ref.charges[i], 1e-4);
+            int axis = 0;
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            {
+                const double force = -ref.gradient[i][axis++] * units::kHartreePerBohrInEvPerAngstrom;
+                EXPECT_NEAR(frame.span(key)[i], force, 1e-3);
+            }
+        }
+    }
+}
+
+TEST(GFN2, CalcEnergyRespectsChargeAndInvalidatesThermalResults)
+{
+    auto frame = qm::make_h2();
+    GFN2 ion{-2, 1, DftbBoundary::cluster, 0., 10000.};
+    ion.calc_energy(frame);
+    EXPECT_EQ(ion.last_electron_count(), 4.);
+    EXPECT_EQ(ion.last_entropy(), 0.);
+    ion.set_electric_field({0., 0., 0.001});
+    EXPECT_TRUE(ion.last_occupations().empty());
+    EXPECT_TRUE(std::isnan(ion.last_internal_energy()));
+}
+
+// xtb 6.8.0 (103e542) --gfn 2 --alpb <solvent> --grad --acc 0.01 --etemp 0
+// --chrg <charge>. Singlets in the 1 M gas/solution reference state.
+// Input in Angstrom. Total energy and Gsolv in Eh, charges in e, gradient in Eh/Bohr.
+// The absolute limits cover 2e-7 e SCC convergence, 8 charge decimals and
+// propagation of the density error through the analytic force.
+namespace
+{
+template <std::size_t N>
+void check_alpb(const std::array<int, N>& numbers, const std::array<std::array<double, 3>, N>& xyz, int charge,
+                std::string_view solvent, double total, double gsolv, const std::array<double, N>& charges,
+                const std::array<std::array<double, 3>, N>& gradient)
+{
+    SCOPED_TRACE(solvent);
+    cpu::Frame frame(N);
+    frame.box = cpu::Box::cubic(20.);
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = numbers[i];
+        frame.span(kAtom_x)[i] = xyz[i][0];
+        frame.span(kAtom_y)[i] = xyz[i][1];
+        frame.span(kAtom_z)[i] = xyz[i][2];
+    }
+    GFN2 method{charge};
+    method.set_convergence(2e-7);
+    method.set_solvation(ALPB{solvent});
+    method.calc_forces(frame);
+    EXPECT_NEAR(method.last_energy(), total * units::kHartreeInEv, 1e-4);
+    EXPECT_NEAR(method.last_solvation_energy(), gsolv * units::kHartreeInEv, 1e-4);
+    ASSERT_EQ(method.last_charges().size(), N);
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        EXPECT_NEAR(method.last_charges()[i], charges[i], 1e-4);
+        std::size_t axis = 0;
+        for (const auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        {
+            EXPECT_NEAR(frame.span(key)[i], -gradient[i][axis] * units::kHartreePerBohrInEvPerAngstrom, 1e-3);
+            ++axis;
+        }
+    }
+}
+} // namespace
+
+TEST(GFN2, CalcForcesIncludesAlpbOnFormamide)
+{
+    constexpr std::array<int, 6> z{6, 8, 1, 7, 1, 1};
+    constexpr std::array<std::array<double, 3>, 6> xyz{{{0, 0, 0},
+                                                        {1.22, .04, -.03},
+                                                        {-.51, -.976, .08},
+                                                        {-.736, 1.12, .02},
+                                                        {-.205, 1.98, -.12},
+                                                        {-1.732, 1.04, .06}}};
+    check_alpb<6>(z, xyz, 0, "water", -10.655454024463, -0.019795531769,
+                  {0.26101652, -0.51964880, 0.02023535, -0.28918540, 0.26499177, 0.26259055},
+                  {{{-3.4389633269309E-03, -1.2295315759671E-02, -6.4678474860981E-03},
+                    {-5.9156303283292E-03, 5.2821951175357E-03, 3.3510099119789E-03},
+                    {4.5797414361495E-03, -6.2385899458206E-03, 1.1091816876919E-03},
+                    {-1.0034575950977E-02, 1.4456218831871E-02, 3.9680174520245E-03},
+                    {1.0323566158748E-02, 5.4023863057263E-03, -3.0656690222210E-03},
+                    {4.4858620113397E-03, -6.6068945496422E-03, 1.1053074566237E-03}}});
+    check_alpb<6>(z, xyz, 0, "acetone", -10.653865559393, -0.014533344135,
+                  {0.25411708, -0.46925641, 0.01438523, -0.27648433, 0.24406787, 0.23317056},
+                  {{{-1.8738552621764E-02, -7.0675021237703E-03, -6.0386397210164E-03},
+                    {3.7106277512659E-03, 4.7632577415032E-03, 3.1838845964976E-03},
+                    {6.2515353472381E-03, -5.7288100239455E-03, 1.0380581988105E-03},
+                    {-6.5284569636170E-03, 1.0230613789113E-02, 3.6339349708239E-03},
+                    {1.1116200909538E-02, 5.4990162430787E-03, -3.0427718794090E-03},
+                    {4.1886455773387E-03, -7.6965756259789E-03, 1.2255338342934E-03}}});
+}
+
+TEST(GFN2, CalcForcesIncludesAlpbOnHydronium)
+{
+    constexpr std::array<int, 4> z{8, 1, 1, 1};
+    constexpr std::array<std::array<double, 3>, 4> xyz{
+        {{0, 0, .12}, {.98, .04, -.18}, {-.55, .822, -.16}, {-.50, -.806, -.22}}};
+    check_alpb<4>(z, xyz, 1, "water", -5.246421404138, -0.165729770705,
+                  {-0.47642658, 0.49764308, 0.49213766, 0.48664584},
+                  {{{4.1063814533140E-03, -9.4643994521008E-03, 2.0630929686166E-02},
+                    {3.0304224617955E-02, 1.1802420371438E-03, -6.3382590950532E-03},
+                    {-2.0308107769548E-02, 2.1710185822682E-02, -8.0469450795661E-03},
+                    {-1.4102498301721E-02, -1.3426028407725E-02, -6.2457255115468E-03}}});
+    check_alpb<4>(z, xyz, 1, "acetone", -5.215006065898, -0.131890977100,
+                  {-0.42148306, 0.47940632, 0.47330553, 0.46877122},
+                  {{{4.2940208979781E-03, -9.5651347808555E-03, 2.0484593033102E-02},
+                    {2.8457578418049E-02, 1.1140446507221E-03, -6.2473885783497E-03},
+                    {-1.9453871266402E-02, 1.9852226412668E-02, -8.1227658761873E-03},
+                    {-1.3297728049626E-02, -1.1401136282535E-02, -6.1144385785650E-03}}});
+}
+
+TEST(GFN2, BuildRejectsAlpbWithoutFullList)
+{
+    cpu::Context context;
+    auto frame = qm::make_h2();
+    GFN2 method;
+    method.set_solvation(ALPB{"water"});
+    EXPECT_THROW(method.build({context, frame}), std::invalid_argument);
+}
+
+TEST(GFN2, SetSolvationRestoresVacuumAfterSolventChange)
+{
+    GFN2 method;
+    auto frame = qm::make_stretched_water();
+    method.calc_forces(frame);
+    const auto vacuum = frame;
+    for (const auto* solvent : {"water", "acetone"})
+    {
+        method.set_solvation(ALPB{solvent});
+        EXPECT_TRUE(method.last_charges().empty());
+        EXPECT_EQ(method.last_scc_iterations(), 0);
+        EXPECT_TRUE(std::isnan(method.last_solvation_energy()));
+        method.calc_forces(frame);
+        EXPECT_NE(method.last_charges()[0], vacuum.span(kAtom_charge)[0]);
+    }
+    method.set_solvation(std::nullopt);
+    method.calc_forces(frame);
+    EXPECT_EQ(method.last_solvation_energy(), 0.);
+    EXPECT_EQ(frame.meta.get(kEnergy), vacuum.meta.get(kEnergy));
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        EXPECT_EQ(frame.span(kAtom_charge)[i], vacuum.span(kAtom_charge)[i]);
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            EXPECT_EQ(frame.span(key)[i], vacuum.span(key)[i]);
     }
 }

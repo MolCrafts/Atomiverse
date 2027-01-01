@@ -150,10 +150,19 @@ scf.uks-tda,excited-states/tda-tddft-uks,PySCF,
 scf.ump2,post-hf/ump2,PySCF,--variant warm --size 13
 semiempirical.dftb-d3-atm,semiempirical/dftb-d3-three-body-atm,DFTB+,
 semiempirical.dftb2,semiempirical/dftb2-scc,DFTB+,
+semiempirical.dftb2-bands,semiempirical/dftb2-fixed-density-band-path,DFTB+,--threads 1 --size 11
+semiempirical.dftb2-hubbard,semiempirical/dftb-u-γ-point-cell-stress,DFTB+,--threads 1 --size 5
+semiempirical.dftb2-d4,semiempirical/molecular-dftb2-d4,DFTB+,--size 176 --threads 1
 semiempirical.dftb2-kpoints,semiempirical/multi-k-periodic-dftb2,DFTB+,
+semiempirical.dftb2-u-kmesh,semiempirical/dftb-u,DFTB+,--size 2 --threads 1
 semiempirical.gfn0-forces,semiempirical/gfn0,xtb,--size 256
 semiempirical.gfn1,semiempirical/gfn1,xtb,--size 88
+semiempirical.gfn1-alpb,semiempirical/gfn1-alpb,xtb,--variant peptide --size 120 --threads 1
+semiempirical.gfn1-periodic,semiempirical/gfn1-periodic,tblite,--size 4 --threads 1
+semiempirical.gfn1-wiberg,semiempirical/gfn1-wiberg-bond-orders,xtb,--variant polyene --size 220 --threads 1
 semiempirical.gfn2,semiempirical/gfn2,xtb,
+semiempirical.gfn2-fermi,semiempirical/gfn2-molecular-fermi-filling,xtb,--size 224 --threads 1
+semiempirical.gfn2-alpb,semiempirical/gfn2-alpb,xtb,--variant peptide --size 120 --threads 1
 semiempirical.gfn2-open-shell,semiempirical/gfn2,xtb,--size 384 --threads 1
 semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization,tblite,--variant peptide --size 144 --threads 1
 semiempirical.ipea-forces,semiempirical/ipea-xtb,xtb,--size 256
@@ -168,7 +177,10 @@ component.bond.squared-distance,force-fields/harmonic-bond-in-squared-distance,L
 scf.hf-diis,hartree-fock/diis,PySCF,--size 88 --variant plus --threads 1
 scf.g0w0-linearized,excited-states/g0w0-spectral,PySCF,--size 16 --threads 1
 semiempirical.dftb3-d3,semiempirical/dftb3-d3-bj-dispersion,DFTB+,--size 76 --threads 1
+semiempirical.dftb3-charge,semiempirical/dftb3-charge,DFTB+,--variant acetate --size 341 --threads 1
 semiempirical.dftb3-damping,semiempirical/dftb3-γ-h-dampxh,DFTB+,--size 56 --steps 1 --threads 1
+semiempirical.dftb3-nve,semiempirical/dftb3-live-evaluators,DFTB+,--size 256 --threads 1
+semiempirical.dftb3-diagonal,semiempirical/dftb3-diagonal-third-order,DFTB+,--size 5 --threads 1
 scf.open-casscf,post-hf/casscf,PySCF,--size 10 --threads 1
 component.pair.coul-slater-cut,force-fields/cutoff-slater-charge-distributions,LAMMPS,--threads 1 --size 36 --steps 10
 component.pair.lj-smooth,force-fields/force-smoothed-lennard-jones-lj-smooth,LAMMPS,--size 36 --threads 1
@@ -184,6 +196,7 @@ md.rigid-nvt,molecular-dynamics/general-rigid-bodies,LAMMPS,--size 40 --steps 10
 scf.wb97x,dft/molecular-ωb97x,PySCF,--size 14 --threads 4
 md.wall-harmonic,force-fields/fixed-harmonic-wall-wall-harmonic,LAMMPS,
 component.bond.reaxff,force-fields/reaxff-corrected-bond-orders-and-bond-energy,LAMMPS,--threads 1
+semiempirical.dftb2-3ob-kmesh,semiempirical/multi-k-periodic-dftb2,DFTB+,--size 4 --threads 1
 semiempirical.dftb2-3ob-lattice,semiempirical/γ-point-periodic-dftb2,DFTB+,--size 5 --threads 1
 md.adaptive-timestep,molecular-dynamics/adaptive-timestep,LAMMPS,--threads 1
 md.pair-born-gauss,force-fields/born-mayer-with-gaussian-attraction,LAMMPS,--threads 1
@@ -202,6 +215,7 @@ gpw.rpa,dft/periodic-drpa-urpa,CP2K,--threads 16
 scf.hf-guess,hartree-fock/hcore-minao-initial-guesses,PySCF,--variant seed-def2svp --size 120 --threads 1
 scf.uhf-stability,hartree-fock/hf-stability-analysis,PySCF,--size 15 --threads 1
 path.dimer,optimization/dimer,Closed-form quadratic saddle,--threads 1
+semiempirical.dftb0-fermi,semiempirical/dftb0-molecular-fermi-filling,DFTB+,--variant polyene --size 720 --threads 1
 semiempirical.dftb0-periodic,semiempirical/dftb0-periodic,DFTB+,--variant diamond --size 4 --threads 1
 scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf,PySCF,--variant full --size 32 --threads 1
 multiscale.qmmm-electrostatic,multiscale/electrostatic-embedding,PySCF,--threads 2
@@ -279,6 +293,7 @@ semiempirical.dftb-d3-triclinic,semiempirical/dftb-d3-triclinic-cell,DFTB+,--var
 multiscale.qmmm-oniom,multiscale/periodic-pme-qm-mm,PySCF + OpenMM,--threads 2
 scf.uadc-cvs-ip,excited-states/unrestricted-cvs-ip-adc-2,PySCF,--size 23 --threads 1
 sampling.mbar-reduced,sampling/mbar-absolute-solvation-bar-campaigns,OpenMM,--threads 1
+semiempirical.gfn2-wiberg,semiempirical/gfn2-wiberg-bond-orders,xtb,--size 280 --threads 1
 semiempirical.gfn2-stress,semiempirical/gfn2-periodic-stress,tblite,--size 5 --threads 1
 sampling.mixture-gcmc,sampling/gcmc-μvt,Closed form (Frenkel and Smit 2002 §5.6.1),--size 37 --steps 100 --threads 1 --warmup 1 --repeats 5
 multiscale.qmmm-opt-electrostatic,multiscale/qm-mm-geometry-opt,PySCF,--threads 1
@@ -302,6 +317,7 @@ semiempirical.gfn0-ps,semiempirical/gfn0,xtb,--size 192 --threads 1
 scf.uhf-x2c,hartree-fock/x2c-one-electron,PySCF,--size 5 --threads 1
 observe.resp-two-stage,multiscale/two-stage-resp-with-equivalent-and-frozen-sites,AmberTools,--size 220 --threads 1
 semiempirical.dftb2-3ob-charge,semiempirical/dftb2-scc,DFTB+,--size 460 --threads 1
+semiempirical.dftb2-3ob-spin,semiempirical/molecular-3ob-spin-dftb2,DFTB+,--size 104 --threads 1
 md.ewald-slab,force-fields/direct-ewald-pme-spme,LAMMPS,--threads 1
 md.gb-hct,multiscale/hct-generalized-born-with-ace,OpenMM,--size 37 --threads 1
 component.improper.umbrella,force-fields/umbrella-improper,LAMMPS,--size 36 --steps 100 --threads 1
@@ -351,6 +367,7 @@ component.angle.nanotube-bend,force-fields/carbon-nanotube-bending-and-buckling,
 component.angle.gaussian,force-fields/gaussian-mixture-angle,LAMMPS,--size 36 --threads 1 --steps 200
 scf.rks-pbe0,dft/rks-uks-exact-exchange-override,PySCF,--variant exchange --size 15 --threads 1
 scf.uks-pbe0,dft/rks-uks-exact-exchange-override,PySCF,--size 8 --threads 1
+semiempirical.gfn1-field,semiempirical/gfn1-static-electric-field,tblite,--size 136 --threads 1
 semiempirical.gfn2-field,semiempirical/gfn2-static-electric-field,tblite,--size 448 --threads 1
 vibration.partial-hessian,molecular-dynamics/fixed-environment-partial-hessian-and-normal-modes,Closed-form Dirichlet chain,--size 4096 --threads 1
 scf.d3-atm,dft/molecular-d3-bj-and-d3-0-three-body-atm,simple-dftd3,--variant bj --size 10 --threads 1
@@ -362,7 +379,9 @@ scf.romp2-gradient,post-hf/romp2-gradient,PySCF,--size 10 --threads 1
 scf.rks-ts-forces,dft/molecular-pbe-rks-tkatchenko-scheffler-energy,PySCF,--size 2 --threads 1
 scf.rks-d4-forces,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces,PySCF,--size 18 --threads 1
 scf.uks-d4-forces,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces,PySCF,--size 11 --threads 1
+semiempirical.dftb2-gbsa,semiempirical/dftb2-molecular-gbsa,DFTB+,--size 80 --threads 1
 semiempirical.dftb2-onsite,semiempirical/on-site-correction,DFTB+,--size 270 --threads 1
+semiempirical.dftb2-shell-scc,semiempirical/molecular-shell-resolved-scc,DFTB+,--size 5 --threads 1
 component.angle.cosine-shift-exp,force-fields/exponentially-shifted-cosine-angle-cosine-shift-exp,LAMMPS,--size 37 --steps 100 --threads 1
 md.nph,molecular-dynamics/nph-lammps-fix-nph,LAMMPS,--variant bath --size 36 --steps 100 --threads 1
 component.angle.class2-p6,force-fields/sixth-order-class-ii-bend-with-bondbond-and-bondangle,LAMMPS,--size 36 --steps 600 --threads 1
@@ -374,6 +393,7 @@ vibration.phonon-polarizations,dft/phonon-dynamical-matrices-and-complex-polariz
 component.pair.tersoff-mod-c,force-fields/modified-tersoff-with-cutoff-weighted-repulsion-offset,LAMMPS,--threads 1
 md.bond-fene-nm,force-fields/generalized-fene-bond-fene-nm,LAMMPS,--size 36 --steps 10 --threads 1
 semiempirical.dftb0-3ob,semiempirical/dftb0,DFTB+,--variant urea --size 400 --threads 1
+semiempirical.dftb0-charge,semiempirical/dftb0-charge,DFTB+,--variant acetate --size 1329 --threads 4
 scf.rt-tdhf-uhf,excited-states/real-time-tdhf-uhf,PySCF,--size 122 --steps 100 --threads 1
 component.martini3-python,force-fields/martini-ibi,OpenMM,--size 32 --threads 1 --warmup 1 --repeats 5
 md.spring-couple,molecular-dynamics/coupled-group-centers-of-mass-with-a-harmonic-spring,LAMMPS,--size 36 --steps 100 --threads 1
@@ -385,6 +405,7 @@ md.qeq-shielded,force-fields/shielded-qeq-for-neutral-reaxff-charges,LAMMPS,--si
 md.qeq-shielded-single,force-fields/shielded-qeq-for-neutral-reaxff-charges,LAMMPS,--size 37 --threads 1 --warmup 1 --repeats 5
 component.dihedral.spherical,force-fields/spherical-coupled-torsions,LAMMPS,--size 36 --steps 200 --threads 1
 semiempirical.ipea-open-shell,semiempirical/ipea-xtb,xtb,--size 160 --threads 1
+semiempirical.ipea-ps,semiempirical/ipea-xtb-phosphorus-and-sulfur,tblite,--size 65 --threads 1
 component.angle.fourier-simple,force-fields/single-fourier-angle-with-real-order,LAMMPS,--size 36 --steps 400 --threads 1
 component.angle.dipole,force-fields/permanent-dipole-angle,LAMMPS,--size 36 --steps 100 --threads 4
 pw.projected-bands,dft/pw-projected-bands-and-löwdin-populations,Quantum ESPRESSO,--variant sic --size 2 --threads 1
@@ -412,6 +433,7 @@ scf.ao-cross-overlap,hartree-fock/ao-cross-overlap-and-orbital-projection,PySCF,
 scf.ip-adc2-density,excited-states/ip-adc-2-ionized-state-one-particle-densities,PySCF,--size 22 --threads 1
 component.bond.harmonic-shift,force-fields/shifted-harmonic-bonds-with-optional-truncation,LAMMPS,--variant uncut --size 36 --steps 2000 --threads 1
 semiempirical.dftb3-kmesh,semiempirical/multi-k-periodic-dftb3,DFTB+,--size 4 --threads 1
+semiempirical.dftb3-stress,semiempirical/dftb3-gamma-stress,DFTB+,--size 7 --threads 1
 component.improper.inversion-harmonic,force-fields/harmonic-inversion-improper,LAMMPS,--size 36 --threads 1 --steps 300
 scf.ccsd-t-gradient,post-hf/ccsd-t-gradient-ccsd-hessian,PySCF,--size 9 --threads 1
 component.angle.cosine-squared-restricted,force-fields/restricted-squared-cosine-bend,LAMMPS,--size 36 --steps 600 --threads 1 --warmup 1 --repeats 5
@@ -423,6 +445,8 @@ md.hybrid-bonded,force-fields/hybrid-bonded-styles,LAMMPS,--steps 100 --threads 
 md.hybrid-bonded-evaluate,force-fields/hybrid-bonded-styles,LAMMPS,--size 250000 --threads 1
 scf.gks-multicollinear-pbe,dft/molecular-dft-u-δscf-dft-gks,PySCF,--threads 24 --size 1
 semiempirical.dftb2-fermi-periodic,semiempirical/multi-k-periodic-dftb2,DFTB+,--threads 1 --size 6
+semiempirical.dftb2-field,semiempirical/dftb2-molecular-electric-field,DFTB+,--threads 1 --size 7
+semiempirical.dftb2-spin-fermi,semiempirical/dftb2-molecular-fermi-filling,DFTB+,--threads 1 --size 281
 component.angle.cross,force-fields/stretch-stretch-and-stretch-bend-angle-cross,LAMMPS,--size 37 --threads 1 --steps 200
 md.bond-nonlinear,force-fields/nonlinear-bond,LAMMPS,--size 37 --steps 500 --threads 1
 scf.mbd-forces,dft/molecular-mbd-rsscs,PySCF,--size 9 --threads 1

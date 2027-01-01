@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/basis_data/ipea_tables.h
-/// @brief Static IPEA-xTB organic (H/C/N/O) parameters.
+/// @brief Static IPEA-xTB (H/C/N/O/P/S) parameters.
 ///
 /// Ásgeirsson, Bauer, Grimme, Chem. Sci. 2017, DOI 10.1039/c7sc00601b. No
 /// runtime parser.
@@ -14,16 +14,18 @@ namespace cpu {
 namespace semiempirical {
 namespace basis_data {
 
-/// @brief One IPEA element row (organic CHNO). Extra 3s on C/N/O.
+/// @brief Coordination coefficients for main-group s, p and d levels.
+inline constexpr double kIpeaCnScale[] = {-0.01, 0.003, 0.005};
+
+/// @brief One IPEA element row. Extra 3s on C/N/O.
 struct IpeaElement {
     int z = 0;              ///< Atomic number.
-    int n_shell = 0;        ///< Number of AO shells (2 H, 3 C/N/O).
-    int ang[3] = {0, 0, 0}; ///< Angular momentum per shell (0=s, 1=p).
+    int n_shell = 0;        ///< Number of AO shells (2 H, 3 C/N/O/P/S).
+    int ang[3] = {0, 0, 0}; ///< Angular momentum per shell (0=s, 1=p, 2=d).
     int pqn[3] = {0, 0, 0}; ///< Principal quantum number per shell.
     int nprim[3] = {0, 0, 0}; ///< Stewart STO-nG primitive count per shell.
     double level[3] = {0, 0, 0};   ///< Onsite energy h_l [Hartree].
     double zeta[3] = {0, 0, 0};    ///< Slater exponent [1/Bohr].
-    double kcn[3] = {0, 0, 0};     ///< CN shift subtracted from h_l [Hartree].
     double shpoly[3] = {0, 0, 0};  ///< Distance polynomial k_poly (dimensionless).
     double refocc[3] = {0, 0, 0};  ///< Reference shell occupation [e].
     double lgam[3] = {1, 1, 1};    ///< Shell hardness scale (dimensionless).
@@ -35,10 +37,13 @@ struct IpeaElement {
     double en = 0;      ///< Pauling electronegativity (dimensionless).
     double rad = 0;     ///< shell-polynomial atomic radius [Å]; converted to Bohr in Π.
     int n_val = 0;      ///< Valence electron count (refocc sum of valence shells).
-    int n_ao = 0;       ///< AO count (s=1, p=3 per shell).
+    int n_ao = 0;       ///< AO count (s=1, p=3, d=5 per shell).
+    // CN shift subtracted from each level [Hartree], including the diffuse s shell.
+    double kcn[3] = {kIpeaCnScale[ang[0]] * level[0], kIpeaCnScale[ang[1]] * level[1],
+                     kIpeaCnScale[ang[2]] * level[2]};
 };
 
-/// @brief H, C, N, O in Z order. kcn already includes the factor ×0.01 × eV→Ha.
+/// @brief H, C, N, O, P, S in Z order.
 inline constexpr IpeaElement kIpeaElements[] = {
     // H: 1s (valence) + 2s (polarization).
     {1,
@@ -48,7 +53,6 @@ inline constexpr IpeaElement kIpeaElements[] = {
      {4, 3, 0},
      {-10.521941 * kXtbEvInHartree, -3.560151 * kXtbEvInHartree, 0},
      {1.306199, 0.398421, 0},
-     {10.5219410 * 0.01 * kXtbEvInHartree, 3.5601510 * 0.01 * kXtbEvInHartree, 0},
      {0.0, 0.0, 0.0},
      {1.0, 0.0, 0.0},
      {1.0, 1.0, 1.0},
@@ -70,8 +74,6 @@ inline constexpr IpeaElement kIpeaElements[] = {
      {-15.968100 * kXtbEvInHartree, -9.777107 * kXtbEvInHartree,
       -3.366990 * kXtbEvInHartree},
      {1.979793, 1.850537, 0.633095},
-     {15.9681000 * 0.01 * kXtbEvInHartree, -2.9331321 * 0.01 * kXtbEvInHartree,
-      3.3669900 * 0.01 * kXtbEvInHartree},
      {-2.692247 * 0.01, 8.177943 * 0.01, -2.692247 * 0.01},
      {2.0, 2.0, 0.0},
      {1.0, 1.0 - 0.0273283, 1.0},
@@ -93,8 +95,6 @@ inline constexpr IpeaElement kIpeaElements[] = {
      {-24.040776 * kXtbEvInHartree, -14.426520 * kXtbEvInHartree,
       -5.882278 * kXtbEvInHartree},
      {2.126160, 2.068425, 0.671040},
-     {24.0407760 * 0.01 * kXtbEvInHartree, -4.3279560 * 0.01 * kXtbEvInHartree,
-      5.8822780 * 0.01 * kXtbEvInHartree},
      {-10.560649 * 0.01, 0.940101 * 0.01, -10.560649 * 0.01},
      {2.0, 3.0, 0.0},
      {1.0, 1.0 + 0.0701245, 1.0},
@@ -116,8 +116,6 @@ inline constexpr IpeaElement kIpeaElements[] = {
      {-26.695120 * kXtbEvInHartree, -16.014457 * kXtbEvInHartree,
       -6.622058 * kXtbEvInHartree},
      {2.575264, 2.159448, 0.958679},
-     {26.6951200 * 0.01 * kXtbEvInHartree, -4.8043371 * 0.01 * kXtbEvInHartree,
-      6.6220580 * 0.01 * kXtbEvInHartree},
      {-9.907396 * 0.01, 3.920125 * 0.01, -9.907396 * 0.01},
      {2.0, 4.0, 0.0},
      {1.0, 1.0 - 0.2619316, 1.0},
@@ -130,11 +128,52 @@ inline constexpr IpeaElement kIpeaElements[] = {
      0.64, // distinct from the radius of the D3 CN
      6,
      5},
+    // P and S: 3s, 3p and all five 3d functions. The 3d shell is
+    // unoccupied in the free atom but uses the valence pair scale.
+    {15,
+     3,
+     {0, 1, 2},
+     {3, 3, 3},
+     {6, 6, 4},
+     {-16.954206 * kXtbEvInHartree, -9.866726 * kXtbEvInHartree, -0.997152 * kXtbEvInHartree},
+     {2.002025, 1.791833, 1.327886},
+     {-0.20056162, -0.07612324, 0.27896649},
+     {2, 3, 0},
+     {1, 0.6849884, 1},
+     {true, true, true},
+     0.637801,
+     0.1616190,
+     16.296596,
+     1.047895,
+     2.19,
+     1.09,
+     5,
+     9},
+    {16,
+     3,
+     {0, 1, 2},
+     {3, 3, 3},
+     {6, 6, 4},
+     {-24.488821 * kXtbEvInHartree, -12.136640 * kXtbEvInHartree, -1.796070 * kXtbEvInHartree},
+     {2.492075, 1.997904, 1.747541},
+     {-0.20287694, -0.07124132, 0.17511019},
+     {2, 4, 0},
+     {1, 0.8043886, 1},
+     {true, true, true},
+     0.455078,
+     0.1020159,
+     15.831707,
+     1.170894,
+     2.58,
+     1.04,
+     6,
+     9},
 };
 
 /// @brief Global IPEA Hamiltonian / D3 / repulsion numbers.
 inline constexpr double kIpeaKs = 2.15;
 inline constexpr double kIpeaKp = 2.30;
+inline constexpr double kIpeaKd = 2.00;
 inline constexpr double kIpeaKsp = 2.25;
 inline constexpr double kIpeaKdiff = 2.25;     ///< Polarization-shell k.
 inline constexpr double kIpeaKEn = -7.0e-3;    ///< Electronegativity scale.

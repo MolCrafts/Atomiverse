@@ -4,6 +4,7 @@
 
 #include "dftb2_scc.h"
 
+#include <array>
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
@@ -12,6 +13,17 @@
 
 namespace ATV::cpu::semiempirical::internal::dftb2
 {
+
+/// Electron energy shift E.R [eV for V/Å and Å, Ha for atomic units].
+inline double field_shift(const std::array<double, 3>& field, double x, double y, double z)
+{
+    return field[0] * x + field[1] * y + field[2] * z;
+}
+
+/// Add the explicit field force and strain derivative. Return the dipole energy [eV].
+double add_field(const std::array<double, 3>& field, const std::vector<double>& dq, const StorageReal* x,
+                 const StorageReal* y, const StorageReal* z, double volume, bool with_forces,
+                 std::array<std::vector<AccReal>, 3>& force, double* stress);
 
 /// Closed-form nuclear gradient (+ optional intensive cell stress) for
 /// **collinear spin-resolved** SCC-DFTB2 on the MioSketch tables.
@@ -54,8 +66,10 @@ namespace ATV::cpu::semiempirical::internal::dftb2
 ///
 /// **Γ-PBC:** walks the same lattice images as `build_h0_s` /
 /// `repulsive_energy`, not min-image. Self-images (\(a=a\), \(T\neq0\)) exert
-/// zero nuclear force and are skipped. In a dense periodic cell they do carry a virial, which is
-/// missing here.
+/// zero nuclear force but contribute to the virial.
+/// The molecular field [V/Å] and the atomic shift [eV] from GBSA or a +U
+/// probe couple to Mulliken populations and enter the overlap derivative
+/// for both spins.
 template <class Density>
 void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
                             const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
@@ -63,7 +77,8 @@ void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& 
                             const std::vector<double>& mspin, const std::vector<double>& spin_w_ev,
                             const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx, AccReal* fy,
                             AccReal* fz, bool want_forces, double* stress_voigt /* nullable, length 6 */,
-                            const Density& Pa, const Density& Pb, const internal::ShellSpin* shells = nullptr);
+                            const Density& Pa, const Density& Pb, const internal::ShellSpin* shells = nullptr,
+                            const std::array<double, 3>& field = {}, const double* atomic_shift = nullptr);
 
 /// Closed-form nuclear gradient for **multi-k** SCC-DFTB2 at fixed
 /// Δq and fixed Bloch densities. F = −∇E [eV/Å].

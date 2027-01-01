@@ -2,12 +2,12 @@
 /// @brief Rotationally averaged +U correction of DFTB2.
 #include "dftb2_workspace.h"
 
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <stdexcept>
 #include <vector>
-
-#include "atomiverse/core/frame_schema.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -16,10 +16,12 @@ using internal::dftb2::EnergyTerms;
 
 /// Dudarev correction ½ Σ_A U n (1 − n / N_orb), with n shared equally by the
 /// orbitals of the atom [eV]. `dq` is the population minus the valence electrons.
+/// For a Bloch mesh, dq already contains the weighted populations of all k
+/// points. Apply the nonlinear correction only after that sum.
 double DFTB2::Workspace::hubbard_energy(const Frame& f, const std::vector<double>& dq) const
 {
     const int n_at = f.nlocal();
-    const int* type = f.span(kAtom_atomic_number).data();
+    const auto& type = spin_species;
     double eu = 0;
     if (static_cast<int>(dq.size()) != n_at)
         throw std::runtime_error("DFTB2+U: Mulliken Δq size mismatch");
@@ -41,7 +43,27 @@ double DFTB2::Workspace::hubbard_energy(const Frame& f, const std::vector<double
     return eu;
 }
 
-void DFTB2::Workspace::hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host)
+// Potential conjugate to the gross population, v_A = dE_U/dn_A.
+// Limit the largest perturbation to 1 meV even for large input U.
+double DFTB2::Workspace::hubbard_field(const Frame& f, const std::vector<double>& dq)
+{
+    const auto& species = spin_species;
+    double largest = 0.;
+    for (int a = 0; a < f.nlocal(); ++a)
+    {
+        const auto& el = element_row(species[a]);
+        const double n = el.n_val + dq[a];
+        dV[a] = 0.5 * owner->u_eff_[species[a]] * (1. - n / el.n_ao);
+        largest = std::max(largest, std::abs(dV[a]));
+    }
+    const double step = 1e-3 / std::max(1., largest);
+    for (double& value : dV)
+        value *= step;
+    return step;
+}
+
+void DFTB2::Workspace::hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host,
+                                      const PairList* neighbors)
 {
     const int n_at = f.nlocal();
     // Central FD of E_tot = E_SCC + E_U (full re-SCC at each displaced
@@ -71,7 +93,7 @@ void DFTB2::Workspace::hubbard_forces(const Frame& f, const std::vector<double>&
         double e = launch_mio(f, owner->tol(), owner->max_iter(), owner->mix_beta(), false, false, owner->charge_,
                               owner->multiplicity_, owner->k_points_, owner->boundary_ == DftbBoundary::lattice,
                               owner->ewald_cutoff_, owner->ewald_accuracy_, nullptr, nullptr, spin_w_ev, dq, spin, st,
-                              res, it, probe_terms, host, &probe_positions);
+                              res, it, probe_terms, host, &probe_positions, neighbors);
         e += hubbard_energy(f, dq);
         return e;
     };
