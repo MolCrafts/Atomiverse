@@ -589,15 +589,17 @@ void bind_semiempirical(nb::module_& m)
         "For closed-shell molecular ions, pass charge in e. "
         "A mio lattice requires a global gap above 1e-8 Hartree.");
     dftb0
-        .def(nb::init<DftbBoundary, DftbSkSet>(), nb::arg("boundary") = DftbBoundary::cluster,
-             nb::arg("sk_set") = DftbSkSet::MioSketch)
-        .def(nb::init<DftbBoundary, DftbSkSet, int>(), nb::arg("boundary") = DftbBoundary::cluster,
-             nb::arg("sk_set") = DftbSkSet::MioSketch, nb::kw_only(), nb::arg("charge"))
+        .def(nb::init<DftbBoundary, DftbSkSet, int, double>(), nb::arg("boundary") = DftbBoundary::cluster,
+             nb::arg("sk_set") = DftbSkSet::MioSketch, nb::kw_only(), nb::arg("charge") = 0,
+             nb::arg("electronic_temperature") = 0.,
+             "Positive electronic_temperature [K] selects molecular Fermi-Dirac filling at fixed electron "
+             "count. Energy and forces then refer to the Mermin free energy. In a driver register a full "
+             "NeighborList covering neighbor_cutoff.")
         .def_prop_ro("charge", &DFTB0::charge, "Molecular charge in e. Positive removes electrons. Default zero.")
+        .def_prop_ro("electronic_temperature", &DFTB0::electronic_temperature, "Electronic temperature [K].")
         .def_prop_ro("sk_set", &DFTB0::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("neighbor_cutoff", &DFTB0::neighbor_cutoff,
-                     "3ob reach in Å, available before build. Zero for mio clusters. "
-                     "Charged mio clusters instead report the mio reach in Å before build. "
+                     "Cluster reach in Å, available before build. Zero for neutral mio clusters at 0 K. "
                      "For mio lattices, zero until prepared, then in Frame length units.")
         .def_prop_ro("boundary", &DFTB0::boundary, "Cluster or lattice Hamiltonian.")
         .def("set_k_points", &DFTB0::set_k_points, nb::arg("k_points"),
@@ -618,6 +620,7 @@ void bind_semiempirical(nb::module_& m)
             "Sampled k points by ascending band, in Frame energy units.");
     bind_entries(dftb0);
     bind_last_results(dftb0);
+    bind_last_thermal(dftb0);
     bind_cell_stress(dftb0);
 
     // No Python base: DFTB2's cpu::Component base is not its first base
