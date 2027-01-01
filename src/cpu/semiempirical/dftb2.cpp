@@ -3,7 +3,6 @@
 ///        charge predictor. The physics is in dftb2_hamiltonian, dftb2_scc, dftb2_scc_kmesh,
 ///        dftb2_3ob, dftb2_forces, dftb2_dispersion, dftb2_hubbard and td_dftb2.
 #include "atomiverse/cpu/semiempirical/dftb2.h"
-#include "dftb2_dispersion.h"
 #include "dftb2_workspace.h"
 #include "result_units.h"
 
@@ -631,27 +630,9 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
             w.hubbard_forces(f, spin_w_ev, host);
     }
 
-    // Optional Grimme dispersion: geometry-only additive correction (no SCC re-entry).
-    e_disp_ = 0.0;
-    if (const auto* params = d3())
-    {
-        if (params->periodic)
-            open.reset(); // Mounted image displacements use wrapped owned rows.
-        e_disp_ = w.add_dispersion(f, *params, want_forces, want_stress, rows.context());
-    }
-
-    // Γ, multi-k and D3 vary both off-diagonal strain entries together.
-    // Each paired derivative gives twice the mechanical shear stress.
-    if (want_stress)
-    {
-        for (std::size_t v = 3; v < last_stress_.size(); ++v)
-            last_stress_[v] *= 0.5;
-    }
-
-    // D4 uses the mechanical shear convention directly.
-    if (d4())
-        e_disp_ = internal::dftb2::add_d4(*this, f, mounted, want_forces ? &w.force : nullptr,
-                                          want_stress ? &last_stress_ : nullptr);
+    if (d3() && d3()->periodic)
+        open.reset(); // Mounted image displacements use wrapped owned rows.
+    e_disp_ = w.finish_dispersion(f, want_forces, want_stress, rows.context());
     set_energy_ev_(energy_ev_() + e_disp_);
     internal_energy_ = energy_ev_();
     if (w.periodic_filling)

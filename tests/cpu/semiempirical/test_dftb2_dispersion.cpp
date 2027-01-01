@@ -110,14 +110,24 @@ TEST(DFTB2, SetDispersionReplacesD3WithD4AndRemovesIt)
     method.calc_forces(frame);
     const double plain = method.last_energy();
     const double fx = frame.span(kAtom_fx)[0];
-    method.set_dispersion(DftbD3{.periodic = true});
+    const double charge = frame.span(kAtom_charge)[0];
+    method.set_dispersion(DftbD3{.periodic = true, .cutoff = 5.});
     EXPECT_GT(method.neighbor_cutoff(), 0.);
-    method.set_dispersion(DftbD4{});
+    method.calc_forces(frame);
+    EXPECT_LT(method.last_e_disp(), 0.);
+    // A zero-scale D4 must remove both the D3 energy and the D3 forces.
+    method.set_dispersion(DftbD4{.s6 = 0., .s8 = 0.});
     EXPECT_EQ(method.neighbor_cutoff(), 0.);
+    method.calc_forces(frame);
+    EXPECT_EQ(method.last_e_disp(), 0.);
+    EXPECT_NEAR(method.last_energy(), plain, 1e-12);
+    EXPECT_NEAR(frame.span(kAtom_fx)[0], fx, 1e-12);
+    method.set_dispersion(DftbD4{});
     method.calc_forces(frame);
     EXPECT_LT(method.last_e_disp(), 0.);
     EXPECT_NEAR(method.last_energy() - plain, method.last_e_disp(), 1e-12);
     EXPECT_NE(frame.span(kAtom_fx)[0], fx);
+    EXPECT_NEAR(frame.span(kAtom_charge)[0], charge, 1e-12);
     method.set_dispersion(std::nullopt);
     EXPECT_EQ(method.as_neighbor_consumer(), nullptr);
     method.calc_forces(frame);

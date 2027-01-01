@@ -23,10 +23,36 @@
 namespace ATV::cpu::semiempirical
 {
 
+// The SCC and D3 derivatives vary both off-diagonal strain entries
+// together. Convert to tensor shear before adding the molecular D4 virial.
+double DFTB2::Workspace::finish_dispersion(Frame& f, bool want_forces, bool want_stress, const LaunchContext* context)
+{
+    double energy = 0.;
+    if (const auto* params = owner->d3())
+        energy = add_d3(f, *params, want_forces, want_stress, context);
+    auto& stress = owner->last_stress_;
+    if (want_stress)
+    {
+        for (std::size_t v = 3; v < stress.size(); ++v)
+            stress[v] *= 0.5;
+    }
+    if (owner->d4())
+    {
+        energy = internal::dftb2::add_d4(*owner, f, context, want_forces ? &force : nullptr,
+                                         want_stress ? &stress : nullptr);
+    }
+    return energy;
+}
+
 double internal::dftb2::add_d4(const DFTB2& method, const Frame& f, const LaunchContext* mounted,
                                std::array<std::vector<AccReal>, 3>* forces, std::array<double, 6>* stress)
 {
-    const auto& d4 = std::get<DftbD4>(method.dispersion().value());
+    const auto& correction = method.dispersion();
+    if (!correction)
+        throw std::logic_error("DFTB2: select D4 before evaluating molecular dispersion");
+    const auto& d4 = std::get<DftbD4>(*correction);
+    if (!d4.s8 || !d4.a1 || !d4.a2)
+        throw std::logic_error("DFTB2: missing D4 damping coefficients");
     const int n = f.nlocal();
     const auto* species = f.span(kAtom_atomic_number).data();
     const std::vector<int> numbers(species, species + n);
@@ -49,9 +75,12 @@ double internal::dftb2::add_d4(const DFTB2& method, const Frame& f, const Launch
             reach = std::hypot(reach, static_cast<double>(*hi) - *lo);
         }
     }
+    const PairList* list = mounted ? mounted->runtime.md.full_pair_list : nullptr;
     if (molecule)
-        snapshot.emplace(*molecule, reach + 1., NeighborListMode::Full);
-    const auto* list = mounted ? mounted->runtime.md.full_pair_list : snapshot->context().runtime.md.full_pair_list;
+    {
+        auto& pairs = snapshot.emplace(*molecule, reach + 1., NeighborListMode::Full);
+        list = pairs.context().runtime.md.full_pair_list;
+    }
     if (!list)
         throw std::runtime_error("DFTB2 D4 requires a full NeighborList spanning the molecule");
 
@@ -63,8 +92,10 @@ double internal::dftb2::add_d4(const DFTB2& method, const Frame& f, const Launch
     if (forces)
     {
         for (int i = 0; i < n; ++i)
+        {
             for (int d = 0; d < 3; ++d)
                 (*forces)[d][i] += result.forces[i][d] * units::kHartreeInEv * units::kAngstromInBohr;
+        }
     }
     if (stress)
     {
@@ -83,8 +114,8 @@ double internal::dftb2::add_d4(const DFTB2& method, const Frame& f, const Launch
 /// Grimme D3(BJ), which depends on the geometry alone. Adds its forces and
 /// stress to the results.
 /// @return Energy [eV].
-double DFTB2::Workspace::add_dispersion(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress,
-                                        const LaunchContext* image_ctx)
+double DFTB2::Workspace::add_d3(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress,
+                                const LaunchContext* image_ctx)
 {
     // Also below a lattice Hamiltonian: without its own lattice sum D3 needs the molecule whole.
     std::optional<cpu::internal::OpenPositions> open;
