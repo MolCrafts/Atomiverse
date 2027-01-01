@@ -636,7 +636,8 @@ def modules_of(files: list[Path], tree: Path) -> set[str]:
     """The modules (cmake/AtvModules.cmake) that ``files`` belong to; those of files of src/cuda/ begin with cuda_."""
     owners: dict[str, set[str]] = {}
     for entry in json.loads((tree / "compile_commands.json").read_text(encoding="utf-8")):
-        if module := re.search(r"/atv_(?:tests_)?(\w+)\.dir/", entry["output"]):
+        # atv_test_data, which every test links, is no module.
+        if module := re.search(r"/atv_(?!test_data)(?:tests_)?(\w+)\.dir/", entry["output"]):
             file = Path(entry["file"]).relative_to(ROOT)
             # The hybrid tests compile nearly everything: only for a change of their own.
             keys = (file,) if module[1].endswith("hybrid") else (tested(file), tested(file).parent)
