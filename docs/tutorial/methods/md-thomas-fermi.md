@@ -412,17 +412,26 @@ It stores each displacement, offset and vertex coordinate as the sum of
 two doubles. TwoSum recovers the rounding error of an addition and a
 fused multiply-add recovers the error of a product.
 
-The coincidence test still uses the original minimum-image convention.
-When several neighbors lie within \(D/2^{18}\), a small rotation of
-one bisector can change the width of a whole strip. The refined pass
-subtracts centred endpoints as sums of two doubles, even if the input
-sites differ by many periods. It uses the original minimum image to
-choose the side of the seam. For a single isolated close neighbor,
-a shift of several periods keeps the rounded relative displacement
-so that recentering the input on that site preserves the bisector.
-The large-translation rule above still applies. The refined pass adds
-image shifts before forming \(h_a=a\cdot a/2\), without normalizing
-the plane.
+The coincidence check uses the minimum image described above. For
+clipping, both cells of a pair must use opposite displacements. Moving
+a third site across the refinement distance must leave their bisector
+fixed. The ordinary and refined passes therefore choose the displacement
+from the same two input coordinates on each axis.
+
+For an input separation of at most half a period, subtract the coordinates
+directly. Otherwise subtract the centred endpoints, measuring offsets
+from opposite sides of the seam when they straddle it. Compute the
+plane distance from that displacement. The refined pass carries the
+subtraction error through the image shifts and forms \(h_a=a\cdot a/2\)
+without normalizing the plane.
+
+Recentring an unwrapped snapshot in double precision can change its
+coordinates. For a separation \(s>1.5L\), a component within
+\(s\,2^{-52}\) of the 1e-6 Å cutoff keeps the rounded relative
+displacement used by the coincidence check. This applies only when
+the uncertainty is at most 1e-12 Å and both centred coordinates have
+magnitude at least \(s/2^{18}\). Otherwise the subtraction can lose a
+small offset from a lattice point, so the centred endpoints take priority.
 
 For each face \(a\cdot p=h_a\), choose \(k\) with largest \(|a_k|\).
 Write \(u,v\) for the other axes. Substitute

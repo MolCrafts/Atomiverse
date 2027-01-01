@@ -2,6 +2,8 @@
 
 #include "atomiverse/core/observe/internal/voronoi_site.h"
 
+#include <type_traits>
+
 #if defined(__CUDACC__) || defined(__HIPCC__)
 #define ATV_VORONOI_HD __host__ __device__
 #else
