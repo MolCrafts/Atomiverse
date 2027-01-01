@@ -2,10 +2,11 @@
 
 ## Molecular 3ob-3-1
 
-Use a closed-shell molecule or ion containing H, C, N or O. The molecular
+Use a molecule or ion containing H, C, N or O. The molecular
 calculation uses raw distances even when the Frame carries a box. It does
-not include periodic images, spin polarization, cell stress or dispersion.
-[Molecular ions](#molecular-ions) and molecules with an explicit
+not include periodic images, cell stress or dispersion.
+[Molecular ions](#molecular-ions), [open shells](#molecular-collinear-spin)
+and molecules with an explicit
 [electronic temperature](#electronic-temperature) use the published
 Hubbard derivatives by default. For other neutral molecules, supply the
 derivatives in Hartree explicitly. The read-only property `method.hubbard_du_ha`
@@ -65,7 +66,7 @@ reordering. Start a new driver run if the atom count, basis size or number
 of electrons changes. Each evaluation starts with an empty mixing
 history and distributes the total charge equally among the atoms.
 
-The stopping criterion is the maximum change in atomic population in e.
+The stopping criterion is the maximum change in charge or spin population in e.
 The defaults are `tol = 1e-8`, `max_iter = 50` and `mix_beta = 0.65`
 for 3ob. Exhausting the budget raises an error.
 
@@ -92,8 +93,45 @@ Each spatial orbital can hold up to two electrons. The resulting density
 determines the charges and internal energy \(E\). The Frame and
 `last_energy()` report the Mermin free energy \(F=E-TS\).
 Forces are the negative gradient of \(F\) at fixed temperature and electron count.
-The temperature argument requires a neutral 3ob molecule. For `td_casida`,
-use zero temperature.
+The temperature argument requires a neutral closed-shell 3ob molecule.
+For `td_casida`, use zero temperature.
+
+### Molecular collinear spin
+
+For a radical, choose the multiplicity \(2S+1\) at construction. A doublet
+has one more alpha than beta electron. A triplet has two more.
+Open shells start with the published 3ob Hubbard derivatives. For example,
+evaluate the amidogen radical at 0 K with positions in angstrom.
+
+```python
+se = atv.semiempirical
+radical = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([7, 1, 1], dtype=np.uint32),
+            "x": np.array([0.0, 1.07, -0.53]),
+            "y": np.array([0.0, 0.05, 0.97]),
+            "z": np.array([0.0, 0.0, 0.14]),
+        }
+    }
+)
+radical.meta["units_style"] = "electronic"
+model = se.DFTB3(se.DftbSkSet.threeob, multiplicity=2)
+model.set_spin(se.kDftbSpinConstantsPbeHa, shell_resolved=True)
+forces = model.calc_forces(radical)
+print(model.last_energy(), model.last_e3(), model.last_mulliken_spin())
+```
+
+The spin constants are in Hartree. By default each atom uses the diagonal
+entry for its outer shell. With `shell_resolved=True` the full matrix couples
+s and p populations. In both cases the solver mixes charge and spin together
+until the largest change in either falls below the SCC tolerance.
+The atomic moments are alpha minus beta Mulliken populations in electrons.
+The energy includes half the contraction of these spin populations with
+their magnetic shifts. The cubic term uses the total charge fluctuation.
+Standalone calls provide the full molecular neighbor list. For a driver,
+register a full list spanning the entire molecule because the charge
+interaction extends beyond the orbital cutoff.
 
 ### Hydrogen damping
 
@@ -137,13 +175,16 @@ with an acetate Frame use
 `atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, charge=-1).calc_forces(frame)`.
 This adds one electron to the 23 valence electrons of neutral CH₃COO.
 For ammonium, `charge=1` removes one electron from NH₄ and leaves eight.
-The count must be positive, even and at most twice the number of orbitals.
+The electron count must be positive and even for a closed shell.
+For an open shell, pass both `charge` and `multiplicity`. The alpha and
+beta electron counts must each fit within the available orbitals.
 The gross charges sum to `method.charge` in elementary charges.
 
 A nonzero charge selects the published `k3obHubbardDerivsHa` table.
-You can replace it with `set_hubbard_derivatives`. For `charge=0`, supply
-the table unless you set an electronic temperature. Periodic calculations
-and `td_casida` require a neutral system.
+You can replace it with `set_hubbard_derivatives`. The neutral closed-shell
+default (`charge=0`, `multiplicity=1`) requires an explicit table
+unless you set an electronic temperature.
+Periodic calculations and `td_casida` require a neutral closed shell.
 
 ## Periodic 3ob-3-1
 
