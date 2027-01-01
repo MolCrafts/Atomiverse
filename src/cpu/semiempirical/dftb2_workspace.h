@@ -6,6 +6,7 @@
 #include "dftb2_hamiltonian.h"
 #include "dftb2_onsite.h"
 #include "dftb2_scc.h"
+#include "gfn1_mixing.h"
 
 #include <algorithm>
 #include <array>
@@ -25,6 +26,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_filling.h"
@@ -98,6 +100,11 @@ struct DFTB2::Workspace
 {
     using Base = cpu::Driver<ATV::scc::Phase>;
     DFTB2* owner;
+    PairList molecular_rows;
+    std::vector<int> seen;
+    int prepared_atoms = 0;
+    void prepare_molecular_rows(const Frame* frame = nullptr);
+    const PairList* project_molecular_rows(const LaunchContext* mounted);
     std::optional<GBSA> solvent;
     internal::dftb2::ReactionField reaction;
     std::vector<double> solvent_dq; // Atomic totals when the SCC variables are shell populations.
@@ -328,6 +335,7 @@ struct DFTB2::Workspace
 
     void prepare_spin(const Frame& frame)
     {
+        int depth = internal::dftb2::kSccMixDepth;
         if (owner->shell_resolved_scc_)
         {
             const auto species = frame.span(kAtom_atomic_number);
@@ -348,7 +356,12 @@ struct DFTB2::Workspace
             }
             shell_dq.resize(reference.size());
             owner->last_shell_populations_.reserve(reference.size());
+            // Retain more independent shell residuals to avoid repeated diagonalizations.
+            // A square-root history keeps the Gram work within the quadratic charge shift.
+            depth = internal::gfn1_history_depth(charge_offsets.back());
         }
+        if (mixer.depth() != depth)
+            mixer.reset(0, owner->mix_beta(), depth);
         prepare_basis(frame);
         if (solvent)
         {
@@ -482,7 +495,8 @@ struct DFTB2::Workspace
     [[nodiscard]] double hubbard_field(const Frame& f, const std::vector<double>& dq);
     void hubbard_forces(const Frame& f, const std::vector<double>& spin_w_ev, Runtime* host,
                         const PairList* neighbors = nullptr);
-    double finish_dispersion(Frame& f, bool want_forces, bool want_stress, const LaunchContext* context);
+    double finish_dispersion(Frame& f, bool want_forces, bool want_stress, const LaunchContext* context,
+                             const PairList* molecule);
     double add_d3(Frame& f, const DftbD3& d3, bool want_forces, bool want_stress, const LaunchContext* image_ctx);
     void require_finite(bool want_forces, bool want_stress) const;
 

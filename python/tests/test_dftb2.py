@@ -365,26 +365,63 @@ def test_combined_3ob_and_d3_cutoff_in_nanometers(hydrogen, delta):
     np.testing.assert_allclose(result.meta["energy"], expected, atol=1e-10, rtol=0)
 
 
-def test_shell_scc_populations_and_toggle(hydrogen):
+@pytest.fixture
+def co(hydrogen):
     hydrogen["atoms"]["atomic_number"] = np.array([6, 8], dtype=np.uint32)
     hydrogen["atoms"]["x"] = np.array([0.0, 1.14])
     hydrogen.meta["units_style"] = "metal"
+    return hydrogen
+
+
+def test_shell_scc_populations_and_toggle(co):
     method = _cluster()
     assert not method.shell_resolved_scc
     method.set_shell_resolved_scc(True)
     assert method.shell_resolved_scc
     with pytest.raises(AttributeError):
         method.shell_resolved_scc = False
-    forces = method.calc_forces(hydrogen)
+    forces = method.calc_forces(co)
     assert len(method.last_shell_populations()) == 4
-    assert method.last_energy() == hydrogen.meta["energy"]
-    np.testing.assert_array_equal(method.last_charges(), hydrogen["atoms"]["charge"])
-    np.testing.assert_array_equal(forces, np.column_stack([hydrogen["atoms"][key] for key in ("fx", "fy", "fz")]))
+    assert method.last_energy() == co.meta["energy"]
+    np.testing.assert_array_equal(method.last_charges(), co["atoms"]["charge"])
+    np.testing.assert_array_equal(forces, np.column_stack([co["atoms"][key] for key in ("fx", "fy", "fz")]))
     with pytest.raises(ValueError, match="atomic SCC"):
-        method.td_casida(hydrogen, 1)
+        method.td_casida(co, 1)
     method.set_shell_resolved_scc(False)
     assert not method.last_shell_populations()
     assert not len(method.last_charges())
+
+
+# DFTB+ 26.1, parser 12, mio-1-1, isolated singlet CO at 1.14 Å on x.
+# C/O sp, 0 K, ShellResolvedSCC, 1e-11 e. results.tag mermin_energy,
+# gross_atomic_charges and forces, converted with kHartreeInEv and
+# kHartreePerBohrInEvPerAngstrom. For U_O = 2 eV add n(1-n/8) eV,
+# n = 6 - q_O, at each geometry before differencing at +/-0.0001 Å.
+@pytest.mark.parametrize(
+    "oxygen_u, energy, fx", [(0.0, -137.30439897094, 4.97792884030), (2.0, -135.81189657934, 4.58384537239)]
+)
+def test_shell_scc_co_metal_units(co, oxygen_u, energy, fx):
+    method = _cluster()
+    method.set_shell_resolved_scc(True)
+    method.set_convergence(1e-11)
+    method.set_max_iter(200)
+    if oxygen_u:
+        u = [0.0] * 96
+        u[8] = oxygen_u
+        method.set_spin(u_eff=u)
+    forces = method.calc_forces(co)
+    assert co.meta["energy"] == pytest.approx(energy, abs=1e-5, rel=0)
+    np.testing.assert_allclose(co["atoms"]["charge"], [0.01493942023324, -0.01493942023324], atol=1e-5, rtol=0)
+    np.testing.assert_allclose(forces, [[fx, 0.0, 0.0], [-fx, 0.0, 0.0]], atol=1e-4, rtol=0)
+
+
+@needs("ATV_BUILD_POTENTIALS")
+def test_shell_scc_rejects_short_molecular_list(co):
+    method = _cluster()
+    method.set_shell_resolved_scc(True)
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(0.5, 0.1))
+    with pytest.raises(ValueError, match="full NeighborList cutoff"):
+        driver.set_evaluator(method).run(co)
 
 
 def test_shell_scc_requires_mio_cluster():

@@ -1,6 +1,7 @@
 /// @file src/cpu/semiempirical/dftb2_gbsa.cpp
 /// @brief Still et al., JACS 112 (1990), 6127-6129. Reaction field in eV and Å.
 #include "dftb2_gbsa.h"
+#include "dftb2_molecular_rows.h"
 #include "dftb2_workspace.h"
 
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
@@ -106,7 +107,8 @@ void ReactionField::reserve(std::size_t n)
     derivatives_.reserve(n);
 }
 
-void ReactionField::prepare(const Frame& frame, const GBSA& solvent, const LaunchContext* mounted)
+void ReactionField::prepare(const Frame& frame, const GBSA& solvent, const LaunchContext* mounted,
+                            const PairList* resolved)
 {
     const auto species = frame.span(kAtom_atomic_number);
     const int n = frame.nlocal();
@@ -119,7 +121,15 @@ void ReactionField::prepare(const Frame& frame, const GBSA& solvent, const Launc
     }
     if (mounted)
     {
-        assemble(frame, *mounted, solvent);
+        if (resolved)
+        {
+            partners_ = resolved->neighbors;
+        }
+        else
+        {
+            molecular_partners(*mounted, partners_, seen_, "GBSA");
+        }
+        assemble(frame, solvent);
         return;
     }
 
@@ -138,7 +148,8 @@ void ReactionField::prepare(const Frame& frame, const GBSA& solvent, const Launc
     }
     NeighborList<> list(std::sqrt(diagonal2) * 1.001 + .01, .01);
     FramePairs snapshot(molecule, list);
-    assemble(frame, snapshot.context(), solvent);
+    molecular_partners(snapshot.context(), partners_, seen_, "GBSA");
+    assemble(frame, solvent);
 }
 
 double ReactionField::energy(const std::vector<double>& dq) const
@@ -149,38 +160,9 @@ double ReactionField::energy(const std::vector<double>& dq) const
     return .5 * sum;
 }
 
-void ReactionField::assemble(const Frame& frame, const LaunchContext& ctx, const GBSA& solvent)
+void ReactionField::assemble(const Frame& frame, const GBSA& solvent)
 {
-    const auto& md = ctx.runtime.md;
-    const auto* list = md.full_pair_list;
     const int n = frame.nlocal();
-    if (!list || list->inum != n)
-        throw std::runtime_error("GBSA requires a full NeighborList covering the entire molecule");
-
-    // Multiple periodic images of one atom represent just one molecular partner.
-    // Displacements below always use the owned, unwrapped coordinates.
-    std::ranges::fill(seen_, -1);
-    std::size_t count = 0;
-    for (int i = 0; i < n; ++i)
-    {
-        seen_[i] = i;
-        for (int k = 0; k < list->numneigh[i]; ++k)
-        {
-            const int row = list->neighbors[list->firstneigh[i] + k];
-            if (row >= n && (!md.image_owner || row >= md.image_owner_rows))
-                throw std::runtime_error("GBSA requires all atoms on one rank");
-            const int j = row < n ? row : md.image_owner[row];
-            if (j < 0 || j >= n)
-                throw std::runtime_error("GBSA: invalid neighbor owner");
-            if (seen_[j] != i)
-            {
-                seen_[j] = i;
-                partners_[count++] = j;
-            }
-        }
-        if (count != static_cast<std::size_t>(i + 1) * (n - 1))
-            throw std::runtime_error("GBSA: increase the full NeighborList cutoff to cover the entire molecule");
-    }
 
     const auto x = frame.span(kAtom_x);
     const auto y = frame.span(kAtom_y);

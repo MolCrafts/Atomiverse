@@ -1,6 +1,8 @@
 /// @file tests/cpu/semiempirical/test_dftb2_scc.cpp
 /// @brief Unit tests of the Γ charge loop of DFTB2 (src/cpu/semiempirical/dftb2_scc.cpp).
 
+#include "../../../src/cpu/semiempirical/dftb2_molecular_rows.h"
+
 #include <array>
 #include <cmath>
 #include <optional>
@@ -207,6 +209,120 @@ TEST(DFTB2, LaunchShellSccRequiresFullMolecularRows)
     ctx.md.full_pair_list = full_list.context().runtime.md.full_pair_list;
     method.launch({ctx, frame});
     EXPECT_EQ(method.last_shell_populations().size(), 2u);
+}
+
+TEST(DFTB2, LaunchShellSccResolvesGhostOnlyRows)
+{
+    auto frame = qm::make_h2();
+    frame.box = cpu::Box::cubic(16.);
+    frame.span(kAtom_x)[0] = -.32;
+    frame.span(kAtom_x)[1] = .42;
+    cpu::FramePairs pairs(frame, 1., cpu::NeighborListMode::Full);
+    auto ctx = pairs.context();
+    const auto& list = *ctx.runtime.md.full_pair_list;
+    ASSERT_EQ(ctx.frame.span(kAtom_image)(0, 0), -1);
+    for (int i = 0; i < 2; ++i)
+    {
+        ctx.frame.span(kAtom_atomic_number)[i] = 1;
+        ASSERT_EQ(list.numneigh[i], 1);
+        ASSERT_GE(list.neighbors[list.firstneigh[i]], 2);
+    }
+    auto method = qm::one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster});
+    method.set_shell_resolved_scc(true);
+    method.build({ctx.runtime, ctx.frame});
+    method.launch(ctx);
+    EXPECT_EQ(ctx.frame.span(kAtom_image)(0, 0), -1);
+    EXPECT_EQ(method.last_shell_populations().size(), 2u);
+
+    auto& md = ctx.runtime.md;
+    ASSERT_NE(md.image_owner, nullptr);
+    std::vector<int> owners(md.image_owner, md.image_owner + md.image_owner_rows);
+    md.image_owner = nullptr;
+    EXPECT_THROW(method.launch(ctx), std::invalid_argument);
+    md.image_owner = owners.data();
+    --md.image_owner_rows;
+    EXPECT_THROW(method.launch(ctx), std::invalid_argument);
+    ++md.image_owner_rows;
+    owners[list.neighbors[list.firstneigh[0]]] = 2;
+    EXPECT_THROW(method.launch(ctx), std::invalid_argument);
+}
+
+TEST(DFTB2, PrepareNeighborCellResizesMolecularRowsBeforeLaunch)
+{
+    auto frame = qm::make_h2();
+    cpu::FramePairs full(frame, 1., cpu::NeighborListMode::Full);
+    cpu::Context ctx;
+    ctx.md.full_pair_list = full.context().runtime.md.full_pair_list;
+    for (bool shell : {false, true})
+    {
+        auto method = qm::one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster});
+        method.build({ctx, frame});
+        if (shell)
+        {
+            method.set_shell_resolved_scc(true);
+        }
+        else
+        {
+            method.set_dispersion(DftbD4{});
+        }
+        method.launch({ctx, frame});
+
+        // A change of atom count requires preparation, even when the list is complete.
+        frame.set_nlocal(1);
+        method.as_neighbor_consumer()->prepare_neighbor_cell(frame);
+        frame.set_nlocal(2);
+        qm::expect_throw_has<std::logic_error>([&] { method.launch({ctx, frame}); }, {"prepare molecular rows"});
+        method.as_neighbor_consumer()->prepare_neighbor_cell(frame);
+        method.launch({ctx, frame});
+    }
+}
+
+TEST(DFTB2, MolecularPartnersRequireDistinctOwners)
+{
+    auto frame = qm::make_water();
+    frame.box = cpu::Box::cubic(3.);
+    cpu::FramePairs pairs(frame, 4., cpu::NeighborListMode::Full);
+    const auto ctx = pairs.context();
+    auto& md = ctx.runtime.md;
+    ASSERT_NE(md.image_owner, nullptr);
+    // Use actual ghost rows for a self image and two copies of atom 1.
+    std::vector<int> copies;
+    int self = -1;
+    for (int row = 3; row < ctx.frame.n_total(); ++row)
+    {
+        if (md.image_owner[row] == 1)
+            copies.push_back(row);
+        if (md.image_owner[row] == 0)
+            self = row;
+    }
+    ASSERT_GE(self, 3);
+    ASSERT_GE(copies.size(), 2u);
+    cpu::PairList list;
+    list.inum = list.n_rows = 3;
+    list.ilist = {2, 0, 1};
+    list.firstneigh = {0, 5, 7};
+    list.numneigh = {5, 2, 2};
+    list.neighbors = {self, copies[0], 1, copies[1], 2, 2, 0, 0, 1};
+    list.total_pairs = 9;
+    md.full_pair_list = &list;
+    std::vector<int> partners(6);
+    std::vector<int> seen(3);
+    using ATV::cpu::semiempirical::internal::dftb2::molecular_partners;
+    molecular_partners(ctx, partners, seen, "DFTB2");
+    EXPECT_EQ(partners, (std::vector<int>{1, 2, 2, 0, 0, 1}));
+
+    list.ilist[0] = 1;
+    EXPECT_THROW(molecular_partners(ctx, partners, seen, "DFTB2"), std::runtime_error);
+    list.ilist[0] = 2;
+    list.neighbors[4] = 1;
+    EXPECT_THROW(molecular_partners(ctx, partners, seen, "DFTB2"), std::runtime_error);
+    list.neighbors[4] = -1;
+    EXPECT_THROW(molecular_partners(ctx, partners, seen, "DFTB2"), std::runtime_error);
+    list.neighbors[4] = ctx.frame.n_total();
+    EXPECT_THROW(molecular_partners(ctx, partners, seen, "DFTB2"), std::runtime_error);
+    list.neighbors[4] = 2;
+    list.firstneigh[2] = list.total_pairs;
+    EXPECT_THROW(molecular_partners(ctx, partners, seen, "DFTB2"), std::runtime_error);
 }
 
 namespace
