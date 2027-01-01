@@ -115,9 +115,11 @@ TEST(NDDOSolver, ScfPrepareRejectsInvalidGeometryAndCanRetry)
     NDDOSolver solver;
     solver.build(frame);
     solver.result().converged = true;
+    solver.result().dipole_debye.emplace();
     frame.span(kAtom_x)[1] = std::numeric_limits<StorageReal>::quiet_NaN();
     EXPECT_THROW(solver.scf_prepare(frame), std::invalid_argument);
     EXPECT_FALSE(solver.result().converged);
+    EXPECT_FALSE(solver.last_result().dipole_debye);
     frame.span(kAtom_x)[1] = 0;
     EXPECT_THROW(solver.scf_prepare(frame), std::invalid_argument);
     frame.span(kAtom_x)[1] = 0.74;
@@ -135,11 +137,31 @@ TEST(NDDOSolver, ComputeForcesWithoutDensityClearsSuccessAndOldForces)
     solver.build(frame);
     // A stale result flag must never bypass the converged-density precondition.
     solver.result().converged = true;
+    solver.result().dipole_debye.emplace();
     solver.result().forces_ev_a = {1, 2, 3};
     EXPECT_THROW(solver.compute_forces(frame), std::runtime_error);
     EXPECT_FALSE(solver.result().converged);
     EXPECT_TRUE(solver.result().forces_ev_a.empty());
+    EXPECT_FALSE(solver.last_result().dipole_debye);
     EXPECT_NO_THROW(solver.scf_prepare(frame));
+}
+
+TEST(NDDOSolver, ResetHistoryAndRebuildInvalidateTheDipole)
+{
+    const auto frame = make_h2_frame();
+    NDDOSolver solver;
+    solver.build(frame);
+    solver.result().converged = true;
+    solver.result().dipole_debye.emplace();
+    solver.reset_history();
+    EXPECT_FALSE(solver.last_result().converged);
+    EXPECT_FALSE(solver.last_result().dipole_debye);
+
+    solver.result().converged = true;
+    solver.result().dipole_debye.emplace();
+    solver.build(frame);
+    EXPECT_FALSE(solver.last_result().converged);
+    EXPECT_FALSE(solver.last_result().dipole_debye);
 }
 
 TEST(NDDOSolver, SetControlsUpdatesWithoutRebuildingWorkspace)

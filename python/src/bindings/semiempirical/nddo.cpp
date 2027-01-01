@@ -189,13 +189,23 @@ void bind_nddo(nb::module_& m)
                 "atomic orbitals it occupies and summed per atom, then "
                 "subtracted from the atom's valence-electron count. Always "
                 "double precision, unlike the frame's charge column.")
+        .def_prop_ro(
+            "dipole_debye",
+            [](const AM1Result& result) -> std::optional<VectorArray> {
+                if (!result.dipole_debye)
+                    return std::nullopt;
+                return to_vector_array(*result.dipole_debye);
+            },
+            nb::rv_policy::move, "Cartesian molecular dipole [D] about the input origin, or None if unavailable.")
+        .def_prop_ro("dipole_norm_debye", &AM1Result::dipole_norm_debye,
+                     "Magnitude of the molecular dipole [D], or None if unavailable.")
         .def_ro("forces_ev_a", &AM1Result::forces_ev_a,
                 "Nuclear forces [eV/A], flat (fx0, fy0, fz0, fx1, ...) over "
                 "3 * n_atoms. Empty until a force evaluation ran on THIS "
                 "object. Energy-only run() clears this channel.")
         .def_ro("reference", &AM1Result::reference, "Literature reference for the parameterization.");
 
-    // Both method aliases refer to the one canonical NDDOResult C++ type.
+    // All method aliases refer to the one canonical NDDOResult C++ type.
     m.attr("RM1Result") = m.attr("AM1Result");
     m.attr("MNDOResult") = m.attr("AM1Result");
     m.attr("PM3Result") = m.attr("AM1Result");

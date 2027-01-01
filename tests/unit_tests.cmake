@@ -836,6 +836,7 @@ atv_unit_test(cpu/semiempirical/internal/test_gfn1_filling.cpp REQUIRES SEMIEMPI
 atv_unit_test(cpu/semiempirical/internal/test_gfn2_spin.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_ipea_cubic.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_nddo_derivative.cpp REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cpu/semiempirical/internal/test_nddo_dipole.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_nddo_solver.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_nddo_system.cpp REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cpu/semiempirical/internal/test_scc_mixer.cpp REQUIRES SEMIEMPIRICAL)

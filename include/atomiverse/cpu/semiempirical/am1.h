@@ -79,8 +79,8 @@ class AM1 : public NddoMethod, public cpu::QmEvaluator
     /// @throws std::runtime_error if the SCF does not converge.
     AM1Result& calc_forces(cpu::Frame& frame);
 
-    /// @brief Results of the most recent `calc_energy()` / `calc_forces()`
-    ///        (all-zero if neither has run).
+    /// @brief Results of the most recent evaluation, including a nested call.
+    /// @return A borrowed result with no dipole until an evaluation succeeds.
     const AM1Result& last_result() const;
     /// @brief Has `build()` sized the engine for an atom set?
     bool built() const noexcept;
