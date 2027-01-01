@@ -5,6 +5,7 @@
 #include <array>
 #include <cmath>
 #include <limits>
+#include <numeric>
 #include <stdexcept>
 #include <tuple>
 #include <vector>
@@ -536,7 +537,7 @@ TEST(GFN2, ConstructorChecksElectronicTemperature)
         EXPECT_THROW((GFN2{0, 1, DftbBoundary::cluster, 0., kelvin}), std::invalid_argument);
     EXPECT_THROW((GFN2{0, 1, DftbBoundary::lattice, 0., 300.}), std::invalid_argument);
     EXPECT_THROW((GFN2{0, 1, DftbBoundary::cluster, 1., 300.}), std::invalid_argument);
-    EXPECT_THROW((GFN2{0, 3, DftbBoundary::cluster, 0., 300.}), std::invalid_argument);
+    EXPECT_NO_THROW((GFN2{0, 3, DftbBoundary::cluster, 0., 300.}));
 }
 
 TEST(GFN2, CalcForcesUsesThermalDensityAndFreeEnergyOnNarrowGapChain)
@@ -612,6 +613,117 @@ TEST(GFN2, CalcForcesUsesThermalDensityAndFreeEnergyOnNarrowGapChain)
             }
         }
     }
+}
+
+TEST(GFN2, CalcForcesConservesThermalSpinPopulations)
+{
+    // xtb 6.8.0 (103e542), neutral H3 doublet and H4 triplet, first n positions [Å].
+    // --gfn 2 --uhf n-2 --etemp T --grad --acc 0.0005 --iterations 250 --norestart --parallel 1 --json
+    // SCC targets 1e-8 e and 5e-10 Eh. TOTAL ENERGY [Eh], gradient [Eh/Bohr], JSON charges [e].
+    // Bisect each chemical potential on the JSON spectrum [eV] for n-1 alpha and one beta.
+    // Their sum matches JSON fractional occupation. Eight decimal places in the levels
+    // suffice for 1e-5 e and 1e-5 k_B in -sum[f ln f + (1-f) ln(1-f)] over both spins.
+    constexpr double xyz[][3] = {{0, 0, 0}, {2.45, .18, 0}, {4.93, -.03, .1}, {7.38, .09, -.14}};
+    struct Reference
+    {
+        int n;
+        double kelvin, energy, entropy;
+        double alpha[4], beta[4], charges[4], gradient[4][3];
+    };
+    constexpr Reference cases[] = {{3,
+                                    300.,
+                                    -1.223440946271,
+                                    0.00051348848,
+                                    {1., .99999771866, .00000228134},
+                                    {.99998106655, .00001893345, 0.},
+                                    {-.00679444, .01562560, -.00883116},
+                                    {{-.02019335239, -.00151299815, .00000749735},
+                                     {.00185109272, .00309522258, -.00075451125},
+                                     {.01834225967, -.00158222443, .00074701390}}},
+                                   {3,
+                                    10000.,
+                                    -1.305612592221,
+                                    3.59362172454,
+                                    {.81373861933, .68680817280, .49945320787},
+                                    {.49189807663, .32702762825, .18107429512},
+                                    {-.00211353, .00499456, -.00288103},
+                                    {{-.00398046002, -.00029397342, .00000039047},
+                                     {.00041807000, .00059714034, -.00014442098},
+                                     {.00356239003, -.00030316693, .00014403051}}},
+                                   {4,
+                                    300.,
+                                    -1.622450677270,
+                                    .01395015418,
+                                    {1., 1., .99992372314, .00007627686},
+                                    {.99924592396, .00075407604, 0., 0.},
+                                    {-.00859636, .00907511, .00846378, -.00894253},
+                                    {{-.01186699963, -.00088859737, .00000361300},
+                                     {-.00740554598, .00254997857, -.00079841014},
+                                     {.00799570731, -.00222677213, .00191374884},
+                                     {.01127683830, .00056539093, -.00111895170}}},
+                                   {4,
+                                    10000.,
+                                    -1.720983934001,
+                                    4.21332919461,
+                                    {.88329347249, .82684909902, .70953333477, .58032409372},
+                                    {.40632559390, .30159533123, .18093099638, .11114807848},
+                                    {-.00227997, .00242430, .00225716, -.00240150},
+                                    {{-.00270620308, -.00019935330, .00000004982},
+                                     {.00015263501, .00041647799, -.00010354947},
+                                     {-.00007126234, -.00034606369, .00036111578},
+                                     {.00262483040, .00012893900, -.00025761614}}}};
+    for (const auto& ref : cases)
+    {
+        SCOPED_TRACE(ref.n);
+        SCOPED_TRACE(ref.kelvin);
+        cpu::Frame frame(ref.n);
+        frame.box = cpu::Box::cubic(20.);
+        for (int i = 0; i < ref.n; ++i)
+        {
+            frame.span(kAtom_atomic_number)[i] = 1;
+            frame.span(kAtom_x)[i] = static_cast<StorageReal>(xyz[i][0]);
+            frame.span(kAtom_y)[i] = static_cast<StorageReal>(xyz[i][1]);
+            frame.span(kAtom_z)[i] = static_cast<StorageReal>(xyz[i][2]);
+        }
+        GFN2 method{0, ref.n - 1, DftbBoundary::cluster, 0., ref.kelvin};
+        method.set_convergence(1e-8);
+        method.set_max_iter(250);
+        method.calc_forces(frame);
+        const auto alpha = method.last_alpha_occupations();
+        const auto beta = method.last_beta_occupations();
+        ASSERT_EQ(alpha.size(), static_cast<std::size_t>(ref.n));
+        ASSERT_EQ(beta.size(), alpha.size());
+        EXPECT_NEAR(std::accumulate(alpha.begin(), alpha.end(), 0.), ref.n - 1., 1e-12);
+        EXPECT_NEAR(std::accumulate(beta.begin(), beta.end(), 0.), 1., 1e-12);
+        EXPECT_NEAR(method.last_entropy(), ref.entropy, 1e-5);
+        EXPECT_NEAR(method.last_energy(), ref.energy * units::kHartreeInEv, 1e-4);
+        const double ts = ref.kelvin * 3.166808578545117e-6 * ref.entropy * units::kHartreeInEv;
+        EXPECT_NEAR(method.last_internal_energy() - method.last_energy(), ts, 1e-4);
+        for (int i = 0; i < ref.n; ++i)
+        {
+            EXPECT_NEAR(alpha[i], ref.alpha[i], 1e-5);
+            EXPECT_NEAR(beta[i], ref.beta[i], 1e-5);
+            EXPECT_EQ(method.last_occupations()[i], alpha[i] + beta[i]);
+            EXPECT_NEAR(method.last_charges()[i], ref.charges[i], 1e-4);
+            int axis = 0;
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                EXPECT_NEAR(frame.span(key)[i], -ref.gradient[i][axis++] * units::kHartreePerBohrInEvPerAngstrom, 1e-3);
+        }
+    }
+}
+
+TEST(GFN2, LastBondOrdersWeightsPartiallyOccupiedOrbitals)
+{
+    // H2+ has only alpha electrons. The even and odd orbitals contribute
+    // opposite signs to (P S)_12 = (f_even - f_odd)/2 by symmetry.
+    auto frame = qm::make_h2(2.5);
+    GFN2 ion{1, 2, DftbBoundary::cluster, 0., 10000.};
+    ion.calc_energy(frame);
+    const auto alpha = ion.last_alpha_occupations();
+    EXPECT_GT(alpha[1], 0.);
+    EXPECT_EQ(ion.last_beta_occupations()[0], 0.);
+    EXPECT_EQ(ion.last_beta_occupations()[1], 0.);
+    EXPECT_NEAR(ion.last_bond_orders()[1], .5 * std::pow(alpha[0] - alpha[1], 2), 1e-12);
 }
 
 TEST(GFN2, CalcEnergyRespectsChargeAndInvalidatesThermalResults)
