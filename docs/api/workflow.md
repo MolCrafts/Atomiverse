@@ -41,6 +41,10 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::Component::force_revision
 
+::: ATV::cpu::Component::register_standalone_neighbors
+
+::: ATV::cpu::NeighborConsumer::before_neighbor_wrap
+
 ::: ATV::cpu::Component::respa_term
 
 ::: ATV::cpu::Component::supports_respa
