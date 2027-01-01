@@ -127,7 +127,8 @@ def test_gfn2_cutoff_uses_input_displacement_on_repeated_passes(origin, cutoff):
         np.testing.assert_array_equal(frame["atoms"]["x"], [origin, origin + 1])
 
 
-def test_gfn2_converted_cutoff_tracks_wrapped_input_edits():
+@pytest.mark.parametrize("stretched", [0.51, 0.500000000000001])
+def test_gfn2_converted_cutoff_tracks_wrapped_input_edits(stretched):
     frame = _frame([1, 1], [[19.5, 0, 0], [0.5, 0, 0]])
     columns = {"ix": [0, 1], "iy": [0, 0], "iz": [0, 0], "tag": [87, 3]}
     for key, values in columns.items():
@@ -141,7 +142,7 @@ def test_gfn2_converted_cutoff_tracks_wrapped_input_edits():
         for key, values in columns.items():
             np.testing.assert_array_equal(frame["atoms"][key], values)
         np.testing.assert_array_equal(frame["atoms"]["x"], [19.5, 0.5])
-    frame["atoms"].insert("x", np.array([19.5, 0.51]))
+    frame["atoms"].insert("x", np.array([19.5, stretched]))
     with pytest.raises(RuntimeError, match="unwrapped molecule"):
         driver.run(frame)
     assert method.last_scc_iterations() == 0

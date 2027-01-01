@@ -16,20 +16,38 @@
 
 namespace ATV::cpu::semiempirical::internal
 {
-// The radius is scaled into [0.5, 1). Near equality the three squares,
-// two additions and converted radius square can together lose several low bits.
-// Use the error bound only to select the comparison, never as extra reach.
-inline bool within_cutoff(double x, double y, double z, double radius, double tail)
+struct Gfn2Position
 {
-    const double gap = x * x + y * y + z * z - radius * radius;
-    if (!std::isfinite(gap) || std::abs(gap) > 4 * std::numeric_limits<double>::epsilon())
-        return gap <= 0.;
+    std::array<StorageReal, 3> point{};
+    std::array<ImageInt, 3> image{};
 
-    // Compute the sign of x^2 + y^2 + z^2 - (radius + tail)^2. FMA splits each
-    // product into two parts. FastTwoSum keeps their nonzero parts in
-    // increasing magnitude, so the largest remaining part gives the sign.
-    // Three coordinate squares and three terms of (radius + tail)^2.
-    std::array<double, 12> parts{};
+    bool operator==(const Gfn2Position&) const = default;
+};
+
+// Compare |a - b + H (ia - ib)|^2 with (radius + tail)^2. The radius
+// is scaled into [0.5, 1). The error bound selects an exact comparison,
+// never extra reach. With different images the shift can nearly cancel
+// the coordinate difference, so retain all terms in that case too.
+inline bool within_cutoff(const Gfn2Position& a, const Gfn2Position& b, const Box& box, int exponent, double radius,
+                          double tail)
+{
+    if (a.image == b.image)
+    {
+        double gap = -radius * radius;
+        for (int d = 0; d < 3; ++d)
+        {
+            const double delta = std::scalbn(static_cast<double>(a.point[d]) - b.point[d], -exponent);
+            gap += delta * delta;
+        }
+        if (!std::isfinite(gap) || std::abs(gap) > 8 * std::numeric_limits<double>::epsilon())
+            return gap <= 0.;
+    }
+
+    // FMA splits each product into two parts. FastTwoSum keeps their
+    // nonzero parts in increasing magnitude, so the last gives the sign.
+    // Each component has two endpoints and up to three split cell products.
+    // Its square has at most 8 * 9 / 2 products, the cutoff square three.
+    std::array<double, 2 * (3 * 36 + 3)> parts{};
     std::size_t size = 0;
     auto add = [&](double term) {
         std::size_t kept = 0;
@@ -48,14 +66,34 @@ inline bool within_cutoff(double x, double y, double z, double radius, double ta
             parts[kept++] = term;
         size = kept;
     };
-    auto add_product = [&](double a, double b) {
-        const double product = std::fma(a, b, 0.);
-        add(std::fma(a, b, -product));
+    auto add_product = [&](double x, double y) {
+        const double product = std::fma(x, y, 0.);
+        add(std::fma(x, y, -product));
         add(product);
     };
-    add_product(x, x);
-    add_product(y, y);
-    add_product(z, z);
+    for (int d = 0; d < 3; ++d)
+    {
+        std::array<double, 8> terms{a.point[d], -b.point[d]};
+        int n = 2;
+        for (int k = 0; k < 3; ++k)
+        {
+            // Widen before subtraction to cover the full image range.
+            const double count = static_cast<double>(a.image[k]) - b.image[k];
+            const double cell = box.cell()(d, k);
+            if (count == 0. || cell == 0.)
+                continue;
+            const double shift = std::fma(cell, count, 0.);
+            terms[n++] = shift;
+            terms[n++] = std::fma(cell, count, -shift);
+        }
+        for (int k = 0; k < n; ++k)
+        {
+            terms[k] = std::scalbn(terms[k], -exponent);
+            add_product(terms[k], terms[k]);
+            for (int l = 0; l < k; ++l)
+                add_product(2. * terms[k], terms[l]);
+        }
+    }
     add_product(-radius, radius);
     add_product(-2. * radius, tail);
     add_product(-tail, tail);
@@ -89,14 +127,6 @@ inline double dcn_count_dr(double r, double r0)
     const double dfb = -fb * fb * eb * basis_data::kGfn2CnKb * (rco + basis_data::kGfn2CnShift) / (r * r);
     return dfa * fb + fa * dfb;
 }
-
-struct Gfn2Position
-{
-    std::array<StorageReal, 3> point;
-    std::array<ImageInt, 3> image{};
-
-    bool operator==(const Gfn2Position&) const = default;
-};
 
 class Gfn2Pairs
 {
@@ -150,24 +180,7 @@ class Gfn2Pairs
         std::ranges::fill(cn, 0.);
         for_each([&](int i, int j, const Grad3&, double r, double contact) {
             // A skin entry or a closer periodic copy cannot extend the cutoff.
-            // Cancel common lattice translations before adding the shift.
-            // Widen each flag before subtraction to cover the full image range.
-            const auto& a = positions[i];
-            const auto& b = positions[j];
-            Grad3 delta{};
-            for (int d = 0; d < 3; ++d)
-                delta[d] = static_cast<double>(a.point[d]) - b.point[d];
-            if (a.image != b.image)
-            {
-                const auto shift = box.to_cartesian({static_cast<double>(a.image[0]) - b.image[0],
-                                                     static_cast<double>(a.image[1]) - b.image[1],
-                                                     static_cast<double>(a.image[2]) - b.image[2]});
-                for (int d = 0; d < 3; ++d)
-                    delta[d] += shift[d];
-            }
-            for (auto& component : delta)
-                component = std::scalbn(component, -exponent);
-            if (!within_cutoff(delta[0], delta[1], delta[2], radius, tail))
+            if (!within_cutoff(positions[i], positions[j], box, exponent, radius, tail))
                 throw std::runtime_error("GFN2: increase the NeighborList cutoff to cover the unwrapped molecule");
             const double count = cn_count(r, contact);
             cn[i] += count;
