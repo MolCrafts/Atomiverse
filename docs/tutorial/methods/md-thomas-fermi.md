@@ -344,8 +344,8 @@ cuboid. This leaves at most eight images per other site.
 
 The search visits each periodic bin at most once per pass. Bins select
 neighbors. The minimum image of the original coordinate difference
-determines both the bisector and the 1e-6 Å coincidence check. The
-algorithm takes the minimum image once, before enumerating translations.
+determines the 1e-6 Å coincidence check. The algorithm takes the
+minimum image once, before enumerating translations.
 
 When a difference times double-precision machine epsilon exceeds the
 1e-12 Å plane tolerance, subtracting the input coordinates can lose a
@@ -398,17 +398,31 @@ Let \(D\) be the diagonal of the box. If a neighbor distance or box
 edge is below \(D/2^{18}\), the calculation restarts for that site.
 The ratio estimates the bits lost when subtracting box-scale coordinates.
 Losing 18 bits can amplify a rounding error of \(2^{-52}\) to about
-\(6\times10^{-11}\). The new pass includes all earlier neighbors.
+\(6\times10^{-11}\).
+
+Two independent cuts can make the volume small even when each gap
+passes this test. The CPU sums triple products of vertex coordinates.
+Their absolute rounding errors scale with \(R^3\), where \(R\) is the
+largest remaining vertex distance. The CPU also restarts when the
+measured volume is below \(R^3/2^{18}\). The projected calculation
+instead measures triangle areas relative to a vertex on each face.
+
+The new pass includes all earlier neighbors.
 It stores each displacement, offset and vertex coordinate as the sum of
 two doubles. TwoSum recovers the rounding error of an addition and a
 fused multiply-add recovers the error of a product.
 
 The coincidence test still uses the original minimum-image convention.
-For a direct difference or a single period shift, the refined geometry
-retains the subtraction error across the seam. For larger shifts it uses
-the rounded relative displacement unless the large-translation rule
-above calls for centred endpoints. The refined pass adds image shifts
-before forming \(h_a=a\cdot a/2\), without normalizing the plane.
+When several neighbors lie within \(D/2^{18}\), a small rotation of
+one bisector can change the width of a whole strip. The refined pass
+subtracts centred endpoints as sums of two doubles, even if the input
+sites differ by many periods. It uses the original minimum image to
+choose the side of the seam. For a single isolated close neighbor,
+a shift of several periods keeps the rounded relative displacement
+so that recentering the input on that site preserves the bisector.
+The large-translation rule above still applies. The refined pass adds
+image shifts before forming \(h_a=a\cdot a/2\), without normalizing
+the plane.
 
 For each face \(a\cdot p=h_a\), choose \(k\) with largest \(|a_k|\).
 Write \(u,v\) for the other axes. Substitute

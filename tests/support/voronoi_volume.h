@@ -187,7 +187,23 @@ void check_competing_cuts()
         std::vector<double> expected;
     };
     constexpr double d = 0x1p-19;
+    constexpr double g = 5.206857224493433e-6;
+    constexpr double t = 9 * 0x1p-20;
     for (const auto& [length, points, expected] : {
+             // Reduce each input modulo the period in exact arithmetic.
+             // Both outer rows are at opposite diagonal offsets from row 0.
+             Cell{1988,
+                  {{1.2e-6, 1.2e-6, 0}, {3976, 0, 0}, {2.4e-6, 2.4e-6, 0}},
+                  {9.4851455856864, 3928431131.257427, 3928431131.257427}},
+             Cell{1000,
+                  {{g, g, 0}, {2000, 0, 0}, {1000 + 2 * g, 2 * g, 0}},
+                  {10.413714313430056, 499999994.79314286, 499999994.79314286}},
+             // Two independent narrow directions, neither close enough
+             // on its own to trigger distance-based refinement.
+             Cell{1,
+                  {{0, 0, 0}, {t, t, 0}, {-t, -t, 0}, {0, t, t}, {0, -t, -t}},
+                  {2.9466911729687507e-10, 0.24999999992633273, 0.24999999992633273, 0.24999999992633273,
+                   0.24999999992633273}},
              Cell{4096,
                   {{0, 0, 0}, {0, 0, d}, {0, 0, -d}, {d, d, 0}, {-d, -d + 5 * 0x1p-53, 0}},
                   {2.9802322350493625e-8, 14316557658.166666, 14316557658.166666, 20043180710.666668, 20043180709.0}},

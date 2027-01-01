@@ -198,7 +198,7 @@ struct Bins
 
     /// Collect the next spherical shell in the infinite lattice of bins.
     template <class T>
-    void collect(int i, double inner, double outer, std::vector<VoronoiPlane<T>>& planes) const
+    void collect(int i, double inner, double outer, std::vector<VoronoiPlane<T>>& planes, bool isolated = false) const
     {
         const auto& origin = sites[i];
         std::array<int, 3> start{};
@@ -230,7 +230,7 @@ struct Bins
                                 planes.push_back({{x / r, y / r, z / r}, 0.5 * r});
                             }
                         };
-                        if (!origin.visit_images<T>(sites[j], box, outer, add))
+                        if (!origin.visit_images<T>(sites[j], box, outer, add, isolated))
                         {
                             throw std::runtime_error("VoronoiVolume: coincident sites (rows " + std::to_string(i) +
                                                      ", " + std::to_string(j) + ")");
@@ -245,14 +245,14 @@ struct Bins
 
     // Restart with the original sites, including every earlier shell.
     // No previously rounded vertex becomes input to the refined pass.
-    [[nodiscard]] double refined_volume(int row, double range, double diagonal) const
+    [[nodiscard]] double refined_volume(int row, double range, double diagonal, bool isolated) const
     {
         using T = VoronoiWide;
         std::vector<VoronoiPlane<T>> planes;
         std::vector<VoronoiPoint<T>> scratch;
         while (true)
         {
-            collect(row, 0, range, planes);
+            collect(row, 0, range, planes, isolated);
             for (int d = 0; d < 3; ++d)
             {
                 const T length(box.length(d));
@@ -340,6 +340,7 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
         Cell cell = box_cuboid(0.5 * box.length(0), 0.5 * box.length(1), 0.5 * box.length(2));
         double rmax = 0.5 * diagonal;
         bool refine = VoronoiSite::needs_refinement(shortest, diagonal);
+        bool isolated = false;
         // A bisector beyond the farthest remaining vertex cannot cut
         // the cell. Expand the search only for sites next to a void.
         double inner = 0;
@@ -348,7 +349,11 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
         {
             bins.collect(i, inner, outer, planes);
             if (!planes.empty() && VoronoiSite::needs_refinement(2 * planes.front().offset, diagonal))
+            {
+                isolated = planes.size() == 1 || !VoronoiSite::needs_refinement(2 * planes[1].offset, diagonal);
                 refine = true;
+            }
+            inner = outer;
             if (refine)
                 break;
             for (const auto& p : planes)
@@ -358,10 +363,13 @@ std::vector<double> VoronoiVolume::volumes(const Frame& frame) const
                 if (clip_cell(cell, {p.nrm[0], p.nrm[1], p.nrm[2]}, p.offset))
                     rmax = max_vertex_norm(cell);
             }
-            inner = outer;
             outer *= 2;
         } while (inner < 2 * rmax);
-        const double volume = refine ? bins.refined_volume(i, outer, diagonal) : cell_volume(cell);
+        // A triple product can lose two thin dimensions even if neither
+        // triggers the distance test. Its absolute error scales as R^3.
+        double volume = refine ? 0 : cell_volume(cell);
+        if (refine || VoronoiSite::needs_refinement(volume, rmax * rmax * rmax))
+            volume = bins.refined_volume(i, inner, diagonal, isolated);
         if (!(volume > 0 && std::isfinite(volume)))
             throw std::runtime_error("VoronoiVolume: invalid volume at row " + std::to_string(i));
         out[static_cast<std::size_t>(i)] = volume;

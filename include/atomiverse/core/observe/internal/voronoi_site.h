@@ -177,8 +177,8 @@ class VoronoiSite
     // once, before adding any lattice translation. For each axis only the
     // nearest component and its opposite across the seam can have |a| < L.
     template <class T, class Box, class Visit>
-    [[nodiscard]] ATV_VORONOI_HD bool visit_images(const VoronoiSite& other, const Box& box, double range,
-                                                   Visit visit) const
+    [[nodiscard]] ATV_VORONOI_HD bool visit_images(const VoronoiSite& other, const Box& box, double range, Visit visit,
+                                                   bool isolated) const
     {
         double dr[3];
         for (int d = 0; d < 3; ++d)
@@ -203,11 +203,11 @@ class VoronoiSite
             return false;
         if (r > range)
             return true;
-        // Preserve the FP64 coincidence decision above. For a direct
-        // displacement or one seam crossing, keep the subtraction tail
-        // through the lattice shift. Multiple periods use the same
-        // rounded relative displacement as min_image, unless the large
-        // translation rule above already centred the endpoints.
+        // Two nearby cuts can confine a strip. A rounding error in one
+        // displacement then changes the width across the entire box.
+        // Subtract centred endpoints in wide arithmetic for any number
+        // of periods. Only an isolated cut keeps the relative-coordinate
+        // convention for moderate multi-period translations.
         T nearest[3];
         for (int d = 0; d < 3; ++d)
         {
@@ -216,7 +216,7 @@ class VoronoiSite
             {
                 const double length = box.length(d);
                 const double delta = std::abs(other.original_[d] - original_[d]);
-                if (delta <= 1.5 * length || delta * DBL_EPSILON > plane_tolerance(0, 1))
+                if (!isolated || delta <= 1.5 * length || delta * DBL_EPSILON > plane_tolerance(0, 1))
                 {
                     nearest[d] = T(other.position_[d]) - T(position_[d]);
                     const double shift = static_cast<double>(nearest[d]) - dr[d];
@@ -232,8 +232,9 @@ class VoronoiSite
         for (int d = 0; d < 3; ++d)
         {
             const double length = box.length(d);
-            opposite[d] = nearest[d] - T(std::copysign(length, dr[d]));
-            if (dr[d] != 0 && std::abs(static_cast<double>(opposite[d])) <= range)
+            const auto component = static_cast<double>(nearest[d]);
+            opposite[d] = nearest[d] - T(std::copysign(length, component));
+            if (component != 0 && std::abs(static_cast<double>(opposite[d])) <= range)
                 mask |= 1 << d;
         }
         // Each nonempty subset selects a distinct translated image.
