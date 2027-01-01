@@ -307,11 +307,25 @@ void DFTB2::Workspace::prepare_molecular_rows(const Frame* frame)
     if (frame)
         prepared_atoms = frame->nlocal();
     const int n = prepared_atoms;
-    if ((!owner->needs_molecular_scc_rows() && !owner->d4()) || molecular_rows.inum == n)
+    if (!owner->needs_molecular_scc_rows() && !owner->d4())
         return;
     if (n > 1 && n - 1 > std::numeric_limits<int>::max() / n)
         throw std::length_error("DFTB2: molecular NeighborList exceeds the pair index range");
 
+    // A setter can enable shell SCC after build, even with rows already prepared for D4.
+    // Each mio atom has at most s and p sites for both charge and spin.
+    if (owner->shell_resolved_scc_)
+    {
+        const int sites = 2 * n;
+        charge_offsets.reserve(n + 1);
+        reference.reserve(sites);
+        hubbard.reserve(sites);
+        shell_dq.reserve(sites);
+        owner->last_shell_populations_.reserve(sites);
+        mixer.reserve(owner->multiplicity_ == 1 ? sites : 2 * sites, internal::gfn1_history_depth(sites));
+    }
+    if (molecular_rows.inum == n)
+        return;
     auto& rows = molecular_rows;
     rows.ilist.resize(n);
     std::iota(rows.ilist.begin(), rows.ilist.end(), 0);

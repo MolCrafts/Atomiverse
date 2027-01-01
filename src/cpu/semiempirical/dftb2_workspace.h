@@ -361,7 +361,7 @@ struct DFTB2::Workspace
             depth = internal::gfn1_history_depth(charge_offsets.back());
         }
         if (mixer.depth() != depth)
-            mixer = internal::ChargeMixer(owner->mix_beta(), depth);
+            mixer.reset(0, owner->mix_beta(), depth);
         prepare_basis(frame);
         if (solvent)
         {

@@ -107,6 +107,31 @@ TEST(ChargeMixer, ResetDiscardsHistoryAndRetainsResultStorage)
     EXPECT_EQ(resized, (std::vector<double>{1.5, 2.5, 3.5}));
 }
 
+TEST(ChargeMixer, ResetReusesReservedStorageAcrossHistoryDepths)
+{
+    ChargeMixer mixer(0.5, 6);
+    mixer.reserve(100, 10);
+    EXPECT_EQ(mixer.depth(), 6);
+    mixer.reset(50, 0.5, 7);
+    const std::vector<double> small(50, 0.);
+    const auto* storage = mixer.next(small, small).data();
+    mixer.reset(36, 0.5, 6);
+    mixer.reset(100, 0.5, 10);
+    EXPECT_EQ(mixer.depth(), 10);
+    const std::vector<double> in(100, 0.);
+    std::vector<double> out(100, 0.);
+    out.front() = 1.;
+    const auto& first = mixer.next(in, out);
+    ASSERT_EQ(first.size(), in.size());
+    EXPECT_EQ(first.data(), storage);
+    EXPECT_DOUBLE_EQ(first.front(), 0.5);
+    out.front() = 0.;
+    out.back() = 1.;
+    const auto& second = mixer.next(in, out);
+    EXPECT_DOUBLE_EQ(second.front(), 0.25);
+    EXPECT_DOUBLE_EQ(second.back(), 0.25);
+}
+
 TEST(ChargeMixer, NextUsesLinearDampingAtDepthOneWithAliasedInput)
 {
     ChargeMixer mixer(0.5, 1);
