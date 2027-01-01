@@ -558,6 +558,21 @@ multipole residual. The xtb thresholds were 1e-8 e and 5e-10 Eh.
 Each pair checked free energy, the entropy term from the occupations,
 orbital occupations, Mulliken charges and every force component.
 
+For the GFN2 spectrum at 0 K, use neutral all-trans C544H546
+(`--size 272`, 1090 atoms, 2722 levels). This was the largest chain tested
+within 120 s per call. At 288 and 304 double bonds xtb exceeded that limit.
+On an AMD EPYC 9754, warm up each program once and alternate five pairs.
+The best Python time was 46.0116 s for `GFN2.calc_energy(frame)` followed
+by `last_orbital_energies()`, `last_occupations()` and `last_homo_lumo_gap()`.
+The best xtb 6.8.0 time was 81.5333 s (1.77 times as fast for Atomiverse)
+with `xtb chain.xyz --gfn 2 --chrg 0 --uhf 0 --etemp 0 --acc 0.0005 --iterations 250 --norestart --parallel 1 --json`.
+Use `set_convergence(1e-8)` and `set_max_iter(250)` for Atomiverse.
+The xtb thresholds were 1e-8 e and 5e-10 Eh. Per-thread CPU times showed
+one active thread each. CPU time divided by wall time was 99.9% to 100%
+for Python and 96.5% to 97.7% for xtb. Each pair checked the energy,
+charges, occupations, ordered levels and gap. Occupations matched exactly.
+The largest level and gap differences were 4.07e-8 eV and 1.82e-9 eV.
+
 For all-trans C560H562 (1122 atoms, 3364 spatial levels), alternate
 `atv_perf run --case semiempirical.gfn1-orbitals-cpu --variant polyene --size 280 --threads 1 --warmup 0 --repeats 1`
 with `xtb mol.xyz --gfn 1 --chrg 0 --uhf 0 --etemp 300 --acc 0.0001 --iterations 500 --norestart --grad --json`.
