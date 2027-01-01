@@ -436,6 +436,7 @@ void bind_semiempirical(nb::module_& m)
         .value(
             "threeob", DftbSkSet::ThreeOb,
             "DFTB.org 3ob-3-1 organic CHNO. DFTB0 accepts neutral closed-shell clusters. "
+            "DFTB0 also accepts closed-shell ions. "
             "DFTB2 accepts closed-shell molecules and ions, and neutral closed-shell Gamma cells at zero temperature.");
 
     nb::class_<DftbOnsiteIntegral>(
@@ -591,13 +592,18 @@ void bind_semiempirical(nb::module_& m)
     nb::class_<DFTB0, cpu::Component> dftb0(
         m, "DFTB0",
         "Neutral closed-shell tight binding with mio-1-1 (default) or 3ob-3-1 (clusters only). "
+        "For closed-shell molecular ions, pass charge in e. "
         "A mio lattice requires a global gap above 1e-8 Hartree.");
     dftb0
         .def(nb::init<DftbBoundary, DftbSkSet>(), nb::arg("boundary") = DftbBoundary::cluster,
              nb::arg("sk_set") = DftbSkSet::MioSketch)
+        .def(nb::init<DftbBoundary, DftbSkSet, int>(), nb::arg("boundary") = DftbBoundary::cluster,
+             nb::arg("sk_set") = DftbSkSet::MioSketch, nb::kw_only(), nb::arg("charge"))
+        .def_prop_ro("charge", &DFTB0::charge, "Molecular charge in e. Positive removes electrons. Default zero.")
         .def_prop_ro("sk_set", &DFTB0::sk_set, "Slater-Koster parameter set.")
         .def_prop_ro("neighbor_cutoff", &DFTB0::neighbor_cutoff,
                      "3ob reach in Å, available before build. Zero for mio clusters. "
+                     "Charged mio clusters instead report the mio reach in Å before build. "
                      "For mio lattices, zero until prepared, then in Frame length units.")
         .def_prop_ro("boundary", &DFTB0::boundary, "Cluster or lattice Hamiltonian.")
         .def("set_k_points", &DFTB0::set_k_points, nb::arg("k_points"),
@@ -672,6 +678,8 @@ void bind_semiempirical(nb::module_& m)
              "uses the diagonal of the highest occupied shell (H W_ss, C/N/O "
              "W_pp); shell_resolved uses the full matrices, for open-shell mio "
              "clusters. u_eff is the DFTB+U parameter per atomic number [eV], for "
+             "mio at 0 K. For calc_stress with u_eff use a lattice at Gamma. "
+             "The stress includes the response of the SCC charges. For clusters use "
              "mio at Gamma without stress. An omitted argument is off.")
         .def_prop_ro("spin_w_ha", &DFTB2::spin_w_ha, "Spin constants per element [Hartree].")
         .def_prop_ro("shell_resolved_spin", &DFTB2::shell_resolved_spin,

@@ -24,7 +24,7 @@ namespace ATV::cpu::semiempirical
 /// with no Hubbard / γ / Δq term (contrast @ref DFTB2). Tables:
 /// all ordered H/C/N/O pairs from mio-1-1 or molecular 3ob-3-1. Supported Z: 1, 6, 7, 8; any other element throws.
 ///
-/// For a homonuclear diatomic the Mulliken fluctuations vanish by symmetry, so
+/// For a neutral homonuclear diatomic the Mulliken fluctuations vanish by symmetry, so
 /// DFTB2 reduces to DFTB0 and both give the same energy. Frame values and
 /// `last_energy()` use the units of the Frame [eV, Å without units].
 ///
@@ -36,10 +36,15 @@ namespace ATV::cpu::semiempirical
 class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::NeighborConsumer
 {
   public:
-    /// @brief Construct the neutral closed-shell method.
+    /// @brief Construct a closed-shell method.
     /// @param boundary Minimum-image molecule (default) or a three-dimensional insulating lattice.
     /// @param sk_set Slater–Koster parameters. Only mio-1-1 supports a lattice.
-    explicit DFTB0(DftbBoundary boundary = DftbBoundary::cluster, DftbSkSet sk_set = DftbSkSet::MioSketch);
+    /// @param charge Molecular charge [e]. Positive removes electrons. A lattice must be neutral.
+    explicit DFTB0(DftbBoundary boundary = DftbBoundary::cluster, DftbSkSet sk_set = DftbSkSet::MioSketch,
+                   int charge = 0);
+    /// @brief Signed charge used to fill the molecular orbitals.
+    /// @return Total charge [e].
+    [[nodiscard]] int charge() const { return charge_; }
     /// @brief Parameter tables used for all evaluations.
     /// @return The selected Slater–Koster set.
     [[nodiscard]] DftbSkSet sk_set() const { return sk_set_; }
@@ -65,7 +70,7 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override;
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
     /// @brief Interaction reach for the registered neighbor list.
-    /// @return 3ob cutoff in Å, bound mio lattice cutoff in run units, or zero.
+    /// @return Ionic or 3ob cutoff in Å, bound mio lattice cutoff in run units, or zero.
     [[nodiscard]] AccReal neighbor_cutoff() const override;
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
     /// @brief Release the retained numerical workspace.
@@ -112,10 +117,11 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
   private:
     [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override
     {
-        return sk_set_ == DftbSkSet::ThreeOb ? run.length_from_angstrom : units::Conversion{};
+        return boundary_ == DftbBoundary::cluster ? run.length_from_angstrom : units::Conversion{};
     }
     DftbSkSet sk_set_;
     DftbBoundary boundary_;
+    int charge_;
     ATV::electronic::MonkhorstPack mesh_;
     std::array<double, 6> stress_{};
     struct Workspace;

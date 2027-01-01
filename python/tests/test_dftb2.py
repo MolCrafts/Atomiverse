@@ -48,6 +48,21 @@ def test_periodic_results(hydrogen):
     np.testing.assert_array_equal(stress, method.last_stress())
 
 
+def test_hubbard_stress_requires_lattice(hydrogen):
+    u = [0.0] * 96
+    u[1] = 1.0
+    method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
+    method.set_spin(u_eff=u)
+    stress = np.asarray(method.calc_stress(hydrogen))
+    assert stress.shape == (6,)
+    np.testing.assert_array_equal(method.last_stress(), stress)
+    np.testing.assert_allclose(hydrogen.meta["stress"], stress * hydrogen.box.volume(), rtol=1e-12)
+    cluster = _cluster()
+    cluster.set_spin(u_eff=u)
+    with pytest.raises(RuntimeError, match="lattice"):
+        cluster.calc_stress(hydrogen)
+
+
 def test_thermal_restrictions_and_failed_solve(hydrogen):
     with pytest.raises(ValueError, match="closed shell"):
         atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio, multiplicity=3, electronic_temperature=30000)

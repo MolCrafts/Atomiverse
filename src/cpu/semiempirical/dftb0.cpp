@@ -19,9 +19,11 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -63,10 +65,13 @@ const DftbElementRow& element_row(int z)
 struct DFTB0::Workspace
 {
     explicit Workspace(const Frame& f, const DFTB0& method);
-    [[nodiscard]] int update_basis(const Frame& f);
+    [[nodiscard]] int update_basis(const Frame& f, int charge);
     void solve(const Frame& f, bool want_forces);
-    void solve_3ob(const internal::DftbImages& images, bool want_forces);
-    void forces_3ob(const internal::DftbImages& images);
+    template <class Element>
+    void solve_cluster(const internal::DftbImages& images, const std::vector<const Element*>& elements,
+                       bool want_forces);
+    template <class Element>
+    void cluster_forces(const internal::DftbImages& images, const std::vector<const Element*>& elements);
     void assemble(const Frame& f);
     void analytic_forces(const Frame& f);
 
@@ -85,17 +90,18 @@ struct DFTB0::Workspace
     std::vector<double> populations;
     struct Row
     {
-        // Radius followed by the shifted displacement, in Bohr.
+        // Radius and displacement in the table units (mio Å, 3ob Bohr).
         std::vector<std::array<double, 4>> nearest;
         std::vector<int> owners;
         std::vector<std::array<double, 3>> forces;
 
         // A short cell can supply several shifted rows of the same owner.
         // Reset only touched slots. Lexicographic order settles equal radii.
+        template <bool mio>
         void bonds(const internal::DftbImages& images, int a, auto visit)
         {
             owners.clear();
-            images.bonds(a, [&](int b, double x, double y, double z, double r) {
+            auto consider = [&](int b, double x, double y, double z, double r) {
                 if (b <= a)
                     return;
                 auto& best = nearest[b];
@@ -109,7 +115,18 @@ struct DFTB0::Workspace
                     return;
                 }
                 best = candidate;
-            });
+            };
+            if constexpr (mio)
+            {
+                const double cutoff = internal::Dftb0Lattice::cutoff();
+                images.for_each(a, cutoff * cutoff, [&](int b, double x, double y, double z, double r2) {
+                    consider(b, x, y, z, std::sqrt(r2));
+                });
+            }
+            else
+            {
+                images.bonds(a, consider);
+            }
             for (int b : owners)
             {
                 auto& best = nearest[b];
@@ -154,7 +171,7 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
         el.resize(n_at);
     }
     ao0.resize(n_at + 1, 0);
-    n_occ = update_basis(f);
+    n_occ = update_basis(f, method.charge());
     n_ao = ao0.back();
     charges.resize(n_at);
     fx.resize(n_at);
@@ -182,7 +199,7 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
             block.dS[k].resize({4, 4});
         }
     }
-    if (!threeob.empty())
+    if (method.as_neighbor_consumer())
     {
         orbitals = std::make_unique<internal::FactoredOrbitals>(n);
         spectrum.resize({n});
@@ -205,10 +222,10 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
 
 // A neighbour rebuild can reorder rows after build. The lattice solver
 // references these vectors, so refresh them in place and retain its storage.
-int DFTB0::Workspace::update_basis(const Frame& f)
+int DFTB0::Workspace::update_basis(const Frame& f, int charge)
 {
     const auto type = f.span(kAtom_atomic_number);
-    int n_elec = 0;
+    std::int64_t n_elec = -static_cast<std::int64_t>(charge);
     for (int a = 0; a < n_at; ++a)
     {
         if (!threeob.empty())
@@ -224,9 +241,11 @@ int DFTB0::Workspace::update_basis(const Frame& f)
             ao0[a + 1] = ao0[a] + el[a]->n_ao;
         }
     }
+    if (n_elec <= 0 || n_elec > std::int64_t{2} * ao0.back())
+        throw std::invalid_argument("DFTB0: charge must leave a positive electron count within the basis capacity");
     if (n_elec % 2)
-        throw std::invalid_argument("DFTB0: odd valence electron count not supported");
-    return n_elec / 2;
+        throw std::invalid_argument("DFTB0: odd electron count after charge requires an open shell");
+    return static_cast<int>(n_elec / 2);
 }
 
 /// Non-SCC total energy and occupied eigenvectors at the current geometry.
@@ -508,11 +527,13 @@ void DFTB0::Workspace::analytic_forces(const Frame& f)
     }
 }
 
-// Keep this solve in Ha and Bohr up to the publication boundary. One symmetric
-// block per unordered pair, then one generalized solve and occupied-column
-// products for P and (only for forces) W.
-void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_forces)
+// Work in the table units until publication. Only the lower triangles
+// enter the occupied-column products for P and (only for forces) W.
+template <class Element>
+void DFTB0::Workspace::solve_cluster(const internal::DftbImages& images, const std::vector<const Element*>& elements,
+                                     bool want_forces)
 {
+    constexpr bool mio = std::is_same_v<Element, DftbElementRow>;
     H0.fill(0.);
     S.fill(0.);
     double repulsion = 0.;
@@ -528,7 +549,7 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
 #else
         auto& row = rows.front();
 #endif
-        const auto& ea = *threeob[a];
+        const auto& ea = *elements[a];
         const int ia = ao0[a];
         for (int i = 0; i < ea.n_ao; ++i)
         {
@@ -536,17 +557,27 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
             S(ia + i, ia + i) = 1.;
         }
         double rep = 0.;
-        row.bonds(images, a, [&](int b, const auto& bond) {
+        row.bonds<mio>(images, a, [&](int b, const auto& bond) {
             const auto& [r, x, y, z] = bond;
             if (r <= 1e-12)
             {
                 coincident = true;
                 return;
             }
-            const auto& eb = *threeob[b];
-            rep += internal::rep_3ob(internal::pair_3ob(ea.z, eb.z), r);
-            if (r < internal::sk_cutoff_3ob(ea.z, eb.z))
-                internal::fill_sk_block_3ob(ea, eb, ea.z, eb.z, x, y, z, r, H0, S, ia, ao0[b]);
+            const auto& eb = *elements[b];
+            if constexpr (mio)
+            {
+                const internal::MioSkTable table(ea.z, eb.z);
+                rep += table.repulsive(r);
+                if (r < table.cutoff())
+                    internal::MioSketchPair{eb, ea}.add_block(-x, -y, -z, r, H0, S, ao0[b], ia);
+            }
+            else
+            {
+                rep += internal::rep_3ob(internal::pair_3ob(ea.z, eb.z), r);
+                if (r < internal::sk_cutoff_3ob(ea.z, eb.z))
+                    internal::fill_sk_block_3ob(ea, eb, ea.z, eb.z, x, y, z, r, H0, S, ia, ao0[b]);
+            }
         });
         charges[a] = rep;
     }
@@ -562,7 +593,7 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
     double total = repulsion;
     for (int i = 0; i < n_occ; ++i)
         total += 2 * spectrum(i);
-    energy = total * units::kHartreeInEv;
+    energy = mio ? total : total * units::kHartreeInEv;
     if (!std::isfinite(energy))
         throw std::runtime_error("DFTB0: non-finite energy");
     linalg::internal::syrk_lower('N', n_ao, n_occ, 2., H0.data(), n_ao, 0., P.data(), n_ao);
@@ -579,18 +610,21 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
     }
     for (int a = 0; a < n_at; ++a)
     {
-        charges[a] = threeob[a]->n_val;
+        charges[a] = elements[a]->n_val;
         for (int i = ao0[a]; i < ao0[a + 1]; ++i)
             charges[a] -= populations[i];
         if (!std::isfinite(charges[a]))
             throw std::runtime_error("DFTB0: non-finite Mulliken charge");
     }
     if (want_forces)
-        forces_3ob(images);
+        cluster_forces(images, elements);
 }
 
-void DFTB0::Workspace::forces_3ob(const internal::DftbImages& images)
+template <class Element>
+void DFTB0::Workspace::cluster_forces(const internal::DftbImages& images, const std::vector<const Element*>& elements)
 {
+    constexpr bool mio = std::is_same_v<Element, DftbElementRow>;
+    constexpr double to_ev_angstrom = mio ? 1. : units::kHartreePerBohrInEvPerAngstrom;
     // Recycle S for shift*P - W = 2 D D^T, D_i = sqrt(shift - eps_i) C_i.
     // The highest occupied energy bounds every weight even for mixed signs.
     const double shift = spectrum(n_occ - 1);
@@ -616,15 +650,30 @@ void DFTB0::Workspace::forces_3ob(const internal::DftbImages& images)
 #endif
         auto& row = rows[thread];
         auto& [dh, ds] = derivatives[thread];
-        const auto& ea = *threeob[a];
-        row.bonds(images, a, [&](int b, const auto& bond) {
+        const auto& ea = *elements[a];
+        row.bonds<mio>(images, a, [&](int b, const auto& bond) {
             const auto& [r, x, y, z] = bond;
-            const auto& eb = *threeob[b];
-            const double slope = internal::rep_3ob_dr(internal::pair_3ob(ea.z, eb.z), r) / r;
-            std::array force{x * slope, y * slope, z * slope};
-            if (r < internal::sk_cutoff_3ob(ea.z, eb.z))
+            const auto& eb = *elements[b];
+            double slope = 0.;
+            bool hopping = false;
+            if constexpr (mio)
             {
-                internal::fill_sk_block_deriv_3ob(ea, eb, ea.z, eb.z, x, y, z, r, dh, ds, 0, 0);
+                const internal::MioSkTable table(ea.z, eb.z);
+                slope = table.d_repulsive_dr(r) / r;
+                hopping = r < table.cutoff();
+                if (hopping)
+                    internal::MioSketchPair{ea, eb}.set_block_derivative(x, y, z, r, dh, ds, 0, 0);
+            }
+            else
+            {
+                slope = internal::rep_3ob_dr(internal::pair_3ob(ea.z, eb.z), r) / r;
+                hopping = r < internal::sk_cutoff_3ob(ea.z, eb.z);
+                if (hopping)
+                    internal::fill_sk_block_deriv_3ob(ea, eb, ea.z, eb.z, x, y, z, r, dh, ds, 0, 0);
+            }
+            std::array force{x * slope, y * slope, z * slope};
+            if (hopping)
+            {
                 // d = R_b - R_a. The transpose doubles P dH - W dS.
                 for (int j = 0; j < eb.n_ao; ++j)
                 {
@@ -652,16 +701,19 @@ void DFTB0::Workspace::forces_3ob(const internal::DftbImages& images)
             for (int k = 0; k < 3; ++k)
                 sum[k] += row.forces[a][k];
         }
-        fx[a] = sum[0] * units::kHartreePerBohrInEvPerAngstrom;
-        fy[a] = sum[1] * units::kHartreePerBohrInEvPerAngstrom;
-        fz[a] = sum[2] * units::kHartreePerBohrInEvPerAngstrom;
+        fx[a] = sum[0] * to_ev_angstrom;
+        fy[a] = sum[1] * to_ev_angstrom;
+        fz[a] = sum[2] * to_ev_angstrom;
         if (!std::isfinite(fx[a]) || !std::isfinite(fy[a]) || !std::isfinite(fz[a]))
             throw std::runtime_error("DFTB0: non-finite force");
     }
 }
 
-DFTB0::DFTB0(DftbBoundary boundary, DftbSkSet sk_set) : sk_set_(sk_set), boundary_(boundary)
+DFTB0::DFTB0(DftbBoundary boundary, DftbSkSet sk_set, int charge)
+    : sk_set_(sk_set), boundary_(boundary), charge_(charge)
 {
+    if (charge != 0 && boundary == DftbBoundary::lattice)
+        throw std::invalid_argument("DFTB0: nonzero charge requires boundary=cluster");
     if (sk_set != DftbSkSet::MioSketch && sk_set != DftbSkSet::ThreeOb)
         throw std::invalid_argument("DFTB0: invalid Slater-Koster set");
     if (sk_set == DftbSkSet::ThreeOb && boundary == DftbBoundary::lattice)
@@ -683,13 +735,15 @@ void DFTB0::set_k_points(const ATV::electronic::MonkhorstPack& points)
 
 const NeighborConsumer* DFTB0::as_neighbor_consumer() const
 {
-    return boundary_ == DftbBoundary::lattice || sk_set_ == DftbSkSet::ThreeOb ? this : nullptr;
+    return boundary_ == DftbBoundary::lattice || sk_set_ == DftbSkSet::ThreeOb || charge_ != 0 ? this : nullptr;
 }
 
 AccReal DFTB0::neighbor_cutoff() const
 {
     if (sk_set_ == DftbSkSet::ThreeOb)
         return internal::DftbImages::bond_cutoff();
+    if (charge_ != 0)
+        return internal::Dftb0Lattice::cutoff();
     return workspace_ && workspace_->lattice ? internal::Dftb0Lattice::cutoff() / workspace_->length : 0.;
 }
 
@@ -731,8 +785,8 @@ DFTB0& DFTB0::operator=(DFTB0&&) noexcept = default;
 
 void DFTB0::prepare_(const Frame& frame, bool allow_resize)
 {
-    if (!workspace_ || frame.nlocal() != workspace_->n_at || workspace_->update_basis(frame) != workspace_->n_occ ||
-        workspace_->ao0.back() != workspace_->n_ao)
+    if (!workspace_ || frame.nlocal() != workspace_->n_at ||
+        workspace_->update_basis(frame, charge_) != workspace_->n_occ || workspace_->ao0.back() != workspace_->n_ao)
     {
         if (!allow_resize)
             throw std::invalid_argument("DFTB0: basis dimensions changed, rebuild the driver before launch");
@@ -793,13 +847,21 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
     if (as_neighbor_consumer())
     {
         auto solve = [&](const LaunchContext& ctx) {
-            if (sk_set_ == DftbSkSet::ThreeOb)
+            if (!work.lattice)
             {
                 // Positions are in Å even if the driver published its list in another unit.
                 const auto* parent = ctx.runtime.exec.inherited_units;
                 const double reach = run ? cutoff_conversion(parent ? *parent : ctx.runtime.units)(neighbor_cutoff())
                                          : neighbor_cutoff();
-                work.solve_3ob(internal::DftbImages(ctx, reach), want_forces);
+                const internal::DftbImages images(ctx, reach);
+                if (sk_set_ == DftbSkSet::ThreeOb)
+                {
+                    work.solve_cluster(images, work.threeob, want_forces);
+                }
+                else
+                {
+                    work.solve_cluster(images, work.el, want_forces);
+                }
                 return;
             }
             work.energy =

@@ -321,7 +321,10 @@ std::array<double, 6> DFTB2::calc_stress(Frame& frame)
     return last_stress();
 }
 
-bool DFTB2::provides_system_stress() const { return !onsite_ && !has_hubbard_u(); }
+bool DFTB2::provides_system_stress() const
+{
+    return !onsite_ && (!has_hubbard_u() || (boundary_ == DftbBoundary::lattice && k_points_.is_gamma_only()));
+}
 
 void DFTB2::launch(const LaunchContext& ctx)
 {
@@ -530,8 +533,8 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const bool multi_k = !k_points_.is_gamma_only();
     if (onsite_ && want_stress)
         throw std::invalid_argument("DFTB2: on-site correction does not support stress");
-    if (any_u && want_stress)
-        throw std::runtime_error("DFTB2+U: stress not supported — cell virial of E_U is not implemented");
+    if (any_u && want_stress && !provides_system_stress())
+        throw std::runtime_error("DFTB2+U: stress needs boundary=lattice at Gamma");
     if (any_u && multi_k)
         throw std::runtime_error("DFTB2+U: multi-k not supported with u_eff");
 
