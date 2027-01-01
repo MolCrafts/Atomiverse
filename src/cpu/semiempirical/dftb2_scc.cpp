@@ -115,7 +115,8 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
         [&] {
             for (int a = 0; a < n_at; ++a)
             {
-                const double shift = gam.potential(dq, a) + (field ? field[a] : 0.);
+                const double shift =
+                    gam.potential(dq, a) + (field ? field[a] : 0.) + (solvent ? reaction.potential(dq, a) : 0.);
                 std::fill(shift_a.begin() + ao0[a], shift_a.begin() + ao0[a + 1], shift);
             }
             apply_shift(H0, S, shift_a, H);
@@ -123,7 +124,9 @@ SccResult DFTB2::Workspace::scc_energy_restricted(int n_at, int n_ao, int n_occ,
                 onsite->add_shift(S, ao0, 0.5, H);
         },
         [&] {
-            if (onsite)
+            // At zero temperature GBSA only needs occupied orbitals for
+            // the density and its energy-weighted counterpart.
+            if (onsite || (solvent && !filling))
             {
                 eigen->diagonalize(H, eps, [n_occ](const auto&) { return n_occ; });
             }
@@ -266,7 +269,8 @@ SccResult DFTB2::Workspace::scc_energy_unrestricted(int n_at, int n_ao, int n_al
                 shells->contract(mspin);
             for (int a = 0; a < n_at; ++a)
             {
-                const double charge_shift = gam.potential(dq, a) + (field ? field[a] : 0.);
+                const double charge_shift =
+                    gam.potential(dq, a) + (field ? field[a] : 0.) + (solvent ? reaction.potential(dq, a) : 0.);
                 for (int i = ao0[a]; i < ao0[a + 1]; ++i)
                 {
                     const double spin_shift = shells ? shells->shift[shells->ao_shell[i]] : spin_w_ev[a] * mspin[a];
@@ -497,7 +501,8 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
             weighted_density(*solution.Ca, *solution.eps_a, n_ao, solution.n_alpha, 1., Wa, scaled);
             weighted_density(*solution.Cb, *solution.eps_b, n_ao, solution.n_beta, 1., Wb, scaled);
             analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, solution.dq, solution.spin, spin_w_ev, Wa,
-                                   Wb, fx, fy, fz, with_forces, tensor, P, Pb, shells ? &*shells : nullptr, field);
+                                   Wb, fx, fy, fz, with_forces, tensor, P, Pb, shells ? &*shells : nullptr, field,
+                                   solvent ? &reaction : nullptr);
         }
         else
         {
@@ -517,7 +522,8 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, double tol, int max_ite
                 onsite->add_shift(P, ao0, -0.25, Wa);
             const auto half_density = 0.5 * P;
             analytic_forces_stress(n_at, el, ao0, type, x, y, z, f.box, gam, solution.dq, solution.spin, spin_w_ev, Wa,
-                                   Wa, fx, fy, fz, with_forces, tensor, half_density, half_density, nullptr, field);
+                                   Wa, fx, fy, fz, with_forces, tensor, half_density, half_density, nullptr, field,
+                                   solvent ? &reaction : nullptr);
         }
     };
     gradient(res, stress, nullptr);

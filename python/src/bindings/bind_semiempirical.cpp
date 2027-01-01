@@ -23,6 +23,7 @@
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/array.h>
 #include <nanobind/stl/complex.h>
+#include <nanobind/stl/map.h>
 #include <nanobind/stl/optional.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/string_view.h>
@@ -572,6 +573,16 @@ void bind_semiempirical(nb::module_& m)
     bind_last_results(dftb3);
     bind_last_scc(dftb3);
 
+    using cpu::semiempirical::GBSA;
+    nb::class_<GBSA>(m, "GBSA", "Molecular reaction field and solvent-accessible surface.")
+        .def(nb::init<double, std::map<int, double>, double, double, double>(), nb::arg("dielectric"), nb::arg("radii"),
+             nb::arg("surface_tension"), nb::arg("probe_radius") = 1.4, nb::arg("smoothing") = 0.)
+        .def_ro("dielectric", &GBSA::dielectric, "Relative solvent permittivity.")
+        .def_ro("radii", &GBSA::radii, "Intrinsic radii by atomic number [Å].")
+        .def_ro("surface_tension", &GBSA::surface_tension, "Surface free energy per area [eV/Å²].")
+        .def_ro("smoothing", &GBSA::smoothing, "Surface half-width [Å]. Zero uses exact patches.")
+        .def_ro("probe_radius", &GBSA::probe_radius, "Probe radius [Å].");
+
     using cpu::semiempirical::DftbD3;
     nb::class_<DftbD3>(m, "DftbD3",
                        "D3(BJ) dispersion of DFTB2; the defaults are the published "
@@ -692,6 +703,11 @@ void bind_semiempirical(nb::module_& m)
              "needs mio with boundary=lattice. At positive electronic temperature, changing "
              "the mesh clears the last results and SCC convergence status.")
         .def_prop_ro("k_points", &DFTB2::k_points, nb::rv_policy::copy, "Monkhorst-Pack mesh; Gamma by default.")
+        .def("set_solvation", &DFTB2::set_solvation, nb::arg("solvent").none(),
+             "Couple GBSA to the molecular SCC loop. None restores vacuum.")
+        .def_prop_ro("solvation", &DFTB2::solvation, nb::rv_policy::copy, "GBSA parameters or None.")
+        .def("last_e_gb", &DFTB2::last_e_gb, "Electrostatic reaction energy in Frame energy units.")
+        .def("last_e_surface", &DFTB2::last_e_surface, "Cavity surface energy in Frame energy units.")
         .def("set_dispersion", &DFTB2::set_dispersion, nb::arg("d3").none(),
              "Add the DFT-D3(BJ) correction with the given DftbD3 parameters; None removes it.")
         .def_prop_ro("dispersion", &DFTB2::dispersion, nb::rv_policy::copy, "DftbD3 parameters, or None.")

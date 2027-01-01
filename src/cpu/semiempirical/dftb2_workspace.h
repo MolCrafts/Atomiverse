@@ -2,6 +2,7 @@
 /// @brief State of one DFTB2 method: SCC stages, buffers, predictor history.
 #pragma once
 
+#include "dftb2_gbsa.h"
 #include "dftb2_hamiltonian.h"
 #include "dftb2_onsite.h"
 #include "dftb2_scc.h"
@@ -96,6 +97,10 @@ struct DFTB2::Workspace
 {
     using Base = cpu::Driver<ATV::scc::Phase>;
     DFTB2* owner;
+    std::optional<GBSA> solvent;
+    internal::dftb2::ReactionField reaction;
+    double e_gb = 0., e_surface = 0.;
+    void add_solvation(const Frame& frame, bool want_forces, bool want_stress);
     gpw::AtmWorkspace atm;
     gpw::D3PeriodicWorkspace periodic_d3;
     const dispersion::D3Params* dispersion_params = nullptr;
@@ -220,7 +225,7 @@ struct DFTB2::Workspace
         else
         {
             // TD-DFTB consumes the virtual orbitals too.
-            eigen->backtransform(H, owner->sk_set_ == DftbSkSet::ThreeOb || onsite ? occupied : n);
+            eigen->backtransform(H, owner->sk_set_ == DftbSkSet::ThreeOb || onsite || solvent ? occupied : n);
             internal::build_density(H, n, occupied, 2., P);
         }
     }
@@ -308,6 +313,8 @@ struct DFTB2::Workspace
     void prepare_spin(const Frame& frame)
     {
         prepare_basis(frame);
+        if (solvent)
+            reaction.reserve(frame.nlocal());
         prepare_predictor();
     }
 

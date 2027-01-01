@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -67,6 +68,16 @@ struct DftbOnsiteIntegral
     int z;                     ///< Atomic number (H, C, N or O).
     std::vector<double> uu_ha; ///< Parallel-spin integrals [Ha].
     std::vector<double> ud_ha; ///< Opposite-spin integrals [Ha].
+};
+
+/// @brief Generalized Born solvent and a solvent-accessible surface for a molecule.
+struct GBSA
+{
+    double dielectric;           ///< Relative permittivity of the solvent.
+    std::map<int, double> radii; ///< Intrinsic radii by atomic number [Å].
+    double surface_tension;      ///< Surface free energy per unit area [eV/Å²].
+    double probe_radius = 1.4;   ///< Solvent probe radius [Å].
+    double smoothing = 0.;       ///< Surface half-width [Å]. Zero uses exact spherical patches.
 };
 
 /// @brief D3(BJ) dispersion correction of `DFTB2`, with the published
@@ -181,10 +192,10 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return False for on-site corrections or for +U outside a Γ lattice.
     bool provides_system_stress() const override;
 
-    /// @brief Periodic 3ob and periodic D3 share one full image list.
+    /// @brief Molecular GBSA needs a complete list. Periodic 3ob and D3 share an image list.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
-        return neighbor_cutoff() > 0 ? this : nullptr;
+        return solvation() || neighbor_cutoff() > 0 ? this : nullptr;
     }
     /// @return Maximum range of periodic 3ob and D3 interactions [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
@@ -252,6 +263,16 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Dispersion correction.
     /// @return Its parameters; empty without one.
     [[nodiscard]] const std::optional<DftbD3>& dispersion() const { return dispersion_; }
+
+    /// @brief Couple a reaction field to the molecular charge loop.
+    /// @param solvent Dielectric and cavity parameters, or std::nullopt for vacuum.
+    void set_solvation(std::optional<GBSA> solvent);
+    /// @return Solvent parameters, empty in vacuum.
+    [[nodiscard]] const std::optional<GBSA>& solvation() const;
+    /// @return Electrostatic reaction energy at the accepted charges [Frame energy units].
+    [[nodiscard]] double last_e_gb() const;
+    /// @return Surface free energy [Frame energy units].
+    [[nodiscard]] double last_e_surface() const;
 
     /// @brief Sample the Brillouin zone.
     ///

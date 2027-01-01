@@ -2,6 +2,7 @@
 /// @brief Analytic nuclear gradient and cell stress of DFTB2 on the mio set.
 #pragma once
 
+#include "dftb2_gbsa.h"
 #include "dftb2_scc.h"
 
 #include <vector>
@@ -55,8 +56,8 @@ namespace ATV::cpu::semiempirical::internal::dftb2
 /// **Γ-PBC:** walks the same lattice images as `build_h0_s` /
 /// `repulsive_energy`, not min-image. Self-images (\(a=a\), \(T\neq0\)) exert
 /// zero nuclear force but contribute to the virial.
-/// The optional atomic field [eV] couples to the Mulliken population and
-/// enters the overlap derivative for both spins.
+/// The optional atomic field and the GBSA reaction potential [eV] couple
+/// to the Mulliken population and enter the overlap derivative for both spins.
 template <class Density>
 void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
                             const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
@@ -65,7 +66,7 @@ void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& 
                             const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx, AccReal* fy,
                             AccReal* fz, bool want_forces, double* stress_voigt /* nullable, length 6 */,
                             const Density& Pa, const Density& Pb, const internal::ShellSpin* shells = nullptr,
-                            const double* field = nullptr);
+                            const double* field = nullptr, const ReactionField* reaction = nullptr);
 
 /// Closed-form nuclear gradient for **multi-k** SCC-DFTB2 at fixed
 /// Δq and fixed Bloch densities. F = −∇E [eV/Å].

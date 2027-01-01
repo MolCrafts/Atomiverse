@@ -151,7 +151,7 @@ void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& 
                             const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx, AccReal* fy,
                             AccReal* fz, bool want_forces, double* stress_voigt /* nullable, length 6 */,
                             const Density& Pa, const Density& Pb, const internal::ShellSpin* shells,
-                            const double* field)
+                            const double* field, const ReactionField* reaction)
 {
     // In resolved mode contract_block adds ±(W m) at the two AO endpoints.
     // The charge potential remains common to every shell on the atom.
@@ -159,7 +159,8 @@ void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& 
     std::vector<double> eps_at_b(static_cast<std::size_t>(n_at), 0.0);
     for (int a = 0; a < n_at; ++a)
     {
-        const double shift = gam.potential(dq, a) + (field ? field[a] : 0.);
+        const double shift =
+            gam.potential(dq, a) + (field ? field[a] : 0.) + (reaction ? reaction->potential(dq, a) : 0.);
         const double vs = shells ? 0.0 : spin_w_ev[static_cast<std::size_t>(a)] * mspin[static_cast<std::size_t>(a)];
         eps_at_a[static_cast<std::size_t>(a)] = shift + vs;
         eps_at_b[static_cast<std::size_t>(a)] = shift - vs;
@@ -285,7 +286,8 @@ template void analytic_forces_stress(int n_at, const std::vector<const DftbEleme
                                      const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx,
                                      AccReal* fy, AccReal* fz, bool want_forces, double* stress_voigt,
                                      const linalg::RealMatrix& Pa, const linalg::RealMatrix& Pb,
-                                     const internal::ShellSpin* shells, const double* field);
+                                     const internal::ShellSpin* shells, const double* field,
+                                     const ReactionField* reaction);
 template void analytic_forces_stress(int n_at, const std::vector<const DftbElementRow*>& el,
                                      const std::vector<int>& ao0, const int* type, const StorageReal* x,
                                      const StorageReal* y, const StorageReal* z, const cpu::Box& box,
@@ -294,7 +296,7 @@ template void analytic_forces_stress(int n_at, const std::vector<const DftbEleme
                                      const linalg::RealMatrix& Wa, const linalg::RealMatrix& Wb, AccReal* fx,
                                      AccReal* fy, AccReal* fz, bool want_forces, double* stress_voigt,
                                      const HalfDensity& Pa, const HalfDensity& Pb, const internal::ShellSpin* shells,
-                                     const double* field);
+                                     const double* field, const ReactionField* reaction);
 
 namespace
 {

@@ -365,6 +365,7 @@ scf.dhf-gaunt,hartree-fock/dhf-gaunt
 scf.romp2-gradient,post-hf/romp2-gradient
 scf.rks-d4,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces
 scf.uks-d4,dft/molecular-pbe-rks-and-uks-with-d4-energy-and-analytic-forces
+semiempirical.dftb2-gbsa,semiempirical/dftb2-molecular-gbsa
 semiempirical.dftb2-onsite,semiempirical/on-site-correction
 potentials.angle-cosine-shift-exp,force-fields/exponentially-shifted-cosine-angle-cosine-shift-exp
 md.nph,molecular-dynamics/nph-lammps-fix-nph
