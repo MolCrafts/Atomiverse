@@ -743,6 +743,7 @@ struct GFN2::Evaluation
     internal::Strain strain{};
     double rep = 0;
 
+    void lattice_positions(const Frame& frame);
     void periodic_geometry();
     template <bool derivative>
     void electrostatics();
@@ -2077,6 +2078,54 @@ void GFN2::Evaluation::gradient()
     }
 }
 
+// The finite r^-5 charge tail uses a single cell of representatives.
+// Only a cluster spanning less than half a period in all three directions
+// has a unique contiguous image up to translation. For a crystal, including
+// a layer or chain, keep the primary-cell origin on every axis. Moving just
+// one projection changes which terms enter the finite three-dimensional sum.
+// Only the Ewald coordinates change. The full list owns the real-space images.
+void GFN2::Evaluation::lattice_positions(const Frame& frame)
+{
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    const auto& box = frame.box;
+    const auto origin = box.to_fractional({x[0], y[0], z[0]});
+    Vec3 lower = Vec3::zeros();
+    Vec3 upper = Vec3::zeros();
+    for (std::size_t a = 0; a < nat; ++a)
+    {
+        const auto s = box.to_fractional({x[a], y[a], z[a]});
+        for (int d = 0; d < 3; ++d)
+        {
+            xyz[a][d] = s[d];
+            const double offset = std::remainder(s[d] - origin[d], 1.);
+            lower[d] = std::min(lower[d], offset);
+            upper[d] = std::max(upper[d], offset);
+        }
+    }
+    // A point on a skew face can wrap to 1 - roundoff instead of 0.
+    constexpr double roundoff = 16 * std::numeric_limits<double>::epsilon();
+    const Vec3 extent = upper - lower;
+    const bool compact = std::max({extent[0], extent[1], extent[2]}) < 0.5 - roundoff;
+    for (auto& r : xyz)
+    {
+        for (int d = 0; d < 3; ++d)
+        {
+            if (compact)
+            {
+                r[d] = std::remainder(r[d] - origin[d], 1.);
+            }
+            else
+            {
+                r[d] -= std::floor(r[d] + roundoff);
+            }
+        }
+        const auto point = box.to_cartesian({r[0], r[1], r[2]}) * (angstrom * kBohr);
+        r = {point[0], point[1], point[2]};
+    }
+}
+
 void GFN2::Evaluation::periodic_geometry()
 {
     dispersion->reset(Z);
@@ -2182,7 +2231,7 @@ double GFN2::Evaluation::periodic_aes(const Moments& q)
 
 // Outside 40 Bohr the erfc part is below 2e-12. Complete the two
 // algebraic tails on the Ewald translation grids, separately from the
-// neighbor sum. The 1/r^5 remainder uses the original cell origin.
+// neighbor sum. The 1/r^5 remainder uses one common cell of representatives.
 // The multipole remainder uses a normalized partition over the closest
 // images. All origins have the same inner sphere, whose weight is one.
 template <bool derivative>
@@ -2658,19 +2707,22 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx)
     if (n_at != ctx.frame.nlocal())
         throw std::logic_error("GFN2: rebuild after a basis size change");
     std::copy_n(ctx.frame.span(kAtom_atomic_number).data(), n_at, Z.begin());
-    const auto xA = ctx.frame.span(kAtom_x);
-    const auto yA = ctx.frame.span(kAtom_y);
-    const auto zA = ctx.frame.span(kAtom_z);
-    for (int a = 0; a < n_at; ++a)
-    {
-        xyz[static_cast<std::size_t>(a)] = {static_cast<double>(xA[a]) * angstrom * kBohr,
-                                            static_cast<double>(yA[a]) * angstrom * kBohr,
-                                            static_cast<double>(zA[a]) * angstrom * kBohr};
-    }
-
     if (lattice)
     {
         lattice->update(ctx);
+        lattice_positions(ctx.frame);
+    }
+    else
+    {
+        const auto xA = ctx.frame.span(kAtom_x);
+        const auto yA = ctx.frame.span(kAtom_y);
+        const auto zA = ctx.frame.span(kAtom_z);
+        for (int a = 0; a < n_at; ++a)
+        {
+            xyz[static_cast<std::size_t>(a)] = {static_cast<double>(xA[a]) * angstrom * kBohr,
+                                                static_cast<double>(yA[a]) * angstrom * kBohr,
+                                                static_cast<double>(zA[a]) * angstrom * kBohr};
+        }
     }
     assign_basis();
     if (solvent)
