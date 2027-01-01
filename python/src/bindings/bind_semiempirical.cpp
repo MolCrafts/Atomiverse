@@ -177,6 +177,11 @@ void bind_gfn1(nb::module_& m, const char* name, const char* device)
     bind_last_thermal(cls);
     if constexpr (std::is_same_v<Method, cpu::semiempirical::GFN1>)
     {
+        cls.def("set_solvation", &Method::set_solvation, nb::arg("model").none(),
+                "Use an ALPB solvent during SCC or None for vacuum.")
+            .def_prop_ro("solvation", &Method::solvation)
+            .def("last_solvation_energy", &Method::last_solvation_energy,
+                 "Solvent free energy at the accepted density in Frame units.");
         cls.def(
                "last_orbital_energies",
                [](const Method& method) { return to_vector_array(method.last_orbital_energies()); },
@@ -287,6 +292,9 @@ void bind_semiempirical(nb::module_& m)
     using cpu::semiempirical::TdDftbResult;
     using cpu::semiempirical::basis_data::DftbSpinConstant;
 
+    nb::class_<cpu::semiempirical::ALPB>(m, "ALPB", "Implicit solvent in the equal-volume standard state.")
+        .def(nb::init<std::string_view>(), nb::arg("solvent"))
+        .def_prop_ro("solvent", &cpu::semiempirical::ALPB::solvent);
     bind_energy_result(m);
     bind_gfn1<cpu::semiempirical::GFN1, cpu::Component>(m, "GFN1", "cpu");
 #ifdef ATV_HAS_CUDA
@@ -672,6 +680,8 @@ void bind_semiempirical(nb::module_& m)
              "uses the diagonal of the highest occupied shell (H W_ss, C/N/O "
              "W_pp); shell_resolved uses the full matrices, for open-shell mio "
              "clusters. u_eff is the DFTB+U parameter per atomic number [eV], for "
+             "mio at 0 K. For calc_stress with u_eff use a lattice at Gamma. "
+             "The stress includes the response of the SCC charges. For clusters use "
              "mio at Gamma without stress. An omitted argument is off.")
         .def_prop_ro("spin_w_ha", &DFTB2::spin_w_ha, "Spin constants per element [Hartree].")
         .def_prop_ro("shell_resolved_spin", &DFTB2::shell_resolved_spin,
