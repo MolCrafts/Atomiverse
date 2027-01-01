@@ -216,13 +216,9 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return False for on-site corrections or for +U outside a Γ lattice.
     bool provides_system_stress() const override;
 
-    /// @brief GBSA, shell SCC, open-shell 3ob and D4 need a full list spanning the molecule.
+    /// @brief GBSA, shell SCC, mio P/S, open-shell 3ob and D4 need a full list spanning the molecule.
     ///        Periodic 3ob and D3 share one full image list.
-    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
-    {
-        const bool spin_3ob = sk_set_ == DftbSkSet::ThreeOb && multiplicity_ > 1;
-        return solvation() || shell_resolved_scc_ || spin_3ob || d4() || neighbor_cutoff() > 0 ? this : nullptr;
-    }
+    [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override;
     /// @return Maximum range of periodic 3ob and D3 interactions [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
     /// @return Both orientations of each image bond.

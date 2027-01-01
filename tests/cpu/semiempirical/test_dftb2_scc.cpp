@@ -404,3 +404,26 @@ TEST(DFTB2, CalcForcesMioPhosphorusAndSulfur)
               {1, {5.1, -1.05, 2.95}, 0.02928485890, {-0.10069384313, -0.14608438824, 0.06721767875}},
           });
 }
+
+TEST(DFTB2, LaunchMioSulfurNeedsFullMolecularRows)
+{
+    cpu::Frame frame(3);
+    frame.box = cpu::Box::cubic(12.);
+    frame.span(kAtom_atomic_number)[0] = 16;
+    frame.span(kAtom_atomic_number)[1] = frame.span(kAtom_atomic_number)[2] = 1;
+    frame.span(kAtom_x)[1] = 1.34;
+    frame.span(kAtom_y)[2] = 1.31;
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    cpu::Context ctx;
+    method.build({ctx, frame});
+    ASSERT_NE(method.as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(method.neighbor_list_mode(), cpu::NeighborListMode::Full);
+    EXPECT_THROW(method.launch({ctx, frame}), std::invalid_argument);
+    cpu::FramePairs short_list(frame, 1.5, cpu::NeighborListMode::Full);
+    ctx.md.full_pair_list = short_list.context().runtime.md.full_pair_list;
+    EXPECT_THROW(method.launch({ctx, frame}), std::invalid_argument);
+    cpu::FramePairs full_list(frame, 2., cpu::NeighborListMode::Full);
+    ctx.md.full_pair_list = full_list.context().runtime.md.full_pair_list;
+    method.launch({ctx, frame});
+    EXPECT_TRUE(method.converged());
+}
