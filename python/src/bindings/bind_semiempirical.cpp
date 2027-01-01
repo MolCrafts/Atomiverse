@@ -560,6 +560,20 @@ void bind_semiempirical(nb::module_& m)
     bind_last_results(dftb3);
     bind_last_scc(dftb3);
 
+    using cpu::semiempirical::DftbD4;
+    nb::class_<DftbD4>(m, "DftbD4",
+                       "Molecular D4(BJ) with EEQ2019 charges summing to DFTB2.charge. "
+                       "Use method.set_dispersion(DftbD4(...)) to replace D3. "
+                       "Omitted coefficients use the mio or 3ob fit for the selected terms.")
+        .def(nb::init<bool, double, std::optional<double>, std::optional<double>, std::optional<double>>(),
+             nb::arg("three_body") = false, nb::arg("s6") = 1., nb::arg("s8").none() = nb::none(),
+             nb::arg("a1").none() = nb::none(), nb::arg("a2").none() = nb::none())
+        .def_ro("three_body", &DftbD4::three_body, "Include neutral ATM triples (s9=1).")
+        .def_ro("s6", &DftbD4::s6, "C6 scale (dimensionless).")
+        .def_ro("s8", &DftbD4::s8, "C8 scale (dimensionless).")
+        .def_ro("a1", &DftbD4::a1, "BJ radius scale (dimensionless).")
+        .def_ro("a2", &DftbD4::a2, "BJ radius offset [Bohr].");
+
     using cpu::semiempirical::DftbD3;
     nb::class_<DftbD3>(m, "DftbD3",
                        "D3(BJ) dispersion of DFTB2; the defaults are the published "
@@ -673,6 +687,9 @@ void bind_semiempirical(nb::module_& m)
              "needs mio with boundary=lattice. At positive electronic temperature, changing "
              "the mesh clears the last results and SCC convergence status.")
         .def_prop_ro("k_points", &DFTB2::k_points, nb::rv_policy::copy, "Monkhorst-Pack mesh; Gamma by default.")
+        .def(
+            "set_dispersion", [](DFTB2& self, DftbD4 d4) { self.set_dispersion(d4); }, nb::arg("d4"),
+            "Replace any previous correction with molecular D4(BJ). Read resolved parameters from dispersion.")
         .def("set_dispersion", &DFTB2::set_dispersion, nb::arg("d3").none(),
              "Add the DFT-D3(BJ) correction with the given DftbD3 parameters; None removes it.")
         .def_prop_ro("dispersion", &DFTB2::dispersion, nb::rv_policy::copy, "DftbD3 parameters, or None.")

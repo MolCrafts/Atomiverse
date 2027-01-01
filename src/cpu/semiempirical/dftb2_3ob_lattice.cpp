@@ -16,9 +16,9 @@ namespace ATV::cpu::semiempirical
 {
 AccReal DFTB2::neighbor_cutoff() const
 {
-    const double d3 = dispersion_ && dispersion_->periodic ? dispersion_->cutoff : 0.;
+    const double d3_cutoff = d3() && d3()->periodic ? d3()->cutoff : 0.;
     if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice)
-        return d3;
+        return d3_cutoff;
     // The driver asks before the species are known. Bound every ordered pair.
     static const double reach = [] {
         const auto& softest =
@@ -26,7 +26,7 @@ AccReal DFTB2::neighbor_cutoff() const
         return std::max(internal::DftbImages::bond_cutoff(),
                         internal::GammaLattice::short_range_cutoff(softest.hubbard_u * units::kHartreeInEv));
     }();
-    return std::max({reach, ewald_cutoff_, d3});
+    return std::max({reach, ewald_cutoff_, d3_cutoff});
 }
 
 double internal::DftbImages::bond_cutoff()

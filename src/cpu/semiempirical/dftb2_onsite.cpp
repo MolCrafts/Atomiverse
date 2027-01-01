@@ -17,7 +17,7 @@ void DFTB2::set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>>
     if (rows)
     {
         if (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster || multiplicity_ != 1 ||
-            electronic_temperature_ > 0 || has_hubbard_u() || (dispersion_ && dispersion_->periodic))
+            electronic_temperature_ > 0 || has_hubbard_u() || (d3() && d3()->periodic))
         {
             throw std::invalid_argument(
                 "DFTB2: on-site correction needs a restricted mio cluster at 0 K without u_eff or periodic D3");

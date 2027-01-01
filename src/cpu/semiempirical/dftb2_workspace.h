@@ -101,9 +101,9 @@ struct DFTB2::Workspace
     const dispersion::D3Params* dispersion_params = nullptr;
     void prepare_dispersion(const Frame& frame)
     {
-        if (!owner->dispersion_)
+        if (!owner->d3())
             return;
-        const DftbD3 d3 = *owner->dispersion_;
+        const DftbD3 d3 = *owner->d3();
         // The compact table lacks C and N. Complete the ordered SK pairs once
         // from the full reference states.
         static const auto params = [] {

@@ -1,8 +1,12 @@
 /// @file src/cpu/semiempirical/dftb2_dispersion.cpp
-/// @brief Additive D3(BJ) dispersion of DFTB2.
+/// @brief Additive D3(BJ) and D4(BJ) dispersion of DFTB2.
+#include "dftb2_dispersion.h"
 #include "dftb2_workspace.h"
 
+#include "../scf/internal/d4_neighbors.h"
+#include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <optional>
 #include <stdexcept>
@@ -13,9 +17,68 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 
 namespace ATV::cpu::semiempirical
 {
+
+double internal::dftb2::add_d4(const DFTB2& method, const Frame& f, const LaunchContext* mounted,
+                               std::array<std::vector<AccReal>, 3>* forces, std::array<double, 6>* stress)
+{
+    const auto& d4 = std::get<DftbD4>(method.dispersion().value());
+    const int n = f.nlocal();
+    const auto* species = f.span(kAtom_atomic_number).data();
+    const std::vector<int> numbers(species, species + n);
+    std::vector<std::array<double, 3>> positions(n);
+    std::optional<Frame> molecule;
+    std::optional<FramePairs> snapshot;
+    if (!mounted)
+        molecule.emplace(n); // No periodic copies, even in a wrapping box.
+    double reach = 0.;
+    const std::array keys{kAtom_x, kAtom_y, kAtom_z};
+    for (int d = 0; d < 3; ++d)
+    {
+        const auto* x = f.span(keys[d]).data();
+        for (int i = 0; i < n; ++i)
+            positions[i][d] = (static_cast<double>(x[i]) - x[0]) * units::kAngstromInBohr;
+        if (molecule && n > 0)
+        {
+            std::copy_n(x, n, molecule->span(keys[d]).data());
+            const auto [lo, hi] = std::minmax_element(x, x + n);
+            reach = std::hypot(reach, static_cast<double>(*hi) - *lo);
+        }
+    }
+    if (molecule)
+        snapshot.emplace(*molecule, reach + 1., NeighborListMode::Full);
+    const auto* list = mounted ? mounted->runtime.md.full_pair_list : snapshot->context().runtime.md.full_pair_list;
+    if (!list)
+        throw std::runtime_error("DFTB2 D4 requires a full NeighborList spanning the molecule");
+
+    scf::internal::D4Parameters damping;
+    damping.set_damping(d4.s6, *d4.s8, *d4.a1, *d4.a2);
+    damping.set_charge(method.charge());
+    damping.set_three_body(d4.three_body ? 1. : 0.);
+    const auto result = scf::internal::molecular_d4(numbers, positions, *list, damping);
+    if (forces)
+    {
+        for (int i = 0; i < n; ++i)
+            for (int d = 0; d < 3; ++d)
+                (*forces)[d][i] += result.forces[i][d] * units::kHartreeInEv * units::kAngstromInBohr;
+    }
+    if (stress)
+    {
+        const double volume = f.box.volume();
+        if (!(volume > 0.))
+            throw std::runtime_error("DFTB2 D4: non-positive box volume for stress");
+        std::array<double, 6> virial{};
+        for (int i = 0; i < n; ++i)
+            scf::internal::add_dyad(virial, result.forces[i], positions[i]);
+        for (std::size_t k = 0; k < virial.size(); ++k)
+            (*stress)[k] += virial[k] * units::kHartreeInEv / volume;
+    }
+    return result.energy * units::kHartreeInEv;
+}
 
 /// Grimme D3(BJ), which depends on the geometry alone. Adds its forces and
 /// stress to the results.
