@@ -163,7 +163,7 @@ struct DftbD3
 /// `cpu::Semiempirical` (the Component identity) must be the FIRST base: the Python binding upcasts
 /// without a pointer adjustment, so the `Component` subobject must sit at offset zero.
 ///
-/// The SCC tolerance bounds the change in every atomic charge, active spin
+/// The SCC tolerance bounds the change in every active charge site, spin
 /// and independent on-site population matrix element [e]. The default cap
 /// is 50 iterations and the default mixing fraction β is 0.3. Hydrogen-bonded
 /// systems can fail to converge for β ≳ 0.7.
@@ -181,10 +181,10 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return False for +U, whose cell derivative is not implemented.
     bool provides_system_stress() const override;
 
-    /// @brief Periodic 3ob and periodic D3 share one full image list.
+    /// @brief Molecular shell SCC needs a full list spanning the molecule. Periodic 3ob and D3 share one full image list.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
-        return neighbor_cutoff() > 0 ? this : nullptr;
+        return shell_resolved_scc_ || neighbor_cutoff() > 0 ? this : nullptr;
     }
     /// @return Maximum range of periodic 3ob and D3 interactions [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
@@ -278,6 +278,16 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Current on-site table.
     /// @return Shell integrals [Ha], or nullopt when disabled.
     [[nodiscard]] const std::optional<std::vector<DftbOnsiteIntegral>>& onsite_correction() const { return onsite_; }
+
+    /// @brief Resolve molecular mio SCC fluctuations by valence shell.
+    /// @param enabled Mix s and p populations separately using mio-1-1 Hubbard
+    ///        energies and neutral occupations. Independent of spin resolution.
+    void set_shell_resolved_scc(bool enabled);
+    /// @return Whether SCC mixes one fluctuation per shell.
+    [[nodiscard]] bool shell_resolved_scc() const { return shell_resolved_scc_; }
+    /// @brief Gross Mulliken electron populations, in atom order and then s, p.
+    /// @return Populations [e], s only for H. Empty without a shell SCC result.
+    [[nodiscard]] const std::vector<double>& last_shell_populations() const { return last_shell_populations_; }
 
     /// @brief Set the on-site parameters that go with the spin and Hubbard terms.
     ///
@@ -585,6 +595,8 @@ class DFTB2 : public cpu::Semiempirical,
     ATV::electronic::MonkhorstPack k_points_;
     std::vector<basis_data::DftbSpinConstant> spin_w_ha_;
     bool shell_resolved_spin_ = false;
+    bool shell_resolved_scc_ = false;
+    std::vector<double> last_shell_populations_;
     std::array<double, 96> u_eff_{};
     std::optional<std::vector<DftbOnsiteIntegral>> onsite_;
     std::unique_ptr<Workspace> workspace_;
