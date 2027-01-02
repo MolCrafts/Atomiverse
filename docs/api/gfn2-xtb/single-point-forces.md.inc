@@ -1,6 +1,6 @@
 ## Single point with forces
 
-Use an isolated molecule containing H, B, C, N, O, F, P, S and Cl in any
+Use an isolated molecule containing H, Li, B, C, N, O, F, Na, P, S, Cl, Br and I in any
 combination. Supply atomic numbers and positions in Å. For wrapped coordinates,
 supply image flags so the molecule can be reconstructed across cell faces.
 The defaults are a neutral molecule

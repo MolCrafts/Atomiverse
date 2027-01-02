@@ -17,6 +17,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
 
 namespace atv_test::semiempirical
 {
@@ -169,7 +170,9 @@ void expect_scc_converges_on_water(Method& method)
 {
     using namespace ATV;
     Frame f = make_water();
-    cpu::Context ctx;
+    f.box = cpu::Box{};
+    cpu::FramePairs pairs(f, 3., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     method.set_convergence(1e-8);
     method.build({ctx, f});
     method.launch({ctx, f, 0, 0, false});

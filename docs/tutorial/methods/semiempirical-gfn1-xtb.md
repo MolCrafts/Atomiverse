@@ -11,6 +11,14 @@ and repulsion to 25 Bohr. Dispersion switches smoothly to zero between
 49.95 and 50 Bohr. The long-range shell Coulomb interaction remains active
 beyond both distances. These limits also apply to the analytic forces.
 
+For a molecule, `calc_energy`, `calc_forces` and `single_point` register a
+full neighbor list. When mounting the method on a CPU driver, call
+`set_neighbor` with a cutoff larger than the longest distance between
+atoms throughout the run, including any displacements for a Hessian.
+Measure distances on the unwrapped molecule in the driver's length unit.
+The skin is extra space for motion. Missing partners cause an error before
+the method writes energy, charges or forces.
+
 ## Phosphorus and sulfur
 
 For an isolated molecule, pass atomic numbers and Cartesian coordinates in Å.
@@ -622,6 +630,7 @@ Isolated H₂O, **off-equilibrium** so \(\|F\|\neq 0\), closed shell,
 cpu::semiempirical::GFN1 gfn1;       // charge 0, multiplicity 1
 cpu::Evaluate eval;
 eval.set_units("metal");             // Å, eV
+eval.set_neighbor(cpu::NeighborList<>{3.0, 0.3});  // cutoff and skin in Å
 eval.on(evaluate::Phase::evaluate).add_ref(gfn1);
 eval.build();
 eval.run(frame);

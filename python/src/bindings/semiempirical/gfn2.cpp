@@ -19,8 +19,8 @@ void bind_gfn2(nb::module_& m)
         m, "GFN2",
         "Open shells at finite temperature use separate alpha and beta chemical potentials. "
         "Set electronic_temperature [K] for Helmholtz free energy, forces and periodic stress. Default: "
-        "H/B/C/N/O/F/P/S/Cl/Br/I GFN2-xTB at 0 K. B, Cl, Br and I require an isolated molecule without solvation "
-        "or spin polarization. Set multiplicity to one plus the number of unpaired electrons. "
+        "H/Li/B/C/N/O/F/Na/P/S/Cl/Br/I GFN2-xTB at 0 K. Li, B, Na, Cl, Br and I require an isolated molecule "
+        "without solvation or spin polarization. Set multiplicity to one plus the number of unpaired electrons. "
         "Standalone calls supply neighbors. On a driver, register a NeighborList whose cutoff in run units "
         "covers every unwrapped molecular distance at every step, excluding skin. "
         "Use positive skin at equality or give the cutoff extra margin. "
@@ -49,6 +49,21 @@ void bind_gfn2(nb::module_& m)
              "Replace the static Cartesian electric field [Eh/(e·Bohr)] at the input coordinate origin. "
              "Pass (0, 0, 0) to remove it. Nonzero fields require cluster boundary.")
         .def_prop_ro("electric_field", &GFN2::electric_field, "Uniform electric field [Eh/(e·Bohr)], initially zero.");
+    gfn2.def(
+            "last_density_matrix",
+            [](const GFN2& method) {
+                const auto p = method.last_density_matrix();
+                return to_matrix_array({p.data(), p.size()}, p.shape()[0], p.shape()[1]);
+            },
+            "Copy of the converged molecular AO density [e], summed over spins in overlap order.")
+        .def(
+            "last_overlap_matrix",
+            [](const GFN2& method) {
+                const auto& s = method.last_overlap_matrix();
+                return to_matrix_array({s.data(), s.size()}, s.shape()[0], s.shape()[1]);
+            },
+            "Copy of the dimensionless molecular AO overlap in Frame order, then s, x, y, z, "
+            "x²−y², x²+y²−2z², xy, xz, yz for the shells present.");
     bind_last_bond_orders(gfn2);
     gfn2.def("set_solvation", &GFN2::set_solvation, nb::arg("model").none(),
              "Use ALPB or fitted GBSA during molecular SCC, CPCMX for energies with integer occupations, "

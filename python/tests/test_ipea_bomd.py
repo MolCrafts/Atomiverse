@@ -24,6 +24,7 @@ def water():
     method = atv.semiempirical.IPEA()
     driver = atv.md.MD(units="metal")
     driver.set_integrator(atv.md.integrator.VelocityVerlet(1e-4))
+    driver.set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))
     driver.set_evaluator(method)
     return frame, method, driver
 

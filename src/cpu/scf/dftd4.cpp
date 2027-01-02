@@ -105,23 +105,17 @@ double trapzd(const std::array<double, kD4NFreq>& pol)
     return s;
 }
 
-double zeta(double a, double c, double qref, double qmod)
+// At qmod = Zeff + q -> 0+, the inner exponential vanishes faster
+// than qmod squared. The saturated scale exp(a) therefore has zero slope.
+double zeta(double a, double c, double qref, double qmod, double* derivative = nullptr)
 {
-    if (qmod < 0.0)
-        return std::exp(a);
-    return std::exp(a * (1.0 - std::exp(c * (1.0 - qref / qmod))));
-}
-
-/// @brief ∂zeta/∂qmod (0 when qmod < 0, where zeta is clamped).
-double dzeta_dqmod(double a, double c, double qref, double qmod)
-{
-    if (qmod < 0.0)
-        return 0.0;
-    const double z = zeta(a, c, qref, qmod);
-    const double expc = std::exp(c * (1.0 - qref / qmod));
-    // u = a (1 − exp(c(1 − qref/qmod))); du/dqmod = −a c qref/qmod² · expc
-    const double du = -a * c * (qref / (qmod * qmod)) * expc;
-    return z * du;
+    const double expc = qmod <= 0. ? 0. : std::exp(c * (1. - qref / qmod));
+    const double value = std::exp(a * (1. - expc));
+    if (derivative)
+    {
+        *derivative = expc == 0. ? 0. : value * (-a * c * (qref / (qmod * qmod)) * expc);
+    }
+    return value;
 }
 
 double weight_cn(double wf, double cn, double cnref)
@@ -279,6 +273,15 @@ ReferenceCharge reference_charge(D4Reference model, int z, int ir)
         static_assert(std::ssize(states) == kD4NRef[1]);
         return states[ir - 1];
     }
+    case 3: {
+        static constexpr ReferenceCharge states[] = {
+            {0.0, 0.0},
+            {0.35924680736483, -0.35924680736483},
+            {0.60553105026862, -0.60553105026862},
+        };
+        static_assert(std::ssize(states) == kD4NRef[3]);
+        return states[ir - 1];
+    }
     case 5: {
         static constexpr ReferenceCharge states[] = {
             {-1e-14, 0.0},
@@ -333,6 +336,15 @@ ReferenceCharge reference_charge(D4Reference model, int z, int ir)
         static_assert(std::ssize(states) == kD4NRef[9]);
         return states[ir - 1];
     }
+    case 11: {
+        static constexpr ReferenceCharge states[] = {
+            {0.0, 0.0},
+            {0.44612149004129, -0.44612149004129},
+            {0.69570459023927, -0.69570459023927},
+        };
+        static_assert(std::ssize(states) == kD4NRef[11]);
+        return states[ir - 1];
+    }
     case 15: {
         static constexpr ReferenceCharge states[] = {
             {-2e-14, 0.0},
@@ -377,7 +389,7 @@ ReferenceCharge reference_charge(D4Reference model, int z, int ir)
         return states[ir - 1];
     }
     default:
-        throw std::runtime_error("GFN2 D4 requires H/B/C/N/O/F/P/S/Cl/Br/I reference systems");
+        throw std::runtime_error("GFN2 D4 requires H/Li/B/C/N/O/F/Na/P/S/Cl/Br/I reference systems");
     }
 }
 
@@ -937,6 +949,19 @@ void atomic_c6(const ReferenceStates& refs, const std::vector<int>& Z, const std
     }
 }
 
+// The BJ damping denominators share the same critical radius.
+struct DampingPowers
+{
+    double sixth, eighth;
+};
+
+DampingPowers damping_powers(double radius)
+{
+    const double square = radius * radius;
+    const double fourth = square * square;
+    return {fourth * square, fourth * fourth};
+}
+
 double disp2(const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos, const double cell[3],
              bool periodic, const std::vector<std::vector<double>>& c6, double s6, double s8, double a1, double a2,
              double disp2_cut)
@@ -955,7 +980,7 @@ double disp2(const std::vector<int>& Z, const std::vector<std::array<double, 3>>
             const int zi = Z[static_cast<std::size_t>(i)];
             const int zj = Z[static_cast<std::size_t>(j)];
             const double rrij = 3.0 * kD4R4r2[static_cast<std::size_t>(zi)] * kD4R4r2[static_cast<std::size_t>(zj)];
-            const double r0ij = a1 * std::sqrt(rrij) + a2;
+            const auto r0 = damping_powers(a1 * std::sqrt(rrij) + a2);
             const double c6ij = c6[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)];
             for (const auto& t : trans)
             {
@@ -965,8 +990,8 @@ double disp2(const std::vector<int>& Z, const std::vector<std::array<double, 3>>
                 const double r2 = dx * dx + dy * dy + dz * dz;
                 if (r2 > cut2 || r2 < 1.0e-24)
                     continue;
-                const double t6 = 1.0 / (r2 * r2 * r2 + std::pow(r0ij, 6));
-                const double t8 = 1.0 / (r2 * r2 * r2 * r2 + std::pow(r0ij, 8));
+                const double t6 = 1.0 / (r2 * r2 * r2 + r0.sixth);
+                const double t8 = 1.0 / (r2 * r2 * r2 * r2 + r0.eighth);
                 const double edisp = s6 * t6 + s8 * rrij * t8;
                 // Total energy contribution for this (pair, T): i!=j: full
                 // -c6*edisp; i==j: half (0.5 partition).
@@ -1015,8 +1040,13 @@ AtmTerm atm_term(double r2ij, double r2jk, double r2ik, double r0, double c9, do
 
     const double u = std::pow(r0 / r1, alp / 3.0);
     const double fdmp = 1.0 / (1.0 + 6.0 * u);
-    const double P = (r2ij + r2jk - r2ik) * (r2ij - r2jk + r2ik) * (-r2ij + r2jk + r2ik);
-    const double ang = 0.375 * P / r5 + 1.0 / r3;
+    const double a = r2ij + r2jk - r2ik;
+    const double b = r2ij - r2jk + r2ik;
+    const double c = -r2ij + r2jk + r2ik;
+    const double P = a * b * c;
+    const double angular_scale = 0.375 / r5;
+    const double inverse_cube = 1. / r3;
+    const double ang = angular_scale * P + inverse_cube;
     const double rr = ang * fdmp;
     // Per-atom: energy_i -= dE/3 with dE = rr*c9*triple
     // → total E += -rr*c9*triple
@@ -1028,27 +1058,18 @@ AtmTerm atm_term(double r2ij, double r2jk, double r2ik, double r0, double c9, do
     const double e_t = raw * weight;
     if (!derivatives)
         return {e_t, 0., 0., 0.};
-    // E_t = G·ang·fdmp with G = −c9·triple, over the
-    // squared edges x=r²ij, y=r²jk, z=r²ik.
-    // ∂fdmp/∂x = fdmp²·u·alp/x (u shrinks with r1).
-    // ang = 0.375·P/r5 + 1/r3 with symmetric
-    // P = (x+y−z)(x−y+z)(−x+y+z):
-    // ∂P/∂x = 2xy + 2xz − 3x² + y² + z² − 2yz.
-    const double G = -c9 * triple;
-    const double x = r2ij;
-    const double y = r2jk;
-    const double z = r2ik;
-    const double dP_dx = 2.0 * x * y + 2.0 * x * z - 3.0 * x * x + y * y + z * z - 2.0 * y * z;
-    const double dP_dy = 2.0 * y * x + 2.0 * y * z - 3.0 * y * y + x * x + z * z - 2.0 * x * z;
-    const double dP_dz = 2.0 * z * x + 2.0 * z * y - 3.0 * z * z + x * x + y * y - 2.0 * x * y;
-    auto dE_dr2 = [&](double dP_de, double e) {
-        const double dang = 0.375 * (dP_de - 2.5 * P / e) / r5 - 1.5 / (e * r3);
-        const double dfdmp = fdmp * fdmp * u * alp / e;
-        return G * (dang * fdmp + ang * dfdmp) * weight;
-    };
-    const double dij = dE_dr2(dP_dx, x) + raw * ij.dr2 * jk.weight * ik.weight;
-    const double djk = dE_dr2(dP_dy, y) + raw * jk.dr2 * ik.weight * ij.weight;
-    const double dik = dE_dr2(dP_dz, z) + raw * ik.dr2 * ij.weight * jk.weight;
+    // For any squared edge x, the radial derivatives of r^-5, r^-3
+    // and the damping share a factor 1/x. Only d(abc)/dx depends on
+    // which edge we differentiate. Here r is the product of edge lengths.
+    const double scale = -c9 * triple * fdmp * weight;
+    const double angular = scale * angular_scale;
+    const double radial = e_t * (alp * u * fdmp - 2.5) + scale * inverse_cube;
+    const double ab = a * b;
+    const double ac = a * c;
+    const double bc = b * c;
+    const double dij = angular * (bc + ac - ab) + radial / r2ij + raw * ij.dr2 * jk.weight * ik.weight;
+    const double djk = angular * (bc - ac + ab) + radial / r2jk + raw * jk.dr2 * ik.weight * ij.weight;
+    const double dik = angular * (ac - bc + ab) + radial / r2ik + raw * ik.dr2 * ij.weight * jk.weight;
     return {e_t, dij, djk, dik};
 }
 
@@ -1345,8 +1366,8 @@ void ReferenceWeights::update(const ReferenceStates& refs, const std::vector<int
             }
             const double qreff = refs.reference(zi, ir).charge;
             const double qmod = qi + zi_eff;
-            const double zval = zeta(ga, gi, qreff, qmod);
-            const double dz = dzeta_dqmod(ga, gi, qreff, qmod);
+            double dz = 0.;
+            const double zval = zeta(ga, gi, qreff, qmod, &dz);
             gwk[static_cast<std::size_t>(iat)][static_cast<std::size_t>(ir)] = gwk_ir;
             charge_scale[static_cast<std::size_t>(iat)][static_cast<std::size_t>(ir)] = zval;
             dgwk_dcn[static_cast<std::size_t>(iat)][static_cast<std::size_t>(ir)] = dgwk_ir;
@@ -1382,7 +1403,7 @@ void add_c6_adjoint(const ReferenceStates& refs, const std::vector<int>& Z, cons
 /// Two-body BJ energy, its explicit forces and the adjoints dE/dgw.
 double disp2_grad(const ReferenceStates& refs, const std::vector<int>& Z, const std::vector<std::array<double, 3>>& pos,
                   const double cell[3], bool periodic, const std::vector<std::vector<double>>& gw,
-                  const std::vector<std::vector<double>>& c6, double s6, double s8, double a1, double a2,
+                  const std::vector<std::vector<double>>* c6, double s6, double s8, double a1, double a2,
                   double disp2_cut, double width, std::vector<std::array<double, 3>>& forces,
                   std::vector<std::vector<double>>& dEdgw, PairRows pairs = {})
 {
@@ -1399,10 +1420,7 @@ double disp2_grad(const ReferenceStates& refs, const std::vector<int>& Z, const 
             const int zi = Z[static_cast<std::size_t>(i)];
             const int zj = Z[static_cast<std::size_t>(j)];
             const double rrij = 3.0 * kD4R4r2[static_cast<std::size_t>(zi)] * kD4R4r2[static_cast<std::size_t>(zj)];
-            const double r0ij = a1 * std::sqrt(rrij) + a2;
-            const double r0_6 = std::pow(r0ij, 6);
-            const double r0_8 = std::pow(r0ij, 8);
-            const double c6ij = c6[static_cast<std::size_t>(j)][static_cast<std::size_t>(i)];
+            const auto r0 = damping_powers(a1 * std::sqrt(rrij) + a2);
             const double fac = (i == j) ? 0.5 : 1.0;
 
             double pair_dedc6 = 0.0; // sum_T −fac · edisp
@@ -1414,24 +1432,23 @@ double disp2_grad(const ReferenceStates& refs, const std::vector<int>& Z, const 
                 const double r2 = rx * rx + ry * ry + rz * rz;
                 if (r2 > cut2 || r2 < 1.0e-24)
                     continue;
-                const double dr = std::sqrt(r2);
                 const double r6 = r2 * r2 * r2;
                 const double r8 = r6 * r2;
-                const double den6 = r6 + r0_6;
-                const double den8 = r8 + r0_8;
+                const double den6 = r6 + r0.sixth;
+                const double den8 = r8 + r0.eighth;
                 const double t6 = 1.0 / den6;
                 const double t8 = 1.0 / den8;
                 const double edisp = s6 * t6 + s8 * rrij * t8;
                 const auto sw = dispersion_switch(r2, disp2_cut, width);
-                energy += -fac * c6ij * edisp * sw.weight;
                 pair_dedc6 += -fac * edisp * sw.weight;
+                if (!c6)
+                    continue;
+                const double c6ij = (*c6)[j][i];
+                energy += -fac * c6ij * edisp * sw.weight;
 
-                // E = −fac c6 edisp; ∂E/∂R = −fac c6 ∂edisp/∂R
-                // ∂t6/∂R = −6 R^5 / den6² , ∂t8/∂R = −8 R^7 / den8²
-                // ∂E/∂R = fac c6 (s6 · 6 R^5/den6² + s8 rrij · 8 R^7/den8²)
-                const double dE_dR =
-                    fac * c6ij * (s6 * (6.0 * r6 / dr) / (den6 * den6) + s8 * rrij * (8.0 * r8 / dr) / (den8 * den8));
-                const double pref = dE_dR / dr * sw.weight - 2 * fac * c6ij * edisp * sw.dr2;
+                // Differentiate by r² so the two radial terms reuse t6 and t8.
+                const double radial = r6 * (6 * s6 * t6 * t6 / r2 + 8 * s8 * rrij * t8 * t8);
+                const double pref = fac * c6ij * (radial * sw.weight - 2 * edisp * sw.dr2);
                 const double fx = pref * rx;
                 const double fy = pref * ry;
                 const double fz = pref * rz;
@@ -1629,10 +1646,11 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
                 double charge, double cn_cut, double disp2_cut, double s9, double disp3_cut, double& energy,
                 std::vector<std::array<double, 3>>& forces, const std::vector<double>* q_fixed = nullptr,
                 std::vector<double>* dEdq_out = nullptr, D4Reference model = D4Reference::EEQ, double width = 0,
-                PairRows pairs = {})
+                PairRows pairs = {}, bool potential_only = false)
 {
     const int n = static_cast<int>(Z.size());
-    forces.assign(static_cast<std::size_t>(n), {0.0, 0.0, 0.0});
+    if (!potential_only)
+        forces.assign(static_cast<std::size_t>(n), {0.0, 0.0, 0.0});
     energy = 0.0;
     if (n <= 0)
         return;
@@ -1640,7 +1658,7 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
     // ---- CN_d4 + neighbour derivatives ----
     std::vector<double> cn_d;
     std::vector<std::vector<DCN>> dcn_d4;
-    cn_d4(Z, pos, cell, periodic, cn_cut, cn_d, &dcn_d4, pairs);
+    cn_d4(Z, pos, cell, periodic, cn_cut, cn_d, potential_only ? nullptr : &dcn_d4, pairs);
 
     // ---- EEQ charges + matrix for adjoint (or the caller's charges) ----
     std::vector<double> A;
@@ -1666,32 +1684,42 @@ void dftd4_grad(const std::vector<int>& Z, const std::vector<std::array<double, 
     const auto rows = weights.gw.front().size();
 
     std::vector<std::vector<double>> c6;
-    atomic_c6(refs, Z, weights.gw, c6, pairs);
+    // The charge potential uses the adjoint of the reference weights.
+    // At fixed geometry dE/dC6 depends on damping alone, so it needs
+    // neither the current C6 matrix nor Cartesian derivatives.
+    if (!potential_only)
+        atomic_c6(refs, Z, weights.gw, c6, pairs);
 
     std::vector<std::vector<double>> dEdgw(n, std::vector<double>(rows, 0.0));
-    energy = disp2_grad(refs, Z, pos, cell, periodic, weights.gw, c6, s6, s8, a1, a2, disp2_cut, width, forces, dEdgw,
-                        pairs);
+    energy = disp2_grad(refs, Z, pos, cell, periodic, weights.gw, potential_only ? nullptr : &c6, s6, s8, a1, a2,
+                        disp2_cut, width, forces, dEdgw, pairs);
 
     // ---- dE/dCN_d4 and dE/dq from the weight chain gw = gwk * charge_scale ----
-    std::vector<double> dEdCN_d4(static_cast<std::size_t>(n), 0.0);
     std::vector<double> dEdq(static_cast<std::size_t>(n), 0.0);
     for (int i = 0; i < n; ++i)
     {
         for (int ir = 1; ir <= nref_of(Z[i]); ++ir)
         {
-            dEdCN_d4[i] += dEdgw[i][ir] * weights.charge_scale[i][ir] * weights.dgwk_dcn[i][ir];
-            dEdq[i] += dEdgw[i][ir] * weights.gwk[i][ir] * weights.dscale_dq[i][ir];
+            dEdq[i] = std::fma(dEdgw[i][ir] * weights.gwk[i][ir], weights.dscale_dq[i][ir], dEdq[i]);
         }
     }
 
-    if (std::abs(s9) > 1.0e-30)
+    if (!potential_only)
     {
-        energy +=
-            atm_grad(refs, Z, pos, cell, periodic, weights, s9, a1, a2, disp3_cut, width, forces, dEdCN_d4, pairs);
+        std::vector<double> dEdCN_d4(static_cast<std::size_t>(n), 0.0);
+        for (int i = 0; i < n; ++i)
+        {
+            for (int ir = 1; ir <= nref_of(Z[i]); ++ir)
+                dEdCN_d4[i] += dEdgw[i][ir] * weights.charge_scale[i][ir] * weights.dgwk_dcn[i][ir];
+        }
+        if (std::abs(s9) > 1.0e-30)
+        {
+            energy +=
+                atm_grad(refs, Z, pos, cell, periodic, weights, s9, a1, a2, disp3_cut, width, forces, dEdCN_d4, pairs);
+        }
+        // CN_d4 forces (two-body chain + ATM neutral-C6 chain)
+        apply_cn_forces(dEdCN_d4, dcn_d4, forces);
     }
-
-    // CN_d4 forces (two-body chain + ATM neutral-C6 chain)
-    apply_cn_forces(dEdCN_d4, dcn_d4, forces);
     if (q_fixed)
     {
         if (dEdq_out)
@@ -1795,15 +1823,17 @@ D4Result internal::molecular_d4(const std::vector<int>& numbers, const std::vect
 D4Result internal::fixed_charge_dispersion(D4Reference model, const std::vector<int>& Z,
                                            const std::vector<std::array<double, 3>>& pos_bohr,
                                            const std::vector<double>& q, double s6, double s8, double a1, double a2,
-                                           double s9, std::vector<double>& dEdq)
+                                           double s9, std::vector<double>& dEdq, bool potential_only,
+                                           std::span<const std::vector<int>> lower)
 {
     constexpr double kGa = 3.0;
     constexpr double kGc = 2.0;
     constexpr double kWf = 6.0;
+    if ((potential_only || !lower.empty()) && lower.size() != Z.size())
+        throw std::invalid_argument("D4 requires the molecular NeighborList rows for every atom");
     const bool gfn2 = model == D4Reference::GFN2;
     const int n = static_cast<int>(Z.size());
     D4Result res;
-    res.forces.assign(static_cast<std::size_t>(n), {0.0, 0.0, 0.0});
     dEdq.assign(static_cast<std::size_t>(n), 0.0);
     if (n <= 0)
         return res;
@@ -1813,7 +1843,8 @@ D4Result internal::fixed_charge_dispersion(D4Reference model, const std::vector<
         require_z(z);
     const double cell[3] = {0.0, 0.0, 0.0};
     dftd4_grad(Z, pos_bohr, cell, /*periodic=*/false, s6, s8, a1, a2, kGa, kGc, kWf, 0.0, 30.0, gfn2 ? 50.0 : 60.0, s9,
-               gfn2 ? 25.0 : 40.0, res.energy, res.forces, &q, &dEdq, model, gfn2 ? 0.05 : 0.0);
+               gfn2 ? 25.0 : 40.0, res.energy, res.forces, &q, &dEdq, model, gfn2 ? 0.05 : 0.0, PairRows{lower},
+               potential_only);
     return res;
 }
 
@@ -1927,10 +1958,10 @@ void LatticeDispersion::count(int i, const DispersionImage& image)
         add_dyad(pair.cn_strain, image.r, image.r, dc);
     }
     const double rr = 3 * kD4R4r2[a] * kD4R4r2[b];
-    const double r0 = w.radius(i, j);
+    const auto r0 = damping_powers(w.radius(i, j));
     const double r6 = r2 * r2 * r2;
-    const double t6 = 1 / (r6 + std::pow(r0, 6));
-    const double t8 = 1 / (r6 * r2 + std::pow(r0, 8));
+    const double t6 = 1 / (r6 + r0.sixth);
+    const double t8 = 1 / (r6 * r2 + r0.eighth);
     const auto sw = dispersion_switch(r2, 50., 0.05);
     const double e = -scale * (w.damping.s6() * t6 + w.damping.s8() * rr * t8);
     pair.energy += e * sw.weight;
@@ -1998,8 +2029,7 @@ double LatticeDispersion::contract(const std::vector<double>& charges, std::vect
         {
             const auto& ref = w.refs.reference(z, a);
             const double g = 2 * kD4Hardness[z];
-            v.charge_scale[i][a] = zeta(3., g, ref.charge, q);
-            v.dscale_dq[i][a] = dzeta_dqmod(3., g, ref.charge, q);
+            v.charge_scale[i][a] = zeta(3., g, ref.charge, q, &v.dscale_dq[i][a]);
             v.gw[i][a] = v.gwk[i][a] * v.charge_scale[i][a];
             w.dgw[i][a] = 0.;
         }

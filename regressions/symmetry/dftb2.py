@@ -6,6 +6,7 @@ from catalog import cases, needs
 from catalog import method as lookup_method
 from methods.dftb2 import _dftb2_d4, dftb2, dftb2_3ob_charge, dftb2_3ob_spin, dftb2_gbsa, dftb2_shell_scc
 from methods.gfn1 import Gfn1Dipole
+from methods.gfn2 import Gfn2Matrices
 from systems import System
 
 

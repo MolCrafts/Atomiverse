@@ -124,6 +124,7 @@ std::span<const GhostField> GFN2::declare_ghosts() const
 
 std::array<double, 6> GFN2::calc_stress(Frame& frame)
 {
+    const cpu::internal::FrameEvaluation evaluation(*this);
     if (!provides_system_stress())
         throw std::invalid_argument("GFN2 stress requires lattice boundary");
     evaluate_alone_(frame, false, true);

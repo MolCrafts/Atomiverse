@@ -9,12 +9,16 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <span>
 
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/context.h"
+#include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/units/frame.h"
 
@@ -68,19 +72,26 @@ TEST(IPEA, LaunchRejectsInfeasibleAttachmentAfterBuild)
     // H has two spatial orbitals. A three-electron doublet cannot add a third alpha.
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = 1;
-    cpu::Context ctx;
+    cpu::FramePairs pairs(f, 1., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     IPEA method(-2, 2);
     method.build({ctx, f});
+    method.launch({ctx, f, 0, 0});
+    ASSERT_EQ(method.last_bond_orders().size(), 1U);
+    EXPECT_NO_THROW((void)method.last_dipole());
     method.set_compute_vea(true, 3);
-    EXPECT_THROW(method.launch({ctx, f, 0, 0}), std::runtime_error);
+    EXPECT_THROW(method.launch({ctx, f, 0, 1}), std::runtime_error);
+    EXPECT_TRUE(method.last_bond_orders().empty());
+    EXPECT_THROW((void)method.last_dipole(), std::logic_error);
     EXPECT_TRUE(std::isnan(method.last_vea()));
 }
 
 TEST(IPEA, CopyRetainsIndependentDaughterSettingsAndWorkspace)
 {
-    cpu::Context ctx;
     cpu::Frame f(1);
     f.span(kAtom_atomic_number)[0] = 1;
+    cpu::FramePairs pairs(f, 1., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     IPEA method(-2, 2);
     method.build({ctx, f});
     method.set_compute_vea(true);
@@ -110,7 +121,9 @@ TEST(IPEA, CopyRetainsIndependentDaughterSettingsAndWorkspace)
 TEST(IPEA, CopyUsesBuiltWorkspaceForWaterCationAffinity)
 {
     auto frame = qm::make_water();
-    cpu::Context ctx;
+    frame.box = cpu::Box{};
+    cpu::FramePairs pairs(frame, 3., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     IPEA source(1, 2);
     source.set_compute_vea(true);
     source.build({ctx, frame});
@@ -241,6 +254,48 @@ TEST(IPEA, CalcEnergyMatchesMethaneRedox)
     EXPECT_NEAR(cation.last_energy(), -109.23506057136008, 1e-4);
 }
 
+namespace
+{
+// tblite 0.8.0 IPEA1-xTB at 300 K and accuracy 0.01. The first N*N
+// entries of "bond-orders" are the total matrix, followed for open shells
+// by a separate spin channel. "dipole" is in e Bohr.
+void check_parent_observables(const IPEA& method, std::span<const double> expected, std::array<double, 3> dipole)
+{
+    const auto n = method.last_charges().size();
+    const auto orders = method.last_bond_orders();
+    ASSERT_EQ(orders.size(), n * n);
+    ASSERT_EQ(expected.size(), orders.size());
+    for (std::size_t i = 0; i < n; ++i)
+    {
+        EXPECT_EQ(orders[i * n + i], 0.);
+        for (std::size_t j = 0; j < n; ++j)
+        {
+            EXPECT_EQ(orders[i * n + j], orders[j * n + i]);
+            EXPECT_NEAR(orders[i * n + j], expected[i * n + j], 1e-4);
+        }
+    }
+    const auto moment = method.last_dipole();
+    for (std::size_t k = 0; k < moment.size(); ++k)
+        EXPECT_NEAR(moment[k], dipole[k], 1e-4); // e Bohr
+}
+} // namespace
+
+TEST(IPEA, CalcEnergyRetainsWaterBondOrdersAndDipoleWithBothGaps)
+{
+    // tblite 0.8.0 IPEA1-xTB, Q=0, uhf=0. O at the origin, H at
+    // (0.96,0,0) and (-0.24,0.93,0) Å, 1.8897261245650618 Bohr/Å.
+    auto frame = qm::make_water();
+    IPEA method;
+    method.set_compute_vip(true);
+    method.set_compute_vea(true);
+    method.calc_energy(frame);
+    constexpr double oh1 = 0.983133708863;
+    constexpr double oh2 = 0.983124186895;
+    constexpr double hh = 0.005321419495;
+    constexpr std::array orders{0., oh1, oh2, oh1, 0., hh, oh2, hh, 0.};
+    check_parent_observables(method, orders, {0.500640143295, 0.646187741677, 0.});
+}
+
 TEST(IPEA, CalcForcesMatchesAllylSpinStatesAndVerticalGaps)
 {
     // tblite 0.8.0 IPEA1-xTB singlepoint, uhf=M-1, no spin polarization,
@@ -288,6 +343,10 @@ TEST(IPEA, CalcForcesMatchesAllylSpinStatesAndVerticalGaps)
         }
         if (charge == 0)
         {
+            // Same doublet input. The first 64 entries are the total bond
+            // orders in Frame row order, followed by the three dipole components.
+            const auto values = atv_test::Reference::load<std::array<double, 67>>("ipea_allyl_observables");
+            check_parent_observables(method, std::span(values).first<64>(), {values[64], values[65], values[66]});
             // From the five free energies, subtract 0.178069 * 27.21138505 eV once.
             EXPECT_NEAR(method.last_vip(), 7.50900513874047, 1e-4);
             EXPECT_NEAR(method.last_vea(), -1.462486936428638, 1e-4);
@@ -507,6 +566,39 @@ TEST(IPEA, CalcForcesMatchesBothMethylHalideGaps)
     });
 }
 
+TEST(IPEA, LaunchKeepsWrappedReorderedParentThroughBothIonSolves)
+{
+    check_methyl_halides(0, [](IPEA& method, cpu::Frame& frame, const auto& ref) {
+        // Move the halogen to row zero. Negative coordinates wrap across three faces.
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            std::swap(frame.span(key)[0], frame.span(key)[1]);
+        std::swap(frame.span(kAtom_atomic_number)[0], frame.span(kAtom_atomic_number)[1]);
+        units::annotate(frame, "metal");
+        method.set_compute_vip(true);
+        method.set_compute_vea(true);
+        cpu::Evaluate driver;
+        driver.set_units("metal");
+        driver.set_neighbor(cpu::NeighborList<>{3., .2});
+        driver.set_evaluator_ref(method);
+        const auto x = frame.span(kAtom_x)[4];
+        driver.run(frame);
+        EXPECT_EQ(frame.span(kAtom_x)[4], x);
+        const auto& pin = ref.state(0);
+        EXPECT_NEAR(frame.meta.get(kEnergy), pin[0], 1e-4);
+        EXPECT_NEAR(method.last_vip(), ref.vip, 1e-4);
+        EXPECT_NEAR(method.last_vea(), ref.vea, 1e-4);
+        ASSERT_EQ(method.last_charges().size(), 5U);
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            const int original = i < 2 ? 1 - i : i;
+            EXPECT_NEAR(method.last_charges()[i], pin[1 + original], 1e-4);
+            int axis = 0;
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                EXPECT_NEAR(frame.span(key)[i], pin[6 + 3 * original + axis++], 1e-3);
+        }
+    });
+}
+
 TEST(IPEA, LaunchConvergesSccOnWater)
 {
     IPEA ipea;
@@ -519,7 +611,9 @@ TEST(IPEA, LaunchComputesVipVeaOnlyWhenRequested)
         // Flags off: no vertical IP / EA.
         IPEA ipea;
         auto f = qm::make_water();
-        cpu::Context ctx;
+        f.box = cpu::Box{};
+        cpu::FramePairs pairs(f, 3., cpu::NeighborListMode::Full);
+        auto& ctx = pairs.context().runtime;
         ipea.set_convergence(1e-8);
         ipea.build({ctx, f});
         ipea.launch({ctx, f, 0, 0});
@@ -527,7 +621,9 @@ TEST(IPEA, LaunchComputesVipVeaOnlyWhenRequested)
         EXPECT_TRUE(std::isnan(ipea.last_vea()));
     }
     auto f = qm::make_ch4();
-    cpu::Context ctx;
+    f.box = cpu::Box{};
+    cpu::FramePairs pairs(f, 3., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     IPEA ipea;
     ipea.set_compute_vip(true);
     ipea.set_compute_vea(true);
@@ -544,15 +640,18 @@ TEST(IPEA, LaunchComputesVipVeaOnlyWhenRequested)
 
 TEST(IPEA, LaunchRefreshesGeometryAndRetainsNeutralForcesAfterIonSolves)
 {
-    cpu::Context ctx;
     IPEA method;
     auto f = qm::make_ch4();
+    f.box = cpu::Box{};
+    cpu::FramePairs pairs(f, 3., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
     method.build({ctx, f});
     method.launch({ctx, f, 0, 0});
     const double initial = method.last_energy();
 
     auto displaced = qm::make_ch4();
     displaced.span(kAtom_x)[1] += 0.01;
+    displaced.box = cpu::Box{};
     auto reference = displaced;
     method.set_compute_vip(true);
     method.set_compute_vea(true);

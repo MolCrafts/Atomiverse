@@ -493,6 +493,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/gfn2_gradient.cpp
         src/cpu/semiempirical/gfn2_integrals.cpp
         src/cpu/semiempirical/gfn2_lattice.cpp
+        src/cpu/semiempirical/gfn2_matrices.cpp
         src/cpu/semiempirical/gfn2_multipoles.cpp
         src/cpu/semiempirical/gfn2_orbitals.cpp
         src/cpu/semiempirical/gfn2_periodic.cpp

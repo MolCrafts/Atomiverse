@@ -3,6 +3,7 @@
 import numpy as np
 from catalog import claiming
 from methods.gpw import CENTER_SYMMETRY
+from methods.ipea import IpeaObservables
 
 
 @claiming(CENTER_SYMMETRY)

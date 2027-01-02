@@ -27,6 +27,33 @@ TEST(Dftd4, FixedChargeDispersionUsesPairedReferencesAndNeutralTriples)
     EXPECT_NE(eeq, shift);
     EXPECT_NE(pair.energy, atm.energy);
     EXPECT_EQ(shift, full);
+
+    const std::vector<std::vector<int>> lower{{}, {0}, {0, 1}};
+    std::vector<double> potential;
+    const auto trial =
+        fixed_charge_dispersion(D4Reference::GFN2, z, xyz, q, 1, 2.7, 0.52, 5, 5, potential, true, lower);
+    EXPECT_TRUE(trial.forces.empty());
+    EXPECT_EQ(potential, full);
+    EXPECT_THROW(fixed_charge_dispersion(D4Reference::GFN2, z, xyz, q, 1, 2.7, 0.52, 5, 5, potential, true),
+                 std::invalid_argument);
+}
+
+TEST(Dftd4, FixedChargeDispersionSaturatesAtZeroEffectiveCharge)
+{
+    using namespace cpu::scf::internal;
+    // H has Zeff = 1. At q = -1 e, the D4 scale reaches exp(3) with zero slope.
+    std::vector<double> shift;
+    const auto pair = [&](double q) {
+        return fixed_charge_dispersion(D4Reference::GFN2, {1, 1}, {{0, 0, 0}, {2, 0, 0}}, {q, q}, 1, 2.7, 0.52, 5, 0,
+                                       shift);
+    };
+    const auto saturated = pair(-1.);
+    EXPECT_LT(saturated.energy, 0.);
+    ASSERT_EQ(shift.size(), 2u);
+    EXPECT_EQ(shift[0], 0.);
+    EXPECT_EQ(shift[1], 0.);
+    EXPECT_EQ(pair(-1.1).energy, saturated.energy);
+    EXPECT_EQ(pair(std::nextafter(-1., 0.)).energy, saturated.energy);
 }
 
 TEST(Dftd4, FixedChargeDispersionSwitchesGfn2PairsAndChargeShifts)
@@ -132,7 +159,8 @@ TEST(Dftd4, FixedChargeDispersionRespondsToBothAtomicCharges)
     std::vector<double> shift;
     // Positive charge contracts the reference polarizabilities. Each
     // positive shift weakens the attractive two-body dispersion energy.
-    for (const std::vector<int>& numbers : {std::vector{5, 17}, std::vector{15, 16}, std::vector{35, 53}})
+    for (const std::vector<int>& numbers :
+         {std::vector{3, 11}, std::vector{5, 17}, std::vector{15, 16}, std::vector{35, 53}})
     {
         SCOPED_TRACE(testing::PrintToString(numbers));
         auto pair = [&](double first, double second) {
@@ -164,7 +192,7 @@ TEST(Dftd4, FixedChargeDispersionRejectsMissingGfn2References)
         }
         catch (const std::runtime_error& e)
         {
-            EXPECT_NE(std::string(e.what()).find("GFN2 D4 requires H/B/C/N/O/F/P/S/Cl/Br/I"), std::string::npos);
+            EXPECT_NE(std::string(e.what()).find("GFN2 D4 requires H/Li/B/C/N/O/F/Na/P/S/Cl/Br/I"), std::string::npos);
         }
     }
 }

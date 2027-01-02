@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/frame_evaluation.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/alpb.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
@@ -37,10 +38,10 @@ class CPCMX
     bool operator==(const CPCMX&) const = default;
 };
 
-/// @brief GFN2-xTB energy and analytic nuclear forces for H/B/C/N/O/F/P/S/Cl/Br/I
+/// @brief GFN2-xTB energy and analytic nuclear forces for H/Li/B/C/N/O/F/Na/P/S/Cl/Br/I
 ///        (Bannwarth, Ehlert, Grimme, JCTC 2019).
 ///
-/// B, Cl, Br and I require a cluster without a solvent fit or spin polarization.
+/// Li, B, Na, Cl, Br and I require a cluster without a solvent fit or spin polarization.
 /// Helmholtz free energy with Fermi occupations (integer at 0 K): STO-*n*G valence basis, CN'-shifted H⁰
 /// (double-exponential CN), shell-resolved isotropic SCC, on-site
 /// third-order, anisotropic electrostatics (charge–dipole, dipole–dipole,
@@ -206,6 +207,18 @@ class GFN2 : public cpu::Semiempirical,
     [[nodiscard]] const std::array<double, 3>& electric_field() const { return electric_field_; }
 
 #include "gfn2/evaluator.inc"
+
+    /// @brief Spin-summed molecular AO density P, with trace(P S) equal to the valence electron count.
+    /// Each spin contributes its own occupied orbitals and occupations, including fractional weights.
+    /// @return Symmetric matrix [e] in the order of last_overlap_matrix().
+    /// @throws std::logic_error without a converged cluster evaluation.
+    [[nodiscard]] linalg::RealMatrix last_density_matrix() const;
+
+    /// @brief Molecular AO overlap S in Frame atom order. Within each atom use s, then x, y, z,
+    /// then x²−y², x²+y²−2z², xy, xz, yz for the shells present.
+    /// @return Symmetric dimensionless matrix valid until the next evaluation or change of settings.
+    /// @throws std::logic_error without a converged cluster evaluation.
+    [[nodiscard]] const linalg::RealMatrix& last_overlap_matrix() const;
 
     /// @brief Molecular dipole about the input Cartesian origin, including atomic dipoles.
     /// @return Cartesian x, y, z components [e·Bohr].

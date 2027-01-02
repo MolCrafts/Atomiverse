@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/basis_data/gfn2_xtb_tables.h
-/// @brief Static GFN2-xTB element parameters (H/B/C/N/O/F/P/S/Cl/Br/I). Bannwarth, Ehlert,
+/// @brief Static GFN2-xTB element parameters (H/Li/B/C/N/O/F/Na/P/S/Cl/Br/I). Bannwarth, Ehlert,
 ///        Grimme, JCTC 2019.
 #pragma once
 
@@ -43,7 +43,7 @@ struct Gfn2ElementRow
     bool supports_lattice = false; ///< Verified for periodic calculations.
 };
 
-/// @brief GFN2-xTB H/B/C/N/O/F/P/S/Cl/Br/I.
+/// @brief GFN2-xTB H/Li/B/C/N/O/F/Na/P/S/Cl/Br/I.
 inline constexpr Gfn2ElementRow kGfn2Elements[] = {
     // H
     {1,
@@ -69,6 +69,29 @@ inline constexpr Gfn2ElementRow kGfn2Elements[] = {
      0.32,
      0.32,
      true},
+    // Li
+    {3,
+     2,
+     {0, 1},
+     {2, 2},
+     {4, 4},
+     {0.750060, 0.557848},
+     {-4.900000, -2.217789},
+     {0.1620836, -0.0623876},
+     {-0.04750398, 0.20424920},
+     {1, 0},
+     0.245006,
+     {1, 1.1972612},
+     0.1303821,
+     0.475307,
+     1.289367,
+     -0.005,
+     0.0002,
+     5.0,
+     1,
+     0.98,
+     1.20,
+     1.30},
     // B
     {5,
      2,
@@ -188,6 +211,29 @@ inline constexpr Gfn2ElementRow kGfn2Elements[] = {
      0.64,
      0.60,
      true},
+    // Na
+    {11,
+     2,
+     {0, 1},
+     {3, 3},
+     {4, 4},
+     {0.763787, 0.573553},
+     {-4.546934, -1.332719},
+     {-0.0042211, -0.0144323},
+     {-0.04033495, 0.20873908},
+     {1, 0},
+     0.271056,
+     {1, 1.1018894},
+     0.1798727,
+     0.572728,
+     5.244917,
+     0.0,
+     0.0002,
+     5.0,
+     1,
+     0.93,
+     1.40,
+     1.60},
     // P and S. KCN and GAM3 scaled by 0.1, POLY and AXC by 0.01.
     {15,
      3,

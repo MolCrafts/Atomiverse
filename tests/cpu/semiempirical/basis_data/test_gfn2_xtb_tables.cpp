@@ -14,10 +14,34 @@ using namespace ATV::cpu::semiempirical::basis_data;
 
 TEST(Gfn2XtbTables, ElementsAreSortedByAtomicNumber)
 {
-    constexpr int numbers[] = {1, 5, 6, 7, 8, 9, 15, 16, 17, 35, 53};
+    constexpr int numbers[] = {1, 3, 5, 6, 7, 8, 9, 11, 15, 16, 17, 35, 53};
     ASSERT_EQ(std::size(kGfn2Elements), std::size(numbers));
     for (std::size_t i = 0; i < std::size(numbers); ++i)
         EXPECT_EQ(kGfn2Elements[i].z, numbers[i]);
+}
+
+TEST(Gfn2XtbTables, ElementsIncludeAlkaliValenceAndPolarizationShells)
+{
+    // tblite 0.8.0, gfn2.f90 shell data for neutral Li and Na.
+    // xtb 6.8.0 covalentRadD3 and atomicRad in Angstrom.
+    for (const auto& row : kGfn2Elements)
+    {
+        if (row.z != 3 && row.z != 11)
+            continue;
+        SCOPED_TRACE(row.z);
+        ASSERT_EQ(row.n_shell, 2);
+        for (int s = 0; s < 2; ++s)
+        {
+            EXPECT_EQ(row.l[s], s);
+            EXPECT_EQ(row.pqn[s], row.z == 3 ? 2 : 3);
+            EXPECT_EQ(row.n_prim[s], 4);
+            EXPECT_EQ(row.refocc[s], 1 - s);
+        }
+        EXPECT_EQ(row.mpvcn, 1.);
+        EXPECT_EQ(row.mprad, 5.);
+        EXPECT_EQ(row.rcov, row.z == 3 ? 1.20 : 1.40);
+        EXPECT_EQ(row.rpoly, row.z == 3 ? 1.30 : 1.60);
+    }
 }
 
 TEST(Gfn2XtbTables, ElementsIncludeEmptyPolarizationShells)

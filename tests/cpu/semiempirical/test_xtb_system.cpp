@@ -4,6 +4,159 @@
 #include <gtest/gtest.h>
 #include <numbers>
 
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
+#include "atomiverse/cpu/semiempirical/gfn1.h"
+#include "atomiverse/cpu/semiempirical/ipea.h"
+#include "atomiverse/cpu/units/frame.h"
+#include "cpu/semiempirical/qm_molecule_helpers.h"
+
+using namespace ATV;
+using namespace ATV::cpu::semiempirical;
+namespace qm = atv_test::semiempirical;
+
+namespace
+{
+template <class Method>
+void require_full_rows(Method& method)
+{
+    auto frame = qm::make_water();
+    frame.box = cpu::Box{};
+    cpu::Context empty;
+    EXPECT_THROW(method.build({empty, frame}), std::invalid_argument);
+
+    cpu::FramePairs half(frame, 3., cpu::NeighborListMode::Half);
+    EXPECT_THROW(method.build({half.context().runtime, frame}), std::invalid_argument);
+
+    // Both O-H bonds fit, but neither H row includes the other H.
+    cpu::FramePairs pairs(frame, 1.1, cpu::NeighborListMode::Full);
+    auto ctx = pairs.context();
+    method.build({ctx.runtime, frame});
+    frame.meta.get(kEnergy) = 42.;
+    frame.span(kAtom_charge)[0] = 3.;
+    frame.span(kAtom_fx)[1] = 7.;
+    qm::expect_throw_has<std::runtime_error>([&] { method.launch({ctx.runtime, frame, 0, 0}); },
+                                             {"NeighborList", "entire molecule"});
+    // A complete-looking row can repeat one partner in place of another.
+    cpu::FramePairs full(frame, 3., cpu::NeighborListMode::Full);
+    auto list = *full.context().runtime.md.full_pair_list;
+    auto& runtime = full.context().runtime;
+    runtime.md.full_pair_list = &list;
+    const int first = list.firstneigh[0];
+    list.neighbors[first] = list.neighbors[first + 1];
+    qm::expect_throw_has<std::runtime_error>([&] { method.launch({runtime, frame, 0, 1, false}); },
+                                             {"NeighborList", "entire molecule"});
+    EXPECT_EQ(frame.meta.get(kEnergy), 42.);
+    EXPECT_EQ(frame.span(kAtom_charge)[0], 3.);
+    EXPECT_EQ(frame.span(kAtom_fx)[1], 7.);
+    EXPECT_TRUE(method.last_charges().empty());
+}
+
+template <class Method>
+void check_molecular_cutoff(Method& method)
+{
+    // The same 1 Angstrom H-H bond in the primary cell, translated by
+    // one image and crossing a face. Skin supplies both rows in every case.
+    for (int geometry : {0, 1, 2})
+    {
+        SCOPED_TRACE(geometry);
+        auto input = qm::make_h2(1.);
+        units::annotate(input, "electronic");
+        input.rebuild_tag_index(0, 2);
+        if (geometry == 2)
+        {
+            input.span(kAtom_x)[0] = 19.5;
+            input.span(kAtom_x)[1] = .5;
+        }
+        input.span(kAtom_image)(0, 0) = geometry == 1;
+        input.span(kAtom_image)(1, 0) = geometry != 0;
+        for (bool nano : {false, true})
+        {
+            SCOPED_TRACE(nano);
+            const auto frame = nano ? units::convert(input, "nano") : input;
+            const double radius = nano ? .1 : 1.;
+            for (double cutoff : {std::nextafter(radius, 2.), radius, std::nextafter(radius, 0.)})
+            {
+                SCOPED_TRACE(cutoff);
+                cpu::NeighborList<> list(cutoff, .3 * radius);
+                cpu::FramePairs pairs(frame, list);
+                auto ctx = pairs.context();
+                units::annotate(ctx.frame, nano ? "nano" : "electronic");
+                ctx.runtime.exec.input_geometry = nano ? &input : nullptr;
+                for (int i = 0; i < 2; ++i)
+                {
+                    ctx.frame.span(kAtom_atomic_number)[i] = 1;
+                    ctx.frame.span(kAtom_image)(i, 0) = input.span(kAtom_image)(i, 0);
+                }
+                method.build({ctx.runtime, ctx.frame});
+                if (cutoff < radius)
+                {
+                    EXPECT_THROW(method.launch(ctx), std::runtime_error);
+                    EXPECT_TRUE(method.last_charges().empty());
+                    EXPECT_TRUE(std::isnan(method.last_energy()));
+                }
+                else
+                {
+                    EXPECT_NO_THROW(method.launch(ctx));
+                    EXPECT_EQ(method.last_charges().size(), 2U);
+                }
+                method.destroy({ctx.runtime, ctx.frame});
+            }
+        }
+    }
+}
+} // namespace
+
+TEST(GFN1, LaunchChecksCutoffBeforeImageAndUnitRounding)
+{
+    GFN1 method;
+    check_molecular_cutoff(method);
+}
+
+TEST(IPEA, LaunchChecksCutoffBeforeImageAndUnitRounding)
+{
+    IPEA method;
+    method.set_compute_vip(true);
+    method.set_compute_vea(true);
+    check_molecular_cutoff(method);
+}
+
+TEST(GFN1, BuildRequiresFullMolecularRows)
+{
+    GFN1 method;
+    require_full_rows(method);
+}
+
+TEST(IPEA, BuildRequiresFullMolecularRows)
+{
+    IPEA method;
+    method.set_compute_vip(true);
+    method.set_compute_vea(true);
+    require_full_rows(method);
+    EXPECT_TRUE(std::isnan(method.last_vip()));
+    EXPECT_TRUE(std::isnan(method.last_vea()));
+}
+
+TEST(XtbSystem, EvaluateUsesThePrivateMoleculeWhenTheParentHasDifferentAtoms)
+{
+    auto parent = qm::make_h2();
+    cpu::FramePairs pairs(parent, 2., cpu::NeighborListMode::Full);
+    auto& runtime = pairs.context().runtime;
+    auto check = [&](auto& method) {
+        auto frame = qm::make_water();
+        method.prepare({runtime, frame});
+        frame.span(kAtom_x)[1] = 1.1;
+        method.evaluate({runtime, frame});
+        EXPECT_TRUE(std::isfinite(method.last_energy()));
+        EXPECT_EQ(method.last_charges().size(), 3U);
+    };
+    GFN1 gfn1;
+    check(gfn1);
+    IPEA ipea;
+    check(ipea);
+}
+
 namespace
 {
 using namespace ATV::cpu::semiempirical::internal;

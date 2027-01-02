@@ -33,7 +33,7 @@ const Gfn2ElementRow& element_row(int z, DftbBoundary boundary)
         return row;
     }
     throw std::runtime_error("GFN2: unsupported element Z=" + std::to_string(z) +
-                             " (static tables cover H/B/C/N/O/F/P/S/Cl/Br/I)");
+                             " (static tables cover H/Li/B/C/N/O/F/Na/P/S/Cl/Br/I)");
 }
 
 int n_ao_of(const Gfn2ElementRow& e)

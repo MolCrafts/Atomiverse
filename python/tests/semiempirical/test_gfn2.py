@@ -172,6 +172,25 @@ def test_gfn2_boron_chlorine_frame_results():
     np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
 
 
+@pytest.mark.parametrize("metal", [3, 11])
+def test_gfn2_alkali_hydride(metal):
+    frame = _gfn_frame([metal, 1], np.array([[0.0, 0.0, 0.0], [1.8, -0.18, 0.24]]))
+    method = atv.semiempirical.GFN2()
+    forces = method.calc_forces(frame)
+    assert frame.meta["units_style"] == "electronic"
+    assert frame.meta["energy"] == method.last_energy()
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+
+    lattice = atv.semiempirical.GFN2(boundary=atv.semiempirical.DftbBoundary.lattice)
+    with pytest.raises(ValueError, match="requires the cluster boundary"):
+        lattice.calc_energy(frame)
+    for solvent in (atv.semiempirical.ALPB, atv.semiempirical.GBSA, atv.semiempirical.CPCMX):
+        method.set_solvation(solvent("water"))
+        with pytest.raises(ValueError, match=r"parameters for this element|missing element parameters"):
+            method.calc_energy(frame)
+
+
 def test_gfn2_bromine_iodine_vacuum():
     frame = _gfn_frame([35, 53], np.array([[0.0, 0.0, 0.0], [2.48, 0.08, -0.05]]))
     method = atv.semiempirical.GFN2(electronic_temperature=300)

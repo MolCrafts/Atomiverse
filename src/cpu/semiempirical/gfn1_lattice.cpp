@@ -1,6 +1,5 @@
 #include "gfn1_lattice.h"
-#include "atomiverse/core/dispersion/internal/d3_switch.h"
-#include <limits>
+#include "xtb_dispersion.h"
 #include <numbers>
 
 namespace ATV::cpu::semiempirical::internal
@@ -10,7 +9,6 @@ namespace
 using namespace basis_data;
 using basis::kPi;
 using electronic::internal::kShortRangeBohr;
-using electronic::internal::kSwitchWidthBohr;
 
 void scatter(std::vector<Triple>& grad, int a, int b, const Triple& r, double slope)
 {
@@ -51,40 +49,11 @@ void shell_pairs(const Gfn1System& sys, std::span<const double> exponent, int a,
     }
 }
 
-// Factor the CN derivative of normalized Gaussian weights into a
-// logarithmic derivative minus its mean over the reference states.
-void weights(const gpw::D3MolecularReference& ref, gpw::D3MolecularWorkspace& d3, int a, double cn)
-{
-    const int z = d3.z[a];
-    const int n = ref.reference_count[z];
-    auto& w = d3.weight[a];
-    auto& dw = d3.derivative[a];
-    for (int i = 0; i < n; ++i)
-    {
-        const double x = ref.reference_cn[z][i] - cn;
-        w[i] = -4 * x * x;
-        dw[i] = 8 * x;
-    }
-    const double shift = *std::max_element(w.begin(), w.begin() + n);
-    double sum = 0.;
-    double mean = 0.;
-    for (int i = 0; i < n; ++i)
-    {
-        w[i] = std::exp(w[i] - shift);
-        sum += w[i];
-        mean += w[i] * dw[i];
-    }
-    for (int i = 0; i < n; ++i)
-    {
-        w[i] /= sum;
-        dw[i] = w[i] * (dw[i] - mean / sum);
-    }
-}
 } // namespace
 
 Gfn1Lattice::Gfn1Lattice(const Box& box, const Gfn1System& sys, double angstrom)
     : grid_(box, sys.n_at, angstrom), bohr_(angstrom * units::kAngstromInBohr), exponent_(sys.n_sh),
-      dgamma_(sys.gamma.size()), gamma_strain_(sys.gamma.size()), seen_(sys.n_at), sites_(sys.n_at)
+      dgamma_(sys.gamma.size()), gamma_strain_(sys.gamma.size())
 {
     for (int i = 0; i < sys.n_sh; ++i)
         exponent_[i] = std::ranges::min_element(sys.sh[i].prim, {}, &basis::Prim::a)->a;
@@ -94,38 +63,17 @@ double Gfn1Lattice::dispersion(Gfn1System& sys, gpw::D3MolecularWorkspace& d3, s
 {
     const auto& ref = gpw::d3_molecular_reference();
     for (int a = 0; a < sys.n_at; ++a)
-        weights(ref, d3, a, sys.cn[a]);
+        dispersion_weights(ref, d3, a, sys.cn[a]);
     double energy = 0;
     for (int a = 0; a < sys.n_at; ++a)
     {
-        const int za = d3.z[a];
         grid_.row(a, Gfn2Lattice::range, [&](const Image& image) {
             const int b = image.atom;
-            const int zb = d3.z[b];
-            const auto& table = ref.c6[za][zb];
-            double c6 = 0.;
-            double da = 0.;
-            double db = 0.;
-            for (int i = 0; i < ref.reference_count[za]; ++i)
-            {
-                for (int j = 0; j < ref.reference_count[zb]; ++j)
-                {
-                    const double c = table[7 * i + j];
-                    c6 += c * d3.weight[a][i] * d3.weight[b][j];
-                    da += c * d3.derivative[a][i] * d3.weight[b][j];
-                    db += c * d3.weight[a][i] * d3.derivative[b][j];
-                }
-            }
-            const gpw::D3BJPair pair(3 * ref.r2r4[za] * ref.r2r4[zb], kGfn1D3a1, kGfn1D3a2);
-            auto [e, slope] = pair.radial(image.squared, kGfn1D3s6, kGfn1D3s8);
-            ATV::dispersion::internal::switch_d3_pair(image.squared, Gfn2Lattice::range, kSwitchWidthBohr, e, slope);
-            const double factor = -Gfn2Lattice::weight(a, b);
-            energy += factor * c6 * e;
-            sys.dEdcn[a] += factor * da * e;
-            sys.dEdcn[b] += factor * db * e;
-            scatter(grad, a, b, image.r, factor * c6 * slope);
+            const double slope = dispersion_pair(ref, d3, a, b, image.squared, Gfn2Lattice::weight(a, b),
+                                                 {kGfn1D3s6, kGfn1D3s8, kGfn1D3a1, kGfn1D3a2}, sys.dEdcn, energy);
+            scatter(grad, a, b, image.r, slope);
             if (stress_)
-                add_dyad(strain_, image.r, image.r, factor * c6 * slope);
+                add_dyad(strain_, image.r, image.r, slope);
         });
     }
     return energy;
@@ -135,6 +83,7 @@ double Gfn1Lattice::geometry(const LaunchContext& ctx, Gfn1System& sys, gpw::D3M
                              std::vector<Triple>& grad, bool derivatives)
 {
     grid_.update(ctx);
+    sys.rows.read(ctx, "GFN1 lattice");
     stress_ = ctx.stress_requested;
     strain_.fill(0.);
     const auto x = ctx.frame.span(kAtom_x);
@@ -246,25 +195,6 @@ void real_space(Gfn1System& sys, std::span<Triple> derivative, std::span<Strain>
 }
 } // namespace
 
-// Deduplicate periodic images by owner. Each shell block needs exactly
-// one reciprocal sum and one contraction of its derivative.
-std::span<const int> Gfn1Lattice::sites(int a)
-{
-    std::fill_n(seen_.begin(), a, 0);
-    int count = 0;
-    grid_.row(a, std::numeric_limits<double>::infinity(), [&](const Image& image) {
-        const int b = image.atom;
-        if (b != a && !seen_[b])
-        {
-            seen_[b] = 1;
-            sites_[count++] = b;
-        }
-    });
-    if (count != a)
-        throw std::runtime_error("GFN1 lattice: increase NeighborList cutoff to cover every site for Ewald sums");
-    return {sites_.data(), static_cast<std::size_t>(count)};
-}
-
 void Gfn1Lattice::electrostatics(Gfn1System& sys, bool derivatives)
 {
     std::ranges::fill(sys.gamma, 0.);
@@ -275,7 +205,7 @@ void Gfn1Lattice::electrostatics(Gfn1System& sys, bool derivatives)
     for (int a = 0; a < sys.n_at; ++a)
     {
         ewald_block(sys, a, a, dg);
-        for (int b : sites(a))
+        for (int b : sys.rows.lower(a))
             ewald_block(sys, a, b, dg);
     }
 }
@@ -396,7 +326,7 @@ void Gfn1Lattice::charge_gradient(const Gfn1System& sys, std::span<const double>
         };
         if (stress_)
             contract(a);
-        for (int b : sites(a))
+        for (int b : sys.rows.lower(a))
             contract(b);
     }
 }

@@ -6,7 +6,6 @@
 #include "gfn2_common.h"
 #include "gfn2_evaluation.h"
 #include <algorithm>
-#include <cmath>
 #include <span>
 #include <stdexcept>
 #include <string>
@@ -126,21 +125,19 @@ void GFN2::Evaluation::update_density()
 {
     using linalg::internal::gemm;
     const int singles = n_occ - n_paired;
-    const auto scale = [&](Channel& channel) {
-        for (int o = 0; o < channel.active; ++o)
-        {
-            const double weight = std::sqrt(channel.weights[U(o)]);
-            for (int mu = 0; mu < n_ao; ++mu)
-                channel.fock(mu, o) = weight * channel.orbitals(mu, o);
-        }
-    };
+    m.density_complete_ = true;
     if (width_eh > 0. && !predicting)
     {
+        const auto scale = [](Channel& channel) {
+            internal::gfn2::weight_orbitals(channel.orbitals, channel.weights, channel.active, channel.fock);
+        };
         scale(alpha_channel);
         if (polarized())
             scale(beta_channel);
     }
     tiles([&](int i, int rows, int lo, int width) {
+        if (width != n_ao)
+            m.density_complete_ = false;
         const auto contract = [&](const Channel& channel, double* block) {
             const auto* orbitals = channel.orbitals.data();
             const auto* c = predicting || width_eh > 0. ? channel.fock.data() : orbitals;

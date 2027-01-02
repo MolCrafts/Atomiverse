@@ -7,6 +7,16 @@ namespace
 using namespace ATV;
 using namespace atv_perf;
 
+// Additional molecular force comparison through Python on LiNa(H2O)40
+// (122 atoms, +2 e, singlet, 0 K). Li and Na are 6.8 Å apart, with four
+// and six waters in their first coordination shells. One AMD EPYC 9965
+// thread, one warm-up, best of five alternating calls, 250 iterations max.
+// GFN2.calc_forces (1e-8 e) took 0.11638 s vs 0.12804 s for xtb 6.8.0
+// (repeat 0.11546 s vs 0.12643 s) and 0.11765 s vs 0.20635 s for
+// tblite 0.8.0, both at accuracy 0.0005. With 36 waters (110 atoms)
+// the same comparisons took 0.09325 s vs 0.10363 s for xtb 6.8.0
+// (repeat 0.09179 s vs 0.10312 s) and 0.09547 s vs 0.16254 s for tblite 0.8.0.
+// Each comparison checked energy, Mulliken charges and Cartesian forces.
 ATV_PERF_CASE(s, {"semiempirical.gfn2-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,

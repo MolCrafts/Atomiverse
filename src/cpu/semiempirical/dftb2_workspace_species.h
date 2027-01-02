@@ -60,8 +60,11 @@ inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
         if (!molecular_frame || molecular_frame->nlocal() != frame.nlocal())
             molecular_frame.emplace(frame.nlocal());
         cm5.reserve(frame.nlocal());
-        for (auto& axis : probe_positions)
-            axis.reserve(frame.nlocal());
+        if (owner->has_hubbard_u())
+        {
+            for (auto& axis : probe_positions)
+                axis.reserve(frame.nlocal());
+        }
     }
     if (solvent)
     {

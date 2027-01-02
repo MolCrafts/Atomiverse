@@ -833,6 +833,7 @@ PM3, DFTB0, GFN0 and GFN1.
   GFN2 also accepts fluorine, phosphorus and sulfur. For [boron and chlorine](../tutorial/methods/semiempirical-gfn2-xtb.md#boron-and-chlorine)
   or [bromine and iodine](../tutorial/methods/semiempirical-gfn2-xtb.md#bromine-and-iodine),
   use an isolated molecule without solvation and keep `spin_scale=0`.
+  The same restrictions apply to [lithium and sodium](../tutorial/methods/semiempirical-gfn2-xtb.md#lithium-and-sodium).
   At 0 K the default is an isolated
   singlet with common spatial orbitals. For separate alpha and beta orbitals
   on a molecule, pass `spin_scale=1.0`. A lattice requires the default zero scale.

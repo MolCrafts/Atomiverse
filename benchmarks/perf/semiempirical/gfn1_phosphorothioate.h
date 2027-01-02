@@ -7,6 +7,14 @@ namespace atv_perf
 {
 // MeO–[P(=S)(OMe)–O]n–Me, coordinates in Å. A half turn about x
 // and a translation of 2.24 Å continue the nonplanar P–O backbone.
+// Full molecular neighbor lists, 12 repeats (105 atoms), one AMD EPYC 9965
+// thread at 300 K. Median of three alternating warm Python calc_forces
+// and singlepoint calls, including charges and gradients, 250 iterations max.
+// GFN1 (2e-9 e, accuracy 0.0001) took 0.548 s vs xtb 6.8.0 at 0.674 s
+// and 0.553 s vs tblite 0.8.0 at 1.075 s. IPEA (2e-7 e, accuracy 0.01)
+// took 0.570 s vs xtb 6.8.0 with param_ipea-xtb.txt at 0.754 s and
+// 0.572 s vs tblite 0.8.0 IPEA1-xTB at 1.073 s. All pairs agreed within
+// 1e-4 eV, 1e-4 e and 1e-3 eV/Angstrom per signed force component.
 inline ATV::cpu::Frame phosphorothioate(int repeats)
 {
     using namespace ATV;

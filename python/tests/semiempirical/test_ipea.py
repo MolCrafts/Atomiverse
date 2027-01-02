@@ -13,6 +13,22 @@ from _semiempirical import _gfn_frame
 from _semiempirical import ch4_frame as ch4_frame
 
 
+@needs("ATV_BUILD_POTENTIALS")
+@pytest.mark.parametrize("name", ["GFN1", "IPEA"])
+@pytest.mark.parametrize("cutoff", [None, 1.1])
+def test_xtb_molecular_neighbors(name, cutoff):
+    frame = _make_water_frame(np.array([[0.0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]]), 20)
+    frame.meta["units_style"] = "metal"
+    method = getattr(atv.semiempirical, name)()
+    driver = atv.Evaluate(units="metal").set_evaluator(method)
+    if cutoff is not None:
+        # The skin covers the H-H pair, the physical cutoff does not.
+        driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.6))
+    with pytest.raises(RuntimeError, match=r"neighbor list|NeighborList"):
+        driver.run(frame)
+    assert not len(method.last_charges())
+
+
 class TestIPEA:
     def test_parent_orbitals_are_independent_copies_in_ev(self):
         method = atv.semiempirical.IPEA()
@@ -37,6 +53,25 @@ class TestIPEA:
         assert np.isnan(method.last_homo_lumo_gap())
         assert np.isfinite(levels).all() and np.isfinite(occupations).all()
 
+    def test_parent_observables_are_independent_arrays(self):
+        method = atv.semiempirical.IPEA()
+        assert method.last_bond_orders().shape == (0, 0)
+        with pytest.raises(RuntimeError, match="calc_energy"):
+            method.last_dipole()
+        method.set_compute_vip(True)
+        method.set_compute_vea(True)
+        method.calc_energy(_make_h2_frame(0.74))
+        for read, shape in ((method.last_bond_orders, (2, 2)), (method.last_dipole, (3,))):
+            values = read()
+            assert values.shape == shape and values.dtype == np.float64
+            values.fill(np.nan)
+            assert np.isfinite(read()).all()
+        with pytest.raises(TypeError):
+            method.calc_forces(None)
+        assert method.last_bond_orders().shape == (0, 0)
+        with pytest.raises(RuntimeError, match="calc_energy"):
+            method.last_dipole()
+
     def test_calc_forces_phosphorus_sulfur(self):
         frame = _gfn_frame([15, 16, 1], np.array([[0.0, 0.0, 0.0], [0.1, 0.0, 1.94], [1.31, 0.03, -0.53]]))
         method = atv.semiempirical.IPEA()
@@ -54,6 +89,7 @@ class TestIPEA:
         method.set_compute_vip(True)
         method.set_compute_vea(True)
         driver = atv.vibration.Hessian()
+        driver.set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))
         driver.set_evaluator(method)
         method.set_max_iter(1)
         xyz = [np.array(ch4_frame["atoms"][key]) for key in "xyz"]
@@ -71,6 +107,7 @@ class TestIPEA:
         # A new geometry must get its own equilibrium populations.
         ch4_frame["atoms"]["x"] = xyz[0] * 1.05
         fresh = atv.vibration.Hessian()
+        fresh.set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))
         fresh.set_evaluator(atv.semiempirical.IPEA())
         np.testing.assert_allclose(
             driver.run(ch4_frame).hessian,
@@ -86,6 +123,7 @@ class TestIPEA:
     @needs("ATV_BUILD_VIB")
     def test_hessian_rejects_wrong_parity(self, ch4_frame):
         driver = atv.vibration.Hessian()
+        driver.set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))
         driver.set_evaluator(atv.semiempirical.IPEA(charge=1))
         with pytest.raises(RuntimeError, match="parity"):
             driver.run(ch4_frame)
@@ -94,6 +132,7 @@ class TestIPEA:
     def test_hessian_preserves_doublet(self):
         frame = _gfn_frame([7, 1, 1], np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.0]]))
         driver = atv.vibration.Hessian()
+        driver.set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))
         driver.set_evaluator(atv.semiempirical.IPEA(multiplicity=2))
         matrix = driver.run(frame).hessian
         assert matrix.shape == (9, 9)
@@ -103,6 +142,7 @@ class TestIPEA:
     @needs("ATV_BUILD_VIB")
     def test_hessian_respects_scc_limit(self, ch4_frame):
         driver = atv.vibration.Hessian()
+        driver.set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))
         method = atv.semiempirical.IPEA()
         method.set_max_iter(1)
         driver.set_evaluator(method)

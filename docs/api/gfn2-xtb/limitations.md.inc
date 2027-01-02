@@ -1,6 +1,6 @@
 ## Limitations
 
-- **H/B/C/N/O/F/P/S/Cl/Br/I tables only.** Unsupported \(Z\) throws.
+- **H/Li/B/C/N/O/F/Na/P/S/Cl/Br/I tables only.** Unsupported \(Z\) throws.
   Lattice calculations, fitted solvents and nonzero spin polarization
   are limited to H, C, N, O, F, P and S.
 - **Spin populations.** Both \(b\) and \(u\) must be

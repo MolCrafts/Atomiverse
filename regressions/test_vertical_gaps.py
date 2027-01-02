@@ -55,6 +55,8 @@ def test_ions_preserve_neutral_results(row, check):
         check(f"{name}_frame_energy", abs(frame.meta["energy"] - neutral.last_energy()), 0, "eV")
         check(f"{name}_iterations", abs(method.last_scc_iterations() - neutral.last_scc_iterations()), 0, "count")
         check(f"{name}_residual", abs(method.last_scc_residual() - neutral.last_scc_residual()), 0, "e")
+        check(f"{name}_bond_orders", abs(method.last_bond_orders() - neutral.last_bond_orders()), 0, "1")
+        check(f"{name}_dipole", abs(method.last_dipole() - neutral.last_dipole()), 0, "e Bohr")
         charges = method.last_charges()
         check(f"{name}_charge_count", abs(len(charges) - len(neutral_charges)), 0, "count")
         check(f"{name}_charges", abs(charges - neutral_charges), 0, "e")

@@ -14,6 +14,77 @@ import atomiverse as atv
 from _semiempirical import _BOX_FORCE, _GFN2_WATER, _make_h2_frame, _make_water_frame
 
 
+def test_gfn2_molecular_matrices_are_independent_copies():
+    method = atv.semiempirical.GFN2(charge=1, multiplicity=2, spin_scale=1.0)
+    frame = _make_h2_frame(0.92)
+    with pytest.raises(RuntimeError, match="calc_energy"):
+        method.last_density_matrix()
+    method.calc_energy(frame)
+    saved = []
+    for read in (method.last_density_matrix, method.last_overlap_matrix):
+        matrix = read()
+        assert matrix.shape == (2, 2) and matrix.dtype == np.float64
+        original = matrix.copy()
+        matrix.fill(np.nan)
+        np.testing.assert_array_equal(read(), original)
+        saved.append((read(), original))
+
+    method.calc_forces(_make_h2_frame(1.2))
+    for matrix, original in saved:
+        np.testing.assert_array_equal(matrix, original)
+    method.set_spin_polarization(0.0)
+    for read in (method.last_density_matrix, method.last_overlap_matrix):
+        with pytest.raises(RuntimeError, match="calc_energy"):
+            read()
+
+
+@pytest.mark.parametrize("entry", ["calc_energy", "calc_forces", "calc_stress", "run"])
+@pytest.mark.parametrize("failure, error", [("none", TypeError), ("object", RuntimeError), ("units", ValueError)])
+@pytest.mark.parametrize("getter", ["last_density_matrix", "last_overlap_matrix"])
+def test_gfn2_matrices_rejected_frame(entry, failure, error, getter):
+    method = atv.semiempirical.GFN2()
+    frame = _make_h2_frame(0.92)
+    target = method
+    if entry == "run":
+        target = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(2.0, 0.1))
+        target.set_evaluator(method)
+    bad = _make_h2_frame(1.2)
+    bad.meta["units_style"] = "unknown"
+    method.calc_energy(frame)
+    read = getattr(method, getter)
+    saved = read()
+    with pytest.raises(error):
+        getattr(target, entry)({"none": None, "object": object(), "units": bad}[failure])
+    with pytest.raises(RuntimeError, match="calc_energy"):
+        read()
+    method.calc_forces(frame)
+    np.testing.assert_array_equal(read(), saved)
+
+
+@needs("ATV_BUILD_POTENTIALS")
+@pytest.mark.parametrize("mixed", [False, True])
+@pytest.mark.parametrize("getter", ["last_density_matrix", "last_overlap_matrix"])
+def test_gfn2_matrices_follow_imported_rows(getter, mixed):
+    # The second H lies in a different sort bin from O. Evaluate restores the input tags.
+    xyz = np.array([[5.8, 5.0, 5.0], [6.557, 5.0, 5.586], [5.058, 5.062, 5.612]])
+    frame = _make_water_frame(xyz, 20.0)
+    frame.meta["units_style"] = "metal"
+    tags = np.array([42, 7, 11], dtype=np.int32)
+    frame["atoms"].insert("tag", tags.copy())
+    frame["atoms"].insert("type_id", np.arange(3, dtype=np.uint64))
+    frame["atoms"].insert("charge", np.zeros(3))
+    method = atv.semiempirical.GFN2()
+    method.calc_energy(frame)
+    read = getattr(method, getter)
+    original = read()
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(5.0, 0.1))
+    if mixed:
+        driver.set_evaluator(atv.potentials.GbHct([1.5] * 3, [0.8] * 3))
+    driver.set_evaluator(method).run(frame)
+    np.testing.assert_array_equal(frame["atoms"]["tag"], tags)
+    np.testing.assert_array_equal(read(), original)
+
+
 def test_gfn2_molecular_moments_require_a_converged_cluster():
     method = atv.semiempirical.GFN2()
     frame = _make_h2_frame(0.92)

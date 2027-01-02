@@ -72,7 +72,7 @@ enum class D4Reference
 /// @brief Pairwise and three-body D4 dispersion at fixed atomic charges.
 ///
 /// The charge model takes the published defaults (ga = 3, gc = 2, wf = 6). The
-/// GFN2 reference systems cover H/B/C/N/O/F/P/S/Cl/Br/I.
+/// GFN2 reference systems cover H/Li/B/C/N/O/F/Na/P/S/Cl/Br/I.
 /// @param model    Reference systems of the C6 interpolation.
 /// @param Z        Atomic numbers (length N).
 /// @param pos_bohr Positions [Bohr].
@@ -80,8 +80,11 @@ enum class D4Reference
 /// @param s6,s8,a1,a2 BJ scales; a2 [Bohr].
 /// @param s9       ATM three-body scale (0 = off).
 /// @param dEdq     Output dE/dq_A [Hartree/e].
-/// @return Energy [Hartree] and forces at fixed q [Hartree/Bohr].
+/// @param potential_only Compute only dEdq for a charge iteration. Neutral ATM has no charge response.
+/// @param lower Lower triangle of the validated molecular neighbor rows, required for charge iterations.
+/// @return Energy [Hartree] and forces at fixed q [Hartree/Bohr], or an empty result for potential_only.
 D4Result fixed_charge_dispersion(D4Reference model, const std::vector<int>& Z,
                                  const std::vector<std::array<double, 3>>& pos_bohr, const std::vector<double>& q,
-                                 double s6, double s8, double a1, double a2, double s9, std::vector<double>& dEdq);
+                                 double s6, double s8, double a1, double a2, double s9, std::vector<double>& dEdq,
+                                 bool potential_only = false, std::span<const std::vector<int>> lower = {});
 } // namespace ATV::cpu::scf::internal

@@ -307,6 +307,8 @@
 ::: ATV::cpu::semiempirical::GFN2::last_orbital_energies
 ::: ATV::cpu::semiempirical::GFN2::electric_field
 ::: ATV::cpu::semiempirical::GFN2::last_bond_orders
+::: ATV::cpu::semiempirical::GFN2::last_density_matrix
+::: ATV::cpu::semiempirical::GFN2::last_overlap_matrix
 ::: ATV::cpu::semiempirical::GFN2::last_dipole
 ::: ATV::cpu::semiempirical::GFN2::last_quadrupole
 ::: ATV::cpu::semiempirical::GFN2::set_electric_field

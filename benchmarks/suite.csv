@@ -172,6 +172,7 @@ semiempirical.gfn1-wiberg,semiempirical/gfn1-wiberg-bond-orders,xtb,--variant po
 semiempirical.gfn2,semiempirical/gfn2,xtb,
 semiempirical.gfn2-fermi,semiempirical/gfn2-molecular-fermi-filling,xtb,--size 224 --threads 1
 semiempirical.gfn2-alpb,semiempirical/gfn2-alpb,xtb,--variant peptide --size 120 --threads 1
+semiempirical.gfn2-matrices,semiempirical/gfn2-molecular-density-and-overlap-matrices,tblite,--variant polyene --size 40 --threads 1
 semiempirical.gfn2-multipoles,semiempirical/gfn2-molecular-dipole-and-quadrupole,xtb,--size 128 --threads 1
 semiempirical.gfn2-cpcmx,semiempirical/gfn2-cpcm-x-in-water,xtb,--size 128 --threads 1
 semiempirical.gfn2-gbsa,semiempirical/gfn2-gbsa,xtb,--size 128 --threads 1
@@ -430,6 +431,7 @@ md.improper-squared-distance-harmonic,force-fields/squared-distance-harmonic-imp
 md.qeq-shielded,force-fields/shielded-qeq-for-neutral-reaxff-charges,LAMMPS,--size 26 --steps 5 --threads 1 --repeats 5
 md.qeq-shielded-single,force-fields/shielded-qeq-for-neutral-reaxff-charges,LAMMPS,--size 37 --threads 1 --warmup 1 --repeats 5
 component.dihedral.spherical,force-fields/spherical-coupled-torsions,LAMMPS,--size 36 --steps 200 --threads 1
+semiempirical.ipea-observables,semiempirical/ipea-xtb-wiberg-bond-orders-and-molecular-dipole,tblite,--size 40 --threads 1
 semiempirical.ipea-open-shell,semiempirical/ipea-xtb,xtb,--size 160 --threads 1
 semiempirical.ipea-ps,semiempirical/ipea-xtb-phosphorus-and-sulfur,tblite,--size 65 --threads 1
 component.angle.fourier-simple,force-fields/single-fourier-angle-with-real-order,LAMMPS,--size 36 --steps 400 --threads 1

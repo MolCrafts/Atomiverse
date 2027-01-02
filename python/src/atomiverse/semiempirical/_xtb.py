@@ -16,7 +16,11 @@ def GFN1(
     See the [GFN1 roadmap row](https://molcrafts.github.io/Atomiverse/roadmap/semiempirical/#3-extended-tight-binding-xtb)
     for elements by backend.
 
-    The default treats the atoms as an isolated molecule. For a neutral
+    The default treats the atoms as an isolated molecule. Standalone calls
+    register a full neighbor list. In a CPU driver, set a cutoff larger than
+    every unwrapped pair distance, in vacuum and in solution.
+
+    For a neutral
     three-dimensional periodic cell at Gamma, pass
     ``boundary=atv.semiempirical.DftbBoundary.lattice``. Use the Frame box
     with lattice vectors as columns. Standalone calls register the image
@@ -36,7 +40,6 @@ def GFN1(
     Mulliken charges in e. last_solvation_energy() gives the solvent contribution
     at the solution density in Frame units. To include electronic relaxation,
     subtract the vacuum total energy at the same geometry from the solution total.
-    A driver must register a full neighbor list spanning the entire molecule.
 
     B, F, Si, Cl, Br and I require an isolated molecule in vacuum.
     B adds three valence electrons, Si four, and each halogen seven.
@@ -101,8 +104,8 @@ GFN0 = _cpp.GFN0
 StdaXtb = _cpp.StdaXtb
 StdaXtbResult = _cpp.StdaXtbResult
 
-#: GFN2-xTB for H/B/C/N/O/F/P/S/Cl/Br/I. The default is an isolated singlet at 0 K.
-#: B, Cl, Br and I require a cluster without solvation or spin polarization.
+#: GFN2-xTB for H/Li/B/C/N/O/F/Na/P/S/Cl/Br/I. The default is an isolated singlet at 0 K.
+#: Li, B, Na, Cl, Br and I require a cluster without solvation or spin polarization.
 #: Set electronic_temperature in kelvin for Helmholtz free energy and
 #: forces in molecules with shared or spin-polarized orbitals and in
 #: neutral singlet cells with shared spatial orbitals.

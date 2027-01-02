@@ -16,8 +16,6 @@ namespace ATV::cpu::semiempirical
 void GFN1::build(const BuildContext& ctx)
 {
     clear_results_();
-    if (solvation_ && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
-        throw std::invalid_argument("GFN1 solvation requires a registered full NeighborList");
     (void)gpw::d3_molecular_reference();
     auto& f = ctx.frame;
     const int n = f.nlocal();
@@ -57,14 +55,17 @@ void GFN1::build(const BuildContext& ctx)
         w.force = units::convert(1., to.force(), from.force());
     }
     w.halogen_bonds = internal::has_halogen_bonds({type, static_cast<std::size_t>(n)});
-    if (w.halogen_bonds && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
-        throw std::invalid_argument("GFN1 halogen bonds require a registered full NeighborList");
-    if (as_neighbor_consumer())
+    if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
     {
-        // The orbital basis and its shell offsets belong to the build order.
-        if (auto* sort = ctx.runtime.md.atom_sort)
-            sort->disable();
+        if (w.halogen_bonds)
+            throw std::invalid_argument("GFN1 halogen bonds require a registered full NeighborList");
+        throw std::invalid_argument("GFN1 requires a registered full NeighborList");
     }
+    // The orbital basis and its shell offsets belong to the build order.
+    if (auto* sort = ctx.runtime.md.atom_sort)
+        sort->disable();
+    if (boundary_ == DftbBoundary::cluster)
+        w.input.save(ctx);
     if (solvation_)
     {
         if (const auto* alpb = std::get_if<ALPB>(&*solvation_))
@@ -81,8 +82,6 @@ void GFN1::build(const BuildContext& ctx)
     }
     else if (boundary_ == DftbBoundary::lattice)
     {
-        if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
-            throw std::invalid_argument("GFN1 lattice requires a full NeighborList");
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
         {
             const auto values = f.span(key);
@@ -123,6 +122,8 @@ void GFN1::destroy(const DestroyContext& ctx)
 {
     if (work_ && work_->thermal.scc.execution_plan())
         work_->thermal.scc.destroy_on(work_->local ? *work_->local : *ctx.runtime.exec.runtime);
+    if (work_)
+        work_->input.restore(ctx.frame);
     work_.reset();
     lattice_reach_ = 0.;
 }

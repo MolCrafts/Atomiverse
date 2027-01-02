@@ -10,6 +10,7 @@ from model import (
     FORCE,
     STRESS,
     SYMMETRY,
+    Case,
     Method,
     _skew_water,
     _tilted_methylene,
@@ -68,6 +69,20 @@ def gfn2_lattice(temperature=0):
     return method
 
 
+class Gfn2Matrices(Case):
+    """Molecular density and overlap in the same atomic orbital basis."""
+
+    name = "gfn2-matrices"
+    needs = (_SQM,)
+
+    def matrices(self, system, *, neutral=False):
+        method = atv.semiempirical.GFN2() if neutral else gfn2_spin_doublet()
+        method.set_max_iter(250)
+        method.set_convergence(2e-9)
+        method.calc_energy(system.frame())
+        return method.last_density_matrix(), method.last_overlap_matrix()
+
+
 def _gfn2_gap(frame):
     method = atv.semiempirical.GFN2(electronic_temperature=10000)
     method.set_convergence(1e-11)
@@ -86,6 +101,10 @@ def _gfn2_spin_gap_difference(frame):
 METHODS = [
     Method("stda-xtb", water, differenced(lambda frame: atv.semiempirical.StdaXtb(frame, 12.0).solve(1).energy_ev[0], step=0.00125), frozenset({SYMMETRY}), (_SQM,)),
     Method("gfn2", water, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,)),
+    Method("gfn2-na-water", lambda: System(
+        np.array([11, 8, 1, 1]),
+        np.array([[2.35, 0.17, -0.12], [0., 0., 0.], [-0.59, 0.76, 0.03], [-0.61, -0.71, 0.09]]),
+    ), evaluator(lambda: atv.semiempirical.GFN2(charge=1)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn2-neighbors", water_pair, classical(6., lambda: atv.semiempirical.GFN2()), frozenset({FORCE, SYMMETRY}), (_SQM, "ATV_BUILD_NEIGHBOR", "ATV_BUILD_EVALUATE")),
     Method("gfn2-molecular-pairs", phosphine_sulfide, classical(4., lambda: atv.semiempirical.GFN2()), frozenset({FORCE, SYMMETRY}), (_SQM, "ATV_BUILD_NEIGHBOR", "ATV_BUILD_EVALUATE")),
     Method("gfn2-b-cl", lambda: System(

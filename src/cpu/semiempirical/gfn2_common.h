@@ -2,6 +2,7 @@
 /// @brief GFN2-xTB scalar functions shared by the energy and its derivatives.
 #pragma once
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn2_xtb_tables.h"
 #include "xtb_basis.h"
 #include <array>
@@ -16,7 +17,6 @@ using basis_data::kGfn2AesDmp5;
 using basis_data::kGfn2CnKa;
 using basis_data::kGfn2CnKb;
 using basis_data::kGfn2CnShift;
-using internal::basis::kPi;
 
 inline constexpr double kBohr = units::kAngstromInBohr;
 
@@ -28,6 +28,19 @@ inline int active_columns(std::span<const double> occupations)
     while (count && occupations[static_cast<std::size_t>(count - 1)] == 0.)
         --count;
     return count;
+}
+
+// Scale the active columns by sqrt(f) for the symmetric density product.
+inline void weight_orbitals(const linalg::RealMatrix& c, std::span<const double> occupations, int active,
+                            linalg::RealMatrix& weighted)
+{
+    const auto n = c.shape()[0];
+    for (int j = 0; j < active; ++j)
+    {
+        const double weight = std::sqrt(occupations[static_cast<std::size_t>(j)]);
+        for (std::size_t i = 0; i < n; ++i)
+            weighted(i, j) = weight * c(i, j);
+    }
 }
 
 // Radius of the H⁰ distance polynomial Π(R) [Bohr].
@@ -59,21 +72,6 @@ inline double dcn_count_dr(double r, double r0)
     const double dfa = -fa * fa * ea * kGfn2CnKa * rco / (r * r);
     const double dfb = -fb * fb * eb * kGfn2CnKb * (rco + kGfn2CnShift) / (r * r);
     return dfa * fb + fa * dfb;
-}
-
-inline void primitive_ss(double a, double b, const double A[3], const double B[3], double& S00, double P[3])
-{
-    const double g = a + b;
-    const double mu = a * b / g;
-    double r2 = 0;
-    for (int k = 0; k < 3; ++k)
-    {
-        const double d = A[k] - B[k];
-        r2 += d * d;
-        P[k] = (a * A[k] + b * B[k]) / g;
-    }
-    const double scale = kPi / g;
-    S00 = scale * std::sqrt(scale) * std::exp(-mu * r2);
 }
 
 inline void traceless_quad(const double Q[6], double T[6])

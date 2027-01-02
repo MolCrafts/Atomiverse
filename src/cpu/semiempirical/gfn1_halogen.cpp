@@ -2,7 +2,6 @@
 /// @brief Directional halogen bonds in molecular GFN1, Grimme et al., JCTC 13, 1989 (2017).
 
 #include "gfn1_halogen.h"
-#include "dftb_molecular_rows.h"
 
 #include <algorithm>
 #include <cmath>
@@ -26,21 +25,15 @@ bool has_halogen_bonds(std::span<const int> numbers)
 
 // B-X...A. The nearest atom B sets the donor axis at X. Only the X-A
 // distance is cut off (20 Bohr). The correction is independent of charge.
-double halogen_bonds(const LaunchContext& ctx, const Gfn1System& sys, std::span<std::array<double, 3>> gradient)
+double halogen_bonds(const Gfn1System& sys, std::span<std::array<double, 3>> gradient)
 {
-    const MolecularRows rows(true, ctx.frame, &ctx);
-    const auto* list = rows.list();
-    if (!list || list->inum != sys.n_at)
-        throw std::invalid_argument("GFN1 halogen bonds require a registered full NeighborList");
     double energy = 0;
     for (int x = 0; x < sys.n_at; ++x)
     {
         const auto& donor = *sys.el[x];
         if (donor.cxb == 0.)
             continue;
-        if (list->numneigh[x] != sys.n_at - 1)
-            throw std::invalid_argument("GFN1 halogen bonds require a full NeighborList spanning the molecule");
-        const auto partners = std::span(list->neighbors).subspan(list->firstneigh[x], list->numneigh[x]);
+        const auto partners = sys.rows[x];
         double nearest = kRangeBohr;
         int b = -1;
         for (int j : partners)

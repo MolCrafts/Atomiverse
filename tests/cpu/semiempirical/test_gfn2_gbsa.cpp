@@ -82,7 +82,7 @@ TEST(Gfn2Gbsa, ConstructorKeepsOnlyFittedWaterRadii)
     for (int z : fitted)
         EXPECT_TRUE(water.radii.contains(z));
 
-    for (int z : {5, 17, 35, 53})
+    for (int z : {3, 5, 11, 17, 35, 53})
     {
         auto frame = atv_test::semiempirical::make_h2();
         frame.span(kAtom_atomic_number)[0] = z;

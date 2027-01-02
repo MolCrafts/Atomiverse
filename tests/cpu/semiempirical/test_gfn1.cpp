@@ -77,10 +77,10 @@ void check_solvent(const std::array<int, N>& z, const std::array<std::array<doub
     }
     cpu::semiempirical::internal::Gfn1System sys;
     cpu::semiempirical::internal::prepare_basis(sys, z.data(), N, charge, 1);
-    cpu::semiempirical::internal::update_geometry(sys, frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z),
-                                                  z.data(), 1.);
     cpu::NeighborList<> list(5., .01);
     cpu::FramePairs pairs(frame, list);
+    cpu::semiempirical::internal::update_geometry(sys, pairs.context(), frame.span(kAtom_x), frame.span(kAtom_y),
+                                                  frame.span(kAtom_z), z.data(), 1.);
     cpu::semiempirical::internal::GfnBorn model(cpu::semiempirical::internal::AlpbFit::gfn1, solvent, N);
     model.update(pairs.context(), z, sys.xyz, false);
     EXPECT_NEAR(model.energy(excess) * units::kHartreeInEv, gsolv * units::kHartreeInEv, 1e-4);
@@ -381,7 +381,9 @@ TEST(GFN1, LaunchPublishesFiniteNegativeEnergy)
 {
     {
         auto f = qm::make_h2();
-        cpu::Context ctx;
+        f.box = cpu::Box{};
+        cpu::FramePairs pairs(f, 3., cpu::NeighborListMode::Full);
+        auto& ctx = pairs.context().runtime;
         GFN1 g;
         g.build({ctx, f});
         g.launch({ctx, f, 0, 0});
@@ -391,7 +393,9 @@ TEST(GFN1, LaunchPublishesFiniteNegativeEnergy)
     }
     {
         auto f = qm::make_ch4();
-        cpu::Context ctx;
+        f.box = cpu::Box{};
+        cpu::FramePairs pairs(f, 3., cpu::NeighborListMode::Full);
+        auto& ctx = pairs.context().runtime;
         GFN1 g;
         g.build({ctx, f});
         g.launch({ctx, f, 0, 0});
@@ -425,8 +429,9 @@ TEST(Gfn1, UpdateGeometryRefreshesMatricesInPlace)
     const auto* gamma = sys.gamma.data();
     const int h = sys.atom_sh0[1];
     const int ao = sys.sh[h].ao0;
+    cpu::FramePairs pairs(f, 3., cpu::NeighborListMode::Full);
     auto refresh = [&] {
-        cpu::semiempirical::internal::update_geometry(sys, x, f.span(kAtom_y), f.span(kAtom_z), z, 1.);
+        cpu::semiempirical::internal::update_geometry(sys, pairs.context(), x, f.span(kAtom_y), f.span(kAtom_z), z, 1.);
         EXPECT_EQ(overlap, sys.S.data());
         EXPECT_EQ(hamiltonian, sys.H0.data());
         EXPECT_EQ(gamma, sys.gamma.data());
@@ -449,13 +454,16 @@ TEST(Gfn1, UpdateGeometryLimitsCoordinationButRetainsCoulombTail)
     namespace detail = cpu::semiempirical::internal;
     detail::Gfn1System sys;
     const int z[] = {1, 1};
-    StorageReal x[] = {0, 13};
+    auto f = qm::make_h2(13.);
+    f.box = cpu::Box{};
+    cpu::FramePairs pairs(f, 15., cpu::NeighborListMode::Full);
+    StorageReal* x = f.span(kAtom_x);
     const StorageReal zero[] = {0, 0};
     detail::prepare_basis(sys, z, 2, 0, 3);
-    detail::update_geometry(sys, x, zero, zero, z, 1.);
+    detail::update_geometry(sys, pairs.context(), x, zero, zero, z, 1.);
     EXPECT_GT(sys.cn[0], 0);
     x[1] = 14;
-    detail::update_geometry(sys, x, zero, zero, z, 1.);
+    detail::update_geometry(sys, pairs.context(), x, zero, zero, z, 1.);
     EXPECT_EQ(sys.cn[0], 0);
     EXPECT_EQ(sys.cn[1], 0);
     EXPECT_GT(sys.gamma[sys.atom_sh0[1]], 0);

@@ -6,7 +6,9 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/electronic/internal/gfn1_range.h"
+#include "dftb_molecular_rows.h"
 #include "xtb_basis.h"
+#include "xtb_cutoff.h"
 #include "xtb_d_overlap.h"
 #include "xtb_field.h"
 #include <algorithm>
@@ -25,6 +27,8 @@ struct ShellSystem
     int n_at = 0;
     int n_ao = 0;
     int n_sh = 0;
+    MolecularRows::Owners rows;
+    std::vector<Gfn2Position> points;
     std::vector<const Element*> el;
     std::vector<std::array<double, 3>> xyz; // Bohr
     std::vector<double> cn, dEdcn;
@@ -34,6 +38,15 @@ struct ShellSystem
     linalg::RealMatrix H0;
     std::vector<double> gamma; // n_sh * n_sh
 };
+
+// The complete rows populate every shell block of gamma at geometry setup.
+// Each SCC iteration needs only a dense matrix-vector contraction.
+template <class Element>
+double shell_potential(const ShellSystem<Element>& sys, int i, std::span<const double> q)
+{
+    const auto first = sys.gamma.begin() + static_cast<std::size_t>(i) * sys.n_sh;
+    return std::inner_product(first, first + sys.n_sh, q.begin(), 0.);
+}
 
 /// The numbers that differ between the methods' pair terms.
 struct PairTerms
@@ -196,6 +209,8 @@ void place_shells(ShellSystem<Element>& sys)
     sys.atom_sh0.push_back(sys.n_sh);
 
     const auto n = static_cast<std::size_t>(sys.n_ao);
+    sys.rows.resize(sys.el.size());
+    sys.points.resize(sys.el.size());
     sys.xyz.resize(sys.el.size());
     sys.cn.resize(sys.el.size());
     sys.dEdcn.resize(sys.el.size());
@@ -244,6 +259,7 @@ double pair_scale(const ShellSystem<Element>& sys, int i, int j, Scale hscale)
 
 /// @brief Overlap, H0, coordination numbers and gamma at new positions.
 /// @param length Factor from the unit of the positions to Å.
+/// @param centered_dipoles Optional midpoint dipoles [Bohr] in strict lower AO triangle order.
 template <class Element, class Scale>
 void place_atoms(ShellSystem<Element>& sys, const StorageReal* x, const StorageReal* y, const StorageReal* z,
                  const int* type, double length, const PairTerms& terms, Scale hscale,
@@ -257,13 +273,15 @@ void place_atoms(ShellSystem<Element>& sys, const StorageReal* x, const StorageR
     double d[3];
     for (int a = 0; a < sys.n_at; ++a)
     {
-        for (int b = 0; b < sys.n_at; ++b)
+        for (int b : sys.rows.upper(a))
         {
-            if (a != b)
-            {
-                sys.cn[a] += pair_cn(distance(sys.xyz[a], sys.xyz[b], d),
-                                     basis::d3_rcov_bohr(type[a]) + basis::d3_rcov_bohr(type[b]), terms.cn_steepness);
-            }
+            const double r = distance(sys.xyz[a], sys.xyz[b], d);
+            if (r < 1e-6)
+                throw std::invalid_argument("Molecular D3: coincident atomic positions");
+            const double count =
+                pair_cn(r, basis::d3_rcov_bohr(type[a]) + basis::d3_rcov_bohr(type[b]), terms.cn_steepness);
+            sys.cn[a] += count;
+            sys.cn[b] += count;
         }
     }
     for (int i = 0; i < sys.n_sh; ++i)
@@ -277,8 +295,7 @@ void place_atoms(ShellSystem<Element>& sys, const StorageReal* x, const StorageR
     for (int i = 0; i < sys.n_sh; ++i)
     {
         const auto& si = sys.sh[i];
-        for (int j = 0; j <= i; ++j)
-        {
+        auto assemble = [&](int j) {
             const auto& sj = sys.sh[j];
             double delta[3];
             const double r = distance(sys.xyz[si.atom], sys.xyz[sj.atom], delta);
@@ -312,7 +329,14 @@ void place_atoms(ShellSystem<Element>& sys, const StorageReal* x, const StorageR
                     sys.H0(nu, mu) = sys.H0(mu, nu) = s * h + shift;
                 }
             }
+        };
+        for (int b : sys.rows.lower(si.atom))
+        {
+            for (int j = sys.atom_sh0[b]; j < sys.atom_sh0[b + 1]; ++j)
+                assemble(j);
         }
+        for (int j = sys.atom_sh0[si.atom]; j <= i; ++j)
+            assemble(j);
     }
 }
 
@@ -324,7 +348,7 @@ double repulsive_energy(const ShellSystem<Element>& sys, const PairTerms& terms)
     double d[3];
     for (int a = 0; a < sys.n_at; ++a)
     {
-        for (int b = a + 1; b < sys.n_at; ++b)
+        for (int b : sys.rows.upper(a))
         {
             const double r = distance(sys.xyz[a], sys.xyz[b], d);
             if (r < 1e-12 || r > terms.repulsion_range)
@@ -344,13 +368,12 @@ template <class Element, class Scale>
 void coordination_slopes(ShellSystem<Element>& sys, const linalg::RealMatrix& P, Scale hscale)
 {
     double d[3];
-    std::ranges::fill(sys.dEdcn, 0.);
+    // Add the level response to the dispersion response already in dEdcn.
     for (int i = 0; i < sys.n_sh; ++i)
     {
         const auto& si = sys.sh[i];
         double dEdh = 0;
-        for (int j = 0; j < sys.n_sh; ++j)
-        {
+        auto contract = [&](int j) {
             const auto& sj = sys.sh[j];
             double scale = 1;
             if (si.atom != sj.atom)
@@ -364,13 +387,20 @@ void coordination_slopes(ShellSystem<Element>& sys, const linalg::RealMatrix& P,
                 for (int ja = 0; ja < sj.nao; ++ja)
                     dEdh += P(si.ao0 + ia, sj.ao0 + ja) * scale * sys.S(si.ao0 + ia, sj.ao0 + ja);
             }
+        };
+        for (int j = sys.atom_sh0[si.atom]; j < sys.atom_sh0[si.atom + 1]; ++j)
+            contract(j);
+        for (int b : sys.rows[si.atom])
+        {
+            for (int j = sys.atom_sh0[b]; j < sys.atom_sh0[b + 1]; ++j)
+                contract(j);
         }
         sys.dEdcn[si.atom] -= dEdh * si.kcn;
     }
 }
 
 /// @brief dE/dR [Hartree/Bohr] at a converged density: H0, overlap, Coulomb,
-///        coordination number and repulsion. Dispersion is separate.
+///        coordination number (including dispersion) and repulsion.
 /// @param P Density matrix.
 /// @param W Energy-weighted density matrix [Hartree].
 /// @param V Shell potentials [Hartree].
@@ -401,50 +431,50 @@ void nuclear_gradient(ShellSystem<Element>& sys, const linalg::RealMatrix& P, co
     {
         const auto& si = sys.sh[i];
         const int a = si.atom;
-        for (int j = sys.atom_sh0[a + 1]; j < sys.n_sh; ++j)
+        for (int b : sys.rows.upper(a))
         {
-            const auto& sj = sys.sh[j];
-            const int b = sj.atom;
             const double r = distance(sys.xyz[a], sys.xyz[b], d);
-            if (r < 1e-14)
-                continue;
-            const ShellPolynomial poly(si, sj, r);
-            const double hs = pair_scale(sys, i, j, hscale);
-            const double scale = hs * poly.a * poly.b;
-            const double havg = 0.5 * (si.h + sj.h);
-            const double vij = 0.5 * (V[i] + V[j]);
-            const double r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
-            const ShellOverlap overlap(si, sj, r2);
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): evaluate fills all active entries before use
-            CenteredDipole<true> dipole;
-            const bool active = field != std::array<double, 3>{} && dipole.evaluate(si, sj, d, r2);
-            for (int ia = 0; ia < si.nao; ++ia)
+            for (int j = sys.atom_sh0[b]; j < sys.atom_sh0[b + 1]; ++j)
             {
-                for (int ib = 0; ib < sj.nao; ++ib)
+                const auto& sj = sys.sh[j];
+                const ShellPolynomial poly(si, sj, r);
+                const double hs = pair_scale(sys, i, j, hscale);
+                const double scale = hs * poly.a * poly.b;
+                const double havg = 0.5 * (si.h + sj.h);
+                const double vij = 0.5 * (V[i] + V[j]);
+                const double r2 = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
+                const ShellOverlap overlap(si, sj, r2);
+                // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): evaluate fills all active entries before use
+                CenteredDipole<true> dipole;
+                const bool active = field != std::array<double, 3>{} && dipole.evaluate(si, sj, d, r2);
+                for (int ia = 0; ia < si.nao; ++ia)
                 {
-                    double ds[3];
-                    const double s = overlap.value(ia, ib, d, ds);
-                    const double p = P(si.ao0 + ia, sj.ao0 + ib);
-                    const double w = W(si.ao0 + ia, sj.ao0 + ib);
-                    for (int k = 0; k < 3; ++k)
+                    for (int ib = 0; ib < sj.nao; ++ib)
                     {
-                        const double dh = havg * (hs * poly.slope * (d[k] / r) * s + scale * ds[k]);
-                        const double shift = active ? dipole.derivative(ia, ib, k, field) : 0.;
-                        const double t = 2.0 * (p * (dh + shift) + (vij * p - w) * ds[k]);
-                        g[a][k] += t;
-                        g[b][k] -= t;
+                        double ds[3];
+                        const double s = overlap.value(ia, ib, d, ds);
+                        const double p = P(si.ao0 + ia, sj.ao0 + ib);
+                        const double w = W(si.ao0 + ia, sj.ao0 + ib);
+                        for (int k = 0; k < 3; ++k)
+                        {
+                            const double dh = havg * (hs * poly.slope * (d[k] / r) * s + scale * ds[k]);
+                            const double shift = active ? dipole.derivative(ia, ib, k, field) : 0.;
+                            const double t = 2.0 * (p * (dh + shift) + (vij * p - w) * ds[k]);
+                            g[a][k] += t;
+                            g[b][k] -= t;
+                        }
                     }
                 }
+                const double e = terms.gamma_exponent;
+                const double gamma = gamma_ko(r, si.hardness, sj.hardness, e);
+                pull(a, b, d, r, -q[i] * q[j] * std::pow(r, e - 1.0) * std::pow(gamma, e + 1.0));
             }
-            const double e = terms.gamma_exponent;
-            const double gamma = gamma_ko(r, si.hardness, sj.hardness, e);
-            pull(a, b, d, r, -q[i] * q[j] * std::pow(r, e - 1.0) * std::pow(gamma, e + 1.0));
         }
     }
 
     for (int a = 0; a < sys.n_at; ++a)
     {
-        for (int b = a + 1; b < sys.n_at; ++b)
+        for (int b : sys.rows.upper(a))
         {
             const double r = distance(sys.xyz[a], sys.xyz[b], d);
             if (r < 1e-14)

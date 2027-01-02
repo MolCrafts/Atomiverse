@@ -59,6 +59,33 @@ TEST_F(MultipoleBlockTest, ContractDifferentiatesDisplacedMixedShells)
     EXPECT_NEAR(block.ao[2][0][13], 0.75 * e, 1e-14);
 }
 
+TEST_F(MultipoleBlockTest, ContractDifferentiatesDisplacedCartesianShells)
+{
+    // For p_x at (x,y,0) and p_y at zero, divide out exp(-r²/4).
+    // S = -xy/2, D_x = (1/2-x²/4)y and Q_xy = 2(1/2-x²/4)(1/2+y²/4).
+    const double a[] = {2., 1., 0.};
+    const double e = std::exp(-1.25);
+    MultipoleBlock<true> gradients;
+    gradients.contract(p, a, p, origin, 5.);
+    const auto& raw = gradients.ao[0][1];
+    EXPECT_NEAR(raw[0], -e, 1e-14);
+    EXPECT_NEAR(raw[1], -0.5 * e, 1e-14);
+    EXPECT_NEAR(raw[5], -0.75 * e, 1e-14);
+    EXPECT_NEAR(raw[10], 0.5 * e, 1e-14);
+    EXPECT_NEAR(raw[13], -0.5 * e, 1e-14);
+    EXPECT_NEAR(raw[25], -0.75 * e, 1e-14);
+
+    // s/p pairs retain their Gaussian tails beyond the d-shell cutoff.
+    // At x = 11 Bohr, S = x exp(-x²/4)/sqrt(2) and dS/dx = (1-x²/2) exp(-x²/4)/sqrt(2).
+    const double b[] = {11., 0., 0.};
+    const double tail = std::exp(-30.25) / std::numbers::sqrt2;
+    MultipoleBlock<false> values;
+    values.contract(s, b, p, origin, 121.);
+    gradients.contract(s, b, p, origin, 121.);
+    EXPECT_NEAR(values.ao[0][0][0], 11 * tail, 1e-26);
+    EXPECT_NEAR(gradients.ao[0][0][10], -59.5 * tail, 1e-25);
+}
+
 TEST_F(MultipoleBlockTest, ContractScreensBeyondDiffuseLimit)
 {
     // Displacing d_xy along x gives S=(1-x²/2) exp(-x²/4).

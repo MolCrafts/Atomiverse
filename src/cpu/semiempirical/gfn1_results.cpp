@@ -2,7 +2,6 @@
 /// @brief GFN1 evaluation and publication of accepted results.
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/semiempirical/basis_data/xtb_units.h"
 #include "gfn1_workspace.h"
 
@@ -43,9 +42,6 @@ void GFN1::clear_results_()
 void GFN1::launch(const LaunchContext& ctx)
 {
     clear_results_();
-    std::optional<cpu::internal::OpenPositions> open;
-    if (boundary_ == DftbBoundary::cluster)
-        open.emplace(ctx.frame);
     auto& f = ctx.frame;
     const int n_at = f.nlocal();
     if (n_at < 1)

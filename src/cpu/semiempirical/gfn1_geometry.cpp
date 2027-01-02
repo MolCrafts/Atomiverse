@@ -3,11 +3,13 @@
 #include "gfn1_geometry.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_tables.h"
 #include "atomiverse/electronic/internal/gfn1_range.h"
 #include "gfn1_halogen.h"
 #include "gfn1_symmetry.h"
 #include "gfn1_workspace.h"
+#include "xtb_dispersion.h"
 
 #include <algorithm>
 #include <numeric>
@@ -17,9 +19,7 @@ namespace ATV::cpu::semiempirical
 {
 namespace
 {
-using ATV::electronic::internal::kPairRangeBohr;
 using ATV::electronic::internal::kShortRangeBohr;
-using ATV::electronic::internal::kSwitchWidthBohr;
 
 using basis_data::kGfn1D3a1;
 using basis_data::kGfn1D3a2;
@@ -67,9 +67,13 @@ void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge, int m
         sh.gam3 = -sh.gam3;
 }
 
-void update_geometry(Gfn1System& sys, const StorageReal* x, const StorageReal* y, const StorageReal* z, const int* type,
-                     double length, const std::array<double, 3>& field)
+void update_geometry(Gfn1System& sys, const LaunchContext& rows, const StorageReal* x, const StorageReal* y,
+                     const StorageReal* z, const int* type, double length, const std::array<double, 3>& field,
+                     const XtbInput& input)
 {
+    sys.rows.read(rows, "GFN1");
+    input.check(rows, sys.rows, length, sys.points);
+    const cpu::internal::OpenPositions open(rows.frame);
     place_atoms(sys, x, y, z, type, length, kPairTerms, hscale_pair, field, sys.centered_dipoles);
 }
 
@@ -93,7 +97,7 @@ double GFN1::Workspace::evaluate(const LaunchContext& ctx, const GFN1& method, b
     }
     else
     {
-        update_geometry(sys, f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z), type, length, field);
+        update_geometry(sys, ctx, f.span(kAtom_x), f.span(kAtom_y), f.span(kAtom_z), type, length, field, input);
         if (thermal.solvent)
             thermal.solvent->update(ctx, d3.z, sys.xyz, want_grad);
         // q_at is electron excess. Its conjugate potential +F dot R enters
@@ -114,10 +118,7 @@ double GFN1::Workspace::evaluate(const LaunchContext& ctx, const GFN1& method, b
     const double e_rep = repulsive_energy(sys, kPairTerms);
     // The compact table lacks C and N. Use the full molecular BJ
     // references.
-    d3.pos = sys.xyz;
-    double e_disp = 0;
-    d3.evaluate(gpw::d3_molecular_reference(), kGfn1D3s6, kGfn1D3s8, kGfn1D3a1, kGfn1D3a2, kShortRangeBohr,
-                kPairRangeBohr, e_disp, forces, nullptr, kSwitchWidthBohr);
+    const double e_disp = internal::molecular_dispersion(sys, d3, {kGfn1D3s6, kGfn1D3s8, kGfn1D3a1, kGfn1D3a2}, forces);
     if (want_grad)
     {
         const auto& out = thermal.out;
@@ -127,8 +128,7 @@ double GFN1::Workspace::evaluate(const LaunchContext& ctx, const GFN1& method, b
     }
     if (halogen_bonds)
     {
-        pair_energy =
-            internal::halogen_bonds(ctx, sys, std::span(grad_ha_bohr).first(want_grad ? grad_ha_bohr.size() : 0));
+        pair_energy = internal::halogen_bonds(sys, std::span(grad_ha_bohr).first(want_grad ? grad_ha_bohr.size() : 0));
     }
     if (want_grad)
     {
@@ -143,8 +143,8 @@ double GFN1::Workspace::evaluate(const LaunchContext& ctx, const GFN1& method, b
         unsigned group = field == std::array<double, 3>{} ? 0xff : 1;
         for (int i = 0; i < n_at && group != 1; ++i)
         {
-            unsigned row = 0;
-            for (int j = 0; j < n_at; ++j)
+            unsigned row = symmetry.matches(sys.xyz[i].data(), sys.xyz[i].data());
+            for (int j : sys.rows[i])
             {
                 if (type[i] == type[j])
                     row |= symmetry.matches(sys.xyz[i].data(), sys.xyz[j].data());

@@ -71,7 +71,10 @@ def test_gfn1_molecular_dipole():
 )
 def test_gfn1_dipole_invalidated_on_frame_error(entry, failure, error):
     method = atv.semiempirical.GFN1()
-    target = atv.Evaluate(units="metal").set_evaluator(method) if entry == "run" else method
+    target = method
+    if entry == "run":
+        target = atv.Evaluate(units="metal").set_evaluator(method)
+        target.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
     evaluate = getattr(target, entry)
     frame = _make_h2_frame(0.92)
     frame.meta["units_style"] = "metal"
@@ -355,6 +358,8 @@ def test_gfn1_borrowed_evaluate_retry():
         frame.meta["units_style"] = "metal"
         method = atv.semiempirical.GFN1(electronic_temperature=10000, device=device)
         driver = atv.Evaluate(device=device, units="metal").set_evaluator(method)
+        if device == "cpu":
+            driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
         method.set_convergence(1e-11)
         driver.run(frame)
         assert method.last_energy() == pytest.approx(frame.meta["energy"])

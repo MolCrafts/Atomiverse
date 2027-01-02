@@ -14,6 +14,8 @@
 #include "gfn1_lattice.h"
 #include "gfn1_predictor.h"
 #include "gfn_born.h"
+#include "xtb_input.h"
+#include "xtb_qm_rows.h"
 
 #include <array>
 #include <cstddef>
@@ -48,7 +50,6 @@ struct GFN1::Workspace
         std::unique_ptr<internal::ChargeMixer> mixer;
         std::vector<double> q_out, q_at, ao_shift;
         std::vector<double> field_shift;
-        std::vector<std::size_t> ao_atom;
         linalg::RealMatrix H;
         linalg::RealVector energies;
         std::unique_ptr<internal::FactoredOrbitals> orbitals;
@@ -68,6 +69,8 @@ struct GFN1::Workspace
 
     ThermalScc thermal;
     std::optional<internal::Gfn1Lattice> lattice;
+    internal::XtbInput input;
+    std::optional<internal::XtbQmRows> qm;
     gpw::D3MolecularWorkspace d3;
     std::vector<std::array<double, 3>> forces, grad_ha_bohr;
     std::optional<Runtime> local;

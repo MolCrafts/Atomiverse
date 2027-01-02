@@ -2,8 +2,13 @@
 /// IPEA-xTB energy, analytic nuclear forces, and ΔSCC VIP/VEA (H/B/C/N/O/F/Si/P/S/Cl/Br/I).
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/dynamics/atom_sort.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "gfn1_mixing.h"
+#include "xtb_bond_orders.h"
+#include "xtb_dispersion.h"
+#include "xtb_input.h"
+#include "xtb_qm_rows.h"
 #include "xtb_system.h"
 
 #include <algorithm>
@@ -18,6 +23,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
+#include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/ipea_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
@@ -31,9 +37,6 @@ namespace ATV::cpu::semiempirical
 {
 namespace
 {
-using ATV::electronic::internal::kPairRangeBohr;
-using ATV::electronic::internal::kShortRangeBohr;
-using ATV::electronic::internal::kSwitchWidthBohr;
 using internal::Gfn1Filling;
 using internal::basis::Shell;
 
@@ -97,6 +100,7 @@ double hscale_pair(const IpeaElement& ea, int ish, const IpeaElement& eb, int js
 struct IpeaSystem : internal::ShellSystem<IpeaElement>
 {
     long long n_elec = 0;
+    std::vector<std::array<double, 3>> moments;
 
     [[nodiscard]] int pairs(int delta, int multiplicity) const
     {
@@ -124,11 +128,7 @@ void prepare_basis(IpeaSystem& sys, const int* type, int n_at, int charge)
         sys.n_elec += sys.el[static_cast<std::size_t>(a)]->n_val;
     }
     place_shells(sys);
-}
-
-void update_geometry(IpeaSystem& sys, const StorageReal* x, const StorageReal* y, const StorageReal* z, const int* type)
-{
-    place_atoms(sys, x, y, z, type, 1., kPairTerms, hscale_pair);
+    sys.moments.resize(static_cast<std::size_t>(sys.n_ao) * (sys.n_ao - 1) / 2);
 }
 
 std::optional<int> daughter_spin(int parent, bool enabled, std::optional<int> requested)
@@ -162,6 +162,8 @@ struct IPEA::Workspace
 {
     IpeaSystem sys;
     internal::FactoredOrbitals solver;
+    internal::XtbInput input;
+    std::optional<internal::XtbQmRows> qm;
     gpw::D3MolecularWorkspace d3;
     std::vector<std::array<double, 3>> forces, gradient;
     std::vector<double> q_at, q_out, ao_shift;
@@ -169,10 +171,14 @@ struct IPEA::Workspace
     std::vector<double> equilibrium_q, parent_q;
     std::vector<double> parent_levels, parent_occupations;
     std::optional<std::size_t> parent_alpha;
+    std::optional<Frame> equilibrium;
+    double length = 1.;
     internal::ChargeMixer mixer;
     linalg::RealMatrix C;
     linalg::RealVector eps;
     SccOut out;
+    std::vector<double> parent_orders;
+    std::array<double, 3> parent_dipole{};
 
     Workspace(IpeaSystem basis, const int* type, double beta)
         : sys(std::move(basis)), solver(sys.n_ao), forces(sys.n_at), gradient(sys.n_at), q_at(sys.n_at),
@@ -190,8 +196,10 @@ struct IPEA::Workspace
         eps.resize({static_cast<std::size_t>(sys.n_ao)});
         out.P.resize(sys.S.shape());
         out.W.resize(sys.S.shape());
+        parent_orders.resize(static_cast<std::size_t>(sys.n_at) * sys.n_at);
     }
 
+    void parent_observables(bool open_shell);
     double electrostatic(const std::vector<double>& x);
     double solve(const IPEA& method, int delta, int multiplicity, bool want_grad, Runtime* host);
 };
@@ -207,9 +215,7 @@ double IPEA::Workspace::electrostatic(const std::vector<double>& x)
     for (int i = 0; i < sys.n_sh; ++i)
     {
         const auto& shell = sys.sh[i];
-        double v = 0;
-        for (int j = 0; j < sys.n_sh; ++j)
-            v += sys.gamma[i * sys.n_sh + j] * x[j];
+        const double v = shell_potential(sys, i, x);
         energy += 0.5 * x[i] * v;
         out.V[i] = v + internal::IpeaCubic{shell.gam3}.potential(q_at[shell.atom]);
     }
@@ -391,6 +397,81 @@ void IPEA::clear_results_() noexcept
     mutable_scc_iterations_() = 0;
 }
 
+std::span<const double> IPEA::last_bond_orders() const
+{
+    if (last_charges().empty())
+        return {};
+    return workspace_->parent_orders;
+}
+
+std::array<double, 3> IPEA::last_dipole() const
+{
+    if (last_charges().empty())
+        throw std::logic_error("IPEA: call calc_energy or calc_forces before reading the molecular dipole");
+    return workspace_->parent_dipole;
+}
+
+void IPEA::Workspace::parent_observables(bool open_shell)
+{
+    // q_at holds electron excesses. Subtract the electronic moment
+    // about each AO midpoint from the Mulliken point-charge dipole.
+    parent_dipole.fill(0.);
+    for (int a = 0; a < sys.n_at; ++a)
+    {
+        for (std::size_t k = 0; k < parent_dipole.size(); ++k)
+            parent_dipole[k] -= q_at[a] * sys.xyz[a][k];
+    }
+    const int n = sys.n_ao;
+    std::size_t index = 0;
+    for (int mu = 0; mu < n; ++mu)
+    {
+        for (int nu = 0; nu < mu; ++nu)
+        {
+            const double weight = 2. * out.P(nu, mu);
+            const auto& moment = sys.moments[index++];
+            for (std::size_t k = 0; k < parent_dipole.size(); ++k)
+                parent_dipole[k] -= weight * moment[k];
+        }
+    }
+    // After the gradient W can hold PS. Each ion rebuilds P.
+    auto& ps = out.W;
+    std::ranges::fill(parent_orders, 0.);
+    const auto accumulate = [&] {
+        linalg::internal::gemm('N', 'N', n, n, n, 1., out.P.data(), n, sys.S.data(), n, 0., ps.data(), n);
+        internal::accumulate_wiberg(ps, sys, parent_orders);
+    };
+    accumulate();
+    if (open_shell)
+    {
+        internal::spin_density(filling, C, ps, out.P);
+        accumulate();
+    }
+}
+
+void IPEA::prepare(const BuildContext& qm_ctx)
+{
+    const cpu::internal::FrameEvaluation evaluation(*this);
+    internal::XtbQmRows qm(qm_ctx.frame, native_neighbor_cutoff_(qm_ctx.frame));
+    build({qm.runtime(), qm_ctx.frame});
+    workspace_->qm.emplace(std::move(qm));
+}
+
+void IPEA::evaluate(const LaunchContext& qm_ctx)
+{
+    const cpu::internal::FrameEvaluation evaluation(*this);
+    if (!workspace_ || !workspace_->qm)
+        throw std::logic_error("IPEA: prepare the private QM frame before evaluation");
+    workspace_->qm->evaluate(*this, qm_ctx, native_neighbor_cutoff_(qm_ctx.frame));
+}
+
+std::optional<double> IPEA::native_neighbor_cutoff_(Frame& frame) const
+{
+    if (frame.nlocal() < 1)
+        throw std::invalid_argument("IPEA: empty frame");
+    const cpu::internal::OpenPositions open(frame);
+    return molecular_cutoff_(frame, "IPEA");
+}
+
 void IPEA::build(const BuildContext& ctx)
 {
     clear_results_();
@@ -401,61 +482,43 @@ void IPEA::build(const BuildContext& ctx)
     IpeaSystem basis;
     prepare_basis(basis, type.data(), n, charge_);
     (void)basis.pairs(0, multiplicity_);
+    if (!ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
+        throw std::invalid_argument("IPEA requires a registered full NeighborList");
+    if (auto* sort = ctx.runtime.md.atom_sort)
+        sort->disable();
     workspace_ = std::make_unique<Workspace>(std::move(basis), type.data(), mix_beta());
 
-    // The vibration driver builds at R0 before displacing any coordinate.
-    // Give both signs the same SCC seed, independent of traversal order.
-    auto* host = ctx.runtime.exec.runtime;
     auto& w = *workspace_;
-    if (host && host->active_kind() == PhaseKind::Vib)
+    w.input.save(ctx);
+    if (units::needs_conversion(ctx.frame, "electronic"))
     {
-        auto seed = [&](Frame& frame) {
-            update_geometry(w.sys, frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z), type.data());
-            w.solver.factor(w.sys.S);
-            w.solve(*this, 0, multiplicity_, false, nullptr);
-            w.equilibrium_q = w.out.q;
-        };
-        if (units::needs_conversion(ctx.frame, "electronic"))
-        {
-            auto native = units::convert(ctx.frame, "electronic");
-            seed(native);
-        }
-        else
-        {
-            seed(ctx.frame);
-        }
+        const auto from =
+            units::PhysicalUnits::from_style(units::frame_profile(ctx.frame), units::reduced_reference(ctx.frame));
+        w.length = units::convert(1., from.length(), units::PhysicalUnits::from_style("electronic").length());
     }
+    // At build the vibration driver has R0 but no published neighbor rows.
+    // Keep R0 for the common SCC seed of both displacement signs.
+    if (const auto* host = ctx.runtime.exec.runtime; host && host->active_kind() == PhaseKind::Vib)
+    {
+        w.equilibrium.emplace(ctx.frame);
+        w.equilibrium_q.reserve(w.sys.n_sh);
+    }
+}
+
+void IPEA::destroy(const DestroyContext& ctx)
+{
+    if (workspace_)
+        workspace_->input.restore(ctx.frame);
 }
 
 void IPEA::launch(const LaunchContext& ctx)
 {
     clear_results_();
-    if (units::needs_conversion(ctx.frame, "electronic"))
-    {
-        units::evaluate_in(ctx.frame, "electronic", [&](Frame& native) {
-            std::optional<Runtime::ScopedFrame> binding;
-            if (ctx.runtime.exec.runtime)
-                binding.emplace(*ctx.runtime.exec.runtime, native);
-            launch({ctx.runtime, native, ctx.stage, ctx.step, ctx.forces_requested, ctx.stress_requested});
-        });
-        accept_results_(ctx.frame);
-        return;
-    }
-    const cpu::internal::OpenPositions open(ctx.frame);
-
     auto& f = ctx.frame;
     const int n_at = f.nlocal();
     if (n_at < 1)
         throw std::invalid_argument("IPEA: empty frame");
     const auto type = f.span(kAtom_atomic_number);
-    const StorageReal* x = f.span(kAtom_x);
-    const StorageReal* y = f.span(kAtom_y);
-    const StorageReal* z = f.span(kAtom_z);
-    AccReal* fx = f.span(kAtom_fx);
-    AccReal* fy = f.span(kAtom_fy);
-    AccReal* fz = f.span(kAtom_fz);
-
-    const bool do_f = ctx.forces_requested;
     if (!workspace_ || n_at != workspace_->sys.n_at ||
         !std::equal(workspace_->d3.z.begin(), workspace_->d3.z.end(), type.data()))
         throw std::logic_error("IPEA: rebuild after changing atom count or species");
@@ -465,16 +528,58 @@ void IPEA::launch(const LaunchContext& ctx)
         (void)sys.pairs(-1, *vip_multiplicity_);
     if (vea_multiplicity_)
         (void)sys.pairs(1, *vea_multiplicity_);
-    update_geometry(sys, x, y, z, type);
+    sys.rows.read(ctx, "IPEA");
+    w.input.check(ctx, sys.rows, w.length, sys.points);
+    if (w.equilibrium && w.equilibrium_q.empty())
+        w.input.check({ctx.runtime, *w.equilibrium}, sys.rows, w.length, sys.points);
+    if (units::needs_conversion(ctx.frame, "electronic"))
+    {
+        units::evaluate_in(ctx.frame, "electronic", [&](Frame& native) {
+            std::optional<Runtime::ScopedFrame> binding;
+            if (ctx.runtime.exec.runtime)
+                binding.emplace(*ctx.runtime.exec.runtime, native);
+            launch_native_({ctx.runtime, native, ctx.stage, ctx.step, ctx.forces_requested, ctx.stress_requested});
+        });
+        accept_results_(ctx.frame);
+        return;
+    }
+    launch_native_(ctx);
+}
+
+void IPEA::launch_native_(const LaunchContext& ctx)
+{
+    const cpu::internal::OpenPositions open(ctx.frame);
+    auto& f = ctx.frame;
+    const int n_at = f.nlocal();
+    const auto type = f.span(kAtom_atomic_number);
+    auto& w = *workspace_;
+    auto& sys = w.sys;
+    const StorageReal* x = f.span(kAtom_x);
+    const StorageReal* y = f.span(kAtom_y);
+    const StorageReal* z = f.span(kAtom_z);
+    AccReal* fx = f.span(kAtom_fx);
+    AccReal* fy = f.span(kAtom_fy);
+    AccReal* fz = f.span(kAtom_fz);
+
+    const bool do_f = ctx.forces_requested;
+    if (w.equilibrium && w.equilibrium_q.empty())
+    {
+        auto& ref = *w.equilibrium;
+        const cpu::internal::OpenPositions reference(ref);
+        place_atoms(sys, ref.span(kAtom_x), ref.span(kAtom_y), ref.span(kAtom_z), type, w.length, kPairTerms,
+                    hscale_pair);
+        w.solver.factor(sys.S);
+        w.solve(*this, 0, multiplicity_, false, nullptr);
+        w.equilibrium_q = w.out.q;
+    }
+    place_atoms(sys, x, y, z, type, 1., kPairTerms, hscale_pair, {}, sys.moments);
     w.solver.factor(sys.S);
     auto* host = ctx.runtime.exec.runtime;
     const double parent = w.solve(*this, 0, multiplicity_, do_f, host);
     auto& d3 = w.d3;
     auto& forces = w.forces;
-    d3.pos = sys.xyz;
-    double dispersion = 0;
-    d3.evaluate(gpw::d3_molecular_reference(), kIpeaD3s6, kIpeaD3s8, kIpeaD3a1, kIpeaD3a2, kShortRangeBohr,
-                kPairRangeBohr, dispersion, forces, nullptr, kSwitchWidthBohr);
+    const double dispersion =
+        internal::molecular_dispersion(sys, d3, {kIpeaD3s6, kIpeaD3s8, kIpeaD3a1, kIpeaD3a2}, forces);
     const double residual = w.out.residual;
     const int iterations = w.out.iterations;
     w.parent_q = w.out.q;
@@ -485,6 +590,7 @@ void IPEA::launch(const LaunchContext& ctx)
     // Consume the parent density before reusing the SCC buffers for ions.
     if (do_f)
         nuclear_gradient(sys, w.out.P, w.out.W, w.out.V, w.out.q, type, kPairTerms, hscale_pair, w.gradient);
+    w.parent_observables(multiplicity_ > 1);
     // Geometry-only repulsion and D3 cancel in both vertical differences.
     const double vip = vip_multiplicity_
                            ? (w.solve(*this, -1, *vip_multiplicity_, false, host) - parent) * kHa2eV - kIpeaShiftEv

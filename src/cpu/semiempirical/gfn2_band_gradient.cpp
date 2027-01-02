@@ -16,185 +16,11 @@ using basis_data::kGfn2Rexp;
 using basis_data::kGfn2Wexp;
 using basis_data::kXtbEvInHartree;
 using internal::gfn2::dot3;
-using internal::gfn2::primitive_ss;
 using internal::gfn2::rpoly_of;
 using internal::gfn2::traceless_quad;
 
 namespace
 {
-// Cartesian quadrupole <r_a r_b> at origin 0 and d/dA (s/p primitives).
-void cartesian_rr_grad(int ia, int ib, const double P[3], const double dS00[3], double S00, double dAi0, double dAj0,
-                       const double ddAi0[3], const double ddAj0[3], int li, int lj, int ci, int cj, double inv2g,
-                       double a_over_g, double& v, double dv_dA[3])
-{
-    auto dP = [a_over_g](int k, int m) { return (k == m) ? a_over_g : 0.0; };
-    v = P[ia] * P[ib] * dAi0 * dAj0;
-    if (ia == ib)
-        v += inv2g * dAi0 * dAj0;
-    if (li == 1)
-    {
-        if (ci == ia)
-            v += inv2g * P[ib] * dAj0;
-        if (ci == ib)
-            v += inv2g * P[ia] * dAj0;
-    }
-    if (lj == 1)
-    {
-        if (cj == ia)
-            v += inv2g * P[ib] * dAi0;
-        if (cj == ib)
-            v += inv2g * P[ia] * dAi0;
-    }
-    if (li == 1 && lj == 1)
-    {
-        if (ci == cj)
-        {
-            v += inv2g * P[ia] * P[ib];
-            if (ia == ib)
-                v += inv2g * inv2g;
-        }
-        if (ci == ia && cj == ib)
-            v += inv2g * inv2g;
-        if (ci == ib && cj == ia)
-            v += inv2g * inv2g;
-    }
-    for (int m = 0; m < 3; ++m)
-    {
-        double dv = dP(ia, m) * P[ib] * dAi0 * dAj0 + P[ia] * dP(ib, m) * dAi0 * dAj0 +
-                    P[ia] * P[ib] * ddAi0[m] * dAj0 + P[ia] * P[ib] * dAi0 * ddAj0[m];
-        if (ia == ib)
-            dv += inv2g * (ddAi0[m] * dAj0 + dAi0 * ddAj0[m]);
-        if (li == 1)
-        {
-            if (ci == ia)
-                dv += inv2g * (dP(ib, m) * dAj0 + P[ib] * ddAj0[m]);
-            if (ci == ib)
-                dv += inv2g * (dP(ia, m) * dAj0 + P[ia] * ddAj0[m]);
-        }
-        if (lj == 1)
-        {
-            if (cj == ia)
-                dv += inv2g * (dP(ib, m) * dAi0 + P[ib] * ddAi0[m]);
-            if (cj == ib)
-                dv += inv2g * (dP(ia, m) * dAi0 + P[ia] * ddAi0[m]);
-        }
-        if (li == 1 && lj == 1 && ci == cj)
-            dv += inv2g * (dP(ia, m) * P[ib] + P[ia] * dP(ib, m));
-        dv_dA[m] = dS00[m] * v + S00 * dv;
-    }
-}
-
-void primitive_sdq_grad(double S00, const double P[3], double a, const double A[3], int la, double b, const double B[3],
-                        int lb, double& s, double ds_dA[3], double D[3], double dD_dA[3][3], double Q[6],
-                        double dQ_dA[6][3])
-{
-    const double gamma = a + b;
-    const double mu = a * b / gamma;
-    const double inv2g = 0.5 / gamma;
-    const double a_over_g = a / gamma;
-    double dS00[3];
-    for (int k = 0; k < 3; ++k)
-        dS00[k] = -2.0 * mu * (A[k] - B[k]) * S00;
-    const int ci = (la == 0) ? 0 : (la - 1);
-    const int cj = (lb == 0) ? 0 : (lb - 1);
-    const double dAi0 = (la > 0) ? (P[ci] - A[ci]) : 1.0;
-    const double dAj0 = (lb > 0) ? (P[cj] - B[cj]) : 1.0;
-    double ddAi0[3] = {0, 0, 0};
-    double ddAj0[3] = {0, 0, 0};
-    for (int m = 0; m < 3; ++m)
-    {
-        if (la > 0)
-            ddAi0[m] = ((m == ci) ? a_over_g : 0.0) - ((m == ci) ? 1.0 : 0.0);
-        if (lb > 0)
-            ddAj0[m] = (m == cj) ? a_over_g : 0.0;
-    }
-    // The overlap polynomial also multiplies the product centre
-    // in each first moment. Differentiate both with one Gaussian factor.
-    const double overlap = dAi0 * dAj0 + (la && lb && ci == cj ? inv2g : 0.);
-    s = S00 * overlap;
-    for (int m = 0; m < 3; ++m)
-        ds_dA[m] = dS00[m] * overlap + S00 * (ddAi0[m] * dAj0 + dAi0 * ddAj0[m]);
-    for (int k = 0; k < 3; ++k)
-    {
-        const double left = la && ci == k ? inv2g : 0.;
-        const double right = lb && cj == k ? inv2g : 0.;
-        const double shift = left * dAj0 + right * dAi0;
-        D[k] = P[k] * s + S00 * shift;
-        for (int m = 0; m < 3; ++m)
-        {
-            dD_dA[k][m] = P[k] * ds_dA[m] + (k == m ? a_over_g * s : 0.) + dS00[m] * shift +
-                          S00 * (left * ddAj0[m] + right * ddAi0[m]);
-        }
-    }
-    static constexpr int kPack[6][2] = {{0, 0}, {0, 1}, {1, 1}, {0, 2}, {1, 2}, {2, 2}};
-    const int li = (la == 0) ? 0 : 1;
-    const int lj = (lb == 0) ? 0 : 1;
-    for (int k = 0; k < 6; ++k)
-    {
-        double v = 0;
-        double dQk[3];
-        cartesian_rr_grad(kPack[k][0], kPack[k][1], P, dS00, S00, dAi0, dAj0, ddAi0, ddAj0, li, lj, ci, cj, inv2g,
-                          a_over_g, v, dQk);
-        Q[k] = S00 * v;
-        for (int m = 0; m < 3; ++m)
-            dQ_dA[k][m] = dQk[m];
-    }
-}
-
-void shell_sdq_grad(const Shell& si, const double Ai[3], int ui, const Shell& sj, const double Aj[3], int vj, double& s,
-                    double ds_dAi[3], double D[3], double dD_dAi[3][3], double Q[6], double dQ_dAi[6][3])
-{
-    s = 0;
-    ds_dAi[0] = ds_dAi[1] = ds_dAi[2] = 0;
-    D[0] = D[1] = D[2] = 0;
-    for (int k = 0; k < 3; ++k)
-    {
-        for (int m = 0; m < 3; ++m)
-            dD_dAi[k][m] = 0;
-    }
-    for (int k = 0; k < 6; ++k)
-    {
-        Q[k] = 0;
-        for (int m = 0; m < 3; ++m)
-            dQ_dAi[k][m] = 0;
-    }
-    const int Li = (si.l == 0) ? 0 : (ui + 1);
-    const int Lj = (sj.l == 0) ? 0 : (vj + 1);
-    for (int p = 0; p < si.n_prim; ++p)
-    {
-        for (int q = 0; q < sj.n_prim; ++q)
-        {
-            double sp = 0;
-            double dsp[3];
-            double Dp[3];
-            double dDp[3][3];
-            double Qp[6];
-            double dQp[6][3];
-            double S00 = 0;
-            double P[3];
-            primitive_ss(si.alpha[p], sj.alpha[q], Ai, Aj, S00, P);
-            if (S00 == 0)
-                continue;
-            primitive_sdq_grad(S00, P, si.alpha[p], Ai, Li, sj.alpha[q], Aj, Lj, sp, dsp, Dp, dDp, Qp, dQp);
-            const double c = si.coeff[p] * sj.coeff[q];
-            s += c * sp;
-            for (int k = 0; k < 3; ++k)
-            {
-                ds_dAi[k] += c * dsp[k];
-                D[k] += c * Dp[k];
-                for (int m = 0; m < 3; ++m)
-                    dD_dAi[k][m] += c * dDp[k][m];
-            }
-            for (int k = 0; k < 6; ++k)
-            {
-                Q[k] += c * Qp[k];
-                for (int m = 0; m < 3; ++m)
-                    dQ_dAi[k][m] += c * dQp[k][m];
-            }
-        }
-    }
-}
-
 // Origin-shifted traceless quadrupole and d/dA. dR[α][m] = ∂R_α/∂A_m
 // (identity if the CAMM owner is A, zero if it is B).
 void origin_shift_quad_grad(const double Q[6], const double dQ[6][3], const double D[3], const double dD[3][3],
@@ -328,11 +154,9 @@ void GFN2::Evaluation::band_pair(int a, int b, const double* Ai, const double* A
             const double hij = level * shpoly;
             // Differentiate the product directly, including at its zeros.
             const double dh = level * (kpi * shpj + kpj * shpi) * 0.5 * rr / r2;
-            const bool has_d = si.l == 2 || sj.l == 2;
             using Block = internal::MultipoleBlock<true>;
             Block block;
-            if (has_d)
-                block.contract(si, Ai, sj, Aj, r2);
+            block.contract(si, Ai, sj, Aj, r2);
             const double dsed_i = -ea.kcn[sa] * kXtbEvInHartree * hs;
             const double dsed_j = -eb.kcn[sb] * kXtbEvInHartree * hs;
             const double vscale = 0.5 * (vsh[U(ish)] + vsh[U(jsh)]);
@@ -342,30 +166,17 @@ void GFN2::Evaluation::band_pair(int a, int b, const double* Ai, const double* A
                 for (int v = 0; v < 2 * sj.l + 1; ++v)
                 {
                     const int nu = sj.ao0 + v;
-                    double sij = 0;
-                    double ds[3];
-                    double Dip[3];
+                    const auto& raw = block.ao[u][v];
+                    const double sij = raw[Block::kOverlap];
+                    const auto* Dip = raw.data() + Block::kDipole;
+                    const auto* Qint = raw.data() + Block::kQuadrupole;
+                    const auto* ds = raw.data() + Block::derivative_offset(Block::kOverlap);
                     double dDip[3][3];
-                    double Qint[6];
                     double dQint[6][3];
-                    if (has_d)
-                    {
-                        const auto& raw = block.ao[u][v];
-                        sij = raw[Block::kOverlap];
-                        std::copy_n(raw.begin() + Block::kDipole, 3, Dip);
-                        std::copy_n(raw.begin() + Block::kQuadrupole, 6, Qint);
-                        std::copy_n(raw.begin() + Block::derivative_offset(Block::kOverlap), 3, ds);
-                        for (int k = 0; k < 3; ++k)
-                            std::copy_n(raw.begin() + Block::derivative_offset(Block::kDipole + k), 3, dDip[k]);
-                        for (int k = 0; k < 6; ++k)
-                        {
-                            std::copy_n(raw.begin() + Block::derivative_offset(Block::kQuadrupole + k), 3, dQint[k]);
-                        }
-                    }
-                    else
-                    {
-                        shell_sdq_grad(si, Ai, u, sj, Aj, v, sij, ds, Dip, dDip, Qint, dQint);
-                    }
+                    for (int k = 0; k < 3; ++k)
+                        std::copy_n(raw.begin() + Block::derivative_offset(Block::kDipole + k), 3, dDip[k]);
+                    for (int k = 0; k < 6; ++k)
+                        std::copy_n(raw.begin() + Block::derivative_offset(Block::kQuadrupole + k), 3, dQint[k]);
                     const double pij = P(mu, nu);
                     double sval = 2.0 * (pij * (hij + vscale) - W(mu, nu));
                     // The two symmetric off-site entries cancel the half in the spin potential.

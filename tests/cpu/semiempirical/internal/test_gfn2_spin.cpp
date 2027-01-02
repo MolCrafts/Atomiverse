@@ -30,7 +30,7 @@ TEST(Gfn2Spin, Gfn2SpinContractsFullyAlignedValenceShells)
     constexpr std::array<double, 7> expected{-0.035812500000000025, -0.1923625, -0.2135625000000001,
                                              -0.23147650000000008,  -0.2466735, -0.5373300000000003,
                                              -0.5511364999999996};
-    constexpr std::array unsupported{5, 17, 35, 53};
+    constexpr std::array unsupported{3, 5, 11, 17, 35, 53};
     static_assert(std::size(kGfn2Elements) == z.size() + unsupported.size());
     for (int number : unsupported)
     {

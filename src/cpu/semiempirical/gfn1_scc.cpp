@@ -21,9 +21,6 @@ void GFN1::Workspace::ThermalScc::prepare()
     energies.resize({static_cast<std::size_t>(n)});
     for (auto* matrix : {&H, &out.P, &out.W})
         matrix->resize(sys.S.shape());
-    ao_atom.resize(n);
-    for (const auto& shell : sys.sh)
-        std::fill_n(ao_atom.begin() + shell.ao0, shell.nao, shell.atom);
     ao_shift.resize(n);
     q_out.resize(sys.n_sh);
     q_at.resize(sys.n_at);
@@ -45,12 +42,7 @@ void GFN1::Workspace::ThermalScc::prepare()
                                          auto& V = out.V;
                                          for (int i = 0; i < sys.n_sh; ++i)
                                          {
-                                             double v = 0;
-                                             for (int j = 0; j < sys.n_sh; ++j)
-                                             {
-                                                 v += sys.gamma[static_cast<std::size_t>(i) * sys.n_sh + j] *
-                                                      q[static_cast<std::size_t>(j)];
-                                             }
+                                             double v = shell_potential(sys, i, q);
                                              const int ia = sys.sh[static_cast<std::size_t>(i)].atom;
                                              v += sys.sh[static_cast<std::size_t>(i)].gam3 *
                                                   q_at[static_cast<std::size_t>(ia)] *
@@ -220,13 +212,7 @@ void GFN1::Workspace::ThermalScc::solve(Runtime& host, int max_iter, double tol,
     }
     double e2 = 0;
     for (int i = 0; i < sys.n_sh; ++i)
-    {
-        for (int j = 0; j < sys.n_sh; ++j)
-        {
-            e2 += 0.5 * q[static_cast<std::size_t>(i)] * sys.gamma[static_cast<std::size_t>(i) * sys.n_sh + j] *
-                  q[static_cast<std::size_t>(j)];
-        }
-    }
+        e2 += 0.5 * q[i] * shell_potential(sys, i, q);
     std::ranges::fill(q_at, 0.);
     for (int i = 0; i < sys.n_sh; ++i)
         q_at[static_cast<std::size_t>(sys.sh[static_cast<std::size_t>(i)].atom)] += q[static_cast<std::size_t>(i)];

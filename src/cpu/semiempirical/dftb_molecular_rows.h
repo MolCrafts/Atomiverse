@@ -2,6 +2,7 @@
 
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "dftb2_molecular_rows.h"
 #include <algorithm>
 #include <cmath>
 #include <optional>
@@ -49,6 +50,39 @@ class MolecularRows
         snapshot_.emplace(positions, *provider_);
         context_ = &local_.emplace(snapshot_->context());
     }
+
+    // A compact snapshot survives nested charge solves. Sorted owner rows
+    // give reproducible contractions regardless of provider or image order.
+    class Owners
+    {
+      public:
+        void resize(std::size_t n)
+        {
+            seen_.resize(n);
+            partners_.resize(n * (n - 1));
+        }
+
+        void read(const LaunchContext& ctx, const char* method)
+        {
+            dftb2::molecular_partners(ctx, partners_, seen_, method);
+            const auto width = seen_.size() - 1;
+            for (std::size_t a = 0; a < seen_.size(); ++a)
+                std::ranges::sort(std::span{partners_}.subspan(a * width, width));
+        }
+
+        [[nodiscard]] std::span<const int> operator[](int a) const
+        {
+            const auto width = seen_.size() - 1;
+            return std::span{partners_}.subspan(a * width, width);
+        }
+
+        // Complete coverage and absence of self imply exactly a lower owners.
+        [[nodiscard]] std::span<const int> lower(int a) const { return (*this)[a].first(a); }
+        [[nodiscard]] std::span<const int> upper(int a) const { return (*this)[a].subspan(a); }
+
+      private:
+        std::vector<int> partners_, seen_;
+    };
 
     [[nodiscard]] const LaunchContext* context() const { return context_; }
     /// Rows of owned atoms. Each partner appears once, also when the list names it through a periodic image.

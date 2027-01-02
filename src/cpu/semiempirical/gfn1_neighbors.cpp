@@ -5,7 +5,6 @@
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/electronic/internal/gfn1_range.h"
-#include "gfn1_halogen.h"
 #include "gfn1_workspace.h"
 
 #include <algorithm>
@@ -31,17 +30,36 @@ double cell_reach(const Frame& frame)
 }
 } // namespace
 
-const NeighborConsumer* GFN1::as_neighbor_consumer() const
-{
-    return solvation_ || boundary_ == DftbBoundary::lattice || (work_ && work_->halogen_bonds) ? this : nullptr;
-}
-
 void GFN1::prepare_neighbor_cell(const Frame& frame) const
 {
     if (boundary_ != DftbBoundary::lattice)
         return;
     const double length = work_ ? work_->length : 1.;
     lattice_reach_ = std::max(kPairRangeBohr / units::kAngstromInBohr / length, cell_reach(frame));
+}
+
+void GFN1::prepare(const BuildContext& qm_ctx)
+{
+    if (boundary_ == DftbBoundary::lattice)
+    {
+        build(qm_ctx);
+        return;
+    }
+    internal::XtbQmRows qm(qm_ctx.frame, native_neighbor_cutoff_(qm_ctx.frame));
+    build({qm.runtime(), qm_ctx.frame});
+    work_->qm.emplace(std::move(qm));
+}
+
+void GFN1::evaluate(const LaunchContext& qm_ctx)
+{
+    if (boundary_ == DftbBoundary::lattice)
+    {
+        launch(qm_ctx);
+        return;
+    }
+    if (!work_ || !work_->qm)
+        throw std::logic_error("GFN1: prepare the private QM frame before evaluation");
+    work_->qm->evaluate(*this, qm_ctx, native_neighbor_cutoff_(qm_ctx.frame));
 }
 
 std::optional<double> GFN1::native_neighbor_cutoff_(Frame& frame) const
@@ -59,10 +77,7 @@ std::optional<double> GFN1::native_neighbor_cutoff_(Frame& frame) const
         return std::max(kPairRangeBohr / units::kAngstromInBohr, reach);
     }
     if (frame.nlocal() < 1)
-        return std::nullopt;
-    const auto numbers = std::span(frame.span(kAtom_atomic_number).data(), frame.nlocal());
-    if (!solvation_ && !internal::has_halogen_bonds(numbers))
-        return std::nullopt;
+        throw std::invalid_argument("GFN1: empty frame");
     const cpu::internal::OpenPositions open(frame);
     return molecular_cutoff_(frame, "GFN1");
 }

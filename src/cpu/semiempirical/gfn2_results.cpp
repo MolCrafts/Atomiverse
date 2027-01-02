@@ -16,23 +16,23 @@ namespace ATV::cpu::semiempirical
 {
 using basis_data::kXtbEvInHartree;
 
-void GFN2::require_molecular_moments_() const
+void GFN2::require_molecular_result_() const
 {
     if (boundary_ != DftbBoundary::cluster)
-        throw std::logic_error("GFN2: molecular moments require cluster boundary");
+        throw std::logic_error("GFN2: molecular results require cluster boundary");
     if (last_charges().empty())
-        throw std::logic_error("GFN2: call calc_energy or calc_forces before reading molecular moments");
+        throw std::logic_error("GFN2: call calc_energy or calc_forces before reading molecular results");
 }
 
 std::array<double, 3> GFN2::last_dipole() const
 {
-    require_molecular_moments_();
+    require_molecular_result_();
     return molecular_dipole_;
 }
 
 std::array<double, 6> GFN2::last_quadrupole() const
 {
-    require_molecular_moments_();
+    require_molecular_result_();
     return molecular_quadrupole_;
 }
 
@@ -55,7 +55,7 @@ double GFN2::last_beta_homo_lumo_gap() const { return frontier_gap(last_beta_orb
 
 double GFN2::last_electron_count() const { return std::accumulate(occupations_.begin(), occupations_.end(), 0.); }
 
-void GFN2::clear_results_()
+void GFN2::clear_results_() noexcept
 {
     Semiempirical::clear_results_();
     gas_ev_ = screened_ev_ = std::numeric_limits<double>::quiet_NaN();

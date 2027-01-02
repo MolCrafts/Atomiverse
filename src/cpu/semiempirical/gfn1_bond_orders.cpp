@@ -2,6 +2,7 @@
 /// @brief GFN1 bond orders from the converged density.
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "gfn1_workspace.h"
+#include "xtb_bond_orders.h"
 
 #include <algorithm>
 
@@ -14,7 +15,6 @@ void GFN1::Workspace::ThermalScc::bond_orders(std::span<double> orders)
 {
     using linalg::internal::gemm;
     const int n = sys.n_ao;
-    const std::size_t atoms = sys.n_at;
     auto& ps = sys.H0;
     std::ranges::fill(orders, 0.);
     const auto accumulate = [&](const linalg::RealMatrix& density) {
@@ -27,33 +27,12 @@ void GFN1::Workspace::ThermalScc::bond_orders(std::span<double> orders)
             const int end = std::min(n, j + width + overlap_band);
             gemm('N', 'N', n, width, end - first, 1., &density(0, first), n, &sys.S(first, j), n, 0., &ps(0, j), n);
         }
-        for (int mu = 0; mu < n; ++mu)
-        {
-            const auto a = ao_atom[mu];
-            for (int nu = 0; nu < mu; ++nu)
-            {
-                const auto b = ao_atom[nu];
-                if (a == b)
-                    continue;
-                const double term = ps(mu, nu) * ps(nu, mu);
-                orders[a * atoms + b] += term;
-                orders[b * atoms + a] += term;
-            }
-        }
+        internal::accumulate_wiberg(ps, sys, orders);
     };
     accumulate(out.P);
     if (sys.unpaired)
     {
-        // P = P_alpha + P_beta. Adding the spin-density contraction
-        // gives twice the sum of the two separate spin contractions.
-        const int active = filling->active_columns();
-        for (int j = 0; j < active; ++j)
-        {
-            const double spin = filling->spin_occupation(j);
-            for (int i = 0; i < n; ++i)
-                ps(i, j) = spin * H(i, j);
-        }
-        gemm('N', 'T', n, n, active, 1., ps.data(), n, H.data(), n, 0., out.W.data(), n);
+        internal::spin_density(*filling, H, ps, out.W);
         accumulate(out.W);
     }
 }

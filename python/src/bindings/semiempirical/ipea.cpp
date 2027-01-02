@@ -17,6 +17,8 @@ void bind_ipea(nb::module_& m)
         "SCC failure raises RuntimeError. Call "
         "set_compute_vip or set_compute_vea for the vertical ionization energy or "
         "signed electron affinity at fixed geometry. Energy, charges, forces and SCC diagnostics describe the parent. "
+        "Standalone calls register a full neighbor list. In a driver, set a cutoff larger than "
+        "every unwrapped pair distance, including for displaced geometries. "
         "For isolated NVE dynamics pass the method to "
         "MD.set_evaluator, for vibrations to Hessian.set_evaluator, which "
         "copies the ground-state settings.");
@@ -46,6 +48,10 @@ void bind_ipea(nb::module_& m)
             "Copy of the parent occupations [e], summed over both spins in energy order at 300 K.")
         .def("last_homo_lumo_gap", &IPEA::last_homo_lumo_gap,
              "Parent gap [eV] at the integer alpha count before smearing. NaN without a frontier pair.")
+        .def(
+            "last_dipole", [](const IPEA& method) { return to_vector_array(method.last_dipole()); },
+            "Copy of the parent dipole (x, y, z) about the input origin in e·Bohr. "
+            "Raises RuntimeError without a successful evaluation.")
         .def("last_vip", &IPEA::last_vip,
              "Vertical ionization energy in the units of last_energy(); NaN "
              "without compute_vip.")
@@ -55,5 +61,6 @@ void bind_ipea(nb::module_& m)
     bind_scc_controls(ipea);
     bind_entries(ipea);
     bind_last_results(ipea);
+    bind_last_bond_orders(ipea);
     bind_last_scc(ipea);
 }

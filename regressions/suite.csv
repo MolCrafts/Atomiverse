@@ -132,6 +132,7 @@ semiempirical.gfn0-images,semiempirical/gfn0
 semiempirical.gfn0-neighbors,semiempirical/gfn0
 semiempirical.gfn0-orbitals,semiempirical/gfn0-orbital-spectrum
 semiempirical.gfn1,semiempirical/gfn1
+semiempirical.gfn1-neighbors,semiempirical/gfn1-and-ipea-molecular-neighbors
 semiempirical.gfn1-alpb,semiempirical/gfn1-alpb
 semiempirical.gfn1-br-i,semiempirical/gfn1-molecular-bromine-and-iodine
 semiempirical.gfn1-dipole,semiempirical/gfn1-molecular-dipole
@@ -146,10 +147,12 @@ semiempirical.gfn2-fermi,semiempirical/gfn2-molecular-fermi-filling
 semiempirical.gfn2-alpb,semiempirical/gfn2-alpb
 semiempirical.gfn2-b-cl,semiempirical/gfn2
 semiempirical.gfn2-br-i,semiempirical/gfn2-molecular-bromine-and-iodine
+semiempirical.gfn2-matrices,semiempirical/gfn2-molecular-density-and-overlap-matrices
 semiempirical.gfn2-multipoles,semiempirical/gfn2-molecular-dipole-and-quadrupole
 semiempirical.gfn2-cpcmx,semiempirical/gfn2-cpcm-x-in-water
 semiempirical.gfn2-gbsa,semiempirical/gfn2-gbsa
 semiempirical.gfn2-molecular-pairs,semiempirical/gfn2-molecular-pairs
+semiempirical.gfn2-na-water,semiempirical/gfn2-molecular-lithium-and-sodium
 semiempirical.gfn2-neighbors,semiempirical/gfn2
 semiempirical.gfn2-open-shell,semiempirical/gfn2
 semiempirical.gfn2-periodic,semiempirical/gfn2-periodic-energy-and-forces
@@ -160,6 +163,7 @@ semiempirical.gfn2-spin-fermi,semiempirical/gfn2-spin-constrained-fermi-filling
 semiempirical.gfn2-spin-doublet,semiempirical/gfn2-spin-polarization
 semiempirical.gfn2-spin-spectra,semiempirical/gfn2-spin-resolved-orbital-spectra
 semiempirical.ipea,semiempirical/ipea-xtb
+semiempirical.ipea-neighbors,semiempirical/gfn1-and-ipea-molecular-neighbors
 semiempirical.mndo,semiempirical/mndo
 semiempirical.mndo-charge,semiempirical/mndo
 semiempirical.mndo-density,semiempirical/nddo-molecular-density-matrices
@@ -499,6 +503,7 @@ semiempirical.ipea-br-i-ch3i,semiempirical/ipea-xtb-bromine-and-iodine
 semiempirical.ipea-f-cl,semiempirical/ipea-xtb-fluorine-and-chlorine
 semiempirical.ipea-f-cl-ch3cl,semiempirical/ipea-xtb-fluorine-and-chlorine
 semiempirical.ipea-f-cl-ch3f,semiempirical/ipea-xtb-fluorine-and-chlorine
+semiempirical.ipea-observables,semiempirical/ipea-xtb-wiberg-bond-orders-and-molecular-dipole
 semiempirical.ipea-open-shell,semiempirical/ipea-xtb
 semiempirical.ipea-orbitals,semiempirical/ipea-xtb-parent-orbital-energies-occupations-and-homo-lumo-gap
 semiempirical.ipea-ps,semiempirical/ipea-xtb-phosphorus-and-sulfur

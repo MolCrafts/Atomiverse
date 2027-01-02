@@ -145,7 +145,7 @@ TEST(GFN2, BuildRejectsUnsupportedElement)
     {
         const std::string msg(e.what());
         EXPECT_NE(msg.find("unsupported element Z=10"), std::string::npos);
-        EXPECT_NE(msg.find("H/B/C/N/O/F/P/S/Cl/Br/I"), std::string::npos);
+        EXPECT_NE(msg.find("H/Li/B/C/N/O/F/Na/P/S/Cl/Br/I"), std::string::npos);
     }
 }
 
@@ -193,14 +193,14 @@ TEST(GFN2, LatticeRejectsMolecularElementsAtBuildAndAfterSpeciesChange)
         numbers[0] = z;
         EXPECT_NO_THROW(method.build({context, frame}));
     }
-    for (int z : {5, 17, 35, 53})
+    for (int z : {3, 5, 11, 17, 35, 53})
     {
         GFN2 method(0, 1, DftbBoundary::lattice);
         numbers[0] = z;
         qm::expect_throw_has<std::invalid_argument>([&] { method.build({context, frame}); },
                                                     {"requires the cluster boundary"});
         // Keep the same shell and orbital counts so a size check cannot mask the error.
-        numbers[0] = z == 5 ? 7 : 15;
+        numbers[0] = z >= 17 ? 15 : 7;
         method.build({context, frame});
         numbers[0] = z;
         qm::expect_throw_has<std::invalid_argument>([&] { method.launch({context, frame, 0, 0}); },

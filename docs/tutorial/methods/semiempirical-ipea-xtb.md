@@ -22,6 +22,14 @@ forces, vertical IP/EA, and the FD Hessian on methane. See also
 [Ch. 17 Semiempirical AM1](../ch17-semiempirical-am1.md) and
 [Ch. 14 Vibrations](../ch14-vibrations.md).
 
+For a molecule, `calc_energy`, `calc_forces` and `single_point` register a
+full neighbor list. When mounting the method on a CPU driver, call
+`set_neighbor` with a cutoff larger than the longest distance between
+atoms throughout the run, including any displacements for a Hessian.
+Measure distances on the unwrapped molecule in the driver's length unit.
+The skin is extra space for motion. Missing partners cause an error before
+the method writes energy, charges or forces.
+
 ## Python single point
 
 This example uses an isolated NH₂ radical with seven valence electrons.
@@ -50,6 +58,8 @@ method.set_compute_vea(True)  # defaults to a singlet for this parent
 forces = method.calc_forces(frame)
 print(method.last_energy(), method.last_vip(), method.last_vea())  # eV
 print(method.last_charges())  # parent charges in e
+print(method.last_bond_orders())  # dimensionless, both axes in Frame order
+print(method.last_dipole())  # x, y, z in e·Bohr
 print(forces)  # eV/Å
 print(method.last_scc_iterations(), method.last_scc_residual())  # steps, e
 ```
@@ -90,6 +100,25 @@ Levels and gaps stay in eV for every Frame unit style. Before the first
 successful evaluation, after a failed call or after changing an SCC control,
 the arrays are empty and the gap is NaN. The gap is also NaN if every
 spatial orbital holds an alpha electron.
+
+## Ground-state bond orders and dipole
+
+After either energy or force evaluation, both arrays describe the parent
+even if both vertical gaps were requested. Each call returns an independent
+NumPy copy. The symmetric \(N \times N\) Wiberg matrix has a zero diagonal.
+It includes all off-site blocks of the density-overlap product \(PS\),
+so the entry for atoms A and B is
+\(\sum_{\mu\in A,\nu\in B}(PS)_{\mu\nu}(PS)_{\nu\mu}\).
+
+For an open shell, add the same contraction with the spin density
+\(P_\alpha-P_\beta\) to that with the total density \(P_\alpha+P_\beta\).
+
+The molecular dipole includes the electronic distribution within and
+between atoms. It is measured about the input Cartesian origin.
+Translating a molecule of charge \(Q\) by \(\mathbf{t}\) Bohr adds
+\(Q\mathbf{t}\) to the dipole in e·Bohr. Before a successful evaluation
+or after a failed one, `last_bond_orders()` has shape `(0, 0)` and
+`last_dipole()` raises `RuntimeError`.
 
 ## Borane and silane ions
 
@@ -209,6 +238,7 @@ frame["atoms"] = atoms
 method = atv.semiempirical.IPEA()
 md = atv.md.MD(units="metal")
 md.set_integrator(atv.md.integrator.VelocityVerlet(0.0001))  # ps
+md.set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))  # Å
 md.set_evaluator(method)
 md.run(frame, 0)  # prepare forces without moving the nuclei
 print(frame["atoms"]["fx"])  # eV/Å
@@ -530,6 +560,7 @@ defaults `tol = 1e-8`, `max_iter = 250`; xtb `--acc 0.01` (SCF
 cpu::semiempirical::IPEA ipea;            // charge 0, multiplicity 1
 cpu::Evaluate eval;
 eval.set_units("metal");                  // Å, eV
+eval.set_neighbor(cpu::NeighborList<>{3.0, 0.3});  // cutoff and skin in Å
 eval.on(evaluate::Phase::evaluate).add_ref(ipea);
 eval.build();
 eval.run(frame);
@@ -672,6 +703,7 @@ atoms.insert("z", np.array([0.0, s, -s, -s, s]))
 frame["atoms"] = atoms
 
 driver = atv.vibration.Hessian()
+driver.set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))  # Å
 driver.set_evaluator(atv.semiempirical.IPEA())
 result = driver.run(frame)
 print(result.hessian.shape, result.hessian[0, 0])  # (15, 15), eV/Å²
@@ -726,6 +758,7 @@ Eh/\(a_0\), \(n_{\mathrm{imag}}=0\); all nine vibrational eigenvalues are real.
 cpu::semiempirical::IPEA ipea;
 // Empty recorder paths: do not write frequencies.tsv / mode_*.xyz.
 cpu::vib::Hessian hess(298.15, 1.01325, 1, 1, "", "");
+hess.set_neighbor(cpu::NeighborList<>{3.0, 0.3});  // Å
 hess.set_evaluator(std::move(ipea));
 hess.build();
 const cpu::vib::HessianResult res = hess.run(frame);

@@ -27,9 +27,11 @@ struct Gfn2Shell
 
     // The most diffuse pair minimizes ab/(a+b). Keep the s/p underflow
     // bound (1075 ln 2 < 746) and screen d blocks like their primitives.
+    static constexpr double cutoff(int la, int lb) { return la == 2 || lb == 2 ? kMultipoleCutoff : 746.; }
+
     [[nodiscard]] bool vanishes_with(const Gfn2Shell& other, double r2) const
     {
-        const double limit = l == 2 || other.l == 2 ? kMultipoleCutoff : 746.0;
+        const double limit = cutoff(l, other.l);
         return min_alpha * other.min_alpha * r2 > limit * (min_alpha + other.min_alpha);
     }
 };
@@ -102,22 +104,61 @@ struct MultipoleBlock
     using Entry = std::array<double, Gradient ? derivative_offset(kMomentCount) : kMomentCount>;
     Entry ao[5][5];
 
-    template <class Shell>
-    void contract(const Shell& left, const double A[3], const Shell& right, const double B[3], double r2)
+    // The s/p Cartesian functions are already in orbital order. Fixed
+    // dimensions let the compiler unroll the axis recurrences and write
+    // each contracted moment directly to its destination.
+    void contract(const Gfn2Shell& left, const double A[3], const Gfn2Shell& right, const double B[3], double r2)
     {
+        if (left.l == 2 || right.l == 2)
+        {
+            harmonics(left, A, right, B, r2);
+        }
+        else if (left.l == 0 && right.l == 0)
+        {
+            cartesian<0, 0>(left, A, right, B, r2, ao);
+        }
+        else if (left.l == 0)
+        {
+            cartesian<0, 1>(left, A, right, B, r2, ao);
+        }
+        else if (right.l == 0)
+        {
+            cartesian<1, 0>(left, A, right, B, r2, ao);
+        }
+        else
+        {
+            cartesian<1, 1>(left, A, right, B, r2, ao);
+        }
+    }
+
+    void contract(const basis::Shell& left, const double A[3], const basis::Shell& right, const double B[3], double r2)
+    {
+        harmonics(left, A, right, B, r2);
+    }
+
+  private:
+    template <int La = -1, int Lb = -1, class Shell>
+    static void cartesian(const Shell& left, const double A[3], const Shell& right, const double B[3], double r2,
+                          auto& cart)
+    {
+        const int la = La < 0 ? left.l : La;
+        const int lb = Lb < 0 ? right.l : Lb;
+        constexpr double limit = La < 0 ? kMultipoleCutoff : Gfn2Shell::cutoff(La, Lb);
         static constexpr int powers[][3] = {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {2, 0, 0},
                                             {1, 1, 0}, {0, 2, 0}, {1, 0, 1}, {0, 1, 1}, {0, 0, 2}};
-        const int la = left.l;
-        const int lb = right.l;
         const int na = (la + 1) * (la + 2) / 2;
         const int nb = (lb + 1) * (lb + 2) / 2;
-        Entry cart[6][6]{};
+        for (int i = 0; i < na; ++i)
+        {
+            for (int j = 0; j < nb; ++j)
+                cart[i][j].fill(0.);
+        }
         for (const auto& [a, ca] : primitives(left))
         {
             for (const auto& [b, cb] : primitives(right))
             {
                 const double exponent = a * b * r2 / (a + b);
-                if (exponent > kMultipoleCutoff)
+                if (exponent > limit)
                     continue;
                 const double t = std::numbers::pi / (a + b);
                 const double weight = ca * cb * t * std::sqrt(t) * std::exp(-exponent);
@@ -150,6 +191,16 @@ struct MultipoleBlock
                 }
             }
         }
+    }
+
+    template <class Shell>
+    void harmonics(const Shell& left, const double A[3], const Shell& right, const double B[3], double r2)
+    {
+        const int la = left.l;
+        const int lb = right.l;
+        const int nb = (lb + 1) * (lb + 2) / 2;
+        Entry cart[6][6];
+        cartesian(left, A, right, B, r2, cart);
         // Apply each real harmonic once after contraction. D^T H D/2
         // gives half the diagonal coefficient and the full mixed one.
         Entry tmp[5][6];
@@ -162,7 +213,6 @@ struct MultipoleBlock
             transform(lb, [&](int j) -> const Entry& { return tmp[i][j]; }, [&](int j) -> Entry& { return ao[i][j]; });
     }
 
-  private:
     static const auto& primitives(const basis::Shell& sh) { return sh.prim; }
     static auto primitives(const Gfn2Shell& sh)
     {

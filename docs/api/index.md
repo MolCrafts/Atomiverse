@@ -92,6 +92,7 @@ Start with these CPU headers:
   See the GFN0 example for [methyl bromide and methyl iodide](../tutorial/methods/semiempirical-gfn0-xtb.md#methyl-bromide-and-methyl-iodide).
   Molecular GFN2 also covers [boron](../tutorial/methods/semiempirical-gfn2-xtb.md#boron-and-chlorine)
   and [bromine and iodine](../tutorial/methods/semiempirical-gfn2-xtb.md#bromine-and-iodine).
+  For an explicit water ligand, see [lithium and sodium](../tutorial/methods/semiempirical-gfn2-xtb.md#lithium-and-sodium).
   The [IPEA methyl halide example](../tutorial/methods/semiempirical-ipea-xtb.md#vertical-gaps-of-methyl-halides) covers F, Cl, Br and I.
 
 Gaussian `calc_energy(frame)` requests energy and preserves unrequested forces;

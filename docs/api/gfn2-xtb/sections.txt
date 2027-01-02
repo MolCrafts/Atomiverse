@@ -9,9 +9,13 @@ gfn2-xtb/boron-and-chlorine.md.inc
 
 gfn2-xtb/bromine-and-iodine.md.inc
 
+gfn2-xtb/lithium-and-sodium.md.inc
+
 gfn2-xtb/electronic-temperature.md.inc
 
 gfn2-xtb/orbital-spectrum.md.inc
+
+gfn2-xtb/matrices.md.inc
 
 gfn2-xtb/alpb.md.inc
 

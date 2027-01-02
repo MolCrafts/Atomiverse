@@ -36,8 +36,8 @@ namespace ATV::cpu::semiempirical
 /// Si, P, S and Cl each contribute nine orbitals (3s, 3p and five real 3d).
 /// Br and I have the same shell order with principal numbers 4 and 5.
 /// B, F, Si, Cl, Br and I require an isolated molecule in vacuum.
-/// In a driver with Br or I and an N/O/P/S acceptor, register a full
-/// NeighborList spanning the molecule for the halogen-bond correction.
+/// In a molecular driver, register a full NeighborList spanning the molecule.
+/// Br or I with an N/O/P/S acceptor uses this list for the halogen-bond correction.
 ///
 /// Closed-form \(F=-\nabla A\) (Hellmann–Feynman + Pulay, CN/shell-poly
 /// chains, \(\partial\gamma/\partial R\), pair repulsion, D3). Shared orbitals
@@ -73,7 +73,7 @@ class GFN1 : public cpu::Semiempirical,
     /// @return Cluster or lattice.
     [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
 
-    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override;
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     void prepare_neighbor_cell(const Frame& frame) const override;
     [[nodiscard]] AccReal neighbor_cutoff() const override { return lattice_reach_; }
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
@@ -130,8 +130,8 @@ class GFN1 : public cpu::Semiempirical,
     void destroy(const DestroyContext& ctx) override;
 
     [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
-    void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
-    void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
+    void prepare(const BuildContext& qm_ctx) override;
+    void evaluate(const LaunchContext& qm_ctx) override;
 
     /// @brief Spatial eigenvalues of the accepted SCC Hamiltonian in ascending order.
     /// @return All levels [eV], including virtual and repeated levels, or an empty span
@@ -162,6 +162,7 @@ class GFN1 : public cpu::Semiempirical,
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
   private:
+    [[nodiscard]] bool requires_stable_rows() const override { return true; }
     [[nodiscard]] std::optional<double> native_neighbor_cutoff_(Frame& frame) const override;
     void clear_results_() override;
     friend class cpu::internal::FrameEvaluation<GFN1>;

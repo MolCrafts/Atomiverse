@@ -2,12 +2,14 @@
 /// @brief IPEA-xTB energy, analytic nuclear forces, FD Hessian, and ΔSCC VIP/VEA (H/B/C/N/O/F/Si/P/S/Cl/Br/I).
 #pragma once
 
+#include <array>
 #include <limits>
 #include <memory>
 #include <optional>
 #include <span>
 #include <string>
 
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -43,7 +45,10 @@ namespace ATV::cpu::semiempirical
 ///   cpu::semiempirical::IPEA ipea;
 ///   ipea.calc_forces(frame);
 /// @endcode
-class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::semiempirical::SccControls
+class IPEA : public cpu::Semiempirical,
+             public cpu::QmEvaluator,
+             public cpu::NeighborConsumer,
+             public ATV::semiempirical::SccControls
 {
   public:
     /// @brief IPEA-xTB.
@@ -96,12 +101,16 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
 
     [[nodiscard]] std::string name() const override { return "ipea"; }
 
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return 0.; }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
+    void destroy(const DestroyContext& ctx) override;
 
     [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
-    void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
-    void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
+    void prepare(const BuildContext& qm_ctx) override;
+    void evaluate(const LaunchContext& qm_ctx) override;
 
     /// @brief Parent spatial levels in ascending order, including virtual orbitals.
     /// @return Energies [eV] until the next evaluation or SCC control change.
@@ -113,6 +122,15 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     /// @brief Parent frontier spacing at the integer alpha count before smearing.
     /// @return Gap [eV], or NaN without an accepted spectrum or a virtual orbital.
     [[nodiscard]] double last_homo_lumo_gap() const;
+
+    /// @brief Wiberg bond orders of the parent, including when computing vertical gaps.
+    /// @return Dimensionless symmetric N by N matrix with zero diagonal, flattened in
+    ///         Frame row order. Empty without a successful evaluation. Valid until rebuild or launch.
+    [[nodiscard]] std::span<const double> last_bond_orders() const;
+    /// @brief Parent molecular dipole about the input Cartesian origin.
+    /// @return Cartesian x, y, z components [e·Bohr].
+    /// @throws std::logic_error without a successful evaluation.
+    [[nodiscard]] std::array<double, 3> last_dipole() const;
 
     /// @brief Last SCC residual max|Δq| [e].
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
@@ -130,6 +148,9 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     void on_controls_changed_() override { clear_orbitals_(); }
     void clear_orbitals_() noexcept;
 
+    [[nodiscard]] bool requires_stable_rows() const override { return true; }
+    [[nodiscard]] std::optional<double> native_neighbor_cutoff_(Frame& frame) const override;
+    void launch_native_(const LaunchContext& ctx);
     struct Workspace;
     std::unique_ptr<Workspace> workspace_;
     double scc_residual_ = 0;
