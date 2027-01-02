@@ -170,17 +170,28 @@ for the effect of damping and DIIS on a chain of OH radicals.
 
 ::: ATV::cpu::scf::DeltaScfResult
 
-For an all-electron calculation, call `uhf.delta_scf(frame, from, to)`,
-then pass `uhf.result_handle()` and the same frame to `cpu::lowdin_charge`
-and `cpu::lowdin_spin` for the excited-state populations.
+For ordinary Löwdin populations, pass the result handle and the solved
+geometry with the same species. Charges follow Frame atom order and use
+the Frame charge unit. Spin populations count alpha minus beta electrons
+and vanish exactly for a restricted determinant.
 
-The two-argument C++ charge function uses the full atomic number. With
-an effective core potential (ECP), it overstates the net charge by the
-number of replaced core electrons. Python's `uhf.delta_scf(..., lowdin=True)`
-subtracts those electrons from the nuclear charge before computing the
-net charge. For neutral Rb with def2-ECP, Python therefore uses 9 instead
-of 37 and returns zero net charge. The spin population needs no core
-correction.
+```cpp
+// Neutral AuH in Frame order Au, H at 1.524 Å.
+ATV::cpu::scf::RHF rhf{ATV::cpu::scf::BasisSet::Def2SVP, 0, 1e-12, 200};
+rhf.set_ecp("def2-ECP");
+rhf.calc_energy(frame);
+rhf.set_ecp("");  // Select the basis default for the next RHF solve.
+const auto charge = ATV::cpu::lowdin_charge(rhf.result_handle(), frame);
+const auto spin = ATV::cpu::lowdin_spin(rhf.result_handle(), frame);
+```
+
+The retained effective core potential (ECP) replaces 60 core electrons
+on gold. Its effective nuclear charge is +19 e. The 20-electron solve
+gives about +0.135547 e on Au and -0.135547 e on H.
+
+For excited-state populations, call `uhf.delta_scf(frame, from, to)`,
+then pass `uhf.result_handle()` and the same frame to both functions.
+Python's `uhf.delta_scf(..., lowdin=True)` uses the same core correction.
 
 In Python, `RHF.mulliken()` and `UHF.mulliken()` return
 `(charges, spin_populations)` from the most recent converged determinant.
@@ -191,10 +202,6 @@ The observer uses the physical overlap in the working Cartesian or
 spherical basis. Calling it before a solve or after a failed or
 unconverged solve raises `RuntimeError`. See the
 [water example](../user-guide/python.md#mulliken-charges-and-spin-populations).
-
-::: ATV::cpu::lowdin_charge
-
-::: ATV::cpu::lowdin_spin
 
 ## Vertical UKS excitations
 

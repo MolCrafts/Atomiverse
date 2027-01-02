@@ -161,6 +161,10 @@ struct MeanFieldOutputs
     ///        from `shells` (Cartesian) sandwich with this to match the
     ///        determinant's AO dimension.
     std::shared_ptr<const xt::xtensor<double, 2>> c2s;
+
+    /// @brief ECP family resolved for this determinant, including basis defaults.
+    ///        Empty or absent for an all-electron basis without a core potential.
+    std::shared_ptr<const std::string> ecp{};
 };
 
 /// @brief Shared members and Frame API for concrete mean-field methods.
@@ -759,11 +763,10 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     bool has_result() const { return *has_result_sp_; }
 
     /// @brief Observer handle (shared_ptrs survive driver ownership moves).
-    /// @return Shared view of determinant / shells for cube writers.
+    /// @return Shared view of the last result, including the solved basis and ECP family.
     MeanFieldOutputs result_handle() const
     {
-        return {det_sp_, std::shared_ptr<const std::vector<native::Shell>>(ints_shells_sp_), has_result_sp_,
-                std::shared_ptr<const xt::xtensor<double, 2>>(ints_c2s_sp_)};
+        return {det_sp_, ints_shells_sp_, has_result_sp_, ints_c2s_sp_, ints_ecp_sp_};
     }
 
     /// @brief Immutable XC provider retained by this method (null for HF/ROKS).
@@ -847,7 +850,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
             ints_n_basis_cart_,
             *ints_c2s_sp_,
             ints_n_electrons_,
-            ints_ecp_,
+            *ints_ecp_sp_,
             ints_has_ecp_,
             ints_ecp_centers_,
             ints_embed_charges_,
@@ -1124,8 +1127,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
 
     // ── Private integral members (expanded fields — not a freestanding bag) ─
     // Host AO matrices / shells / env retained across the SCF loop and post-HF.
-    // `ints_shells_sp_` / `ints_c2s_sp_` are shared so result_handle can alias
-    // them for cube writers without copying.
+    // Handles obtained before a solve share its shells, transform and resolved ECP family.
     xt::xtensor<double, 2> ints_S_;
     xt::xtensor<double, 2> ints_T_;
     xt::xtensor<double, 2> ints_V_;
@@ -1136,7 +1138,7 @@ class MeanFieldMethod : public cpu::Driver<ATV::scf::Phase>,
     int ints_n_basis_ = 0;
     int ints_n_basis_cart_ = 0;
     int ints_n_electrons_ = 0;
-    std::string ints_ecp_;
+    std::shared_ptr<std::string> ints_ecp_sp_{std::make_shared<std::string>()};
     bool ints_has_ecp_ = false;
     std::vector<internal::EcpCenter> ints_ecp_centers_;
     std::vector<cpu::EmbeddingSite> ints_embed_charges_;

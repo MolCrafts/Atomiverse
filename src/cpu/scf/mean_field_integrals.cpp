@@ -110,7 +110,7 @@ internal::IntegralView MeanFieldMethod<D>::rebuild_integrals_(const Frame& frame
     ints_n_basis_ = fill.n_basis;
     ints_n_basis_cart_ = fill.n_basis_cart;
     ints_n_electrons_ = fill.n_electrons;
-    ints_ecp_ = std::move(fill.ecp);
+    *ints_ecp_sp_ = std::move(fill.ecp);
     ints_has_ecp_ = fill.has_ecp;
     ints_ecp_centers_ = std::move(fill.ecp_centers);
     ints_embed_charges_.clear();

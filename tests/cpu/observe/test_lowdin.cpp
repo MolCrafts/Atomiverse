@@ -13,12 +13,14 @@
 #include <cmath>
 #include <memory>
 #include <numbers>
+#include <string>
 #include <vector>
 
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/lowdin.h"
 #include "atomiverse/cpu/scf/slater_determinant.h"
+#include "atomiverse/cpu/units/frame.h"
 
 using namespace ATV;
 using cpu::scf::MeanFieldOutputs;
@@ -210,6 +212,25 @@ TEST(Lowdin, LowdinChargeFollowsPromotedOccupation)
     ASSERT_EQ(q.size(), 2u);
     EXPECT_NEAR(q[0], 0., 1e-12);
     EXPECT_NEAR(q[1], 0., 1e-12);
+}
+
+TEST(Lowdin, LowdinChargeUsesEffectiveNuclearChargeInFrameOrderAndUnits)
+{
+    // The first shell (H) holds both electrons. Reverse the shell order
+    // in the Frame. The Rb core replaces 28 electrons, leaving +9 e.
+    SyntheticSystem sys{{{0., 0., 0.}, {0., 0., 12.}}};
+    cpu::linalg::RealMatrix C = {{1., 0.}, {0., 1.}};
+    cpu::linalg::RealVector eps = {-1., 1.};
+    cpu::linalg::RealVector occ = {1., 0.};
+    sys.det = std::make_shared<SlaterDeterminant>(C, eps, occ, 1);
+    auto outputs = sys.handle();
+    outputs.ecp = std::make_shared<const std::string>("def2-ECP");
+    auto frame = frame_at({{0., 0., 12 * units::kBohrInAngstrom}, {0., 0., 0.}}, {37, 1});
+    units::annotate(frame, "electronic");
+    const auto q = cpu::lowdin_charge(outputs, units::convert(frame, "si"));
+    ASSERT_EQ(q.size(), 2u);
+    EXPECT_NEAR(q[0] / units::elementary_charge_si, 9., 1e-12);
+    EXPECT_NEAR(q[1] / units::elementary_charge_si, -1., 1e-12);
 }
 
 TEST(Lowdin, LowdinSpinFollowsPromotedOccupation)

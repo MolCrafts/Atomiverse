@@ -1,7 +1,6 @@
 #pragma once
 
 #include "atomiverse/cpu/observe/lowdin.h"
-#include "atomiverse/cpu/scf/basis_data/basis_table.h"
 
 namespace ATV::cpu::internal
 {
@@ -11,13 +10,12 @@ namespace ATV::cpu::internal
 class LowdinAnalysis
 {
   public:
-    explicit LowdinAnalysis(scf::MeanFieldOutputs handle, const std::vector<scf::basis_data::AtomEcp>* ecp = nullptr);
+    explicit LowdinAnalysis(scf::MeanFieldOutputs handle);
     [[nodiscard]] std::vector<double> charge(const Frame& frame) const;
     [[nodiscard]] std::vector<double> spin(const Frame& frame) const;
 
   private:
     scf::MeanFieldOutputs outputs;
-    const std::vector<scf::basis_data::AtomEcp>* table;
     scf::RealMatrix transform_;
     [[nodiscard]] std::vector<double> populations(const Frame& frame, const scf::RealMatrix& P) const;
 };
