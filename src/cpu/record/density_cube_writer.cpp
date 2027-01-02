@@ -5,7 +5,9 @@
 
 #include <stdexcept>
 
+#include "../scf/internal/ao_transform.h"
 #include "atomiverse/cpu/scf/basis_eval.h"
+#include "cube_basis.h"
 
 namespace ATV::cpu::recorder
 {
@@ -57,7 +59,6 @@ void DensityCubeWriter::write_(const cpu::LaunchContext& ctx, BigInt step)
         return;
     if (!*handle_.ready)
         return;
-    last_step_ = step;
 
     const auto& shells = *handle_.shells;
     const scf::SlaterDeterminant& det = *handle_.result;
@@ -65,7 +66,9 @@ void DensityCubeWriter::write_(const cpu::LaunchContext& ctx, BigInt step)
 
     // Total density P^alpha + P^beta (factor-2 closed-shell density for the
     // restricted form). By-value; hoisted here once, never inside the loops.
-    const xt::xtensor<double, 2> P_total = det.density_total();
+    auto P_total = det.density_total();
+    if (const auto* transform = internal::cube_transform(handle_, P_total.shape()[0]))
+        P_total = scf::internal::transform_ao_matrix(P_total, *transform);
 
     CubeGrid grid = auto_grid_ ? bounding_box_grid(shells, padding_, spacing_) : grid_;
 
@@ -91,10 +94,10 @@ void DensityCubeWriter::write_(const cpu::LaunchContext& ctx, BigInt step)
                 double rho = 0.0;
                 for (int mu = 0; mu < n_basis; ++mu)
                 {
-                    double row = 0.0;
+                    double column = 0.0;
                     for (int nu = 0; nu < n_basis; ++nu)
-                        row += P_total(mu, nu) * phi[nu];
-                    rho += phi[mu] * row;
+                        column += P_total(nu, mu) * phi[nu];
+                    rho += phi[mu] * column;
                 }
                 long idx = (static_cast<long>(ix) * ny + iy) * nz + iz;
                 values[idx] = rho;
@@ -103,6 +106,7 @@ void DensityCubeWriter::write_(const cpu::LaunchContext& ctx, BigInt step)
     }
 
     write_cube(filename_, "Electron density from Atomiverse SCF", "rho(r) in e / Bohr^3", ctx.frame, grid, values);
+    last_step_ = step;
     ++n_writes_;
 }
 

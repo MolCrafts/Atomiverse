@@ -384,6 +384,10 @@ endif()
 
 # The converged molecular workflows exercise C++ entry points that the
 # Python regressions cannot reach, including a borrowed Component and QM rows.
+if(TARGET atv_tests_scf AND ATV_BUILD_HF)
+    target_sources(atv_tests_scf PRIVATE ../integration/spherical_cube.cpp)
+endif()
+
 if(TARGET atv_tests_semiempirical)
     add_executable(test_integration_semiempirical ../integration/gfn2.cpp)
     target_link_libraries(

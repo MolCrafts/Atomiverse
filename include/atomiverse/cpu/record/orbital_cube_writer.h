@@ -3,10 +3,11 @@
 ///
 /// Reads the latest MO coefficients and shells from a sibling mean-field
 /// method via `MeanFieldOutputs`. Evaluates
-///   psi_i(r) = sum_mu C_alpha(mu, i) * phi_mu(r)
+///   psi_i(r) = sum_mu C_spin(mu, i) * phi_mu(r)
 /// on a uniform Cartesian grid and writes a Gaussian ".cube" file.
 ///
-/// @note Basis-evaluation kernel supports l <= 2 (s/p/d).
+/// @note For spherical AOs the writer maps the selected orbital to the
+///       Cartesian shells with `c2s`. The largest sampled lobe is positive.
 #pragma once
 
 #include <string>

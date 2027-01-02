@@ -5,6 +5,7 @@
 
 #include <gtest/gtest.h>
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <fstream>
@@ -53,6 +54,72 @@ struct TwoGaussians
         return out;
     }
 };
+
+/// @brief Normalized d primitives of exponent 1 Bohr^-2. Cartesian rows are
+/// xx, xy, xz, yy, yz, zz. Pure columns are xy, yz, z2, xz, x2-y2.
+struct PureD
+{
+    static constexpr double exponent = 1.;
+    static inline const double mixed = 4 * std::pow(2. / std::numbers::pi, 0.75);
+    static inline const double diagonal = mixed / std::numbers::sqrt3;
+
+    static ATV::cpu::scf::MeanFieldOutputs outputs(bool unrestricted = false)
+    {
+        using namespace ATV::cpu::scf;
+        auto shells = std::make_shared<std::vector<native::Shell>>();
+        for (int i = 0; i < 6; ++i)
+        {
+            const double* norm = i == 0 || i == 3 || i == 5 ? &diagonal : &mixed;
+            shells->push_back({1, &exponent, norm, {0, 0, 0}, 2, i});
+        }
+        const double h = std::numbers::sqrt3 / 2;
+        const xt::xtensor<double, 2> transform{{0, 0, -0.5, 0, h},  {1, 0, 0, 0, 0}, {0, 0, 0, 1, 0},
+                                               {0, 0, -0.5, 0, -h}, {0, 1, 0, 0, 0}, {0, 0, 1, 0, 0}};
+        MeanFieldOutputs out;
+        out.shells = shells;
+        out.c2s = std::make_shared<xt::xtensor<double, 2>>(transform);
+        out.ready = std::make_shared<bool>(true);
+        const RealMatrix a{{0.6}, {0.}, {0.8}, {0.}, {0.}};
+        if (unrestricted)
+        {
+            const RealMatrix b{{0.}, {0.}, {0.}, {0.}, {-1.}};
+            out.result = std::make_shared<SlaterDeterminant>(a, RealVector{-0.5}, RealVector{1.}, 1, b,
+                                                             RealVector{-0.4}, RealVector{1.}, 1);
+        }
+        else
+        {
+            out.result = std::make_shared<SlaterDeterminant>(a, RealVector{-0.5}, RealVector{1.}, 1);
+        }
+        return out;
+    }
+
+    // Independent real solid harmonics. In the normalized exp(-2 r^2)
+    // measure, <x^2> = 1/4, <x^4> = 3/16 and <x^2 y^2> = 1/16.
+    static double alpha(double x, double y, double z)
+    {
+        const double g = std::pow(2. / std::numbers::pi, 0.75) * std::exp(-x * x - y * y - z * z);
+        return g * (0.6 * 4 * x * y + 0.8 * 2 / std::numbers::sqrt3 * (2 * z * z - x * x - y * y));
+    }
+
+    static double beta(double x, double y, double z)
+    {
+        const double g = std::pow(2. / std::numbers::pi, 0.75) * std::exp(-x * x - y * y - z * z);
+        return -2 * (x * x - y * y) * g;
+    }
+};
+
+/// @brief Six Cartesian functions and five AO rows with a missing
+/// transform, a wrong Cartesian count, or a wrong determinant count.
+inline auto incompatible_bases()
+{
+    using Transform = xt::xtensor<double, 2>;
+    std::array<ATV::cpu::scf::MeanFieldOutputs, 3> cases;
+    cases.fill(PureD::outputs());
+    cases[0].c2s.reset();
+    cases[1].c2s = std::make_shared<Transform>(Transform::from_shape({5, 5}));
+    cases[2].c2s = std::make_shared<Transform>(Transform::from_shape({6, 6}));
+    return cases;
+}
 
 /// @brief H2 with its second atom at `x` [Å].
 inline ATV::cpu::Frame make_h2(double x)
@@ -107,7 +174,7 @@ inline ParsedCube parse_cube(const std::string& path)
 
 /// @brief Every sample equals `expected(x, y, z)` at the file's five decimals
 ///        (primitives below 1e-15 are screened).
-inline void expect_samples(const ParsedCube& c, auto expected)
+inline void expect_samples(const ParsedCube& c, auto expected, double floor = 1e-15)
 {
     ASSERT_EQ(c.values.size(), std::size_t(c.dims[0]) * c.dims[1] * c.dims[2]);
     std::size_t i = 0;
@@ -119,7 +186,7 @@ inline void expect_samples(const ParsedCube& c, auto expected)
             {
                 const double want = expected(c.origin[0] + ix * c.spacing[0], c.origin[1] + iy * c.spacing[1],
                                              c.origin[2] + iz * c.spacing[2]);
-                ASSERT_NEAR(c.values[i], want, 2e-5 * std::abs(want) + 1e-15) << ix << " " << iy << " " << iz;
+                ASSERT_NEAR(c.values[i], want, std::max(6e-6 * std::abs(want), floor)) << ix << " " << iy << " " << iz;
             }
         }
     }

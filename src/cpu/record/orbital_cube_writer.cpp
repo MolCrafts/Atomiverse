@@ -6,7 +6,11 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include <xtensor-blas/xlinalg.hpp>
+#include <xtensor/views/xview.hpp>
+
 #include "atomiverse/cpu/scf/basis_eval.h"
+#include "cube_basis.h"
 
 namespace ATV::cpu::recorder
 {
@@ -59,7 +63,6 @@ void OrbitalCubeWriter::write_(const cpu::LaunchContext& ctx, BigInt step)
         return;
     if (!*handle_.ready)
         return;
-    last_step_ = step;
 
     const auto& shells = *handle_.shells;
     const scf::SlaterDeterminant& det = *handle_.result;
@@ -72,6 +75,14 @@ void OrbitalCubeWriter::write_(const cpu::LaunchContext& ctx, BigInt step)
     const int n_mo = static_cast<int>(C.shape()[1]);
     if (mo_index_ < 0 || mo_index_ >= n_mo)
         throw std::runtime_error("OrbitalCubeWriter: mo_index out of range");
+
+    // Select just one MO. Real spinors stack the two spatial components.
+    const auto n_ao = C.shape()[0] / (det.generalized() ? 2 : 1);
+    const auto* transform = internal::cube_transform(handle_, n_ao);
+    const auto offset = det.generalized() && spin_ == OrbitalSpin::Beta ? n_ao : 0;
+    scf::RealVector orbital = xt::view(C, xt::range(offset, offset + n_ao), mo_index_);
+    if (transform)
+        orbital = xt::linalg::dot(*transform, orbital);
 
     CubeGrid grid = auto_grid_ ? bounding_box_grid(shells, padding_, spacing_) : grid_;
 
@@ -93,7 +104,7 @@ void OrbitalCubeWriter::write_(const cpu::LaunchContext& ctx, BigInt step)
                 double rz = grid.origin[2] + iz * grid.spacing[2];
                 double psi = 0.0;
                 for (int mu = 0; mu < n_basis; ++mu)
-                    psi += C(mu, mo_index_) * scf::eval_basis(shells[mu], rx, ry, rz);
+                    psi += orbital(mu) * scf::eval_basis(shells[mu], rx, ry, rz);
                 long idx = (static_cast<long>(ix) * ny + iy) * nz + iz;
                 values[idx] = psi;
             }
@@ -122,6 +133,7 @@ void OrbitalCubeWriter::write_(const cpu::LaunchContext& ctx, BigInt step)
                std::string("MO index=") + std::to_string(mo_index_) +
                    " spin=" + (spin_ == OrbitalSpin::Alpha ? "alpha" : "beta"),
                ctx.frame, grid, values);
+    last_step_ = step;
     ++n_writes_;
 }
 

@@ -6,9 +6,8 @@
 ///   rho(r) = sum_{mu,nu} [P_alpha + P_beta]_{mu,nu} * phi_mu(r) * phi_nu(r)
 /// on a uniform Cartesian grid and writes a Gaussian ".cube" file.
 ///
-/// @note Current basis-evaluation kernel supports l <= 2 (s/p/d). Bases
-///       with f or higher angular momentum throw from `basis_eval.h` at
-///       the first grid point.
+/// @note The Cartesian shells are evaluated directly. For spherical AOs,
+///       the writer maps the total density back to the shells with `c2s`.
 ///
 /// Usage:
 /// @code
