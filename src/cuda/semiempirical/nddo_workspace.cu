@@ -935,7 +935,7 @@ void NddoWorkspace::check(cudaStream_t stream) const
         const int blocks = grid_size(2 * nn);
         save_spins<<<dim3(n, n, 2), spin_width, 0, stream>>>(n, f, p + nn, state, metrics);
         gram_row<<<dim3(blocks, pulay_depth), kDefaultBlock, 0, stream>>>(2 * nn, state, metrics);
-        solve_weights<<<1, pulay_depth + 2, 0, stream>>>(state, metrics);
+        solve_weights<<<1, warp::kSubgroupSize, 0, stream>>>(state, metrics);
         mix_spins<<<blocks, kDefaultBlock, 0, stream>>>(2 * nn, f, c, state, metrics);
         ATV_CUDA_CHECK(cudaGetLastError());
         return;

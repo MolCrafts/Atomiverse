@@ -12,6 +12,7 @@ inline constexpr int ion_width = NddoWorkspace::kMaxUhfOrbitals;
 struct IonExchange
 {
     double energy[ion_width], delta[ion_width], gram[ion_width][pulay_depth];
+    Verdict verdict;
 };
 
 // All matrices are n by n in full storage, by columns.

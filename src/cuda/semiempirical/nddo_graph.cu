@@ -682,9 +682,11 @@ void NddoWorkspace::setup_solver()
     spectrum_work_size = 0;
     if (ion)
     {
-        // A rough basis in single precision starts the refinement.
+        // A rough basis in single precision starts the refinement. Three
+        // sweeps leave couplings well below the gap.
         check_solver(cusolverDnCreateSyevjInfo(&pivot_params));
         check_solver(cusolverDnXsyevjSetSortEig(pivot_params, 1));
+        check_solver(cusolverDnXsyevjSetMaxSweeps(pivot_params, 3));
         check_solver(cusolverDnSsyevjBatched_bufferSize(
             solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, reinterpret_cast<float*>(next), n,
             reinterpret_cast<float*>(eigenvalues), &start_work_size, pivot_params, 1));

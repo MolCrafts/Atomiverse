@@ -1,6 +1,7 @@
 /// @file cuda/semiempirical/nddo_pulay.cuh
-/// @brief Six-vector Pulay subspace of one small molecule, solved by one block.
+/// @brief Six-vector Pulay subspace of one small molecule, solved by one warp.
 #pragma once
+#include "atomiverse/cuda/device/warp.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cmath>
 
@@ -18,78 +19,74 @@ struct PulayHistory
 };
 
 // Takes the products of the newest residual from row, and leaves the weights.
-// One lane per column of the bordered system, including the RHS. Every lane of
-// the block must call, and wait before it reads the state again.
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): one elimination over the retries of a small dense system
+// The newest weight follows from sum(w) = 1. The others solve the Gram system
+// of the differences to the newest residual, which is positive definite for
+// independent residuals and needs no pivot search. Every thread of the block
+// must call, and wait before it reads the state again. The first warp works,
+// with one lane per element of the system and its right-hand side.
 __device__ inline void solve_pulay(PulayHistory& state)
 {
-    constexpr int depth = pulay_depth;
+    constexpr int order = pulay_depth - 1;
+    static_assert(order * (order + 1) <= warp::kSubgroupSize);
+    const int lane = threadIdx.x;
     const int slot = state.slot;
-    const int count = min(depth, state.count + 1);
-    // Keep pivot selection and the singular-subspace restart common to all lanes.
-    const int j = threadIdx.x;
-    if (j < count)
+    const int count = min(pulay_depth, state.count + 1);
+    const auto& gram = state.gram;
+    if (lane < count)
     {
-        state.gram[j][slot] = state.gram[slot][j] = state.row[j];
-        state.row[j] = 0;
+        state.gram[lane][slot] = state.gram[slot][lane] = state.row[lane];
+        state.row[lane] = 0;
     }
     __syncthreads();
-    __shared__ double a[depth + 1][depth + 2];
-    if (j <= count + 1)
+    __shared__ double a[order][order + 1];
+    const int i = lane / (order + 1);
+    const int j = lane % (order + 1);
+    const auto vector = [slot](int k) { return k + static_cast<int>(k >= slot); };
+    const bool active = i < count - 1 && (j < count - 1 || j == order);
+    double value = 0;
+    if (active)
     {
-        for (int i = 0; i < count; ++i)
-            a[i][j] = j < count ? state.gram[i][j] : (j == count ? -1 : 0);
-        a[count][j] = j == count ? 0 : -1;
+        value = gram[slot][slot] - gram[vector(i)][slot];
+        if (j < order)
+            value += gram[vector(i)][vector(j)] - gram[slot][vector(j)];
+        a[i][j] = value;
     }
     __syncthreads();
     bool restart = false;
 #pragma unroll
-    for (int k = 0; k <= depth; ++k)
+    for (int k = 0; k < order; ++k)
     {
-        if (k > count)
+        if (k >= count - 1)
             break;
-        int pivot = k;
-#pragma unroll
-        for (int i = k + 1; i <= depth; ++i)
-        {
-            if (i <= count && fabs(a[i][k]) > fabs(a[pivot][k]))
-                pivot = i;
-        }
-        const double d = a[pivot][k];
-        if (d == 0 || !isfinite(d))
+        const double pivot = a[k][k];
+        if (!(pivot > 1.e-14 * (gram[vector(k)][vector(k)] + gram[slot][slot])))
         {
             restart = true;
             break;
         }
-        // Leave the pivot column intact as the elimination multipliers.
-        // After swapping rows the old row k supplies the pivot-row multiplier.
-        if (j > k && j <= count + 1)
-        {
-            const double v = a[pivot][j];
-            a[pivot][j] = a[k][j];
-            a[k][j] = v / d;
-#pragma unroll
-            for (int i = 0; i <= depth; ++i)
-            {
-                if (i <= count && i != k)
-                    a[i][j] -= a[i == pivot ? k : i][k] * a[k][j];
-            }
-        }
+        const double inverse = 1. / pivot;
+        if (active)
+            value = i == k ? value * inverse : value - a[i][k] * inverse * a[k][j];
+        __syncthreads();
+        if (active)
+            a[i][j] = value;
         __syncthreads();
     }
-    if (j == 0)
+    if (lane)
+        return;
+    double rest = 1.;
+    for (int k = 0; k < count - 1; ++k)
     {
-        state.newest = slot;
-        for (int k = 0; k < count; ++k)
-        {
-            state.weights[k] = a[k][count + 1];
-            restart |= !isfinite(state.weights[k]);
-        }
-        state.restart = restart;
-        state.count = restart ? 1 : count;
-        state.slot = restart ? 1 : (slot + 1) % depth;
-        if (restart)
-            state.gram[0][0] = state.gram[slot][slot];
+        state.weights[vector(k)] = a[k][order];
+        rest -= a[k][order];
     }
+    state.weights[slot] = rest;
+    restart |= !isfinite(rest);
+    state.newest = slot;
+    state.restart = restart;
+    state.count = restart ? 1 : count;
+    state.slot = restart ? 1 : (slot + 1) % pulay_depth;
+    if (restart)
+        state.gram[0][0] = state.gram[slot][slot];
 }
 } // namespace ATV::cuda::semiempirical::internal

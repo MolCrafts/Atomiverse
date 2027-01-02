@@ -36,50 +36,27 @@ Use CPU AM1 with `sto6g=True` to check that convention separately.
 
 ## One-thread comparison
 
-Best wall time in milliseconds across five alternating rounds on an AMD
-EPYC 9655 with a GeForce RTX 5090, GCC 15.2 and CUDA 13.5, FP64.
-The comparison client timed fresh native `calc_forces` calls in a warm
-process and one `sqm -O` process per round. The short SQM timings include
-startup, so these ratios describe complete calls.
+Milliseconds per call on an AMD EPYC 9655 with a GeForce RTX 5090,
+GCC 15.2 and CUDA 13.5, FP64. The native columns are the median of 15
+samples of the commands above. Each CUDA sample takes the storage that
+the method of the sample before it released. The SQM column is the best
+of five `sqm -O` processes on the same machine, in a separate run.
 
 | System | CPU | CUDA | SQM 19 |
 | --- | ---: | ---: | ---: |
-| Tetramethylammonium | 1.903 | 3.557 | 81.467 |
-| 3-cyanopropanoate | 2.182 | 4.293 | 59.396 |
-
-Before storage reuse and accelerated purification, the corresponding
-CUDA calls took 6.164 ms and 6.899 ms under the same protocol. Both
-backends beat SQM 19. A twofold speedup over CPU would require CUDA
-times of at most 0.951 ms and 1.091 ms respectively.
+| Tetramethylammonium | 1.113 | 0.757 | 81.467 |
+| 3-cyanopropanoate | 1.294 | 0.857 | 59.396 |
 
 ## Where the CUDA time goes
 
-A thread can reuse one released restricted ion's allocations, library
-handles and captured graphs in the same CUDA context. The new method
-checks the atomic numbers and box. It starts with a diagonal density,
-empty Pulay history and no saved orbital basis.
+Kernel times in microseconds from one profiled call of each ion, with
+Nsight Systems and tracing of the graph nodes. The profiled calls took
+839 and 978 microseconds. The rest is launches, copies and waits.
 
-One block applies scale-and-fold SP2 in shared memory using Gershgorin
-spectral bounds. Near convergence, one diagonalization supplies a basis
-for occupied-virtual refinement. If the projector checks fail or the
-occupied and virtual blocks are too close, the device selects the batched
-eigensolver. Force response uses eigenpairs of the final Fock matrix.
-
-| System | Setup (ms) | SCF (ms) | Iterations | Force response and contraction (ms) |
-| --- | ---: | ---: | ---: | ---: |
-| Tetramethylammonium | 0.031 | 2.499 | 23 | 0.832 |
-| 3-cyanopropanoate | 0.030 | 3.087 | 27 | 0.817 |
-
-Setup is the best of five separate measurements of construction, SCF
-controls and `build(frame)` with reusable storage. The complete calls
-above include setup. Nsight Systems measured the SCF interval from the
-first projector kernel through the final convergence decision and the
-force interval from the next kernel through the pair force kernel.
-These intervals come from separate profiled calls and exclude transfer
-of the results to the host.
-
-Kernels ran for 3.127 ms of a 3.644 ms device span on tetramethylammonium
-and 3.674 ms of 4.213 ms on 3-cyanopropanoate. The projector kernel alone
-took 1.418 ms and 1.863 ms respectively, exceeding both budgets.
-Pair forces took 0.341 ms and 0.311 ms. Tridiagonal reduction across the
-two eigensolves took 0.211 ms on each molecule.
+| Kernel | Tetramethylammonium | 3-cyanopropanoate |
+| --- | ---: | ---: |
+| SCF, all iterations | 363 | 487 |
+| Orbital response | 51 | 20 |
+| Pair forces | 77 | 76 |
+| Start orbitals in single precision | 46 | 46 |
+| One-electron and two-electron integrals | 36 | 36 |
