@@ -70,7 +70,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
         last_dq_, last_spin_, last_stress_, scc_residual_, mutable_scc_iterations_(), terms};
 
     auto& w = *workspace_;
-    const PredictorStep predictor(w, f, host, history_step);
+    const PredictorStep predictor(w, f, mounted, history_step);
     const double* guess = predictor.guess();
 
     if (lattice_bc && onsite_ &&
@@ -112,7 +112,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
             w.hubbard_forces(f, host, neighbors);
     }
 
-    finish_charges(f, lattice_bc);
+    finish_charges(f, neighbors);
 
     if (d3() && d3()->periodic)
         open.reset(); // Mounted image displacements use wrapped owned rows.

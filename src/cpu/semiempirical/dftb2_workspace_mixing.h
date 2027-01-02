@@ -3,7 +3,6 @@
 #pragma once
 
 #include "dftb2_workspace_state.h"
-#include "dftb_molecular_rows.h"
 #include "gfn1_mixing.h"
 
 #include <algorithm>

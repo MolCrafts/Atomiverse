@@ -10,6 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
@@ -17,7 +18,14 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
 import atomiverse as atv
-from _semiempirical import _assert_gfn1_empty, _gfn_frame, _make_ch4_frame, _make_h2_frame, _make_water_frame
+from _semiempirical import (
+    _assert_gfn1_empty,
+    _assert_gfn1_empty_spectrum,
+    _gfn_frame,
+    _make_ch4_frame,
+    _make_h2_frame,
+    _make_water_frame,
+)
 
 
 @pytest.mark.parametrize("z, charge", [(5, 0), (14, 1)], ids=["BH", "SiH+"])

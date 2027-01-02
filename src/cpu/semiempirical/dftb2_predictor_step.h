@@ -16,13 +16,14 @@ namespace ATV::cpu::semiempirical
 class DFTB2::PredictorStep
 {
   public:
-    PredictorStep(Workspace& w, Frame& f, Runtime* host, bool history_step)
+    PredictorStep(Workspace& w, Frame& f, const LaunchContext* mounted, bool history_step)
         : w_(w), n_at_launch_(f.nlocal()), species_(f.span(kAtom_atomic_number))
     {
+        const Runtime* host = mounted ? mounted->runtime.exec.runtime : nullptr;
         const auto& prepared = w.spin_species;
         if (!host || prepared.size() != static_cast<std::size_t>(n_at_launch_) ||
             !std::equal(prepared.begin(), prepared.end(), species_.data()))
-            w.prepare_spin(f);
+            w.prepare_spin(f, mounted != nullptr);
         const auto depth = w.weights.size();
         record_ = (depth > 0) && history_step;
         same_identity_ = record_ && (w.recorded > 0) &&

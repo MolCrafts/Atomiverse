@@ -1,11 +1,9 @@
 """Dipoles and quadrupoles of neutral and charged molecules."""
 
-from dataclasses import dataclass
-
-import atomiverse as atv
 import numpy as np
 from catalog import Gfn2Multipoles, cases
-from model import Case
+from methods.gfn1 import Gfn1Dipole
+from methods.nddo import NDDO_DIPOLES
 from systems import water
 
 from symmetry import _rotation

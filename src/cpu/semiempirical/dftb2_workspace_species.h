@@ -7,6 +7,7 @@
 #include "dftb2_workspace_mixing.h"
 #include "dftb2_workspace_predictor.h"
 #include "dftb2_workspace_state.h"
+#include "dftb_molecular_rows.h"
 
 #include <algorithm>
 #include <cstddef>

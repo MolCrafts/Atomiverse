@@ -5,11 +5,13 @@ from __future__ import annotations
 import numpy as np
 import pytest
 from _domains import skip_module_unless
+from _precision import narrowed
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
 import atomiverse as atv
 from _semiempirical import _BOX_MOPAC, _c2v_water_coords, _make_acetate_frame, _make_ch4_frame, _make_water_frame
+from atomiverse._binding import _cpp
 
 # ── AM1 construction (parameters assigned in the constructor) ───────
 

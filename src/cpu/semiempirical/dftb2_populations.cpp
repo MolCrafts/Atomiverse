@@ -6,17 +6,19 @@
 
 #include <algorithm>
 #include <functional>
+#include <stdexcept>
 
+#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 
 namespace ATV::cpu::semiempirical
 {
-void DFTB2::finish_charges(const Frame& f, bool lattice_bc)
+void DFTB2::finish_charges(const Frame& f, const PairList* neighbors)
 {
     auto& w = *workspace_;
     mutable_charges_().resize(last_dq_.size());
     std::ranges::transform(last_dq_, mutable_charges_().begin(), std::negate{});
-    if (!lattice_bc)
+    if (neighbors)
     {
         // Save the continuous geometry in Å before restoring the caller's images and units.
         // Charge derivatives and electrostatic potential samples share this snapshot.
@@ -24,8 +26,8 @@ void DFTB2::finish_charges(const Frame& f, bool lattice_bc)
             throw std::logic_error("DFTB2: molecular geometry storage was not prepared");
         auto& snapshot = *w.molecular_frame;
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-            std::copy_n(f.span(key).data(), n_at_launch, snapshot.span(key).data());
-        std::copy_n(species.data(), n_at_launch, snapshot.span(kAtom_atomic_number).data());
+            std::copy_n(f.span(key).data(), f.nlocal(), snapshot.span(key).data());
+        std::copy_n(f.span(kAtom_atomic_number).data(), f.nlocal(), snapshot.span(kAtom_atomic_number).data());
         w.cm5.resize(last_dq_.size());
         internal::dftb2::cm5_charges(f, w.spin_species, last_charges(), w.cm5, *neighbors);
     }

@@ -6,6 +6,8 @@
 
 #include <array>
 #include <span>
+#include <stdexcept>
+#include <vector>
 
 namespace ATV::cpu::semiempirical
 {

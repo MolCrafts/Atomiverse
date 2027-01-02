@@ -35,6 +35,22 @@ inline void bind_dftb2_response(nb::class_<ATV::cpu::semiempirical::DFTB2>& dftb
     using ATV::cpu::semiempirical::TdDftbChannel;
 
     dftb2.def(
+        "charge_derivatives",
+        [](const DFTB2& self, const std::optional<std::vector<int>>& atoms) {
+            std::vector<double> values;
+            {
+                nb::gil_scoped_release release;
+                values = self.charge_derivatives(atoms);
+            }
+            using Tensor = nb::ndarray<nb::numpy, double, nb::ndim<3>>;
+            const auto n = self.last_charges().size();
+            return to_owned_array<Tensor, double>(values, {atoms ? atoms->size() : n, 3, n});
+        },
+        nb::arg("atoms").none() = nb::none(),
+        "Molecular Mulliken response [e/Å] for closed-shell atomic SCC at 0 K. Negative for electron gain. "
+        "Axes are displaced atom "
+        "(distinct zero-based rows in selection order, default all), x/y/z and charge atom.");
+    dftb2.def(
         "td_casida",
         [](const DFTB2& self, nb::object frame_obj, int n_states, TdDftbChannel channel, int n_occ_window,
            int n_virt_window, double coupling_scale) {

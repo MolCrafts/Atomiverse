@@ -52,8 +52,8 @@ inline void bind_dftb2_fields(nb::class_<ATV::cpu::semiempirical::DFTB2>& dftb2)
                     const auto kind = nb::cast<std::string>(array.attr("dtype").attr("kind"));
                     return (kind == "i" || kind == "u" || kind == "f") && nb::try_cast(array.attr("data"), out);
                 };
-                std::vector<std::array<StorageReal, 3>> xyz;
-                std::vector<StorageReal> q;
+                std::vector<std::array<ATV::StorageReal, 3>> xyz;
+                std::vector<ATV::StorageReal> q;
                 if (!read_real(positions, xyz) || !read_real(charges, q))
                     throw nb::type_error("DFTB2: supply real point charge positions (N x 3) and charges (N)");
                 self.set_point_charges(std::move(xyz), std::move(q));

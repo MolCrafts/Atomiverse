@@ -685,9 +685,6 @@ class DFTB2 : public cpu::Semiempirical,
     /// @p neighbors holds the molecular pairs and is null for a lattice.
     void finish_charges(const Frame& frame, const PairList* neighbors);
     void finish_filling(bool multi_k);
-    class PredictorStep;
-    void finish_charges(const Frame& frame, bool lattice_bc);
-    void finish_filling(bool multi_k);
     void publish(Frame& frame, bool forces, bool stress, bool accumulate);
     void accept_units(const Frame& frame);
     void evaluate(Frame& frame, bool forces, bool stress, const LaunchContext* mounted);

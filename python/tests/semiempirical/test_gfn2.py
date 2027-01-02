@@ -10,7 +10,7 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
 import atomiverse as atv
-from _semiempirical import _c2v_water_coords, _gfn_frame, _make_h2_frame, _make_water_frame
+from _semiempirical import _gfn_frame, _make_h2_frame
 from _semiempirical import ch4_frame as ch4_frame
 
 

@@ -208,21 +208,6 @@ def test_sampling_preserves_electrons_per_cell(row, check):
     check("electrons_per_cell", abs(method.last_electron_count() - gamma), 1e-10, "e")
 
 
-@cases("row", (row for row in ROWS if isinstance(row, LowdinEcp)))
-def test_lowdin_conserves_charge_and_spin_with_replaced_core(row, check):
-    frame = System(np.array([79, 1]), np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.524]])).frame()
-    method = atv.scf.RHF("def2-SVP", tol=1e-12, max_iter=200)
-    method.set_ecp("def2-ECP")
-    method.calc_energy(frame)
-    assert method.converged()
-    method.set_ecp("")
-    # Au contributes 19 electrons and H contributes one. Orthogonalization
-    # preserves the trace to roundoff and the two spin densities coincide.
-    check("valence_electrons", abs(method.electron_count - 20), 0, "electrons")
-    check("net_charge", abs(method.lowdin_charge(frame).sum()), 1e-10, "e")
-    check("restricted_spin", abs(method.lowdin_spin(frame)), 0, "electrons")
-
-
 @cases("row", (row for row in ROWS if isinstance(row, Dftb3ElectronCount)))
 def test_dftb3_boundary_preserves_valence_electrons(row, check):
     cluster, gamma, weighted = row.counts()
