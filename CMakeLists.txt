@@ -412,6 +412,9 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2_onsite.cpp
         src/cpu/semiempirical/dftb2_periodic.cpp
         src/cpu/semiempirical/dftb2_predictor.cpp
+        src/cpu/semiempirical/dftb2_publish.cpp
+        src/cpu/semiempirical/dftb2_result_state.cpp
+        src/cpu/semiempirical/dftb2_result_validation.cpp
         src/cpu/semiempirical/dftb2_results.cpp
         src/cpu/semiempirical/dftb2_scc.cpp
         src/cpu/semiempirical/dftb2_scf.cpp
