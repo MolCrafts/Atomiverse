@@ -128,6 +128,11 @@
 #include "atomiverse/cpu/observe/classical_polarization.h"
 #include "atomiverse/cpu/observe/elastance_observer.h"
 #include "atomiverse/cpu/observe/electrode_charge.h"
+#ifdef ATV_HAS_ANALYSIS
+#include "atomiverse/cpu/observe/msd.h"
+#include "atomiverse/cpu/observe/rdf.h"
+#include "atomiverse/cpu/observe/vacf.h"
+#endif
 #include "atomiverse/cpu/observe/potential_profile.h"
 #include "atomiverse/cpu/observe/species_density_profile.h"
 #include "atomiverse/cpu/observe/voronoi_volume.h"
@@ -285,6 +290,8 @@ class MdHandle
 
     std::optional<cpu::md::VirtualSites> sites_;
     bool charging_work_ = false;
+    bool streaming_ = false;
+    bool ended_ = false;
     cpu::md::MD driver_;
     std::vector<MDComponentEntry> mirror_;
 
@@ -313,7 +320,7 @@ class MdHandle
     /// @throws std::runtime_error once `run()` has completed.
     void require_configurable_(const char* setter) const
     {
-        if (ran_)
+        if (ran_ || ended_)
         {
             throw std::runtime_error(std::string(setter) + ": MD has already run; construct a new MD to change the "
                                                            "configuration.");
@@ -563,6 +570,27 @@ class MdHandle
                                             "registered with this MD driver");
             }
         }
+#ifdef ATV_HAS_ANALYSIS
+        else if constexpr (std::is_base_of_v<cpu::md::AsyncObserver, Observer>)
+        {
+            if (observer.frequency() < 0)
+                throw std::invalid_argument("Trajectory observer freq must be nonnegative");
+            if (!attached_components_.contains(&observer))
+            {
+                if constexpr (std::is_same_v<Observer, RDF>)
+                {
+                    if (observer.n_samples())
+                        throw std::invalid_argument("Use a new RDF for a new trajectory");
+                }
+                else if (observer.n_frames())
+                {
+                    throw std::invalid_argument("Use a new correlator for a new trajectory");
+                }
+            }
+            attach_exclusive_(observer, observer.name());
+            streaming_ = true;
+        }
+#endif
         else if constexpr (std::is_same_v<Observer, cpu::md::FixMove>)
         {
             attach_exclusive_(observer, "FixMove");
@@ -844,8 +872,18 @@ class MdHandle
                                  "frame[\"atoms\"].insert(\"charge\", q).");
     }
 
+    void shutdown()
+    {
+        if (ended_)
+            return;
+        driver_.shutdown();
+        ended_ = true;
+    }
+
     void run(const nb::object& frame_obj, std::int64_t n_steps)
     {
+        if (ended_)
+            throw std::runtime_error("MD was shut down. Use a new MD for a new trajectory.");
         python::SoftRun soft_run(soft_terms);
         const cpu::task::LauncherGate gate;
         if (!gate.active())
@@ -983,6 +1021,8 @@ class MdHandle
         }
 #endif
         cpu::Frame incoming = read_atoms_(*frame, frame_obj);
+        if (streaming_ && work_ && !continued)
+            throw std::invalid_argument("Trajectory observers require the same Frame. Use a fresh MD and observers.");
         auto* bo = dynamic_cast<cpu::md::ConstPotBO*>(electrode_solver_);
         if (bo)
             python::ConstPotBinding::bind_volumes(*bo, incoming, continued);
@@ -1073,6 +1113,8 @@ class MdHandle
         // written values while the engine still holds the rejected ones.
         if (changes == InputChange::None && !writeback_pending_)
             return;
+        if (streaming_)
+            throw std::invalid_argument("Use an unedited Frame or start a new MD with fresh trajectory observers.");
         if (!driver_.supports_input_changes(changes))
             throw std::runtime_error("MD: cannot refresh changed inputs. Restore them or use a fresh Frame.");
 
@@ -2198,6 +2240,32 @@ void bind_md(nb::module_& m)
     ATV::python::bind_units(
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver(); },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
+#ifdef ATV_HAS_ANALYSIS
+    nb::class_<RDF>(m, "RDF", "Stream g(r) to r_max [run length]. freq is in steps (0 means every step).")
+        .def(nb::init<double, int, int>(), nb::arg("r_max"), nb::arg("n_bins"), nb::arg("freq") = 0)
+        .def_prop_ro("freq", &RDF::frequency)
+        .def_prop_ro("n_samples", &RDF::n_samples, "Frames accumulated through the last run.")
+        .def_prop_ro("bin_centers", &RDF::bin_centers, "Bin centers [run length] after MD.shutdown().")
+        .def_prop_ro("gr", &RDF::gr, "Normalized pair distribution [dimensionless] after MD.shutdown().");
+    nb::class_<MSD>(m, "MSD", "All-origins MSD. dt is the time between captures in run units.")
+        .def(nb::init<double, int, int>(), nb::arg("dt"), nb::arg("freq") = 0, nb::arg("window") = 256)
+        .def_prop_ro("freq", &MSD::frequency)
+        .def_prop_ro("n_frames", &MSD::n_frames, "Frames accumulated through the last run.")
+        .def_prop_ro("lag_times", &MSD::lag_times, "Lags [run time] after MD.shutdown().")
+        .def_prop_ro("curve", &MSD::curve, "Mean squared displacement [length squared] after MD.shutdown().")
+        .def_prop_ro("diffusion", &MSD::diffusion, "Einstein fit [length squared / time] after MD.shutdown().");
+    nb::class_<VACF>(m, "VACF", "Mean-subtracted VACF. dt is the time between captures in run units.")
+        .def(nb::init<double, int, int>(), nb::arg("dt"), nb::arg("resolution") = 256, nb::arg("freq") = 0)
+        .def_prop_ro("freq", &VACF::frequency)
+        .def_prop_ro("n_frames", &VACF::n_frames, "Frames accumulated through the last run.")
+        .def_prop_ro("lag_times", &VACF::lag_times, "Lags [run time] after MD.shutdown().")
+        .def_prop_ro("curve", &VACF::curve,
+                     "Covariance per velocity component [velocity squared] after MD.shutdown().");
+    md.def("set_observer", &MdHandle::set_local_observer_<RDF>, nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_local_observer_<MSD>, nb::arg("comp"), nb::keep_alive<1, 2>())
+        .def("set_observer", &MdHandle::set_local_observer_<VACF>, nb::arg("comp"), nb::keep_alive<1, 2>());
+#endif
+    md.def("shutdown", &MdHandle::shutdown, "End this trajectory and finalize its observers.");
     using Move = cpu::md::FixMove;
     nb::class_<Move>(m, "FixMove",
                      "Prescribe one type's motion with MD.set_observer. The integrator supplies dt. "

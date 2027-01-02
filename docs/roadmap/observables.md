@@ -10,8 +10,6 @@ CUDA counterparts include Mulliken, standalone HF Löwdin populations, MK, CHELP
 
 | Observable | Where | Anchoring |
 | ---------- | ----- | --------- |
-| RDF g(r) | `RDF` (+ CUDA); math in molpy | **No ATV e2e regression** — molpy-side only |
-| MSD / VACF | Asynchronous observers (`cpu::md::AsyncObserver`) | Unit tests; lossless under backpressure (curves bit-identical behind a one-frame budget and a slow consumer); numerics molpy-side |
 | Trajectory-metric accumulators (MSD / VACF / RDF, streaming only) | `trajectory_metrics.h` PIMPL | Unit tests; numerics molpy-side |
 | Electron density grid | `DensityGrid` | Via cube Recorder unit test |
 | Species density profile | `SpeciesDensityProfile` | Unit + EDL box regression |
@@ -29,6 +27,21 @@ CUDA counterparts include Mulliken, standalone HF Löwdin populations, MK, CHELP
 | Capacitance ⟨δQ²⟩ | `CapacitanceChargeFluctuation` | Limmer closed form |
 | C_QQ(τ) / elastance | electrode observers | **No standing regression** — owe external pin |
 | Classical polarization P | `cpu::md::ClassicalPolarization` and `cuda::md::ClassicalPolarization` | Cox–Sprik itinerant dipole and polarization across periodic boundaries (see `md/electric-fields/dfield.cpp`) |
+
+## Streaming trajectory observers
+
+[Python usage and units](../api/output.md#streaming-trajectory-observers).
+The [unit test](../../tests/cpu/observe/test_rdf.cpp) checks each column mask.
+The [capture test](../../integration/trajectory_correlation.cpp) compares all
+three curves with and without a slow consumer behind
+a one-frame budget. The [interface tests](../../python/tests/test_trajectory_observers.py)
+cover continued calls, finalization and rejected input.
+
+| Capability | CPU | CUDA | Analytic check |
+| ---------- | --- | ---- | -------------- |
+| Python MD streaming MSD | ✓ | ○ | Periodic free flight and Einstein slope. [evidence](../../regressions/test_trajectory_observers.py) |
+| Python MD streaming RDF | ✓ | ○ | FCC shell populations and bin volumes. [evidence](../../regressions/test_trajectory_observers.py) |
+| Python MD streaming VACF | ✓ | ○ | Equilibrium Langevin velocity covariance. [evidence](../../regressions/test_trajectory_observers.py) |
 
 ## Recorders
 
@@ -144,7 +157,6 @@ Tests: `tests/cpu/asynchronous/test_capture_buffer.cpp`,
 
 ## Claim gap
 
-Every observable owes **one analytic pin** of its own. Worst offenders: RDF
-(ideal-gas g(r)=1 or FCC peak), MSD (free-flight / Einstein), VACF
-(Langevin exponential). molpy’s tests validate math, not this engine’s
-streaming path (cadence, unwrap, masks).
+Every observable owes an analytic check of its own. The three streaming
+checks above exercise capture in CPU MD. A corresponding FCC check for
+the CUDA RDF remains open.

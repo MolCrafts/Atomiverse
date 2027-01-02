@@ -13,10 +13,13 @@ md.electronic-structure,molecular-dynamics/dftb-xtb-md
 md.force-field,molecular-dynamics/velocity-verlet
 md.langevin,molecular-dynamics/langevin-schneider-stoll
 md.mass-projection,multiscale/atoms-tied-to-an-elastic-solid
+md.msd-free-flight,observables/python-md-streaming-msd
 md.multiple-steps,molecular-dynamics/rrespa-lammps-run_style-respa
 md.nose-hoover,molecular-dynamics/nosé-hoover-chain-m-chain
+md.rdf-fcc,observables/python-md-streaming-rdf
 md.replica-exchange,sampling/t-remd
 md.ring-polymer,molecular-dynamics/pimd-skeleton
+md.vacf-langevin,observables/python-md-streaming-vacf
 md.voronoi-volume,electrodes/voronoi-volume-classical-p
 md.wall-region,molecular-dynamics/harmonic-sphere-and-infinite-cylinder-walls
 md.temp-rescale,molecular-dynamics/periodic-temperature-rescaling-temprescale

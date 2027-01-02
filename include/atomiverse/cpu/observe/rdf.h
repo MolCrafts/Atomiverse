@@ -33,12 +33,11 @@ namespace ATV
 ///
 /// Usage:
 /// @code{.cpp}
+/// RDF rdf{5.5, 200, 100};  // r_max, bins, freq
 /// cpu::md::MD sim;
 /// sim.set_integrator(cpu::md::VelocityVerlet{0.001});
-/// sim.on(md::Phase::force).add(cpu::NeighborList{6.0}, -10);
-/// sim.on(md::Phase::force).add(cpu::PairLJCut{0.0104, 3.4, 6.8});
-///
-/// RDF rdf{5.5, 200, 100};  // r_max, bins, freq
+/// sim.set_neighbor(cpu::NeighborList<>{6.8});
+/// sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.8});
 /// sim.set_observer_ref(rdf);                    // explicit borrow
 /// sim.build();
 /// sim.run(frame, 1'000'000);
@@ -71,7 +70,7 @@ class RDF : public cpu::md::AsyncObserver
     void finalize() override;
 
     /// @brief Normalized g(r) curve.
-    /// @throws the reason when there is no result: no frame, or the driver of the run still exists.
+    /// @throws the reason when there is no result: no frame, or the driver has yet to finalize the observer.
     [[nodiscard]] const std::vector<double>& gr() const
     {
         outcome_.require();

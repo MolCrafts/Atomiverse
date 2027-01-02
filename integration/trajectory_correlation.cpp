@@ -1,14 +1,19 @@
 /// @file integration/trajectory_correlation.cpp
 /// @brief Correlation lags follow completed Verlet intervals across run boundaries.
 
+#include <chrono>
 #include <stdexcept>
+#include <tuple>
 
 #include <gtest/gtest.h>
 
 #include "atomiverse/cpu/dynamics/fix_addforce.h"
+#include "atomiverse/cpu/dynamics/fix_langevin.h"
 #include "atomiverse/cpu/dynamics/md.h"
 #include "atomiverse/cpu/observe/msd.h"
+#include "atomiverse/cpu/observe/rdf.h"
 #include "atomiverse/cpu/observe/vacf.h"
+#include "cpu/asynchronous/capture_test_helpers.h"
 #include "cpu/driver/driver_test_helpers.h"
 
 namespace
@@ -96,5 +101,49 @@ TEST(TrajectoryCorrelation, RunRejectsAdaptiveClockBeforeCapture)
     EXPECT_THROW((void)msd.curve(), std::runtime_error);
     EXPECT_THROW((void)msd.diffusion(), std::runtime_error);
     EXPECT_THROW((void)vacf.curve(), std::runtime_error);
+}
+
+TEST(TrajectoryCorrelation, RunSharesLosslessCaptureWithCorrelatorsBehindSlowConsumer)
+{
+    using namespace atv_test::asynchronous;
+    const auto curves = [](bool limited) {
+        auto frame = make_frame();
+        constexpr double dt = 0.001;
+        RDF rdf{6, 12, 3};
+        MSD msd{2 * dt, 2, 4};
+        VACF vacf{dt, 4};
+        Probe slow{"slow", 1, 4ms};
+        cpu::md::MD sim;
+        sim.enable_profiling(ProfileLevel::off);
+        sim.set_integrator(cpu::md::VelocityVerlet{dt});
+        sim.set_thermostat(cpu::md::FixLangevin{1, 1, 0.01, dt, 17});
+        sim.set_observer_ref(rdf);
+        sim.set_observer_ref(msd);
+        sim.set_observer_ref(vacf);
+        if (limited)
+        {
+            sim.set_observer_ref(slow);
+            const auto columns = rdf.capture_columns() | msd.capture_columns() | vacf.capture_columns();
+            sim.set_capture_buffer_bytes(cpu::CaptureBuffer::frame_bytes(kN, columns));
+        }
+        sim.build();
+        sim.run(frame, 6);
+        sim.run(frame, 6);
+        const auto stats = sim.capture_stats();
+        EXPECT_EQ(stats.captures, 13u);
+        if (limited)
+        {
+            EXPECT_EQ(stats.capacity, 1u);
+            EXPECT_GT(stats.blocked_episodes, 0u);
+            EXPECT_EQ(slow.steps(), every_k(1, 12));
+        }
+        sim.shutdown();
+        EXPECT_EQ(rdf.n_samples(), 5);
+        EXPECT_EQ(msd.n_frames(), 7);
+        EXPECT_EQ(vacf.n_frames(), 13);
+        return std::tuple{rdf.bin_centers(), rdf.gr(),         msd.lag_times(), msd.curve(),
+                          msd.diffusion(),   vacf.lag_times(), vacf.curve()};
+    };
+    EXPECT_EQ(curves(false), curves(true));
 }
 } // namespace

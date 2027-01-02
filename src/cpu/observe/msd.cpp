@@ -34,6 +34,8 @@ void MSD::on_snapshot(const cpu::FrameSnapshot& snap)
     // Snapshot position fields are double (widened from StorageReal at capture).
 
     input_.pack(scratch_, snap.tag, snap.x, snap.y, snap.z, n, snap.step, clock_.stride());
+    if (!snap.image.empty())
+        input_.unwrap(scratch_, snap.box, snap.image);
     acc_.push(scratch_, clock_.interval(), cpu::cell_matrix(snap.box));
     ++n_frames_;
 }

@@ -21,6 +21,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/types.h"
 #include "atomiverse/cpu/frame/box.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 
 namespace ATV::cpu
 {
@@ -48,8 +49,8 @@ class ConstantCountGate
 
 /// @brief Whether an observer has its result, or why not.
 ///
-/// The result is computed while the driver is destroyed, where nothing may be thrown. A failure is
-/// logged there and thrown to whoever reads the result.
+/// Shutdown finalizes the observer, including during driver destruction.
+/// A failure is logged there and thrown to whoever reads the result.
 class Outcome
 {
   public:
@@ -77,8 +78,8 @@ class Outcome
     }
 
   private:
-    std::exception_ptr failure_ =
-        std::make_exception_ptr(std::logic_error("no result yet: it exists once the driver of the run is destroyed"));
+    std::exception_ptr failure_ = std::make_exception_ptr(
+        std::logic_error("no result yet: call shutdown() after the final run or destroy the driver"));
 };
 
 /// @brief Keep correlator rows tied to stable atom tags and equally spaced captures.
@@ -130,6 +131,24 @@ class CorrelationInput
         }
         last_step_ = step;
         ready_ = true;
+    }
+
+    /// @brief Add the cell translations to the positions just packed in tag order.
+    /// @param positions Blocked x|y|z [run length].
+    /// @param box Cell at this capture.
+    /// @param images Three signed image counters per original atom row.
+    void unwrap(std::span<double> positions, const Box& box, std::span<const ImageInt> images) const
+    {
+        const auto n = order_.size();
+        if (images.size() != 3 * n || positions.size() != 3 * n)
+            throw std::invalid_argument("MSD requires three positions and image flags per atom");
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            const auto shift = internal::image_offset(box, images.data(), order_[i]);
+            positions[i] += shift[0];
+            positions[n + i] += shift[1];
+            positions[2 * n + i] += shift[2];
+        }
     }
 
   private:

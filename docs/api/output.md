@@ -19,7 +19,63 @@ Rendered from the header comments by the C++ handler of
 
 ::: ATV::cpu::XYZ
 
+## Streaming trajectory observers
+
+Register each observer once. The driver keeps it alive. Retain a Python
+reference to read its results after the final call to `run`. For example,
+given a periodic `frame` with masses, velocities, unique positive atom tags
+and a metal unit profile,
+
+```python
+import atomiverse as atv
+
+sim = atv.md.MD(dt=0.001, units="metal")  # ps
+sim.set_thermostat(atv.md.thermostat.Langevin(300, 300, 0.1, 0.001, 17))
+rdf = atv.md.RDF(r_max=5.0, n_bins=50, freq=10)
+msd = atv.md.MSD(dt=0.01, freq=10, window=50)
+vacf = atv.md.VACF(dt=0.01, resolution=50, freq=10)
+for observer in (rdf, msd, vacf):
+    sim.set_observer(observer)
+sim.run(frame, 500)
+sim.run(frame, 500)
+sim.shutdown()
+print(rdf.n_samples, msd.n_frames, vacf.n_frames)  # 101 each
+print(rdf.bin_centers, rdf.gr)
+print(msd.lag_times, msd.curve, msd.diffusion)
+print(vacf.lag_times, vacf.curve)
+```
+
+`freq` counts completed steps. Its default of zero samples every step.
+Step zero is included. Continue with the same unedited frame to count
+each boundary once. Read the counts between runs. Call `shutdown()` to
+end the trajectory or let the driver go out of scope. The observer retains
+its results. Reading a curve too early or with too few samples raises
+`RuntimeError`. Start each new trajectory with a fresh driver and observers.
+
+- `RDF(r_max, n_bins, freq=0)` reports bin centers in run length units
+  (Å here) and dimensionless g(r). Use a periodic cell and at least two atoms.
+- `MSD(dt, freq=0, window=256)` reports the all-origins mean squared
+  displacement (Å² here). The Einstein fit over 20–80% of the lag range
+  gives `diffusion` in length squared per time (Å²/ps here). Signed images
+  restore continuous positions. A jump longer than half the shortest cell
+  height between captures stops the run. Reduce the interval between samples.
+- `VACF(dt, resolution=256, freq=0)` returns mean-subtracted covariance
+  per velocity component in squared velocity units ((Å/ps)² here).
+
+Both correlations require unique, positive `atoms.tag` values. Set `dt` to
+the fixed time between captures in run time units (ps here). MD rejects
+adaptive steps and mismatched intervals before sampling. Lags start at
+zero. Capture at least
+`window + 1` or `resolution + 1` frames, respectively. See the
+[trajectory analysis tutorial](../tutorial/ch13-observables.md) for the estimators.
+
 ::: ATV::RDF
+
+::: ATV::MSD
+
+::: ATV::VACF
+
+## Other observables
 
 ::: ATV::cpu::mulliken_charge
 

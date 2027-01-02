@@ -36,19 +36,22 @@ namespace ATV
 /// `LinearFit` over the 20–80 % lag window. The caller reads both here; the
 /// observer writes no file.
 ///
-/// The positions must be continuous across periodic boundaries: the cell is
-/// passed with every frame, so molpy refuses a frame whose step from the
-/// previous one exceeds half the cell height (a wrapped trajectory) and the
-/// run stops with an error.
+/// MD captures signed image flags and restores continuous positions with
+/// the current cell. A manually supplied snapshot without images must already
+/// be unwrapped. A displacement greater than half the cell height between
+/// captures stops the run.
 ///
 /// Usage:
 /// @code{.cpp}
+/// MSD msd{0.1, 100};
 /// cpu::md::MD sim;
 /// sim.set_integrator(cpu::md::VelocityVerlet{0.001});
+/// sim.set_neighbor(cpu::NeighborList<>{6.8});
 /// sim.set_evaluator(cpu::PairLJCut{0.0104, 3.4, 6.8});
-/// MSD msd{/*dt_between_frames=*/0.1, /*freq=*/100};
 /// sim.set_observer_ref(msd);
-/// sim.build();  sim.run(frame, 100'000);
+/// sim.build();
+/// sim.run(frame, 100000);
+/// sim.shutdown();
 /// @endcode
 class MSD : public cpu::md::AsyncObserver
 {
@@ -76,6 +79,7 @@ class MSD : public cpu::md::AsyncObserver
     [[nodiscard]] CaptureColumns capture_columns() const override
     {
         CaptureColumns m;
+        m.images = true;
         m.tags = true;
         m.positions = true;
         return m;
@@ -85,7 +89,7 @@ class MSD : public cpu::md::AsyncObserver
     void finalize() override;
 
     /// @brief The MSD(t) curve [Å²] over lags `0..=window` (index 0 = 0).
-    /// @throws the reason when there is no result: too few frames, or the driver of the run still exists.
+    /// @throws the reason when there is no result: too few frames, or the driver has yet to finalize the observer.
     [[nodiscard]] const std::vector<double>& curve() const
     {
         outcome_.require();
