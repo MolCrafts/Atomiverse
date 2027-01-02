@@ -348,6 +348,199 @@ TEST(DFTB2, BandsResolveBothSpinChannelsOfPeriodicHydrogen)
     EXPECT_THROW((void)method.bands(path), std::logic_error);
 }
 
+namespace
+{
+void set_formamide(cpu::Frame& frame)
+{
+    auto cell = Mat3::diagonal(5.17, 5.26, 4.19);
+    cell(0, 1) = .73;
+    cell(0, 2) = -.47;
+    cell(1, 2) = .61;
+    frame.box = cpu::Box(cell);
+    constexpr int z[] = {6, 8, 7, 1, 1, 1};
+    constexpr double xyz[][3] = {{0, 0, 0},         {1.21, .04, -.03}, {-.68, 1.17, .10},
+                                 {-.55, -.93, .04}, {-.21, 2.02, .36}, {-1.67, 1.13, -.11}};
+    for (int a = 0; a < frame.nlocal(); ++a)
+    {
+        frame.span(kAtom_atomic_number)[a] = z[a];
+        frame.span(kAtom_x)[a] = 2.2 + xyz[a][0];
+        frame.span(kAtom_y)[a] = 1.7 + xyz[a][1];
+        frame.span(kAtom_z)[a] = 1.8 + xyz[a][2];
+    }
+}
+
+// DFTB+ 26.1 (nompi 101), 3ob-3-1 v3.1.0 H(s), C/N/O(sp), neutral
+// restricted atomic SCC, no damping, third order or dispersion. Lengths
+// in A times 1.8897261245650618 bohr/A, energies in Ha times 27.211386245988
+// eV/Ha. MaxSCCIterations=300, SCCTolerance=1e-9 e, EwaldTolerance below.
+// IndependentKFilling=No, kBT in Ha. File order: CO then formamide, each
+// at 3000 and 20000 K, each at Gamma, full (-1/3,0,1/3) and folded (-1/3,0)
+// along x. Each row starts with detailed.out Total energy [eV], results.tag
+// mermin_energy [eV], detailed.out TS/kBT, then results.tag gross_atomic_charges
+// [e] at 1e-12 e (separate seed) and 1e-9 e, forces [eV/A] by atom, stress
+// [eV/A^3] and filling [e] by point, band fastest (checked against band.out).
+struct ThreeObRow
+{
+    electronic::MonkhorstPack mesh;
+    std::vector<int> weights;
+    double internal{}, free{}, entropy{};
+    std::vector<double> seed, charges, occupations;
+    std::vector<std::array<double, 3>> forces;
+    std::array<double, 9> stress{};
+
+    void read(atv_test::Reference& in, int atoms, int bands)
+    {
+        seed.resize(atoms);
+        charges.resize(atoms);
+        forces.resize(atoms);
+        occupations.resize(weights.size() * bands);
+        std::span q0(seed), q(charges), occ(occupations);
+        std::span f(forces);
+        in(internal, free, entropy, q0, q, f, stress, occ);
+    }
+};
+
+template <class Check>
+void check_thermal_three_ob(Check check)
+{
+    atv_test::Reference in("dftb2_3ob_periodic_fermi");
+    auto co = qm::make_h2(1.15);
+    co.span(kAtom_atomic_number)[0] = 6;
+    co.span(kAtom_atomic_number)[1] = 8;
+    co.box = cpu::Box::orthorhombic(4.25, 12., 12.);
+    cpu::Frame formamide(6);
+    set_formamide(formamide);
+    for (auto* frame : {&co, &formamide})
+    {
+        SCOPED_TRACE(frame->nlocal());
+        const int bands = frame == &co ? 8 : 15;
+        for (double temperature : {3000., 20000.})
+        {
+            SCOPED_TRACE(temperature);
+            DFTB2 method{DftbSkSet::ThreeOb, DftbBoundary::lattice, 0, 1, temperature};
+            method.set_predictor(0);
+            method.set_convergence(1e-9);
+            method.set_max_iter(1);
+            method.set_ewald(frame == &co ? 10. : 12., frame == &co ? 1e-15 : 1e-12);
+            std::array<ThreeObRow, 3> rows{{
+                {{}, {1}},
+                {{.mesh = {3, 1, 1}, .time_reversal = false}, {1, 1, 1}},
+                {{.mesh = {3, 1, 1}}, {2, 1}},
+            }};
+            for (auto& row : rows)
+                row.read(in, frame->nlocal(), bands);
+            check(method, *frame, rows, bands, frame == &co ? 10 : 18);
+        }
+    }
+}
+} // namespace
+
+TEST(DFTB2, CalcEnergySharesThermalThreeObFillingAcrossPoints)
+{
+    check_thermal_three_ob([](DFTB2& method, cpu::Frame& frame, const auto& rows, int bands, int target) {
+        std::vector<double> full;
+        double full_energy = 0.;
+        for (int index : {0, 1, 2, 0})
+        {
+            SCOPED_TRACE(index);
+            const auto& row = rows[index];
+            method.set_k_points(row.mesh);
+            EXPECT_TRUE(method.last_occupations().empty());
+            EXPECT_EQ(method.last_electron_count(), 0.);
+            internal::Dftb2PredictorProbe::seed(method, frame, row.seed);
+            const auto result = method.calc_energy(frame);
+            ASSERT_TRUE(result.converged);
+            ASSERT_EQ(method.last_scc_iterations(), 1);
+            EXPECT_NEAR(method.last_internal_energy(), row.internal, 1e-5);
+            EXPECT_NEAR(method.last_energy(), row.free, 1e-5);
+            EXPECT_NEAR(frame.meta.get(kEnergy), row.free, 1e-5);
+            EXPECT_NEAR(method.last_entropy(), row.entropy, 1e-5);
+            const double kt = method.electronic_temperature() * (1.380649e-23 / 1.602176634e-19);
+            EXPECT_NEAR(method.last_energy(), method.last_internal_energy() - kt * method.last_entropy(), 1e-12);
+            const auto q = method.last_charges();
+            ASSERT_EQ(q.size(), row.charges.size());
+            EXPECT_NEAR(std::accumulate(q.begin(), q.end(), 0.), 0., 1e-9);
+            for (std::size_t a = 0; a < q.size(); ++a)
+                EXPECT_NEAR(q[a], row.charges[a], 1e-5) << a;
+
+            const auto occ = method.last_occupations();
+            ASSERT_EQ(occ.size(), row.occupations.size());
+            double fractional = 0.;
+            for (std::size_t j = 0; j < occ.size(); ++j)
+            {
+                EXPECT_GE(occ[j], 0.);
+                EXPECT_LE(occ[j], 2.);
+                EXPECT_NEAR(occ[j], row.occupations[j], 1e-5) << j;
+                fractional = std::max(fractional, std::min(occ[j], 2. - occ[j]));
+            }
+            EXPECT_GT(fractional, 1e-7);
+            double total = 0.;
+            double deviation = 0.;
+            for (std::size_t k = 0; k < row.weights.size(); ++k)
+            {
+                const auto point = occ.subspan(k * bands, bands);
+                const double count = std::accumulate(point.begin(), point.end(), 0.);
+                total += row.weights[k] * count;
+                deviation = std::max(deviation, std::abs(count - target));
+            }
+            EXPECT_NEAR(total / std::accumulate(row.weights.begin(), row.weights.end(), 0), target, 1e-9);
+            EXPECT_NEAR(method.last_electron_count(), target, 1e-9);
+            if (index != 0 && method.electronic_temperature() == 20000.)
+                EXPECT_GT(deviation, 1e-4);
+            if (index == 1)
+            {
+                full.assign(occ.begin(), occ.end());
+                full_energy = method.last_energy();
+            }
+            if (index == 2)
+            {
+                EXPECT_NEAR(method.last_energy(), full_energy, 1e-9);
+                for (std::size_t j = 0; j < full.size(); ++j)
+                    EXPECT_NEAR(full[j], occ[j % (2 * bands)], 1e-9) << j;
+            }
+        }
+    });
+}
+
+TEST(DFTB2, CalcForcesMatchesThermalThreeObMerminGradient)
+{
+    check_thermal_three_ob([](DFTB2& method, cpu::Frame& frame, const auto& rows, int, int) {
+        for (const auto& row : rows)
+        {
+            SCOPED_TRACE(row.weights.size());
+            method.set_k_points(row.mesh);
+            internal::Dftb2PredictorProbe::seed(method, frame, row.seed);
+            method.calc_forces(frame);
+            ASSERT_EQ(method.last_scc_iterations(), 1);
+            EXPECT_NEAR(frame.meta.get(kEnergy), row.free, 1e-5);
+            for (int a = 0; a < frame.nlocal(); ++a)
+            {
+                EXPECT_NEAR(frame.span(kAtom_fx)[a], row.forces[a][0], 1e-4) << a;
+                EXPECT_NEAR(frame.span(kAtom_fy)[a], row.forces[a][1], 1e-4) << a;
+                EXPECT_NEAR(frame.span(kAtom_fz)[a], row.forces[a][2], 1e-4) << a;
+            }
+        }
+    });
+}
+
+TEST(DFTB2, CalcStressMatchesThermalThreeObMerminTensor)
+{
+    check_thermal_three_ob([](DFTB2& method, cpu::Frame& frame, const auto& rows, int, int) {
+        constexpr std::array voigt{0, 3, 4, 3, 1, 5, 4, 5, 2};
+        for (const auto& row : rows)
+        {
+            SCOPED_TRACE(row.weights.size());
+            method.set_k_points(row.mesh);
+            internal::Dftb2PredictorProbe::seed(method, frame, row.seed);
+            const auto stress = method.calc_stress(frame);
+            ASSERT_EQ(method.last_scc_iterations(), 1);
+            EXPECT_NEAR(frame.meta.get(kEnergy), row.free, 1e-5);
+            for (std::size_t i = 0; i < voigt.size(); ++i)
+                EXPECT_NEAR(stress[voigt[i]], row.stress[i], 1e-5) << i;
+        }
+    });
+}
+
 TEST(DFTB2, CalcStressThreeObFormamideFullAndFoldedMeshes)
 {
     // DFTB+ 26.1, 3ob-3-1 H(s), C/N/O(sp), neutral SCC at 0 K, tolerance
@@ -372,21 +565,7 @@ TEST(DFTB2, CalcStressThreeObFormamideFullAndFoldedMeshes)
                                 -0.0025464371240874, 0.0011184413229751, 0.0035711469112718};
     constexpr std::array voigt{0, 3, 4, 3, 1, 5, 4, 5, 2};
     cpu::Frame frame(6);
-    auto cell = Mat3::diagonal(5.17, 5.26, 4.19);
-    cell(0, 1) = .73;
-    cell(0, 2) = -.47;
-    cell(1, 2) = .61;
-    frame.box = cpu::Box(cell);
-    constexpr int z[] = {6, 8, 7, 1, 1, 1};
-    constexpr double xyz[][3] = {{0, 0, 0},         {1.21, .04, -.03}, {-.68, 1.17, .10},
-                                 {-.55, -.93, .04}, {-.21, 2.02, .36}, {-1.67, 1.13, -.11}};
-    for (int a = 0; a < frame.nlocal(); ++a)
-    {
-        frame.span(kAtom_atomic_number)[a] = z[a];
-        frame.span(kAtom_x)[a] = 2.2 + xyz[a][0];
-        frame.span(kAtom_y)[a] = 1.7 + xyz[a][1];
-        frame.span(kAtom_z)[a] = 1.8 + xyz[a][2];
-    }
+    set_formamide(frame);
     DFTB2 method{DftbSkSet::ThreeOb, DftbBoundary::lattice};
     method.set_predictor(0);
     method.set_convergence(1e-7);
