@@ -129,6 +129,7 @@ semiempirical.dftb3-diagonal,semiempirical/dftb3-diagonal-third-order
 semiempirical.dftb3-diagonal-gamma-stress,semiempirical/dftb3-diagonal-third-order-stress
 semiempirical.dftb3-diagonal-k-stress,semiempirical/dftb3-diagonal-third-order-stress
 semiempirical.gfn0,semiempirical/gfn0
+semiempirical.gfn0-evaluate,semiempirical/gfn0
 semiempirical.gfn0-br-i,semiempirical/gfn0-bromine-and-iodine
 semiempirical.gfn0-eeq,semiempirical/gfn0-molecular-neighbors-for-eeq-and-shell-pairs
 semiempirical.gfn0-f-cl,semiempirical/gfn0

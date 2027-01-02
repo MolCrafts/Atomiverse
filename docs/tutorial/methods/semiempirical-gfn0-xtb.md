@@ -2,7 +2,7 @@
 
 GFN0-xTB (Pracht, Caldeweyher, Ehlert, Grimme, ChemRxiv 2019) is the
 non-self-consistent member of the GFN-xTB family: one electronegativity
-equilibration (EEQ) solve and one extended-Hückel diagonalization of a CN- and
+equilibration (EEQ) solve and one extended-Hückel solution of a CN- and
 charge-shifted Hamiltonian, plus classical repulsion, two-body D4(BJ) and a
 polar-bond short-range correction. It is **not** SCC-DFTB and not a DFTB3
 successor.
@@ -31,14 +31,21 @@ atoms.insert("y", np.array([0.0, 0.0, 0.93]))
 atoms.insert("z", np.zeros(3))
 frame["atoms"] = atoms
 
-method = atv.semiempirical.GFN0(charge=0)
-driver = atv.Evaluate(units="metal").set_evaluator(method)
+device = "cuda"
+method = atv.semiempirical.GFN0(device=device, with_forces=True)
+driver = atv.Evaluate(device=device, units="metal").set_evaluator(method)
 driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))  # cutoff and skin in Å
 driver.run(frame)
 print(frame.meta["energy"])  # eV
 print(frame["atoms"]["charge"])  # e
 print(np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")]))  # eV/Å
 ```
+
+Use the same device for the driver and the method. Set `device = "cpu"`
+to run the example on a processor. See the [GFN0 roadmap row](../../roadmap/semiempirical.md#3-extended-tight-binding-xtb)
+for the available elements and occupations. The CUDA charge solve uses
+every pair in the molecule. Set the neighbor cutoff above the largest
+distance between unwrapped atoms, including after a change of geometry.
 
 For a CPU driver such as `Evaluate` or `Hessian`, register a neighbor list
 before the first run. GFN0 requests a full list with a cutoff of at least
@@ -59,7 +66,8 @@ the Hamiltonian. D4 uses separate internal charges. Without a driver,
 `method.calc_energy(frame)` writes energy and charges only, and
 `method.calc_forces(frame)` also writes the forces and returns them as an
 `(N, 3)` array. `method.last_energy()` returns the most recent total energy
-in the Frame's energy unit.
+in the Frame's energy unit. `method.last_charges()` returns a copy of the
+EEQ charges in elementary charges, in Frame order.
 
 ### Integer open shells
 
@@ -237,6 +245,10 @@ below cover CPU analytic forces and the FD Hessian on off-equilibrium water. See
 (SE product surface; GFN-xTB is a sibling family) and
 [Ch. 14 Vibrations](../ch14-vibrations.md) (`cpu::vib::Hessian` FD driver).
 
+Mount `cuda::semiempirical::GFN0{charge}` on `cuda::Evaluate` and register
+a `cuda::NeighborList` spanning the whole molecule. Both standalone calls
+and the driver publish the Hamiltonian charges in `kAtom_charge` [e].
+
 The [reference record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn0-xtb)
 holds the comparisons with xtb. It also covers the methanol energy
 (−7.597234498685 Eh, within \(10^{-3}\) eV), which includes the SRB term.
@@ -244,7 +256,7 @@ holds the comparisons with xtb. It also covers the methanol energy
 ## Method
 
 **GFN0-xTB energy** (Pracht et al., ChemRxiv 2019,
-DOI 10.26434/chemrxiv.8326202.v1) — non-SCC, one EHT diagonalization:
+DOI 10.26434/chemrxiv.8326202.v1) — non-SCC, one extended-Hückel solution:
 
 \[
 E = E_{\mathrm{H0}} + E_{\mathrm{rep}} + E_{\mathrm{IES}} + E_{\mathrm{D4}} + E_{\mathrm{SRB}}.
@@ -263,6 +275,37 @@ shifted atomic levels \(\varepsilon_{A\ell}\) → \(H/S\) → generalized eigen 
 band energy + classical terms, with static element tables in
 `basis_data/gfn0_tables.h`.
 Unsupported \(Z\) throws.
+
+For nearly neutral sites, cancellation in the constrained EEQ solve can
+hide significant digits. One refinement solves \(J\,\delta q=x-Jq\)
+with the same LU factors. A compensated sum keeps the small residual.
+
+For a closed shell on CUDA, only the occupied subspace is needed. With
+\(S=LL^T\) and \(F=L^{-1}HL^{-T}\), CUDA forms its projector \(X\) by
+trace-correcting purification (Niklasson, Phys. Rev. B **66**, 155115, 2002).
+Starting from \((I-F/\|F\|_1)/2\), it squares \(X\) to lower the trace or
+uses \(2X-X^2\) to raise it. Near the target the two steps alternate.
+After 36 steps the device checks that the trace differs from the
+occupied count by at most \(10^{-10}\) and every entry of \(X^2-X\)
+is within \(2\times10^{-14}\) of zero. If either check fails, the device
+diagonalizes \(F\) and forms \(X\) from the lowest occupied orbitals.
+The band energy is \(2\,\mathrm{tr}(FX)\). Transforming \(2X\) and \(2FX\)
+back to the original basis gives the two density matrices for the forces.
+
+This direct projector preserves weak couplings, for example between a
+water molecule and a distant molecule just outside its plane. On the CPU,
+which also reports the orbital spectrum, a nearly isolated orbital \(i\)
+can instead use the off-site part of \(HC=SC\varepsilon\),
+
+\[
+(\varepsilon_m-H_{ii})C_{im} =
+\sum_{j\ne i}(H_{ij}-\varepsilon_m S_{ij}) C_{jm}.
+\]
+
+For a closed shell with a gap, subtracting the on-site occupation times
+\(SCC^T=I\) leaves off-diagonal densities unchanged. Only levels across
+the gap then require division by \(\varepsilon_m-H_{ii}\). This avoids
+taking small force components from the difference of large orbital terms.
 
 **Coordination number** (Pyykkö radii, \(k_{\mathrm{CN}}=7.5\), cut at
 \(\mathrm{CN}_{\max}=8\)):
@@ -427,7 +470,7 @@ IPEA energy / \(G\) / FD Hessian / VIP/VEA are [`ipea-xtb-small`](semiempirical-
 ### Summary
 
 Closed-form nuclear gradient of GFN0-xTB on off-equilibrium water. After one
-EEQ solve and one extended-Hückel diagonalization, forces are
+EEQ solve and one extended-Hückel solution, forces are
 \(\mathbf{F}=-\nabla E\) at that density — Hellmann–Feynman + Pulay on
 \(\partial S\), EEQ/CN chains through the self-energy, pair-repulsion,
 two-body D4(BJ), and the polar-bond short-range correction (SRB is identically

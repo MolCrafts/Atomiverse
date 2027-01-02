@@ -339,6 +339,7 @@ path.growing-string,optimization/growing-string,Closed form,--size 131072 --thre
 scf.gcp,dft/hf-3c-pbeh-3c,simple-dftd3,--threads 1
 component.kspace.multilevel-summation,force-fields/open-boundary-multilevel-summation-for-neutral-point-ions,LAMMPS,--size 36 --threads 1 --warmup 1 --repeats 5
 semiempirical.gfn0-ps,semiempirical/gfn0,xtb,--size 192 --threads 1
+semiempirical.gfn0-python,semiempirical/gfn0,xtb,--size 4 --threads 1 --variant forces
 scf.uhf-x2c,hartree-fock/x2c-one-electron,PySCF,--size 5 --threads 1
 observe.resp-two-stage,multiscale/two-stage-resp-with-equivalent-and-frozen-sites,AmberTools,--size 220 --threads 1
 semiempirical.dftb2-3ob-charge,semiempirical/dftb2-scc,DFTB+,--size 460 --threads 1

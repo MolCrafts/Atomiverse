@@ -2,20 +2,22 @@
 /// @brief Single-pass GFN0 with separate Hamiltonian and D4 response solves.
 #include "../../cpu/semiempirical/gfn0_basis.h"
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/stage.h"
+#include "atomiverse/core/path/internal/compensated_sum.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/dftd4_tables.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/graph_ring.cuh"
+#include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/frame/internal/open_positions.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
-#include "atomiverse/cuda/linalg/batched_eigen.cuh"
 #include "atomiverse/cuda/linalg/eigen_solver.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/semiempirical/gfn0.cuh"
 #include "atomiverse/cuda/units/electronic_frame.cuh"
 #include <algorithm>
+#include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 #include <atomiverse/cuda/device/compat/cub/warp/warp_reduce.cuh>
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
@@ -32,7 +34,8 @@ struct System
 {
     int n, m, charge, occupied;
     double *xyz, *grad, *energy, *cn, *dc;
-    double *j, *q, *adj, *jd, *qd, *ad;
+    double *j, *eeq, *q, *adj, *jd, *qd, *ad;
+    double origin;
     double *h, *overlap, *p, *w, *eps;
     int *error, *partners, *counts, *first_ao;
     double cutoff2;
@@ -40,6 +43,7 @@ struct System
 
 #include "gfn0_ao.cuh"
 #include "gfn0_pairs.cuh"
+#include "gfn0_projector.cuh"
 
 // D4 also uses PairDistance and the CN constants.
 #include "gfn0_d4.cuh"
@@ -60,28 +64,11 @@ __global__ void geometry(System s, Frame f, Box box, const int* species)
         atomicCAS(s.error, 0, 1);
 }
 
-template <bool Grad>
-__global__ void occupied_levels(System s, const int* info)
-{
-    if (info[2] || info[3] || info[4])
-    {
-        if (blockIdx.x == 0 && threadIdx.x == 0)
-            atomicCAS(s.error, 0, info[2] ? 3 : 4);
-        return;
-    }
-    int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (i < s.occupied && !*s.error)
-        atomicAdd(s.energy, 2 * s.eps[i] * kXtbEvInHartree);
-    if constexpr (Grad)
-    {
-        if (i < s.m * s.occupied)
-            s.w[i] = *s.error ? 0.0 : s.h[i] * s.eps[i / s.m] * kXtbEvInHartree;
-    }
-}
-
-__global__ void validate(System s, bool forces)
+__global__ void validate(System s, bool forces, const int* info)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (i == 0 && (info[0] || info[1] || info[2] || info[3] || info[4]))
+        atomicCAS(s.error, 0, info[0] || info[1] ? 2 : (info[2] ? 3 : 4));
     if (i < s.n && (!isfinite(*s.energy) || !isfinite(s.q[i]) ||
                     (forces && (!isfinite(s.grad[i]) || !isfinite(s.grad[s.n + i]) || !isfinite(s.grad[2 * s.n + i])))))
         atomicCAS(s.error, 0, 5);
@@ -116,11 +103,9 @@ struct GFN0::Workspace
     std::vector<void*> allocations;
     cublasHandle_t blas{};
     cusolverDnHandle_t solver{};
-    // Above this order the CUDA library reads back solver status. Only
-    // an uncaptured, single-point evaluation can use that path.
-    static constexpr int capture_limit = 512;
-    linalg::BatchedEigen eigen;
-    linalg::EigenSolver resident;
+    linalg::EigenSolver eigen;
+    GraphRing fallback;
+    cudaStream_t retry_stream{};
     int *pivots{}, *info{}, *species{};
     double** batch{};
     Orbital* ao{};
@@ -134,6 +119,9 @@ struct GFN0::Workspace
     Workspace& operator=(const Workspace&) = delete;
     ~Workspace()
     {
+        fallback.reset();
+        if (retry_stream)
+            cudaStreamDestroy(retry_stream);
         if (solver)
             cusolverDnDestroy(solver);
         if (blas)
@@ -179,6 +167,12 @@ struct GFN0::Workspace
         s.n = n;
         s.m = m;
         s.charge = charge;
+        // Subtract a constant multiple of S before orthogonalization.
+        // The mean atomic level centers the orbital energies near zero
+        // without changing the occupied subspace.
+        s.origin = 0.;
+        for (const auto& orbital : basis_set)
+            s.origin += orbital.self_e / m;
         s.occupied = static_cast<int>(electrons / 2);
         list = ctx.runtime.md.pair_list;
         if (!list || list->num_clusters != (n + kNeighborClusterSize - 1) / kNeighborClusterSize)
@@ -212,52 +206,126 @@ struct GFN0::Workspace
         s.energy = allocate<double>(1);
         s.cn = allocate<double>(n);
         s.dc = allocate<double>(n);
-        s.eps = allocate<double>(m);
+        s.eps = allocate<double>(std::max(m, projection_steps + 2));
         s.error = allocate<int>(1);
         ATV_CUDA_CHECK(cudaMemsetAsync(s.error, 0, sizeof(int), stream));
-        for (auto* ptr : {&s.j, &s.jd})
+        for (auto* ptr : {&s.j, &s.jd, &s.eeq})
             *ptr = allocate<double>(d * d);
         for (auto* ptr : {&s.q, &s.qd, &s.adj, &s.ad})
             *ptr = allocate<double>(d);
         for (auto* ptr : {&s.h, &s.overlap, &s.p, &s.w})
             *ptr = allocate<double>(m * m);
-        double* pointers[] = {s.j, s.jd, s.q, s.qd, s.adj, s.ad, s.overlap};
-        batch = allocate(7, pointers);
+        double* pointers[] = {s.j, s.jd, s.q, s.qd, s.adj, s.ad, s.overlap, s.eps};
+        batch = allocate(8, pointers);
         pivots = allocate<int>(2 * d);
-        // Two LU, one Cholesky and up to two eigensolver words.
-        info = allocate<int>(5);
+        // Two LU, one Cholesky, two eigensolver words and a retry flag.
+        info = allocate<int>(6);
         library(cublasCreate(&blas));
         library(cublasSetStream(blas, stream));
         constexpr size_t blas_bytes = 4 << 20;
         library(cublasSetWorkspace(blas, allocate<char>(blas_bytes), blas_bytes));
         library(cusolverDnCreate(&solver));
         library(cusolverDnSetStream(solver, stream));
-        eigen.reserve(solver, false, m, 1);
-        if (m > capture_limit)
-            resident.build(m, stream);
+        ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&retry_stream, cudaStreamNonBlocking));
+        eigen.build(m, retry_stream);
+        fallback.build([&](int) {
+            cudaGraph_t graph{};
+            ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
+            try
+            {
+                capture_retry(stream);
+            }
+            catch (...)
+            {
+                cudaStreamEndCapture(stream, &graph);
+                if (graph)
+                    cudaGraphDestroy(graph);
+                throw;
+            }
+            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &graph));
+            return graph;
+        });
+    }
+
+    void capture_retry(cudaStream_t stream)
+    {
+        graph_capture::splice_conditional(
+            stream, retry_stream, cudaGraphCondTypeIf,
+            [&](auto handle) { choose_solver<<<grid_size(s.m * s.m), 256, 0, stream>>>(s, info + 3, handle); },
+            [&](cudaStream_t body, auto) { eigen.launch(s.m, s.h, s.p, s.eps, body, info + 3); });
+    }
+
+    void project(cudaStream_t stream)
+    {
+        const int m = s.m;
+        const int grid = grid_size(m * m);
+        int* retry = info + 5;
+        ATV_CUDA_CHECK(cudaMemsetAsync(retry, 0, sizeof(int), stream));
+        ATV_CUDA_CHECK(cudaMemsetAsync(s.eps, 0, (projection_steps + 2) * sizeof(double), stream));
+        spectral_bound<<<m, 256, 0, stream>>>(s);
+        seed_density<<<grid, 256, 0, stream>>>(s);
+        constexpr double one = 1.;
+        constexpr double zero = 0.;
+        auto square = [&](int columns) {
+            library(cublasDsyrk(blas, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_N, m, columns, &one, s.p, m, &zero, s.w, m));
+        };
+        for (int step = 0; step <= projection_steps; ++step)
+        {
+            square(m);
+            update_density<<<grid, 256, 0, stream>>>(s, step, retry);
+        }
+        if (graph_capture::active(stream))
+        {
+            capture_retry(stream);
+        }
+        else
+        {
+            ATV_CUDA_CHECK(fallback.launch(stream));
+        }
+        // After a retry form U_occ U_occ^T from the sorted eigenvectors.
+        square(s.occupied);
+        spin_density<<<grid, 256, 0, stream>>>(s, retry);
+        // W = (F - origin I) P in the orthogonal basis.
+        const double scale = kXtbEvInHartree;
+        library(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, m, m, m, &scale, s.h, m, s.p, m, &zero, s.w, m));
+        band_energy<<<grid_size(m), 256, 0, stream>>>(s);
     }
 
     // Two independent indefinite bordered systems in a single pivoted batch.
     // getrs returns only argument validation on host. LU status stays on device.
-    void solve(bool response) const
+    void solve(bool response, cudaStream_t stream) const
     {
         int d = s.n + 1;
         if (!response)
         {
+            ATV_CUDA_CHECK(cudaMemcpyAsync(s.eeq, s.j, d * d * sizeof(double), cudaMemcpyDeviceToDevice, stream));
             library(cublasDgetrfBatched(blas, d, batch, d, pivots, info, 2));
+        }
+        else
+        {
+            // H is no longer needed after the orbital force contraction.
+            ATV_CUDA_CHECK(cudaMemcpyAsync(s.h, s.adj, d * sizeof(double), cudaMemcpyDeviceToDevice, stream));
         }
         int argument = 0;
         library(cublasDgetrsBatched(blas, CUBLAS_OP_N, d, 1, batch, d, pivots, batch + (response ? 4 : 2), d, &argument,
                                     2));
         library(argument);
+
+        // Refine both the Hamiltonian charges and their adjoint against
+        // the unfactored matrix, using the same pivoted LU.
+        double* solution = response ? s.adj : s.q;
+        eeq_residual<<<d, 128, 0, stream>>>(s, pair, solution, response);
+        library(cublasDgetrsBatched(blas, CUBLAS_OP_N, d, 1, batch, d, pivots, batch + 7, d, &argument, 1));
+        library(argument);
+        const double unit = 1.;
+        library(cublasDaxpy(blas, d, &unit, s.eps, 1, solution, 1));
     }
 
     template <bool Grad>
-    void evaluate(Frame frame, const Box& box, cudaStream_t stream, bool single_point)
+    void evaluate(Frame frame, const Box& box, cudaStream_t stream)
     {
         int n = s.n;
         int m = s.m;
-        int o = s.occupied;
         int blocks = (n + 127) / 128;
         int rows = (n + 3) / 4;
         dim3 orbitals_grid(n, m);
@@ -272,7 +340,7 @@ struct GFN0::Workspace
         geometry<<<blocks, 128, 0, stream>>>(s, frame, box, species);
         pair_setup<<<rows, 128, 0, stream>>>(s, pair, *list);
         d4_setup<<<rows, 128, 0, stream>>>(s, d4);
-        solve(false);
+        solve(false, stream);
         pair_energy<Grad><<<rows, 128, 0, stream>>>(s, pair, info);
         d4_weights<Grad><<<blocks, 128, 0, stream>>>(s, d4);
         d4_energy<Grad><<<rows, 128, 0, stream>>>(s, d4, table);
@@ -280,47 +348,29 @@ struct GFN0::Workspace
 
         library(cusolverDnDpotrfBatched(solver, CUBLAS_FILL_MODE_LOWER, m, batch + 6, m, info + 2, 1));
         const double one = 1;
-        const double two = 2;
-        const double zero = 0;
         auto triangular = [&](double* x, cublasSideMode_t side, cublasOperation_t op) {
             library(cublasDtrsm(blas, side, CUBLAS_FILL_MODE_LOWER, op, CUBLAS_DIAG_NON_UNIT, m, m, &one, s.overlap, m,
                                 x, m));
         };
         triangular(s.h, CUBLAS_SIDE_LEFT, CUBLAS_OP_N);
         triangular(s.h, CUBLAS_SIDE_RIGHT, CUBLAS_OP_T);
-        System solved = s;
-        cudaStreamCaptureStatus capture = cudaStreamCaptureStatusNone;
-        if (m > capture_limit && single_point)
-            ATV_CUDA_CHECK(cudaStreamIsCapturing(stream, &capture));
-        if (m > capture_limit && (!single_point || capture != cudaStreamCaptureStatusNone))
-        {
-            resident.launch(m, s.h, s.p, s.eps, stream, info + 3);
-            std::swap(solved.h, solved.p);
-        }
-        else
-        {
-            ATV_CUDA_CHECK(cudaMemsetAsync(info + 4, 0, sizeof(int), stream));
-            eigen.launch(solver, m, s.h, s.eps, info + 3, stream);
-        }
-        // From here on H holds the orbitals and P is scratch.
-        if constexpr (Grad)
-            triangular(solved.h, CUBLAS_SIDE_LEFT, CUBLAS_OP_T);
-        occupied_levels<Grad><<<((Grad ? m * o : o) + 255) / 256, 256, 0, stream>>>(solved, info);
+        // Form the occupied projector directly even for small systems.
+        // Roundoff in individual eigenvectors can overwhelm weak couplings
+        // that enter the overlap derivative along a nearly planar axis.
+        project(stream);
         if constexpr (Grad)
         {
-            // Recycle the Cholesky storage for W.
-            library(
-                cublasDsyrk(blas, CUBLAS_FILL_MODE_UPPER, CUBLAS_OP_N, m, o, &two, solved.h, m, &zero, solved.p, m));
-            library(
-                cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_T, m, m, o, &two, s.w, m, solved.h, m, &zero, s.overlap, m));
-            System density = solved;
-            density.w = s.overlap;
-            ao_pairs<true><<<orbitals_grid, 128, 0, stream>>>(density, ao);
-            solve(true);
+            for (auto* matrix : {s.p, s.w})
+            {
+                triangular(matrix, CUBLAS_SIDE_LEFT, CUBLAS_OP_T);
+                triangular(matrix, CUBLAS_SIDE_RIGHT, CUBLAS_OP_N);
+            }
+            ao_pairs<true><<<orbitals_grid, 128, 0, stream>>>(s, ao);
+            solve(true, stream);
             pair_response<<<rows, 128, 0, stream>>>(s, pair);
             d4_response<<<rows, 128, 0, stream>>>(s, d4);
         }
-        validate<<<blocks, 128, 0, stream>>>(s, Grad);
+        validate<<<blocks, 128, 0, stream>>>(s, Grad, info);
         publish<<<blocks, 128, 0, stream>>>(s, frame, Grad);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
@@ -331,6 +381,7 @@ GFN0::GFN0(GFN0&&) noexcept = default;
 GFN0::~GFN0() = default;
 void GFN0::build(const BuildContext& ctx)
 {
+    clear_results_();
     auto workspace = std::make_unique<Workspace>();
     workspace->prepare(ctx, charge_);
     work_ = std::move(workspace);
@@ -339,15 +390,13 @@ void GFN0::launch(const LaunchContext& ctx)
 {
     auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     unit_boundary::ElectronicFrame::Scope scope(work_->native, ctx.runtime, ctx.frame);
-    const bool single_point =
-        ctx.at(ATV::evaluate::Phase::evaluate) && !ctx.runtime.md.md_cadence && !ctx.trial_evaluation;
     if (ctx.forces_requested)
     {
-        work_->evaluate<true>(scope.frame(), ctx.runtime.host_box, stream, single_point);
+        work_->evaluate<true>(scope.frame(), ctx.runtime.host_box, stream);
     }
     else
     {
-        work_->evaluate<false>(scope.frame(), ctx.runtime.host_box, stream, single_point);
+        work_->evaluate<false>(scope.frame(), ctx.runtime.host_box, stream);
     }
     scope.publish();
 }

@@ -118,107 +118,38 @@ ATV_GFN0_HD inline double en_scale(int li, int lj)
     return 0.005 * (ei + ej);
 }
 
-ATV_GFN0_HD inline double primitive_overlap(double a, const double A[3], int la, double b, const double B[3], int lb)
+// Cartesian s/p factors about the Gaussian product centre. Form its
+// offsets from the separation so coincident components stay exactly zero
+// after translation. Their derivatives with respect to B negate those at A.
+ATV_GFN0_HD inline double primitive_overlap(double a, const double A[3], int la, double b, const double B[3], int lb,
+                                            double* ds_dA = nullptr)
 {
     const double gamma = a + b;
     const double mu = a * b / gamma;
-    double R2 = 0;
+    double r[3];
+    double r2 = 0;
     for (int k = 0; k < 3; ++k)
     {
-        const double d = A[k] - B[k];
-        R2 += d * d;
+        r[k] = A[k] - B[k];
+        r2 += r[k] * r[k];
     }
-    const double S00 = std::pow(kPi / gamma, 1.5) * std::exp(-mu * R2);
-    double P[3];
-    for (int k = 0; k < 3; ++k)
-        P[k] = (a * A[k] + b * B[k]) / gamma;
-    if (la == 0 && lb == 0)
-        return S00;
-    if (la == 0)
+    const double s00 = std::pow(kPi / gamma, 1.5) * std::exp(-mu * r2);
+    const double da = -b / gamma;
+    const double db = a / gamma;
+    const double x = la == 0 ? 1. : da * r[la - 1];
+    const double y = lb == 0 ? 1. : db * r[lb - 1];
+    const double variance = la != 0 && la == lb ? 0.5 / gamma : 0.;
+    const double overlap = (x * y + variance) * s00;
+    if (ds_dA)
     {
-        const int ib = lb - 1;
-        return (P[ib] - B[ib]) * S00;
-    }
-    if (lb == 0)
-    {
-        const int ia = la - 1;
-        return (P[ia] - A[ia]) * S00;
-    }
-    const int ia = la - 1;
-    const int ib = lb - 1;
-    double s = (P[ia] - A[ia]) * (P[ib] - B[ib]) * S00;
-    if (ia == ib)
-        s += S00 / (2.0 * gamma);
-    return s;
-}
-
-// dS/dA of a Cartesian s/p primitive pair. dS/dB = -dS/dA by translation.
-ATV_GFN0_HD inline void primitive_overlap_grad(double a, const double A[3], int la, double b, const double B[3], int lb,
-                                               double& s, double ds_dA[3])
-{
-    const double gamma = a + b;
-    const double mu = a * b / gamma;
-    double R[3];
-    double R2 = 0;
-    for (int k = 0; k < 3; ++k)
-    {
-        R[k] = A[k] - B[k];
-        R2 += R[k] * R[k];
-    }
-    const double S00 = std::pow(kPi / gamma, 1.5) * std::exp(-mu * R2);
-    double dS00[3];
-    for (int k = 0; k < 3; ++k)
-        dS00[k] = -2.0 * mu * R[k] * S00;
-    double P[3];
-    for (int k = 0; k < 3; ++k)
-        P[k] = (a * A[k] + b * B[k]) / gamma;
-
-    if (la == 0 && lb == 0)
-    {
-        s = S00;
         for (int k = 0; k < 3; ++k)
-            ds_dA[k] = dS00[k];
-        return;
+            ds_dA[k] = -2. * mu * r[k] * overlap;
+        if (la != 0)
+            ds_dA[la - 1] += da * y * s00;
+        if (lb != 0)
+            ds_dA[lb - 1] += db * x * s00;
     }
-    if (la == 0)
-    {
-        const int ib = lb - 1;
-        const double dlt = P[ib] - B[ib];
-        s = dlt * S00;
-        for (int k = 0; k < 3; ++k)
-        {
-            const double ddlt = (k == ib) ? (a / gamma) : 0.0;
-            ds_dA[k] = ddlt * S00 + dlt * dS00[k];
-        }
-        return;
-    }
-    if (lb == 0)
-    {
-        const int ia = la - 1;
-        const double dlt = P[ia] - A[ia];
-        s = dlt * S00;
-        for (int k = 0; k < 3; ++k)
-        {
-            const double ddlt = (k == ia) ? (-b / gamma) : 0.0;
-            ds_dA[k] = ddlt * S00 + dlt * dS00[k];
-        }
-        return;
-    }
-    const int ia = la - 1;
-    const int ib = lb - 1;
-    const double dA = P[ia] - A[ia];
-    const double dB = P[ib] - B[ib];
-    s = dA * dB * S00;
-    if (ia == ib)
-        s += S00 / (2.0 * gamma);
-    for (int k = 0; k < 3; ++k)
-    {
-        const double ddA = (k == ia) ? (-b / gamma) : 0.0;
-        const double ddB = (k == ib) ? (a / gamma) : 0.0;
-        ds_dA[k] = (ddA * dB + dA * ddB) * S00 + dA * dB * dS00[k];
-        if (ia == ib)
-            ds_dA[k] += dS00[k] / (2.0 * gamma);
-    }
+    return overlap;
 }
 
 inline double contracted_s_overlap(const double* aa, const double* ca, int na, const double* ab, const double* cb,

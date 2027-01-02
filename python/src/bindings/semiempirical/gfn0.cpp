@@ -3,6 +3,9 @@
 #include "semiempirical.h"
 
 #include "atomiverse/cpu/semiempirical/gfn0.h"
+#ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/semiempirical/gfn0.cuh"
+#endif
 
 using namespace ATV;
 
@@ -21,6 +24,7 @@ void bind_gfn0(nb::module_& m)
         "Standalone calls and private QM models maintain their own lists.");
     gfn0.def(nb::init<int, int, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
              nb::arg("electronic_temperature") = 0.)
+        .def_prop_ro("device", [](const GFN0&) { return "cpu"; })
         .def_prop_ro("electronic_temperature", &GFN0::electronic_temperature, "Electronic temperature [K].")
         .def_prop_ro("charge", &GFN0::charge, "Net molecular charge (e).")
         .def_prop_ro("multiplicity", &GFN0::multiplicity, "Spin multiplicity 2S+1.");
@@ -32,4 +36,15 @@ void bind_gfn0(nb::module_& m)
             "Copy of all spatial levels in ascending order [eV]. Empty before success or after failure.")
         .def("last_homo_lumo_gap", &GFN0::last_homo_lumo_gap,
              "Gap [eV] at the integer alpha count before smearing. NaN without a spectrum or frontier pair.");
+#ifdef ATV_HAS_CUDA
+    using Device = cuda::semiempirical::GFN0;
+    nb::class_<Device> gpu(m, "_CudaGFN0", "Closed-shell molecular GFN0-xTB with integer occupations.");
+    gpu.def(nb::init<int>(), nb::arg("charge") = 0)
+        .def_prop_ro("device", [](const Device&) { return "cuda"; })
+        .def_prop_ro("charge", &Device::charge, "Net molecular charge [e].")
+        .def_prop_ro("multiplicity", [](const Device&) { return 1; })
+        .def_prop_ro("electronic_temperature", [](const Device&) { return 0.; }, "Electronic temperature [K].");
+    bind_entries(gpu);
+    bind_last_results(gpu);
+#endif
 }

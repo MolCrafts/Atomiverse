@@ -114,6 +114,7 @@ class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Nei
 
   private:
     [[nodiscard]] std::optional<double> native_neighbor_cutoff_(Frame& frame) const override;
+    void before_neighbor_wrap(const Frame& frame) const override;
     void initialize_(const Frame& frame);
     void compute_(Frame& f, const LaunchContext& ctx, bool do_f);
     void clear_results_() override;

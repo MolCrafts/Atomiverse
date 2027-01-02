@@ -48,6 +48,7 @@
 #include "atomiverse/cuda/semiempirical/dftb0.cuh"
 #include "atomiverse/cuda/semiempirical/dftb2.cuh"
 #include "atomiverse/cuda/semiempirical/gasteiger.cuh"
+#include "atomiverse/cuda/semiempirical/gfn0.cuh"
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gasteiger.cuh"
 #include "atomiverse/cuda/semiempirical/mndo.cuh"
@@ -1000,6 +1001,7 @@ void bind_cuda(nb::module_& m)
     bind_cuda_evaluator<CudaEvaluateHandle, cuda::GbObc2, RequiredColumns::ChargeAndType>(eval);
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
+    bind_cuda_evaluator<CudaEvaluateHandle, cuda::semiempirical::GFN0>(eval);
     eval.def("set_gasteiger", [](CudaEvaluateHandle& self) {
         self.require_configurable();
         self.driver.set_evaluator(cuda::semiempirical::GasteigerCharges{});

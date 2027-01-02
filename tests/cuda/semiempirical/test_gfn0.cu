@@ -9,8 +9,10 @@
 #include "atomiverse/cuda/frame/types.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/semiempirical/gfn0.cuh"
+#include "cpu/semiempirical/gfn0_references.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 #include "cuda/open_space_helpers.h"
+#include "support/reference.h"
 
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/thrust/device_vector.h>
@@ -24,6 +26,7 @@ namespace
 using namespace ATV;
 namespace qm = atv_test::semiempirical;
 namespace gpu = ATV::cuda;
+namespace cuda = ATV::cuda;
 
 void compare_launch(cpu::Frame& frame, int charge, bool request)
 {
@@ -83,6 +86,221 @@ void compare_launch(cpu::Frame& frame, int charge, bool request)
     }
 }
 
+TEST(GFN0, LaunchMatchesMolecularReferences)
+{
+    qm::gfn0_references([](int charge, double energy, std::initializer_list<qm::Gfn0Atom> atoms) {
+        SCOPED_TRACE(energy);
+        auto frame = qm::gfn0_frame(atoms);
+        auto host = frame;
+        cpu::semiempirical::GFN0(charge).calc_forces(host);
+        cuda::Evaluate eval;
+        eval.set_units("metal");
+        eval.set_neighbor(cuda::NeighborList{22., .3});
+        eval.set_evaluator(cuda::semiempirical::GFN0{charge});
+        eval.build();
+        eval.run(frame);
+        if constexpr (cuda::kPrecisionMode == cuda::PrecisionMode::Double && std::is_same_v<StorageReal, double>)
+        {
+            qm::check_gfn0(frame, charge, energy, atoms);
+            const double e = host.meta.get(kEnergy);
+            EXPECT_NEAR(frame.meta.get(kEnergy), e, 1.e-9 * std::abs(e));
+            for (auto key : {kAtom_charge, kAtom_fx, kAtom_fy, kAtom_fz})
+            {
+                for (int i = 0; i < frame.nlocal(); ++i)
+                {
+                    const double value = host.span(key)[i];
+                    EXPECT_NEAR(frame.span(key)[i], value, 1.e-9 * std::abs(value));
+                }
+            }
+        }
+        else
+        {
+            compare_launch(frame, charge, true);
+        }
+    });
+}
+
+TEST(GFN0, LaunchMatchesCpuForWeakAndZeroWaterForces)
+{
+    const auto water = qm::make_water();
+    auto check = [](cpu::Frame frame) {
+        if constexpr (cuda::kPrecisionMode == cuda::PrecisionMode::Double && std::is_same_v<StorageReal, double>)
+        {
+            auto host = frame;
+            cpu::semiempirical::GFN0{}.calc_forces(host);
+            cuda::Evaluate eval;
+            eval.set_units("metal");
+            eval.set_neighbor(cuda::NeighborList{32., .3});
+            eval.set_evaluator(cuda::semiempirical::GFN0{});
+            eval.build();
+            eval.run(frame);
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            {
+                for (int i = 0; i < frame.nlocal(); ++i)
+                {
+                    SCOPED_TRACE(i);
+                    const double force = host.span(key)[i];
+                    EXPECT_NEAR(frame.span(key)[i], force, 1.e-9 * std::abs(force));
+                }
+            }
+        }
+        else
+        {
+            compare_launch(frame, 0, true);
+        }
+    };
+
+    // Translation by 1 A normal to the molecular plane preserves the zero force along that axis.
+    for (int axis = 0; axis < 3; ++axis)
+    {
+        SCOPED_TRACE(axis);
+        auto shifted = water;
+        for (int i = 0; i < 3; ++i)
+        {
+            const double xyz[] = {water.span(kAtom_x)[i], water.span(kAtom_y)[i], 1.};
+            shifted.span(kAtom_x)[i] = xyz[(axis + 1) % 3];
+            shifted.span(kAtom_y)[i] = xyz[(axis + 2) % 3];
+            shifted.span(kAtom_z)[i] = xyz[axis];
+        }
+        check(shifted);
+    }
+
+    // Offset the second molecule out of plane so the normal forces are small but nonzero.
+    for (double separation : {3., 7., 15.})
+    {
+        SCOPED_TRACE(separation);
+        cpu::Frame pair(6);
+        pair.box = cpu::Box::cubic(64.);
+        for (int i = 0; i < 6; ++i)
+        {
+            const int a = i % 3;
+            pair.span(kAtom_tag)[i] = i + 1;
+            pair.span(kAtom_atomic_number)[i] = water.span(kAtom_atomic_number)[a];
+            pair.span(kAtom_mass)[i] = water.span(kAtom_mass)[a];
+            pair.span(kAtom_x)[i] = water.span(kAtom_x)[a] + (i < 3 ? 0. : separation);
+            pair.span(kAtom_y)[i] = water.span(kAtom_y)[a] + (i < 3 ? 0. : .1);
+            pair.span(kAtom_z)[i] = i < 3 ? 0. : .1;
+        }
+        check(pair);
+    }
+}
+
+TEST(GFN0, LaunchMatchesCpuForWeakWaterClusterForces)
+{
+    // Eight orbitals per water. Cross the 215-orbital Jacobi limit with
+    // off-plane displacements in A that leave small, nonzero components.
+    const auto water = qm::make_water();
+    for (int count : {26, 27, 28, 40})
+    {
+        SCOPED_TRACE(count);
+        for (double shift : {.001, .1})
+        {
+            SCOPED_TRACE(shift);
+            cpu::Frame frame(3 * count);
+            frame.box = cpu::Box::cubic(64.);
+            for (int i = 0; i < frame.nlocal(); ++i)
+            {
+                const int a = i % 3;
+                const int k = i / 3;
+                frame.span(kAtom_tag)[i] = i + 1;
+                frame.span(kAtom_atomic_number)[i] = water.span(kAtom_atomic_number)[a];
+                frame.span(kAtom_mass)[i] = water.span(kAtom_mass)[a];
+                frame.span(kAtom_x)[i] = 4 * (k / 16) + water.span(kAtom_x)[a] + (a == 0 ? shift : 0.);
+                frame.span(kAtom_y)[i] = 4 * (k / 4 % 4) + water.span(kAtom_y)[a] + (a == 1 ? shift : 0.);
+                frame.span(kAtom_z)[i] = 4 * (k % 4) + (a == 2 ? shift : 0.);
+            }
+            if constexpr (cuda::kPrecisionMode == cuda::PrecisionMode::Double && std::is_same_v<StorageReal, double>)
+            {
+                auto host = frame;
+                cpu::semiempirical::GFN0{}.calc_forces(host);
+                cuda::Evaluate eval;
+                eval.set_units("metal");
+                eval.set_neighbor(cuda::NeighborList{32., .3});
+                eval.set_evaluator(cuda::semiempirical::GFN0{});
+                eval.build();
+                eval.run(frame);
+                for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                {
+                    for (int i = 0; i < frame.nlocal(); ++i)
+                    {
+                        SCOPED_TRACE(i);
+                        const double force = host.span(key)[i];
+                        EXPECT_NEAR(frame.span(key)[i], force, 1.e-9 * std::abs(force));
+                    }
+                }
+            }
+            else
+            {
+                compare_launch(frame, 0, true);
+            }
+        }
+    }
+}
+
+TEST(GFN0, LaunchMatchesCpuForWeakForcesAfterChargingWaterCluster)
+{
+    // Cartesian input [A], OHH order. First 40 sites of a 4 x 4 x 4 array
+    // spaced 4.1 A apart, z fastest. Perturb make_water() coordinates with
+    // numpy.random.default_rng(42).normal(0, 0.02, (40, 3, 3)) in A.
+    const auto xyz = atv_test::Reference::load<std::vector<double>>("gfn0_water40_xyz");
+    ASSERT_EQ(xyz.size(), 360u);
+    const auto water = qm::make_water();
+    for (int charge : {0, -2, 2})
+    {
+        SCOPED_TRACE(charge);
+        cpu::Frame frame(120);
+        frame.box = cpu::Box::cubic(64.);
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            frame.span(kAtom_tag)[i] = i + 1;
+            frame.span(kAtom_atomic_number)[i] = water.span(kAtom_atomic_number)[i % 3];
+            frame.span(kAtom_mass)[i] = water.span(kAtom_mass)[i % 3];
+            frame.span(kAtom_x)[i] = xyz[3 * i];
+            frame.span(kAtom_y)[i] = xyz[3 * i + 1];
+            frame.span(kAtom_z)[i] = xyz[3 * i + 2];
+        }
+        if constexpr (cuda::kPrecisionMode == cuda::PrecisionMode::Double && std::is_same_v<StorageReal, double>)
+        {
+            auto host = frame;
+            cpu::semiempirical::GFN0{charge}.calc_forces(host);
+            cuda::Evaluate eval;
+            eval.set_units("metal");
+            eval.set_neighbor(cuda::NeighborList{32., .3});
+            eval.set_evaluator(cuda::semiempirical::GFN0{charge});
+            eval.build();
+            eval.run(frame);
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            {
+                for (int i = 0; i < frame.nlocal(); ++i)
+                {
+                    SCOPED_TRACE(i);
+                    const double force = host.span(key)[i];
+                    EXPECT_NEAR(frame.span(key)[i], force, 1.e-9 * std::abs(force));
+                }
+            }
+        }
+        else
+        {
+            compare_launch(frame, charge, true);
+        }
+    }
+}
+
+TEST(GFN0, BuildRequiresMolecularNeighbors)
+{
+    cuda::Evaluate missing;
+    missing.set_evaluator(cuda::semiempirical::GFN0{});
+    EXPECT_ANY_THROW(missing.build());
+
+    auto frame = qm::make_water();
+    cuda::Evaluate short_list;
+    short_list.set_units("metal");
+    short_list.set_neighbor(cuda::NeighborList{1., 1.});
+    short_list.set_evaluator(cuda::semiempirical::GFN0{});
+    short_list.build();
+    qm::expect_throw_has<std::runtime_error>([&] { short_list.run(frame); }, {"NeighborList"});
+}
+
 TEST(GFN0, LaunchMatchesCpuEnergyChargesAndForces)
 {
     auto water = qm::make_stretched_water();
@@ -120,6 +338,29 @@ TEST(GFN0, LaunchMatchesCpuEnergyChargesAndForces)
     for (int i = 0; i < 13; ++i)
         cluster.span(kAtom_tag)[i] = i + 1;
     compare_launch(cluster, 0, true);
+}
+
+TEST(GFN0, LaunchMatchesCpuAboveSharedMemoryLimit)
+{
+    // 320 orbitals cross the dense Jacobi limit and 120 atoms span four
+    // neighbor clusters. The displaced hydrogens break planar symmetry.
+    const auto water = qm::make_stretched_water();
+    cpu::Frame bulk(3 * 40);
+    bulk.box = cpu::Box::cubic(60);
+    for (int i = 0; i < bulk.nlocal(); ++i)
+    {
+        const int a = i % 3;
+        const int k = i / 3;
+        const int layer = k / 20;
+        bulk.span(kAtom_tag)[i] = i + 1;
+        bulk.span(kAtom_atomic_number)[i] = water.span(kAtom_atomic_number)[a];
+        bulk.span(kAtom_mass)[i] = water.span(kAtom_mass)[a];
+        bulk.span(kAtom_x)[i] = 4 * (k % 4) + water.span(kAtom_x)[a];
+        bulk.span(kAtom_y)[i] = 4 * (k / 4 % 5) + water.span(kAtom_y)[a];
+        bulk.span(kAtom_z)[i] = 4 * layer + .125 * a;
+    }
+    compare_launch(bulk, 0, true);
+    compare_launch(bulk, 0, false);
 }
 
 TEST(GFN0, LaunchFollowsFormamideAcrossRebuilds)

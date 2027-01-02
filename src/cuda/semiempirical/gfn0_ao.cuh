@@ -111,7 +111,7 @@ __global__ void ao_pairs(System s, const Orbital* ao)
             else
             {
                 s.overlap[ij] = s.overlap[ji] = mu == nu ? 1.0 : 0.0;
-                s.h[ij] = s.h[ji] = mu == nu ? u.level(s) : 0.0;
+                s.h[ij] = s.h[ji] = mu == nu ? u.level(s) - s.origin : 0.0;
             }
         }
         return;
@@ -130,14 +130,7 @@ __global__ void ao_pairs(System s, const Orbital* ao)
     {
         const int a = lane / v.count;
         const int b = lane % v.count;
-        if constexpr (Grad)
-        {
-            basis::primitive_overlap_grad(u.alp[a], ri, u.L, v.alp[b], rj, v.L, overlap, ds);
-        }
-        else
-        {
-            overlap = basis::primitive_overlap(u.alp[a], ri, u.L, v.alp[b], rj, v.L);
-        }
+        overlap = basis::primitive_overlap(u.alp[a], ri, u.L, v.alp[b], rj, v.L, Grad ? ds : nullptr);
         const double weight = u.cont[a] * v.cont[b];
         overlap *= weight;
         if constexpr (Grad)
@@ -166,7 +159,8 @@ __global__ void ao_pairs(System s, const Orbital* ao)
     if constexpr (Grad)
     {
         const double pij = s.p[ij] * kXtbEvInHartree;
-        const double pulay = 2.0 * (hav * poly * pij - s.w[ij]);
+        // The symmetric derivative sees only the symmetric part of W.
+        const double pulay = 2.0 * ((hav * poly - s.origin) * pij - 0.5 * (s.w[ij] + s.w[ji]));
         // Differentiate the product directly, including at polynomial zeros.
         const double radial = 2.0 * hav * pij * overlap;
         for (int k = 0; k < 3; ++k)
@@ -182,6 +176,6 @@ __global__ void ao_pairs(System s, const Orbital* ao)
     else
     {
         s.overlap[ij] = s.overlap[ji] = overlap;
-        s.h[ij] = s.h[ji] = hav * poly * overlap;
+        s.h[ij] = s.h[ji] = (hav * poly - s.origin) * overlap;
     }
 }

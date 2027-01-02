@@ -101,7 +101,33 @@ def GFN1(
 GFN1.__module__ = __package__
 
 IPEA = _cpp.IPEA
-GFN0 = _cpp.GFN0
+
+
+class GFN0(_cpp.GFN0):
+    """Molecular GFN0-xTB with net charge in e and electronic temperature in K.
+
+    Use the same device as Evaluate. Register a NeighborList covering the
+    molecule and at least 40 Bohr, with a positive skin. Evaluate requests
+    analytic forces and writes them, energy and EEQ charges to the Frame.
+    For energy and charges alone use calc_energy(frame), which preserves forces.
+    Standalone calls supply their own list.
+    """
+
+    def __new__(cls, charge=0, multiplicity=1, electronic_temperature=0, *, device="cpu", with_forces=True):
+        if not with_forces:
+            raise ValueError("Evaluate requests forces. Use calc_energy(frame) for energy and charges alone.")
+        if device == "cpu":
+            return super().__new__(cls)
+        native = backend_type(device, "GFN0", "_CudaGFN0")
+        if multiplicity != 1 or electronic_temperature != 0:
+            raise ValueError("CUDA GFN0 requires multiplicity=1 and electronic_temperature=0 K")
+        return native(charge)
+
+    def __init__(self, charge=0, multiplicity=1, electronic_temperature=0, *, device="cpu", with_forces=True):
+        super().__init__(charge, multiplicity, electronic_temperature)
+
+
+GFN0.__module__ = __package__
 
 StdaXtb = _cpp.StdaXtb
 StdaXtbResult = _cpp.StdaXtbResult

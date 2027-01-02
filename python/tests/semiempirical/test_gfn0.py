@@ -17,6 +17,56 @@ from _semiempirical import _c2v_water_coords, _gfn_frame, _make_ch4_frame, _make
 
 
 class TestGFN0:
+    def test_device_selection(self):
+        from atomiverse._binding import _cpp
+
+        method = atv.semiempirical.GFN0()
+        assert isinstance(method, atv.semiempirical.GFN0)
+        assert method.device == "cpu"
+        with pytest.raises(ValueError, match="Unknown device"):
+            atv.semiempirical.GFN0(device="other")
+        with pytest.raises(ValueError, match="calc_energy"):
+            atv.semiempirical.GFN0(with_forces=False)
+        if not hasattr(_cpp, "_CudaEvaluate"):
+            with pytest.raises(ValueError, match="CUDA binding"):
+                atv.semiempirical.GFN0(device="cuda")
+            return
+        with pytest.raises(ValueError, match="same device"):
+            atv.Evaluate(device="cuda").set_evaluator(method)
+        for options in ({"multiplicity": 2}, {"electronic_temperature": 300}):
+            with pytest.raises(ValueError, match="CUDA GFN0"):
+                atv.semiempirical.GFN0(device="cuda", **options)
+        gpu = atv.semiempirical.GFN0(device="cuda", charge=2)
+        assert (gpu.device, gpu.charge, gpu.multiplicity, gpu.electronic_temperature) == ("cuda", 2, 1, 0)
+        with pytest.raises(ValueError, match="same device"):
+            atv.Evaluate().set_evaluator(gpu)
+
+    def test_public_outputs(self):
+        from atomiverse._binding import _cpp
+
+        for device in ("cpu", "cuda") if hasattr(_cpp, "_CudaEvaluate") else ("cpu",):
+            frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 30.0)
+            frame.meta["units_style"] = "metal"
+            method = atv.semiempirical.GFN0(device=device, with_forces=True)
+            driver = atv.Evaluate(device=device, units="metal").set_evaluator(method)
+            driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))
+            driver.run(frame)
+            energy = method.last_energy()
+            assert np.isfinite(energy) and frame.meta["energy"] == pytest.approx(energy)
+            charges = method.last_charges()
+            assert charges.shape == (3,) and np.any(charges)
+            np.testing.assert_allclose(frame["atoms"]["charge"], charges)
+            forces = np.column_stack([frame["atoms"]["f" + k] for k in "xyz"])
+            assert forces.shape == (3, 3) and np.isfinite(forces).all() and np.any(forces)
+            frame["atoms"]["x"] = np.array([0.0, 1.1, -0.24])
+            driver.run(frame)
+            assert method.last_energy() != pytest.approx(energy)
+            assert not np.array_equal(method.last_charges(), charges)
+            frame["atoms"]["fx"] = np.full(3, 42.0)
+            atv.single_point(frame, method, device=device)
+            np.testing.assert_array_equal(frame["atoms"]["fx"], np.full(3, 42.0))
+            assert method.calc_forces(frame).shape == (3, 3)
+
     def test_constructor(self):
         from atomiverse.semiempirical import GFN0
 

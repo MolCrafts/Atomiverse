@@ -16,12 +16,23 @@
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/semiempirical/gfn0.h"
 
+#include "cpu/semiempirical/gfn0_references.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
 
 namespace qm = atv_test::semiempirical;
+
+TEST(GFN0, CalcForcesMatchesMolecularReferences)
+{
+    qm::gfn0_references([](int charge, double energy, std::initializer_list<qm::Gfn0Atom> atoms) {
+        auto frame = qm::gfn0_frame(atoms);
+        GFN0 method(charge);
+        method.calc_forces(frame);
+        qm::check_gfn0(frame, charge, energy, atoms);
+    });
+}
 
 TEST(GFN0, LaunchGivesFiniteNegativeWaterEnergy)
 {
@@ -119,44 +130,24 @@ TEST(GFN0, BuildResizesResponseForLargerFrame)
 
 TEST(GFN0, CalcForcesIncludesTheShortRangeBondResponse)
 {
-    // xTB 6.8.0, formamide_gfn0_offeq_grad, positions [Å] below.
-    // --gfn 0 --chrg 0 --uhf 0 --acc 1.0 --grad --json at 300 K.
-    // TOTAL ENERGY includes -0.024625101177 Eh of short-range correction.
-    // xtbout.json partial charges [e] and signed gradient [Eh/Bohr].
-    constexpr int species[] = {6, 8, 7, 1, 1, 1};
-    constexpr double xyz[][3] = {{.01, .02, -.03},  {1.23, .03, .02},   {-.65, 1.19, .04},
-                                 {-.52, -.93, .05}, {-.10, 2.02, -.12}, {-1.64, 1.17, .11}};
-    constexpr double q[] = {.72139041, -.47056149, -1.23218023, .03062679, .49682307, .45390145};
-    constexpr double gradient[][3] = {{-2.8876981519702E-02, -1.0560476738410E-02, -1.8461066498439E-02},
-                                      {2.7231898984196E-03, 4.1967239337382E-03, 8.9341325611376E-03},
-                                      {-2.2995788537880E-03, 2.1118113793939E-02, 8.0284140599141E-03},
-                                      {1.1757944082767E-02, -6.4409386235659E-03, 3.9827315582854E-03},
-                                      {1.0072485771231E-02, 3.6461938630276E-03, -4.3197905995576E-03},
-                                      {6.6229406210723E-03, -1.1959616228729E-02, 1.8355789186598E-03}};
-    cpu::Frame f(6);
-    for (int i = 0; i < 6; ++i)
-    {
-        f.span(kAtom_tag)[i] = i + 1;
-        f.span(kAtom_atomic_number)[i] = species[i];
-        int axis = 0;
-        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-            f.span(key)[i] = xyz[i][axis++];
-    }
+    // xTB 6.8.0, formamide_gfn0_offeq_grad at 300 K.
+    auto f = qm::gfn0_frame(qm::kFormamide);
     GFN0 method(0, 1, 300.);
     method.calc_forces(f);
-    EXPECT_NEAR(method.last_energy(), -9.981047570876 * units::kHartreeInEv, 1.e-4);
+    EXPECT_NEAR(method.last_energy(), qm::kFormamideEnergy * units::kHartreeInEv, 1.e-4);
     const auto charges = method.last_charges();
     ASSERT_EQ(charges.size(), 6u);
     EXPECT_NEAR(std::accumulate(charges.begin(), charges.end(), 0.), 0., 1.e-10);
     for (int i = 0; i < 6; ++i)
-        EXPECT_NEAR(charges[i], q[i], 1.e-7);
+        EXPECT_NEAR(charges[i], qm::kFormamide.begin()[i].charge, 1.e-7);
     int axis = 0;
     for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
     {
         const auto force = f.span(key);
         EXPECT_NEAR(std::accumulate(force.data(), force.data() + 6, 0.), 0., 1.e-9);
         for (int i = 0; i < 6; ++i)
-            EXPECT_NEAR(force[i], -gradient[i][axis] * units::kHartreePerBohrInEvPerAngstrom, 1.e-3);
+            EXPECT_NEAR(force[i], -qm::kFormamide.begin()[i].gradient[axis] * units::kHartreePerBohrInEvPerAngstrom,
+                        1.e-3);
         ++axis;
     }
     // Displace the carbon along C=O. A central difference cancels the first-order step error.
