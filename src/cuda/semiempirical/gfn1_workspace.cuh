@@ -1,0 +1,140 @@
+/// @brief Device views, graph ownership and shared storage of the GFN1 stages.
+#pragma once
+#include "../../cpu/semiempirical/gfn1_mixing.h"
+#include "../../cpu/semiempirical/gfn1_symmetry.h"
+#include "atomiverse/cuda/device/allocation.cuh"
+#include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/driver/driver.cuh"
+#include "atomiverse/cuda/linalg/eigen_solver.cuh"
+#include "atomiverse/cuda/semiempirical/gfn1.cuh"
+#include "atomiverse/cuda/semiempirical/internal/gfn1_filling.cuh"
+#include "atomiverse/cuda/semiempirical/internal/gfn1_geometry.cuh"
+#include "atomiverse/cuda/semiempirical/internal/gfn1_scc.cuh"
+#include "atomiverse/cuda/units/electronic_frame.cuh"
+#include <optional>
+
+namespace ATV::cuda::semiempirical
+{
+namespace gfn1
+{
+using G = internal::Gfn1Geometry;
+using Vec = G::Vector;
+using cpu::semiempirical::internal::gfn1_max_history;
+
+// Only the four immutable element rows are expanded on the host.
+struct Element
+{
+    G::Atom atom;
+    G::Shell shell[2];
+    double neutral[2], cubic, scale[2][9][2];
+    int references;
+    double radius, r2r4, cn[7], c6[9][49];
+};
+struct Weights
+{
+    double w[7], dw[7], dedcn;
+    Vec gradient;
+};
+struct State
+{
+    cpu::semiempirical::internal::Gfn1Symmetry symmetry{};
+    unsigned rejected = 0;
+    int error = 0, iterations = 0, count = 0, first = 0;
+    bool more = false;
+    ConvergenceMetrics metrics;
+    Verdict vote{};
+    double entropy = 0, trace = 0, internal = 0, energy = 0, nuclear = 0;
+    double gram[gfn1_max_history][gfn1_max_history]{}, coef[gfn1_max_history + 1]{};
+};
+struct System
+{
+    int atoms, n, depth;
+    State* state;
+    const Element* table;
+    int *z, *offset, *ao_shell, *size;
+    G g;
+    G::Atom* atom;
+    G::Shell* shell;
+    double *scale, *neutral, *cubic, *q, *out, *v, *charges, *occ, *eps;
+    double *history, *diff;
+    Vec *xyz, *grad;
+    const driver::internal::InputGeometry::Position* input = nullptr;
+    double input_to_bohr = 0;
+    Weights* weights;
+};
+
+// Capture one traversal of the borrowed SCC plan. The stream replays only
+// complete iterations, and never queues another one after a terminal vote.
+class SccDriver final : public cuda::Driver<ATV::scc::Phase>
+{
+    cudaGraph_t graph{};
+    cudaGraphExec_t exec{};
+    cudaGraphConditionalHandle again{};
+    int budget = 0;
+    void validate_components() const override
+    {
+        if (criteria_.size() != 1 || !has_convergence_criterion())
+            throw std::logic_error("GFN1 requires one charge residual criterion");
+    }
+
+  public:
+    SccDriver() = default;
+    SccDriver(const SccDriver&) = delete;
+    SccDriver& operator=(const SccDriver&) = delete;
+    ~SccDriver() override;
+    void check(State* state, cudaStream_t stream);
+    void capture(const BuildContext& ctx, int max_scc);
+    void solve(cudaStream_t stream) { ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream)); }
+    void release(const DestroyContext& ctx) { destroy_borrowed_(ctx.runtime, ctx.frame); }
+};
+} // namespace gfn1
+
+struct GFN1::Workspace
+{
+    gfn1::System s{};
+    unit_boundary::ElectronicFrame native;
+    std::vector<void*> allocations;
+    linalg::EigenSolver eigen;
+    std::optional<internal::Gfn1Filling> filling;
+    std::optional<internal::Gfn1Scc> scc;
+    cublasHandle_t blas{};
+    gfn1::SccDriver loop;
+    int* info{};
+    double *u{}, *x{}, *h{}, *tmp{}, *p{}, *w{}, *c{}, *orth{}, *scratch{};
+    Workspace() = default;
+    Workspace(const Workspace&) = delete;
+    Workspace& operator=(const Workspace&) = delete;
+    ~Workspace();
+
+    // Allocation and graph capture are confined to build.
+    template <class T>
+    T* allocate(size_t n, const T* initial = nullptr)
+    {
+        T* ptr = nullptr;
+        ATV_CUDA_CHECK(device_malloc(&ptr, n * sizeof(T)));
+        allocations.push_back(ptr);
+        if (initial)
+            ATV_CUDA_CHECK(cudaMemcpy(ptr, initial, n * sizeof(T), cudaMemcpyHostToDevice));
+        return ptr;
+    }
+    void prepare(const BuildContext& ctx, const GFN1& method);
+    void prepare_filling(long long electrons, const GFN1& method);
+    void capture(const BuildContext& ctx, const GFN1& method);
+
+    // All stages enqueue work on the caller's stream. Only on_retrieve reads results.
+    void product(const double* a, const double* b, double* result, cublasOperation_t left = CUBLAS_OP_N,
+                 cublasOperation_t right = CUBLAS_OP_N, double alpha = 1, double beta = 0) const;
+    [[nodiscard]] const internal::Gfn1Filling& populations() const
+    {
+        if (!filling)
+            throw std::logic_error("GFN1: orbital filling requested before build");
+        return *filling;
+    }
+    void orthogonalize(cudaStream_t stream);
+    void diagonalize(cudaStream_t stream);
+    void geometry(Frame frame, const Box& box, cudaStream_t stream) const;
+    void gradient(cudaStream_t stream) const;
+    void publish_results(Frame frame, cudaStream_t stream, bool forces) const;
+    void evaluate(Frame frame, const Box& box, cudaStream_t stream, bool forces, double kelvin);
+};
+} // namespace ATV::cuda::semiempirical

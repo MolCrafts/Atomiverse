@@ -976,6 +976,12 @@ if(ATV_BUILD_GPU)
             APPEND ATOMIVERSE_SRCS
             src/cuda/semiempirical/gfn0.cu
             src/cuda/semiempirical/gfn1.cu
+            src/cuda/semiempirical/gfn1_build.cu
+            src/cuda/semiempirical/gfn1_loop.cu
+            src/cuda/semiempirical/gfn1_molecular.cu
+            src/cuda/semiempirical/gfn1_orbitals.cu
+            src/cuda/semiempirical/gfn1_results.cu
+            src/cuda/semiempirical/gfn1_spin.cu
             src/cuda/semiempirical/semiempirical.cu
             src/cuda/semiempirical/dftb0.cu
             src/cuda/semiempirical/nddo_graph.cu

@@ -170,6 +170,7 @@ function(atv_install_headers target)
         "${header_root}/*.cuh"
         "${header_root}/*.hpp"
         "${header_root}/cpu/semiempirical/*.inc"
+        "${header_root}/cuda/semiempirical/gfn1/*.inc"
     )
     set(selected)
     foreach(header IN LISTS headers)
