@@ -55,9 +55,10 @@ def MNDO(
     """Construct MNDO for a closed-shell molecule containing H, C, N or O.
 
     Positive charge removes electrons and negative charge adds them.
-    Use multiplicity=1 and a positive even valence electron count that
-    fits the orbitals. CPU ions use STO-6G overlaps and rounded integral
-    constants. CUDA requires charge=0.
+    Use a singlet (multiplicity=1) with a positive, even number of valence
+    electrons and at most two per orbital. Ions use STO-6G overlaps and
+    rounded integral constants. See the [NDDO roadmap](https://molcrafts.github.io/Atomiverse/roadmap/semiempirical/#1-nddo)
+    for backend availability.
     """
     return backend_type(device, "MNDO", "_CudaMNDO")(charge, multiplicity)
 
@@ -71,9 +72,10 @@ def PM3(
     """Construct PM3 for a closed-shell molecule containing H, C, N or O.
 
     Positive charge removes electrons and negative charge adds them.
-    Use multiplicity=1 and a positive even valence electron count that
-    fits the orbitals. CPU ions use STO-6G overlaps and rounded integral
-    constants. CUDA requires charge=0.
+    Use a singlet (multiplicity=1) with a positive, even number of valence
+    electrons and at most two per orbital. Ions use STO-6G overlaps and
+    rounded integral constants. See the [NDDO roadmap](https://molcrafts.github.io/Atomiverse/roadmap/semiempirical/#1-nddo)
+    for backend availability.
     """
     return backend_type(device, "PM3", "_CudaPM3")(charge, multiplicity)
 

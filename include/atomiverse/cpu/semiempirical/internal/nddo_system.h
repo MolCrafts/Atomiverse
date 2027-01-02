@@ -21,6 +21,11 @@ constexpr bool is_mndo_or_pm3(ATV::semiempirical::SemiEmpiricalMethod method)
     return method == Method::MNDO || method == Method::PM3;
 }
 
+constexpr bool is_ionic_mndo_or_pm3(ATV::semiempirical::SemiEmpiricalMethod method, int charge)
+{
+    return charge != 0 && is_mndo_or_pm3(method);
+}
+
 struct NDDOAtom
 {
     int atomic_number = 0;

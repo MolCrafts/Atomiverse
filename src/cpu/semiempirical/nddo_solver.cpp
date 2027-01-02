@@ -83,7 +83,7 @@ double max_abs_delta(const std::vector<double>& a, const std::vector<double>& b)
 } // namespace
 
 NDDOSolver::NDDOSolver(ATV::semiempirical::SemiEmpiricalMethod method, int charge, int multiplicity, bool sto6g)
-    : NddoControls(method, charge, multiplicity), sto6g_(sto6g || (charge != 0 && is_mndo_or_pm3(method)))
+    : NddoControls(method, charge, multiplicity), sto6g_(sto6g || is_ionic_mndo_or_pm3(method, charge))
 {
     result_.method = method;
     result_.reference = std::string("Internal ") + ATV::semiempirical::nddo_method_name(method) +
@@ -448,7 +448,7 @@ void NDDOSolver::scf_check()
             internal::nddo_dipole(system_, scf_density_, result_.mulliken_charges, scf_x_, scf_y_, scf_z_);
         // Ionic MNDO and PM3 use the rounded thermochemical convention for the
         // atomic reference only. Keep physical units at the result boundary.
-        if (charge() != 0 && is_mndo_or_pm3(method()))
+        if (is_ionic_mndo_or_pm3(method(), charge()))
             sum_atheat *= ATV::semiempirical::kAm1EvToKcalMol / 23.061;
         result_.heat_of_formation_kcal_mol = (total_ev - sum_eisol) * ATV::semiempirical::kAm1EvToKcalMol + sum_atheat;
         return;

@@ -106,7 +106,7 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
 
     n_orbitals = next_ao;
     const auto electrons = std::llround(electron_count);
-    const bool ion = charge != 0 && is_mndo_or_pm3(method);
+    const bool ion = is_ionic_mndo_or_pm3(method, charge);
     constexpr auto capacity = "NDDO electron count is outside the AO capacity";
     if (electrons <= 0 || electrons > 2LL * n_orbitals || electrons > std::numeric_limits<int>::max())
     {
