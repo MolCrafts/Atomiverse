@@ -30,6 +30,11 @@ class Semiempirical : public Component
     [[nodiscard]] bool provides_force() const override { return true; }
     [[nodiscard]] bool updates_owned_charges() const override { return true; }
 
+    /// @brief Register full molecular coverage for a standalone pair evaluator.
+    /// @param pass One-pass driver owned by the helper.
+    /// @param frame Geometry in run units.
+    void register_standalone_neighbors(Evaluate& pass, cpu::Frame& frame) override;
+
     /// @brief Overwrite energy and charges; keep the forces of the Frame.
     /// @param frame Geometry in, results out, in Frame units. A failed
     ///        evaluation leaves it unchanged.

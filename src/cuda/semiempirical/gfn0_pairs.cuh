@@ -75,18 +75,38 @@ struct PairDistance
     }
 };
 
-__global__ void pair_setup(System s, PairAtom* a)
+// Compact each directed tile row in Frame order of the central atom.
+// EEQ is unscreened at long range. A missing mask bit or a partner only
+// inside the skin invalidates the entire solve, including its derivatives.
+__global__ void pair_setup(System s, PairAtom* a, PairList list)
 {
-    const int i = blockIdx.x * 4 + threadIdx.x / kPairWidth;
-    const int lane = threadIdx.x % kPairWidth;
-    if (i >= s.n)
+    static_assert(kPairWidth == kNeighborClusterSize);
+    const int slot = blockIdx.x * 4 + threadIdx.x / kPairWidth;
+    const int lane = warp::lane();
+    if (slot >= s.n)
         return;
-    const std::size_t ld = s.n + 1;
-    double count = 0;
-    for (int j = lane; j < s.n; j += kPairWidth)
+    const int i = list.cl_orig_index[slot];
+    if (i < 0 || i >= s.n)
     {
-        if (i == j)
+        if (lane == 0)
+            atomicCAS(s.error, 0, 6);
+        return;
+    }
+    const int cluster = slot / kPairWidth;
+    const std::size_t ld = s.n + 1;
+    int size = 0;
+    double count = 0;
+    for (int tile = list.cl_row_ptr[cluster]; tile < list.cl_row_ptr[cluster + 1]; ++tile)
+    {
+        const int j = list.cl_orig_index[list.cl_col_idx[tile] * kPairWidth + lane];
+        const auto mask =
+            cluster_mask_jbits(list.cl_mask, tile, slot % kPairWidth) & warp::ballot(j >= 0 && j < s.n && j != i);
+        const auto bit = warp::lane_bit(lane);
+        const int offset = size + warp::popcount(mask & (bit - 1));
+        size += warp::popcount(mask);
+        if (!(mask & bit) || offset >= s.n - 1)
             continue;
+        s.partners[i * s.n + offset] = j;
         const PairDistance p(s, i, j);
         if (p.r2 == 0 || !isfinite(p.r2))
         {
@@ -94,6 +114,8 @@ __global__ void pair_setup(System s, PairAtom* a)
             s.j[i * ld + j] = 0;
             continue;
         }
+        if (p.r2 > s.cutoff2)
+            atomicCAS(s.error, 0, 6);
         const double r = sqrt(p.r2);
         s.j[i * ld + j] = erf(r / sqrt(a[i].alp2 + a[j].alp2)) / r;
         if (p.r2 <= 1600 && p.r2 >= 1.e-12)
@@ -102,9 +124,22 @@ __global__ void pair_setup(System s, PairAtom* a)
             count += 0.5 * (1 + erf(-kCnSteepness * (r - r0) / r0));
         }
     }
+    if (size != s.n - 1)
+    {
+        // The batched factorizations still run on a failed step. Clear
+        // incomplete columns before the unconditional diagonal writes.
+        warp::sync();
+        for (int k = lane; k < s.n; k += kPairWidth)
+            s.j[i * ld + k] = s.jd[i * ld + k] = 0.;
+        if (lane == 0)
+            atomicCAS(s.error, 0, 6);
+        size = 0;
+    }
     count = pair_sum(count);
     if (lane != 0)
         return;
+    s.counts[i] = size;
+    s.partners[i * s.n + size] = i; // On-site AO block only.
     const double cn = fmax(0.0, log(1 + exp(8.0)) - log(1 + exp(8.0 - count)));
     s.cn[i] = cn;
     a[i].dcut = 1 / (1 + exp(count - 8.0));
@@ -122,8 +157,14 @@ __global__ void pair_setup(System s, PairAtom* a)
 }
 
 template <bool Grad>
-__global__ void pair_energy(System s, PairAtom* a)
+__global__ void pair_energy(System s, PairAtom* a, const int* info)
 {
+    if (info[0] || info[1])
+    {
+        if (blockIdx.x == 0 && threadIdx.x == 0)
+            atomicCAS(s.error, 0, 2);
+        return;
+    }
     const int i = blockIdx.x * 4 + threadIdx.x / kPairWidth;
     const int lane = threadIdx.x % kPairWidth;
     if (i >= s.n || *s.error)
@@ -132,10 +173,9 @@ __global__ void pair_energy(System s, PairAtom* a)
     double energy = 0;
     double dc = 0;
     double g[3] = {};
-    for (int j = lane; j < s.n; j += kPairWidth)
+    for (int index = lane; index < s.counts[i]; index += kPairWidth)
     {
-        if (i == j)
-            continue;
+        const int j = s.partners[i * s.n + index];
         const PairDistance p(s, i, j);
         if (p.r2 > 1600 || !(p.r2 > 0))
             continue;
@@ -209,10 +249,9 @@ __global__ void pair_response(System s, PairAtom* a)
         return;
     const double dc = cn_response(s, a, i);
     double g[3] = {};
-    for (int j = lane; j < s.n; j += kPairWidth)
+    for (int index = lane; index < s.counts[i]; index += kPairWidth)
     {
-        if (i == j)
-            continue;
+        const int j = s.partners[i * s.n + index];
         const PairDistance p(s, i, j);
         if (!(p.r2 > 0))
             continue;

@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
@@ -47,6 +48,30 @@ ATV::electronic::EnergyResult Semiempirical::calc_energy(const cpu::Frame& frame
 
 void Semiempirical::calc_forces(cpu::Frame& frame) { evaluate_alone_(frame, true); }
 
+void Semiempirical::register_standalone_neighbors(Evaluate& pass, cpu::Frame& frame)
+{
+    const auto* consumer = as_neighbor_consumer();
+    if (!consumer || frame.nlocal() <= 0)
+        return;
+
+    // The unwrapped bounding diagonal covers every molecular pair. Pad
+    // the strict cutoff in the driver's length unit, independent of the skin.
+    cpu::internal::OpenPositions positions(frame);
+    double diameter = 0.;
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
+        const auto* column = frame.span(key).data();
+        const auto [lo, hi] = std::minmax_element(column, column + frame.nlocal());
+        diameter = std::hypot(diameter, static_cast<double>(*hi) - *lo);
+    }
+    const auto run = units::for_frame(pass.units(), frame);
+    const double padding = run.length_from_angstrom(.01);
+    const double cutoff = std::max(run.length_from_angstrom(consumer->neighbor_cutoff()), diameter * 1.001 + padding);
+    NeighborList list{cutoff, padding};
+    list.set_rebuild_on_request(true);
+    pass.set_neighbor(std::move(list));
+}
+
 void Semiempirical::evaluate_alone_(cpu::Frame& frame, bool forces)
 {
     clear_results_();
@@ -60,20 +85,7 @@ void Semiempirical::evaluate_alone_(cpu::Frame& frame, bool forces)
     {
         Evaluate eval(forces, false);
         eval.set_units("metal");
-        if (as_neighbor_consumer() && work.nlocal() > 0)
-        {
-            double diameter2 = 0;
-            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-            {
-                const auto* x = work.span(key).data();
-                const auto [lo, hi] = std::minmax_element(x, x + work.nlocal());
-                const double span = static_cast<double>(*hi) - *lo;
-                diameter2 += span * span;
-            }
-            NeighborList list(std::sqrt(diameter2) * 1.001 + .01, .01);
-            list.set_rebuild_on_request(true);
-            eval.set_neighbor(std::move(list));
-        }
+        register_standalone_neighbors(eval, work);
         eval.on(ATV::evaluate::Phase::evaluate).add_ref(*this);
         eval.build();
         eval.run(work);

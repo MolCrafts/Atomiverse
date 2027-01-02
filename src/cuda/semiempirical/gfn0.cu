@@ -2,6 +2,7 @@
 /// @brief Single-pass GFN0 with separate Hamiltonian and D4 response solves.
 #include "../../cpu/semiempirical/gfn0_basis.h"
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/stage.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/dftd4_tables.h"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -9,7 +10,9 @@
 #include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/frame/internal/open_positions.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/linalg/batched_eigen.cuh"
 #include "atomiverse/cuda/linalg/eigen_solver.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/semiempirical/gfn0.cuh"
 #include "atomiverse/cuda/units/electronic_frame.cuh"
 #include <algorithm>
@@ -31,7 +34,8 @@ struct System
     double *xyz, *grad, *energy, *cn, *dc;
     double *j, *q, *adj, *jd, *qd, *ad;
     double *h, *overlap, *p, *w, *eps;
-    int* error;
+    int *error, *partners, *counts, *first_ao;
+    double cutoff2;
 };
 
 #include "gfn0_ao.cuh"
@@ -47,6 +51,7 @@ __global__ void geometry(System s, Frame f, Box box, const int* species)
         return;
     const auto& a = f.atoms;
     const auto r = cuda::internal::open_position(a, box.current(), i);
+    s.counts[i] = 0;
     s.xyz[i] = r.x * units::kAngstromInBohr;
     s.xyz[s.n + i] = r.y * units::kAngstromInBohr;
     s.xyz[2 * s.n + i] = r.z * units::kAngstromInBohr;
@@ -55,15 +60,15 @@ __global__ void geometry(System s, Frame f, Box box, const int* species)
         atomicCAS(s.error, 0, 1);
 }
 
-__global__ void check_info(int* error, const int* info, int code)
-{
-    if (*info)
-        atomicCAS(error, 0, code);
-}
-
 template <bool Grad>
-__global__ void occupied_levels(System s)
+__global__ void occupied_levels(System s, const int* info)
 {
+    if (info[2] || info[3] || info[4])
+    {
+        if (blockIdx.x == 0 && threadIdx.x == 0)
+            atomicCAS(s.error, 0, info[2] ? 3 : 4);
+        return;
+    }
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i < s.occupied && !*s.error)
         atomicAdd(s.energy, 2 * s.eps[i] * kXtbEvInHartree);
@@ -111,13 +116,18 @@ struct GFN0::Workspace
     std::vector<void*> allocations;
     cublasHandle_t blas{};
     cusolverDnHandle_t solver{};
-    linalg::EigenSolver eigen;
+    // Above this order the CUDA library reads back solver status. Only
+    // an uncaptured, single-point evaluation can use that path.
+    static constexpr int capture_limit = 512;
+    linalg::BatchedEigen eigen;
+    linalg::EigenSolver resident;
     int *pivots{}, *info{}, *species{};
     double** batch{};
     Orbital* ao{};
     PairAtom* pair{};
     D4Atom* d4{};
     D4Table* table{};
+    const PairList* list{};
 
     Workspace() = default;
     Workspace(const Workspace&) = delete;
@@ -170,10 +180,25 @@ struct GFN0::Workspace
         s.m = m;
         s.charge = charge;
         s.occupied = static_cast<int>(electrons / 2);
+        list = ctx.runtime.md.pair_list;
+        if (!list || !list->cl_row_ptr || !list->cl_col_idx || !list->cl_orig_index || !list->cl_mask ||
+            list->num_clusters != (n + kNeighborClusterSize - 1) / kNeighborClusterSize)
+            throw std::invalid_argument("GFN0: register a NeighborList covering the molecule");
+        const auto& run = ctx.runtime.exec.inherited_units ? *ctx.runtime.exec.inherited_units : ctx.runtime.units;
+        const double cutoff = units::convert(list->cutoff, run.physical().length(),
+                                             units::PhysicalUnits::from_style("electronic").length()) *
+                              units::kAngstromInBohr;
+        s.cutoff2 = cutoff * cutoff;
         native.configure(ctx.runtime, ctx.frame, true);
         allocations.reserve(32);
         species = allocate(n, z.data());
         ao = allocate(m, basis_set.data());
+        std::vector<int> offsets(n + 1, m);
+        for (int mu = m - 1; mu >= 0; --mu)
+            offsets[basis_set[mu].atom] = mu;
+        s.first_ao = allocate(n + 1, offsets.data());
+        s.partners = allocate<int>(n * n);
+        s.counts = allocate<int>(n);
         std::vector<PairAtom> pairs;
         setup_pairs(pairs, elements);
         pair = allocate(n, pairs.data());
@@ -199,7 +224,7 @@ struct GFN0::Workspace
         double* pointers[] = {s.j, s.jd, s.q, s.qd, s.adj, s.ad, s.overlap};
         batch = allocate(7, pointers);
         pivots = allocate<int>(2 * d);
-        // Two LU, one Cholesky and two eigensolver words.
+        // Two LU, one Cholesky and up to two eigensolver words.
         info = allocate<int>(5);
         library(cublasCreate(&blas));
         library(cublasSetStream(blas, stream));
@@ -207,19 +232,19 @@ struct GFN0::Workspace
         library(cublasSetWorkspace(blas, allocate<char>(blas_bytes), blas_bytes));
         library(cusolverDnCreate(&solver));
         library(cusolverDnSetStream(solver, stream));
-        eigen.build(m, stream);
+        eigen.reserve(solver, false, m, 1);
+        if (m > capture_limit)
+            resident.build(m, stream);
     }
 
     // Two independent indefinite bordered systems in a single pivoted batch.
     // getrs returns only argument validation on host. LU status stays on device.
-    void solve(bool response, cudaStream_t stream) const
+    void solve(bool response) const
     {
         int d = s.n + 1;
         if (!response)
         {
             library(cublasDgetrfBatched(blas, d, batch, d, pivots, info, 2));
-            check_info<<<1, 1, 0, stream>>>(s.error, info, 2);
-            check_info<<<1, 1, 0, stream>>>(s.error, info + 1, 2);
         }
         int argument = 0;
         library(cublasDgetrsBatched(blas, CUBLAS_OP_N, d, 1, batch, d, pivots, batch + (response ? 4 : 2), d, &argument,
@@ -228,14 +253,14 @@ struct GFN0::Workspace
     }
 
     template <bool Grad>
-    void evaluate(Frame frame, const Box& box, cudaStream_t stream)
+    void evaluate(Frame frame, const Box& box, cudaStream_t stream, bool single_point)
     {
         int n = s.n;
         int m = s.m;
         int o = s.occupied;
         int blocks = (n + 127) / 128;
         int rows = (n + 3) / 4;
-        dim3 orbitals_grid((m + 3) / 4, m);
+        dim3 orbitals_grid(n, m);
         ATV_CUDA_CHECK(cudaMemsetAsync(s.energy, 0, sizeof(double), stream));
         if constexpr (Grad)
         {
@@ -245,16 +270,15 @@ struct GFN0::Workspace
             ATV_CUDA_CHECK(cudaMemsetAsync(s.ad, 0, (n + 1) * sizeof(double), stream));
         }
         geometry<<<blocks, 128, 0, stream>>>(s, frame, box, species);
-        pair_setup<<<rows, 128, 0, stream>>>(s, pair);
-        d4_setup<<<blocks, 128, 0, stream>>>(s, d4);
-        solve(false, stream);
-        pair_energy<Grad><<<rows, 128, 0, stream>>>(s, pair);
+        pair_setup<<<rows, 128, 0, stream>>>(s, pair, *list);
+        d4_setup<<<rows, 128, 0, stream>>>(s, d4);
+        solve(false);
+        pair_energy<Grad><<<rows, 128, 0, stream>>>(s, pair, info);
         d4_weights<Grad><<<blocks, 128, 0, stream>>>(s, d4);
-        d4_energy<Grad><<<blocks, 128, 0, stream>>>(s, d4, table);
+        d4_energy<Grad><<<rows, 128, 0, stream>>>(s, d4, table);
         ao_pairs<false><<<orbitals_grid, 128, 0, stream>>>(s, ao);
 
         library(cusolverDnDpotrfBatched(solver, CUBLAS_FILL_MODE_LOWER, m, batch + 6, m, info + 2, 1));
-        check_info<<<1, 1, 0, stream>>>(s.error, info + 2, 3);
         const double one = 1;
         const double two = 2;
         const double zero = 0;
@@ -264,15 +288,24 @@ struct GFN0::Workspace
         };
         triangular(s.h, CUBLAS_SIDE_LEFT, CUBLAS_OP_N);
         triangular(s.h, CUBLAS_SIDE_RIGHT, CUBLAS_OP_T);
-        eigen.launch(m, s.h, s.p, s.eps, stream, info + 3);
-        check_info<<<1, 1, 0, stream>>>(s.error, info + 3, 4);
-        check_info<<<1, 1, 0, stream>>>(s.error, info + 4, 4);
-        // From here on H holds the orbitals and P is scratch.
         System solved = s;
-        std::swap(solved.h, solved.p);
+        cudaStreamCaptureStatus capture = cudaStreamCaptureStatusNone;
+        if (m > capture_limit && single_point)
+            ATV_CUDA_CHECK(cudaStreamIsCapturing(stream, &capture));
+        if (m > capture_limit && (!single_point || capture != cudaStreamCaptureStatusNone))
+        {
+            resident.launch(m, s.h, s.p, s.eps, stream, info + 3);
+            std::swap(solved.h, solved.p);
+        }
+        else
+        {
+            ATV_CUDA_CHECK(cudaMemsetAsync(info + 4, 0, sizeof(int), stream));
+            eigen.launch(solver, m, s.h, s.eps, info + 3, stream);
+        }
+        // From here on H holds the orbitals and P is scratch.
         if constexpr (Grad)
             triangular(solved.h, CUBLAS_SIDE_LEFT, CUBLAS_OP_T);
-        occupied_levels<Grad><<<((Grad ? m * o : o) + 255) / 256, 256, 0, stream>>>(solved);
+        occupied_levels<Grad><<<((Grad ? m * o : o) + 255) / 256, 256, 0, stream>>>(solved, info);
         if constexpr (Grad)
         {
             // Recycle the Cholesky storage for W.
@@ -283,9 +316,9 @@ struct GFN0::Workspace
             System density = solved;
             density.w = s.overlap;
             ao_pairs<true><<<orbitals_grid, 128, 0, stream>>>(density, ao);
-            solve(true, stream);
+            solve(true);
             pair_response<<<rows, 128, 0, stream>>>(s, pair);
-            d4_response<<<blocks, 128, 0, stream>>>(s, d4);
+            d4_response<<<rows, 128, 0, stream>>>(s, d4);
         }
         validate<<<blocks, 128, 0, stream>>>(s, Grad);
         publish<<<blocks, 128, 0, stream>>>(s, frame, Grad);
@@ -306,13 +339,15 @@ void GFN0::launch(const LaunchContext& ctx)
 {
     auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     unit_boundary::ElectronicFrame::Scope scope(work_->native, ctx.runtime, ctx.frame);
+    const bool single_point =
+        ctx.at(ATV::evaluate::Phase::evaluate) && !ctx.runtime.md.md_cadence && !ctx.trial_evaluation;
     if (ctx.forces_requested)
     {
-        work_->evaluate<true>(scope.frame(), ctx.runtime.host_box, stream);
+        work_->evaluate<true>(scope.frame(), ctx.runtime.host_box, stream, single_point);
     }
     else
     {
-        work_->evaluate<false>(scope.frame(), ctx.runtime.host_box, stream);
+        work_->evaluate<false>(scope.frame(), ctx.runtime.host_box, stream, single_point);
     }
     scope.publish();
 }
@@ -327,8 +362,9 @@ void GFN0::on_retrieve(const BuildContext& ctx)
                                             "invalid geometry or changed atomic numbers",
                                             "singular EEQ matrix",
                                             "overlap is not positive definite",
-                                            "Jacobi eigensolver did not converge",
-                                            "nonfinite result"};
+                                            "orbital eigensolver did not converge",
+                                            "nonfinite result",
+                                            "register a NeighborList covering every molecular pair without the skin"};
         throw std::runtime_error(std::string("GFN0: ") + failures[error]);
     }
     const auto& s = work_->s;

@@ -39,6 +39,7 @@ class Frame;
 namespace cuda
 {
 
+class Evaluate;
 class NeighborConsumer; // opt-in neighbor protocols (neighbor_protocol.cuh)
 class NeighborProvider;
 class LongRangeParticipant; // opt-in long-range protocol (long_range_protocol.cuh)
@@ -222,6 +223,12 @@ class Component
         }
         return d;
     }
+
+    /// @brief Supply a component's own list for a standalone single point.
+    /// Explicit drivers validate the caller's neighbor provider.
+    /// @param pass One-pass driver owned by the helper.
+    /// @param frame Geometry in run units.
+    virtual void register_standalone_neighbors(Evaluate& /*pass*/, cpu::Frame& /*frame*/) {}
 
     /// @brief Typed accessor for the consumer side of the opt-in
     ///        neighbor protocol (mirrors

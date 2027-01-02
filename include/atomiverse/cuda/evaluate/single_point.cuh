@@ -15,13 +15,13 @@
 /// components, construct a `cuda::Evaluate` directly and add them yourself.
 #pragma once
 
+#include <concepts>
+
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
 
-namespace ATV
-{
-namespace cuda
+namespace ATV::cuda
 {
 
 /// @brief Run a single-pass CUDA evaluation with one evaluator component.
@@ -41,18 +41,20 @@ void single_point(cpu::Frame& frame, Evaluator& evaluator, ATV::evaluate::Phase 
                                      ? ATV::units::frame_style(frame)
                                      : ATV::units::Style::metal);
     eval.set_units(ATV::units::style_name(style));
-    eval.on(phase).add_ref(evaluator); // lvalue borrow — caller retains
-    eval.build();
+    auto run = [&](cpu::Frame& work) {
+        if constexpr (std::derived_from<Evaluator, Component>)
+            static_cast<Component&>(evaluator).register_standalone_neighbors(eval, work);
+        eval.on(phase).add_ref(evaluator);
+        eval.run(work);
+    };
     if (ATV::units::has_frame_units(frame) && ATV::units::frame_profile(frame) == "electronic")
     {
-        auto prepared = ATV::units::convert(frame, ATV::units::style_name(style));
-        eval.run(prepared);
-        auto restored = ATV::units::convert(std::move(prepared), "electronic");
-        ATV::units::publish_electronic_results(restored, frame);
+        ATV::units::evaluate_in(frame, ATV::units::style_name(style), run);
     }
     else
-        eval.run(frame);
+    {
+        run(frame);
+    }
 }
 
-} // namespace cuda
-} // namespace ATV
+} // namespace ATV::cuda

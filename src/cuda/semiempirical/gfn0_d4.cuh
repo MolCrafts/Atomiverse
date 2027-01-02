@@ -123,27 +123,27 @@ __device__ double d4_en(double eni, double enj)
 
 __global__ void d4_setup(System s, D4Atom* a)
 {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const int i = blockIdx.x * 4 + threadIdx.x / kPairWidth;
+    const int lane = warp::lane();
     if (i >= s.n)
         return;
     auto& ai = a[i];
     const std::size_t ld = s.n + 1;
     double cn = 0.0;
     double raw = 0.0;
-    for (int j = 0; j < s.n; ++j)
+    for (int index = lane; index < s.counts[i]; index += kPairWidth)
     {
-        if (i == j)
-            continue;
+        const int j = s.partners[i * s.n + index];
         const auto& aj = a[j];
         const double r2 = PairDistance(s, i, j).r2;
         if (r2 == 0.0 || !isfinite(r2))
         {
             atomicCAS(s.error, 0, 1);
-            s.jd[i + j * ld] = 0.0;
+            s.jd[i * ld + j] = 0.0;
             continue;
         }
         const double r = sqrt(r2);
-        s.jd[i + j * ld] = erf(sqrt(r2 / (ai.rad2 + aj.rad2))) / r;
+        s.jd[i * ld + j] = erf(sqrt(r2 / (ai.rad2 + aj.rad2))) / r;
         if (r2 > 30.0 * 30.0 || r2 < 1.e-12)
             continue;
         const double rc = ai.rcov + aj.rcov;
@@ -152,6 +152,10 @@ __global__ void d4_setup(System s, D4Atom* a)
         if (r2 <= 25.0 * 25.0)
             raw += c;
     }
+    cn = pair_sum(cn);
+    raw = pair_sum(raw);
+    if (lane != 0)
+        return;
     ai.cn = cn;
     const double cut = log(1.0 + exp(8.0)) - log(1.0 + exp(8.0 - raw));
     constexpr double eps = 1.e-14;
@@ -227,7 +231,8 @@ __global__ void d4_weights(System s, D4Atom* a)
 template <bool Grad>
 __global__ void d4_energy(System s, D4Atom* a, const D4Table* table)
 {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const int i = blockIdx.x * 4 + threadIdx.x / kPairWidth;
+    const int lane = warp::lane();
     if (i >= s.n || *s.error)
         return;
     const auto& ai = a[i];
@@ -235,10 +240,9 @@ __global__ void d4_energy(System s, D4Atom* a, const D4Table* table)
     double dedcn = 0.0;
     double dedq = 0.0;
     double g[3]{};
-    for (int j = 0; j < s.n; ++j)
+    for (int index = lane; index < s.counts[i]; index += kPairWidth)
     {
-        if (i == j)
-            continue;
+        const int j = s.partners[i * s.n + index];
         const PairDistance p(s, i, j);
         if (p.r2 > 60.0 * 60.0 || p.r2 < 1.e-24)
             continue;
@@ -278,15 +282,19 @@ __global__ void d4_energy(System s, D4Atom* a, const D4Table* table)
                 g[k] += pref * p.d[k];
         }
     }
-    atomicAdd(s.energy, 0.5 * energy);
+    energy = pair_sum(energy);
+    if (lane == 0)
+        atomicAdd(s.energy, 0.5 * energy);
     if constexpr (Grad)
     {
-        a[i].dedcn = dedcn;
-        s.ad[i] = dedq;
-        if (i == 0)
-            s.ad[s.n] = 0.0;
-        for (int k = 0; k < 3; ++k)
-            s.grad[k * s.n + i] += g[k];
+        dedcn = pair_sum(dedcn);
+        dedq = pair_sum(dedq);
+        if (lane == 0)
+        {
+            a[i].dedcn = dedcn;
+            s.ad[i] = dedq;
+        }
+        add_pair_gradient(s, i, g);
     }
 }
 
@@ -294,15 +302,15 @@ __global__ void d4_energy(System s, D4Atom* a, const D4Table* table)
 // lambda^T (d(rhs) - dJ q). Only the CN derivatives have finite range.
 __global__ void d4_response(System s, D4Atom* a)
 {
-    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const int i = blockIdx.x * 4 + threadIdx.x / kPairWidth;
+    const int lane = warp::lane();
     if (i >= s.n || *s.error)
         return;
     const auto& ai = a[i];
     double g[3]{};
-    for (int j = 0; j < s.n; ++j)
+    for (int index = lane; index < s.counts[i]; index += kPairWidth)
     {
-        if (i == j)
-            continue;
+        const int j = s.partners[i * s.n + index];
         const PairDistance p(s, i, j);
         if (p.r2 < 1.e-24)
             continue;
@@ -324,6 +332,5 @@ __global__ void d4_response(System s, D4Atom* a)
         for (int k = 0; k < 3; ++k)
             g[k] += dedr / r * p.d[k];
     }
-    for (int k = 0; k < 3; ++k)
-        s.grad[k * s.n + i] += g[k];
+    add_pair_gradient(s, i, g);
 }

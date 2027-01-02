@@ -73,16 +73,14 @@ __global__ void ao_pairs(System s, const Orbital* ao)
     const int group = threadIdx.x / width;
     const int lane = threadIdx.x % width;
     const int mu = blockIdx.y;
-    const int nu = blockIdx.x * 4 + group;
-    if (nu > mu)
-        return;
     // On invalid input give the unconditional library calls a benign
     // identity metric. The sticky device fault suppresses publication.
     if (*s.error)
     {
         if constexpr (!Grad)
         {
-            if (lane == 0)
+            const int nu = blockIdx.x * 4 + group;
+            if (lane == 0 && nu <= mu)
             {
                 s.overlap[mu * s.m + nu] = s.overlap[nu * s.m + mu] = (mu == nu);
                 s.h[mu * s.m + nu] = s.h[nu * s.m + mu] = 0;
@@ -91,9 +89,14 @@ __global__ void ao_pairs(System s, const Orbital* ao)
         return;
     }
     const auto& u = ao[mu];
-    const auto& v = ao[nu];
     const int i = u.atom;
-    const int j = v.atom;
+    // Each listed s/p center supplies at most four orbitals, one per
+    // warp. The last entry is the on-site block, including its diagonal.
+    const int j = s.partners[i * s.n + blockIdx.x];
+    const int nu = s.first_ao[j] + group;
+    if (nu >= s.first_ao[j + 1] || nu > mu)
+        return;
+    const auto& v = ao[nu];
     const auto ij = static_cast<std::size_t>(mu) * s.m + nu;
     const auto ji = static_cast<std::size_t>(nu) * s.m + mu;
     if (i == j)

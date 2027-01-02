@@ -1,5 +1,6 @@
 #pragma once
 
+#include "atomiverse/cuda/component/neighbor_protocol.cuh"
 #include "atomiverse/cuda/component/semiempirical.cuh"
 #include <memory>
 
@@ -8,7 +9,10 @@ namespace ATV::cuda::semiempirical
 /// @brief Closed-shell molecular GFN0-xTB for H/C/N/O.
 /// Publishes energy and requested analytic forces in the run units and replaces
 /// the Frame charges with Hamiltonian EEQ charges, including on energy-only calls.
-class GFN0 final : public Semiempirical
+/// On a driver, register a NeighborList covering the largest unwrapped
+/// separation at every geometry, without counting the skin. Both charge
+/// solves need every partner. Standalone calls register this list internally.
+class GFN0 final : public Semiempirical, public NeighborConsumer
 {
   public:
     /// @brief Construct a non-iterative GFN0 evaluator.
@@ -23,6 +27,10 @@ class GFN0 final : public Semiempirical
     /// @return Charge [e].
     [[nodiscard]] int charge() const { return charge_; }
 
+    /// @brief Require the driver's full cluster list. @return This consumer.
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    /// @brief EEQ has no fixed cutoff. @return Zero, coverage is checked per geometry.
+    [[nodiscard]] double neighbor_cutoff() const override { return 0.; }
     [[nodiscard]] std::string name() const override { return "gfn0"; }
     [[nodiscard]] bool graph_capturable() const override { return true; }
     void build(const BuildContext& /*ctx*/) override;
