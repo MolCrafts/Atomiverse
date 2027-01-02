@@ -28,6 +28,7 @@ ChelpgCharges = _cpp.ChelpgCharges
 ComplexGHF = _cpp.ComplexGHF
 CPCM = _cpp.CPCM
 D4 = _cpp.D4
+DensityGrid = _cpp.DensityGrid
 DHF = _cpp.DHF
 DirectRPA = _cpp.DirectRPA
 DirectRPAResult = _cpp.DirectRPAResult

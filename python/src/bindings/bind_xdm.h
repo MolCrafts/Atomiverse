@@ -7,9 +7,9 @@
 #include "basis_names.h"
 #include "molpy_frame_bridge.h"
 #include "result_array.h"
+#include "scf_geometry.h"
 #include <algorithm>
 #include <cmath>
-#include <limits>
 #include <nanobind/ndarray.h>
 #include <nanobind/stl/string.h>
 #include <nanobind/stl/vector.h>
@@ -79,18 +79,10 @@ void bind_xdm(nb::module_& m)
                     throw std::runtime_error("XDM requires a converged RKS reference");
                 auto ref = borrow_molpy_frame(frame);
                 auto work = ATV::cpu::from_molpy_for_run(*ref, "electronic");
-                // A rigid translation preserves the AO overlap. Match the solved centers in Frame order too.
                 const ATV::cpu::internal::OpenPositions open(work);
                 const ShellList expected(AtomList(work), method.basis());
-                const auto matches = [](const native::Shell& solved, const native::Shell& current) {
-                    return solved.l == current.l && solved.cart == current.cart && solved.n_prim == current.n_prim &&
-                           std::equal(solved.alpha, solved.alpha + solved.n_prim, current.alpha) &&
-                           std::ranges::equal(solved.center, current.center, [](double center, double stored) {
-                               constexpr double kRounding = std::numeric_limits<ATV::StorageReal>::epsilon();
-                               return std::abs(center - stored) < 1e-8 + kRounding * std::abs(stored);
-                           });
-                };
-                if (!std::ranges::equal(*method.result_handle().shells, expected.shells, matches))
+                if (!std::ranges::equal(*method.result_handle().shells, expected.shells,
+                                        ATV::python::same_molecular_shell))
                     throw std::invalid_argument("XDM requires the RKS geometry and atom order used in the solve");
                 return self.model.calc_energy(work, method.determinant());
             },
