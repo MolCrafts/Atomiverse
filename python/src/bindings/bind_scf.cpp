@@ -79,6 +79,7 @@
 
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/frame/molpy_exchange.h"
 #if defined(ATV_HAS_HF) && defined(ATV_HAS_SEMIEMPIRICAL) && defined(ATV_HAS_POTENTIALS)
 #include "atomiverse/cpu/multiscale/qmmm_mechanical.h"
@@ -1107,7 +1108,8 @@ void bind_scf(nb::module_& m)
            const nb::ndarray<nb::numpy, const double, nb::ndim<3>, nb::c_contig, nb::device::cpu>& rho,
            const std::array<double, 3>& origin, const std::array<double, 3>& lengths, const std::vector<double>& beta) {
             auto ref = borrow_molpy_frame(frame);
-            const auto work = ATV::cpu::from_molpy(*ref);
+            auto work = ATV::cpu::from_molpy(*ref);
+            const ATV::cpu::internal::OpenPositions open(work);
             const auto dims = ATV::python::density_dimensions(std::array{rho.shape(0), rho.shape(1), rho.shape(2)});
             const auto count = rho.size();
             const ATV::cpu::DensityGrid grid{
@@ -1123,6 +1125,7 @@ void bind_scf(nb::module_& m)
         nb::arg("frame"), nb::arg("rho").noconvert(), nb::arg("origin"), nb::arg("lengths"), nb::arg("beta"),
         "Return Gaussian Hirshfeld charges as a new float64 vector in Frame order and charge units. "
         "The molpy.Frame needs units_style, x, y, z and atomic_number and stays unchanged. "
+        "Image flags unwrap the nuclei as in density_grid. "
         "rho is a C-contiguous float64 array (nx, ny, nz) of spin-summed density in e/bohr³. "
         "The nonperiodic grid starts at origin and excludes origin + lengths (both triples in Å). "
         "Supply a positive finite beta[Z] in bohr⁻² for each species. "
