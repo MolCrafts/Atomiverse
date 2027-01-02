@@ -15,4 +15,6 @@ for file in pkgutil.iter_modules(symmetry.__path__, "symmetry."):
         if name.startswith("test_"):
             if name in globals():
                 raise ValueError(f"Duplicate symmetry test {name} in {file.name}")
+            # This file owns the tests, including when pytest excludes imported tests.
+            value.__module__ = __name__
             globals()[name] = value
