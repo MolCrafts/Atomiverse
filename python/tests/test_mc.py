@@ -73,7 +73,7 @@ _NVT_T_K: float = 300.0
 
 #: frame.meta['energy'] and the handle's own bookkeeping are both AccReal
 #: (double) on either side of the molpy boundary — no narrowing, so the
-#: exact-energy tier applies (same reasoning as test_semiempirical_contract.py).
+#: exact-energy tier applies (same reasoning as semiempirical/test_semiempirical_contract.py).
 _TOL_ENERGY_EV: float = 1.0e-10
 
 # ── NPT case ────────────────────────────────────────────────────────

@@ -14,7 +14,7 @@ no optional build flag (AM1 ships on every wheel):
   enough to run interactively yet giving real partial charges.
 
 The geometry is the tetrahedral CH4 the MOPAC AM1 pin was taken at (H at
-±0.629118 Å per axis, i.e. C-H = 1.0897 Å); ``python/tests/test_am1.py``
+±0.629118 Å per axis, i.e. C-H = 1.0897 Å); ``python/tests/semiempirical/test_am1.py``
 grades these same charges against that pinned MOPAC reference. This script
 only checks the physics that must hold for any neutral closed-shell
 molecule, so it stays a demonstration and not a second copy of the pin.

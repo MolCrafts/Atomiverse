@@ -122,7 +122,7 @@ class TestGFN0:
 # xtb 6.8.0, XYZ in Å, --gfn 0 --grad --chrg Q --uhf (M-1) --etemp 0 --acc 1 --json --norestart.
 # gradient SCF energy and negative derivatives converted with 27.211386245988 eV/Eh
 # and 1.8897261245650618 Bohr/Å. Charges are xtbout.json partial charges.
-_GFN0_PS = [json.loads(line) for line in (Path(__file__).parent / "data/gfn0_ps.jsonl").read_text().splitlines()]
+_GFN0_PS = [json.loads(line) for line in (Path(__file__).parents[1] / "data/gfn0_ps.jsonl").read_text().splitlines()]
 
 
 @pytest.mark.parametrize("pin", [p for p in _GFN0_PS if p["case"] in ("ps", "ps_plus")], ids=lambda p: p["case"])

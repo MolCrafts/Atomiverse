@@ -18,7 +18,7 @@ from _semiempirical import _gfn_frame
 # --gfn 1 --grad --chrg 0 --uhf 0 --etemp 300 --acc 0.0001 --iterations 500 --norestart --json
 # xtbout.json total energy (Eh), partial charges, fractional occupation and
 # gradient file (-Eh/Bohr), converted with 27.211386245988 eV/Eh and 1.8897261245650618 Bohr/Å.
-_GFN1_PS = [json.loads(line) for line in (Path(__file__).parent / "data/gfn1_ps.jsonl").read_text().splitlines()]
+_GFN1_PS = [json.loads(line) for line in (Path(__file__).parents[1] / "data/gfn1_ps.jsonl").read_text().splitlines()]
 
 
 @pytest.mark.parametrize("pin", _GFN1_PS, ids=lambda p: p["case"])
@@ -45,7 +45,9 @@ def test_gfn1_phosphorus_sulfur(pin):
 # xtb 6.8.0 (103e542), neutral singlets at 300 K. Each row gives the command and XYZ in Å.
 # xtbout.json total energy in Eh, partial charges in e, orbital energies in eV and fractional
 # occupation. Negate the gradient and convert with 27.211386245988 eV/Eh and 1.8897261245650618 Bohr/Å.
-_GFN1_F_CL = [json.loads(line) for line in (Path(__file__).parent / "data/gfn1_f_cl.jsonl").read_text().splitlines()]
+_GFN1_F_CL = [
+    json.loads(line) for line in (Path(__file__).parents[1] / "data/gfn1_f_cl.jsonl").read_text().splitlines()
+]
 
 
 @pytest.mark.parametrize("pin", _GFN1_F_CL, ids=lambda p: p["case"])

@@ -38,7 +38,7 @@ def test_gfn1_bond_orders():
 
 
 _GFN1_OPEN_SHELL = [
-    json.loads(line) for line in (Path(__file__).parent / "data/gfn1_open_shell.jsonl").read_text().splitlines()
+    json.loads(line) for line in (Path(__file__).parents[1] / "data/gfn1_open_shell.jsonl").read_text().splitlines()
 ]
 
 
