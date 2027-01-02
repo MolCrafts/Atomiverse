@@ -206,6 +206,26 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Cartesian components [V/Å], zero by default.
     [[nodiscard]] const std::array<double, 3>& electric_field() const { return electric_field_; }
 
+    /// @brief Add fixed electron potential energies to molecular SCC, independently of the uniform field.
+    /// Use current Frame row order and resample after moving or reordering atoms. Negative values attract electrons.
+    /// @param potential One value per atom [eV], or std::nullopt to clear both arrays.
+    /// @param gradient Cartesian derivatives [eV/Å], required for forces and stress. Omit for energy only.
+    /// @throws std::invalid_argument for empty, mismatched or nonfinite samples, lattice or LC coupling.
+    void set_external_potential(std::optional<std::vector<StorageReal>> potential,
+                                std::optional<std::vector<std::array<StorageReal, 3>>> gradient = std::nullopt);
+    /// @brief Fixed electron potential energies in Frame row order.
+    /// @return Samples [eV], empty optional when disabled.
+    [[nodiscard]] const std::optional<std::vector<StorageReal>>& external_potential() const
+    {
+        return external_potential_;
+    }
+    /// @brief Spatial derivatives of the sampled potential.
+    /// @return Cartesian rows [eV/Å], empty optional when omitted.
+    [[nodiscard]] const std::optional<std::vector<std::array<StorageReal, 3>>>& external_potential_gradient() const
+    {
+        return external_potential_gradient_;
+    }
+
     /// @brief Set the Ewald sum of the periodic \(\gamma\). A cluster has none.
     ///
     /// The energy does not depend on the cutoff, which only moves work between
@@ -639,6 +659,8 @@ class DFTB2 : public cpu::Semiempirical,
     int multiplicity_;
     double electronic_temperature_;
     std::array<double, 3> electric_field_{};
+    std::optional<std::vector<StorageReal>> external_potential_;
+    std::optional<std::vector<std::array<StorageReal, 3>>> external_potential_gradient_;
     double ewald_cutoff_ = 10.0;
     double ewald_accuracy_ = 1e-8;
     std::optional<Dispersion> dispersion_;

@@ -2,9 +2,7 @@
 /// @brief AM1 concrete method.
 #pragma once
 
-#include <memory>
 #include <string_view>
-#include <utility>
 
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -80,7 +78,7 @@ class AM1 : public NddoMethod, public cpu::QmEvaluator
     AM1Result& calc_forces(cpu::Frame& frame);
 
     /// @brief Results of the most recent evaluation, including a nested call.
-    /// @return A borrowed result with no dipole until an evaluation succeeds.
+    /// @return A borrowed result with no dipole and empty orbital arrays before a successful evaluation.
     const AM1Result& last_result() const;
     /// @brief Has `build()` sized the engine for an atom set?
     bool built() const noexcept;
@@ -114,9 +112,7 @@ class AM1 : public NddoMethod, public cpu::QmEvaluator
 
   private:
     void validate_nested_() const override;
-    void sync_engine_();
     bool sto6g_;
-    std::unique_ptr<NDDOSolver> engine_;
 };
 
 } // namespace ATV::cpu::semiempirical

@@ -70,7 +70,7 @@ const DftbElementRow& element_row(int z)
 struct DFTB0::Workspace
 {
     explicit Workspace(const Frame& f, const DFTB0& method);
-    [[nodiscard]] int update_basis(const Frame& f, int charge);
+    [[nodiscard]] int update_basis(const Frame& f, const DFTB0& method);
     void solve(const Frame& f, bool want_forces);
     template <class Element>
     void solve_cluster(const internal::DftbImages& images, const std::vector<const Element*>& elements,
@@ -80,7 +80,7 @@ struct DFTB0::Workspace
     void assemble(const Frame& f);
     void analytic_forces(const Frame& f);
 
-    int n_at = 0, n_ao = 0, n_occ = 0;
+    int n_at = 0, n_ao = 0, n_occ = 0, electrons = 0;
     std::vector<int> ao0;
     std::vector<const DftbElementRow*> el;
     linalg::RealMatrix H0, S, P, W;
@@ -206,23 +206,25 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
         el.resize(n_at);
     }
     ao0.resize(n_at + 1, 0);
-    n_occ = update_basis(f, method.charge());
+    electrons = update_basis(f, method);
     n_ao = ao0.back();
     charges.resize(n_at);
     fx.resize(n_at);
     fy.resize(n_at);
     fz.resize(n_at);
+    const double width = method.electronic_temperature() * units::kB_ev_per_k;
     if (method.boundary() == DftbBoundary::lattice)
     {
-        lattice = std::make_unique<internal::Dftb0Lattice>(el, threeob, ao0, n_occ, method.k_points());
+        if (method.electronic_temperature() > 0. && width == 0.)
+            throw std::invalid_argument("DFTB0: electronic_temperature is too small to represent kT");
+        lattice = std::make_unique<internal::Dftb0Lattice>(el, threeob, ao0, electrons, method.k_points(), width);
     }
     const auto n = static_cast<std::size_t>(n_ao);
-    if (method.electronic_temperature() > 0)
-    {
-        const double width = method.electronic_temperature() * units::kB_ev_per_k * units::kEvInHartree;
-        filling.emplace(n_ao, n_occ, internal::Gfn1Filling::HartreeWidth{width});
-    }
-    else
+    if (!lattice || method.electronic_temperature() == 0.)
+        n_occ = electrons / 2;
+    if (!lattice && method.electronic_temperature() > 0)
+        filling.emplace(n_ao, n_occ, internal::Gfn1Filling::HartreeWidth{width * units::kEvInHartree});
+    if (method.electronic_temperature() == 0.)
     {
         const auto points = lattice ? lattice->bands().size() : 1;
         integer_occupations.resize(points * n);
@@ -270,10 +272,10 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
 
 // A neighbour rebuild can reorder rows after build. The lattice solver
 // references these vectors, so refresh them in place and retain its storage.
-int DFTB0::Workspace::update_basis(const Frame& f, int charge)
+int DFTB0::Workspace::update_basis(const Frame& f, const DFTB0& method)
 {
     const auto type = f.span(kAtom_atomic_number);
-    std::int64_t n_elec = -static_cast<std::int64_t>(charge);
+    std::int64_t n_elec = -static_cast<std::int64_t>(method.charge());
     for (int a = 0; a < n_at; ++a)
     {
         if (!threeob.empty())
@@ -291,9 +293,9 @@ int DFTB0::Workspace::update_basis(const Frame& f, int charge)
     }
     if (n_elec <= 0 || n_elec > std::int64_t{2} * ao0.back())
         throw std::invalid_argument("DFTB0: charge must leave a positive electron count within the basis capacity");
-    if (n_elec % 2)
+    if (n_elec % 2 && (method.boundary() == DftbBoundary::cluster || method.electronic_temperature() == 0.))
         throw std::invalid_argument("DFTB0: odd electron count after charge requires an open shell");
-    return static_cast<int>(n_elec / 2);
+    return static_cast<int>(n_elec);
 }
 
 /// Non-SCC total energy and occupied eigenvectors at the current geometry.
@@ -784,12 +786,12 @@ DFTB0::DFTB0(DftbBoundary boundary, DftbSkSet sk_set, int charge, double electro
         throw std::invalid_argument("DFTB0: nonzero charge requires boundary=cluster");
     if (!std::isfinite(electronic_temperature) || electronic_temperature < 0.)
         throw std::invalid_argument("DFTB0: electronic_temperature must be finite and >= 0 K");
-    if (electronic_temperature > 0 && boundary == DftbBoundary::lattice)
-        throw std::invalid_argument("DFTB0: Fermi filling requires boundary=cluster");
     if (sk_set != DftbSkSet::MioSketch && sk_set != DftbSkSet::ThreeOb)
         throw std::invalid_argument("DFTB0: invalid Slater-Koster set");
     if (boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice)
         throw std::invalid_argument("DFTB0: invalid boundary");
+    if (boundary == DftbBoundary::lattice && sk_set == DftbSkSet::ThreeOb && electronic_temperature > 0.)
+        throw std::invalid_argument("DFTB0: 3ob Fermi filling requires boundary=cluster");
     if (boundary == DftbBoundary::lattice)
         lattice_rows_ = std::make_unique<LatticeRows>(sk_set);
 }
@@ -844,6 +846,8 @@ std::span<const double> DFTB0::last_occupations() const
 {
     if (!workspace_ || !std::isfinite(last_energy()))
         return {};
+    if (workspace_->lattice && workspace_->lattice->filling())
+        return workspace_->lattice->filling()->occupations();
     return workspace_->filling ? workspace_->filling->occupations() : workspace_->integer_occupations;
 }
 
@@ -851,17 +855,23 @@ double DFTB0::last_electron_count() const
 {
     if (last_occupations().empty())
         return 0.;
+    if (workspace_->lattice && workspace_->lattice->filling())
+        return workspace_->lattice->filling()->electron_count();
     if (workspace_->filling)
     {
         const auto occ = last_occupations();
         return std::accumulate(occ.begin(), occ.end(), 0.);
     }
-    return 2. * workspace_->n_occ;
+    return workspace_->electrons;
 }
 
 double DFTB0::last_entropy() const
 {
-    return workspace_ && workspace_->filling && std::isfinite(last_energy()) ? workspace_->filling->entropy() : 0.;
+    if (last_occupations().empty())
+        return 0.;
+    if (workspace_->lattice && workspace_->lattice->filling())
+        return workspace_->lattice->filling()->entropy();
+    return workspace_->filling ? workspace_->filling->entropy() : 0.;
 }
 
 double DFTB0::last_internal_energy() const
@@ -898,7 +908,7 @@ DFTB0& DFTB0::operator=(DFTB0&&) noexcept = default;
 void DFTB0::prepare_(const Frame& frame, bool allow_resize)
 {
     if (!workspace_ || frame.nlocal() != workspace_->n_at ||
-        workspace_->update_basis(frame, charge_) != workspace_->n_occ || workspace_->ao0.back() != workspace_->n_ao)
+        workspace_->update_basis(frame, *this) != workspace_->electrons || workspace_->ao0.back() != workspace_->n_ao)
     {
         if (!allow_resize)
             throw std::invalid_argument("DFTB0: basis dimensions changed, rebuild the driver before launch");
@@ -1003,7 +1013,9 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
     {
         work.solve(frame, want_forces);
     }
-    const double ts = work.filling ? work.filling->ts_eh() * units::kHartreeInEv : 0.;
+    double ts = work.filling ? work.filling->ts_eh() * units::kHartreeInEv : 0.;
+    if (work.lattice && work.lattice->filling())
+        ts = work.lattice->filling()->width() * work.lattice->filling()->entropy();
     set_energy_ev_(work.energy - ts);
     mutable_charges_() = workspace_->charges;
     accept_results_(frame);

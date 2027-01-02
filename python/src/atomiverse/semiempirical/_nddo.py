@@ -20,6 +20,16 @@ def AM1(
 ):
     """Construct AM1 with spin multiplicity 2S+1.
 
+    For AM1, RM1, MNDO and PM3, calc_energy(frame) returns a snapshot.
+    After calc_forces(frame), use last_result() on the local CPU method.
+    Closed shells report ascending orbital_energies_ev, occupations [e]
+    and homo_lumo_gap_ev. Energies stay in eV. Open-shell AM1 prefixes
+    each name with alpha_ or beta_. Each array access returns a copy.
+    Unavailable channels have empty arrays. Gaps are NaN without both
+    occupied and empty levels. After a rejected Frame or failed solve,
+    last_result() reports empty orbital arrays, NaN gaps and NaN heat
+    of formation. Earlier snapshots remain valid.
+
     Use multiplicity=2 for a doublet or 3 for a triplet. Standalone run
     and forces solve separate spin densities above multiplicity 1, with
     the density tolerance capped at 1e-13. CUDA requires neutral, isolated CHNO in
@@ -52,7 +62,7 @@ def MNDO(
     *,
     device: str = "cpu",
 ):
-    """Construct native MNDO; CUDA supports neutral closed-shell CHNO."""
+    """Construct MNDO with the orbital result fields described under AM1."""
     return backend_type(device, "MNDO", "_CudaMNDO")(charge, multiplicity)
 
 

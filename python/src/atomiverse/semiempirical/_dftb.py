@@ -2,7 +2,8 @@
 
 from atomiverse._binding import _cpp
 
-#: Non-SCC mio or threeob for closed-shell CHNO molecules, ions and neutral insulating lattices at 0 K.
+#: Non-SCC DFTB for CHNO molecules, ions and neutral 3-D lattices.
+#: At 0 K, mio and threeob lattices need a gap. Thermal lattice filling uses mio.
 DFTB0 = _cpp.DFTB0
 
 #: SCC-DFTB2 for H/C/N/O — Elstner et al., Phys. Rev. B 58, 7260 (1998).

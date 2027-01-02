@@ -37,7 +37,7 @@ void GFN1::set_solvation(std::optional<Solvation> model)
         const bool original = *gbsa == named;
         named.dielectric = fit.dielectric;
         named.probe_radius = fit.probe_angstrom;
-        named.radii.erase(9); // GFN1 has no fluorine basis.
+        named.radii.erase(9); // The GFN1 solvent fit excludes fluorine.
         if (!original && *gbsa != named)
             throw std::invalid_argument("GFN1: use the fitted GBSA parameters without changes");
         *gbsa = std::move(named);

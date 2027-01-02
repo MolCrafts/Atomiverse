@@ -85,6 +85,11 @@ class NDDOSolver : public ATV::semiempirical::NddoControls
     /// published residuals. Throws for non-finite energy or missing parameters.
     void scf_check();
 
+    /// @brief Diagonalize the accepted F(P) after any force relaxation.
+    void compute_orbitals();
+    /// @brief Withdraw the current result without losing the accepted density.
+    void invalidate_result() noexcept;
+
     /// @brief Accept current converged density as the next normal solve's guess.
     /// Called only after the complete method operation succeeds; initial-force
     /// preparation and rejected or exploratory trials must not call this.
@@ -106,14 +111,6 @@ class NDDOSolver : public ATV::semiempirical::NddoControls
     /// @brief Max |F P - P F| of the last Fock build [eV]; the DIIS residual.
     /// @return Commutator norm, or +∞ before the first `scf_fock`.
     [[nodiscard]] double commutator_residual() const { return scf_commutator_; }
-
-    /// @brief Invalidate the current evaluation without losing the accepted density.
-    void invalidate_result() noexcept
-    {
-        result_.converged = false;
-        result_.dipole_debye.reset();
-        result_.forces_ev_a.clear();
-    }
 
     /// @brief Mutable result of the SCF in progress or just finished.
     ATV::semiempirical::NDDOResult& result() { return result_; }

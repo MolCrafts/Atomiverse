@@ -37,6 +37,16 @@ class NDDODiagonalizer
     /// @throws std::runtime_error for unbuilt state, non-finite data, or solver failure.
     void diagonalize_packed(const std::vector<double>& packed, std::vector<double>& coefficients_row_major);
 
+    /// @brief Final spectrum of a single physical Fock matrix. Discards retained eigenvectors.
+    /// @param packed Symmetric Fock lower triangle [eV].
+    /// @param occupied Number of occupied levels, from zero to the matrix dimension.
+    /// @param electrons_per_level Two for restricted orbitals, one per spin otherwise [e].
+    /// @param energies Ascending orbital energies [eV]. Reuses reserved storage.
+    /// @param occupations Electron count for each level [e]. Reuses reserved storage.
+    /// @return LUMO minus HOMO [eV], or NaN for an empty or full channel.
+    double spectrum_packed(const std::vector<double>& packed, int occupied, int electrons_per_level,
+                           std::vector<double>& energies, std::vector<double>& occupations);
+
     /// @brief One BLAS-3 pseudo-diagonalization step: rotate the orbitals of
     ///        the previous solve by first-order occupied-virtual mixing κ_ia =
     ///        F_ia / (ε_i − ε_a) in that orbital basis, then re-orthonormalize
@@ -56,6 +66,7 @@ class NDDODiagonalizer
                                    std::vector<double>& coefficients_row_major);
 
   private:
+    void solve_packed_(const std::vector<double>& packed, char job, std::vector<double>& energies);
     void publish_row_major_(std::vector<double>& coefficients_row_major) const;
 
     int n_ = 0;

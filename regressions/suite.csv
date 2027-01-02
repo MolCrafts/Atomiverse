@@ -88,6 +88,9 @@ scf.wb97m-v,dft/ωb97m-v-ωb97m-no-vv10
 semiempirical.am1,semiempirical/am1
 semiempirical.am1-dipole,semiempirical/nddo-molecular-dipole
 semiempirical.am1-displacements,semiempirical/fd-hessian-via-vib-hessian
+semiempirical.am1-doublet-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
+semiempirical.am1-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
+semiempirical.am1-triplet-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
 semiempirical.dftb0,semiempirical/dftb0
 semiempirical.dftb2,semiempirical/dftb2-scc
 semiempirical.dftb2-bands,semiempirical/dftb2-fixed-density-band-path
@@ -110,6 +113,7 @@ semiempirical.gfn0-images,semiempirical/gfn0
 semiempirical.gfn0-neighbors,semiempirical/gfn0
 semiempirical.gfn1,semiempirical/gfn1
 semiempirical.gfn1-alpb,semiempirical/gfn1-alpb
+semiempirical.gfn1-f-cl,semiempirical/gfn1
 semiempirical.gfn1-gbsa,semiempirical/gfn1-gbsa
 semiempirical.gfn1-periodic,semiempirical/gfn1-periodic
 semiempirical.gfn1-stress,semiempirical/gfn1-periodic-stress
@@ -130,10 +134,13 @@ semiempirical.gfn2-spin-doublet,semiempirical/gfn2-spin-polarization
 semiempirical.ipea,semiempirical/ipea-xtb
 semiempirical.mndo,semiempirical/mndo
 semiempirical.mndo-dipole,semiempirical/nddo-molecular-dipole
+semiempirical.mndo-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
 semiempirical.pm3,semiempirical/pm3
 semiempirical.pm3-dipole,semiempirical/nddo-molecular-dipole
+semiempirical.pm3-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
 semiempirical.rm1,semiempirical/rm1
 semiempirical.rm1-dipole,semiempirical/nddo-molecular-dipole
+semiempirical.rm1-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
 potentials.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline
 semiempirical.gfn0-fermi,semiempirical/gfn0-fractional-occupations
 semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells
@@ -199,6 +206,7 @@ scf.uhf-stability,hartree-fock/hf-stability-analysis
 path.dimer,optimization/dimer
 fem.tet4-nodal,finite-elements/linear-tetrahedron-4-nodes
 semiempirical.dftb0-periodic,semiempirical/dftb0-periodic
+semiempirical.dftb0-periodic-fermi,semiempirical/dftb0-periodic-fermi-filling
 scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf
 scf.qmmm-electrostatic,multiscale/electrostatic-embedding
 montecarlo.interphase-interchain,sampling/intra-chain-inter-chain-concerted-rotation-for-semicrystalline-interphases
@@ -480,6 +488,7 @@ potentials.improper-cosine-squared,force-fields/cosine-squared-improper
 potentials.hybrid-bonded,force-fields/hybrid-bonded-styles
 scf.gks-multicollinear-pbe,dft/molecular-dft-u-δscf-dft-gks
 semiempirical.dftb2-electron-count,semiempirical/dftb2-valence-electron-count
+semiempirical.dftb2-external-potential,semiempirical/dftb2-atom-resolved-external-potential
 semiempirical.dftb2-fermi-periodic,semiempirical/multi-k-periodic-dftb2
 semiempirical.dftb2-field,semiempirical/dftb2-molecular-electric-field
 semiempirical.dftb2-spin-fermi,semiempirical/dftb2-molecular-fermi-filling

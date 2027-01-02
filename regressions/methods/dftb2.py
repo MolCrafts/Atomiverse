@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import atomiverse as atv
+import numpy as np
 from model import (
     _CRYSTAL,
     _ISOLATED,
@@ -59,6 +60,16 @@ def _dftb2_field():
     method = dftb2("cluster")
     method.set_electric_field((0.04, -0.08, 0.08))
     return method
+
+
+def _dftb2_external_potential(frame, want):
+    # Resample the laboratory potential [eV] at every displaced geometry [Å].
+    x, y, z = (frame["atoms"][axis] for axis in "xyz")
+    v = 0.10 * x - 0.08 * y + 0.06 * z + 0.04 * x * y + 0.03 * (z * z - x * x)
+    g = np.column_stack((0.10 + 0.04 * y - 0.06 * x, -0.08 + 0.04 * x, 0.06 + 0.06 * z))
+    method = dftb2("cluster")
+    method.set_external_potential(v, g)
+    evaluator(lambda: method)(frame, want)
 
 
 def _dftb2_u_kmesh():
@@ -202,6 +213,7 @@ METHODS = [
     Method("dftb2-gbsa", water, evaluator(dftb2_gbsa), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-shell-scc", water, evaluator(dftb2_shell_scc), _ISOLATED, (_SQM,)),
     # Axial strains keep the laboratory field fixed when the cell is put in triangular form.
+    Method("dftb2-external-potential", water_box, _dftb2_external_potential, frozenset({FORCE, STRESS}), (_SQM,), strain="axes"),
     Method("dftb2-field", water_box, evaluator(_dftb2_field), frozenset({FORCE, STRESS}), (_SQM,), strain="axes"),
     Method("dftb2-spin-fermi", _tilted_methylene, evaluator(_dftb2_spin_fermi), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-onsite", water, evaluator(dftb2_onsite), _ISOLATED, (_SQM,)),

@@ -15,9 +15,11 @@ namespace
 template <class Method, class... Base>
 void bind_method(nb::module_& m, const char* name, const char* device)
 {
-    nb::class_<Method, Base...> cls(m, name,
-                                    "GFN1-xTB for H/C/N/O, plus P and S on CPU. The energy is "
-                                    "the electronic Helmholtz free energy.");
+    nb::class_<Method, Base...> cls(
+        m, name,
+        "GFN1-xTB electronic Helmholtz free energy. F and Cl require the cluster boundary "
+        "and vacuum (no GBSA or ALPB). For elements by backend, see the [GFN1 roadmap row]"
+        "(https://molcrafts.github.io/Atomiverse/roadmap/semiempirical/#3-extended-tight-binding-xtb)");
     cls.def_prop_ro("device", [device](const Method&) { return device; })
         .def(nb::init<int, int, double>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1,
              nb::arg("electronic_temperature") = 0.)
@@ -38,7 +40,7 @@ void bind_method(nb::module_& m, const char* name, const char* device)
             .def_prop_ro("boundary", &Method::boundary, "Isolated cluster or neutral periodic cell at Gamma.")
             .def("set_solvation", &Method::set_solvation, nb::arg("model").none(),
                  "Pass GBSA('water') for aqueous GBSA with the GFN1 fit. "
-                 "Use an ALPB solvent during molecular SCC or None for vacuum.")
+                 "Use an ALPB solvent during molecular SCC or None for vacuum. Both fits cover H/C/N/O/P/S.")
             .def_prop_ro("solvation", &Method::solvation, nb::rv_policy::copy,
                          "Independent copy of the solvent model or None for vacuum.")
             .def("last_solvation_energy", &Method::last_solvation_energy,

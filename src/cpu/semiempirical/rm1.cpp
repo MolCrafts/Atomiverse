@@ -1,10 +1,6 @@
-#include "atomiverse/cpu/units/frame.h"
 /// @file src/cpu/semiempirical/rm1.cpp
 #include "atomiverse/cpu/semiempirical/rm1.h"
 #include <stdexcept>
-#include <utility>
-
-#include "atomiverse/core/frame_schema.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -15,26 +11,10 @@ RM1::RM1(int charge, int multiplicity) : NddoMethod(ATV::semiempirical::SemiEmpi
 RM1::~RM1() = default;
 
 // NOLINTNEXTLINE(bugprone-unsafe-to-allow-exceptions): a method that is solving refuses the move
-RM1::RM1(RM1&& other) noexcept(false) : NddoMethod(static_cast<NddoMethod&&>(other)), engine_(std::move(other.engine_))
-{
-}
+RM1::RM1(RM1&& other) noexcept(false) : NddoMethod(static_cast<NddoMethod&&>(other)) {}
 
-void RM1::sync_engine_()
-{
-    discard_evaluation();
-    engine_ = std::make_unique<NDDOSolver>(method(), charge(), multiplicity());
-}
-void RM1::build(const cpu::Frame& reference)
-{
-    if (units::needs_conversion(reference, "electronic"))
-    {
-        auto native = units::convert(reference, "electronic");
-        build(native);
-        return;
-    }
-    sync_engine_();
-    engine_->build(reference);
-}
+void RM1::build(const cpu::Frame& reference) { rebuild_(reference); }
+
 RM1Result& RM1::calc_energy(const cpu::Frame& frame)
 {
     cpu::Frame whole(frame);
@@ -43,13 +23,13 @@ RM1Result& RM1::calc_energy(const cpu::Frame& frame)
 RM1Result& RM1::calc_energy(cpu::Frame& frame)
 {
     publish(frame, /*forces_requested=*/false, /*accumulate=*/false);
-    return engine_->result();
+    return engine()->result();
 }
 
 RM1Result& RM1::calc_forces(cpu::Frame& frame)
 {
     publish(frame, /*forces_requested=*/true, /*accumulate=*/false);
-    return engine_->result();
+    return engine()->result();
 }
 
 void RM1::prepare(const cpu::BuildContext& qm_ctx)
@@ -62,10 +42,10 @@ void RM1::prepare(const cpu::BuildContext& qm_ctx)
 
 void RM1::publish(cpu::Frame& frame, bool forces_requested, bool accumulate)
 {
-    if (!engine_ || !engine_->built())
+    if (!built())
         build(frame);
-    engine_->set_controls(*this);
-    publish_(*engine_, frame, forces_requested, accumulate);
+    engine()->set_controls(*this);
+    publish_(*engine(), frame, forces_requested, accumulate);
 }
 
 void RM1::evaluate(const cpu::LaunchContext& qm_ctx) { publish_in_context_(qm_ctx, /*accumulate=*/false); }
@@ -74,30 +54,30 @@ void RM1::reset_history()
 {
     discard_evaluation();
     clear_results_();
-    if (engine_)
-        engine_->reset_history();
+    if (engine())
+        engine()->reset_history();
 }
 const RM1Result& RM1::last_result() const
 {
-    if (!engine_)
+    if (!engine())
     {
         static RM1Result empty;
         return empty;
     }
-    return engine_->last_result();
+    return engine()->last_result();
 }
-bool RM1::built() const noexcept { return engine_ && engine_->built(); }
-bool RM1::has_density() const noexcept { return engine_ && engine_->has_density(); }
+bool RM1::built() const noexcept { return engine() != nullptr && engine()->built(); }
+bool RM1::has_density() const noexcept { return engine() != nullptr && engine()->has_density(); }
 const NDDOSystem& RM1::system() const
 {
-    if (!engine_)
+    if (!engine())
         throw std::runtime_error("RM1::system before build");
-    return engine_->system();
+    return engine()->system();
 }
 const NDDOScfState& RM1::state() const
 {
-    if (!engine_)
+    if (!engine())
         throw std::runtime_error("RM1::state before build");
-    return engine_->state();
+    return engine()->state();
 }
 } // namespace ATV::cpu::semiempirical

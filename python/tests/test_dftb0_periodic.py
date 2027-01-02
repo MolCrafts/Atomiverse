@@ -186,9 +186,9 @@ def _water(copies=1, wrapped=False):
     return f
 
 
-def _method(case):
+def _method(case, temperature=0.0):
     nx, center = MESHES[case]
-    method = s.DFTB0(boundary=s.DftbBoundary.lattice)
+    method = s.DFTB0(boundary=s.DftbBoundary.lattice, electronic_temperature=temperature)
     method.set_k_points(s.MonkhorstPack((nx, 1, 1), gamma_centered=center))
     return method
 
@@ -203,6 +203,9 @@ def test_calc_forces(case):
     np.testing.assert_allclose(method.last_eigenvalues(), np.reshape(bands, (-1, 6)), atol=1e-5, rtol=0)
     np.testing.assert_allclose(method.last_charges(), q, atol=1e-5, rtol=0)
     assert abs(sum(method.last_charges())) < 1e-7
+    np.testing.assert_array_equal(method.last_occupations(), np.tile([2, 2, 2, 2, 0, 0], len(bands) // 6))
+    assert method.last_entropy() == 0
+    assert method.last_internal_energy() == method.last_energy()
 
 
 @pytest.mark.parametrize("case", PINS)
@@ -255,8 +258,9 @@ def test_calc_energy_reuses_basis_after_box_change():
     assert abs(method.last_energy() - PINS["gamma"][0]) < 1e-5
 
 
-def test_failed_evaluation_clears_results():
-    method = _method("fold3")
+@pytest.mark.parametrize("temperature", [0.0, 30000.0])
+def test_failed_evaluation_clears_results(temperature):
+    method = _method("fold3", temperature)
     frame = _water()
     method.calc_stress(frame)
     frame.meta["energy"] = 42.0
@@ -265,8 +269,9 @@ def test_failed_evaluation_clears_results():
     with pytest.raises(ValueError, match="coincident"):
         method.calc_energy(frame)
     assert frame.meta["energy"] == 42.0
-    assert np.isnan(method.last_energy())
-    assert method.last_charges().size == method.last_eigenvalues().size == 0
+    assert np.isnan([method.last_energy(), method.last_internal_energy()]).all()
+    assert method.last_charges().size == method.last_eigenvalues().size == method.last_occupations().size == 0
+    assert method.last_entropy() == method.last_electron_count() == 0
     np.testing.assert_array_equal(method.last_stress(), np.zeros(6))
 
 
@@ -357,3 +362,53 @@ def test_launch_requires_list_coverage(cutoff):
     driver.set_evaluator(_method("gamma"))
     with pytest.raises(RuntimeError, match=r"[Nn]eighbor"):
         driver.run(frame)
+
+
+def test_thermal_mesh_units_and_reset():
+    frame = _water()
+    method = _method("fold3", 30000.0)
+    assert method.neighbor_cutoff == 0
+    result = method.calc_energy(frame)
+    assert result.converged
+    assert result.energy_ha * 27.211386245988 == pytest.approx(frame.meta["energy"], abs=1e-12)
+    assert method.last_energy() == frame.meta["energy"] < method.last_internal_energy()
+    assert method.last_eigenvalues().shape == (2, 6)
+    occ = method.last_occupations()
+    assert occ.shape == (12,)
+    assert method.last_entropy() > 0
+    internal = method.last_internal_energy()
+    cutoff = method.neighbor_cutoff
+    converted = atv.units.convert(frame, "electron")
+    method.calc_stress(converted)
+    assert method.neighbor_cutoff == pytest.approx(cutoff * L)
+    assert converted.meta["energy"] == pytest.approx(result.energy_ha)
+    assert method.last_internal_energy() * 27.211386245988 == pytest.approx(internal)
+    np.testing.assert_allclose(method.last_occupations(), occ, atol=1e-12, rtol=0)
+    method.set_k_points(s.MonkhorstPack())
+    assert method.neighbor_cutoff == 0
+    assert method.last_entropy() == method.last_electron_count() == 0
+    assert method.last_occupations().size == method.last_eigenvalues().size == method.last_charges().size == 0
+    assert np.isnan([method.last_energy(), method.last_internal_energy()]).all()
+    np.testing.assert_array_equal(method.last_stress(), np.zeros(6))
+    method.calc_energy(frame)
+    assert method.last_occupations().shape == (6,)
+
+
+def test_thermal_driver_publishes_free_energy_and_extensive_virial():
+    frame = _water()
+    direct = _method("fold3", 30000.0)
+    forces = direct.calc_forces(frame)
+    pressure = np.array(direct.calc_stress(frame))
+    mounted = _method("fold3", 30000.0)
+    frame = _water()
+    frame.meta["units_style"] = "metal"
+    driver = atv.Evaluate(units="metal")
+    driver.set_neighbor(atv.neighbor.NeighborList(6.0, 0.3))
+    driver.set_evaluator(mounted)
+    driver.run(frame)
+    assert frame.meta["energy"] == pytest.approx(direct.last_energy(), abs=1e-10)
+    assert mounted.last_internal_energy() == pytest.approx(direct.last_internal_energy(), abs=1e-10)
+    np.testing.assert_allclose(frame.meta["stress"], pressure * np.linalg.det(CELL / L), atol=1e-10, rtol=0)
+    np.testing.assert_allclose(frame["atoms"]["charge"], direct.last_charges(), atol=1e-10, rtol=0)
+    actual = np.column_stack([frame["atoms"]["f" + k] for k in "xyz"])
+    np.testing.assert_allclose(actual, forces, atol=1e-10, rtol=0)

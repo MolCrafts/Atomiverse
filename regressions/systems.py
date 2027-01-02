@@ -246,6 +246,14 @@ def methanoate() -> System:
     )
 
 
+def chlorofluoromethane_gfn1() -> System:
+    """Distorted CH2FCl with off-axis C-Cl and C-F bonds."""
+    return System(
+        np.array([6, 17, 9, 1, 1]),
+        np.array([[0, 0, 0], [0.07, -0.05, 1.82], [1.30, 0.05, -0.46], [-0.52, 0.90, -0.33], [-0.49, -0.88, -0.40]]),
+    )
+
+
 def chlorofluoromethane() -> System:
     """Distorted CH2FCl with off-axis C–F and C–Cl bonds."""
     return System(

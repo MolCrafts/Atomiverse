@@ -513,6 +513,108 @@ def test_electric_field(hydrogen):
         lattice.set_electric_field(field)
 
 
+def test_external_potential_owns_rows_and_preserves_valid_results(hydrogen):
+    method = _cluster()
+    assert method.external_potential is None and method.external_potential_gradient is None
+    potential = np.array([-0.25, 0.125])
+    gradient = np.array([[0.5, -0.25, 0.125], [0.0, 0.0, 0.25]])
+    method.set_external_potential(potential, gradient=gradient)
+    forces = method.calc_forces(hydrogen)
+    energy = method.last_energy()
+    potential[:] = 0
+    gradient[:] = 0
+    method.external_potential[0] = 1
+    method.external_potential_gradient[0][0] = 2
+    with pytest.raises(AttributeError):
+        method.external_potential = None
+    with pytest.raises(AttributeError):
+        method.external_potential_gradient = None
+    for v, g in [
+        ([], None),
+        (None, gradient),
+        (potential, []),
+        (potential, gradient[:1]),
+        ([0, np.inf], None),
+        (potential, [[0, 0, 0], [0, np.nan, 0]]),
+    ]:
+        with pytest.raises(ValueError, match="external potential"):
+            method.set_external_potential(v, g)
+    with pytest.raises(TypeError):
+        method.set_external_potential(potential, [[1, 2], [3, 4]])
+    np.testing.assert_array_equal(method.external_potential, [-0.25, 0.125])
+    np.testing.assert_array_equal(method.external_potential_gradient, [[0.5, -0.25, 0.125], [0.0, 0.0, 0.25]])
+    assert method.last_energy() == energy
+    real = atv.units.convert(hydrogen, "real")
+    kcal = 23.060547830619  # kcal/mol per eV
+    np.testing.assert_allclose(method.calc_forces(real), forces * kcal, rtol=1e-9, atol=1e-10)
+    assert method.last_energy() == pytest.approx(energy * kcal, rel=1e-9)
+
+
+def test_external_potential_energy_only_and_retry(hydrogen):
+    method = _cluster()
+    v = [0.0, 0.0]
+    g = np.zeros((2, 3))
+    method.set_external_potential(v, g)
+    method.calc_forces(hydrogen)
+    method.set_external_potential(v)
+    assert method.external_potential_gradient is None
+    assert np.isnan(method.last_energy())
+    method.calc_energy(hydrogen)
+    energy = method.last_energy()
+    hydrogen["atoms"]["fx"] = np.full(2, 7.0)
+    with pytest.raises(ValueError, match="gradient"):
+        method.calc_forces(hydrogen)
+    assert np.isnan(method.last_energy()) and not method.last_charges().size
+    assert hydrogen.meta["energy"] == energy
+    np.testing.assert_array_equal(hydrogen["atoms"]["fx"], [7.0, 7.0])
+    method.set_external_potential(v, g)
+    assert method.calc_forces(hydrogen).shape == (2, 3)
+    method.set_external_potential(None)
+    assert method.external_potential is None and method.external_potential_gradient is None
+    assert np.isnan(method.last_energy())
+
+
+def test_external_potential_mounted_retry(hydrogen):
+    hydrogen.meta["units_style"] = "metal"
+    hydrogen.meta["energy"] = 23.0
+    hydrogen["atoms"]["fx"] = np.full(2, 13.0)
+    method = _cluster()
+    v = [-0.1, 0.2]
+    method.set_external_potential(v)
+    driver = atv.Evaluate(units="metal").set_evaluator(method)
+    with pytest.raises(ValueError, match="gradient"):
+        driver.run(hydrogen)
+    assert hydrogen.meta["energy"] == 23.0
+    np.testing.assert_array_equal(hydrogen["atoms"]["fx"], [13.0, 13.0])
+    method.set_external_potential(v, np.zeros((2, 3)))
+    driver.run(hydrogen)
+    assert hydrogen.meta["energy"] == method.last_energy()
+    assert not np.any(hydrogen["atoms"]["fx"] == 13.0)
+
+
+def test_external_potential_incompatible_options(hydrogen):
+    v = [0.0, 0.0]
+    with pytest.raises(ValueError, match="cluster"):
+        atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio).set_external_potential(v)
+    method = _cluster()
+    method.set_external_potential(v)
+    with pytest.raises(ValueError, match="LC-DFTB"):
+        method.set_range_separation(0.3)
+    assert method.external_potential == v
+    method.set_external_potential(None)
+    method.set_range_separation(0.3)
+    with pytest.raises(ValueError, match="LC-DFTB"):
+        method.set_external_potential(v)
+    method.set_range_separation(None)
+    u = [0.0] * 96
+    u[1] = 1.0
+    method.set_spin(u_eff=u)
+    method.set_external_potential(v, np.zeros((2, 3)))
+    method.calc_energy(hydrogen)
+    with pytest.raises(ValueError, match="u_eff"):
+        method.calc_forces(hydrogen)
+
+
 def test_mio_phosphine_sulfide():
     xyz = np.array([[0, 0, 0], [0.12, -0.08, 1.94], [1.31, 0.03, -0.53], [-0.62, 1.18, -0.44], [-0.71, -1.11, -0.48]])
     atoms = dict(zip("xyz", xyz.T.copy(), strict=True))

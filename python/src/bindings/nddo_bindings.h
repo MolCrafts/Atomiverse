@@ -38,19 +38,20 @@ void bind_nddo_method(nb::module_& m, const char* name, const char* device, bool
         .def_prop_ro("energy_tol", &Method::energy_tol, "Energy tolerance of the solve [eV].")
         .def_prop_ro("max_iter", &Method::max_iter, "Iteration cap.")
         .def_prop_ro("device", [device](const Method&) { return device; });
-    cls.def("calc_energy", energy, nb::arg("frame"),
+    cls.def("calc_energy", energy, nb::arg("frame").none(),
             "Write energy and charges, keep existing forces, and return the result of the solve.");
     // AM1/RM1 keep their local CPU force entry under the MPI launcher. The
     // other methods and CUDA have no MPI force payload.
-    cls.def("calc_forces", local_forces_in_launcher ? &method_forces<Method> : &local_forces<Method>, nb::arg("frame"),
+    cls.def("calc_forces", local_forces_in_launcher ? &method_forces<Method> : &local_forces<Method>,
+            nb::arg("frame").none(),
             "Write energy, charges and analytic forces; return the (N, 3) "
             "forces in Frame units.");
     if (std::string_view(device) == "cpu")
     {
         cls.def("last_result", &Method::last_result, nb::rv_policy::copy,
                 "Snapshot of the latest evaluation, including a force or nested call. "
-                "If Python Frame conversion fails before evaluation, the previous snapshot stays intact. "
-                "A failed native solve sets converged to False and clears the dipole.");
+                "A rejected Frame or failed solve leaves no dipole, empty orbital arrays, "
+                "NaN gaps and NaN heat of formation.");
     }
     bind_last_results(cls);
     bind_last_scc(cls);

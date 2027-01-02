@@ -757,8 +757,12 @@ PM3, DFTB0, GFN0 and GFN1.
   tolerance.
 - **DFTB** — `DFTB0` (non-SCC), `DFTB2` (SCC) and `DFTB3` (third order) on the
   shipped Slater-Koster tables for H/C/N/O. [Molecular DFTB0](../tutorial/methods/semiempirical-dftb0.md)
-  accepts mio-1-1 (default) and 3ob-3-1 for closed-shell molecules and ions. For insulating cells, see
-  [periodic DFTB0 and bands](../tutorial/methods/semiempirical-dftb0.md#periodic-cells-and-bands).
+  accepts mio-1-1 (default) and 3ob-3-1 for closed-shell molecules and ions. For neutral mio cells,
+  [periodic DFTB0](../tutorial/methods/semiempirical-dftb0.md#periodic-cells-and-bands)
+  requires a global gap above 1e-8 Hartree at 0 K. A positive
+  [electronic temperature](../tutorial/methods/semiempirical-dftb0.md#fermi-filling-at-fixed-electron-count)
+  in kelvin selects one chemical potential across the mesh. Energy, forces
+  and stress then refer to the Mermin free energy.
   DFTB2 supports mio-1-1 and
   [3ob-3-1 for molecules and crystals](../tutorial/methods/semiempirical-dftb2.md#periodic-3ob).
   For [3ob molecular ions](../tutorial/methods/semiempirical-dftb2.md#ionic-3ob),
@@ -839,11 +843,43 @@ Mount an NDDO method directly in the parent phase; its SCF uses the parent's
 Runtime. Standalone `calc_energy(Frame&)` overwrites energy and charges and
 preserves forces; `calc_energy(const Frame&)` updates only the method result;
 `calc_forces(Frame&)` also overwrites the forces. Mounted evaluation adds energy
-and requested forces and writes charges. Failed solves and rejected trials do
-not replace the accepted electronic guess. The CPU methods treat isolated
+and requested forces and writes charges. The CPU methods treat isolated
 molecules without stress. Charged species are supported, and RM1's parameters
 cover H/C/N/O/P/S. `AM1` also solves open shells standalone: pass the
 multiplicity as its second argument.
+
+#### Reading NDDO orbitals
+
+For a closed shell, read `result = method.calc_energy(frame)`. The
+`result.orbital_energies_ev` array lists every valence orbital from lowest to
+highest energy, including empty levels. The matching `result.occupations`
+entries are 2 or 0 electrons. The first zero marks the lowest unoccupied
+orbital (LUMO). The preceding level is the highest occupied orbital (HOMO).
+Their energy difference is `result.homo_lumo_gap_ev`.
+Orbital energies and gaps stay in eV in every Frame unit style.
+
+Standalone open-shell AM1 uses `alpha_` and `beta_` on all three names,
+for example `result.alpha_homo_lumo_gap_ev`. Each spin level holds 1 or 0
+electrons. Each gap uses only levels of that spin. A full or empty channel
+has no frontier pair and its gap is NaN. Unused channels and results from
+producers without orbital output, including launcher energy payloads, have
+empty arrays and NaN gaps. See the [NDDO roadmap](../roadmap/semiempirical.md#1-nddo)
+for availability.
+
+In Python, `calc_forces(frame)` still returns the force array in Frame units.
+Use `method.last_result()` for a snapshot after either call. Each orbital
+array access returns an independent NumPy copy. If Frame import fails or
+the solve fails to converge, `method.last_result().converged` is false.
+Orbital arrays are empty, and the gaps and `heat_of_formation_kcal_mol`
+are NaN. An unfinished SCF can still report its trial energy and iteration
+count. Earlier Python snapshots remain valid. In C++, copy the borrowed
+`NDDOResult` before calling the method again, rebuilding it or resetting
+its history.
+
+The method keeps the last accepted density as the next SCF guess if Frame
+import fails or a rejected trial leaves the orbital layout unchanged.
+Changing an atomic species or the number of atoms can trigger a rebuild
+that clears the density history before the solver rejects the Frame.
 
 The classes in `cuda::semiempirical` have the same standalone calls for neutral
 closed-shell CHNO molecules in FP64, including heat of formation and analytic

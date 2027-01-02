@@ -304,9 +304,12 @@ class TestAM1:
         frame.meta["units_style"] = "invalid"
         with pytest.raises(ValueError, match="unknown style"):
             method.calc_forces(frame)
-        previous = method.last_result()
-        assert previous.converged
-        np.testing.assert_array_equal(previous.dipole_debye, energy.dipole_debye)
+        rejected = method.last_result()
+        assert not rejected.converged
+        assert rejected.dipole_debye is None and rejected.dipole_norm_debye is None
+        assert rejected.orbital_energies_ev.size == 0 and np.isnan(rejected.homo_lumo_gap_ev)
+        assert energy.converged and energy.orbital_energies_ev.size > 0
+        assert np.linalg.norm(energy.dipole_debye) > 1
 
         frame.meta["units_style"] = "real"
         assert method.calc_forces(frame).shape == (3, 3)
@@ -322,6 +325,18 @@ class TestAM1:
         assert method.calc_energy(frame).dipole_debye is not None
         assert forces.converged and forces.dipole_debye is not None
         assert failed.dipole_debye is None
+
+        for entry in (method.calc_energy, method.calc_forces):
+            saved = method.calc_energy(frame)
+            with pytest.raises(TypeError, match=r"expected a molpy\.Frame"):
+                entry(None)
+            rejected = method.last_result()
+            assert not rejected.converged
+            assert rejected.dipole_debye is None and rejected.dipole_norm_debye is None
+            assert rejected.orbital_energies_ev.size == 0 and rejected.occupations.size == 0
+            assert np.isnan(rejected.homo_lumo_gap_ev) and np.isnan(rejected.heat_of_formation_kcal_mol)
+            assert saved.converged and saved.dipole_debye is not None
+            assert saved.orbital_energies_ev.size > 0
 
         nested = factory()
         nested.set_convergence(1e-11, 1e-12)
@@ -565,6 +580,102 @@ def test_hessian_accepts_the_method(name) -> None:
     hessian = driver.run(_make_h2_frame(0.74)).hessian
     assert hessian.shape == (6, 6)
     assert hessian[5, 5] > 1.0
+
+
+class TestNddoOrbitals:
+    @pytest.mark.parametrize("name", ["AM1", "RM1", "MNDO", "PM3"])
+    def test_restricted_snapshots_keep_ev_and_own_their_arrays(self, name):
+        method = getattr(atv.semiempirical, name)()
+        result = method.calc_energy(_make_h2_frame(0.74))
+        levels = result.orbital_energies_ev
+        assert levels.shape == (2,)
+        assert result.homo_lumo_gap_ev == levels[1] - levels[0]
+        np.testing.assert_array_equal(result.occupations, [2, 0])
+        for field in ("orbital_energies_ev", "occupations"):
+            a, b = getattr(result, field), getattr(result, field)
+            assert a.dtype == b.dtype == np.float64
+            assert not np.shares_memory(a, b)
+            a[0] = np.nan
+            np.testing.assert_array_equal(getattr(result, field), b)
+            with pytest.raises(AttributeError):
+                setattr(result, field, b)
+        with pytest.raises(AttributeError):
+            result.homo_lumo_gap_ev = 0.0
+        assert result.alpha_orbital_energies_ev.size == result.beta_orbital_energies_ev.size == 0
+        assert result.alpha_occupations.size == result.beta_occupations.size == 0
+        assert np.isnan(result.alpha_homo_lumo_gap_ev) and np.isnan(result.beta_homo_lumo_gap_ev)
+        frame = _make_h2_frame(0.74)
+        frame.meta["units_style"] = "real"
+        assert method.calc_forces(frame).shape == (2, 3)
+        snapshot = method.last_result()
+        assert snapshot.converged
+        assert not np.array_equal(method.calc_energy(_make_h2_frame(0.88)).orbital_energies_ev, levels)
+        del method
+        np.testing.assert_allclose(snapshot.orbital_energies_ev, levels, rtol=0, atol=1e-10)
+        np.testing.assert_array_equal(result.orbital_energies_ev, levels)
+
+    @pytest.mark.parametrize("charge, multiplicity", [(0, 1), (1, 2)])
+    @pytest.mark.parametrize("entry", ["calc_energy", "calc_forces"])
+    @pytest.mark.parametrize("failure", ["units", "overlap", "iterations"])
+    def test_failed_trial_withdraws_levels_but_keeps_accepted_guess(self, charge, multiplicity, entry, failure):
+        method = atv.semiempirical.AM1(charge=charge, multiplicity=multiplicity)
+        xyz = _c2v_water_coords(0.96, 104.5)
+        original = _make_water_frame(xyz, _BOX_MOPAC)
+        snapshot = method.calc_energy(original)
+        fields = [""] if multiplicity == 1 else ["alpha_", "beta_"]
+        saved = {}
+        for prefix in fields:
+            for suffix in ("orbital_energies_ev", "occupations"):
+                field = prefix + suffix
+                saved[field] = getattr(snapshot, field)
+                assert saved[field].dtype == np.float64 and saved[field].shape == (6,)
+                copy = getattr(snapshot, field)
+                assert not np.shares_memory(copy, saved[field])
+                copy[0] = np.nan
+        heat = snapshot.heat_of_formation_kcal_mol
+        assert np.isfinite(heat)
+        method.set_max_iter(1)
+        moved = xyz.copy()
+        moved[1, 0] = 0.0 if failure == "overlap" else 1.06
+        trial = _make_water_frame(moved, _BOX_MOPAC)
+        if failure == "units":
+            trial.meta["units_style"] = "unknown"
+        with pytest.raises(RuntimeError if failure == "iterations" else ValueError):
+            getattr(method, entry)(trial)
+        failed = method.last_result()
+        assert not failed.converged and method.has_density()
+        assert np.isnan(failed.heat_of_formation_kcal_mol) and np.isnan(method.last_heat_of_formation())
+        assert snapshot.converged and snapshot.heat_of_formation_kcal_mol == heat
+        if failure == "iterations":
+            assert failed.iterations == 1 and failed.total_energy_ev != snapshot.total_energy_ev
+        else:
+            assert failed.iterations == 0 and np.isnan(failed.total_energy_ev)
+            assert np.isnan(failed.energy_ha) and len(failed.mulliken_charges) == 0
+        assert np.isnan(method.last_energy()) and method.last_charges().size == 0
+        for prefix in ("", "alpha_", "beta_"):
+            assert getattr(failed, prefix + "orbital_energies_ev").size == 0
+            assert getattr(failed, prefix + "occupations").size == 0
+            assert np.isnan(getattr(failed, prefix + "homo_lumo_gap_ev"))
+        # Two iterations suffice at the accepted geometry only with the retained guess.
+        method.set_max_iter(2)
+        current = method.calc_energy(original)
+        assert current.converged and not failed.converged
+        for field, values in saved.items():
+            np.testing.assert_array_equal(getattr(snapshot, field), values)
+            np.testing.assert_allclose(getattr(current, field), values, rtol=0, atol=1e-5)
+
+    def test_hydrogen_has_no_frontier_pair_and_cannot_mount(self):
+        frame = _gfn_frame([1], np.zeros((1, 3)))
+        method = atv.semiempirical.AM1(multiplicity=2)
+        result = method.calc_energy(frame)
+        assert result.orbital_energies_ev.size == result.occupations.size == 0
+        assert np.isnan(result.homo_lumo_gap_ev)
+        np.testing.assert_array_equal(result.alpha_occupations, [1])
+        np.testing.assert_array_equal(result.beta_occupations, [0])
+        assert result.alpha_orbital_energies_ev.shape == result.beta_orbital_energies_ev.shape == (1,)
+        assert np.isnan(result.alpha_homo_lumo_gap_ev) and np.isnan(result.beta_homo_lumo_gap_ev)
+        with pytest.raises(ValueError, match="standalone"):
+            atv.Evaluate(units="metal").set_evaluator(method).run(frame)
 
 
 class TestScfExhaustion:
@@ -1353,6 +1464,70 @@ def test_gfn1_phosphorus_sulfur(pin):
     assert method.last_electron_count() == pytest.approx(sum(pin["occupations"]), abs=1e-9, rel=0)
 
 
+# xtb 6.8.0 (103e542), neutral singlets at 300 K. Each row gives the command and XYZ in Å.
+# xtbout.json total energy in Eh, partial charges in e, orbital energies in eV and fractional
+# occupation. Negate the gradient and convert with 27.211386245988 eV/Eh and 1.8897261245650618 Bohr/Å.
+_GFN1_F_CL = [json.loads(line) for line in (Path(__file__).parent / "data/gfn1_f_cl.jsonl").read_text().splitlines()]
+
+
+@pytest.mark.parametrize("pin", _GFN1_F_CL, ids=lambda p: p["case"])
+def test_gfn1_fluorine_chlorine(pin):
+    electrons, orbitals = {"HF": (8, 6), "CH3Cl": (14, 19), "CH2FCl": (20, 21)}[pin["case"]]
+    frame = _gfn_frame(pin["Z"], np.array(pin["xyz_A"]))
+    method = atv.semiempirical.GFN1(0, 1, 300, device="cpu")
+    method.set_convergence(2e-9)
+    method.set_max_iter(500)
+    result = method.calc_energy(frame)
+    assert result.converged
+    assert result.energy_ha * 27.211386245988 == pytest.approx(pin["energy_eV"], abs=1e-4, rel=0)
+    assert frame.meta["energy"] == method.last_energy()
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+
+    forces = method.calc_forces(frame)
+    assert method.last_scc_residual() < 2e-9
+    assert method.last_energy() == pytest.approx(pin["energy_eV"], abs=1e-4, rel=0)
+    assert frame.meta["energy"] == method.last_energy()
+    charges = method.last_charges()
+    occupations = method.last_occupations()
+    n = len(pin["Z"])
+    for actual, key, shape, tolerance in (
+        (forces, "forces_eV_A", (n, 3), 1e-3),
+        (charges, "charges", (n,), 1e-4),
+        (method.last_orbital_energies(), "orbital_energies_eV", (orbitals,), 1e-4),
+        (occupations, "occupations", (orbitals,), 1e-6),
+    ):
+        assert actual.shape == shape
+        assert np.isfinite(actual).all()
+        np.testing.assert_allclose(actual, pin[key], atol=tolerance, rtol=0)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    np.testing.assert_array_equal(frame["atoms"]["charge"], charges)
+    assert charges.sum() == pytest.approx(0, abs=1e-9)
+    assert occupations.sum() == pytest.approx(electrons, abs=1e-9, rel=0)
+    assert method.last_electron_count() == pytest.approx(electrons, abs=1e-9, rel=0)
+
+
+@pytest.mark.parametrize("z, distance", [(9, 0.96), (17, 1.28)], ids=["HF", "HCl"])
+@pytest.mark.parametrize("model", [atv.semiempirical.ALPB, atv.semiempirical.GBSA])
+def test_gfn1_halogen_solvent_retry(z, distance, model):
+    frame = _gfn_frame([1, z], np.array([[0, 0, 0], [distance, 0, 0]]))
+    method = atv.semiempirical.GFN1(electronic_temperature=300)
+    method.set_solvation(model("water"))
+    frame.meta["energy"] = 42.0
+    for key in ("charge", "fx", "fy", "fz"):
+        frame["atoms"][key] = np.array([1.0, -1.0])
+    columns = {key: frame["atoms"][key].copy() for key in frame["atoms"]}
+    with pytest.raises(ValueError, match="no solvent parameters for this element"):
+        method.calc_forces(frame)
+    _assert_gfn1_empty(method)
+    assert np.isnan(method.last_solvation_energy())
+    assert frame.meta["energy"] == 42.0
+    for key, values in columns.items():
+        np.testing.assert_array_equal(frame["atoms"][key], values)
+    method.set_solvation(None)
+    assert method.calc_energy(frame).converged
+    assert method.last_solvation_energy() == 0.0
+
+
 def test_gfn2_alpb():
     frame = _make_h2_frame(0.78)
     method = atv.semiempirical.GFN2()
@@ -1503,8 +1678,8 @@ def test_gfn1_alpb_md_keeps_basis_order():
 
 
 def test_gfn1_unsupported_species():
-    frame = _gfn_frame([15, 16, 9], np.arange(9, dtype=float).reshape(-1, 3))
-    with pytest.raises(RuntimeError, match="unsupported element Z=9"):
+    frame = _gfn_frame([15, 16, 35], np.arange(9, dtype=float).reshape(-1, 3))
+    with pytest.raises(RuntimeError, match="unsupported element Z=35"):
         atv.semiempirical.GFN1().calc_energy(frame)
 
 
@@ -1699,8 +1874,8 @@ def test_gfn1_orbital_retry():
     saved = method.last_orbital_energies()
     energy = frame.meta["energy"]
     columns = {name: frame["atoms"][name].copy() for name in ("charge", "fx", "fy", "fz")}
-    frame["atoms"]["atomic_number"] = np.array([9, 1, 1, 1, 1], dtype=np.uint32)
-    with pytest.raises((ValueError, RuntimeError), match="Z=9"):
+    frame["atoms"]["atomic_number"] = np.array([35, 1, 1, 1, 1], dtype=np.uint32)
+    with pytest.raises(RuntimeError, match="unsupported element Z=35"):
         method.calc_forces(frame)
     _assert_gfn1_empty(method)
     assert frame.meta["energy"] == energy

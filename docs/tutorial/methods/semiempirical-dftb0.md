@@ -1,8 +1,7 @@
 # Non-SCC DFTB0
 
-Use DFTB0 for closed-shell molecules, ions or neutral insulating cells containing H, C, N and O.
-The method defaults to mio-1-1 Slater–Koster tables and uses one generalized
-eigensolve per sampled k point. It omits the self-consistent charge shift.
+Use DFTB0 for closed-shell molecules, ions or neutral periodic cells containing H, C, N and O.
+The default is mio-1-1 with one generalized eigensolve per sampled k point at 0 K. It omits the self-consistent charge shift.
 
 ## Energy, Mulliken charges and forces in Python
 
@@ -45,7 +44,7 @@ orbitals twice at zero temperature. Use a gapped closed shell.
 
 Set `charge` to the signed integer charge in e, zero by default. For example,
 `s.DFTB0(charge=1).calc_forces(ammonium)` removes one electron from the
-nine valence electrons of NH₄. For acetate use `charge=-1`. The electron
+nine valence electrons of NH₄. For acetate use `charge=-1`. The molecular electron
 count must be positive, even and at most twice the number of orbitals.
 The Mulliken charges sum to `method.charge` in e. The input charge column
 does not select the electron count. Lattice calculations require zero charge.
@@ -81,11 +80,13 @@ It accepts only Γ, the default 1×1×1 mesh with no shift. The explicit
 `DftbBoundary.lattice`. If `set_k_points` rejects a mesh, it raises
 `ValueError` and preserves the current mesh and results.
 
-A lattice requires three periodic directions, zero charge, 0 K and an even
-number of valence electrons. It fills the same number of bands at every sampled k.
+The lattice calculation needs three periodic directions and a neutral cell.
+The 3ob-3-1 table requires 0 K for a lattice. At 0 K (the default),
+either table requires an even valence count and fills the
+same number of bands at every sampled k.
 The lowest unoccupied energy across the mesh must exceed the highest
 occupied energy across the mesh by **more than** \(10^{-8}\) Hartree.
-Lattice DFTB0 has no charge feedback, electronic smearing or Ewald charge correction.
+DFTB0 has no charge feedback or Ewald charge correction.
 
 ```python
 import atomiverse as atv
@@ -153,7 +154,7 @@ Frame's units.
 For each bond with displacement \(d=r_b+A n-r_a\), include one of
 \((a,b,n)\) and \((b,a,-n)\). Add its two-centre block with phase
 \(\exp(2\pi i k\cdot n)\) and its Hermitian conjugate. A self-image
-contributes both terms. One generalized eigensolve per sampled k yields
+contributes both terms. At 0 K one generalized eigensolve per sampled k yields
 \(E=2\sum_k w_k\sum_{i\,\mathrm{occ}}\varepsilon_{ki}+E_{\mathrm{rep}}\).
 Project the occupied and energy-weighted densities onto each bond with
 the conjugate phase before differentiating. At fixed fractional k the
@@ -162,6 +163,68 @@ gives forces \(+g,-g\) and virial \(-g\otimes d\), including for self-images
 whose forces cancel. With \(M\) orbitals, \(B\) image bonds and \(K\)
 sampled points, dense solves cost \(O(K M^3)\) and retained storage is
 \(O(M^2+B+KM)\).
+
+### Fermi filling at fixed electron count
+
+For a mio-1-1 lattice, set `electronic_temperature` in kelvin to allow fractional occupations.
+A positive temperature removes the gap requirement. A neutral cell with
+an odd valence count then represents a spin-unpolarized ensemble. Use
+the [semiempirical roadmap](../../roadmap/semiempirical.md) to check
+backend coverage.
+
+This distorted four-hydrogen cell has four electrons. At 6000 K the
+two rows contain about 4.31 and 3.37 electrons. Their weights are 2/3
+and 1/3. Here the high electronic temperature makes the effect easy to see.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+bohr = 1 / 1.8897261245650618  # Å
+xyz = bohr * np.array([[1, 1, 1], [2.93, 1.06, 1], [2.89, 3.04, 1.09], [0.96, 3, 0.94]])
+cell = bohr * np.array([[5.4, 0.45, -0.31], [0, 6.3, 0.28], [0, 0, 7.5]])
+atoms = {"atomic_number": np.ones(4, dtype=np.uint32)}
+atoms.update({axis: values.copy() for axis, values in zip("xyz", xyz.T, strict=True)})
+frame = molpy.Frame({"atoms": atoms})
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box(molpy.core.Cell.matrix(cell.tolist()))
+
+s = atv.semiempirical
+method = s.DFTB0(s.DftbBoundary.lattice, electronic_temperature=6000.0)
+mesh = s.MonkhorstPack((3, 1, 1))
+method.set_k_points(mesh)
+forces = method.calc_forces(frame)  # eV/Å
+stress = method.calc_stress(frame)  # eV/Å³
+occupations = method.last_occupations().reshape(method.last_eigenvalues().shape)
+_, weights = mesh.sample()
+count = np.dot(weights, occupations.sum(axis=1))
+assert abs(count - 4) < 1e-9
+print(method.last_electron_count(), method.last_entropy())  # e, k_B
+print(method.last_internal_energy(), method.last_energy())  # U and F in eV
+```
+
+One chemical potential \(\mu\) fixes the weighted count over the entire
+mesh. With \(\theta=k_B T\), the unweighted occupations are
+\(n_{ki}=2/[1+\exp((\varepsilon_{ki}-\mu)/\theta)]\) and
+\(N=\sum_{ki}w_k n_{ki}\). The flat array lists bands within each point.
+For \(p=n_{ki}/2\), the entropy in units of \(k_B\) is
+\(s=-2\sum_{ki}w_k[p\ln p+(1-p)\ln(1-p)]\), with zero endpoint terms.
+The internal energy is \(U=\sum_{ki}w_k n_{ki}\varepsilon_{ki}+E_{\rm rep}\).
+The Frame energy and `last_energy()` give the Mermin free energy
+\(F=U-\theta s\) in Frame energy units. The result of `calc_energy`
+also gives \(F\) in Hartree through `energy_ha`.
+
+At fixed temperature the occupation terms in the derivative of \(F\)
+sum to \(\mu\,dN=0\). Forces and stress therefore use the densities
+\(P_k=C_k\operatorname{diag}(n_k)C_k^\dagger\) and
+\(W_k=C_k\operatorname{diag}(n_k\varepsilon_k)C_k^\dagger\)
+in \(\sum_k w_k\operatorname{Re}\operatorname{Tr}(P_k\,dH^0_k-W_k\,dS_k)+dE_{\rm rep}\).
+For the last active energy \(c\), the matrix \(cP_k-W_k\) has nonnegative
+band weights \(n_{ki}(c-\varepsilon_{ki})\). Two symmetric or Hermitian
+rank updates give both densities. The solver keeps the orbital matrices
+until it knows the common chemical potential, using \(O(KM^2+B)\)
+storage and \(O(KM^3)\) work.
 
 ## Oracle
 
@@ -361,7 +424,7 @@ eV/Å, not \(10^{-5}\).
 
 ### Limitations
 
-- **Closed shell, integer occupation, H/C/N/O only.** Any other \(Z\), or
+- **Molecular checks at 0 K, H/C/N/O only.** Any other \(Z\), or
   an odd valence-electron count, throws. No spin, no \(+U\), no SOC.
 - **No SCC.** Do not compare these forces to a DFTB+ `SCC = Yes` run on
   water or CO. H₂ happens to agree because \(\Delta q = 0\).

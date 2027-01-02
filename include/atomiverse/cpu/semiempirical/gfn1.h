@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/gfn1.h
-/// @brief GFN1-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O/P/S).
+/// @brief GFN1-xTB energy, analytic nuclear forces, and FD Hessian.
 #pragma once
 
 #include <array>
@@ -22,7 +22,7 @@
 namespace ATV::cpu::semiempirical
 {
 
-/// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O/P/S.
+/// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O/F/P/S/Cl.
 ///
 /// First-generation Grimme extended tight-binding (Grimme, Bannwarth,
 /// Shushkov, *J. Chem. Theory Comput.* **13**, 1989 (2017), DOI
@@ -30,8 +30,9 @@ namespace ATV::cpu::semiempirical
 /// shell-resolved Klopman–Ohno SCC, on-site third-order \(\Gamma q^3\),
 /// exponential pair repulsion, and D3(BJ) dispersion with the GFN1 damping
 /// set. Hydrogen is double-ζ (1s+2s, 2s orthogonalized). Static tables in
-/// `basis_data/gfn1_tables.h` cover Z = 1, 6, 7, 8, 15, 16.
-/// P and S each contribute nine orbitals (3s, 3p and five real 3d).
+/// `basis_data/gfn1_tables.h` cover Z = 1, 6, 7, 8, 9, 15, 16, 17.
+/// F and Cl require an isolated molecule in vacuum. F contributes four orbitals (2s, 2p).
+/// P, S and Cl each contribute nine orbitals (3s, 3p and five real 3d).
 ///
 /// Closed-form \(F=-\nabla A\) (Hellmann–Feynman + Pulay, CN/shell-poly
 /// chains, \(\partial\gamma/\partial R\), pair repulsion, D3). Shared orbitals
@@ -102,6 +103,7 @@ class GFN1 : public cpu::Semiempirical,
     using Solvation = std::variant<GBSA, ALPB>;
 
     /// @brief Include the reaction field of CM5 charges in every SCC iteration.
+    /// Both solvent fits cover H, C, N, O, P and S.
     /// @param model ALPB, named GBSA or nullopt for vacuum. Set before build.
     void set_solvation(std::optional<Solvation> model);
     /// @return Copy of the active fit or nullopt for vacuum.

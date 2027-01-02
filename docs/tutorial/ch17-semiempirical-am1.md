@@ -52,7 +52,23 @@ sum are refused before the SCF, naming the pairs.
 | Heat of formation \(\Delta H_f\) (MOPAC-style) | kcal/mol, or Frame energy unit | `last_result().heat_of_formation_kcal_mol` (C++), or `last_heat_of_formation()` |
 | Mulliken-like charges | e | `kAtom_charge` |
 | Molecular dipole | Debye (D) | `dipole_debye` (x, y, z) and `dipole_norm_debye` on the result |
+| Orbital energies and HOMO–LUMO gap | eV | `result.orbital_energies_ev`, `result.homo_lumo_gap_ev` |
+| Electrons per orbital | e | `result.occupations` |
 | Nuclear forces | eV/Å | `kAtom_fx/fy/fz` when the phase requests forces |
+
+To read the levels, use `result = method.calc_energy(frame)`. A final
+diagonalization of the physical Fock matrix at the accepted density gives
+all occupied and virtual energies in ascending order. In the orthogonal
+NDDO basis this is an ordinary symmetric eigenproblem. For $n$ orbitals,
+reducing the matrix to tridiagonal form costs $O(n^3)$ per spin channel.
+Only eigenvalues are needed. The solve reuses the SCF workspace and leaves
+the density used for the next calculation unchanged.
+
+For a closed shell, the first $k$ levels each hold two electrons. With
+zero-based indices the gap is $\epsilon_k - \epsilon_{k-1}$ when $0 < k < n$.
+This difference between orbital energies does not predict an optical
+excitation energy. See [Reading NDDO orbitals](../user-guide/methods.md#reading-nddo-orbitals)
+for array lifetimes and units.
 
 Heat of formation follows the OpenMOPAC convention:
 
@@ -144,12 +160,17 @@ frame["atoms"] = atoms
 frame.meta["units_style"] = "electronic"
 method = atv.semiempirical.AM1(multiplicity=2)
 method.set_convergence(1e-8, 1e-12)  # density, energy [eV]
-method.calc_energy(frame)
+result = method.calc_energy(frame)
+print(result.alpha_orbital_energies_ev, result.beta_orbital_energies_ev)  # eV
+print(result.alpha_occupations, result.beta_occupations)  # [1.] [0.] in electrons
+assert np.isnan(result.alpha_homo_lumo_gap_ev)  # no empty alpha orbital
+assert np.isnan(result.beta_homo_lumo_gap_ev)  # no occupied beta orbital
 print(method.last_energy())  # -11.396427 eV
 print(method.calc_forces(frame))  # eV/Å
 ```
 
-The second call reuses the converged spin densities. Both spins and the total
+The unprefixed orbital arrays are empty for this doublet. Each spin has its
+own spectrum. The second call reuses the converged spin densities. Both spins and the total
 density must meet the requested tolerance or 1e-13, whichever is tighter.
 If the SCF runs out of iterations, raise the limit with `method.set_max_iter()` and retry.
 A failed trial never supplies a new warm start. Use `device="cuda"` for
@@ -265,10 +286,9 @@ Python returns a snapshot from `calc_energy` and `last_result()`. The
 latter also gives the result after a nested evaluation. Each vector is an
 owned NumPy copy.
 
-If Python cannot convert the Frame, for example because `units_style` is
-invalid, evaluation never starts. Then `last_result()` still describes
-the previous evaluation, so `converged` can still be `True`. If the native
-solve fails, `converged` is `False` and both dipole properties are `None`.
+If Python rejects a Frame or the native solve fails, `last_result()`
+reports `converged` as `False` and both dipole properties as `None`.
+Snapshots returned by earlier successful calls keep their values.
 
 Both properties are also `None` when the dipole is unavailable, including
 on the AM1 MPI energy task. A zero dipole has three zero components and

@@ -129,11 +129,19 @@ void NDDOSolver::build(const cpu::Frame& reference)
     n_atoms_ = reference.nlocal();
     scf_delta_ = std::numeric_limits<double>::infinity();
     scf_energy_delta_ = std::numeric_limits<double>::infinity();
-    result_.iterations = 0;
-    result_.energy_ha = 0.0;
-    result_.total_energy_ev = 0.0;
-    result_.heat_of_formation_kcal_mol = 0.0;
-    result_.mulliken_charges.assign(static_cast<std::size_t>(n_atoms_), 0.0);
+    result_.mulliken_charges.reserve(static_cast<std::size_t>(n_atoms_));
+    if (unrestricted_)
+    {
+        result_.alpha_orbital_energies_ev.reserve(n);
+        result_.alpha_occupations.reserve(n);
+        result_.beta_orbital_energies_ev.reserve(n);
+        result_.beta_occupations.reserve(n);
+    }
+    else
+    {
+        result_.orbital_energies_ev.reserve(n);
+        result_.occupations.reserve(n);
+    }
     result_.forces_ev_a.reserve(3 * static_cast<std::size_t>(n_atoms_));
     force_scratch_.resize(3 * static_cast<std::size_t>(n_atoms_));
     scf_fock_.resize(state_.initial_packed_density.size());
@@ -291,6 +299,47 @@ void NDDOSolver::build_scf_focks_()
     }
 }
 
+void NDDOSolver::compute_orbitals()
+{
+    if (!built_ || !result_.converged)
+        throw std::runtime_error("NDDO orbital energies require a converged density");
+    // DIIS trial matrices belong to the next iteration. The SCF energy and
+    // these levels use the same unshifted F(P) of the accepted density.
+    if (unrestricted_)
+    {
+        result_.alpha_homo_lumo_gap_ev = diagonalizer_.spectrum_packed(
+            scf_fock_, system_.n_alpha, 1, result_.alpha_orbital_energies_ev, result_.alpha_occupations);
+        result_.beta_homo_lumo_gap_ev = diagonalizer_.spectrum_packed(
+            beta_fock_, system_.n_beta, 1, result_.beta_orbital_energies_ev, result_.beta_occupations);
+    }
+    else
+    {
+        result_.homo_lumo_gap_ev = diagonalizer_.spectrum_packed(scf_fock_, system_.n_beta, 2,
+                                                                 result_.orbital_energies_ev, result_.occupations);
+    }
+}
+
+void NDDOSolver::invalidate_result() noexcept
+{
+    result_.converged = false;
+    result_.dipole_debye.reset();
+    result_.iterations = 0;
+    result_.energy_ha = std::numeric_limits<double>::quiet_NaN();
+    result_.total_energy_ev = std::numeric_limits<double>::quiet_NaN();
+    result_.heat_of_formation_kcal_mol = std::numeric_limits<double>::quiet_NaN();
+    result_.mulliken_charges.clear();
+    result_.forces_ev_a.clear();
+    result_.orbital_energies_ev.clear();
+    result_.occupations.clear();
+    result_.alpha_orbital_energies_ev.clear();
+    result_.alpha_occupations.clear();
+    result_.beta_orbital_energies_ev.clear();
+    result_.beta_occupations.clear();
+    result_.homo_lumo_gap_ev = std::numeric_limits<double>::quiet_NaN();
+    result_.alpha_homo_lumo_gap_ev = std::numeric_limits<double>::quiet_NaN();
+    result_.beta_homo_lumo_gap_ev = std::numeric_limits<double>::quiet_NaN();
+}
+
 double NDDOSolver::commutator_(const std::vector<double>& fock, const std::vector<double>& density, double* error)
 {
     const int n = system_.n_orbitals;
@@ -426,6 +475,7 @@ void NDDOSolver::scf_check()
     result_.iterations = scf_iter_;
     result_.total_energy_ev = total_ev;
     result_.energy_ha = total_ev * units::kEvInHartree;
+    result_.mulliken_charges.resize(system_.atoms.size());
     atomic_charges_from_packed_density(system_, scf_density_, result_.mulliken_charges);
     scf_energy_delta_ = energy_delta;
     if (scf_delta_ <= density_tol() && energy_delta <= energy_tol())

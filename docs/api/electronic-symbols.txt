@@ -234,8 +234,11 @@
 ::: ATV::cpu::semiempirical::DFTB2::last_cm5_charges
 ::: ATV::cpu::semiempirical::DFTB2::last_shell_populations
 ::: ATV::cpu::semiempirical::DFTB2::electric_field
+::: ATV::cpu::semiempirical::DFTB2::external_potential
+::: ATV::cpu::semiempirical::DFTB2::external_potential_gradient
 ::: ATV::cpu::semiempirical::DFTB2::onsite_correction
 ::: ATV::cpu::semiempirical::DFTB2::set_electric_field
+::: ATV::cpu::semiempirical::DFTB2::set_external_potential
 ::: ATV::cpu::semiempirical::DFTB2::set_onsite_correction
 ::: ATV::cpu::semiempirical::DFTB2::set_shell_resolved_scc
 ::: ATV::cpu::semiempirical::DFTB2::shell_resolved_scc
@@ -300,6 +303,8 @@
 ::: ATV::cpu::semiempirical::GFN2::boundary
 ::: ATV::cpu::semiempirical::GFN2::calc_stress
 ::: ATV::cpu::semiempirical::IPEA
+::: ATV::cpu::semiempirical::NDDODiagonalizer::spectrum_packed
+::: ATV::cpu::semiempirical::NddoMethod::invalidate_result
 ::: ATV::cpu::semiempirical::RM1
 ::: ATV::cpu::semiempirical::SlaterKosterSet
 ::: ATV::cpu::xc::evaluate_xc
@@ -352,5 +357,14 @@
 ::: ATV::semiempirical::NDDOResult
 ::: ATV::semiempirical::NDDOResult::dipole_debye
 ::: ATV::semiempirical::NDDOResult::dipole_norm_debye
+::: ATV::semiempirical::NDDOResult::homo_lumo_gap_ev
+::: ATV::semiempirical::NDDOResult::occupations
+::: ATV::semiempirical::NDDOResult::orbital_energies_ev
+::: ATV::semiempirical::NDDOResult::alpha_homo_lumo_gap_ev
+::: ATV::semiempirical::NDDOResult::alpha_occupations
+::: ATV::semiempirical::NDDOResult::alpha_orbital_energies_ev
+::: ATV::semiempirical::NDDOResult::beta_homo_lumo_gap_ev
+::: ATV::semiempirical::NDDOResult::beta_occupations
+::: ATV::semiempirical::NDDOResult::beta_orbital_energies_ev
 ::: ATV::semiempirical::NddoControls
 ::: ATV::semiempirical::SccControls

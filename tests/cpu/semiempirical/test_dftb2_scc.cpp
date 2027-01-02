@@ -6,6 +6,7 @@
 #include <numeric>
 #include <optional>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -336,6 +337,158 @@ struct FieldResult
 
     void read(atv_test::Reference& in) { in(energy, charges, forces); }
 };
+
+// DFTB+ 26.1 (nompi build 101), parser 12, mio-1-1 then 3ob-3-1.
+// Neutral singlets, 0 K, H=s, C/N/O=p, atomic SCC to 1e-11 e, 400 iterations.
+// set_external_potential(V, grad V) in Ha and Ha/Bohr at the coordinates below [Å].
+// get_energy, get_gross_charges and -get_gradients converted with
+// 27.211386245988 eV/Ha and 1.8897261245650618 Bohr/Å.
+TEST(DFTB2, SetExternalPotentialMatchesMolecularEnergyChargesAndForces)
+{
+    const auto pins = atv_test::Reference::load<std::array<FieldResult, 4>>("dftb2_external_potential");
+    std::size_t index = 0;
+    for (const auto set : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        const auto check = [&](const std::vector<int>& species, const std::vector<Cartesian>& xyz) {
+            SCOPED_TRACE(index);
+            const auto& pin = pins.at(index++);
+            const auto n = species.size();
+            ASSERT_EQ(xyz.size(), n);
+            ASSERT_EQ(pin.forces.size(), n);
+            cpu::Frame frame(static_cast<int>(n));
+            frame.box = cpu::Box::cubic(12.);
+            std::vector<StorageReal> potential(n);
+            std::vector<std::array<StorageReal, 3>> gradient(n);
+            for (std::size_t a = 0; a < n; ++a)
+            {
+                const auto [x, y, z] = xyz[a];
+                frame.span(kAtom_atomic_number)[a] = species[a];
+                frame.span(kAtom_x)[a] = x;
+                frame.span(kAtom_y)[a] = y;
+                frame.span(kAtom_z)[a] = z;
+                potential[a] = .10 * x - .08 * y + .06 * z + .04 * x * y + .03 * (z * z - x * x);
+                gradient[a][0] = .10 + .04 * y - .06 * x;
+                gradient[a][1] = -.08 + .04 * x;
+                gradient[a][2] = .06 + .06 * z;
+            }
+            DFTB2 method{set, DftbBoundary::cluster};
+            method.set_external_potential(potential, gradient);
+            method.set_predictor(0);
+            method.set_convergence(1e-11);
+            method.set_max_iter(1);
+            internal::Dftb2PredictorProbe::seed(method, frame, pin.charges);
+            method.calc_forces(frame);
+            ASSERT_EQ(method.last_scc_iterations(), 1);
+            EXPECT_NEAR(method.last_energy(), pin.energy, 1e-5);
+            const std::array force{frame.span(kAtom_fx), frame.span(kAtom_fy), frame.span(kAtom_fz)};
+            for (std::size_t a = 0; a < n; ++a)
+            {
+                EXPECT_NEAR(method.last_charges()[a], pin.charges[a], 1e-5);
+                for (int k = 0; k < 3; ++k)
+                    EXPECT_NEAR(force[k][a], pin.forces[a][k], 1e-4);
+            }
+        };
+        check({8, 1, 1}, {{0, 0, 0}, {.757, 0, .586}, {-.742, .062, .612}});
+        check({6, 8, 7, 1, 1, 1}, {{0, 0, 0},
+                                   {1.22, .03, -.02},
+                                   {-.67, 1.17, .04},
+                                   {-.54, -.96, .05},
+                                   {-1.68, 1.16, -.05},
+                                   {-.18, 2.05, .10}});
+    }
+}
+
+TEST(DFTB2, SetExternalPotentialReproducesAndAddsToUniformField)
+{
+    // H2+ perpendicular to the field. Both atoms see -0.08 eV and carry +0.5 e.
+    auto frame = qm::make_h2(.8);
+    frame.span(kAtom_y)[0] = 1.;
+    frame.span(kAtom_y)[1] = 1.4;
+    constexpr Cartesian field{.04, -.08, .08};
+    const std::vector<StorageReal> v(2, -.08);
+    const std::vector<std::array<StorageReal, 3>> g(2, {.04, -.08, .08});
+    DFTB2 original{DftbSkSet::MioSketch, DftbBoundary::cluster, 1, 2};
+    original.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+    original.set_external_potential(v, g);
+    auto method = qm::one_cycle(std::move(original));
+    ASSERT_EQ(method.external_potential(), v);
+    ASSERT_EQ(method.external_potential_gradient(), g);
+    method.calc_forces(frame);
+    const double energy = method.last_energy();
+    const Cartesian force{frame.span(kAtom_fx)[0], frame.span(kAtom_fy)[0], frame.span(kAtom_fz)[0]};
+    const auto stress = method.calc_stress(frame);
+    method.set_electric_field(field);
+    method.calc_forces(frame);
+    EXPECT_NEAR(method.last_energy() - energy, .08, 1e-10);
+    EXPECT_NEAR(frame.span(kAtom_fz)[0] - force[2], .04, 1e-10);
+    method.set_external_potential(std::nullopt);
+    EXPECT_FALSE(method.external_potential_gradient());
+    EXPECT_TRUE(std::isnan(method.last_energy()));
+    EXPECT_EQ(method.electric_field(), field);
+    method.calc_forces(frame);
+    EXPECT_NEAR(method.last_energy(), energy, 1e-10);
+    EXPECT_NEAR(frame.span(kAtom_fx)[0], force[0], 1e-10);
+    EXPECT_NEAR(frame.span(kAtom_fy)[0], force[1], 1e-10);
+    EXPECT_NEAR(frame.span(kAtom_fz)[0], force[2], 1e-10);
+    const auto uniform = method.calc_stress(frame);
+    for (std::size_t i = 0; i < stress.size(); ++i)
+        EXPECT_NEAR(stress[i], uniform[i], 1e-12);
+}
+
+TEST(DFTB2, SetExternalPotentialGradientChangeDropsOldPrediction)
+{
+    auto frame = qm::make_h2();
+    auto method = qm::one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster});
+    const std::vector<StorageReal> v(2, 0.);
+    method.set_external_potential(v);
+    method.set_predictor(0);
+    method.calc_energy(frame);
+    // A stale asymmetric guess cannot reach the symmetric solution in one cycle.
+    internal::Dftb2PredictorProbe::seed(method, frame, std::array{.2, -.2});
+    method.set_external_potential(v, std::vector<std::array<StorageReal, 3>>(2));
+    EXPECT_TRUE(std::isnan(method.last_energy()));
+    EXPECT_TRUE(method.last_charges().empty());
+    method.calc_forces(frame);
+    EXPECT_NEAR(method.last_charges()[0], 0., 1e-12);
+    method.set_external_potential(std::nullopt);
+    method.calc_forces(frame);
+    auto fresh = qm::one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster});
+    fresh.calc_energy(frame);
+    EXPECT_DOUBLE_EQ(method.last_energy(), fresh.last_energy());
+}
+
+TEST(DFTB2, LaunchExternalPotentialRequiresGradientsBeforePublication)
+{
+    auto frame = qm::make_h2();
+    auto method = qm::one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster});
+    const std::vector<StorageReal> v(2, 0.);
+    method.set_external_potential(v);
+    cpu::Context ctx;
+    method.build({ctx, frame});
+    method.launch({ctx, frame, 0, 0, false, false});
+    ASSERT_TRUE(std::isfinite(method.last_energy()));
+    frame.meta.get(kEnergy) = 123.;
+    frame.span(kAtom_charge)[0] = .25;
+    frame.span(kAtom_fx)[1] = 42.;
+    EXPECT_THROW(method.launch({ctx, frame, 0, 0, true, false}), std::invalid_argument);
+    EXPECT_THROW(method.launch({ctx, frame, 0, 0, false, true}), std::invalid_argument);
+    EXPECT_THROW(method.calc_stress(frame), std::invalid_argument);
+    EXPECT_TRUE(std::isnan(method.last_energy()));
+    EXPECT_EQ(method.last_scc_iterations(), 0);
+    EXPECT_EQ(frame.meta.get(kEnergy), 123.);
+    EXPECT_EQ(frame.span(kAtom_charge)[0], .25);
+    EXPECT_EQ(frame.span(kAtom_fx)[1], 42.);
+    method.set_external_potential(v, std::vector<std::array<StorageReal, 3>>(2));
+    method.launch({ctx, frame});
+    EXPECT_NE(frame.span(kAtom_fx)[1], 42.);
+    auto water = qm::make_water();
+    EXPECT_THROW(method.calc_energy(water), std::invalid_argument);
+    EXPECT_THROW(method.td_casida(water, 1), std::invalid_argument);
+    EXPECT_EQ(water.meta.get(kEnergy), 0.);
+    EXPECT_TRUE(method.last_charges().empty());
+    method.calc_forces(frame);
+    EXPECT_EQ(method.last_charges().size(), 2u);
+}
 
 // DFTB+ 26.1, parser 12, molecular SCC 1e-10 e at 0 K, H=s, C/O=p.
 // results.tag extrapolated0_energy, gross_atomic_charges and forces for each geometry

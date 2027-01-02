@@ -14,15 +14,17 @@ void bind_dftb0(nb::module_& m)
 
     nb::class_<DFTB0, cpu::Component> dftb0(
         m, "DFTB0",
-        "Closed-shell tight binding for H/C/N/O with mio-1-1 (default) or 3ob-3-1. "
-        "For closed-shell molecular ions, pass charge in e. "
-        "A neutral 3-D lattice requires 0 K and a global gap above 1e-8 Hartree at Gamma or across the mesh.");
+        "Spin-unpolarized tight binding for H/C/N/O with mio-1-1 (default) or 3ob-3-1. "
+        "For closed-shell molecular ions, pass charge in e. A lattice must be neutral. "
+        "At 0 K it needs an even electron count and a global gap above 1e-8 Hartree. "
+        "Only mio-1-1 supports a positive electronic temperature in a lattice.");
     dftb0
         .def(nb::init<DftbBoundary, DftbSkSet, int, double>(), nb::arg("boundary") = DftbBoundary::cluster,
              nb::arg("sk_set") = DftbSkSet::MioSketch, nb::kw_only(), nb::arg("charge") = 0,
              nb::arg("electronic_temperature") = 0.,
-             "Positive electronic_temperature [K] selects molecular Fermi-Dirac filling at fixed electron "
-             "count. Energy and forces then refer to the Mermin free energy. In a driver register a full "
+             "Positive electronic_temperature [K] selects Fermi-Dirac filling at fixed electron count "
+             "with one chemical potential across the mesh. Only a thermal lattice permits an odd count. "
+             "Energy, forces and lattice stress then refer to the Mermin free energy. In a driver register a full "
              "NeighborList covering neighbor_cutoff.")
         .def_prop_ro("charge", &DFTB0::charge, "Molecular charge in e. Positive removes electrons. Default zero.")
         .def_prop_ro("electronic_temperature", &DFTB0::electronic_temperature, "Electronic temperature [K].")
