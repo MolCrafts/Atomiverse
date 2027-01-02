@@ -39,6 +39,10 @@ carries 2/3. The DFTB+ 26.1 reference uses all three points explicitly.
 Multi-k mio also accepts collinear spin with spin constants.
 [Periodic 3ob](#periodic-3ob) requires a neutral closed shell.
 At positive temperature, \(P^k=C^k\operatorname{diag}(n_{ki})C^{k\dagger}\)
-uses unweighted occupations between 0 and 2 electrons. The energy above
+uses unweighted occupations between 0 and 2 electrons. At Γ and on a mesh,
+the solver measures energies and the common chemical potential relative
+to the last occupied level at 0 K, in units of \(k_B T\). This preserves
+the electron count when nearly degenerate bands share electrons at low
+temperature. The energy above
 is the internal energy. Subtract the electronic entropy term to obtain the
 [Mermin free energy](#electronic-temperature). DFTB2+U requires Γ.

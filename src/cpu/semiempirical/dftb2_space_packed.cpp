@@ -31,7 +31,10 @@ void DFTB2::Workspace::PackedBlochSpace::populations(std::vector<double>& alpha,
 
 double DFTB2::Workspace::PackedBlochSpace::core_energy() const { return mesh_.band_energy() * units::kHartreeInEv; }
 
-double DFTB2::Workspace::PackedBlochSpace::band_energy() const { return mesh_.eigenvalue_sum() * units::kHartreeInEv; }
+double DFTB2::Workspace::PackedBlochSpace::band_energy() const
+{
+    return thermal_ ? thermal_->band_energy() : mesh_.eigenvalue_sum() * units::kHartreeInEv;
+}
 
 void DFTB2::Workspace::PackedBlochSpace::prepare_gradient(const ScfPotential& v, ScfTerms /*terms*/)
 {

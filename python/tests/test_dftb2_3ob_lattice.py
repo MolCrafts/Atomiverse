@@ -169,6 +169,20 @@ def test_mesh_stress_and_return_to_gamma():
     assert d.last_energy() == pytest.approx(PINS[1][0], abs=1e-5, rel=0)
 
 
+@pytest.mark.parametrize("n", [1, 2])
+def test_low_temperature_carbon_keeps_four_electrons(n):
+    # The cubic cell leaves a partially occupied multiplet at the Fermi level.
+    atoms = {"atomic_number": np.array([6], dtype=np.uint32), **{axis: np.ones(1) for axis in "xyz"}}
+    frame = molpy.Frame({"atoms": atoms})
+    frame.box = molpy.Box.cube(3.5)
+    frame.meta["units_style"] = "electronic"
+    d = model(0.01)
+    d.set_k_points(atv.semiempirical.MonkhorstPack((n, n, n)))
+    d.calc_energy(frame)
+    assert d.last_electron_count() == pytest.approx(4.0, abs=1e-10, rel=0)
+    assert d.last_entropy() > 0.0
+
+
 def test_thermal_results_follow_the_mesh():
     frame = crystal(1)
     d = model(20000.0)

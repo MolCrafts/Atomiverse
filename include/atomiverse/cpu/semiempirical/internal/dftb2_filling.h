@@ -29,6 +29,7 @@ class Dftb2Filling
           energies_(points_.size() * bands), weights_(energies_.size()), occupations_(energies_.size()),
           scales_(energies_.size()), active_(points_.size())
     {
+        levels_.reserve(full_points_ * bands_);
         for (std::size_t k = 0; k < points_.size(); ++k)
             std::fill_n(weights_.data() + k * bands_, bands_, points_[k].weight);
     }
@@ -48,27 +49,30 @@ class Dftb2Filling
         if (pairs < 0 || pairs > bands_)
             throw std::invalid_argument("DFTB2: electron count outside orbital capacity");
         const bool thermal = width_ != 0. && pairs > 0 && pairs < bands_;
+        if (!std::ranges::all_of(energies_, [](double e) { return std::isfinite(e); }))
+            throw std::invalid_argument("DFTB2: nonfinite orbital energy");
+        double reference = 0;
         double mu = 0;
-        if (!thermal)
+        if (pairs == 0 || pairs == bands_)
         {
-            if (!std::ranges::all_of(energies_, [](double e) { return std::isfinite(e); }))
-                throw std::invalid_argument("DFTB2: nonfinite orbital energy");
-            if (pairs == 0 || pairs == bands_)
-            {
-                std::ranges::fill(occupations_, pairs == 0 ? 0. : 2.);
-            }
-            else
-            {
-                fill_zero(pairs);
-            }
+            std::ranges::fill(occupations_, pairs == 0 ? 0. : 2.);
+        }
+        else if (!thermal)
+        {
+            fill_zero(pairs);
         }
         else
         {
-            mu = ATV::electronic::find_fermi_level(energies_, weights_, target, width_, fd);
+            // A change of one ulp in absolute mu can exceed the count tolerance
+            // at low T. Solve in kT units about the full mesh's last occupied level.
+            reference = frontier_energy(pairs);
+            levels_.resize(energies_.size());
+            std::ranges::transform(energies_, levels_.begin(), [&](double e) { return (e - reference) / width_; });
+            mu = ATV::electronic::find_fermi_level(levels_, weights_, target, 1., fd);
         }
 
         // Refine the shared solver's 1e-10 count for tighter SCC thresholds.
-        // dN/dmu = sum w n(1-n/2)/kT. A filled gap may have zero slope.
+        // dN/dmu = sum w n(1-n/2). A filled gap may have zero slope.
         for (int step = 0; step < 4; ++step)
         {
             long double count = 0;
@@ -76,7 +80,7 @@ class Dftb2Filling
             for (std::size_t i = 0; i < energies_.size(); ++i)
             {
                 if (thermal)
-                    occupations_[i] = ATV::electronic::smear_f_band(energies_[i], mu, width_, fd);
+                    occupations_[i] = ATV::electronic::smear_f_band(levels_[i], mu, 1., fd);
                 const double n = occupations_[i];
                 count += weights_[i] * n;
                 slope += weights_[i] * n * (1. - 0.5 * n);
@@ -85,7 +89,7 @@ class Dftb2Filling
             const double error = target - count_;
             if (!thermal || std::abs(error) <= 1e-13 || slope == 0 || step == 3)
                 break;
-            mu += error * width_ / slope;
+            mu += error / slope;
         }
         if (!std::isfinite(count_) || std::abs(target - count_) > 1e-9)
             throw std::runtime_error("DFTB2: unresolved periodic electron count");
@@ -105,13 +109,13 @@ class Dftb2Filling
                 if (n > 0)
                     active_[k] = o + 1;
                 if (thermal)
-                    entropy += weights_[i] * ATV::electronic::smear_entropy_band(energies_[i], mu, width_, fd);
+                    entropy += weights_[i] * ATV::electronic::smear_entropy_band(levels_[i], mu, 1., fd);
                 band += weights_[i] * n * energies_[i];
             }
         }
         entropy_ = static_cast<double>(entropy);
         band_ = static_cast<double>(band);
-        return thermal ? std::optional{mu} : std::nullopt;
+        return thermal ? std::optional{reference + width_ * mu} : std::nullopt;
     }
 
     [[nodiscard]] const auto& points() const { return points_; }
@@ -145,9 +149,25 @@ class Dftb2Filling
     [[nodiscard]] double band_energy() const { return band_; }
 
   private:
+    // Unfold only the eigenvalues to select the last occupied level in
+    // linear average time, even when bands overlap across folded points.
+    double frontier_energy(int pairs)
+    {
+        levels_.clear();
+        for (std::size_t k = 0; k < points_.size(); ++k)
+        {
+            const auto* first = energies_.data() + k * bands_;
+            const auto copies = std::lround(points_[k].weight * static_cast<double>(full_points_));
+            for (long j = 0; j < copies; ++j)
+                levels_.insert(levels_.end(), first, first + bands_);
+        }
+        const auto target = full_points_ * pairs;
+        const auto last = levels_.begin() + static_cast<std::ptrdiff_t>(target - 1);
+        std::ranges::nth_element(levels_, last);
+        return *last;
+    }
+
     // At 0 K a common gap permits the same column count at every point.
-    // Otherwise select the last occupied level on the full mesh. Only
-    // eigenvalues need unfolding, never the orbitals or density matrices.
     void fill_zero(int pairs)
     {
         constexpr double tol = 1e-12 * units::kHartreeInEv;
@@ -167,19 +187,8 @@ class Dftb2Filling
             return;
         }
 
-        levels_.clear();
-        levels_.reserve(full_points_ * bands_);
-        for (std::size_t k = 0; k < points_.size(); ++k)
-        {
-            const auto* first = energies_.data() + k * bands_;
-            const auto copies = std::lround(points_[k].weight * static_cast<double>(full_points_));
-            for (long j = 0; j < copies; ++j)
-                levels_.insert(levels_.end(), first, first + bands_);
-        }
+        const double mu = frontier_energy(pairs);
         const auto target = full_points_ * pairs;
-        const auto last = levels_.begin() + static_cast<std::ptrdiff_t>(target - 1);
-        std::ranges::nth_element(levels_, last);
-        const double mu = *last;
         // Share any partially occupied multiplet equally, including +/-k.
         std::size_t below = 0;
         std::size_t tied = 0;

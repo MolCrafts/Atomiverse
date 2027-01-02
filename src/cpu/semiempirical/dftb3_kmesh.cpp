@@ -252,7 +252,7 @@ void Dftb3KMesh::fill()
 void Dftb3KMesh::fill(Dftb2Filling& thermal)
 {
     // Stage all spectra in eV for one chemical potential. Keep eps in
-    // Hartree for the energy-weighted density and the band sum.
+    // Hartree for the energy-weighted density.
     for (std::size_t i = 0; i < points_.size(); ++i)
     {
         auto& k = points_[i];
