@@ -9,6 +9,7 @@ from _domains import skip_module_unless
 
 skip_module_unless("ATV_BUILD_HF")
 
+from test_counterpoise import dimer as dimer
 from test_hf_bindings import h2_frame
 
 KEYS = ("dipole", "quadrupole", "multipole_origin")
@@ -67,3 +68,22 @@ def test_run_rejects_ecp_added_after_registration_and_removes_old_moments():
     with pytest.raises(ValueError, match="ECP"):
         driver.run(frame)
     assert all(key not in frame.meta for key in KEYS)
+
+
+@pytest.mark.parametrize("run_first", [False, True])
+def test_run_rechecks_ghost_atoms_after_registration(dimer, run_first):
+    dimer.meta["units_style"] = "metal"
+    method = atv.scf.RHF("STO-3G")
+    driver = atv.Evaluate(units="metal").set_evaluator(method, multipoles=True)
+    if run_first:
+        driver.run(dimer)
+        assert all(key in dimer.meta for key in KEYS)
+
+    method.set_ghost_atoms([1])
+    with pytest.raises(ValueError, match="ghost atoms"):
+        driver.run(dimer)
+    assert all(key not in dimer.meta for key in KEYS)
+
+    method.set_ghost_atoms([])
+    driver.run(dimer)
+    assert all(key in dimer.meta for key in KEYS)
