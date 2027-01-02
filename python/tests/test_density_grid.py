@@ -125,3 +125,29 @@ def test_density_grid_hirshfeld_uses_same_open_geometry(image):
     np.testing.assert_array_equal(actual, expected)
     np.testing.assert_array_equal(frame["atoms"]["iz"], [0, image])
     np.testing.assert_array_equal(frame["atoms"]["z"], [0, 0.75 - 20 * image])
+
+
+@pytest.mark.parametrize(
+    "name,args",
+    [
+        ("UHF", (5, 5)),
+        ("ROHF", (5, 5)),
+        ("GHF", (10,)),
+        ("RKS", ("LSDA",)),
+        ("UKS", (5, 5, "LSDA")),
+        ("ROKS", (5, 5, "LSDA")),
+    ],
+)
+def test_closed_shell_neon_density_grid(name, args):
+    # All five spatial STO-3G orbitals of Ne are doubly occupied. The sum of
+    # spin densities is invariant under orbital and spin rotations, even in
+    # the occupied p shell. Sample off the nucleus to include all three p AOs.
+    frame = _make_frame([10], [20], np.zeros((1, 3)))
+    reference = atv.scf.RHF("STO-3G")
+    method = getattr(atv.scf, name)("STO-3G", *args)
+    assert reference.calc_energy(frame).converged
+    assert method.calc_energy(frame).converged
+    shape = (5, 5, 5)
+    expected = reference.density_grid(frame, shape, 1.0).rho
+    actual = method.density_grid(frame, shape, 1.0).rho
+    np.testing.assert_allclose(actual, expected, rtol=1e-12, atol=1e-14)
