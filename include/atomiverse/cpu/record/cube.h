@@ -32,7 +32,9 @@ struct CubeGrid
     [[nodiscard]] double voxel() const { return spacing[0] * spacing[1] * spacing[2]; }
 
     /// @brief Total number of samples.
-    [[nodiscard]] long n_points() const { return static_cast<long>(dims[0]) * dims[1] * dims[2]; }
+    /// @throws std::invalid_argument if a dimension is nonpositive or the
+    ///         count exceeds the range of long or the sample vector.
+    [[nodiscard]] long n_points() const;
 };
 
 /// @brief Build a uniform grid that wraps the molecule with a padding margin.
@@ -41,6 +43,8 @@ struct CubeGrid
 /// @param padding Extra margin around the shell-center bounding box [Bohr].
 /// @param spacing Sample spacing [Bohr] (isotropic for all three axes).
 /// @return CubeGrid centered on the bounding box.
+/// @throws std::invalid_argument for nonfinite bounds, nonpositive or
+///         nonfinite spacing, or dimensions too large to sample.
 CubeGrid bounding_box_grid(const std::vector<scf::native::Shell>& shells, double padding = 4.0, double spacing = 0.25);
 
 /// @brief Write a Gaussian cube file.
@@ -54,6 +58,9 @@ CubeGrid bounding_box_grid(const std::vector<scf::native::Shell>& shells, double
 /// @param grid     Grid description (all Bohr).
 /// @param values   Grid values in row-major order (ix, iy, iz) with
 ///                 iz the fastest axis -- cube-file convention.
+/// @throws std::invalid_argument for invalid dimensions, nonfinite coordinates,
+///         nonpositive or nonfinite spacing, a value-count mismatch or
+///         nonfinite values, before opening the destination.
 /// @throws std::runtime_error if the file cannot be opened or a write or
 ///         the final close fails.
 void write_cube(const std::string& filename, const std::string& title1, const std::string& title2, const Frame& frame,

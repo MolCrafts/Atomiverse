@@ -54,7 +54,8 @@ struct DensityGrid
 /// @return Populated DensityGrid (rho in e/Bohr^3).
 /// @throws std::runtime_error / std::invalid_argument for an element without
 ///         STO-3G data, an `n_basis` that is not the STO-3G AO count of the
-///         geometry, or invalid sizes.
+///         geometry, invalid sizes, null P, or nonfinite coordinates,
+///         padding or density samples.
 DensityGrid eval_density_grid(const std::vector<int>& type_id, const std::vector<double>& x,
                               const std::vector<double>& y, const std::vector<double>& z, const double* P, int n_basis,
                               int nx, int ny, int nz, double padding);

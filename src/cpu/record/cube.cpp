@@ -9,62 +9,86 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/density.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "cube_grid.h"
 
 namespace ATV::cpu::recorder
 {
+
+long CubeGrid::n_points() const
+{
+    const auto points = internal::sample_count(dims);
+    if (!std::in_range<long>(points))
+        throw std::invalid_argument("cube grid: sample count exceeds the index range");
+    return static_cast<long>(points);
+}
 
 CubeGrid bounding_box_grid(const std::vector<scf::native::Shell>& shells, double padding, double spacing)
 {
     if (shells.empty())
         throw std::runtime_error("bounding_box_grid: empty shell list");
-    if (spacing <= 0.0)
-        throw std::invalid_argument("bounding_box_grid: spacing must be > 0");
+    if (!std::isfinite(spacing) || spacing <= 0.0)
+        throw std::invalid_argument("bounding_box_grid: supply finite positive spacing");
+    if (!std::isfinite(padding))
+        throw std::invalid_argument("bounding_box_grid: supply finite padding");
 
-    double xmin = shells[0].center[0];
-    double xmax = xmin;
-    double ymin = shells[0].center[1];
-    double ymax = ymin;
-    double zmin = shells[0].center[2];
-    double zmax = zmin;
-    for (const auto& s : shells)
+    internal::validate_centers(shells);
+    CubeGrid grid{};
+    for (int d = 0; d < 3; ++d)
     {
-        xmin = std::min(xmin, s.center[0]);
-        xmax = std::max(xmax, s.center[0]);
-        ymin = std::min(ymin, s.center[1]);
-        ymax = std::max(ymax, s.center[1]);
-        zmin = std::min(zmin, s.center[2]);
-        zmax = std::max(zmax, s.center[2]);
+        const auto [lo, hi] = std::ranges::minmax_element(shells, {}, [d](const auto& s) { return s.center[d]; });
+        grid.origin[d] = lo->center[d] - padding;
+        const double extent = (hi->center[d] - lo->center[d]) + 2 * padding;
+        const double intervals = std::ceil(extent / spacing);
+        if (!std::isfinite(intervals) || intervals >= std::numeric_limits<int>::max())
+            throw std::invalid_argument("bounding_box_grid: reduce the bounds or increase the spacing");
+        grid.dims[d] = static_cast<int>(std::max(1.0, intervals)) + 1;
+        grid.spacing[d] = spacing;
     }
-    CubeGrid g{};
-    g.origin = {xmin - padding, ymin - padding, zmin - padding};
-    double lx = (xmax - xmin) + 2 * padding;
-    double ly = (ymax - ymin) + 2 * padding;
-    double lz = (zmax - zmin) + 2 * padding;
-    g.dims[0] = std::max(2, static_cast<int>(std::ceil(lx / spacing)) + 1);
-    g.dims[1] = std::max(2, static_cast<int>(std::ceil(ly / spacing)) + 1);
-    g.dims[2] = std::max(2, static_cast<int>(std::ceil(lz / spacing)) + 1);
-    g.spacing = {spacing, spacing, spacing};
-    return g;
+    internal::checked_points(grid);
+    return grid;
 }
 
 void write_cube(const std::string& filename, const std::string& title1, const std::string& title2, const Frame& frame,
                 const CubeGrid& grid, const std::vector<double>& values)
 {
-    if (static_cast<long>(values.size()) != grid.n_points())
+    if (values.size() != internal::checked_points(grid))
         throw std::invalid_argument("write_cube: values.size() != grid.n_points()");
+    for (double value : values)
+    {
+        if (!std::isfinite(value))
+            throw std::invalid_argument("write_cube: supply finite samples");
+    }
+
+    // Resolve every header field before opening the destination for replacement.
+    const int natm = frame.nlocal();
+    const StorageReal* px = frame.span(kAtom_x);
+    const StorageReal* py = frame.span(kAtom_y);
+    const StorageReal* pz = frame.span(kAtom_z);
+    const LocalInt* type = frame.span(kAtom_atomic_number);
+    const auto profile =
+        units::has_frame_units(frame)
+            ? units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame))
+            : units::PhysicalUnits::from_style("electronic");
+    const units::Conversion length(profile.length(),
+                                   units::Unit{units::length_dimension, 1.e-10 * units::kBohrInAngstrom, 0});
+    for (int i = 0; i < natm; ++i)
+    {
+        if (!std::isfinite(length(px[i])) || !std::isfinite(length(py[i])) || !std::isfinite(length(pz[i])))
+            throw std::invalid_argument("write_cube: supply finite atom coordinates in Bohr");
+    }
 
     std::unique_ptr<std::FILE, int (*)(std::FILE*)> file(std::fopen(filename.c_str(), "w"), &std::fclose);
     if (!file)
         throw std::runtime_error("write_cube: cannot open " + filename);
     std::FILE* fp = file.get();
 
-    const int natm = frame.nlocal();
     std::fprintf(fp, "%s\n", title1.c_str());
     std::fprintf(fp, "%s\n", title2.c_str());
 
@@ -78,16 +102,6 @@ void write_cube(const std::string& filename, const std::string& title1, const st
     std::fprintf(fp, "%5d %24.16e %24.16e %24.16e\n", grid.dims[2], 0.0, 0.0, grid.spacing[2]);
 
     // Atom block: Z, charge (placeholder = Z), x, y, z (Bohr).
-    const StorageReal* px = frame.span(kAtom_x);
-    const StorageReal* py = frame.span(kAtom_y);
-    const StorageReal* pz = frame.span(kAtom_z);
-    const LocalInt* type = frame.span(kAtom_atomic_number);
-    const auto profile =
-        units::has_frame_units(frame)
-            ? units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame))
-            : units::PhysicalUnits::from_style("electronic");
-    const units::Conversion length(profile.length(),
-                                   units::Unit{units::length_dimension, 1.e-10 * units::kBohrInAngstrom, 0});
     for (int i = 0; i < natm; ++i)
     {
         const int Z = static_cast<int>(type[i]);
@@ -136,26 +150,15 @@ void write_cube(const std::string& filename, const std::string& title1, const st
     const double origins[] = {density.ox, density.oy, density.oz};
     const double extents[] = {density.lx, density.ly, density.lz};
     CubeGrid grid{};
-    std::size_t points = 1;
     for (int d = 0; d < 3; ++d)
     {
-        if (dims[d] <= 0 || !std::isfinite(origins[d]) || !std::isfinite(extents[d]) || extents[d] <= 0.0)
+        if (dims[d] <= 0 || !std::isfinite(extents[d]) || extents[d] <= 0.0)
             throw std::invalid_argument("write_cube: invalid DensityGrid geometry");
-        if (points > std::numeric_limits<std::size_t>::max() / static_cast<std::size_t>(dims[d]))
-            throw std::invalid_argument("write_cube: DensityGrid size overflow");
-        points *= static_cast<std::size_t>(dims[d]);
         grid.dims[d] = dims[d];
         grid.origin[d] = origins[d] * units::kAngstromInBohr;
         // eval_density_grid samples [origin, origin + extent), so the spacing
         // is extent / N; N - 1 would move every non-origin sample.
         grid.spacing[d] = extents[d] / dims[d] * units::kAngstromInBohr;
-    }
-    if (density.rho.size() != points || points > static_cast<std::size_t>(std::numeric_limits<long>::max()))
-        throw std::invalid_argument("write_cube: DensityGrid value count mismatch");
-    for (double value : density.rho)
-    {
-        if (!std::isfinite(value))
-            throw std::invalid_argument("write_cube: non-finite DensityGrid value");
     }
     write_cube(filename, title1, title2, frame, grid, density.rho);
 }

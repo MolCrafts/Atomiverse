@@ -2,6 +2,7 @@
 /// @brief Electron-density cube writer implementation.
 
 #include "atomiverse/cpu/record/density_cube_writer.h"
+#include "cube_grid.h"
 
 #include <stdexcept>
 
@@ -27,6 +28,7 @@ DensityCubeWriter::DensityCubeWriter(scf::MeanFieldOutputs handle, std::string f
 {
     if (!handle_.result || !handle_.shells || !handle_.ready)
         throw std::invalid_argument("DensityCubeWriter: null MeanFieldOutputs");
+    internal::checked_points(grid_);
 }
 
 // Step = completed iterations: setup writes the initial state (step 0),
@@ -61,6 +63,8 @@ void DensityCubeWriter::write_(const cpu::LaunchContext& ctx, BigInt step)
         return;
 
     const auto& shells = *handle_.shells;
+    if (!auto_grid_)
+        internal::validate_centers(shells);
     const scf::SlaterDeterminant& det = *handle_.result;
     const int n_basis = static_cast<int>(shells.size());
 
