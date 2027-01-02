@@ -44,6 +44,7 @@ One principle, one file:
 | `test_size_consistency.py` | twice the matter has twice the energy |
 | `test_variational.py` | more freedom in the wave function never raises the energy |
 | `test_ensemble.py` | a sampler gives the exact mean and variance of its ensemble |
+| `test_vertical_gaps.py` | computing vertical ionization or attachment energies leaves the parent state unchanged |
 | `test_vibration.py` | the Hessian is symmetric, is the derivative of the forces and leaves rigid motions free |
 
 ## Adding a method
