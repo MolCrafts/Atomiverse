@@ -131,6 +131,12 @@ class CurvatureLoop
     template <class Kernel>
     void run(const LaunchContext& ctx, const CurvatureRows& out, const PairRows& list, const Kernel& kernel);
 
+    /// @return Bytes retained by the team accumulators and row partition.
+    [[nodiscard]] std::size_t memory_bytes() const noexcept
+    {
+        return acc_.capacity() * sizeof(double) + partition_.memory_bytes();
+    }
+
     /// @brief Forget the cached partition (a style's `build` / `destroy`).
     void reset() noexcept { source_ = nullptr; }
 

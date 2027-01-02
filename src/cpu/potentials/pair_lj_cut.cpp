@@ -1041,9 +1041,9 @@ void PairLJCut::destroy(const DestroyContext& ctx)
 
 std::size_t PairLJCut::memory_bytes() const
 {
-    return special_.memory_bytes() + active_lj_types_.size() + short_pairs_.size() * sizeof(short_pairs_[0]) +
-           offsets_.size() * sizeof(offsets_[0]) + full_rows_.size() * sizeof(int) + inner_.bytes() +
-           3 * reference_[0].size() * sizeof(StorageReal);
+    return curvature_.memory_bytes() + special_.memory_bytes() + active_lj_types_.size() +
+           short_pairs_.size() * sizeof(short_pairs_[0]) + offsets_.size() * sizeof(offsets_[0]) +
+           full_rows_.size() * sizeof(int) + inner_.bytes() + 3 * reference_[0].size() * sizeof(StorageReal);
 }
 
 } // namespace ATV::cpu

@@ -167,7 +167,10 @@ void expect_lj_curvature(cpu::PairLJCut lj, const std::vector<LJInteraction>& in
     double actual[7][4]{};
     cpu::CurvatureRows rows{4,         u[0],      u[1],      u[2],      actual[0], actual[1],
                             actual[2], actual[3], actual[4], actual[5], actual[6]};
+    const auto before = lj.memory_bytes();
     lj.add_curvature({ctx, f, 0, 0}, rows);
+    // Four touched rows, a padded accumulator row and a nonempty row partition.
+    EXPECT_GT(lj.memory_bytes(), before + 5 * 8 * sizeof(double));
     lj.destroy({ctx, f});
 
     double expected[7][4]{};

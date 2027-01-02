@@ -28,6 +28,7 @@
 #pragma once
 
 #include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <utility>
 #include <vector>
@@ -82,6 +83,9 @@ class PairRowPartition
         const auto per = static_cast<int>(std::clamp<std::int64_t>(per_thread / buffer, 1, kChunksPerThread));
         return team * per;
     }
+
+    /// @return Bytes retained by the row prefix sums.
+    [[nodiscard]] std::size_t memory_bytes() const noexcept { return prefix_.capacity() * sizeof(std::int64_t); }
 
     /// @brief Reserve the prefix sum, including its leading zero.
     /// @param rows Maximum number of rows walked.
