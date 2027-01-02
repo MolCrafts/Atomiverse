@@ -85,7 +85,9 @@ Start with these CPU headers:
 - [`cpu::gpw::GpwDft`](electronic.md) — GPW DFT with `calc_energy` / `calc_forces` / `calc_stress`; mount the method directly for Born–Oppenheimer work. [`GPWEvaluator`](electronic.md) wraps it for the electronic propagators.
 - [`cpu::semiempirical::AM1` / `RM1`](electronic.md) — NDDO
 - [`cpu::semiempirical::DFTB2`](electronic.md) (also `DFTB0`, `DFTB3`) — SCC-DFTB on in-tree Slater-Koster tables
-- [`cpu::semiempirical::GFN1`](electronic.md) (also `GFN0`, `GFN2`, `IPEA`) — extended tight binding, energy + analytic forces (H/C/N/O, plus P/S for `GFN0`, `GFN1` and `GFN2`, and F for `GFN2`)
+- [`cpu::semiempirical::GFN1`](electronic.md) (also `GFN0`, `GFN2`, `IPEA`) — extended tight binding with analytic forces.
+  See the [GFN1 roadmap row](../roadmap/semiempirical.md#3-extended-tight-binding-xtb) for elements by backend
+  and the [CH₂FCl vacuum cluster example](../tutorial/methods/semiempirical-gfn1-xtb.md#fluorine-and-chlorine-in-vacuum) for boundary and solvent restrictions.
 
 Gaussian `calc_energy(frame)` requests energy and preserves unrequested forces;
 `calc_forces(frame)` explicitly requests the analytic nuclear forces.

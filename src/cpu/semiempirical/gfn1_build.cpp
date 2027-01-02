@@ -28,6 +28,8 @@ void GFN1::build(const BuildContext& ctx)
     try
     {
         auto& sys = w.thermal.sys;
+        if (boundary_ == DftbBoundary::lattice && std::any_of(type, type + n, [](int z) { return z == 9 || z == 17; }))
+            throw std::invalid_argument("GFN1 lattice: F and Cl require the cluster boundary");
         prepare_basis(sys, type, n, charge_, multiplicity_);
         w.thermal.filling =
             std::make_unique<internal::Gfn1Filling>(sys.n_ao, sys.n_occ, electronic_temperature_, sys.unpaired);
