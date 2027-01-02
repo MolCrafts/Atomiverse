@@ -136,7 +136,6 @@ class MethodHandle : public ATV::cpu::DriverNode
     [[no_unique_address]] MethodOptions<Method> options;
     // Invalidate before borrowing the next Frame, which can itself fail.
     bool completed = false;
-    const std::vector<ATV::cpu::scf::basis_data::AtomEcp>* solved_ecp = nullptr;
 
     std::shared_ptr<const ATV::cpu::internal::LowdinAnalysis> lowdin;
 
@@ -148,13 +147,6 @@ class MethodHandle : public ATV::cpu::DriverNode
     {
         lowdin.reset();
         mulliken.reset();
-        // Retain the static table for this determinant even if the caller
-        // changes the ECP family before requesting populations.
-        using namespace ATV::cpu::scf;
-        std::string_view family = method.ecp();
-        if (family.empty())
-            family = internal::default_orbital_ecp(method.basis());
-        solved_ecp = family.empty() ? nullptr : &EcpPotential::family_table(family);
         completed = true;
     }
 
@@ -576,7 +568,7 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
                     auto ref = borrow_molpy_frame(frame);
                     auto work = ATV::cpu::from_molpy(*ref);
                     if (!self.lowdin)
-                        self.lowdin = std::make_shared<Analysis>(method.result_handle(), self.solved_ecp);
+                        self.lowdin = std::make_shared<Analysis>(method.result_handle());
                     const auto analysis = self.lowdin;
                     std::vector<double> values;
                     {
@@ -2710,8 +2702,7 @@ void bind_scf(nb::module_& m)
             self.mark_completed();
             if (lowdin)
             {
-                const auto analysis =
-                    std::make_shared<ATV::cpu::internal::LowdinAnalysis>(self.method.result_handle(), self.solved_ecp);
+                const auto analysis = std::make_shared<ATV::cpu::internal::LowdinAnalysis>(self.method.result_handle());
                 self.lowdin = analysis;
                 nb::gil_scoped_release release;
                 charge = analysis->charge(work);

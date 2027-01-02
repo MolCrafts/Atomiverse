@@ -203,6 +203,7 @@ potentials.adp,force-fields/angular-dependent-potential-adp
 potentials.ti-window-records,sampling/soft-core-λ-ti-du-dλ
 pw.paw,dft/gapw-paw-uspp
 scf.local-cc,post-hf/open-shell-df-f12-local-cc
+scf.lowdin-ecp,multiscale/löwdin-charge-and-spin
 path.opes-1d,sampling/multi-walker-opes-abf
 potentials.lj-pirani,force-fields/improved-lennard-jones-lj-pirani
 gpw.gapw-augmentation,dft/frozen-gapw-one-center-hartree-correction

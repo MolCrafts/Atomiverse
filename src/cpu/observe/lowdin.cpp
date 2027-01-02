@@ -3,6 +3,7 @@
 /// @brief Löwdin population analysis implementation. @see lowdin.h
 
 #include "atomiverse/cpu/observe/internal/lowdin.h"
+#include "atomiverse/cpu/scf/ecp_potential.h"
 #include "atomiverse/cpu/scf/internal/basis_lookup.h"
 
 #include <cmath>
@@ -34,8 +35,7 @@ constexpr double kCenterTol = 1e-8;
 
 } // namespace
 
-internal::LowdinAnalysis::LowdinAnalysis(MeanFieldOutputs handle, const std::vector<scf::basis_data::AtomEcp>* ecp)
-    : outputs(std::move(handle)), table(ecp)
+internal::LowdinAnalysis::LowdinAnalysis(MeanFieldOutputs handle) : outputs(std::move(handle))
 {
     if (!outputs.result || !outputs.shells || !outputs.ready)
     {
@@ -213,6 +213,7 @@ std::vector<double> internal::LowdinAnalysis::charge(const Frame& frame) const
 {
     const auto pop = populations(frame, outputs.result->density_total());
     const auto type = frame.span(kAtom_atomic_number);
+    const auto* table = outputs.ecp && !outputs.ecp->empty() ? &scf::EcpPotential::family_table(*outputs.ecp) : nullptr;
     std::vector<double> q(pop.size());
     for (std::size_t A = 0; A < pop.size(); ++A)
     {

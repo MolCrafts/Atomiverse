@@ -34,10 +34,12 @@ namespace ATV::cpu
 /// @brief Löwdin net charges q_A = Z_A − Σ_{μ∈A}(S^{1/2} P S^{1/2})_{μμ}
 ///        with P the total density P^α + P^β of the handle's determinant.
 ///
-/// @param outputs A mean-field method's `result_handle()` (determinant +
-///        shells + optional c2s), read after the method ran.
-/// @param frame   Geometry (positions [Å], species Z in the atomic_number
-///        column) — supplies the AO → atom map and the Z_A.
+/// Z_A is the atomic number minus the core electrons replaced by the
+/// effective core potential (ECP) used to compute the determinant.
+///
+/// @param outputs A mean-field method's `result_handle()`, read after the solve.
+/// @param frame   The solved geometry in Frame length units and species
+///        in the atomic_number column. Atom order determines output order.
 /// @return Per-atom Löwdin net charges in Frame charge units, indexed by Frame atom order.
 /// @throws std::invalid_argument when the handle is null or not ready.
 /// @throws std::runtime_error when a shell center matches no atom position.

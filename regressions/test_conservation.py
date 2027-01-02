@@ -1,4 +1,6 @@
-"""Isolated dynamics conserve energy and momentum. Rigid rotation preserves geometry.
+"""Isolated dynamics conserve energy and momentum. Atomic populations conserve charge and spin.
+
+Rigid rotation preserves geometry.
 
 One row for each kind of dynamics. Whether the forces of a method fit its
 energy is the business of ``test_force.py``.
@@ -127,6 +129,11 @@ class NddoElectronCount(Case):
     needs: tuple[str, ...] = ("ATV_BUILD_SEMIEMPIRICAL",)
 
 
+class LowdinEcp(Case):
+    name = "lowdin-ecp"
+    needs = ("ATV_BUILD_HF",)
+
+
 class ProjectedSolid(Case):
     name = "mass-projection"
     needs = ("ATV_BUILD_MD", "ATV_BUILD_FEM", "ATV_BUILD_POTENTIALS")
@@ -145,6 +152,7 @@ class DrivenNph(Case):
 ROWS = [
     AdiabaticPath(),
     Dftb2ElectronCount(),
+    LowdinEcp(),
     NddoElectronCount("am1-orbitals", "AM1"),
     NddoElectronCount("am1-doublet-orbitals", "AM1", 1, 2),
     NddoElectronCount("am1-triplet-orbitals", "AM1", 0, 3),
@@ -204,6 +212,21 @@ def test_sampling_preserves_electrons_per_cell(row, check):
     method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
     method.calc_energy(frame)
     check("electrons_per_cell", abs(method.last_electron_count() - gamma), 1e-10, "e")
+
+
+@cases("row", (row for row in ROWS if isinstance(row, LowdinEcp)))
+def test_lowdin_conserves_charge_and_spin_with_replaced_core(row, check):
+    frame = System(np.array([79, 1]), np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 1.524]])).frame()
+    method = atv.scf.RHF("def2-SVP", tol=1e-12, max_iter=200)
+    method.set_ecp("def2-ECP")
+    method.calc_energy(frame)
+    assert method.converged()
+    method.set_ecp("")
+    # Au contributes 19 electrons and H contributes one. Orthogonalization
+    # preserves the trace to roundoff and the two spin densities coincide.
+    check("valence_electrons", abs(method.electron_count - 20), 0, "electrons")
+    check("net_charge", abs(method.lowdin_charge(frame).sum()), 1e-10, "e")
+    check("restricted_spin", abs(method.lowdin_spin(frame)), 0, "electrons")
 
 
 @cases("row", (row for row in ROWS if isinstance(row, NddoElectronCount)))
