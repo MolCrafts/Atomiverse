@@ -63,6 +63,16 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
     /// @brief Whether this evaluation requests system stress.
     [[nodiscard]] bool compute_stress() const { return compute_stress_; }
 
+    /// @brief Withdraw geometry-dependent results when the input Frame is rejected.
+    void invalidate_results() noexcept
+    {
+        // Validation may fail before a plan exists. Visit the registered components.
+        for_each_pending_mut([](Component& component) {
+            if (auto* consumer = component.as_input_geometry())
+                consumer->invalidate_results();
+        });
+    }
+
     /// @brief Run a single evaluation pass through the compiled Plan.
     /// @param frame Host-resident system state; transferred H2D, evaluated
     ///        on the device, retrieved D2H, updated in place.
@@ -99,6 +109,7 @@ class Evaluate : public Driver<ATV::evaluate::Phase>
         {
             // Discard failed device results; keep the compiled plan and timing
             // configuration so the same evaluator can be retried.
+            invalidate_results();
             const auto failure = std::current_exception();
             if (this->backend_)
                 ATV::detail::cleanup("cuda::Evaluate", [&] { this->backend_->shutdown(); });

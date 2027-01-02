@@ -1168,6 +1168,7 @@ atv_unit_test(cuda/semiempirical/internal/test_gfn1_residual.cu REQUIRES SEMIEMP
 atv_unit_test(cuda/semiempirical/internal/test_gfn1_scc.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_dipole.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_gfn2_interactions.cu REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cuda/semiempirical/internal/test_gfn2_geometry.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_fock.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_forces.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_hcore.cu REQUIRES SEMIEMPIRICAL)

@@ -148,12 +148,17 @@ def _gfn_frame(numbers, xyz):
     return frame
 
 
+def _assert_gfn1_empty_spectrum(method):
+    assert method.last_orbital_energies().size == method.last_occupations().size == 0
+    assert np.isnan(method.last_homo_lumo_gap())
+
+
 def _assert_gfn1_empty(method):
     with pytest.raises(RuntimeError, match="calc_energy"):
         method.last_dipole()
+    _assert_gfn1_empty_spectrum(method)
     assert method.last_bond_orders().shape == (0, 0)
-    assert method.last_orbital_energies().size == method.last_occupations().size == method.last_charges().size == 0
-    assert np.isnan(method.last_homo_lumo_gap())
+    assert method.last_charges().size == 0
     assert np.isnan(method.last_energy()) and np.isnan(method.last_internal_energy())
     assert method.last_electron_count() == method.last_entropy() == 0
     assert method.last_scc_iterations() == method.last_scc_residual() == 0

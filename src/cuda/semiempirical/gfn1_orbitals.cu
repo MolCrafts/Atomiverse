@@ -3,12 +3,23 @@
 #include "atomiverse/cuda/device/blas_error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "gfn1_workspace.cuh"
+#include <cmath>
+#include <limits>
 
 namespace ATV::cuda::semiempirical
 {
 namespace
 {
 using gfn1::System;
+__global__ void identity(int n, double* x, const int* info, int* error)
+{
+    int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (!i && *info)
+        atomicCAS(error, 0, -2);
+    if (i < n * n)
+        x[i] = static_cast<double>(i % (n + 1) == 0);
+}
+
 __global__ void inverse_root(System s, const double* u, double* scaled)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -30,15 +41,33 @@ void GFN1::Workspace::product(const double* a, const double* b, double* result, 
 
 void GFN1::Workspace::orthogonalize(cudaStream_t stream)
 {
-    eigen.launch(s.n, s.g.overlap, u, s.eps, stream, info, &s.state->error);
-    inverse_root<<<grid_size(s.n * s.n), kDefaultBlock, 0, stream>>>(s, u, tmp);
-    product(tmp, u, x, CUBLAS_OP_N, CUBLAS_OP_T);
+    if (cholesky)
+    {
+        const int n = s.n;
+        ATV_CUDA_CHECK(cudaMemcpyAsync(u, s.g.overlap, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
+        check_solver(cusolverDnDpotrf(cholesky, CUBLAS_FILL_MODE_LOWER, n, u, n, factor_work, factor_size, info));
+        identity<<<grid_size(n * n), kDefaultBlock, 0, stream>>>(n, x, info, &s.state->error);
+        const double one = 1.;
+        check_blas(cublasDtrsm(blas, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, CUBLAS_OP_T, CUBLAS_DIAG_NON_UNIT, n, n,
+                               &one, u, n, x, n));
+    }
+    else
+    {
+        eigen.launch(s.n, s.g.overlap, u, s.eps, stream, info, &s.state->error);
+        inverse_root<<<grid_size(s.n * s.n), kDefaultBlock, 0, stream>>>(s, u, tmp);
+        product(tmp, u, x, CUBLAS_OP_N, CUBLAS_OP_T);
+    }
 }
 
 void GFN1::Workspace::diagonalize(cudaStream_t stream)
 {
     product(h, x, tmp);
     product(x, tmp, orth, CUBLAS_OP_T);
+    if (loop.spectrum_step() != gfn1::SpectrumStep::diagonalize)
+    {
+        predict(stream);
+        return;
+    }
     eigen.launch(s.n, orth, u, s.eps, stream, info, &s.state->error);
     product(x, u, c);
     // The next Hamiltonian is nearly diagonal in this orbital
@@ -56,9 +85,24 @@ void GFN1::Workspace::diagonalize(cudaStream_t stream)
 void GFN1::retrieve_orbitals_()
 {
     const auto& s = work_->s;
-    std::vector<double> occupations(s.n);
-    ATV_CUDA_CHECK(cudaMemcpy(occupations.data(), s.occ, s.n * sizeof(double), cudaMemcpyDeviceToHost));
-    occupations_ = std::move(occupations);
+    std::vector<double> orbitals(2 * s.n);
+    ATV_CUDA_CHECK(cudaMemcpy(orbitals.data(), s.occ, orbitals.size() * sizeof(double), cudaMemcpyDeviceToHost));
+    orbitals_ = std::move(orbitals);
+    n_alpha_ = work_->n_alpha;
 }
 
+std::span<const double> GFN1::last_orbital_energies() const
+{
+    // Standalone Frame validation may fail before build() runs.
+    if (std::isnan(last_energy()))
+        return {};
+    return std::span<const double>(orbitals_).subspan(orbitals_.size() / 2);
+}
+double GFN1::last_homo_lumo_gap() const
+{
+    const auto levels = last_orbital_energies();
+    if (n_alpha_ == 0 || n_alpha_ >= levels.size())
+        return std::numeric_limits<double>::quiet_NaN();
+    return levels[n_alpha_] - levels[n_alpha_ - 1];
+}
 } // namespace ATV::cuda::semiempirical

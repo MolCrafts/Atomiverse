@@ -314,6 +314,45 @@ def test_gfn1_orbital_retry():
     assert not np.allclose(levels, method.last_orbital_energies())
 
 
+def test_gfn1_orbital_result_lifetime():
+    from atomiverse._binding import _cpp
+
+    for device in ["cpu", "cuda"] if hasattr(_cpp, "_CudaGFN1") else ["cpu"]:
+        method = atv.semiempirical.GFN1(device=device)
+
+        _assert_gfn1_empty_spectrum(method)
+        frame = _make_h2_frame(0.74)
+        for setter, control, value in [
+            (method.set_convergence, "tol", 1e-10),
+            (method.set_max_iter, "max_iter", 500),
+            (method.set_mixing, "mix_beta", 0.3),
+        ]:
+            method.calc_energy(frame)
+            levels = method.last_orbital_energies()
+            assert levels.shape == method.last_occupations().shape == (4,)
+            assert method.last_homo_lumo_gap() == levels[1] - levels[0]
+            setter(getattr(method, control))
+            with pytest.raises(ValueError, match="GFN1"):
+                setter(0)
+            np.testing.assert_array_equal(method.last_orbital_energies(), levels)
+            setter(value)
+            _assert_gfn1_empty_spectrum(method)
+        frame.meta["units_style"] = "real"
+        method.calc_forces(frame)
+        np.testing.assert_allclose(method.last_orbital_energies(), levels, rtol=1e-9, atol=1e-10)
+        levels[0] = 42
+        assert method.last_orbital_energies()[0] != 42
+        with pytest.raises(TypeError, match=r"molpy\.Frame"):
+            method.calc_energy(None)
+        _assert_gfn1_empty_spectrum(method)
+        method.calc_energy(frame)
+        frame["atoms"]["atomic_number"] = np.array([36, 1], dtype=np.uint32)
+        with pytest.raises((ValueError, RuntimeError), match="unsupported element Z=36"):
+            method.calc_forces(frame)
+        _assert_gfn1_empty_spectrum(method)
+        assert levels[0] == 42
+
+
 def test_gfn1_thermal_water():
     """Compare both public paths on the 10000 K xtb 6.8.0 water pin."""
     from atomiverse._binding import _cpp
@@ -348,6 +387,44 @@ def test_gfn1_thermal_water():
     assert gpu.last_energy() == pytest.approx(cpu.last_energy(), rel=1e-9)
 
 
+@pytest.mark.parametrize("failure", ["none", "object", "empty", "missing_z", "unknown_units"])
+def test_gfn1_borrowed_evaluate_rejected_frame(failure):
+    """A Frame rejected by the bridge must withdraw the borrowed method's spectrum."""
+    from atomiverse._binding import _cpp
+
+    for device in ["cpu", "cuda"] if hasattr(_cpp, "_CudaGFN1") else ["cpu"]:
+        method = atv.semiempirical.GFN1(device=device)
+        driver = atv.Evaluate(device=device, units="metal").set_evaluator(method)
+        if device == "cpu":
+            driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
+        frame = _make_h2_frame(0.74)
+        frame.meta["units_style"] = "metal"
+        driver.run(frame)
+        assert method.last_orbital_energies().size == 4
+        assert np.isfinite(method.last_homo_lumo_gap())
+
+        bad = _make_h2_frame(0.74)
+        if failure == "none":
+            bad, error, message = None, TypeError, "Frame|incompatible"
+        elif failure == "object":
+            bad, error, message = object(), RuntimeError, r"molpy\.Frame"
+        elif failure == "empty":
+            bad, error, message = molpy.Frame(), RuntimeError, "atoms"
+        elif failure == "missing_z":
+            del bad["atoms"]["z"]
+            error, message = RuntimeError, r"atoms\.z"
+        else:
+            bad.meta["units_style"] = "unknown"
+            error, message = ValueError, "unknown style"
+        with pytest.raises(error, match=message):
+            driver.run(bad)
+        _assert_gfn1_empty_spectrum(method)
+        frame.meta["units_style"] = "real"
+        driver.run(frame)
+        assert method.last_orbital_energies().size == 4
+        assert np.isfinite(method.last_homo_lumo_gap())
+
+
 def test_gfn1_borrowed_evaluate_retry():
     """A rejected SCC trial preserves the Frame. CPU diagnostics clear on failure."""
     from atomiverse._binding import _cpp
@@ -369,6 +446,7 @@ def test_gfn1_borrowed_evaluate_retry():
         assert charges[0] == pytest.approx(-0.6628498584879172, abs=1e-5)
         assert np.any(frame["atoms"]["fx"])
         if device == "cuda":
+            assert np.isfinite(method.last_homo_lumo_gap())
             method.set_max_iter(1)
             frame.meta["energy"] = 42.0
             frame["atoms"]["fx"] = np.full(3, 17.0)
@@ -377,6 +455,7 @@ def test_gfn1_borrowed_evaluate_retry():
             assert frame.meta["energy"] == 42.0
             np.testing.assert_array_equal(frame["atoms"]["fx"], np.full(3, 17.0))
             np.testing.assert_array_equal(method.last_charges(), charges)
+            _assert_gfn1_empty_spectrum(method)
             method.set_max_iter(250)
         else:
             assert method.last_homo_lumo_gap() == pytest.approx(_GFN1_LEVELS["water", 10000][0], abs=1e-4, rel=0)

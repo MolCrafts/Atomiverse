@@ -46,6 +46,8 @@ struct InputGeometry
         Snapshot& operator=(const Snapshot&) = delete;
     };
     virtual ~InputGeometry() = default;
+    // A rejected Frame invalidates the result even if no coordinates were uploaded.
+    virtual void invalidate_results() noexcept = 0;
     virtual void upload_geometry(std::span<const Position> positions, double angstrom_per_unit) = 0;
 };
 } // namespace ATV::cuda::driver::internal

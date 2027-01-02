@@ -350,7 +350,7 @@ void DFTB2::require_changeable_() const
     if (work_)
         throw std::logic_error("DFTB2: set SCC controls before building the device graph");
 }
-void DFTB2::on_controls_changed_()
+void DFTB2::invalidate_results() noexcept
 {
     clear_results_();
     mutable_scc_iterations_() = 0;
@@ -358,7 +358,7 @@ void DFTB2::on_controls_changed_()
 }
 void DFTB2::build(const BuildContext& ctx)
 {
-    on_controls_changed_();
+    invalidate_results();
     auto workspace = std::make_unique<Workspace>();
     workspace->prepare(ctx, *this);
     work_ = std::move(workspace);
@@ -382,7 +382,7 @@ void DFTB2::launch(const LaunchContext& ctx)
 
 void DFTB2::on_retrieve(const BuildContext& ctx)
 {
-    on_controls_changed_();
+    invalidate_results();
     auto& s = work_->s;
     State st{};
     ATV_CUDA_CHECK(cudaMemcpy(&st, s.state, sizeof(st), cudaMemcpyDeviceToHost));

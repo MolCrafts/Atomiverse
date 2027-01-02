@@ -127,6 +127,7 @@ if hasattr(_cpp, "_CudaAM1") and not narrowed("cuda"):
     def test_cuda_nested_nddo_rejected_frame_clears_dipole(name, failure, error):
         method = getattr(atv.semiempirical, name)(device="cuda")
         driver = atv.Evaluate(device="cuda", units="metal").set_evaluator(method)
+        driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
         frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), _BOX_MOPAC)
         frame.box = None
         frame.meta["units_style"] = "metal"

@@ -51,7 +51,17 @@ void Semiempirical::calc_forces(cpu::Frame& frame) { evaluate_alone_(frame, true
 void Semiempirical::register_standalone_neighbors(Evaluate& pass, cpu::Frame& frame)
 {
     const auto* consumer = as_neighbor_consumer();
-    if (!consumer || frame.nlocal() <= 0)
+    if (!consumer)
+        return;
+
+    const auto run = units::for_frame(pass.units(), frame);
+    // Short-range tables declare their reach. Molecular methods need every partner.
+    if (const double cutoff = consumer->neighbor_cutoff(); cutoff > 0)
+    {
+        pass.set_neighbor(NeighborList{run.length_from_angstrom(cutoff)});
+        return;
+    }
+    if (frame.nlocal() <= 0)
         return;
 
     // The unwrapped bounding diagonal covers every molecular pair. Pad
@@ -64,9 +74,8 @@ void Semiempirical::register_standalone_neighbors(Evaluate& pass, cpu::Frame& fr
         const auto [lo, hi] = std::minmax_element(column, column + frame.nlocal());
         diameter = std::hypot(diameter, static_cast<double>(*hi) - *lo);
     }
-    const auto run = units::for_frame(pass.units(), frame);
     const double padding = run.length_from_angstrom(.01);
-    const double cutoff = std::max(run.length_from_angstrom(consumer->neighbor_cutoff()), diameter * 1.001 + padding);
+    const double cutoff = diameter * 1.001 + padding;
     NeighborList list{cutoff, padding};
     list.set_rebuild_on_request(true);
     pass.set_neighbor(std::move(list));

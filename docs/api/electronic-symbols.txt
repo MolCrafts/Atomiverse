@@ -350,10 +350,13 @@
 ::: ATV::cuda::semiempirical::DFTB2::last_scc_residual
 ::: ATV::cuda::semiempirical::GFN0
 ::: ATV::cuda::semiempirical::GFN1
+::: ATV::cuda::semiempirical::GFN1::invalidate_results
 ::: ATV::cuda::semiempirical::GFN1::last_electron_count
 ::: ATV::cuda::semiempirical::GFN1::last_entropy
+::: ATV::cuda::semiempirical::GFN1::last_homo_lumo_gap
 ::: ATV::cuda::semiempirical::GFN1::last_internal_energy
 ::: ATV::cuda::semiempirical::GFN1::last_occupations
+::: ATV::cuda::semiempirical::GFN1::last_orbital_energies
 ::: ATV::cuda::semiempirical::GFN1::last_scc_residual
 ::: ATV::cuda::semiempirical::NddoMethod::last_result
 ::: ATV::dispersion::d2_element

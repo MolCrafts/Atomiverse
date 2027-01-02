@@ -308,6 +308,8 @@ void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls)
 {
     // Python can reject the Frame before the native run starts.
     cls.def("_invalidate_results", []([[maybe_unused]] Handle& self) {
+        if constexpr (std::is_same_v<Handle, CudaEvaluateHandle>)
+            self.driver.invalidate_results();
 #ifdef ATV_HAS_SEMIEMPIRICAL
         for (auto* method : self.nddo)
             method->invalidate_results();

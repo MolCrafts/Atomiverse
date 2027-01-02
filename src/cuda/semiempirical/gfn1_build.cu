@@ -60,6 +60,8 @@ __global__ void scales(System s)
 
 GFN1::Workspace::~Workspace()
 {
+    if (cholesky)
+        cusolverDnDestroy(cholesky);
     if (blas)
         cublasDestroy(blas);
     for (auto* ptr : allocations)
@@ -94,6 +96,7 @@ void GFN1::Workspace::prepare(const BuildContext& ctx, const GFN1& method)
     const int n = s.n;
     const int m = 2 * a;
     prepare_filling(electrons, method);
+    n_alpha = (electrons + method.multiplicity() - 1) / 2;
     native.configure(ctx.runtime, ctx.frame, true);
     allocations.reserve(48);
     s.state = allocate<State>(1);
@@ -167,8 +170,8 @@ void GFN1::Workspace::prepare(const BuildContext& ctx, const GFN1& method)
     s.depth = cpu::semiempirical::internal::gfn1_history_depth(m);
     s.diff = allocate<double>(m * s.depth);
     s.history = allocate<double>(m * s.depth);
-    s.occ = allocate<double>(n);
-    s.eps = allocate<double>(n);
+    s.occ = allocate<double>(2 * n);
+    s.eps = s.occ + n;
     scratch = allocate<double>(a);
     for (auto* ptr : {&u, &x, &h, &tmp, &p, &w, &c, &orth})
         *ptr = allocate<double>(n * n);
@@ -189,6 +192,15 @@ void GFN1::Workspace::prepare(const BuildContext& ctx, const GFN1& method)
     constexpr size_t blas_bytes = 4 << 20;
     check_blas(cublasSetWorkspace(blas, allocate<char>(blas_bytes), blas_bytes));
     eigen.build(n, stream);
+    // Above the small dense Jacobi limit, avoid diagonalizing the
+    // geometry-only overlap. X = L^-T gives X^T S X = I for S = L L^T.
+    if (n > linalg::EigenSolver::jacobi_limit)
+    {
+        check_solver(cusolverDnCreate(&cholesky));
+        check_solver(cusolverDnSetStream(cholesky, stream));
+        check_solver(cusolverDnDpotrf_bufferSize(cholesky, CUBLAS_FILL_MODE_LOWER, n, u, n, &factor_size));
+        factor_work = allocate<double>(factor_size);
+    }
     capture(ctx, method);
 }
 } // namespace ATV::cuda::semiempirical

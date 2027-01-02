@@ -1,6 +1,7 @@
 /// @file cuda/semiempirical/gfn1_results.cu
 /// @brief Validate and publish a completed GFN1 evaluation.
 #include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/semiempirical/basis_data/xtb_units.h"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "gfn1_workspace.cuh"
@@ -58,7 +59,10 @@ __global__ void validate(System s, bool forces)
     int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (i >= s.n)
         return;
-    if (!isfinite(s.occ[i]) || !isfinite(s.state->energy + s.state->nuclear) ||
+    // The energy-weighted density has consumed the spectrum in Hartree.
+    // Publish levels in the energy unit of the fitted parameters.
+    s.eps[i] *= 1. / cpu::semiempirical::basis_data::kXtbEvInHartree;
+    if (!isfinite(s.eps[i]) || !isfinite(s.occ[i]) || !isfinite(s.state->energy + s.state->nuclear) ||
         (i < s.atoms &&
          (!isfinite(s.charges[i]) ||
           (forces && (!isfinite(s.grad[i].x[0]) || !isfinite(s.grad[i].x[1]) || !isfinite(s.grad[i].x[2]))))))

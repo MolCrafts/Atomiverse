@@ -8,6 +8,12 @@
 
 namespace atv_perf
 {
+// C240H242 (120 double bonds), 300 K, one AMD EPYC 9655 thread, GeForce RTX 5090.
+// Best of two alternating warm calls, same geometry and settings as below.
+// Python calc_forces and retrieval of all levels and the gap took 3.092 s on
+// CPU and 1.240 s on CUDA. The gap was 1.18696675 eV. With accuracy 0.0001
+// and 500 iterations allowed, xtb 6.8.0 --grad --json took 4.589 s and
+// tblite 0.8.0 Calculator.singlepoint with orbital retrieval took 5.852 s.
 inline void gfn1_polyene(Session& s)
 {
     using namespace ATV;

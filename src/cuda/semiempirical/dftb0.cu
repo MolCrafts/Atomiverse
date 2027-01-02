@@ -26,9 +26,9 @@ using namespace internal::sk;
 // Each warp visits one partner slot across the neighboring clusters.
 // Use the original atom order for the directed SK tables and gradient sign.
 template <bool Gradient>
-__global__ void pairs(PairList list, Frame::Atoms atoms, Box box, int count, const Site* sites, const Table* tables,
-                      const double* data, int n, double* h, double* s, double* terms, Bond* bonds, int* error,
-                      unsigned char* needed)
+__global__ void cluster_pairs(PairList list, Frame::Atoms atoms, Box box, int count, const Site* sites,
+                              const Table* tables, const double* data, int n, double* h, double* s, double* terms,
+                              Bond* bonds, int* error, unsigned char* needed)
 {
     const int slot = blockIdx.x / 8;
     const int a = list.cl_orig_index[slot];
@@ -371,8 +371,8 @@ void DFTB0::launch(const LaunchContext& ctx)
     ATV_CUDA_CHECK(cudaMemsetAsync(d.s, 0, bytes, stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(d.terms, 0, m * m * sizeof(double), stream));
     diagonal<<<blocks, 128, 0, stream>>>(f.atoms, m, sites, n, d.h, d.s, status);
-    pairs<false><<<tiles, 128, 0, stream>>>(*list, f.atoms, ctx.runtime.host_box, m, sites, tables, data, n, d.h, d.s,
-                                            d.terms, nullptr, status, needed);
+    cluster_pairs<false><<<tiles, 128, 0, stream>>>(*list, f.atoms, ctx.runtime.host_box, m, sites, tables, data, n,
+                                                    d.h, d.s, d.terms, nullptr, status, needed);
 
     // Reduce to L^-1 H L^-T, retaining both inputs for the residual.
     ATV_CUDA_CHECK(cudaMemcpyAsync(d.l, d.s, bytes, cudaMemcpyDeviceToDevice, stream));
@@ -428,8 +428,8 @@ void DFTB0::launch(const LaunchContext& ctx)
         product(CUBLAS_OP_N, CUBLAS_OP_N, d.occ, n, &one, c, d.p, d.l);
         product(CUBLAS_OP_N, CUBLAS_OP_N, d.occ, n, &one, c, d.w, d.scaled);
         contract<<<(n * n + 127) / 128, 128, 0, stream>>>(density, d.l, d.scaled, d.p, d.w, needed);
-        pairs<true><<<tiles, 128, 0, stream>>>(*list, f.atoms, ctx.runtime.host_box, m, sites, tables, data, n, d.p,
-                                               d.w, nullptr, bonds, status, needed);
+        cluster_pairs<true><<<tiles, 128, 0, stream>>>(*list, f.atoms, ctx.runtime.host_box, m, sites, tables, data, n,
+                                                       d.p, d.w, nullptr, bonds, status, needed);
     }
     observables<<<slots, 128, 0, stream>>>(*list, m, sites, n, d.p, d.s, ctx.forces_requested ? bonds : nullptr, d.q,
                                            d.force.data().get(), status);

@@ -31,6 +31,7 @@ void GFN1::require_changeable_() const
 }
 void GFN1::build(const BuildContext& ctx)
 {
+    invalidate_results();
     auto workspace = std::make_unique<Workspace>();
     workspace->prepare(ctx, *this);
     work_ = std::move(workspace);
@@ -44,6 +45,7 @@ void GFN1::upload_geometry(std::span<const Position> positions, double angstrom_
 
 void GFN1::launch(const LaunchContext& ctx)
 {
+    invalidate_results();
     unit_boundary::ElectronicFrame::Scope scope(work_->native, ctx.runtime, ctx.frame);
     work_->evaluate(scope.frame(), ctx.runtime.host_box, static_cast<cudaStream_t>(ctx.runtime.stream),
                     ctx.forces_requested, electronic_temperature_);

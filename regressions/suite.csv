@@ -426,6 +426,7 @@ potentials.solvation-windows,sampling/mbar-absolute-solvation-bar-campaigns
 scf.uadc3-ip,excited-states/unrestricted-ip-adc-3-on-uhf
 semiempirical.gfn2-orbitals,semiempirical/gfn2-orbital-spectrum
 semiempirical.gfn1-orbitals,semiempirical/gfn1-orbital-spectrum
+semiempirical.gfn1-orbitals-forces,semiempirical/gfn1-orbital-spectrum
 md.smd-couple,molecular-dynamics/steered-dynamics-lammps-fix-smd-cvel-couple
 path.metad-history,sampling/well-tempered-metad-1d
 scf.casci-gradient,post-hf/casci-analytic-gradient

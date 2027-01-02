@@ -981,6 +981,7 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/gfn1_loop.cu
             src/cuda/semiempirical/gfn1_molecular.cu
             src/cuda/semiempirical/gfn1_orbitals.cu
+            src/cuda/semiempirical/gfn1_projector.cu
             src/cuda/semiempirical/gfn1_results.cu
             src/cuda/semiempirical/gfn1_spin.cu
             src/cuda/semiempirical/semiempirical.cu
@@ -996,6 +997,8 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/gfn1_filling.cu
             src/cuda/semiempirical/gfn1_scc.cu
             src/cuda/semiempirical/gfn1_geometry.cu
+            src/cuda/semiempirical/gfn2_geometry.cu
+            src/cuda/semiempirical/gfn2_integrals.cu
             src/cuda/semiempirical/gfn2_interactions.cu
             src/cuda/semiempirical/nddo_workspace.cu
             src/cuda/semiempirical/nddo_method.cu

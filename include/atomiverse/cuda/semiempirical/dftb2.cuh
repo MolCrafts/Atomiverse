@@ -35,6 +35,7 @@ class DFTB2 final : public Semiempirical,
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     /// @return No fixed short-range cutoff. Every molecular partner is required.
     [[nodiscard]] double neighbor_cutoff() const override { return 0.; }
+    void invalidate_results() noexcept override;
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
     void on_retrieve(const BuildContext& ctx) override;
@@ -44,7 +45,7 @@ class DFTB2 final : public Semiempirical,
     InputGeometry* as_input_geometry() override { return this; }
     void upload_geometry(std::span<const Position> positions, double angstrom_per_unit) override;
     void require_changeable_() const override;
-    void on_controls_changed_() override;
+    void on_controls_changed_() override { invalidate_results(); }
     struct Workspace;
     std::unique_ptr<Workspace> work_;
     cpu::semiempirical::DftbSkSet sk_set_;

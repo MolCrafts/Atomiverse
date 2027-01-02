@@ -35,6 +35,23 @@ struct Weights
     double w[7], dw[7], dedcn;
     Vec gradient;
 };
+enum class SpectrumStep
+{
+    coarse,
+    reference,
+    refine,
+    diagonalize
+};
+
+struct Projection
+{
+    static constexpr int steps = 40;
+    double radius;
+    double trace[steps + 1];
+    int defect;
+    double trace_change;
+};
+
 struct State
 {
     cpu::semiempirical::internal::Gfn1Symmetry symmetry{};
@@ -44,6 +61,7 @@ struct State
     ConvergenceMetrics metrics;
     Verdict vote{};
     double entropy = 0, trace = 0, internal = 0, energy = 0, nuclear = 0;
+    Projection projection{};
     double gram[gfn1_max_history][gfn1_max_history]{}, coef[gfn1_max_history + 1]{};
 };
 struct System
@@ -71,6 +89,9 @@ class SccDriver final : public cuda::Driver<ATV::scc::Phase>
     cudaGraphExec_t exec{};
     cudaGraphConditionalHandle again{};
     int budget = 0;
+    SpectrumStep step = SpectrumStep::diagonalize;
+    int occupied = 0;
+    double tolerance = 0.;
     void validate_components() const override
     {
         if (criteria_.size() != 1 || !has_convergence_criterion())
@@ -82,8 +103,9 @@ class SccDriver final : public cuda::Driver<ATV::scc::Phase>
     SccDriver(const SccDriver&) = delete;
     SccDriver& operator=(const SccDriver&) = delete;
     ~SccDriver() override;
-    void check(State* state, cudaStream_t stream);
-    void capture(const BuildContext& ctx, int max_scc);
+    [[nodiscard]] SpectrumStep spectrum_step() const { return step; }
+    void check(State* state, int depth, cudaStream_t stream);
+    void capture(const BuildContext& ctx, int max_scc, int pairs, double tol);
     void solve(cudaStream_t stream) { ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream)); }
     void release(const DestroyContext& ctx) { destroy_borrowed_(ctx.runtime, ctx.frame); }
 };
@@ -98,6 +120,11 @@ struct GFN1::Workspace
     std::optional<internal::Gfn1Filling> filling;
     std::optional<internal::Gfn1Scc> scc;
     cublasHandle_t blas{};
+    cusolverDnHandle_t cholesky{};
+    int factor_size = 0;
+    double* factor_work{};
+    double* reference_h{};
+    std::size_t n_alpha{};
     gfn1::SccDriver loop;
     int* info{};
     double *u{}, *x{}, *h{}, *tmp{}, *p{}, *w{}, *c{}, *orth{}, *scratch{};
@@ -131,6 +158,7 @@ struct GFN1::Workspace
         return *filling;
     }
     void orthogonalize(cudaStream_t stream);
+    void predict(cudaStream_t stream);
     void diagonalize(cudaStream_t stream);
     void geometry(Frame frame, const Box& box, cudaStream_t stream) const;
     void gradient(cudaStream_t stream) const;

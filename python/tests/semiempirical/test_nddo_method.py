@@ -145,8 +145,7 @@ class TestAM1:
         nested = factory(device=device)
         nested.set_convergence(1e-11, 1e-12)
         driver = atv.Evaluate(device=device, units="real")
-        if device == "cpu":
-            driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
+        driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
         driver.set_evaluator(nested).run(frame)
         np.testing.assert_allclose(nested.last_result().dipole_debye, energy.dipole_debye, atol=1e-8, rtol=0)
 

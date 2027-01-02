@@ -45,6 +45,22 @@ class GFN1 final : public Semiempirical,
     /// @return Maximum absolute shell charge change [electrons].
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
+    /// @brief Withdraw the orbital results if Frame exchange fails outside the solve.
+    void invalidate_results() noexcept override { orbitals_.clear(); }
+    /// @brief All accepted spatial levels, in ascending order.
+    /// @return Energies [eV] until the next evaluation or SCC control change.
+    ///         Empty before success and after failure.
+    [[nodiscard]] std::span<const double> last_orbital_energies() const;
+    /// @brief Frontier gap at the integer alpha count before thermal smearing.
+    /// @return Gap [eV], or NaN if either frontier level is absent.
+    [[nodiscard]] double last_homo_lumo_gap() const;
+    /// @brief Spin-summed occupations in ascending orbital energy order.
+    /// @return Electrons per orbital, with the same lifetime as last_orbital_energies().
+    [[nodiscard]] std::span<const double> last_occupations() const
+    {
+        return std::span<const double>(orbitals_).first(last_orbital_energies().size());
+    }
+
   private:
     InputGeometry* as_input_geometry() override { return this; }
     void upload_geometry(std::span<const Position> positions, double angstrom_per_unit) override;

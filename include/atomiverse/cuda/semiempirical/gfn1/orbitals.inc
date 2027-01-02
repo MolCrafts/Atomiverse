@@ -1,8 +1,5 @@
-public:
-/// @brief Spin-summed occupations in ascending orbital energy order.
-/// @return Electrons per orbital, valid until the next evaluation.
-[[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
-
-private:
 void retrieve_orbitals_();
-std::vector<double> occupations_;
+void on_controls_changed_() override { invalidate_results(); }
+// Occupations followed by levels [eV], retrieved in one transfer.
+std::vector<double> orbitals_;
+std::size_t n_alpha_ = 0;

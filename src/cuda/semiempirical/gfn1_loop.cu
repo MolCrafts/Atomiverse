@@ -4,11 +4,13 @@
 #include "atomiverse/cuda/semiempirical/internal/gfn1_residual.cuh"
 #include "gfn1_workspace.cuh"
 #include "scc_coefficients.cuh"
+#include <algorithm>
 #include <functional>
 
 namespace ATV::cuda::semiempirical
 {
 using gfn1::gfn1_max_history;
+using gfn1::SpectrumStep;
 using gfn1::State;
 using gfn1::System;
 namespace
@@ -97,6 +99,38 @@ __global__ void finish_iteration(State* state, int budget, bool required, cudaGr
     st.more = internal::SccResidual::finish(st.vote, required, st.iterations, budget, st.error);
     cudaGraphSetConditional(again, static_cast<unsigned int>(st.more));
 }
+// Projectors seed the mixer but can never issue an SCC convergence vote.
+// Leave at least half the iteration budget to the exact thermal solver.
+__global__ void advance_prediction(State* state, int depth, int occupied, double target, int limit, bool refining,
+                                   cudaGraphConditionalHandle again)
+{
+    auto& st = *state;
+    const auto& estimate = st.projection;
+    const bool valid =
+        estimate.defect == 0 && fabs(estimate.trace[gfn1::Projection::steps] + estimate.trace_change - occupied) < 0.01;
+    const bool repeat = valid && st.error == 0 && st.metrics.residual > target && st.iterations + 1 < limit;
+    // Start the thermal solve at the last input charges, without carrying
+    // over Anderson residuals computed with integer occupations.
+    const bool use = valid && st.error == 0 && (!refining || repeat);
+    if (!use)
+    {
+        // Reject an unresolved frontier without mixing its charges.
+        const int slot = threadIdx.x;
+        st.gram[slot / gfn1_max_history][slot % gfn1_max_history] = 0.;
+    }
+    __syncthreads();
+    if (threadIdx.x)
+        return;
+    ++st.iterations;
+    st.more = use;
+    cudaGraphSetConditional(again, static_cast<unsigned int>(repeat));
+    if (!use)
+    {
+        st.metrics.residual = st.trace = 0.;
+        st.count = 0;
+        st.first = st.iterations % depth;
+    }
+}
 __global__ void prepare_mix(State* state, int depth)
 {
     auto& st = *state;
@@ -150,15 +184,26 @@ class SccStage final : public cuda::Component
 };
 } // namespace
 
-void gfn1::SccDriver::check(State* state, cudaStream_t stream)
+void gfn1::SccDriver::check(State* state, int depth, cudaStream_t stream)
 {
+    if (step != SpectrumStep::diagonalize)
+    {
+        const bool coarse = step == SpectrumStep::coarse;
+        // The reference polynomial is recorded just once.
+        const int limit = step == SpectrumStep::reference ? 0 : (coarse ? gfn1_max_history : 2 * gfn1_max_history);
+        const double target = coarse ? 1.e-5 : std::max(0.5 * tolerance, 1.e-11);
+        advance_prediction<<<1, gfn1_max_history * gfn1_max_history, 0, stream>>>(state, depth, occupied, target, limit,
+                                                                                  step == SpectrumStep::refine, again);
+        return;
+    }
     auto* criterion = criteria_.front();
     criterion->device_policy()(&state->metrics, 0, nullptr, &state->vote, stream);
     finish_iteration<<<1, 1, 0, stream>>>(state, budget, criterion->contributes_to_convergence(), again);
 }
-
-void gfn1::SccDriver::capture(const BuildContext& ctx, int max_scc)
+void gfn1::SccDriver::capture(const BuildContext& ctx, int max_scc, int pairs, double tol)
 {
+    occupied = pairs;
+    tolerance = tol;
     auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     budget = max_scc;
     build_borrowed_(ctx.runtime, ctx.frame);
@@ -167,29 +212,41 @@ void gfn1::SccDriver::capture(const BuildContext& ctx, int max_scc)
         // WHILE dispatches exactly one more step per positive device verdict.
         ATV_CUDA_CHECK(cudaGraphCreate(&graph, 0));
 
-        ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&again, graph, 1, cudaGraphCondAssignDefault));
-        cudaGraphNodeParams params{};
-        params.type = cudaGraphNodeTypeConditional;
-        params.conditional.type = cudaGraphCondTypeWhile;
-        params.conditional.size = 1;
-        params.conditional.handle = again;
         cudaGraphNode_t node = nullptr;
-        ATV_CUDA_CHECK(cudaGraphAddNode(&node, graph, nullptr, nullptr, 0, &params));
-        auto* body = params.conditional.phGraph_out[0];
-        ATV_CUDA_CHECK(
-            cudaStreamBeginCaptureToGraph(stream, body, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal));
-        cudaGraph_t result{};
-        try
+        auto append = [&](SpectrumStep mode) {
+            step = mode;
+            auto* previous = node;
+            ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&again, graph, 1, cudaGraphCondAssignDefault));
+            cudaGraphNodeParams params{};
+            params.type = cudaGraphNodeTypeConditional;
+            params.conditional.type = cudaGraphCondTypeWhile;
+            params.conditional.size = 1;
+            params.conditional.handle = again;
+            ATV_CUDA_CHECK(
+                cudaGraphAddNode(&node, graph, previous ? &previous : nullptr, nullptr, previous ? 1 : 0, &params));
+            auto* body = params.conditional.phGraph_out[0];
+            ATV_CUDA_CHECK(
+                cudaStreamBeginCaptureToGraph(stream, body, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal));
+            cudaGraph_t result{};
+            try
+            {
+                step_borrowed_(ctx.runtime, ctx.frame, 0);
+                ATV_CUDA_CHECK(cudaGetLastError());
+            }
+            catch (...)
+            {
+                cudaStreamEndCapture(stream, &result);
+                throw;
+            }
+            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &result));
+        };
+        if (occupied)
         {
-            step_borrowed_(ctx.runtime, ctx.frame, 0);
-            ATV_CUDA_CHECK(cudaGetLastError());
+            append(SpectrumStep::coarse);
+            append(SpectrumStep::reference);
+            append(SpectrumStep::refine);
         }
-        catch (...)
-        {
-            cudaStreamEndCapture(stream, &result);
-            throw;
-        }
-        ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &result));
+        append(SpectrumStep::diagonalize);
         ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
     }
     catch (...)
@@ -222,11 +279,16 @@ void GFN1::Workspace::capture(const BuildContext& ctx, const GFN1& method)
                           residual<<<grid_size(2 * s.atoms, shell_threads), shell_threads, 0, stream>>>(s, beta);
                       }});
     loop.on(Phase::mix).add(SccStage{"scc_mix", [this, stream] {
-                                         loop.check(s.state, stream);
+                                         loop.check(s.state, s.depth, stream);
                                          prepare_mix<<<1, 1, 0, stream>>>(s.state, s.depth);
                                          mix<<<grid_size(2 * s.atoms), kDefaultBlock, 0, stream>>>(s);
                                      }});
     loop.add_criterion(internal::SccResidual{method.tol()});
-    loop.capture(ctx, method.max_iter());
+    const int pairs = static_cast<int>(n_alpha);
+    const bool predict_charges = cholesky != nullptr && method.multiplicity() == 1 && pairs > 0 && pairs < s.n &&
+                                 method.max_iter() >= 4 * gfn1_max_history;
+    if (predict_charges)
+        reference_h = allocate<double>(s.n * s.n);
+    loop.capture(ctx, method.max_iter(), predict_charges ? pairs : 0, method.tol());
 }
 } // namespace ATV::cuda::semiempirical

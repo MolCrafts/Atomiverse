@@ -225,6 +225,14 @@ charges with smaller orbital solves. These steps count toward
 Only a full molecular solve can satisfy `tol`. Atom ordering can
 affect which groups the predictor finds and how many iterations it takes.
 
+For a large closed-shell calculation on CUDA, the first charge estimates
+can use trace-correcting density matrix purification. These estimates
+count toward `last_scc_iterations()` and use at most 32 iterations and at
+most half of `max_iter`. Single precision estimates the initial projector
+and its changes around a double precision reference. Only a full double
+precision diagonalization with the requested electronic temperature can
+pass the charge tolerance or supply orbital energies and forces.
+
 ### Open shells
 
 On CPU, set `multiplicity` to one plus the number of unpaired electrons
@@ -254,6 +262,19 @@ print(levels)  # eight spatial levels, in eV
 print(method.last_homo_lumo_gap())  # levels[4] - levels[3], in eV
 ```
 
+### Orbital spectrum and gap
+
+For neutral water, use the same Frame with a singlet calculation. At
+10000 K some electrons occupy the fifth level. The fourth and fifth
+levels still define the gap.
+
+```python
+method = atv.semiempirical.GFN1(device="cuda", electronic_temperature=10000)
+method.calc_energy(frame)
+levels = method.last_orbital_energies()
+print(levels, method.last_homo_lumo_gap())  # eV
+```
+
 The spectrum contains every eigenvalue of the last converged SCC Hamiltonian
 in ascending order. Each entry corresponds to the occupation at the same
 index. Repeated levels and empty orbitals are included. The gap uses the
@@ -265,6 +286,8 @@ Read the results after `calc_energy`, `calc_forces` or a run of `Evaluate` that
 borrows the method. Python returns an independent array. The C++ span lasts
 until the next evaluation or a change of SCC controls. With zero or all
 alpha levels filled, the spectrum is available but the gap is NaN.
+Before the first successful calculation, after a failure or after a change
+to an SCC control, the spectrum is empty and the gap is NaN.
 
 On CPU, a failed SCC solve or a change to the convergence tolerance, mixing
 fraction or iteration limit resets the method to its initial result state.

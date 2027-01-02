@@ -304,6 +304,7 @@ class Evaluate:
             else:
                 self._cpp.run(frame)
         except Exception:
+            # Frame import and writeback can fail outside the native evaluation.
             self._cpp._invalidate_results()
             raise
 

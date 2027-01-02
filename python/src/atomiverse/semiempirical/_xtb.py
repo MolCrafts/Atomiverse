@@ -54,10 +54,12 @@ def GFN1(
     open shells use separate Fermi levels on shared orbitals and the
     thermal constant of the reference data (3.166808578545117e-6 Hartree/K).
     CUDA requires a singlet.
-    On CPU, last_orbital_energies() copies all accepted spatial levels in ascending
+    last_orbital_energies() copies all accepted spatial levels in ascending
     order, aligned with last_occupations(). last_homo_lumo_gap() uses the integer
     alpha count before smearing. Both use eV regardless of Frame units.
     A missing frontier level gives a NaN gap even with a valid spectrum.
+    Before success, after failure and after changing SCC controls, the
+    spectrum is empty and the gap is NaN.
 
     After calc_energy(frame) or calc_forces(frame), last_bond_orders() returns
     a copy of the symmetric, dimensionless Wiberg matrix in Frame atom order.
