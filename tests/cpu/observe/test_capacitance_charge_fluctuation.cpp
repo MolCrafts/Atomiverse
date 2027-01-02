@@ -138,3 +138,62 @@ TEST(CapacitanceChargeFluctuation, ConstructorRejectsNonPositiveTemperature)
     EXPECT_THROW(CapacitanceChargeFluctuation({1}, 0.0), std::invalid_argument);
     EXPECT_THROW(CapacitanceChargeFluctuation({1}, -10.0), std::invalid_argument);
 }
+
+TEST(CapacitanceChargeFluctuation, ConstructorRejectsRepeatedTypes)
+{
+    EXPECT_THROW(CapacitanceChargeFluctuation({1, 1}, 300.0), std::invalid_argument);
+    EXPECT_THROW(CapacitanceChargeFluctuation({2, 1, 2}, 300.0), std::invalid_argument);
+}
+
+TEST(CapacitanceChargeFluctuation, ConstructorRejectsNonfiniteParameters)
+{
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    for (double value : {inf, -inf, std::numeric_limits<double>::quiet_NaN()})
+    {
+        EXPECT_THROW(CapacitanceChargeFluctuation({1}, value), std::invalid_argument);
+        EXPECT_THROW(CapacitanceChargeFluctuation({1}, 300.0, value), std::invalid_argument);
+    }
+}
+
+TEST(CapacitanceChargeFluctuation, LaunchUsesFirstTypeAndSignedBiasAfterReset)
+{
+    // Limmer et al., JCP 139, 184704 (2013). The two plates have opposite
+    // means and the same population variance. Convert the exact SI k_B to eV/K.
+    constexpr double kB = 1.380649e-23 / 1.602176634e-19;
+    constexpr double expected_diff = 0.01 / (kB * 300.0);
+    auto frame = parallel_plate_shell();
+    cpu::Context ctx;
+    ctx.units = units::from_style(units::Style::metal);
+    cpu::LaunchContext lc{ctx, frame, 0, 0};
+    for (const auto& types : {std::vector<int>{1, 2}, std::vector<int>{2, 1}})
+    {
+        const double sign = types.front() == 1 ? 1.0 : -1.0;
+        for (double bias : {1.0, -1.0})
+        {
+            CapacitanceChargeFluctuation obs(types, 300.0, bias);
+            for (double q : {0.4, 0.6, 0.4, 0.6})
+            {
+                set_wall_total_Q(frame, q, -q);
+                obs.launch(lc);
+            }
+            EXPECT_EQ(obs.n_samples(), 4u);
+            EXPECT_NEAR(obs.total_charge(0), sign * 0.6, 1e-12);
+            EXPECT_NEAR(obs.total_charge(1), -sign * 0.6, 1e-12);
+            EXPECT_NEAR(obs.mean_charge(), sign * 0.5, 1e-12);
+            EXPECT_NEAR(obs.charge_variance(), 0.01, 1e-12);
+            EXPECT_NEAR(obs.differential_capacitance(), expected_diff, 1e-12);
+            EXPECT_NEAR(obs.integral_capacitance(), sign * 0.5 / bias, 1e-12);
+
+            obs.reset();
+            EXPECT_EQ(obs.n_samples(), 0u);
+            EXPECT_EQ(obs.charge_variance(), 0.0);
+            EXPECT_EQ(obs.differential_capacitance(), 0.0);
+            EXPECT_TRUE(std::isnan(obs.integral_capacitance()));
+            obs.launch(lc);
+            EXPECT_EQ(obs.n_samples(), 1u);
+            EXPECT_NEAR(obs.mean_charge(), sign * 0.6, 1e-12);
+            EXPECT_EQ(obs.charge_variance(), 0.0);
+            EXPECT_NEAR(obs.integral_capacitance(), sign * 0.6 / bias, 1e-12);
+        }
+    }
+}

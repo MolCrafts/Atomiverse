@@ -27,8 +27,10 @@
 /// (2020).
 #pragma once
 
+#include <cmath>
 #include <cstddef>
 #include <limits>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -51,11 +53,11 @@ class CapacitanceChargeFluctuation : public Observer
 {
   public:
     /// @brief Construct capacitance / charge-fluctuation observer.
-    /// @param electrode_types Atom type ids (non-empty); index 0 is primary \(Q\).
-    /// @param temperature_K Temperature \(T\) [K] for \(k_B T\) (must be \(> 0\)).
-    /// @param delta_psi_V Applied electrode potential difference \(\Delta\Psi\)
+    /// @param electrode_types Non-empty list of distinct atom type ids; index 0 is primary \(Q\).
+    /// @param temperature_K Finite temperature \(T\) [K] for \(k_B T\) (must be \(> 0\)).
+    /// @param delta_psi_V Finite applied electrode potential difference \(\Delta\Psi\)
     ///        [V]; 0 disables integral capacitance (returns NaN).
-    /// @throws std::invalid_argument if types empty or \(T \le 0\).
+    /// @throws std::invalid_argument for empty or repeated types, nonfinite inputs or \(T \le 0\).
     CapacitanceChargeFluctuation(std::vector<int> electrode_types, double temperature_K, double delta_psi_V = 0.0)
         : electrode_types_(std::move(electrode_types)), temperature_K_(temperature_K), delta_psi_V_(delta_psi_V)
     {
@@ -64,8 +66,12 @@ class CapacitanceChargeFluctuation : public Observer
             throw std::invalid_argument("CapacitanceChargeFluctuation: need at "
                                         "least one electrode type");
         }
-        if (!(temperature_K_ > 0.0))
-            throw std::invalid_argument("CapacitanceChargeFluctuation: temperature_K must be > 0");
+        if (std::set<int>(electrode_types_.begin(), electrode_types_.end()).size() != electrode_types_.size())
+            throw std::invalid_argument("CapacitanceChargeFluctuation requires distinct electrode types");
+        if (!std::isfinite(temperature_K_) || temperature_K_ <= 0.0)
+            throw std::invalid_argument("CapacitanceChargeFluctuation: temperature_K must be finite and > 0");
+        if (!std::isfinite(delta_psi_V_))
+            throw std::invalid_argument("CapacitanceChargeFluctuation: delta_psi_V must be finite");
         last_totals_.assign(electrode_types_.size(), 0.0);
     }
 
