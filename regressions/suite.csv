@@ -301,6 +301,7 @@ minimizer.anisotropic-targets,optimization/variable-cell-iso-aniso-joint-atom-ce
 minimizer.triclinic-stress-target,optimization/variable-cell-triclinic
 scf.td-amplitudes,excited-states/spin-resolved-tda-tdhf-and-tddft-amplitudes
 md.config-temperature-equilibrium,molecular-dynamics/configurational-temperature-in-equilibrium
+md.lj-config-temperature,molecular-dynamics/configurational-temperature-in-equilibrium
 montecarlo.gibbs-volume,sampling/gibbs
 potentials.three-body-table,force-fields/tabulated-three-body-potentials
 path.metad-multi,sampling/multi-cv-well-tempered-metad

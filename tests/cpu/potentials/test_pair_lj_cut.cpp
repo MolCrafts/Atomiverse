@@ -12,6 +12,7 @@
 /// virial, request, special-bonds, determinism and explicit-image checks are
 /// shared with the other styles through the helpers of this directory.
 
+#include <algorithm>
 #include <cmath>
 #include <stdexcept>
 #include <string>
@@ -134,7 +135,155 @@ double evaluate_lj_only(cpu::Frame& frame, double eps, double sig, double cutoff
 constexpr double kVirialEps = 0.0104; // [eV]
 constexpr double kVirialSig = 3.4;    // [Å]
 
+struct LJInteraction
+{
+    int i, j;
+    double epsilon, sigma, weight = 1;
+};
+
+// Differentiate each power g(s) = A s^p in Cartesian coordinates, s = |x_i-x_j|^2.
+// The diagonal Hessian block is 2g'I + 4g''xx^T. Both endpoints contribute
+// to the trace whose derivative is taken for the last three components.
+void expect_lj_curvature(cpu::PairLJCut lj, const std::vector<LJInteraction>& interactions, bool oversized = false,
+                         double last_y = 1.25)
+{
+    auto f = pot_test::four_atom_chain();
+    const double xyz[3][4] = {{0, 1.125, 0.375, 1.5}, {0, 0.25, 1, last_y}, {0, -0.125, 0.25, 0}};
+    constexpr double u[3][4] = {{0.1, 0.8, -0.6, 0.3}, {-0.3, 0.9, 0.5, -0.8}, {0.7, -0.2, 0.5, -0.6}};
+    for (int i = 0; i < 4; ++i)
+    {
+        f.span(kAtom_x)[i] = xyz[0][i];
+        f.span(kAtom_y)[i] = xyz[1][i];
+        f.span(kAtom_z)[i] = xyz[2][i];
+        f.span(kAtom_type)[i] = (i == 1 || i == 2) ? 1 : 0;
+    }
+    auto pairs = atv_test::all_pairs_half(4);
+    if (oversized)
+        pairs.neighbors.resize(f.capacity() * cpu::md::kPairChunk + 1); // Force direct special lookup.
+    cpu::Context ctx;
+    ctx.md.pair_list = &pairs;
+    lj.build({ctx, f});
+    lj.launch({ctx, f, 0, 0});
+    double actual[7][4]{};
+    cpu::CurvatureRows rows{4,         u[0],      u[1],      u[2],      actual[0], actual[1],
+                            actual[2], actual[3], actual[4], actual[5], actual[6]};
+    lj.add_curvature({ctx, f, 0, 0}, rows);
+    lj.destroy({ctx, f});
+
+    double expected[7][4]{};
+    double force[3][4]{};
+    for (const auto& [i, j, epsilon, sigma, weight] : interactions)
+    {
+        double x[3];
+        double du[3];
+        double s = 0;
+        double dot = 0;
+        for (int d = 0; d < 3; ++d)
+        {
+            x[d] = xyz[d][i] - xyz[d][j];
+            du[d] = u[d][i] - u[d][j];
+            s += x[d] * x[d];
+            dot += x[d] * du[d];
+        }
+        for (int p : {-6, -3})
+        {
+            const double a = (p == -6 ? 4 : -4) * weight * epsilon * std::pow(sigma, -2 * p);
+            const double first = a * p * std::pow(s, p - 1);
+            const double second = a * p * (p - 1) * std::pow(s, p - 2);
+            const double third = a * p * (p - 1) * (p - 2) * std::pow(s, p - 3);
+            const double trace = 6 * first + 4 * s * second;
+            expected[3][i] += trace;
+            expected[3][j] += trace;
+            for (int d = 0; d < 3; ++d)
+            {
+                const double h = 2 * first * du[d] + 4 * second * x[d] * dot;
+                const double grad = 4 * (10 * second + 4 * s * third) * x[d];
+                expected[d][i] += h;
+                expected[d][j] -= h;
+                expected[4 + d][i] += grad;
+                expected[4 + d][j] -= grad;
+                force[d][i] -= 2 * first * x[d];
+                force[d][j] += 2 * first * x[d];
+            }
+        }
+    }
+    const auto close = [](double value, double reference) {
+        EXPECT_NEAR(value, reference, std::max(1e-10, 1e-9 * std::abs(reference)));
+    };
+    for (int i = 0; i < 4; ++i)
+    {
+        SCOPED_TRACE(i);
+        close(f.span(kAtom_fx)[i], force[0][i]);
+        close(f.span(kAtom_fy)[i], force[1][i]);
+        close(f.span(kAtom_fz)[i], force[2][i]);
+        for (int k = 0; k < 7; ++k)
+        {
+            SCOPED_TRACE(k);
+            close(actual[k][i], expected[k][i]);
+        }
+    }
+}
+
 } // namespace
+
+TEST(PairLJCut, AddCurvatureUsesScalarCutoffWithEitherShift)
+{
+    for (bool shift : {false, true})
+    {
+        cpu::PairLJCut lj{0.8, 0.95, 1.5}; // Only 0-3 lies outside.
+        lj.set_energy_shift(shift);
+        lj.set_tail_correction(shift);
+        expect_lj_curvature(
+            std::move(lj),
+            {{0, 1, 0.8, 0.95}, {0, 2, 0.8, 0.95}, {1, 2, 0.8, 0.95}, {1, 3, 0.8, 0.95}, {2, 3, 0.8, 0.95}});
+    }
+}
+
+TEST(PairLJCut, AddCurvatureUsesMixedCoefficientsAndSpecialSlots)
+{
+    for (bool oversized : {false, true})
+    {
+        cpu::PairLJCut lj{{{0, 0, 0.5, 0.8, 2.2}, {1, 1, 2.0, 1.2, 1.2}}, 2.5};
+        lj.set_special_bonds(0, 0.4, 0.7);
+        expect_lj_curvature(std::move(lj), {{0, 2, 1, 1, 0.4}, {1, 3, 1, 1, 0.4}, {0, 3, 0.5, 0.8, 0.7}}, oversized);
+    }
+}
+
+TEST(PairLJCut, AddCurvatureUsesGeometricMixAndWeightsWithoutExclusions)
+{
+    cpu::PairLJCut lj{{{0, 0, 0.5, 0.8, 2.2}, {1, 1, 2.0, 1.2, 1.2}}, 2.5, LJCutMix::geometric};
+    lj.set_special_bonds(1, 0.5, 1);
+    const double mixed = std::sqrt(0.8 * 1.2);
+    expect_lj_curvature(std::move(lj), {{0, 1, 1, mixed},
+                                        {0, 2, 1, mixed, 0.5},
+                                        {0, 3, 0.5, 0.8},
+                                        {1, 2, 2, 1.2},
+                                        {1, 3, 1, mixed, 0.5},
+                                        {2, 3, 1, mixed}});
+}
+
+TEST(PairLJCut, AddCurvatureUsesExplicitCrossCutoffAndMissingSites)
+{
+    // No diagonal for type 1. The cross cutoff removes 0-1 and 2-3.
+    cpu::PairLJCut lj{{{0, 0, 0.5, 0.8, 2.2}, {0, 1, 0.7, 0.9, 1.125}}, 2.5};
+    lj.set_energy_shift(false);
+    expect_lj_curvature(std::move(lj), {{0, 2, 0.7, 0.9}, {1, 3, 0.7, 0.9}, {0, 3, 0.5, 0.8}});
+}
+
+TEST(PairLJCut, AddCurvatureOmitsPairExactlyAtCutoff)
+{
+    // The 0-3 displacement (1.5, 2, 0) has length exactly 2.5.
+    expect_lj_curvature(cpu::PairLJCut{1, 1, 2.5},
+                        {{0, 1, 1, 1}, {0, 2, 1, 1}, {1, 2, 1, 1}, {1, 3, 1, 1}, {2, 3, 1, 1}}, false, 2);
+}
+
+TEST(PairLJCut, AsCurvatureSourceRejectsR4Attraction)
+{
+    cpu::PairLJCut lj{{{1, 1, 1.0, 1.0}}, 2.5};
+    ASSERT_NE(lj.as_curvature_source(), nullptr);
+    lj.set_r4_attraction({{1, 1, 0.5, 1.0, 2.5}});
+    EXPECT_THROW(lj.as_curvature_source(), std::runtime_error);
+}
 
 // ── Name and cutoff ─────────────────────────────────────────────────────
 

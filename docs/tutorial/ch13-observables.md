@@ -112,6 +112,34 @@ $2\langle K\rangle/[(3n-3)k_B]$. Use paired samples from independent runs
 and [check the uncertainty](ch11-ensembles.md#from-a-trajectory-to-an-estimate).
 A single short run illustrates the measurement only.
 
+### Cutoff Lennard-Jones fluids
+
+For a 12-6 fluid, replace the Born evaluator above with
+`md.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, r))` in reduced units.
+The same interaction can supply the Laplacian for
+`GearPC` with `ConfigurationalThermostat`. See the
+[observable roadmap](../roadmap/observables.md) for backend coverage.
+Use the ordinary potential without an added $r^{-4}$ attraction.
+The observer uses each pair's own cutoff and special-bond weight.
+The energy shift and the homogeneous tail have no position derivatives.
+
+For the energy-shifted potential, the force jumps at the cutoff $R$.
+The observer takes ordinary derivatives for $r<R$. The full trace also
+contains a surface term whose mean per particle is
+$-4\pi\rho R^2 g(R)\phi'(R)$ at number density $\rho$.
+The [equilibrium check](../../regressions/test_ensemble.py) uses
+$R=2.5\sigma$, $\rho=0.8/\sigma^3$ and $k_B T=\varepsilon$.
+It estimates $g(R)$ in a shell of width $0.1\sigma$ and checks that
+the mean plus five standard errors stays below 2. Assuming $g(R)\leq 2$
+at the cutoff, the missing term divided by the mean measured trace per
+particle gives a relative bias budget below 1%.
+
+Each of 16 independent replicas contributes 80 paired samples after
+equilibration. Delete one whole replica at a time to estimate the
+standard error of $T_{\rm CONF}-T_{\rm kin}$, preserving correlations.
+The check allows five such errors plus the cutoff budget and requires
+a standard error below $0.01\varepsilon/k_B$.
+
 ## Defining an observable
 
 Let a trajectory be the sequence of frames $\{r_i(t), v_i(t)\}$ for atoms $i$ at
