@@ -30,6 +30,16 @@ forces = method.calc_forces(frame)
 print(method.last_energy(), method.last_charges(), forces)
 ```
 
+For a neutral closed-shell molecule with mio-1-1 at 0 K, select the device
+when constructing the method. The default is `device="cpu"`. An unavailable
+device or an unsupported combination of settings raises `ValueError`.
+
+```python
+method = s.DFTB0(device="cuda")
+forces = method.calc_forces(frame)
+print(method.last_energy(), method.last_charges(), forces)
+```
+
 Standalone `calc_forces(frame)` replaces the energy in eV, charges in e and
 force columns in eV/Å. The returned array has shape `(N, 3)` in input order.
 Positive charge means electron deficiency. Read both accessors immediately
@@ -39,7 +49,7 @@ after the call to avoid a second solve. For energy and charges alone,
 contributions and replaces charges.
 
 Select `s.DftbSkSet.threeob` for 3ob-3-1 or omit `sk_set` for
-mio-1-1. Read the choice from `method.sk_set`. Both sets fill the lowest
+mio-1-1. When selecting a table, read the choice from `method.sk_set`. Both sets fill the lowest
 orbitals twice at zero temperature. Use a gapped closed shell.
 
 Set `charge` to the signed integer charge in e, zero by default. For example,
@@ -49,12 +59,12 @@ count must be positive, even and at most twice the number of orbitals.
 The Mulliken charges sum to `method.charge` in e. The input charge column
 does not select the electron count. Lattice calculations require zero charge.
 
-Ions and 3ob molecules use one nearest image per distinct pair. Standalone
+Molecules use one nearest image per distinct pair. Standalone
 calls build their own full neighbor list. In ONIOM, DFTB0 updates a
 private list for the QM atoms and link hydrogens. The parent list only
 needs to cover the classical interactions.
 
-When mounting an ion or a 3ob molecule directly on a driver, size the list with the read-only
+When mounting a method directly on a driver, size the list with the read-only
 `neighbor_cutoff` property. It gives the maximum table range in Å even
 before the first evaluation. Convert it to the driver's length unit if
 needed. For the electronic frame above, a `metal` driver uses Å and eV.
@@ -67,7 +77,9 @@ driver.set_evaluator(method).run(frame)
 print(frame.meta["energy"])
 ```
 
-For a neutral mio molecule at 0 K, `neighbor_cutoff` is zero. For either lattice, it is
+For a neutral mio molecule at 0 K, a zero `neighbor_cutoff` means that the
+method maintains its own list. Otherwise register a list covering the reported
+cutoff. For either lattice, the reach is
 zero until the method prepares a frame, then reports the cutoff in that
 frame's length units.
 

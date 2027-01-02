@@ -6,8 +6,8 @@
 
 namespace ATV::cpu::semiempirical::internal
 {
-// Every species pair is needed at every separation. The membership therefore
-// stays valid across displacements for the lifetime of an orbital layout.
+// The solver prepares complete molecular rows for each geometry. Direct and
+// cached integral builds share the same packed order.
 
 // A standalone integral block can also be evaluated directly on raw positions
 // without a solver. Register a molecular list for those coordinates too.
@@ -26,6 +26,7 @@ class NddoPairs
 
     /// Transfer only the rows registered from raw positions. Frame layouts own their rows.
     [[nodiscard]] std::vector<int> take_local() && { return std::move(local_); }
+    [[nodiscard]] std::size_t size() const { return rows_.size(); }
     [[nodiscard]] std::span<const int> lower(std::size_t i) const { return rows_.subspan(i * (i - 1) / 2, i); }
 
   private:

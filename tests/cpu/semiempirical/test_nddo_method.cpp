@@ -16,7 +16,10 @@
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/driver/driver.h"
+#include "atomiverse/cpu/evaluate/single_point.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/cpu/semiempirical/mndo.h"
 #include "atomiverse/cpu/semiempirical/pm3.h"
@@ -147,4 +150,94 @@ TEST(NddoMethod, CalcForcesOfAWrappedMoleculeEqualTheWholeOnes)
     check(RM1{});
     check(MNDO{});
     check(PM3{});
+}
+
+TEST(NddoMethod, SinglePointCoversTheCurrentMoleculeForBorrowedMethods)
+{
+    // The one-shot helper owns the Evaluate pass. Its caller cannot set a list.
+    const auto check = [](auto method) {
+        auto frame = atv_test::semiempirical::make_h2();
+        for (const double distance : {0.74, 0.92})
+        {
+            frame.span(kAtom_x)[1] = distance;
+            ASSERT_NO_THROW(cpu::single_point(frame, method));
+            ASSERT_TRUE(method.last_result().converged);
+            EXPECT_NEAR(frame.meta.get(kEnergy), method.last_result().total_energy_ev, 1e-8);
+        }
+    };
+    check(AM1{});
+    check(RM1{});
+    check(MNDO{});
+    check(PM3{});
+}
+
+TEST(NddoMethod, RunNestedErasedRequiresCompleteMolecularRows)
+{
+    auto frame = atv_test::semiempirical::make_water();
+    frame.box = {};
+    cpu::Context missing;
+    cpu::NeighborList<> short_list(1.1, 0.01); // Both O-H bonds, but no H-H row entry.
+    cpu::FramePairs pairs(frame, short_list);
+    const auto check = [&](auto method) {
+        EXPECT_THROW(method.run_nested_erased(missing, frame, -1), std::runtime_error);
+        EXPECT_THROW(method.run_nested_erased(pairs.context().runtime, frame, -1), std::runtime_error);
+        EXPECT_FALSE(method.has_density());
+    };
+    check(AM1{});
+    check(RM1{});
+    check(MNDO{});
+    check(PM3{});
+}
+
+TEST(NddoMethod, RunNestedErasedPreservesAcceptedDensityAcrossDisplacedTrials)
+{
+    auto frame = atv_test::semiempirical::make_water();
+    frame.box = {};
+    frame.span(kAtom_z)[2] = 0.1;
+    cpu::NeighborList<> provider(2.0, 0.3);
+    cpu::FramePairs rows(frame, provider);
+    cpu::Runtime parent;
+    parent.init();
+    parent.set_frame(frame);
+    auto& context = parent.context();
+    context.md.full_pair_list = rows.context().runtime.md.full_pair_list;
+    context.exec.forces_requested = true;
+    AM1 method;
+    method.set_convergence(1e-10, 1e-12);
+    method.build_on(parent);
+    method.run_nested_erased(context, frame, -1);
+    ASSERT_TRUE(method.has_density());
+    // OpenMOPAC 23.2.5, AM1 1SCF GRADIENTS XYZ AUX(PRECISION=9) PRECISE
+    // SCFCRT=1.D-12 DISP, O(0,0,0) H(.96,0,0) H(-.24,.93,.1) [A].
+    // b8e7e3a61c:tools/tb_oracle/inputs/mopac/live-23.2.5/pins.json.
+    const auto check_water = [&] {
+        const auto& result = method.last_result();
+        EXPECT_NEAR(result.total_energy_ev, -348.56200724457074, 1e-6);
+        EXPECT_NEAR(result.heat_of_formation_kcal_mol, -59.224043903444, 1e-6);
+        ASSERT_EQ(result.mulliken_charges.size(), 3u);
+        EXPECT_NEAR(result.mulliken_charges[0], -0.38533744728156, 1e-7);
+        ASSERT_EQ(result.forces_ev_a.size(), 9u);
+        EXPECT_NEAR(result.forces_ev_a[7], -0.1787451023674337, 1e-5);
+    };
+    check_water();
+    context.exec.trial_evaluation = true;
+    context.opt.line_search_trial = true;
+    {
+        EvaluationTransaction::Scope reject(parent.evaluation_transaction());
+        frame.span(kAtom_x)[1] = 1.06;
+        method.run_nested_erased(context, frame, -1);
+        EXPECT_FALSE(parent.evaluation_transaction().empty());
+    }
+    // The row still names H2, but the H-H distance now exceeds the cutoff.
+    frame.span(kAtom_x)[1] = 1.6;
+    EXPECT_THROW(method.run_nested_erased(context, frame, -1), std::runtime_error);
+    EXPECT_FALSE(method.last_result().converged);
+    ASSERT_TRUE(method.has_density());
+    frame.span(kAtom_x)[1] = 0.96;
+    context.exec.trial_evaluation = false;
+    context.opt.line_search_trial = false;
+    // Only the accepted density can recover in the minimum two iterations.
+    EXPECT_EQ(method.run_nested_erased(context, frame, 2), 2);
+    check_water();
+    method.destroy_on(parent);
 }

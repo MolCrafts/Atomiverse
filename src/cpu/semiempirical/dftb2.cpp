@@ -63,6 +63,8 @@ DFTB2::DFTB2(DFTB2&& other) noexcept(false)
       SccControls(static_cast<SccControls&&>(other)), sk_set_(std::move(other.sk_set_)), boundary_(other.boundary_),
       charge_(other.charge_), multiplicity_(other.multiplicity_),
       electronic_temperature_(other.electronic_temperature_), electric_field_(other.electric_field_),
+      point_charge_positions_(std::move(other.point_charge_positions_)),
+      point_charges_(std::move(other.point_charges_)), point_charge_forces_(std::move(other.point_charge_forces_)),
       external_potential_(std::move(other.external_potential_)),
       external_potential_gradient_(std::move(other.external_potential_gradient_)), ewald_cutoff_(other.ewald_cutoff_),
       ewald_accuracy_(other.ewald_accuracy_), dispersion_(other.dispersion_), k_points_(other.k_points_),
@@ -114,7 +116,7 @@ void DFTB2::build(const BuildContext& ctx)
 {
     const cpu::internal::FrameEvaluation evaluation(*this);
     const Workspace::Preparation preparation(*workspace_);
-    if (imported_set() && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
+    if ((imported_set() || !point_charges_.empty()) && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
         throw std::invalid_argument("DFTB2: register a full molecular NeighborList");
     if (ctx.runtime.exec.runtime)
     {

@@ -1,9 +1,10 @@
 /// @file tests/cpu/semiempirical/test_gfn0.cpp
 /// @brief GFN0 EEQ charges, energies and analytic force response.
-/// See test_gfn0_elements.cpp for species, test_gfn0_neighbors.cpp for list coverage
+/// See test_gfn0_elements.cpp for species including Br and I, test_gfn0_neighbors.cpp for list coverage
 /// and test_gfn0_orbitals.cpp for spectra, spin and fractional occupations.
 
 #include <algorithm>
+#include <cmath>
 #include <numeric>
 #include <span>
 
@@ -21,6 +22,36 @@ using namespace ATV;
 using namespace ATV::cpu::semiempirical;
 
 namespace qm = atv_test::semiempirical;
+
+TEST(GFN0, LaunchGivesFiniteNegativeWaterEnergy)
+{
+    auto f = qm::make_water();
+    f.box = {};
+    cpu::FramePairs pairs(f, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
+    GFN0 gfn0;
+    gfn0.build({ctx, f});
+    gfn0.launch({ctx, f, 0, 0});
+    EXPECT_TRUE(std::isfinite(gfn0.last_energy()));
+    EXPECT_LT(gfn0.last_energy(), 0.0);
+    // xtb 6.8.0, h2o_gfn0_offeq_grad, make_water() in Å, --gfn 0 --grad --json --acc 1.
+    // TOTAL ENERGY [Eh], xtbout.json partial charges [e] and gradient [Eh/Bohr].
+    constexpr double q[] = {-0.70179664, 0.35099242, 0.35080422};
+    constexpr double gradient[][3] = {{-3.4755571770244E-04, -9.4450117553080E-04, 1.8714314384957E-17},
+                                      {-3.8500912998118E-03, 3.4420766736799E-03, -5.7956566084642E-17},
+                                      {4.1976470175142E-03, -2.4975754981491E-03, 3.9242251699685E-17}};
+    EXPECT_NEAR(gfn0.last_energy(), -4.366816418333 * units::kHartreeInEv, 1.e-4);
+    const auto charges = gfn0.last_charges();
+    ASSERT_EQ(charges.size(), 3u);
+    EXPECT_NEAR(std::accumulate(charges.begin(), charges.end(), 0.), 0., 1.e-10);
+    for (int i = 0; i < 3; ++i)
+    {
+        EXPECT_NEAR(f.span(kAtom_charge)[i], q[i], 1.e-7);
+        int axis = 0;
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            EXPECT_NEAR(f.span(key)[i], -gradient[i][axis++] * units::kHartreePerBohrInEvPerAngstrom, 1.e-3);
+    }
+}
 
 TEST(GFN0, LaunchReplacesChargesWithConstrainedEEQ)
 {

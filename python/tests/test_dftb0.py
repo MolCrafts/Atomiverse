@@ -8,9 +8,20 @@ from _domains import skip_module_unless
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
 import atomiverse as atv
+from atomiverse._binding import _cpp
+
+DEVICES = ["cpu", "cuda"] if hasattr(_cpp, "_CudaEvaluate") else ["cpu"]
 
 
-def test_forces_overwrites_and_publishes_one_result():
+def test_dftb0_is_a_public_method_type():
+    se = atv.semiempirical
+    assert isinstance(se.DFTB0(), se.DFTB0)
+    assert isinstance(se.DFTB0(se.DftbBoundary.lattice), se.DFTB0)
+    assert not isinstance(se.DFTB2(se.DftbSkSet.mio), se.DFTB0)
+
+
+@pytest.mark.parametrize("device", DEVICES)
+def test_forces_overwrites_and_publishes_one_result(device):
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     atoms = molpy.Block()
@@ -20,7 +31,9 @@ def test_forces_overwrites_and_publishes_one_result():
     atoms.insert("z", np.zeros(2))
     frame["atoms"] = atoms
     frame.box = molpy.Box.cube(30.0)
-    method = atv.semiempirical.DFTB0()
+    method = atv.semiempirical.DFTB0(device=device)
+    assert isinstance(method, atv.semiempirical.DFTB0)
+    assert method.device == device
     forces = method.calc_forces(frame)
     assert forces.shape == (2, 3)
     energy, charges = method.last_energy(), method.last_charges()
@@ -35,6 +48,22 @@ def test_forces_overwrites_and_publishes_one_result():
     np.testing.assert_allclose(method.calc_forces(frame), forces, atol=1e-12, rtol=0)
     assert abs(frame.meta["energy"] - energy) < 1e-12
     np.testing.assert_allclose(frame["atoms"]["charge"], charges, atol=1e-12, rtol=0)
+    if device == "cuda":
+        frame["atoms"]["fx"] = np.full(2, 42.0)
+        result = method.calc_energy(frame)
+        assert result.energy_ha * 27.211386245988 == pytest.approx(frame.meta["energy"])
+        np.testing.assert_array_equal(frame["atoms"]["fx"], [42.0, 42.0])
+        with pytest.raises(TypeError, match=r"molpy\.Frame"):
+            method.calc_forces(None)
+        assert np.isnan(method.last_energy())
+        assert method.last_charges().size == 0
+
+        frame.meta["units_style"] = "metal"
+        driver = atv.Evaluate(device=device, units="metal")
+        driver.set_neighbor(atv.neighbor.NeighborList(method.neighbor_cutoff, 0.3))
+        driver.set_evaluator(method).run(frame)
+        assert frame.meta["energy"] == method.last_energy()
+        np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
 
 
 def test_charge_selects_hydroxide_and_rejects_invalid_counts():
@@ -104,3 +133,22 @@ def test_invalid_electronic_temperature():
         se.DFTB0(lattice, charge=1, electronic_temperature=300.0)
     with pytest.raises(ValueError, match="boundary=cluster"):
         se.DFTB0(lattice, se.DftbSkSet.threeob, charge=1, electronic_temperature=300.0)
+
+
+def test_device_and_unsupported_options():
+    se = atv.semiempirical
+    assert se.DFTB0().device == "cpu"
+    with pytest.raises(ValueError, match="Unknown device"):
+        se.DFTB0(device="unknown")
+    if "cuda" not in DEVICES:
+        with pytest.raises(ValueError, match="unavailable"):
+            se.DFTB0(device="cuda")
+        return
+    for options in (
+        {"boundary": se.DftbBoundary.lattice},
+        {"sk_set": se.DftbSkSet.threeob},
+        {"charge": 1},
+        {"electronic_temperature": 300.0},
+    ):
+        with pytest.raises(ValueError, match="neutral mio cluster"):
+            se.DFTB0(device="cuda", **options)

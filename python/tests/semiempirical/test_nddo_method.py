@@ -144,7 +144,10 @@ class TestAM1:
 
         nested = factory(device=device)
         nested.set_convergence(1e-11, 1e-12)
-        atv.Evaluate(device=device, units="real").set_evaluator(nested).run(frame)
+        driver = atv.Evaluate(device=device, units="real")
+        if device == "cpu":
+            driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
+        driver.set_evaluator(nested).run(frame)
         np.testing.assert_allclose(nested.last_result().dipole_debye, energy.dipole_debye, atol=1e-8, rtol=0)
 
     @pytest.mark.parametrize(
@@ -262,6 +265,7 @@ class TestAM1:
         mounted = factory(charge=charge)
         mounted.set_convergence(1e-10)
         driver = atv.Evaluate(units="metal").set_evaluator(mounted)
+        driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.3))
         for _ in range(2):
             frame.meta["energy"] = 123.0
             for key in ("charge", "fx", "fy", "fz"):

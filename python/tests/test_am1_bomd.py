@@ -30,6 +30,7 @@ def translating_h2(request):
     method = atv.semiempirical.AM1(device="cpu", sto6g=request.param)
     assert method.sto6g is request.param
     md = atv.md.MD(device="cpu", units="metal")
+    md.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
     md.set_evaluator(method)
     md.set_integrator(atv.md.integrator.VelocityVerlet(0.1 / 1000))
     md.run(frame, 0)

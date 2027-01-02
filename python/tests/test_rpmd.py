@@ -239,10 +239,11 @@ def test_electronic_method_needs_one_object_per_bead():
         ring.set_evaluator([method] * 3)
 
     ring = Rpmd(3, 300.0, 1e-4, units="metal")
+    ring.set_neighbor(NeighborList(2.0, 0.3))
     ring.set_evaluator([AM1() for _ in range(3)])
     f, single = hydrogen(), hydrogen()
     ring.run(f, 0)
-    atv.Evaluate(units="metal").set_evaluator(AM1()).run(single)
+    atv.Evaluate(units="metal").set_neighbor(NeighborList(2.0, 0.3)).set_evaluator(AM1()).run(single)
     assert ring.potential == pytest.approx(3 * single.meta["energy"], rel=1e-10)
 
 

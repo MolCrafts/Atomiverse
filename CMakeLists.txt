@@ -418,6 +418,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2_mio_launch.cpp
         src/cpu/semiempirical/dftb2_onsite.cpp
         src/cpu/semiempirical/dftb2_periodic.cpp
+        src/cpu/semiempirical/dftb2_point_charges.cpp
         src/cpu/semiempirical/dftb2_populations.cpp
         src/cpu/semiempirical/dftb2_predictor.cpp
         src/cpu/semiempirical/dftb2_publish.cpp
@@ -995,6 +996,7 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/gfn1_filling.cu
             src/cuda/semiempirical/gfn1_scc.cu
             src/cuda/semiempirical/gfn1_geometry.cu
+            src/cuda/semiempirical/gfn2_interactions.cu
             src/cuda/semiempirical/nddo_workspace.cu
             src/cuda/semiempirical/nddo_method.cu
         )

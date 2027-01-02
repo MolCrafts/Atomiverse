@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import atomiverse as atv
 from model import _ISOLATED, _PAIRS, _SQM, FORCE, SYMMETRY, Method, classical, energy_only, evaluator
 from systems import (
@@ -20,10 +22,16 @@ def _gfn0_gap(frame):
     return method.last_homo_lumo_gap()
 
 
+def separated_waters():
+    """The two waters still exchange EEQ charge beyond the 40 Bohr coordination cutoff."""
+    return replace(water().doubled([25.0, 1.0, 2.0]), units="metal")
+
+
 # fmt: off
 METHODS = [
     Method("gfn0", water, evaluator(lambda: atv.semiempirical.GFN0()), _ISOLATED, (_SQM,)),
     Method("gfn0-br-i", bromoiodomethane, evaluator(lambda: atv.semiempirical.GFN0(electronic_temperature=300)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("gfn0-eeq", separated_waters, classical(28., lambda: atv.semiempirical.GFN0()), frozenset({FORCE, SYMMETRY}), (_SQM, *_PAIRS)),
     Method("gfn0-f-cl", chlorofluoromethane, evaluator(lambda: atv.semiempirical.GFN0()), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn0-fermi", water, evaluator(lambda: atv.semiempirical.GFN0(electronic_temperature=20000)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn0-neighbors", water_pair, classical(22., lambda: atv.semiempirical.GFN0()), frozenset({FORCE, SYMMETRY}), (_SQM, *_PAIRS)),

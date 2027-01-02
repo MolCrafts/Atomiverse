@@ -6,11 +6,19 @@
 
 #include <cstddef>
 #include <span>
+#include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/semiempirical/am1_parameters.h"
 #include "atomiverse/semiempirical/nddo_parameters.h"
+
+namespace ATV::cpu
+{
+class Evaluate;
+struct LaunchContext;
+} // namespace ATV::cpu
 
 namespace ATV::cpu::semiempirical
 {
@@ -26,12 +34,6 @@ constexpr bool is_ionic_mndo_or_pm3(ATV::semiempirical::SemiEmpiricalMethod meth
     return charge != 0 && is_mndo_or_pm3(method);
 }
 
-namespace internal
-{
-/// Complete molecular neighbors in the lower triangle of packed atom order.
-std::vector<int> nddo_partners(const cpu::Frame& frame);
-} // namespace internal
-
 struct NDDOAtom
 {
     int atomic_number = 0;
@@ -41,12 +43,36 @@ struct NDDOAtom
     double core_charge = 0.0; ///< valence electron/core charge.
     /// Non-owning pointer into the static method parameter table.
     const ATV::semiempirical::AM1Parameter* params = nullptr;
+    TagInt tag = 0;
+};
+
+/// One entry per molecular pair, in the order of the packed integral blocks.
+class NddoNeighbors
+{
+  public:
+    /// Register the molecular list for a standalone NDDO single point.
+    static void register_single_point(Evaluate& pass, Frame& frame);
+    void prepare(const Frame& frame, const LaunchContext* mounted = nullptr);
+
+    [[nodiscard]] std::span<const int> lower(std::size_t i) const
+    {
+        const auto end = i * (i + 1) / 2;
+        if (end > partners_.size())
+            throw std::logic_error("NDDO requires prepared molecular neighbors");
+        return std::span<const int>(partners_).subspan(end - i, i);
+    }
+
+    [[nodiscard]] std::span<const int> pairs() const { return partners_; }
+    [[nodiscard]] std::vector<int> take_pairs() && { return std::move(partners_); }
+
+  private:
+    std::vector<int> partners_, seen_;
 };
 
 struct NDDOSystem
 {
     std::vector<NDDOAtom> atoms;
-    std::vector<int> partners; ///< Lower molecular neighbor rows in packed atom order.
+    NddoNeighbors neighbors;
     int n_orbitals = 0;
     int n_electrons = 0;
     int n_alpha = 0;
@@ -68,9 +94,10 @@ struct NDDOSystem
     /// @param multiplicity  Spin multiplicity M = 2S + 1 (>= 1).
     /// @param method        NDDO parameter table.
     /// @param sto6g Use STO-6G conventions for AM1, MNDO or PM3 on H, C, N and O.
+    /// @param mounted Parent list and image owners for a nested driver.
     NDDOSystem(const cpu::Frame& frame, int charge, int multiplicity,
                ATV::semiempirical::SemiEmpiricalMethod method = ATV::semiempirical::SemiEmpiricalMethod::AM1,
-               bool sto6g = false);
+               bool sto6g = false, const LaunchContext* mounted = nullptr);
 };
 
 /// @brief Packed lower-triangle index for 0-based AO indices.

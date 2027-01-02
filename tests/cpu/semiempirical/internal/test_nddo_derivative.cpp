@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_derivative.h"
 #include "atomiverse/semiempirical/rm1_parameters.h"
 
@@ -48,6 +49,11 @@ void for_each_sp_pair(Fn&& fn)
                 {
                     SCOPED_TRACE(::testing::Message() << "method=" << int(method) << " Z=" << z << "," << zj
                                                       << " pos=" << pos[0] << "," << pos[1] << "," << pos[2]);
+                    ATV::cpu::Frame frame(2);
+                    frame.span(ATV::kAtom_x)[1] = pos[0];
+                    frame.span(ATV::kAtom_y)[1] = pos[1];
+                    frame.span(ATV::kAtom_z)[1] = pos[2];
+                    pair.neighbors.prepare(frame);
                     fn(pair, *pi, *pj, pos);
                 }
             }

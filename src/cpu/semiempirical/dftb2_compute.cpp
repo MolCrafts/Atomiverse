@@ -40,6 +40,7 @@ const PairList* DFTB2::Workspace::molecular_neighbors(const LaunchContext* mount
 void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_step, const LaunchContext* mounted)
 {
     workspace_->band_frame.reset();
+    point_charge_forces_.clear();
     Runtime* host = mounted ? mounted->runtime.exec.runtime : nullptr;
     // A cluster has no lattice sums that would find the wrapped half of a molecule.
     std::optional<cpu::internal::OpenPositions> open;

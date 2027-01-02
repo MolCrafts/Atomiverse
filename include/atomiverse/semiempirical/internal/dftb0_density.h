@@ -44,16 +44,19 @@ struct Dftb0Density
 
     // A tile spans adjacent rows of one column. Only independent outputs
     // are interleaved, so each compensated sum keeps its original order.
+    // An optional sorted index omits only columns zero throughout the tile
+    // in both H and S.
     template <int Width = 1>
-    ATV_DFTB_HD void residual(std::ptrdiff_t id, const double* h, const double* s, double* sc, double* low,
-                              double* r) const
+    ATV_DFTB_HD void residual(std::ptrdiff_t id, const double* h, const double* s, double* sc, double* low, double* r,
+                              const int* columns = nullptr, int count = 0) const
     {
         auto i = id % n;
         auto j = id / n;
         Sum hc[Width];
         Sum overlap[Width];
-        for (int k = 0; k < n; ++k)
+        for (int q = 0; q < (columns ? count : n); ++q)
         {
+            const int k = columns ? columns[q] : q;
             const double u = c[k + n * j];
             for (int t = 0; t < Width; ++t)
             {

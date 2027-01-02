@@ -26,6 +26,7 @@ void bind_dftb0(nb::module_& m)
              "with one chemical potential across the mesh. Only a thermal lattice permits an odd count. "
              "Energy, forces and lattice stress then refer to the Mermin free energy. In a driver register a full "
              "NeighborList covering neighbor_cutoff.")
+        .def_prop_ro("device", [](const DFTB0&) { return "cpu"; })
         .def_prop_ro("charge", &DFTB0::charge, "Molecular charge in e. Positive removes electrons. Default zero.")
         .def_prop_ro("electronic_temperature", &DFTB0::electronic_temperature, "Electronic temperature [K].")
         .def_prop_ro("sk_set", &DFTB0::sk_set, "Slater-Koster parameter set.")

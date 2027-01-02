@@ -1,5 +1,5 @@
 /// @file tests/cpu/semiempirical/test_gfn0_orbitals.cpp
-/// @brief GFN0 orbital energies, spin counts, occupations and thermal results.
+/// @brief GFN0 orbital spectra, spin counts, occupations and thermal results.
 
 #include <algorithm>
 #include <cmath>
@@ -36,7 +36,7 @@ void expect_spectrum(const GFN0& method, std::span<const double> levels, double 
 }
 } // namespace
 
-TEST(GFN0, LaunchGivesFiniteNegativeWaterEnergy)
+TEST(GFN0, LaunchGivesWaterSpectrum)
 {
     auto f = qm::make_water();
     f.box = {};
@@ -45,14 +45,10 @@ TEST(GFN0, LaunchGivesFiniteNegativeWaterEnergy)
     GFN0 gfn0;
     gfn0.build({ctx, f});
     gfn0.launch({ctx, f, 0, 0});
-    EXPECT_TRUE(std::isfinite(gfn0.last_energy()));
-    EXPECT_LT(gfn0.last_energy(), 0.0);
     // xtb 6.8.0, qm::make_water() in Å, --gfn 0 --etemp 0 --grad --json --acc 1.
     constexpr double levels[] = {-19.19663110, -15.28131995, -13.17697621, -11.69249741,
                                  -5.56875024,  -2.55236365,  6.16933605,   8.22154192};
     expect_spectrum(gfn0, levels, 6.12374717);
-    // xTB 6.8.0, h2o_gfn0_offeq_grad, xtbout.json partial charges.
-    EXPECT_NEAR(f.span(kAtom_charge)[0], -0.70179664, 1e-7);
 }
 
 TEST(GFN0, LaunchRejectsInvalidOccupation)

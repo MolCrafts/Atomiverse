@@ -12,6 +12,7 @@ void GFN0::Basis::prepare_elements(std::size_t n)
     numbers.reserve(n);
     elements.reserve(n);
     shells.reserve(3 * n);
+    shell_offsets.resize(n + 1);
     for (std::size_t i = 0; i < basis_data::kGfn0NElements; ++i)
     {
         const auto& e = basis_data::kGfn0Elements[i];
@@ -39,6 +40,7 @@ internal::Gfn0Filling GFN0::Basis::resolve_shells(int charge, int multiplicity)
     nao = 0;
     for (int i = 0; i < static_cast<int>(elements.size()); ++i)
     {
+        shell_offsets[i] = shells.size();
         const auto& e = *elements[i];
         const auto& row = contractions[elements[i] - basis_data::kGfn0Elements];
         for (int j = 0; j < e.n_shell; ++j)
@@ -48,6 +50,7 @@ internal::Gfn0Filling GFN0::Basis::resolve_shells(int charge, int multiplicity)
             nao += row[j].shell.nao;
         }
     }
+    shell_offsets[elements.size()] = shells.size();
     return {n_elec, multiplicity - 1, nao};
 }
 

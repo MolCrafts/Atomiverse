@@ -239,6 +239,7 @@ gpw.rpa,dft/periodic-drpa-urpa,CP2K,--threads 16
 scf.hf-guess,hartree-fock/hcore-minao-initial-guesses,PySCF,--variant seed-def2svp --size 120 --threads 1
 scf.uhf-stability,hartree-fock/hf-stability-analysis,PySCF,--size 15 --threads 1
 path.dimer,optimization/dimer,Closed-form quadratic saddle,--threads 1
+semiempirical.dftb0,semiempirical/dftb0,DFTB+,--variant polyene --size 600 --steps 1 --threads 1
 semiempirical.dftb0-fermi,semiempirical/dftb0-molecular-fermi-filling,DFTB+,--variant polyene --size 720 --threads 1
 semiempirical.dftb0-periodic,semiempirical/dftb0-periodic,DFTB+,--variant diamond --size 4 --threads 1
 scf.ubse,excited-states/spin-conserving-bse-g0w0-uhf,PySCF,--variant full --size 32 --threads 1
@@ -483,6 +484,7 @@ md.hybrid-bonded-evaluate,force-fields/hybrid-bonded-styles,LAMMPS,--size 250000
 scf.gks-multicollinear-pbe,dft/molecular-dft-u-δscf-dft-gks,PySCF,--threads 24 --size 1
 semiempirical.dftb2-fermi-periodic,semiempirical/multi-k-periodic-dftb2,DFTB+,--threads 1 --size 6
 semiempirical.dftb2-field,semiempirical/dftb2-molecular-electric-field,DFTB+,--threads 1 --size 7
+semiempirical.dftb2-point-charges,semiempirical/dftb2-molecular-point-charges,DFTB+,--threads 1 --size 40
 semiempirical.dftb2-spin-fermi,semiempirical/dftb2-molecular-fermi-filling,DFTB+,--threads 1 --size 281
 component.angle.cross,force-fields/stretch-stretch-and-stretch-bend-angle-cross,LAMMPS,--size 37 --threads 1 --steps 200
 md.bond-nonlinear,force-fields/nonlinear-bond,LAMMPS,--size 37 --steps 500 --threads 1

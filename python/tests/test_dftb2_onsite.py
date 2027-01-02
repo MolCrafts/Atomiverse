@@ -1,4 +1,4 @@
-"""Molecular and periodic mio-1-1 on-site corrections through the public Python API."""
+"""Molecular and Gamma-cell mio-1-1 on-site corrections through the public Python API."""
 
 import molpy
 import numpy as np

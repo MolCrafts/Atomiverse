@@ -90,10 +90,105 @@ class DFTB3 : public cpu::Semiempirical,
               public ATV::semiempirical::SccControls
 {
   public:
-#include "dftb3/charge.inc"
-#include "dftb3/periodic.inc"
-#include "dftb3/spin.inc"
-#include "dftb3/third_order.inc"
+    // Keep public declarations in the class body so the API reference can index them.
+    /// @brief DFTB3.
+    /// @param sk_set Slater–Koster parameter set: ThreeOb as an isolated
+    ///        cluster, or MioSketch in its image sum. MioSketch with the 3ob
+    ///        \f$U^{\mathrm d}\f$ mixes two sets and matches no published
+    ///        parameterization.
+    /// @param charge Net molecular charge [e]. Positive removes electrons.
+    /// @param multiplicity Spin multiplicity 2S+1, dimensionless.
+    explicit DFTB3(DftbSkSet sk_set, int charge = 0, int multiplicity = 1);
+
+    /// @brief Select a 3ob cluster or three-dimensional lattice with Ewald SCC.
+    /// @param sk_set Slater–Koster set.
+    /// @param boundary Spatial boundary. MioSketch only accepts lattice.
+    /// @param charge Net charge [e]. A ThreeOb cluster must retain a positive
+    ///        electron count within the basis capacity. A lattice requires zero.
+    /// @param multiplicity Spin multiplicity 2S+1, consistent with the electron count.
+    ///        A lattice requires a singlet.
+    DFTB3(DftbSkSet sk_set, DftbBoundary boundary, int charge = 0, int multiplicity = 1);
+
+    /// @return Net molecular charge [e].
+    [[nodiscard]] int charge() const { return charge_; }
+
+    /// @brief Use the published derivatives for a neutral restricted 3ob molecule.
+    /// @param sk_set ThreeOb parameter set.
+    /// @param electronic_temperature Fermi temperature [K], finite and nonnegative.
+    DFTB3(DftbSkSet sk_set, double electronic_temperature);
+
+    /// @brief Fill a restricted 3ob molecule at fixed net charge.
+    /// @param sk_set ThreeOb parameter set.
+    /// @param charge Net charge [e]. Positive removes electrons. The count must remain positive and even.
+    /// @param electronic_temperature Finite, nonnegative temperature [K]. Use a floating-point
+    ///        value to distinguish temperature from integer spin multiplicity.
+    DFTB3(DftbSkSet sk_set, int charge, std::floating_point auto electronic_temperature);
+
+    /// @brief Fill molecular orbitals at fixed charge and multiplicity.
+    /// @param sk_set ThreeOb parameter set.
+    /// @param charge Net charge [e].
+    /// @param multiplicity Spin multiplicity 2S+1.
+    /// @param electronic_temperature Temperature [K]. Open shells keep integer occupations at 0 K.
+    DFTB3(DftbSkSet sk_set, int charge, int multiplicity, double electronic_temperature);
+
+    /// @brief Use Fermi occupations in every restricted 3ob SCC step.
+    /// @param sk_set ThreeOb parameter set.
+    /// @param boundary Cluster or neutral lattice. Lattice points share one chemical potential.
+    /// @param electronic_temperature Temperature [K]. At zero, degenerate frontier levels share electrons equally.
+    DFTB3(DftbSkSet sk_set, DftbBoundary boundary, double electronic_temperature);
+
+    /// @brief Use Fermi occupations at fixed charge in every restricted 3ob SCC step.
+    /// @param sk_set ThreeOb parameter set.
+    /// @param boundary Cluster or neutral lattice.
+    /// @param charge Net charge [e], subject to the restricted orbital capacity.
+    /// @param electronic_temperature Finite, nonnegative temperature [K].
+    DFTB3(DftbSkSet sk_set, DftbBoundary boundary, int charge, std::floating_point auto electronic_temperature);
+
+    /// @brief Fill each spin spectrum with its own chemical potential for open shells.
+    /// @param sk_set ThreeOb parameter set.
+    /// @param boundary Cluster or neutral, spin-unpolarized lattice.
+    /// @param charge Net charge [e], zero for a lattice.
+    /// @param multiplicity Spin multiplicity 2S+1, one for a lattice.
+    /// @param electronic_temperature Temperature [K], finite and nonnegative.
+    DFTB3(DftbSkSet sk_set, DftbBoundary boundary, int charge, int multiplicity, double electronic_temperature);
+
+    using Sampling = std::variant<ATV::electronic::MonkhorstPack, ATV::electronic::KPointList>;
+    /// @brief Set the Brillouin-zone quadrature for a periodic 3ob cell.
+    /// @param sampling Regular mesh or explicit fractional coordinates with nonnegative relative weights.
+    void set_k_points(Sampling sampling);
+    /// @return Configured sampling, defaulting to Γ alone.
+    [[nodiscard]] const Sampling& k_points() const;
+
+    /// @return Fixed spin multiplicity 2S+1.
+    [[nodiscard]] int multiplicity() const { return multiplicity_; }
+    /// @brief Set the on-site collinear spin interaction for a 3ob molecule.
+    /// @param w_ha Spin constants by element [Ha].
+    /// @param shell_resolved Use full shell matrices for open shells. Closed-shell triplet response
+    ///        requires atomic constants (false) and leaves the ground state unchanged.
+    void set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_resolved = false);
+    /// @return Supplied spin constants [Ha].
+    [[nodiscard]] const auto& spin_w_ha() const { return spin_w_ha_; }
+    /// @return Whether s and p spin populations are mixed separately.
+    [[nodiscard]] bool shell_resolved_spin() const { return shell_resolved_spin_; }
+    /// @return Atomic Mulliken alpha minus beta populations [e] in frame order.
+    [[nodiscard]] const std::vector<double>& last_mulliken_spin() const { return last_spin_; }
+
+    /// @brief Select the cubic charge expansion independently of hydrogen damping.
+    /// @param order Full (default) or diagonal. For electron excess q, diagonal
+    ///        gives E3 = sum(U' q^3)/6 and a local potential U' q^2/2.
+    /// @throws std::invalid_argument for diagonal order with MioSketch.
+    void set_third_order(DftbThirdOrder order);
+    /// @return Selected cubic approximation.
+    [[nodiscard]] DftbThirdOrder third_order() const { return third_order_; }
+
+    /// @brief Analytic mechanical stress of a periodic ThreeOb cell at fixed fractional k points.
+    /// @param frame Atomic numbers, positions and periodic cell in Frame units.
+    /// Replaces energy, gross charges and the extensive virial (stress times volume)
+    /// in Frame units. Leaves nuclear forces unchanged.
+    /// @return Minus the Mermin free energy derivative with respect to strain per volume in
+    /// Frame pressure units (eV/Å³ for electronic), ordered xx, yy, zz, xy, xz, yz.
+    /// @throws std::invalid_argument for a cluster or MioSketch.
+    std::array<double, 6> calc_stress(Frame& frame);
 
     /// @return Electronic temperature [K], zero by default.
     [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }

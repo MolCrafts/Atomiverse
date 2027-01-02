@@ -59,6 +59,7 @@ def _dftb3(system):
 
 def _am1(system):
     driver = atv.vibration.Hessian()
+    driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
     driver.set_evaluator(atv.semiempirical.AM1())
     return driver.run(system.frame()).hessian
 

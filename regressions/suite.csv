@@ -104,6 +104,7 @@ semiempirical.am1-triplet-orbitals,semiempirical/nddo-orbital-energies-occupatio
 semiempirical.am1-uhf,semiempirical/nddo-uhf
 semiempirical.am1-uhf-spin,semiempirical/am1-uhf-spin-populations-and-spin-squared
 semiempirical.dftb0,semiempirical/dftb0
+semiempirical.dftb0-cuda,semiempirical/dftb0-python-device-selection
 semiempirical.dftb2,semiempirical/dftb2-scc
 semiempirical.dftb2-electrostatic-potential,semiempirical/dftb2-molecular-electrostatic-potential
 semiempirical.dftb2-molecular-neighbors,semiempirical/dftb2-molecular-neighbor-coverage
@@ -129,6 +130,7 @@ semiempirical.dftb3-diagonal-gamma-stress,semiempirical/dftb3-diagonal-third-ord
 semiempirical.dftb3-diagonal-k-stress,semiempirical/dftb3-diagonal-third-order-stress
 semiempirical.gfn0,semiempirical/gfn0
 semiempirical.gfn0-br-i,semiempirical/gfn0-bromine-and-iodine
+semiempirical.gfn0-eeq,semiempirical/gfn0-molecular-neighbors-for-eeq-and-shell-pairs
 semiempirical.gfn0-f-cl,semiempirical/gfn0
 semiempirical.gfn0-images,semiempirical/gfn0
 semiempirical.gfn0-neighbors,semiempirical/gfn0
@@ -172,6 +174,7 @@ semiempirical.mndo-density,semiempirical/nddo-molecular-density-matrices
 semiempirical.mndo-dipole,semiempirical/nddo-molecular-dipole
 semiempirical.mndo-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
 semiempirical.nddo-molecular-neighbors,semiempirical/nddo-two-center-primitives
+semiempirical.nddo-molecular-neighbors-cpu,semiempirical/nddo-molecular-neighbor-coverage
 semiempirical.pddg-pm3,semiempirical/pddg-pm3
 semiempirical.pm3,semiempirical/pm3
 semiempirical.pm3-charge,semiempirical/pm3
@@ -557,6 +560,7 @@ semiempirical.dftb3-electron-count,semiempirical/dftb3-valence-electron-count
 semiempirical.dftb2-external-potential,semiempirical/dftb2-atom-resolved-external-potential
 semiempirical.dftb2-fermi-periodic,semiempirical/multi-k-periodic-dftb2
 semiempirical.dftb2-field,semiempirical/dftb2-molecular-electric-field
+semiempirical.dftb2-point-charges,semiempirical/dftb2-molecular-point-charges
 semiempirical.dftb2-spin-fermi,semiempirical/dftb2-molecular-fermi-filling
 potentials.angle-cross,force-fields/stretch-stretch-and-stretch-bend-angle-cross
 potentials.bond-nonlinear,force-fields/nonlinear-bond

@@ -22,8 +22,8 @@ the Frame have no effect. It leaves the accepted result unchanged.
 
 Use a closed shell with a gap at 0 K and atomic SCC. The response
 includes charge relaxation and the overlap derivative. It excludes
-solvation, range separation and orbital corrections. A sampled external
-potential requires its gradient in eV/Å. For an isolated molecule,
+external point charges, solvation, range separation and orbital corrections.
+A sampled external potential requires its gradient in eV/Å. For an isolated molecule,
 summing over all charge atoms gives zero because the total charge is
 fixed. Summing over all displaced atoms also gives zero because a rigid
 translation preserves each charge.

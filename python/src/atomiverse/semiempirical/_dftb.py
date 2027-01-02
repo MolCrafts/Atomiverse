@@ -1,10 +1,46 @@
 """Density-functional tight-binding methods."""
 
+from abc import ABC
+
 from atomiverse._binding import _cpp, backend_type
 
-#: Non-SCC DFTB for CHNO molecules, ions and neutral 3-D lattices.
-#: At 0 K, mio and threeob lattices need a gap. Thermal lattice filling uses mio.
-DFTB0 = _cpp.DFTB0
+
+class DFTB0(ABC):  # noqa: B024 - Only virtual subclasses are needed for the native evaluators.
+    """Non-SCC tight binding for CHNO molecules, ions and neutral lattices.
+
+    Select device="cuda" for neutral closed-shell mio clusters at 0 K.
+    Positive charge [e] removes electrons. A positive electronic_temperature
+    [K] selects Fermi filling. Call calc_forces(frame) for the (N, 3) forces
+    and read last_energy() in Frame units and last_charges() in e.
+    """
+
+    def __new__(
+        cls,
+        boundary=_cpp.DftbBoundary.cluster,
+        sk_set=_cpp.DftbSkSet.mio,
+        *,
+        charge: int = 0,
+        electronic_temperature: float = 0.0,
+        device: str = "cpu",
+    ):
+        native = backend_type(device, "DFTB0", "_CudaDFTB0")
+        if device == "cuda":
+            if (
+                boundary != _cpp.DftbBoundary.cluster
+                or sk_set != _cpp.DftbSkSet.mio
+                or charge != 0
+                or electronic_temperature != 0
+            ):
+                raise ValueError("CUDA DFTB0 requires a neutral mio cluster at 0 K")
+            return native()
+        return native(boundary, sk_set, charge=charge, electronic_temperature=electronic_temperature)
+
+
+DFTB0.__module__ = __package__
+# Drivers borrow the native evaluators directly, so register both without wrapping them.
+DFTB0.register(_cpp.DFTB0)
+if hasattr(_cpp, "_CudaDFTB0"):
+    DFTB0.register(_cpp._CudaDFTB0)
 
 
 #: SCC-DFTB2 for H/C/N/O — Elstner et al., Phys. Rev. B 58, 7260 (1998).

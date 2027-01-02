@@ -140,6 +140,29 @@ class TestGFN0:
         driver.run(frame)
         assert frame.meta["energy"] != pytest.approx(energy)
 
+    def test_molecular_coverage(self):
+        frame = _gfn_frame([1, 1], np.array([[0.0, 0.0, 0.0], [25.0, 0.0, 0.0]]))
+        frame.meta["units_style"] = "metal"
+        method = atv.semiempirical.GFN0()
+        forces = method.calc_forces(frame)
+        assert forces.shape == (2, 3)
+        assert np.isfinite(forces).all()
+        assert method.last_charges().shape == (2,)
+        with pytest.raises(RuntimeError, match="no neighbor list was registered"):
+            atv.Evaluate(units="metal").set_evaluator(method).run(frame)
+        short = atv.Evaluate(units="metal").set_evaluator(method)
+        short.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))
+        with pytest.raises(ValueError, match=r"NeighborList.*entire molecule"):
+            short.run(frame)
+        assert method.last_charges().size == 0
+        driver = atv.Evaluate(units="metal").set_evaluator(method)
+        driver.set_neighbor(atv.neighbor.NeighborList(26.0, 0.3))
+        driver.run(frame)
+        assert method.last_energy() == frame.meta["energy"]
+        assert frame.meta["units_style"] == "metal"
+        np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+        np.testing.assert_allclose(np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]), forces)
+
     @pytest.mark.parametrize(
         "numbers, distance, temperature", [([17, 9], 1.65, 0), ([53, 35], 2.53, 300)], ids=["ClF", "IBr"]
     )

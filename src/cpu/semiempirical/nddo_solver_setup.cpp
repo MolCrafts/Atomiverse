@@ -58,13 +58,13 @@ void NDDOSolver::set_controls(const NddoControls& method)
     set_convergence(method.density_tol(), method.energy_tol());
 }
 
-void NDDOSolver::build(const cpu::Frame& reference)
+void NDDOSolver::build(const cpu::Frame& reference, const LaunchContext* mounted)
 {
     built_ = false;
     reset_history();
     validate_supported_atoms_(reference);
     fock_builder_.release_two_center();
-    system_ = NDDOSystem{reference, charge(), multiplicity(), method(), sto6g_};
+    system_ = NDDOSystem{reference, charge(), multiplicity(), method(), sto6g_, mounted};
     require_contacts_(reference);
     unrestricted_ = system_.n_alpha != system_.n_beta;
     if (unrestricted_ && internal::nddo_solver_rules(method(), charge()).shell != internal::NddoShell::unrestricted)
@@ -154,7 +154,7 @@ void NDDOSolver::require_contacts_(const cpu::Frame& frame) const
     // Refuse overlapping nuclei before any integral or Fock work.
     ATV::semiempirical::require_nddo_contacts(system_.method, system_.atoms.size(), frame.span(kAtom_atomic_number),
                                               frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z),
-                                              system_.partners);
+                                              system_.neighbors.pairs());
 }
 
 } // namespace ATV::cpu::semiempirical

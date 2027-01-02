@@ -21,6 +21,7 @@ def _dftb0_periodic_fermi(sk_set="mio"):
 # fmt: off
 METHODS = [
     Method("dftb0", water, evaluator(lambda: atv.semiempirical.DFTB0()), _ISOLATED, (_SQM,)),
+    Method("dftb0-cuda", water, evaluator(lambda: atv.semiempirical.DFTB0(device="cuda")), _ISOLATED, (_SQM, "ATV_BUILD_CUDA")),
     Method("dftb0-fermi", water, evaluator(lambda: atv.semiempirical.DFTB0(electronic_temperature=20000.)), _ISOLATED, (_SQM,)),
     Method("dftb0-3ob", water, evaluator(lambda: atv.semiempirical.DFTB0(sk_set=atv.semiempirical.DftbSkSet.threeob)), _ISOLATED, (_SQM,)),
     Method("dftb0-charge", methanoate, evaluator(lambda: atv.semiempirical.DFTB0(charge=-1)), frozenset({FORCE, SYMMETRY}), (_SQM,)),

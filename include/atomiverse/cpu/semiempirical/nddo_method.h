@@ -26,7 +26,8 @@ class NDDOSolver;
 /// during `drive_`, so replacing the electronic engine cannot leave stale refs.
 ///
 /// Mounted in an outer loop (`md.on(md::Phase::force).add(AM1{})`), the
-/// method is a nested node: each launch runs the SCF on the parent Runtime
+/// parent must register a NeighborList covering the whole unwrapped
+/// molecule at every geometry. Each launch runs the SCF on the parent Runtime
 /// and accumulates energy [eV], Mulliken charges [e] and — when the phase
 /// requests forces — analytic forces [eV/Å] onto the Frame.
 class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
@@ -38,6 +39,8 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
 
     bool requires_full_frame() const override { return true; }
     ~NddoMethod() override;
+    /// @brief Cover the current molecule in a borrowed single-point evaluation.
+    void register_standalone_neighbors(cpu::Evaluate& pass, cpu::Frame& frame) override;
     void invalidate_inputs(InputChange changes, cpu::Runtime& runtime) override;
     /// @brief Withdraw the current result before importing a new Frame.
     /// The accepted density remains available for the next solve.

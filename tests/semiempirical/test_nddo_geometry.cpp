@@ -10,6 +10,7 @@
 
 #include <gtest/gtest.h>
 
+#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 #include "atomiverse/semiempirical/nddo_geometry.h"
@@ -37,8 +38,9 @@ struct Atoms
         std::ranges::copy(x, frame.span(kAtom_x).data());
         std::ranges::copy(y, frame.span(kAtom_y).data());
         std::ranges::copy(w, frame.span(kAtom_z).data());
-        require_nddo_contacts(method, z.size(), z.data(), x.data(), y.data(), w.data(),
-                              cpu::semiempirical::internal::nddo_partners(frame));
+        cpu::semiempirical::NddoNeighbors neighbors;
+        neighbors.prepare(frame);
+        require_nddo_contacts(method, z.size(), z.data(), x.data(), y.data(), w.data(), neighbors.pairs());
     }
 };
 

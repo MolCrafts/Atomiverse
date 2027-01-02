@@ -3,16 +3,23 @@
 
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <utility>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
+#include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/semiempirical/am1_parameters.h"
 #include "atomiverse/semiempirical/nddo_parameters.h"
 #include "atomiverse/semiempirical/rm1_parameters.h"
+#include "dftb2_molecular_rows.h"
+#include "dftb_molecular_rows.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -61,8 +68,73 @@ const ATV::semiempirical::AM1Parameter& sto6g_parameter(ATV::semiempirical::Semi
 }
 } // namespace
 
+void NddoNeighbors::register_single_point(Evaluate& pass, Frame& frame)
+{
+    const cpu::internal::OpenPositions open(frame);
+    const auto scale = units::for_frame(pass.units(), frame).length_from_angstrom;
+    const double reach = internal::MolecularRows::molecular_reach(frame, scale(.01));
+    NeighborList<> list(reach, 0.);
+    list.forbid_row_reordering();
+    pass.set_neighbor(std::move(list));
+}
+
+void NddoNeighbors::prepare(const Frame& frame, const LaunchContext* mounted)
+{
+    const auto n = static_cast<std::size_t>(frame.nlocal());
+    if (mounted && mounted->frame.nlocal() != frame.nlocal())
+        throw std::runtime_error("NDDO requires the NeighborList of the current molecule");
+    // For a mounted method molecular_partners resolves images directly
+    // from the parent's rows, including on a converted electronic Frame.
+    const internal::MolecularRows rows(mounted == nullptr, frame, mounted);
+    partners_.resize(n * (n - 1));
+    seen_.resize(n);
+    internal::dftb2::molecular_partners(*rows.context(), partners_, seen_, "NDDO");
+
+    // Compact in place. Each complete row contains i lower partners.
+    // Canonical order keeps the packed cache and floating-point sums stable.
+    std::size_t next = 0;
+    for (std::size_t i = 1; i < n; ++i)
+    {
+        const auto start = next;
+        for (const int j : std::span(partners_).subspan(i * (n - 1), n - 1))
+        {
+            if (static_cast<std::size_t>(j) < i)
+                partners_[next++] = j;
+        }
+        auto row = std::span(partners_).subspan(start, i);
+        if (!std::ranges::is_sorted(row))
+            std::ranges::sort(row);
+    }
+    partners_.resize(next);
+    if (!mounted)
+        return;
+
+    // Entries in the skin (or closer periodic copies) do not extend
+    // the provider's promised coverage of the continuous molecule.
+    const auto& runtime = mounted->runtime;
+    const auto* parent = runtime.exec.inherited_units;
+    const auto scale = (parent ? *parent : runtime.units).length_from_angstrom;
+    const double cutoff = runtime.md.full_pair_list->cutoff;
+    if (!std::isfinite(cutoff) || cutoff <= 0.)
+        throw std::runtime_error("NDDO requires a finite positive NeighborList cutoff");
+    const auto x = frame.span(kAtom_x);
+    const auto y = frame.span(kAtom_y);
+    const auto z = frame.span(kAtom_z);
+    for (std::size_t i = 1; i < n; ++i)
+    {
+        for (const int j : lower(i))
+        {
+            const double dx = scale(static_cast<double>(x[i]) - x[j]);
+            const double dy = scale(static_cast<double>(y[i]) - y[j]);
+            const double dz = scale(static_cast<double>(z[i]) - z[j]);
+            if (dx * dx + dy * dy + dz * dz > cutoff * cutoff)
+                throw std::runtime_error("NDDO: increase the NeighborList cutoff to cover the unwrapped molecule");
+        }
+    }
+}
+
 NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
-                       ATV::semiempirical::SemiEmpiricalMethod method_in, bool sto6g)
+                       ATV::semiempirical::SemiEmpiricalMethod method_in, bool sto6g, const LaunchContext* mounted)
 {
     if (multiplicity < 1)
     {
@@ -77,6 +149,7 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
 
     int next_ao = 0;
     double electron_count = -static_cast<double>(charge_in);
+    const auto tags = frame.span(kAtom_tag);
     const int* __restrict sp_type = frame.span(kAtom_atomic_number);
     for (int i = 0; i < frame.nlocal(); ++i)
     {
@@ -95,6 +168,7 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
                                      std::to_string(z));
         }
         NDDOAtom atom;
+        atom.tag = tags[i];
         atom.atomic_number = z;
         atom.first_ao = next_ao;
         atom.n_orbitals = p->n_orbitals;
@@ -127,7 +201,7 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
                                                    spin_capacity);
     n_electrons = static_cast<int>(electrons);
     n_beta = n_electrons - n_alpha;
-    partners = internal::nddo_partners(frame);
+    neighbors.prepare(frame, mounted);
 }
 
 void atomic_charges_from_packed_density(const NDDOSystem& system, const std::vector<double>& packed_density,

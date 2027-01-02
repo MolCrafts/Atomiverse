@@ -45,7 +45,13 @@ before the first run. GFN0 requests a full list with a cutoff of at least
 40 Bohr (about 21.17 Å). Give the cutoff and skin in the driver's length
 unit. At exactly 40 Bohr, use a positive skin so that the list includes
 pairs at the endpoint. A large skin cannot compensate for a short cutoff.
-Standalone calls and private QM models prepare their own lists.
+
+EEQ couples each atom to every other atom, even beyond 40 Bohr.
+Choose a cutoff larger than the greatest separation in the molecule over
+the run. For example, two fragments spanning 25 Å need more than the
+22 Å used for water above. If a row misses a partner, increase the cutoff
+and rebuild the driver. Standalone calls and private QM models prepare
+complete lists automatically.
 
 Change the coordinates and call `driver.run(frame)` again to reuse the
 method. Every call replaces the atom charges with the EEQ charges used in
@@ -273,13 +279,17 @@ The full list supplies candidates. Each distinct pair contributes once to
 both atoms, using their continuous molecular positions, even when a cell
 face separates them or several images appear. In Bohr, the count includes
 \(10^{-12}\le r^2\le1600\), repulsion includes \(10^{-6}\le r^2\le1600\),
-and the polar-bond term uses \(r^2\le200\). The EEQ Coulomb matrix stays
-dense. Shell overlap uses its own exponent screen. D4 computes separate
+and the polar-bond term uses \(r^2\le200\). The dense EEQ matrix and its
+force response use every listed molecular pair. Hamiltonian and overlap
+assembly and their derivatives use the same pairs and apply the same
+Gaussian exponent screen. D4 computes separate
 charges and coordination numbers and includes dispersion out to 60 Bohr.
 
 For forces, write \(s_i=\mathrm{CN}_i^{\mathrm{raw}}\) and
 \(b_i=1/(1+e^{s_i-8})\). The adjoint of the bordered EEQ system
 \(Jz=x\) solves \(J^\top\lambda=(\partial E_{\mathrm{H0}}/\partial q,0)\).
+For each pair \(i,j\), the coefficient of \(dJ_{ij}\) in the total derivative is
+\(q_i q_j-\lambda_i q_j-\lambda_j q_i\). This includes both symmetric entries.
 Since \(J\,dz=dx-dJ\,z\), the band and electrostatic responses to \(dx\)
 combine into \((\lambda-q)^\top dx\) on the atomic rows. The weight for
 each raw count is
@@ -468,7 +478,10 @@ eval.run(frame);
 | ---- | ---- |
 | `gfn0.h` | Public `GFN0` (`charge`, `multiplicity`, `electronic_temperature`) |
 | `basis_data/gfn0_tables.h` | Static GFN0 element rows + global scales |
-| `src/cpu/semiempirical/gfn0.cpp` | EEQ + EHT + analytic \(\nabla E\) (HF+Pulay, CN/\(q\), rep, D4, SRB) |
+| `src/cpu/semiempirical/gfn0.cpp` | EEQ, extended Hückel matrices and analytic derivatives |
+| `src/cpu/semiempirical/gfn0_elements.cpp` | Element contractions and shell levels |
+| `src/cpu/semiempirical/gfn0_neighbors.cpp` | Molecular rows, coordination, repulsion, D4 and short-range bonds |
+| `src/cpu/semiempirical/gfn0_orbitals.cpp` | Orbital spectrum, occupations, entropy and density matrices |
 
 ### Validation (xtb)
 

@@ -69,3 +69,21 @@ TEST(Dftb0Density, CorrectionTileStraddlesOccupationBoundary)
     EXPECT_DOUBLE_EQ(x[1], -3);
     EXPECT_DOUBLE_EQ(y[1], 6);
 }
+
+TEST(Dftb0Density, ResidualUsesOnlyActiveColumnsInOrder)
+{
+    // The first and last columns contribute to H, only the last to S.
+    const double c[]{1, 2, 3};
+    const double eps[]{2};
+    const double h[]{1, 0, 0, 0, 0, 0, 4, 5, 0};
+    const double s[]{0, 0, 0, 0, 0, 0, 1, 2, 0};
+    const int columns[]{0, 2};
+    double sc[2]{};
+    double low[2]{};
+    double r[2]{};
+    Dftb0Density{3, 1, c, eps}.residual<2>(0, h, s, sc, low, r, columns, 2);
+    EXPECT_DOUBLE_EQ(sc[0], 3);
+    EXPECT_DOUBLE_EQ(sc[1], 6);
+    EXPECT_DOUBLE_EQ(r[0], 7);
+    EXPECT_DOUBLE_EQ(r[1], 3);
+}

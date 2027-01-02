@@ -245,11 +245,11 @@ void DFTB2::set_range_separation(std::optional<double> omega)
         if (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster || multiplicity_ != 1 ||
             electronic_temperature_ > 0 || onsite_ || has_hubbard_u() || shell_resolved_spin_ || !spin_w_ha_.empty() ||
             predictor_order() || (d3() && d3()->periodic) || d4() || shell_resolved_scc_ || external_potential_ ||
-            electric_field_ != std::array<double, 3>{})
+            !point_charges_.empty() || electric_field_ != std::array<double, 3>{})
         {
             throw std::invalid_argument(
                 "LC-DFTB: switch from a restricted mio cluster at 0 K without spin, on-site "
-                "terms, u_eff, shell SCC, external potential, field, D4, periodic D3 or predictor");
+                "terms, u_eff, shell SCC, external potential, point charges, field, D4, periodic D3 or predictor");
         }
     }
     range_separation_ = omega;

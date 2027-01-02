@@ -4,6 +4,7 @@
 #include "dftb2_term_exchange.h"
 #include "dftb2_term_external.h"
 #include "dftb2_term_onsite.h"
+#include "dftb2_term_point_charges.h"
 #include "dftb2_term_solvent.h"
 #include "dftb2_term_spin.h"
 #include "dftb2_workspace.h"
@@ -38,6 +39,11 @@ DFTB2::Workspace::Scf::Scf(Workspace& workspace, ScfOrbitals& orbitals, const in
         add<SpinTerm>(w_.atomic_w, w_.shells ? &*w_.shells : nullptr);
     if (method.electric_field_ != std::array<double, 3>{})
         add<FieldTerm>(method.electric_field_, x, y, z);
+    if (!method.point_charges_.empty())
+    {
+        add<internal::dftb2::PointChargeTerm>(method.point_charge_positions_, method.point_charges_,
+                                              w_.owner->point_charge_forces_, x, y, z);
+    }
     if (method.external_potential_)
     {
         if (method.external_potential_->size() != static_cast<std::size_t>(w_.basis.atoms()))

@@ -242,6 +242,7 @@ atv_perf_cases(SOURCES semiempirical/dftb2_molecular_neighbors_cpu.cpp REQUIRES 
 atv_perf_cases(SOURCES semiempirical/dftb2_onsite_cpu.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES semiempirical/dftb2_onsite_gamma_cpu.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES semiempirical/dftb2_onsite_spin_cpu.cpp REQUIRES SEMIEMPIRICAL)
+atv_perf_cases(SOURCES semiempirical/dftb2_point_charges_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/dftb2_potential_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/dftb2_sk_import_cpu.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES semiempirical/dftb2_ps_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)

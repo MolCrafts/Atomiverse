@@ -37,7 +37,9 @@ __device__ inline double interpolate(const double* y, int end, double step, doub
     double t[8];
     for (int i = 0; i < 8; i++)
     {
-        t[i] = (end - 7 + i) * step;
+        // Round each knot before subtracting the radius. A fused
+        // multiply-subtract here perturbs the radial difference by 1/h.
+        t[i] = __dmul_rn(end - 7 + i, step);
         c[i] = d[i] = y[end - 8 + i];
     }
     int j = min(8, max(1, static_cast<int>(ceil((x - t[0]) / (t[1] - t[0]))))) - 1;
@@ -47,8 +49,8 @@ __device__ inline double interpolate(const double* y, int end, double step, doub
         for (int i = 0; i < 8 - m; i++)
         {
             double q = (c[i + 1] - d[i]) / (t[i] - t[i + m]);
-            c[i] = (t[i] - x) * q;
-            d[i] = (t[i + m] - x) * q;
+            c[i] = __dmul_rn(t[i] - x, q);
+            d[i] = __dmul_rn(t[i + m] - x, q);
         }
         result += 2 * j < 8 - m ? c[j] : d[--j];
     }
@@ -57,8 +59,8 @@ __device__ inline double interpolate(const double* y, int end, double step, doub
 
 __device__ inline double radial(Table t, const double* y, double r)
 {
-    double x = r * units::kAngstromInBohr;
-    double last = t.grid * t.step;
+    double x = __dmul_rn(r, units::kAngstromInBohr);
+    double last = __dmul_rn(t.grid, t.step);
     double cut = last + kMioSk_distFudge_Bohr;
     if (x >= cut)
         return 0;
@@ -116,28 +118,14 @@ __device__ inline double repulsion(Table t, const double* data, double x, bool d
 // One warp per unordered bond. Ten lanes interpolate H,S (ss,sp,ppσ,ppπ,ps).
 // Sixteen lanes own the AO products. Replaying with P,W contracts the gradient
 // immediately, without storing any derivative matrices.
-template <bool Gradient, class Rows = std::nullptr_t>
+template <bool Gradient, class Rows>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over a pair of atoms
-__global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites, const Table* tables,
-                      const double* data, int n, double* h, double* s, double* terms, Bond* bonds, int* error,
-                      Rows rows = {})
+__device__ inline void bond(Frame::Atoms atoms, Box box, int a, int b, int id, const Site* sites, const Table* tables,
+                            const double* data, int n, double* h, double* s, double* terms, Bond* bonds, int* error,
+                            Rows rows, unsigned char* needed)
 {
     int lane = threadIdx.x % 32;
     int warp = threadIdx.x / 32;
-    int id = blockIdx.x * 4 + warp;
-    if (id >= count * count)
-        return;
-    int a = id / count;
-    int b = id % count;
-    if constexpr (!std::is_null_pointer_v<Rows>)
-    {
-        b = rows.partner(a, b);
-        if (b < 0)
-            return;
-        id = a * count + b;
-    }
-    if (a >= b)
-        return;
     Site A = sites[a];
     Site B = sites[b];
     const auto& cell = box.current();
@@ -248,6 +236,10 @@ __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
         double pi = k == 2 ? static_cast<double>(i == j) - w : 0;
         if (!Gradient)
         {
+            // DFTB0 contracts only interacting blocks. An angular zero
+            // can have a nonzero derivative, so keep the entire block.
+            if constexpr (std::is_null_pointer_v<Rows>)
+                needed[ij] = 1;
             double h0 = w * (v[k] - (k == 2 ? v[3] : 0)) + (k == 2 && i == j ? v[3] : 0);
             h[ij] = h[ji] = mio ? h0 : h0 * units::kHartreeInEv;
             s[ij] = s[ji] = w * (v[k + 5] - (k == 2 ? v[8] : 0)) + (k == 2 && i == j ? v[8] : 0);
@@ -281,6 +273,21 @@ __global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites,
             warp::sync();
         }
     }
+}
+
+template <bool Gradient, class Rows>
+__global__ void pairs(Frame::Atoms atoms, Box box, int count, const Site* sites, const Table* tables,
+                      const double* data, int n, double* h, double* s, double* terms, Bond* bonds, int* error,
+                      Rows rows)
+{
+    const int id = blockIdx.x * 4 + threadIdx.x / 32;
+    if (id >= count * count)
+        return;
+    const int a = id / count;
+    const int b = rows.partner(a, id % count);
+    if (a < b)
+        bond<Gradient>(atoms, box, a, b, a * count + b, sites, tables, data, n, h, s, terms, bonds, error, rows,
+                       nullptr);
 }
 
 static __global__ void diagonal(Frame::Atoms atoms, int count, const Site* sites, int n, double* h, double* s,

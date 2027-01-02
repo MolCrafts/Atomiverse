@@ -176,23 +176,26 @@ TEST(DFTB0, CalcForcesThreeObUsesOnlyTheNearestImage)
     }
 }
 
-TEST(DFTB0, EvaluateRefreshesPrivateThreeObNeighbors)
+TEST(DFTB0, EvaluateRefreshesPrivateMolecularNeighbors)
 {
     auto parent = atv_test::semiempirical::make_water();
     cpu::FramePairs pairs(parent, 2., cpu::NeighborListMode::Half);
-    auto qm = atv_test::semiempirical::make_h2(9.);
     auto& runtime = pairs.context().runtime;
-    DFTB0 method(DftbBoundary::cluster, DftbSkSet::ThreeOb);
-    method.prepare({runtime, qm});
+    for (auto tables : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        auto qm = atv_test::semiempirical::make_h2(9.);
+        DFTB0 method(DftbBoundary::cluster, tables);
+        method.prepare({runtime, qm});
 
-    // Move the second hydrogen from outside the cutoff to an image across the face.
-    qm.span(kAtom_x)[1] = 20. - 0.74;
-    method.evaluate({runtime, qm});
-    auto isolated = atv_test::semiempirical::make_h2(0.74);
-    method.calc_forces(isolated);
-    EXPECT_NEAR(qm.meta.get(kEnergy), isolated.meta.get(kEnergy), 1e-8);
-    for (int i = 0; i < qm.nlocal(); ++i)
-        EXPECT_NEAR(qm.span(kAtom_fx)[i], -isolated.span(kAtom_fx)[i], 1e-8);
+        // Move the second hydrogen from outside the cutoff to an image across the face.
+        qm.span(kAtom_x)[1] = 20. - 0.74;
+        method.evaluate({runtime, qm});
+        auto isolated = atv_test::semiempirical::make_h2(0.74);
+        method.calc_forces(isolated);
+        EXPECT_NEAR(qm.meta.get(kEnergy), isolated.meta.get(kEnergy), 1e-8);
+        for (int i = 0; i < qm.nlocal(); ++i)
+            EXPECT_NEAR(qm.span(kAtom_fx)[i], -isolated.span(kAtom_fx)[i], 1e-8);
+    }
 }
 
 TEST(DFTB0, LaunchRejectsInsufficientThreeObCutoff)

@@ -19,6 +19,25 @@ class NddoHcore : public atv_test::semiempirical::NddoTwoCenterFixture
 {
 };
 
+TEST_P(NddoHcore, HcoreAndFockReferencesHaveCompleteMolecularRows)
+{
+    // Both CPU references consume the same packed rows, including after a displacement.
+    const auto check = [&] {
+        ASSERT_EQ(system.neighbors.pairs().size(), static_cast<std::size_t>(np));
+        for (int i = 1; i < na; ++i)
+        {
+            const auto row = system.neighbors.lower(i);
+            ASSERT_EQ(row.size(), static_cast<std::size_t>(i));
+            for (int j = 0; j < i; ++j)
+                EXPECT_EQ(row[j], j);
+        }
+    };
+    check();
+    x[1] += 0.1;
+    upload_geometry();
+    check();
+}
+
 TEST_P(NddoHcore, HcoreMatchesCpuAcrossAllCHNOPairs)
 {
     const auto x0 = x;

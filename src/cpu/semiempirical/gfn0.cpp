@@ -19,7 +19,6 @@ namespace ATV::cpu::semiempirical
 {
 namespace
 {
-using basis_data::Gfn0Element;
 using basis_data::kXtbEvInHartree;
 using internal::Gfn0Shell;
 using internal::ShellOverlap;
@@ -30,36 +29,34 @@ constexpr double kSqrtPi = 1.7724538509055160273;
 // Hamiltonian still uses its own kXtbEvInHartree energy scale.
 constexpr double kAatoau = units::kAngstromInBohr;
 
-using Grad3 = std::array<double, 3>;
+} // namespace
 
 // Assembly and response must use the same shell pairs, radial factors
 // and primitive screening. Each row visits earlier centres only.
 template <class Visit>
-void shell_pairs(const std::vector<const Gfn0Element*>& el, const std::vector<Grad3>& xyz,
-                 std::span<const Gfn0Shell> shells, int i, Visit visit)
+void GFN0::Basis::shell_pairs(const Rows& rows, const Gfn0Shell& u, Visit visit) const
 {
-    const auto& u = shells[i];
     const auto& a = u.contraction->shell;
-    for (int j = 0; j < i; ++j)
+    for (const int j : rows.earlier(u.atom))
     {
-        const auto& v = shells[j];
-        if (u.atom == v.atom)
-            continue;
-        double d[3];
-        const double r = internal::distance(xyz[u.atom], xyz[v.atom], d);
-        if (r * r > u.contraction->extent + v.contraction->extent)
-            continue;
-        const auto& b = v.contraction->shell;
-        const ShellOverlap overlap(a, b, r * r, internal::kGfn0OverlapExponent);
-        const ShellPolynomial poly(a, b, r);
-        const double km = internal::hamiltonian_scale(u, v, el[u.atom]->en_ham - el[v.atom]->en_ham);
-        visit(v, overlap, poly, km, d, r);
+        Grad3 d;
+        const double r = internal::distance(xyz[u.atom], xyz[j], d.data());
+        const auto first = shell_offsets[j];
+        const auto count = shell_offsets[j + 1] - first;
+        for (const auto& v : std::span(shells).subspan(first, count))
+        {
+            if (r * r > u.contraction->extent + v.contraction->extent)
+                continue;
+            const auto& b = v.contraction->shell;
+            const ShellOverlap overlap(a, b, r * r, internal::kGfn0OverlapExponent);
+            const ShellPolynomial poly(a, b, r);
+            const double km = internal::hamiltonian_scale(u, v, elements[u.atom]->en_ham - elements[j]->en_ham);
+            visit(v, overlap, poly, km, d.data(), r);
+        }
     }
 }
 
-} // namespace
-
-double GFN0::Basis::eeq_charges(GFN0& method, bool want_grad)
+double GFN0::Basis::eeq_charges(GFN0& method, const Rows& rows, bool want_grad)
 {
     const int n_at = static_cast<int>(elements.size());
     auto& qat = method.mutable_charges_();
@@ -77,21 +74,13 @@ double GFN0::Basis::eeq_charges(GFN0& method, bool want_grad)
         J(i, i) = 2.0 / kSqrtPi * gii + ei.eeq_gam;
         J(i, n_at) = 1.0;
         J(n_at, i) = 1.0;
-        for (int j = 0; j < i; ++j)
+        for (const int j : rows.earlier(i))
         {
-            const auto& ej = *elements[static_cast<std::size_t>(j)];
-            double r2 = 0;
-            for (int k = 0; k < 3; ++k)
-            {
-                const double d = xyz[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)] -
-                                 xyz[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)];
-                r2 += d * d;
-            }
-            const double r = std::sqrt(r2);
+            const auto& ej = *elements[j];
+            Grad3 d;
+            const double r = internal::distance(xyz[i], xyz[j], d.data());
             const double gij = 1.0 / std::sqrt(ei.eeq_alp * ei.eeq_alp + ej.eeq_alp * ej.eeq_alp);
-            const double t = std::erf(gij * r) / r;
-            J(i, j) = t;
-            J(j, i) = t;
+            J(i, j) = J(j, i) = std::erf(gij * r) / r;
         }
     }
     x(n_at) = static_cast<double>(method.charge());
@@ -107,66 +96,37 @@ double GFN0::Basis::eeq_charges(GFN0& method, bool want_grad)
     double e_ies = 0;
     for (int i = 0; i < ndim; ++i)
         e_ies += q(i) * (0.5 * Jq(i) - x(i));
-    if (!want_grad)
-        return e_ies;
-
-    // Dense Coulomb derivative [moved * n_at + atom]. The charge constraint
-    // is independent of geometry, so it needs no derivative column.
-    auto& djdr = method.residual_derivative_;
-    std::fill_n(djdr.begin(), static_cast<std::size_t>(n_at) * n_at, Grad3{});
-    auto djdtr = std::span(diagonal).first(n_at);
-    std::ranges::fill(djdtr, Grad3{});
-    for (int i = 0; i < n_at; ++i)
-    {
-        const auto& ei = *elements[static_cast<std::size_t>(i)];
-        for (int j = 0; j < i; ++j)
-        {
-            const auto& ej = *elements[static_cast<std::size_t>(j)];
-            double vec[3];
-            double r2 = 0;
-            for (int k = 0; k < 3; ++k)
-            {
-                // vec = R_j - R_i (pprcht)
-                vec[k] = xyz[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)] -
-                         xyz[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)];
-                r2 += vec[k] * vec[k];
-            }
-            const double gij2 = 1.0 / (ei.eeq_alp * ei.eeq_alp + ej.eeq_alp * ej.eeq_alp);
-            const double g1 = std::erf(std::sqrt(gij2 * r2)) / std::sqrt(r2);
-            const double pref = (2.0 * std::sqrt(gij2) * std::exp(-gij2 * r2) / kSqrtPi - g1) / r2;
-            double dG[3] = {pref * vec[0], pref * vec[1], pref * vec[2]};
-            const double qi = q(i);
-            const double qj = q(j);
-            for (int k = 0; k < 3; ++k)
-            {
-                djdr[static_cast<std::size_t>(i) * n_at + j][static_cast<std::size_t>(k)] -= dG[k] * qi;
-                djdr[static_cast<std::size_t>(j) * n_at + i][static_cast<std::size_t>(k)] += dG[k] * qj;
-                djdtr[static_cast<std::size_t>(j)][static_cast<std::size_t>(k)] += dG[k] * qi;
-                djdtr[static_cast<std::size_t>(i)][static_cast<std::size_t>(k)] -= dG[k] * qj;
-            }
-        }
-    }
-    for (int moved = 0; moved < n_at; ++moved)
-    {
-        for (int col = 0; col < n_at; ++col)
-        {
-            const auto& dr = djdr[static_cast<std::size_t>(moved) * n_at + col];
-            for (std::size_t k = 0; k < 3; ++k)
-                grad[static_cast<std::size_t>(moved)][k] += dr[k] * q(col);
-        }
-    }
-    for (int iat = 0; iat < n_at; ++iat)
-    {
-        for (int k = 0; k < 3; ++k)
-        {
-            djdr[static_cast<std::size_t>(iat) * n_at + iat][static_cast<std::size_t>(k)] +=
-                djdtr[static_cast<std::size_t>(iat)][static_cast<std::size_t>(k)];
-        }
-    }
     return e_ies;
 }
 
-double GFN0::Basis::eht_energy(GFN0& method, internal::Gfn0Filling filling, bool want_grad)
+// Contract the electrostatic energy and the band adjoint on each bond.
+// The charge constraint has no position derivative. For i != j, both
+// symmetric entries vary together, with weight q_i q_j - lambda_i q_j - lambda_j q_i.
+void GFN0::Basis::eeq_gradient(const Rows& rows, std::span<const double> q, std::span<const double> lambda)
+{
+    for (int i = 0; i < static_cast<int>(q.size()); ++i)
+    {
+        const double ai = elements[i]->eeq_alp;
+        for (const int j : rows.earlier(i))
+        {
+            const double aj = elements[j]->eeq_alp;
+            Grad3 d;
+            const double r = internal::distance(xyz[i], xyz[j], d.data());
+            const double gij = 1. / std::sqrt(ai * ai + aj * aj);
+            const double t = gij * r;
+            const double slope = (2. * gij * std::exp(-t * t) / kSqrtPi - std::erf(t) / r) / (r * r);
+            const double weight = q[i] * q[j] - lambda[i] * q[j] - lambda[j] * q[i];
+            for (int k = 0; k < 3; ++k)
+            {
+                const double component = weight * slope * d[k];
+                grad[i][k] += component;
+                grad[j][k] -= component;
+            }
+        }
+    }
+}
+
+double GFN0::Basis::eht_energy(GFN0& method, const Rows& rows, internal::Gfn0Filling filling, bool want_grad)
 {
     const int n_at = static_cast<int>(elements.size());
     linalg::RealMatrix H = xt::zeros<double>({nao, nao});
@@ -185,7 +145,7 @@ double GFN0::Basis::eht_energy(GFN0& method, internal::Gfn0Filling filling, bool
             S(mu, mu) = 1;
             H(mu, mu) = u.level;
         }
-        shell_pairs(elements, xyz, shells, i,
+        shell_pairs(rows, u,
                     [&](const Gfn0Shell& v, const ShellOverlap& overlap, const ShellPolynomial& poly, double km,
                         const double* d, double /*r*/) {
                         const auto& b = v.contraction->shell;
@@ -229,7 +189,7 @@ double GFN0::Basis::eht_energy(GFN0& method, internal::Gfn0Filling filling, bool
         double population = 0;
         for (int m = 0; m < a.nao; ++m)
             population += P(u.ao0 + m, u.ao0 + m) * kXtbEvInHartree;
-        shell_pairs(elements, xyz, shells, i,
+        shell_pairs(rows, u,
                     [&](const Gfn0Shell& v, const ShellOverlap& overlap, const ShellPolynomial& poly, double km,
                         const double* d, double r) {
                         const auto& b = v.contraction->shell;
@@ -277,13 +237,6 @@ double GFN0::Basis::eht_energy(GFN0& method, internal::Gfn0Filling filling, bool
     {
         for (int k = 0; k < 3; ++k)
             grad[static_cast<std::size_t>(moved)][static_cast<std::size_t>(k)] += direct[3 * moved + k];
-        for (int a = 0; a < n_at; ++a)
-        {
-            const auto index = static_cast<std::size_t>(moved) * n_at + a;
-            const auto& dr = method.residual_derivative_[index];
-            for (std::size_t k = 0; k < 3; ++k)
-                grad[static_cast<std::size_t>(moved)][k] -= dr[k] * dHdq[a];
-        }
     }
     return e_ha;
 }
@@ -302,7 +255,6 @@ void GFN0::initialize_(const Frame& frame)
     const auto n = static_cast<std::size_t>(frame.nlocal());
     eeq_lu_.resize((n + 1) * (n + 1));
     eeq_pivots_.resize(n + 1);
-    residual_derivative_.resize(n * n);
     basis_ = std::make_shared<Basis>();
     mutable_charges_().reserve(n);
     basis_->cn.resize(n);
@@ -310,9 +262,9 @@ void GFN0::initialize_(const Frame& frame)
     basis_->dxdcn.resize(n);
     basis_->srb.resize(n);
     basis_->seen.resize(n);
+    basis_->partners.resize(n * (n - 1));
     basis_->xyz.resize(n);
     basis_->grad.reserve(n);
-    basis_->diagonal.resize(n);
     basis_->prepare_elements(n);
     basis_->prepare_orbitals(*this, n);
     // A driver phase can request forces at any launch.

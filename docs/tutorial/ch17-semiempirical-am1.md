@@ -195,12 +195,14 @@ To use the same doublet in a single point with forces, mount the method
 on the driver. The method keeps both spin densities between accepted steps.
 
 ```python
-atv.Evaluate(units="metal").set_evaluator(method).run(frame)
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))  # cutoff and skin in Å
+driver.set_evaluator(method).run(frame)
 result = method.last_result()
 print(result.total_energy_ev, result.mulliken_charges)  # eV, e
 ```
 
-Use the same `set_evaluator(method)` call for velocity Verlet dynamics or
+Use the same `set_neighbor` and `set_evaluator` calls for velocity Verlet dynamics or
 steepest descent. With metal units, for example, use
 `atv.minimizer.SteepestDescent(1e-7, device="cpu")` for a step coefficient
 of 1e-7 ps². Supply masses for mobile atoms and velocities for dynamics.
@@ -388,10 +390,27 @@ optimizers raise. In C++ the CUDA driver also takes LBFGS. Continue a
 Python CUDA MD run with the same Frame object; mutate its input columns between
 chunks. Replacing that Python object is not a continuation operation.
 
+## Molecular neighbor coverage
+
+AM1, RM1, MNDO, PM3 and PDDG/PM3 use every atom pair, including distant pairs.
+Standalone `calc_energy` and `calc_forces` prepare a full neighbor list
+for the current molecule. For a method mounted on a CPU driver, call
+`set_neighbor` with a cutoff covering the largest separation in the
+unwrapped molecule in the driver's length units. Allow for motion,
+line-search trials and Hessian displacements. The skin is extra space
+for list reuse. It does not extend the cutoff.
+
+The driver requests full rows. Each periodic image refers back to its
+own atom, so a pair contributes once to the core Hamiltonian, Fock
+matrix and analytic force. Missing or incomplete coverage raises an
+error before the SCF. A rejected trial leaves the accepted density
+available for the next solve.
+
 ## Example code
 
 ```cpp
 #include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/core/stage.h"
 
@@ -399,6 +418,7 @@ cpu::Frame frame(3);  // water: kAtom_atomic_number = 8, 1, 1 and positions in �
 
 cpu::Evaluate eval;
 eval.set_units("metal");                       // Å, eV
+eval.set_neighbor(cpu::NeighborList<>{3.0, 0.3});  // cutoff and skin in Å
 eval.on(evaluate::Phase::evaluate)
     .add(cpu::semiempirical::AM1{});
 eval.build();
@@ -440,6 +460,7 @@ method = atv.semiempirical.AM1(device="cpu")
 method.set_convergence(density_tol=1e-10, energy_tol=1e-12)
 method.set_max_iter(400)
 md = atv.md.MD(device="cpu", units="metal")
+md.set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))  # cutoff and skin in Å
 md.set_evaluator(method)
 md.set_integrator(atv.md.integrator.VelocityVerlet(0.1 / 1000))
 for sample in range(21):
@@ -468,6 +489,7 @@ Same `Minimize` preset as classical or RHF — only the force component changes:
 ```cpp
 cpu::minimizer::Minimize opt;
 opt.set_units("metal");
+opt.set_neighbor(cpu::NeighborList<>{3.0, 0.3});  // cutoff and skin in Å
 opt.set_optimizer(cpu::minimizer::LBFGS{5, 0.02, 8});
 opt.add_criterion(cpu::ForceConverged{/*max_f*/0.2, /*rms_f*/0.1,
                                       /*max_d*/0.1, /*rms_d*/0.05, /*dE*/1e-3});

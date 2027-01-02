@@ -29,11 +29,12 @@ def _molecular_rows(frame, _want):
 METHODS = [
     # semiempirical methods
     Method("am1", water, evaluator(lambda: atv.semiempirical.AM1()), _ISOLATED, (_SQM,)),
-    Method("am1-uhf", _tilted_methylene, classical(None, lambda: atv.semiempirical.AM1(multiplicity=3)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("am1-uhf", _tilted_methylene, classical(3.0, lambda: atv.semiempirical.AM1(multiplicity=3)), frozenset({FORCE, SYMMETRY}), (_SQM, "ATV_BUILD_EVALUATE", "ATV_BUILD_NEIGHBOR")),
     Method("rm1", water, evaluator(lambda: atv.semiempirical.RM1()), _ISOLATED, (_SQM,)),
     Method("mndo", water, evaluator(lambda: atv.semiempirical.MNDO()), _ISOLATED, (_SQM,)),
     Method("mndo-charge", methanoate, evaluator(lambda: atv.semiempirical.MNDO(charge=-1)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("nddo-molecular-neighbors", water_pair, _molecular_rows, frozenset({FORCE, SYMMETRY}), (_SQM, "ATV_BUILD_EVALUATE", "ATV_BUILD_NEIGHBOR")),
+    Method("nddo-molecular-neighbors-cpu", water, classical(2.0, lambda: atv.semiempirical.AM1()), frozenset({FORCE, SYMMETRY}), (_SQM, "ATV_BUILD_EVALUATE", "ATV_BUILD_NEIGHBOR")),
     Method("pddg-pm3", water, evaluator(lambda: atv.semiempirical.PDDGPM3()), _ISOLATED, (_SQM,)),
     Method("pm3", water, evaluator(lambda: atv.semiempirical.PM3()), _ISOLATED, (_SQM,)),
     Method("pm3-charge", methanoate, evaluator(lambda: atv.semiempirical.PM3(charge=-1)), frozenset({FORCE, SYMMETRY}), (_SQM,)),

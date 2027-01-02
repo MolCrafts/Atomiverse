@@ -49,8 +49,8 @@ double covalent_radius_angstrom(int z);
 /// @param n Atom count.
 /// @param z Atomic numbers [n].
 /// @param x,y,z_coord Cartesian coordinates [Å], [n] each; finite.
-/// @param partners Complete lower NeighborList rows in packed atom order.
-/// @throws std::invalid_argument when any pair is too close.
+/// @param partners Lower partners from complete molecular rows, packed by centre.
+/// @throws std::invalid_argument when any pair is too close or coverage is missing.
 void require_nddo_contacts(SemiEmpiricalMethod method, std::size_t n, const int* z, const StorageReal* x,
                            const StorageReal* y, const StorageReal* z_coord, std::span<const int> partners = {});
 

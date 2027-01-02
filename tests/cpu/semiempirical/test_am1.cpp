@@ -15,6 +15,8 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/cpu/units/frame.h"
 
@@ -80,8 +82,9 @@ TEST(AM1, RunNestedErasedAcceptsTripletWithEmptyBetaSpace)
 {
     auto frame = make_native_h2();
     cpu::semiempirical::AM1 method(0, 3);
-    cpu::Context ctx;
-    EXPECT_GT(method.run_nested_erased(ctx, frame, -1), 0);
+    cpu::NeighborList<> provider(2.0, 0.3);
+    cpu::FramePairs rows(frame, provider);
+    EXPECT_GT(method.run_nested_erased(rows.context().runtime, frame, -1), 0);
     EXPECT_TRUE(method.has_density());
     EXPECT_EQ(method.system().n_alpha, 2);
     EXPECT_EQ(method.system().n_beta, 0);
@@ -118,6 +121,7 @@ TEST(AM1, RunNestedErasedPublishesOpenShellResultsAndRecoversAfterFailure)
         method.set_convergence(1e-10, 1e-12);
         cpu::Evaluate driver;
         driver.set_units("metal");
+        driver.set_neighbor(cpu::NeighborList<>{3.0, 0.3});
         driver.set_evaluator_ref(method);
         const auto evaluate = [&] {
             driver.run(frame);
@@ -172,13 +176,19 @@ TEST(AM1, RunNestedErasedDiscardsBothSpinsOfRejectedLineSearchTrial)
     auto frame = atv_test::semiempirical::make_water();
     frame.span(kAtom_atomic_number)[0] = 7;
     units::annotate(frame, "electronic");
-    cpu::semiempirical::AM1 method(0, 2);
+    auto positions = frame;
+    positions.box = {};
+    cpu::NeighborList<> provider(2.0, 0.3);
+    cpu::FramePairs rows(positions, provider);
     cpu::Runtime runtime;
     runtime.init();
-    runtime.load(method.plan());
     runtime.set_frame(frame);
-    method.build_on(runtime);
     auto& context = runtime.context();
+    context.md.full_pair_list = rows.context().runtime.md.full_pair_list;
+    // The SCF borrows the parent's list. Loading it as the root plan
+    // would reset the neighbor bindings on the first iteration.
+    cpu::semiempirical::AM1 method(0, 2);
+    method.build_on(runtime);
     auto& history = runtime.evaluation_transaction();
     {
         EvaluationTransaction::Scope step(history);

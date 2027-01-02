@@ -40,6 +40,30 @@ inline void bind_dftb2_fields(nb::class_<ATV::cpu::semiempirical::DFTB2>& dftb2)
              "Apply a uniform field [V/Å] during cluster SCC. The potential is zero at the Cartesian origin. "
              "Pass (0, 0, 0) to turn it off.")
         .def_prop_ro("electric_field", &DFTB2::electric_field, "Cartesian electric field [V/Å].")
+        .def(
+            "set_point_charges",
+            [](DFTB2& self, nb::handle positions, nb::handle charges) {
+                // Preserve masks on arrays and on individual rows until all entries are known to be present.
+                const auto ma = nb::module_::import_("numpy.ma");
+                const auto read_real = [&](nb::handle values, auto& out) {
+                    const auto array = ma.attr("asarray")(values);
+                    if (nb::cast<bool>(ma.attr("is_masked")(array)))
+                        throw nb::value_error("DFTB2: point charge positions and charges cannot contain masked values");
+                    const auto kind = nb::cast<std::string>(array.attr("dtype").attr("kind"));
+                    return (kind == "i" || kind == "u" || kind == "f") && nb::try_cast(array.attr("data"), out);
+                };
+                std::vector<std::array<StorageReal, 3>> xyz;
+                std::vector<StorageReal> q;
+                if (!read_real(positions, xyz) || !read_real(charges, q))
+                    throw nb::type_error("DFTB2: supply real point charge positions (N x 3) and charges (N)");
+                self.set_point_charges(std::move(xyz), std::move(q));
+            },
+            nb::arg("positions"), nb::arg("charges"),
+            "Set fixed molecular embedding sites (N x 3 in Å, N in e). Pass two empty sequences to clear.")
+        .def_prop_ro("point_charge_positions", &DFTB2::point_charge_positions, "External site positions [Å].")
+        .def_prop_ro("point_charges", &DFTB2::point_charges, "External charges [e].")
+        .def("last_point_charge_forces", &DFTB2::last_point_charge_forces,
+             "Forces on the sites in input order and Frame force units, or an empty list without a force result.")
         .def("set_external_potential", &DFTB2::set_external_potential, nb::arg("potential").none(),
              nb::arg("gradient").none() = nb::none(),
              "Set molecular electron energies [eV] and optional Cartesian gradients [eV/Å] in Frame row order. "

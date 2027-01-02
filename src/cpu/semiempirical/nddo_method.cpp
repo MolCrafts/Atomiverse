@@ -49,6 +49,7 @@ struct NddoMethod::Workspace
 {
     ConvergenceMetrics* metrics = nullptr;
     NDDOSolver* active_solver = nullptr;
+    const LaunchContext* mounted = nullptr;
     int budget = -1;
     double density_residual = std::numeric_limits<double>::infinity();
     double energy_residual = std::numeric_limits<double>::infinity();
@@ -109,16 +110,18 @@ NddoMethod::NddoMethod(NddoMethod&& other) noexcept(false)
 
 void NddoMethod::rebuild_(const cpu::Frame& reference, bool sto6g)
 {
+    if (!workspace_)
+        throw std::logic_error("NddoMethod: cannot build a moved-from method");
     discard_evaluation();
     invalidate_result();
     engine_ = std::make_unique<NDDOSolver>(method(), charge(), multiplicity(), sto6g);
     if (units::needs_conversion(reference, "electronic"))
     {
-        engine_->build(units::convert(reference, "electronic"));
+        engine_->build(units::convert(reference, "electronic"), workspace_->mounted);
     }
     else
     {
-        engine_->build(reference);
+        engine_->build(reference, workspace_->mounted);
     }
 }
 
@@ -142,6 +145,12 @@ void NddoMethod::clear_results_()
 double NddoMethod::last_scc_residual() const
 {
     return workspace_ ? workspace_->density_residual : std::numeric_limits<double>::infinity();
+}
+
+void NddoMethod::register_standalone_neighbors(cpu::Evaluate& pass, cpu::Frame& frame)
+{
+    invalidate_result();
+    NddoNeighbors::register_single_point(pass, frame);
 }
 
 void NddoMethod::build_on(cpu::Runtime& rt)
@@ -174,12 +183,17 @@ void NddoMethod::publish_in_context_(const cpu::LaunchContext& ctx, bool accumul
         throw std::logic_error("NddoMethod: already nested on another Runtime");
     auto& frame = ctx.frame;
     const ATV::detail::ScopeExit restore([this, runtime = host_runtime_, nested = nested_active_,
-                                          accept_history = accept_history_, old_budget = workspace_->budget] {
+                                          accept_history = accept_history_, old_budget = workspace_->budget,
+                                          mounted = workspace_->mounted] {
         host_runtime_ = runtime;
         nested_active_ = nested;
         accept_history_ = accept_history;
         workspace_->budget = old_budget;
+        workspace_->mounted = mounted;
     });
+    // Only a nested driver shares the parent's atoms. A QmEvaluator
+    // borrows its runtime but needs a list of the private QM frame.
+    workspace_->mounted = accumulate ? &ctx : nullptr;
     workspace_->budget = budget;
     host_runtime_ = host;
     nested_active_ = host != nullptr;
@@ -187,6 +201,9 @@ void NddoMethod::publish_in_context_(const cpu::LaunchContext& ctx, bool accumul
     // last one staged); MC trials and force preparation accept nothing.
     accept_history_ = !(ctx.runtime.exec.initializing_forces ||
                         (ctx.runtime.exec.trial_evaluation && !ctx.runtime.opt.line_search_trial));
+    // The first call also builds the reference Hamiltonian. Use the
+    // unwrapped molecule for that build as well as for the SCF.
+    const cpu::internal::OpenPositions open(frame);
     publish(frame, ctx.forces_requested && ctx.runtime.exec.forces_requested, accumulate);
 }
 
@@ -242,7 +259,7 @@ ATV::semiempirical::NDDOResult& NddoMethod::drive_(NDDOSolver& solver, const cpu
         solver.result().iterations = 0;
         throw std::runtime_error("NDDOSolver: zero SCF iteration budget");
     }
-    solver.scf_prepare(frame);
+    solver.scf_prepare(frame, work.mounted);
 
     // A mounted method keeps its plan on the parent's Runtime. QmEvaluator borrows
     // a Runtime for one evaluation; standalone entry owns only this pass.

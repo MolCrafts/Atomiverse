@@ -801,7 +801,8 @@ PM3, DFTB0, GFN0 and GFN1.
   analytic forces and an FD Hessian. GFN0 accepts isolated molecules containing H, B, C, N, O, F, Si, P, S, Cl,
   [Br and I](../tutorial/methods/semiempirical-gfn0-xtb.md#methyl-bromide-and-methyl-iodide).
   On CPU `Evaluate` and `Hessian`, call `driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))`
-  for metal units. The cutoff must cover 40 Bohr, with positive skin at equality.
+  for water in metal units. The list must cover the entire molecule and reach at least
+  40 Bohr, with positive skin at equality.
   The [water example](../tutorial/methods/semiempirical-gfn0-xtb.md#energy-charges-and-forces-in-python)
   shows the mounted call. Standalone calculations and private QM models manage their own lists.
   See the [chlorofluoromethane cation](../tutorial/methods/semiempirical-gfn0-xtb.md#chlorofluoromethane-cation)
@@ -862,6 +863,8 @@ and requested forces and writes charges. The CPU methods treat isolated
 molecules without stress. Charged species are supported, and RM1's parameters
 cover H/C/N/O/P/S. For an open shell, pass the multiplicity as the second
 argument to `AM1`. Use the same method in `Evaluate`, `MD` or `Minimize`.
+On CPU, call `set_neighbor` on the driver to
+[cover the whole molecule](../tutorial/ch17-semiempirical-am1.md#molecular-neighbor-coverage).
 After each accepted step the next SCF starts from both spin densities.
 
 #### Reading the NDDO density matrix

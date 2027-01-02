@@ -45,6 +45,7 @@
 // classical-MD build without ATV_BUILD_SEMIEMPIRICAL still binds _CudaMD.
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cuda/semiempirical/am1.cuh"
+#include "atomiverse/cuda/semiempirical/dftb0.cuh"
 #include "atomiverse/cuda/semiempirical/dftb2.cuh"
 #include "atomiverse/cuda/semiempirical/gasteiger.cuh"
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
@@ -317,6 +318,7 @@ void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls)
     bind_cuda_evaluator<Handle, python::CudaHfHandle<cuda::scf::UHF>>(cls);
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
+    bind_cuda_evaluator<Handle, cuda::semiempirical::DFTB0>(cls);
     if constexpr (std::is_same_v<Handle, CudaEvaluateHandle>)
         bind_cuda_evaluator<Handle, cuda::semiempirical::DFTB2>(cls);
     bind_cuda_evaluator<Handle, cuda::semiempirical::GFN1>(cls);
@@ -940,6 +942,11 @@ void bind_cuda(nb::module_& m)
 #ifdef ATV_HAS_SEMIEMPIRICAL
     m.def("_cuda_gasteiger", &cuda::semiempirical::internal::equalize);
     bind_nddo_method<cuda::semiempirical::AM1>(m, "_CudaAM1", "cuda");
+    nb::class_<cuda::semiempirical::DFTB0, cuda::Component> dftb0(m, "_CudaDFTB0");
+    dftb0.def(nb::init<>()).def_prop_ro("device", [](const cuda::semiempirical::DFTB0&) { return "cuda"; });
+    dftb0.def_prop_ro("neighbor_cutoff", &cuda::semiempirical::DFTB0::neighbor_cutoff, "Minimum list cutoff in Å.");
+    bind_entries(dftb0);
+    bind_last_results(dftb0);
     bind_nddo_method<cuda::semiempirical::RM1>(m, "_CudaRM1", "cuda");
     bind_nddo_method<cuda::semiempirical::MNDO>(m, "_CudaMNDO", "cuda");
     bind_nddo_method<cuda::semiempirical::PM3>(m, "_CudaPM3", "cuda");

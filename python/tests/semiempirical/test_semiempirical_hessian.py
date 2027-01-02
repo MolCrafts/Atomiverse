@@ -19,6 +19,7 @@ def test_hessian_uses_the_sto6g_overlaps_of_am1():
         method = atv.semiempirical.AM1(sto6g=sto6g)
         method.set_convergence(1e-11)
         driver = atv.vibration.Hessian()
+        driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
         driver.set_evaluator(method)
         curvature[sto6g] = driver.run(_make_h2_frame(0.74)).hessian[5, 5]
         slope = [method.calc_forces(_make_h2_frame(0.74 + shift))[1, 2] for shift in (-1e-3, 1e-3)]
@@ -31,7 +32,7 @@ def test_hessian_uses_the_sto6g_overlaps_of_am1():
 def test_hessian_accepts_the_method(name) -> None:
     method = getattr(atv.semiempirical, name)()
     driver = atv.vibration.Hessian()
-    if name in ("GFN1", "GFN2"):
+    if name in ("GFN1", "GFN2", "PM3"):
         driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
     elif name == "GFN0":
         driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))

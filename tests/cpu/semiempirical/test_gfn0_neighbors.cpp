@@ -24,11 +24,26 @@ using namespace ATV::cpu::semiempirical;
 
 namespace qm = atv_test::semiempirical;
 
+TEST(GFN0, LaunchRequiresEveryMolecularPartnerBeyondTheCoordinationCutoff)
+{
+    auto f = qm::make_h2(25.);
+    f.box = {};
+    cpu::FramePairs pairs(f, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
+    GFN0 method;
+    method.build({ctx, f});
+    for (bool forces : {false, true})
+    {
+        qm::expect_throw_has<std::invalid_argument>([&] { method.launch({ctx, f, 0, 0, forces}); },
+                                                    {"NeighborList", "entire molecule"});
+    }
+}
+
 TEST(GFN0, LaunchRetainsDispersionBeyondOrbitalOverlap)
 {
     auto f = qm::make_h2(25.0);
     f.box = {};
-    cpu::FramePairs pairs(f, 22., cpu::NeighborListMode::Full);
+    cpu::FramePairs pairs(f, 26., cpu::NeighborListMode::Full);
     auto& ctx = pairs.context().runtime;
     GFN0 method;
     method.build({ctx, f});
@@ -104,6 +119,8 @@ TEST(GFN0, LaunchRejectsBrokenViewsAndDropsResults)
     rejects([](auto& list) { list.firstneigh[0] = -1; });
     rejects([](auto& list) { list.numneigh[1] = std::numeric_limits<int>::max(); });
     rejects([](auto& list) { list.neighbors.clear(); });
+    rejects([](auto& list) { --list.numneigh[0]; });
+    rejects([](auto& list) { list.neighbors[0] = list.neighbors[1]; });
     rejects([](auto& list) { list.neighbors[0] = 3; });
     f.grow(4);
     f.set_nghost(1);

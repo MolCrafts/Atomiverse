@@ -11,15 +11,22 @@
 #include "atomiverse/core/stage.h"
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/component/criterion.h"
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 
 namespace ATV::cpu::semiempirical
 {
 
 /// @brief One NDDO SCF stage. The step body is supplied by `NddoMethod`.
-class NddoStep : public cpu::Component
+class NddoStep : public cpu::Component, private cpu::NeighborConsumer
 {
   public:
     [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
+    // The parent runtime collects list requests from the nested plan. The
+    // molecule has no fixed cutoff: validate its actual extent at each solve.
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
+    {
+        return phase_ == ATV::nddo::Phase::fock ? this : nullptr;
+    }
     /// @brief Zero-argument body for this phase.
     using StepFn = std::function<void()>;
 
@@ -52,6 +59,9 @@ class NddoStep : public cpu::Component
     }
 
   private:
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return 0; }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+
     ATV::nddo::Phase phase_;
     std::string name_;
     StepFn step_;

@@ -143,10 +143,11 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return True, including analytic forces for molecular LC-DFTB.
     bool provides_force() const override { return true; }
     /// @brief Declare the cell virial supplied by the configured Hamiltonian.
-    /// @return False for LC. On-site corrections and equal-filling +U require a Γ lattice for stress.
+    /// @return False for LC. Stress requires a Γ lattice for on-site corrections and any lattice for equal-filling +U.
     bool provides_system_stress() const override;
 
     /// @brief Every cluster needs a full molecular list.
+    ///        This includes open-shell 3ob clusters and open-shell mio clusters with on-site corrections.
     ///        All atoms must be local. Images of one partner count only once.
     ///        Image flags restore continuous positions for molecular distances.
     ///        Periodic 3ob, mio on-site and periodic D3 use full image rows.
@@ -229,6 +230,21 @@ class DFTB2 : public cpu::Semiempirical,
         return external_potential_gradient_;
     }
 
+    /// @brief Embed a molecule in fixed point charges, excluding interactions between the sites.
+    /// @param positions Cartesian positions [Å], independent of Frame units.
+    /// @param charges Signed charges [e], one per position. Pass two empty arrays to clear.
+    /// @throws std::invalid_argument for inconsistent or nonfinite data, duplicate sites or nonmolecular use.
+    void set_point_charges(std::vector<std::array<StorageReal, 3>> positions, std::vector<StorageReal> charges);
+    /// @brief Positions of the external sites.
+    /// @return Cartesian rows [Å] in input order.
+    [[nodiscard]] const auto& point_charge_positions() const { return point_charge_positions_; }
+    /// @brief Signed external charges.
+    /// @return Charges [e] in input order.
+    [[nodiscard]] const auto& point_charges() const { return point_charges_; }
+    /// @brief Force exerted by the molecule on each point charge.
+    /// @return Cartesian rows in Frame force units (default eV/Å), empty without a current force result.
+    [[nodiscard]] const auto& last_point_charge_forces() const { return point_charge_forces_; }
+
     /// @brief Set the Ewald sum of the periodic \(\gamma\). A cluster has none.
     ///
     /// The energy does not depend on the cutoff, which only moves work between
@@ -247,7 +263,7 @@ class DFTB2 : public cpu::Semiempirical,
 
     /// @brief Differentiate accepted molecular Mulliken charges (negative for electron excess).
     /// For gapped closed shells with atomic SCC at 0 K. Includes fixed fields and sampled
-    /// potentials with gradients. Excludes orbital corrections, range separation and solvation.
+    /// potentials with gradients. Excludes point charges, orbital corrections, range separation and solvation.
     /// @param atoms Distinct zero-based Frame rows to displace, or nullopt for all rows.
     /// @return Flat row-major [selected atom, Cartesian axis, charge atom] tensor [e/Å].
     /// @throws std::invalid_argument for an empty, repeated or out-of-range selection or unsupported settings.
@@ -303,7 +319,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// Reapplying the same integrals in any row order preserves the last results.
     /// At positive electronic temperature, Fermi occupations enter each block and the forces
     /// differentiate the Mermin free energy at fixed temperature and electron count.
-    /// Requires mio with atomic SCC. Open-shell clusters need spin constants and 0 K.
+    /// Requires mio with atomic SCC. Open-shell clusters need spin constants from set_spin and 0 K.
     /// A lattice requires a neutral singlet cell at Γ and 0 K.
     /// Only lattices supply stress. Excludes LC, Hubbard U, periodic D3, band paths and TD response.
     /// @param rows One row per species, or nullopt to disable. Each spin matrix is symmetric
@@ -357,8 +373,8 @@ class DFTB2 : public cpu::Semiempirical,
     /// On a mesh, sum the Mulliken populations with the k-point weights
     /// before applying the correction. Forces use central differences of
     /// the corrected energy with a new SCC at each displacement. Stress
-    /// requires a Γ-only lattice and includes the strain response of the
-    /// populations from two SCC solves with opposite atomic potential shifts.
+    /// requires a lattice and includes the strain response of the populations.
+    /// At Γ, two SCC solves with opposite atomic potential shifts give this response.
     /// @param w_ha Spin constants per element [Ha]. An open shell and a triplet
     ///        response need them; empty is allowed otherwise. The published PBE
     ///        table is `basis_data::kDftbSpinConstantsPbeHa`.
@@ -685,6 +701,9 @@ class DFTB2 : public cpu::Semiempirical,
     int multiplicity_;
     double electronic_temperature_;
     std::array<double, 3> electric_field_{};
+    std::vector<std::array<StorageReal, 3>> point_charge_positions_;
+    std::vector<StorageReal> point_charges_;
+    std::vector<std::array<double, 3>> point_charge_forces_;
     std::optional<std::vector<StorageReal>> external_potential_;
     std::optional<std::vector<std::array<StorageReal, 3>>> external_potential_gradient_;
     double ewald_cutoff_ = 10.0;

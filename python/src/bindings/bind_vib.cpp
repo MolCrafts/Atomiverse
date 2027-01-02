@@ -485,8 +485,8 @@ void bind_vib(nb::module_& m)
     hessian.def("set_evaluator", &VibHandle::set_evaluator_am1, nb::arg("comp"),
                 "Append the AM1 semiempirical method as the force source — "
                 "one self-consistent-field solve per displaced geometry, so "
-                "6N solves in total. Takes no NeighborList (AM1 is molecular, "
-                "not a pair style) and reads the frame's 'atomic_number' "
+                "6N solves in total. Set a NeighborList covering the whole "
+                "displaced molecule. AM1 reads the frame's 'atomic_number' "
                 "column [Z].\n\n"
                 "The driver installs a FRESH gradient-enabled copy of the "
                 "five SCF settings: the object you pass keeps its own state, "
@@ -510,8 +510,8 @@ void bind_vib(nb::module_& m)
                 "Built here in the finite-difference form (every=1, delay=0, "
                 "check=yes): the displacement loop is not a trajectory, so "
                 "the MD default of deferring the rebuild check by ten steps "
-                "bounds nothing. Needed only by pair styles; an "
-                "electronic-structure force source takes none.");
+                "bounds nothing. Molecular NDDO needs every atom pair at "
+                "every displacement, excluding the skin.");
 #endif
 
     hessian

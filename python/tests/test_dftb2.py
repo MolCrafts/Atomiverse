@@ -707,3 +707,85 @@ def test_hubbard_mesh_forces_and_stress(hydrogen):
     method.set_spin()
     assert np.isnan(method.last_e_u())
     assert np.isnan(method.last_energy())
+
+
+def test_point_charges_follow_geometry_and_frame_units(hydrogen):
+    method = _cluster()
+    positions = np.array([[2.0, 0.5, -0.25]])
+    charges = np.array([-0.25])
+    method.set_point_charges(positions, charges)
+    positions[0, 0] += 0.5
+    charges[0] = 0.25
+    assert method.point_charge_positions == [[2.0, 0.5, -0.25]]
+    assert method.point_charges == [-0.25]
+    assert method.calc_forces(hydrogen).shape == (2, 3)
+    energy = method.last_energy()
+    forces = np.array(method.last_point_charge_forces())
+    assert forces.shape == (1, 3)
+    method.calc_forces(atv.units.convert(hydrogen, "real"))
+    np.testing.assert_allclose(method.last_point_charge_forces(), forces * 23.060547830619, rtol=1e-9, atol=1e-10)
+    method.set_point_charges(positions, [-0.25])
+    assert not method.last_point_charge_forces()
+    method.calc_forces(hydrogen)
+    assert method.last_energy() != energy
+    method.calc_energy(hydrogen)
+    assert not method.last_point_charge_forces()
+    method.set_point_charges([], [])
+    assert not method.point_charges
+
+
+def test_point_charges_reject_invalid_input(hydrogen):
+    method = _cluster()
+    site = [[2.0, 0.5, -0.25]]
+    method.set_point_charges(site, [0.5])
+    method.calc_forces(hydrogen)
+    forces = method.last_point_charge_forces()
+    with pytest.raises(TypeError):
+        method.set_point_charges([[1, 2]], [0.1])
+    for positions, charges in [(site, []), (site * 2, [1, -1]), ([[np.nan, 0, 1]], [1]), (site, [np.inf])]:
+        with pytest.raises(ValueError, match="point charge"):
+            method.set_point_charges(positions, charges)
+    assert method.last_point_charge_forces() == forces
+    hydrogen["atoms"]["x"][0] = 2.0
+    hydrogen["atoms"]["y"][0] = 0.5
+    hydrogen["atoms"]["z"][0] = -0.25
+    with pytest.raises(ValueError, match="coincides"):
+        method.calc_forces(hydrogen)
+    assert not method.last_point_charge_forces()
+    with pytest.raises(ValueError, match="cluster"):
+        atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio).set_point_charges(site, [0.1])
+
+
+@pytest.mark.parametrize(
+    "positions, charges",
+    [
+        (np.array([[1 + 2j, 0, 0]]), [-0.5]),
+        ([[1, 0, 0]], np.array([-0.5 + 2j])),
+        ([[1, np.complex64(complex(0, np.nan)), 0]], [-0.5]),
+        ([[1, 0, 0]], [np.complex128(complex(-0.5, np.inf))]),
+    ],
+)
+def test_point_charges_reject_complex_input(positions, charges):
+    method = _cluster()
+    method.set_point_charges(np.array([[2, 0, 0]]), np.array([0.5], dtype=np.float32))
+    with pytest.raises((TypeError, ValueError)):
+        method.set_point_charges(positions, charges)
+    assert method.point_charge_positions == [[2, 0, 0]]
+    assert method.point_charges == [0.5]
+
+
+@pytest.mark.parametrize(
+    "positions, charges",
+    [
+        (np.ma.array([[1.0, 2.0, 3.0]], mask=[[False, True, False]]), [-0.5]),
+        ([np.ma.array([1.0, 2.0, 3.0], mask=[True, False, False])], [-0.5]),
+        ([[1, 2, 3]], np.ma.array([-9999.0], mask=[True])),
+    ],
+)
+def test_point_charges_reject_masked_values(positions, charges):
+    method = _cluster()
+    method.set_point_charges(np.ma.array([[2, 0, 0]], mask=False), np.ma.array([0.5], mask=False))
+    with pytest.raises((TypeError, ValueError)):
+        method.set_point_charges(positions, charges)
+    assert method.point_charge_positions == [[2, 0, 0]]
+    assert method.point_charges == [0.5]

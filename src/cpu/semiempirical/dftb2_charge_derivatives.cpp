@@ -199,6 +199,8 @@ std::vector<double> DFTB2::charge_derivatives(std::optional<std::span<const int>
         throw std::invalid_argument("DFTB2 charge derivatives need closed-shell atomic SCC at 0 K without "
                                     "solvation, orbital corrections or range separation");
     }
+    if (!point_charges_.empty())
+        throw std::invalid_argument("DFTB2 charge derivatives require a calculation without external point charges");
     if (external_potential_ && !external_potential_gradient_)
         throw std::invalid_argument("DFTB2 charge derivatives need gradients of the sampled external potential");
 

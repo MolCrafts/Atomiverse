@@ -21,6 +21,7 @@ namespace cpu
 {
 
 class Component;
+class Evaluate;
 class Runtime;
 struct Context;
 class Frame;
@@ -35,6 +36,11 @@ class DriverNode
 {
   public:
     virtual ~DriverNode() = default;
+
+    /// @brief Supply the list for a one-shot evaluation of this method.
+    /// @param pass Evaluate owned by single_point, never an explicit parent driver.
+    /// @param frame Current geometry in run units.
+    virtual void register_standalone_neighbors(Evaluate& /*pass*/, Frame& /*frame*/) {}
 
     /// @brief Compile this loop's Plan and build its components on `rt`.
     /// @param rt Parent Runtime — one Runtime for the whole driver tree.

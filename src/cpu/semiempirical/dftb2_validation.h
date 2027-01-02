@@ -39,6 +39,8 @@ inline void require_derivatives(const DFTB2& method, bool forces, bool stress, b
         if (hubbard && forces)
             throw std::invalid_argument("DFTB2: external potential forces do not support post-SCC u_eff");
     }
+    if (!method.point_charges().empty() && hubbard && forces)
+        throw std::invalid_argument("DFTB2: point charge forces do not support post-SCC u_eff");
     if (method.onsite_correction() && stress && !method.provides_system_stress())
         throw std::invalid_argument("DFTB2: on-site stress needs boundary=lattice at Gamma");
     if (method.range_separation() && stress)

@@ -115,6 +115,31 @@ labelled points, not peak allocations, and not attributable to an owner.
 
 A failed check makes the result `wrong_answer`: never form a ratio from it.
 
+## CPU molecular neighbor comparison
+
+On an AMD EPYC 9965, the median cold force call for 40 waters (120 atoms)
+took **0.155 s** in Atomiverse (GCC 15.2.0, Release, FP64) and **0.920 s**
+in AmberTools 26.0 SQM 19. Both used one thread. After warming up each
+program, alternate five pairs on the fixed grid above. The first 16
+waters fill a 4 by 4 layer, x fastest, then z increases by 4 Å per layer.
+With 32 waters the Atomiverse call still took under 0.1 s.
+
+For matching AM1 overlaps use `atv.semiempirical.AM1(sto6g=True)`.
+Time construction, setting the controls and `calc_forces(frame)` on a
+prepared Frame, including the full molecular list and result publication.
+Time `sqm -O -i sqm.in -o sqm.out` from launch to exit with the input
+already written. Use `maxcyc=0`, `tight_p_conv=1`, `scfconv=1.d-10`
+in kcal/mol, `printcharges=1` and `itrmax=1000`. Set the same iteration cap
+in Atomiverse, with density tolerance 1e-10 and energy tolerance
+1e-10 / 23.061 eV.
+
+The largest charge difference was 0.000493 e (limit 0.0006 e, SQM prints
+three decimal places). For the heat of formation, SQM converts the
+molecular energy minus isolated atomic energies with 23.061 kcal/mol per eV.
+Atomiverse uses 23.060547830619029 kcal/mol per eV. Both add the same
+atomic heats in kcal/mol. Applying the SQM factor to just the energy
+difference brings the heats within 1.1e-10 eV for the whole cluster.
+
 ## Paired revision comparison
 
 Build both revisions and run their `atv_perf` in turn on one device (before,

@@ -63,6 +63,7 @@
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cpu/semiempirical/am1.h"
+#include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 #endif
 #ifdef ATV_HAS_MINIMIZER
 #include "atomiverse/cpu/task/internal/minimize_builders.h"
@@ -929,6 +930,10 @@ TaskResult TaskMaterializer::run(cpu::Frame& frame)
 #ifdef ATV_HAS_EVALUATE
     if (eval_)
     {
+#ifdef ATV_HAS_SEMIEMPIRICAL
+        // SinglePointTask owns its AM1 pass and first sees the molecule here.
+        cpu::semiempirical::NddoNeighbors::register_single_point(*eval_, frame);
+#endif
         eval_->run(frame);
         return TaskResult{1, false, {}};
     }

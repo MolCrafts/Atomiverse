@@ -39,6 +39,8 @@ def AM1(
     Use multiplicity=2 for a doublet or 3 for a triplet. AM1 solves for
     both spin densities with the density tolerance capped at 1e-13.
     Pass the method to set_evaluator() on Evaluate, MD or Minimize.
+    On CPU, use set_neighbor() with a cutoff covering the entire
+    unwrapped molecule at every geometry.
     Each accepted step saves both densities for the next solve. Failed
     solves and rejected trials keep the previous guess for the same
     orbital layout. Forces use eV/Å in electronic units.

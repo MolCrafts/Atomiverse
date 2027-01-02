@@ -405,6 +405,8 @@ CHARGE_FITS = [
 
 
 def _available(flag: str) -> bool:
+    if flag == "ATV_BUILD_CUDA":
+        return extension_available() and hasattr(_cpp, "_CudaEvaluate")
     if flag == "ATV_BUILD_EVALUATE":
         # _Evaluate also serves other domains when the standalone product is off.
         return extension_available() and getattr(_cpp, "_has_evaluate", False)

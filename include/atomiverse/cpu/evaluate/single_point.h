@@ -49,7 +49,13 @@ void single_point(cpu::Frame& frame, Evaluator& evaluator, ATV::evaluate::Phase 
     eval.set_units(units::style_name(style));
     auto run = [&](Frame& work) {
         if constexpr (std::derived_from<Evaluator, Component>)
+        {
             static_cast<Component&>(evaluator).register_standalone_neighbors(eval, work);
+        }
+        else
+        {
+            static_cast<DriverNode&>(evaluator).register_standalone_neighbors(eval, work);
+        }
         eval.on(phase).add_ref(evaluator);
         eval.run(work);
     };

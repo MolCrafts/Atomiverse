@@ -56,7 +56,7 @@ class NDDOSolver : public ATV::semiempirical::NddoControls
     explicit NDDOSolver(ATV::semiempirical::SemiEmpiricalMethod method = ATV::semiempirical::SemiEmpiricalMethod::AM1,
                         int charge = 0, int multiplicity = 1, bool sto6g = false);
 
-    void build(const cpu::Frame& reference);
+    void build(const cpu::Frame& reference, const LaunchContext* mounted = nullptr);
 
     /// @brief Take the tolerances and the iteration cap of the owning method.
     ///        The workspace stays.
@@ -65,12 +65,14 @@ class NDDOSolver : public ATV::semiempirical::NddoControls
 
     /// @brief Guess Fock and warm-start density for one SCF.
     /// @param frame Geometry [Å]. Not modified.
+    /// @param mounted Parent list and image owners, or null for a private molecule.
     /// Rebuilds when atom count or elements change; discards the old guess.
-    /// @throws std::runtime_error if `build()` has not run or the system is open-shell.
+    /// @throws std::runtime_error if `build()` has not run, the method cannot
+    ///         handle the spin state or the parent list misses a molecular pair.
     /// @throws std::invalid_argument for empty or non-finite geometry, or for
     ///         atom pairs closer than `kNddoContactFraction` x their
     ///         covalent-radius sum (`require_nddo_contacts`).
-    void scf_prepare(const cpu::Frame& frame);
+    void scf_prepare(const cpu::Frame& frame, const LaunchContext* mounted = nullptr);
     /// @brief Diagonalize the current packed Fock matrix.
     void scf_diagonalize();
     /// @brief Build the new density and its residual.

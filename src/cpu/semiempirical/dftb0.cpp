@@ -10,6 +10,7 @@
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "dftb0_lattice.h"
+#include "dftb_molecular_rows.h"
 #include "result_units.h"
 
 #ifdef _OPENMP
@@ -29,7 +30,6 @@
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/cpu/linalg/eigensolve.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/matrix.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
@@ -40,9 +40,6 @@
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_block.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_table.h"
 #include "atomiverse/semiempirical/internal/dftb0_density.h"
-
-// Column-major GEMM, same binding as the DFTB2 density build: a rank-n_occ
-// update on raw buffers, not an expression-template temporary.
 
 namespace ATV::cpu::semiempirical
 {
@@ -71,14 +68,17 @@ struct DFTB0::Workspace
 {
     explicit Workspace(const Frame& f, const DFTB0& method);
     [[nodiscard]] int update_basis(const Frame& f, const DFTB0& method);
-    void solve(const Frame& f, bool want_forces);
+    [[nodiscard]] const PairList& molecular_list(const LaunchContext& ctx, double reach);
+    void refine_density();
     template <class Element>
-    void solve_cluster(const internal::DftbImages& images, const std::vector<const Element*>& elements,
-                       bool want_forces);
+    double assemble_cluster(const auto& images, const std::vector<const Element*>& elements);
     template <class Element>
-    void cluster_forces(const internal::DftbImages& images, const std::vector<const Element*>& elements, int active);
-    void assemble(const Frame& f);
-    void analytic_forces(const Frame& f);
+    void mulliken(const std::vector<const Element*>& elements);
+    template <class Element>
+    void solve_cluster(const auto& images, const std::vector<const Element*>& elements, bool want_forces);
+    template <class Element>
+    void cluster_forces(const auto& images, const std::vector<const Element*>& elements, double shift,
+                        const linalg::RealMatrix& shifted);
 
     int n_at = 0, n_ao = 0, n_occ = 0, electrons = 0;
     std::vector<int> ao0;
@@ -95,8 +95,39 @@ struct DFTB0::Workspace
     std::vector<double> populations;
     std::optional<internal::Gfn1Filling> filling;
     std::vector<double> integer_occupations;
+    PairList molecular_pairs;
+    struct Molecule
+    {
+        const Frame& frame;
+        const PairList& list;
+    };
     struct Row
     {
+        // Use the list for membership, the input positions for displacements.
+        // Wrapping either endpoint first can move a distance by one ulp and
+        // contaminate the radial difference with step 1e-5 Å.
+        template <bool mio>
+        void bonds(const Molecule& molecule, int a, auto visit)
+        {
+            static_assert(mio);
+            const auto& [frame, list] = molecule;
+            const auto x = frame.span(kAtom_x);
+            const auto y = frame.span(kAtom_y);
+            const auto z = frame.span(kAtom_z);
+            for (int k = 0; k < list.numneigh[a]; ++k)
+            {
+                const int b = list.neighbors[list.firstneigh[a] + k];
+                if (b <= a)
+                    continue;
+                double dx = x[b] - x[a];
+                double dy = y[b] - y[a];
+                double dz = z[b] - z[a];
+                frame.box.min_image(dx, dy, dz);
+                const double r = std::sqrt(std::fma(dz, dz, std::fma(dx, dx, dy * dy)));
+                visit(b, std::array{r, dx, dy, dz});
+            }
+        }
+
         // Radius and displacement in the table units (mio Å, 3ob Bohr).
         std::vector<std::array<double, 4>> nearest;
         std::vector<int> owners;
@@ -143,7 +174,7 @@ struct DFTB0::Workspace
         }
     };
     std::vector<Row> rows;
-    std::unique_ptr<linalg::GeneralizedEigenSolver> eigen;
+    linalg::RealMatrix original;
     std::vector<double> scratch, charges, fx, fy, fz;
     std::unique_ptr<internal::Dftb0Lattice> lattice;
     double energy = 0;
@@ -151,7 +182,7 @@ struct DFTB0::Workspace
     units::Unit frame_length = angstrom;
     double force_scale = 1, charge_scale = 1;
 
-    // Only a coupling owns a private model. FramePairs borrows the provider
+    // FramePairs borrows the private molecular or QM neighbor provider
     // and keeps its own wrapped coordinates, communicator and image owners.
     struct QmPairs
     {
@@ -161,6 +192,19 @@ struct DFTB0::Workspace
         QmPairs(const Frame& frame, double reach) : neighbor(reach, 0.), pairs(frame, neighbor)
         {
             pairs.context().runtime.units = units::UnitSystem::electronic();
+        }
+
+        LaunchContext refresh(const Frame& frame)
+        {
+            const auto local = pairs.context();
+            local.frame.box = frame.box;
+            for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
+                std::copy_n(frame.span(key).data(), frame.nlocal(), local.frame.span(key).data());
+            std::fill_n(local.frame.span(kAtom_image).data(), 3 * frame.nlocal(), ImageInt{0});
+            md::wrap_owned(local.frame, frame.nlocal());
+            local.runtime.md.comm->borders(local);
+            neighbor.launch(local);
+            return local;
         }
     };
     std::unique_ptr<QmPairs> qm;
@@ -249,22 +293,20 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
             block.dS[k].resize({4, 4});
         }
     }
-    if (method.as_neighbor_consumer())
+    orbitals = std::make_unique<internal::FactoredOrbitals>(n);
+    spectrum.resize({n});
+    populations.resize(n);
+    rows.resize(derivatives.size());
+    for (auto& row : rows)
     {
-        orbitals = std::make_unique<internal::FactoredOrbitals>(n);
-        spectrum.resize({n});
-        populations.resize(n);
-        rows.resize(derivatives.size());
-        for (auto& row : rows)
-        {
-            row.nearest.resize(n_at, {std::numeric_limits<double>::infinity(), 0., 0., 0.});
-            row.owners.reserve(n_at);
-            row.forces.resize(n_at);
-        }
+        row.nearest.resize(n_at, {std::numeric_limits<double>::infinity(), 0., 0., 0.});
+        row.owners.reserve(n_at);
+        row.forces.resize(n_at);
     }
-    else
+    if (!method.as_neighbor_consumer())
     {
-        eigen = std::make_unique<linalg::GeneralizedEigenSolver>(n_ao);
+        internal::MolecularRows::prepare(molecular_pairs, n_at);
+        original.resize({n, n});
         W.resize({n, n});
         scratch.resize(3 * n * static_cast<std::size_t>(n_occ));
     }
@@ -298,290 +340,66 @@ int DFTB0::Workspace::update_basis(const Frame& f, const DFTB0& method)
     return static_cast<int>(n_elec);
 }
 
-/// Non-SCC total energy and occupied eigenvectors at the current geometry.
-/// \f$E = \sum_i 2\varepsilon_i + E_\mathrm{rep}\f$ [eV]. One min-image per
-/// pair — the same geometry the force walk differentiates.
-void DFTB0::Workspace::assemble(const Frame& f)
+// One compensated correction for observables at risk of losing relative
+// accuracy to cancellation. Reuse the eigenvectors of this same solve.
+void DFTB0::Workspace::refine_density()
 {
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
-    const auto type = f.span(kAtom_atomic_number);
-    H0.fill(0.0);
-    S.fill(0.0);
-    // Match the CUDA bond norm in both walks. A one-ulp radius change
-    // is amplified by the 1e-5 Å radial difference in MioSkTable.
-    auto dist_vec = [&](int i, int j, double& dx, double& dy, double& dz) {
-        dx = static_cast<double>(x[j] - x[i]);
-        dy = static_cast<double>(y[j] - y[i]);
-        dz = static_cast<double>(z[j] - z[i]);
-        f.box.min_image(dx, dy, dz);
-        return std::sqrt(std::fma(dz, dz, std::fma(dx, dx, dy * dy)));
-    };
-
-    // One owner per diagonal and unordered pair writes both directed
-    // blocks. Cycle through the triangular rows to distribute long rows.
+    const auto* c = H0.data();
+    constexpr double one = 1.;
+    constexpr double zero = 0.;
+    ATV::semiempirical::internal::Dftb0Density density{n_ao, n_occ, c, spectrum.data()};
+    const auto size = density.n * density.occ;
+    double* sc = scratch.data();
+    double* low = sc + size;
+    double* r = low + size;
+    // Each pass has n² * occ inner iterations. Give a worker enough
+    // compensated products to amortize team startup. Static ranges keep
+    // output writes contiguous and leave each dot product in order.
 #ifdef _OPENMP
-    const int workers = std::clamp(n_at / 4, 1, omp_get_max_threads());
-#pragma omp parallel for schedule(static, 1) num_threads(workers) if (workers > 1)
+    constexpr std::ptrdiff_t products_per_worker = 32768;
+    const int workers =
+        static_cast<int>(std::clamp<std::ptrdiff_t>(size * density.n / products_per_worker, 1, omp_get_max_threads()));
 #endif
-    for (int a = 0; a < n_at; ++a)
-    { // NOLINT(openmp-exception-escape): element_row accepted every species, so each SK table exists
-        const auto& ea = *el[static_cast<std::size_t>(a)];
-        const int ia = ao0[static_cast<std::size_t>(a)];
-        H0(ia, ia) = ea.e_s;
-        S(ia, ia) = 1.0;
-        if (ea.n_ao == 4)
-        {
-            for (int p = 1; p < 4; ++p)
-            {
-                H0(ia + p, ia + p) = ea.e_p;
-                S(ia + p, ia + p) = 1.0;
-            }
-        }
-        for (int b = a + 1; b < n_at; ++b)
-        {
-            const auto& eb = *el[static_cast<std::size_t>(b)];
-            double dx = 0;
-            double dy = 0;
-            double dz = 0;
-            const double r = dist_vec(a, b, dx, dy, dz);
-            const double rcut = internal::MioSkTable{ea.z, eb.z}.cutoff();
-            if (r > rcut)
-                continue;
-            const int ib = ao0[static_cast<std::size_t>(b)];
-            internal::MioSketchPair{ea, eb}.add_block(dx, dy, dz, r, H0, S, ia, ib);
-            internal::MioSketchPair{eb, ea}.add_block(-dx, -dy, -dz, r, H0, S, ib, ia);
-        }
-    }
-
-    eigen->solve(H0, S);
-    const auto& eps = eigen->eigenvalues();
-
-    double e_band = 0;
-    for (int o = 0; o < n_occ; ++o)
-        e_band += 2.0 * eps(o);
-
-    double e_repulsive = 0;
-    for (int a = 0; a < n_at; ++a)
-    {
-        for (int b = a + 1; b < n_at; ++b)
-        {
-            double dx = 0;
-            double dy = 0;
-            double dz = 0;
-            const double r = dist_vec(a, b, dx, dy, dz);
-            e_repulsive += internal::MioSkTable{type[a], type[b]}.repulsive(r);
-        }
-    }
-
-    energy = e_band + e_repulsive;
-}
-
-void DFTB0::Workspace::solve(const Frame& f, bool want_forces)
-{
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
-    for (int a = 0; a < n_at; ++a)
-    {
-        if (!std::isfinite(x[a]) || !std::isfinite(y[a]) || !std::isfinite(z[a]))
-            throw std::invalid_argument("DFTB0: non-finite position");
-        for (int b = a + 1; b < n_at; ++b)
-        {
-            double dx = x[b] - x[a];
-            double dy = y[b] - y[a];
-            double dz = z[b] - z[a];
-            f.box.min_image(dx, dy, dz);
-            if (!(dx * dx + dy * dy + dz * dz > 1e-24))
-                throw std::invalid_argument("DFTB0: coincident atoms");
-        }
-    }
-    assemble(f);
-    const auto* c = eigen->eigenvectors().data();
-    constexpr double two = 2;
-    constexpr double one = 1;
-    constexpr double zero = 0;
-    if (!want_forces)
-    {
-        dgemm_("N", "T", &n_ao, &n_ao, &n_occ, &two, c, &n_ao, c, &n_ao, &zero, P.data(), &n_ao);
-    }
-    else
-    {
-        ATV::semiempirical::internal::Dftb0Density density{n_ao, n_occ, c, eigen->eigenvalues().data()};
-        const auto size = density.n * density.occ;
-        double* sc = scratch.data();
-        double* low = sc + size;
-        double* r = low + size;
-        // Each pass has n² * occ inner iterations. Give a worker enough
-        // compensated products to amortize team startup. Static ranges keep
-        // output writes contiguous and leave each dot product in order.
-#ifdef _OPENMP
-        constexpr std::ptrdiff_t products_per_worker = 32768;
-        const int workers = static_cast<int>(
-            std::clamp<std::ptrdiff_t>(size * density.n / products_per_worker, 1, omp_get_max_threads()));
-#endif
-        auto columns = [&](int count, auto apply) {
-            // Interleave enough rows to expose independent FMA chains.
-            constexpr int tile = 16;
+    auto columns = [&](int count, auto apply) {
+        // Interleave enough rows to expose independent FMA chains.
+        constexpr int tile = 16;
 #ifdef _OPENMP
 #pragma omp parallel for schedule(static) num_threads(workers) if (workers > 1)
 #endif
-            for (int j = 0; j < count; ++j)
-            {
-                const auto offset = j * density.n;
-                int i = 0;
-                for (; i + tile <= n_ao; i += tile)
-                    apply.template operator()<tile>(offset + i);
-                for (; i < n_ao; ++i)
-                    apply.template operator()<1>(offset + i);
-            }
-        };
-        columns(n_occ,
-                [&]<int width>(std::ptrdiff_t id) { density.residual<width>(id, H0.data(), S.data(), sc, low, r); });
-        // H0 is dead after the residual. Reuse it for contiguous rows
-        // of C transposed during the metric and residual projections.
-        for (int j = 0; j < n_ao; ++j)
+        for (int j = 0; j < count; ++j)
         {
-            for (int i = 0; i < n_ao; ++i)
-                H0(i, j) = c[j + i * density.n];
+            const auto offset = j * density.n;
+            int i = 0;
+            for (; i + tile <= n_ao; i += tile)
+                apply.template operator()<tile>(offset + i);
+            for (; i < n_ao; ++i)
+                apply.template operator()<1>(offset + i);
         }
-        columns(n_occ, [&]<int width>(std::ptrdiff_t id) {
-            density.correction<width>(id, sc, low, r, P.data(), W.data(), H0.data());
-        });
-        dgemm_("N", "N", &n_ao, &n_occ, &n_ao, &one, c, &n_ao, P.data(), &n_ao, &zero, sc, &n_ao);
-        dgemm_("N", "N", &n_ao, &n_occ, &n_ao, &one, c, &n_ao, W.data(), &n_ao, &zero, low, &n_ao);
-        columns(n_ao, [&]<int width>(std::ptrdiff_t id) { density.contract<width>(id, sc, low, P.data(), W.data()); });
-    }
-    for (int a = 0; a < n_at; ++a)
+    };
+    columns(n_occ,
+            [&]<int width>(std::ptrdiff_t id) { density.residual<width>(id, original.data(), S.data(), sc, low, r); });
+    // The original Hamiltonian is dead after the residual. Reuse it for contiguous rows
+    // of C transposed during the metric and residual projections.
+    for (int j = 0; j < n_ao; ++j)
     {
-        double population = 0;
-        for (int mu = ao0[a]; mu < ao0[a + 1]; ++mu)
-        {
-            for (int nu = 0; nu < n_ao; ++nu)
-                population += P(mu, nu) * S(mu, nu);
-        }
-        charges[a] = el[a]->n_val - population;
-        if (!std::isfinite(charges[a]))
-            throw std::runtime_error("DFTB0: non-finite Mulliken charge");
+        for (int i = 0; i < n_ao; ++i)
+            original(i, j) = c[j + i * density.n];
     }
-    if (!std::isfinite(energy))
-        throw std::runtime_error("DFTB0: non-finite energy");
-    if (want_forces)
-    {
-        std::ranges::fill(fx, 0.0);
-        std::ranges::fill(fy, 0.0);
-        std::ranges::fill(fz, 0.0);
-        analytic_forces(f);
-        for (int a = 0; a < n_at; ++a)
-        {
-            if (!std::isfinite(fx[a]) || !std::isfinite(fy[a]) || !std::isfinite(fz[a]))
-                throw std::runtime_error("DFTB0: non-finite force");
-        }
-    }
-}
-
-/// Closed-form \f$F = -\nabla E\f$ [eV/Å] at the non-SCC density.
-///
-/// Elstner et al., Phys. Rev. B 58, 7260 (1998), the band + repulsive piece
-/// of Eq. (15) with the second-order charge term absent. The Hamiltonian is
-/// pure \f$H^0\f$ (no SCC shift on \f$S\f$), so
-/// \f$\partial E/\partial R = \mathrm{Tr}(P\,\partial H^0) -
-/// \mathrm{Tr}(W\,\partial S) + \partial E_\mathrm{rep}\f$.
-/// Only the A→B block is built; the B→A block is its transpose at \f$-R\f$,
-/// and the two contributions are equal, hence the factor 2. \f$P\f$ and
-/// \f$W\f$ already carry the closed-shell occupation 2.
-void DFTB0::Workspace::analytic_forces(const Frame& f)
-{
-    const auto x = f.span(kAtom_x);
-    const auto y = f.span(kAtom_y);
-    const auto z = f.span(kAtom_z);
-    const auto type = f.span(kAtom_atomic_number);
-    // The density scratch is free. Its n_ao * n_occ triples cover the
-    // strict triangle since each atom supplies at least one AO and electron.
-#ifdef _OPENMP
-    const int workers = std::min(static_cast<int>(derivatives.size()), omp_get_max_threads());
-#pragma omp parallel for schedule(static, 1) num_threads(workers) if (workers > 1)
-#endif
-    for (int a = 0; a < n_at; ++a)
-    { // NOLINT(openmp-exception-escape): element_row accepted every species, so each SK table exists
-#ifdef _OPENMP
-        auto& [dH0, dS] = derivatives[omp_get_thread_num()];
-#else
-        auto& [dH0, dS] = derivatives.front();
-#endif
-        auto* pair = scratch.data() + 3 * static_cast<std::size_t>(a) * (2 * n_at - a - 1) / 2;
-        const auto& ea = *el[static_cast<std::size_t>(a)];
-        const int ia = ao0[static_cast<std::size_t>(a)];
-        const int na = ea.n_ao;
-        for (int b = a + 1; b < n_at; ++b)
-        {
-            const auto& eb = *el[static_cast<std::size_t>(b)];
-            const int ib = ao0[static_cast<std::size_t>(b)];
-            const int nb = eb.n_ao;
-            auto dx = static_cast<double>(x[b] - x[a]);
-            auto dy = static_cast<double>(y[b] - y[a]);
-            auto dz = static_cast<double>(z[b] - z[a]);
-            f.box.min_image(dx, dy, dz);
-            const double r = std::sqrt(std::fma(dz, dz, std::fma(dx, dx, dy * dy)));
-            if (r < 1e-12)
-            {
-                pair = std::fill_n(pair, 3, 0.0);
-                continue;
-            }
-            const double dir[3] = {dx / r, dy / r, dz / r};
-            // ∂E/∂R_a for this pair (F_b = −F_a). No γ, no SCC shift.
-            std::array<double, 3> Fa = {0, 0, 0};
-
-            const double rcut = internal::MioSkTable{ea.z, eb.z}.cutoff();
-            if (r <= rcut)
-            {
-                internal::MioSketchPair{ea, eb}.set_block_derivative(dx, dy, dz, r, dH0, dS, 0, 0);
-                for (int k = 0; k < 3; ++k)
-                {
-                    double acc = 0;
-                    for (int i = 0; i < na; ++i)
-                    {
-                        for (int j = 0; j < nb; ++j)
-                        {
-                            const double dh = dH0[k](i, j);
-                            const double ds = dS[k](i, j);
-                            acc += P(ia + i, ib + j) * dh - W(ia + i, ib + j) * ds;
-                        }
-                    }
-                    Fa[static_cast<std::size_t>(k)] += 2.0 * acc;
-                }
-            }
-
-            const double dErep_dr = internal::MioSkTable{type[a], type[b]}.d_repulsive_dr(r);
-            for (int k = 0; k < 3; ++k)
-                Fa[static_cast<std::size_t>(k)] += dErep_dr * dir[k];
-
-            pair = std::ranges::copy(Fa, pair).out;
-        }
-    }
-
-    // Scatter in the original pair order without concurrent atom updates.
-    const auto* Fa = scratch.data();
-    for (int a = 0; a < n_at; ++a)
-    {
-        for (int b = a + 1; b < n_at; ++b, Fa += 3)
-        {
-            fx[a] += static_cast<AccReal>(Fa[0]);
-            fy[a] += static_cast<AccReal>(Fa[1]);
-            fz[a] += static_cast<AccReal>(Fa[2]);
-            fx[b] -= static_cast<AccReal>(Fa[0]);
-            fy[b] -= static_cast<AccReal>(Fa[1]);
-            fz[b] -= static_cast<AccReal>(Fa[2]);
-        }
-    }
+    columns(n_occ, [&]<int width>(std::ptrdiff_t id) {
+        density.correction<width>(id, sc, low, r, P.data(), W.data(), original.data());
+    });
+    dgemm_("N", "N", &n_ao, &n_occ, &n_ao, &one, c, &n_ao, P.data(), &n_ao, &zero, sc, &n_ao);
+    dgemm_("N", "N", &n_ao, &n_occ, &n_ao, &one, c, &n_ao, W.data(), &n_ao, &zero, low, &n_ao);
+    columns(n_ao, [&]<int width>(std::ptrdiff_t id) { density.contract<width>(id, sc, low, P.data(), W.data()); });
+    // cluster_forces expects shift*P - W, here with shift zero.
+    for (double& entry : W)
+        entry = -entry;
 }
 
 // Work in the table units until publication. Only the lower triangles
 // enter the occupied-column products for P and (only for forces) W.
 template <class Element>
-void DFTB0::Workspace::solve_cluster(const internal::DftbImages& images, const std::vector<const Element*>& elements,
-                                     bool want_forces)
+double DFTB0::Workspace::assemble_cluster(const auto& images, const std::vector<const Element*>& elements)
 {
     constexpr bool mio = std::is_same_v<Element, DftbElementRow>;
     H0.fill(0.);
@@ -635,37 +453,12 @@ void DFTB0::Workspace::solve_cluster(const internal::DftbImages& images, const s
         throw std::invalid_argument("DFTB0: coincident atoms");
     for (double rep : charges)
         repulsion += rep;
-    // Retain the complete spectrum but backtransform only occupied columns.
-    // H0 now holds C. Both density products need only the lower triangle.
-    orbitals->factor(S);
-    int active = n_occ;
-    orbitals->diagonalize(H0, spectrum, [&](const auto& eps) {
-        if (filling)
-        {
-            filling->fill(eps, mio ? units::kEvInHartree : 1.);
-            active = filling->active_columns();
-        }
-        return active;
-    });
-    orbitals->backtransform(H0, active);
-    // At fixed electron count the occupation derivative cancels against T dS.
-    // Weight C once for both P and the energy-weighted Pulay density.
-    double total = repulsion;
-    for (int i = 0; i < active; ++i)
-    {
-        const double occupation = filling ? filling->occupations()[i] : 2.;
-        total += occupation * spectrum(i);
-        if (occupation != 2.)
-        {
-            const double scale = std::sqrt(0.5 * occupation);
-            for (int j = 0; j < n_ao; ++j)
-                H0(j, i) *= scale;
-        }
-    }
-    energy = mio ? total : total * units::kHartreeInEv;
-    if (!std::isfinite(energy))
-        throw std::runtime_error("DFTB0: non-finite energy");
-    linalg::internal::syrk_lower('N', n_ao, active, 2., H0.data(), n_ao, 0., P.data(), n_ao);
+    return repulsion;
+}
+
+template <class Element>
+void DFTB0::Workspace::mulliken(const std::vector<const Element*>& elements)
+{
     for (int i = 0; i < n_ao; ++i)
         populations[i] = P(i, i); // unit diagonal of S
     for (int j = 0; j < n_ao; ++j)
@@ -685,26 +478,105 @@ void DFTB0::Workspace::solve_cluster(const internal::DftbImages& images, const s
         if (!std::isfinite(charges[a]))
             throw std::runtime_error("DFTB0: non-finite Mulliken charge");
     }
-    if (want_forces)
-        cluster_forces(images, elements, active);
+}
+
+const PairList& DFTB0::Workspace::molecular_list(const LaunchContext& ctx, double reach)
+{
+    const auto* list = ctx.runtime.md.full_pair_list;
+    if (!list || list->inum != n_at || !(list->cutoff >= reach))
+        throw std::runtime_error("DFTB0: require a full molecular NeighborList covering the mio tables");
+    if (ctx.frame.nghost() == 0)
+        return *list;
+
+    // No SCC tail. Resolve duplicate images only for partners in the table range.
+    using internal::MolecularRows;
+    MolecularRows::resolve(ctx, molecular_pairs, MolecularRows::Coverage::Cutoff);
+    return molecular_pairs;
 }
 
 template <class Element>
-void DFTB0::Workspace::cluster_forces(const internal::DftbImages& images, const std::vector<const Element*>& elements,
-                                      int active)
+void DFTB0::Workspace::solve_cluster(const auto& images, const std::vector<const Element*>& elements, bool want_forces)
 {
     constexpr bool mio = std::is_same_v<Element, DftbElementRow>;
-    constexpr double to_ev_angstrom = mio ? 1. : units::kHartreePerBohrInEvPerAngstrom;
-    // Recycle S for shift*P - W = 2 D D^T, D_i = sqrt(shift - eps_i) C_i.
-    // The highest occupied energy bounds every weight even for mixed signs.
+    const double repulsion = assemble_cluster(images, elements);
+    // Projector refinement needs the virtual columns and both input
+    // matrices. Otherwise only backtransform occupied columns.
+    const bool refine = want_forces && original.size() != 0;
+    if (refine)
+    {
+        for (int j = 0; j < n_ao; ++j)
+        {
+            for (int i = j; i < n_ao; ++i)
+            {
+                original(j, i) = original(i, j) = H0(i, j);
+                S(j, i) = S(i, j);
+            }
+        }
+    }
+    orbitals->factor(S);
+    int active = n_occ;
+    orbitals->diagonalize(H0, spectrum, [&](const auto& eps) {
+        if (filling)
+        {
+            filling->fill(eps, mio ? units::kEvInHartree : 1.);
+            active = filling->active_columns();
+        }
+        return refine ? n_ao : active;
+    });
+    orbitals->backtransform(H0, refine ? n_ao : active);
+    // At fixed electron count the occupation derivative cancels against T dS.
+    // Weight C once for both P and the energy-weighted Pulay density.
+    double total = repulsion;
+    for (int i = 0; i < active; ++i)
+    {
+        const double occupation = filling ? filling->occupations()[i] : 2.;
+        total += occupation * spectrum(i);
+        if (occupation != 2.)
+        {
+            const double scale = std::sqrt(0.5 * occupation);
+            for (int j = 0; j < n_ao; ++j)
+                H0(j, i) *= scale;
+        }
+    }
+    energy = mio ? total : total * units::kHartreeInEv;
+    if (!std::isfinite(energy))
+        throw std::runtime_error("DFTB0: non-finite energy");
+    linalg::internal::syrk_lower('N', n_ao, active, 2., H0.data(), n_ao, 0., P.data(), n_ao);
+    mulliken(elements);
+    if (!want_forces)
+        return;
+    // shift*P - W = 2 D D^T, D_i = sqrt(shift - eps_i) C_i.
+    // Retain the original orbitals and overlap only for projector refinement.
     const double shift = active ? spectrum(active - 1) : 0.;
+    double* scaled = refine ? scratch.data() : H0.data();
+    auto& shifted = refine ? W : S;
     for (int i = 0; i < active; ++i)
     {
         const double scale = std::sqrt(shift - spectrum(i));
         for (int j = 0; j < n_ao; ++j)
-            H0(j, i) *= scale;
+            scaled[j + i * n_ao] = H0(j, i) * scale;
     }
-    linalg::internal::syrk_lower('N', n_ao, active, 2., H0.data(), n_ao, 0., S.data(), n_ao);
+    linalg::internal::syrk_lower('N', n_ao, active, 2., scaled, n_ao, 0., shifted.data(), n_ao);
+    cluster_forces(images, elements, shift, shifted);
+    // A few tens of ulps in a bond term of order 100 eV/Å can
+    // consume nine significant figures below 1e-3 eV/Å. Use the same
+    // conservative guard for charges in e. Ignore roundoff at zero.
+    auto weak = [](double x) { return std::abs(x) > 1e-12 && std::abs(x) < 1e-3; };
+    if (refine && (std::ranges::any_of(fx, weak) || std::ranges::any_of(fy, weak) || std::ranges::any_of(fz, weak) ||
+                   std::ranges::any_of(charges, weak)))
+    {
+        refine_density();
+        mulliken(elements);
+        cluster_forces(images, elements, 0., W);
+    }
+}
+
+template <class Element>
+void DFTB0::Workspace::cluster_forces(const auto& images, const std::vector<const Element*>& elements, double shift,
+                                      const linalg::RealMatrix& shifted)
+{
+    constexpr bool mio = std::is_same_v<Element, DftbElementRow>;
+    constexpr double to_ev_angstrom = mio ? 1. : units::kHartreePerBohrInEvPerAngstrom;
     for (auto& row : rows)
         std::ranges::fill(row.forces, std::array<double, 3>{});
 #ifdef _OPENMP
@@ -750,7 +622,7 @@ void DFTB0::Workspace::cluster_forces(const internal::DftbImages& images, const 
                     for (int i = 0; i < ea.n_ao; ++i)
                     {
                         const double p = P(ao0[b] + j, ao0[a] + i);
-                        const double w = shift * p - S(ao0[b] + j, ao0[a] + i);
+                        const double w = shift * p - shifted(ao0[b] + j, ao0[a] + i);
                         for (int k = 0; k < 3; ++k)
                             force[k] += 2 * (p * dh[k](i, j) - w * ds[k](i, j));
                     }
@@ -888,7 +760,7 @@ std::vector<std::vector<double>> DFTB0::last_eigenvalues() const
     }
     else
     {
-        const auto& eps = workspace_->orbitals ? workspace_->spectrum : workspace_->eigen->eigenvalues();
+        const auto& eps = workspace_->spectrum;
         bands.emplace_back(eps.begin(), eps.end());
     }
     for (auto& row : bands)
@@ -914,8 +786,6 @@ void DFTB0::prepare_(const Frame& frame, bool allow_resize)
         if (lattice_rows_)
             lattice_rows_->bind(workspace_.get());
     }
-    if (!as_neighbor_consumer())
-        return;
     if (workspace_->lattice && (!(frame.box.volume() > 0) || !std::isfinite(frame.box.volume()) ||
                                 frame.box.periodic() != std::array{true, true, true}))
         throw std::invalid_argument("DFTB0: lattice requires a three-dimensional periodic cell");
@@ -946,7 +816,13 @@ void DFTB0::build(const BuildContext& ctx)
     prepare_(ctx.frame, /*allow_resize=*/true);
     mutable_charges_().reserve(workspace_->n_at);
     if (lattice_rows_)
+    {
         lattice_rows_->prepare_neighbor_cell(ctx.frame);
+    }
+    else if (!as_neighbor_consumer())
+    {
+        workspace_->qm = std::make_unique<Workspace::QmPairs>(ctx.frame, internal::Dftb0Lattice::cutoff());
+    }
 }
 
 void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const LaunchContext* run)
@@ -1009,7 +885,22 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
     }
     else
     {
-        work.solve(frame, want_forces);
+        const double reach = internal::Dftb0Lattice::cutoff();
+        auto solve = [&](const LaunchContext& ctx) {
+            const auto& list = work.molecular_list(ctx, reach);
+            work.solve_cluster(Workspace::Molecule{frame, list}, work.el, want_forces);
+        };
+        if (run)
+        {
+            if (!work.qm)
+                throw std::runtime_error("DFTB0: build the molecular neighbor list before launch");
+            solve(work.qm->refresh(frame));
+        }
+        else
+        {
+            Workspace::QmPairs snapshot(frame, reach);
+            solve(snapshot.pairs.context());
+        }
     }
     double ts = work.filling ? work.filling->ts_eh() * units::kHartreeInEv : 0.;
     if (work.lattice && work.lattice->filling())
@@ -1104,14 +995,7 @@ void DFTB0::evaluate(const LaunchContext& qm_ctx)
     if (lattice_rows_)
         lattice_rows_->prepare_neighbor_cell(frame);
     auto& model = *workspace_->qm;
-    const auto local = model.pairs.context();
-    local.frame.box = frame.box;
-    for (const auto key : {kAtom_x, kAtom_y, kAtom_z})
-        std::copy_n(frame.span(key).data(), frame.nlocal(), local.frame.span(key).data());
-    std::fill_n(local.frame.span(kAtom_image).data(), 3 * frame.nlocal(), ImageInt{0});
-    md::wrap_owned(local.frame, frame.nlocal());
-    local.runtime.md.comm->borders(local);
-    model.neighbor.launch(local);
+    const auto local = model.refresh(frame);
 
     // Species and outputs belong to the model frame. Only the shifted rows
     // and their owner indices come from the private list.

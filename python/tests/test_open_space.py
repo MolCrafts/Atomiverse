@@ -131,7 +131,7 @@ def _cuda_rks(frame):
         pytest.param(lambda f: _run(atv.scf.RHF("STO-3G"), f, "cpu"), id="RHF-cpu", marks=_HF),
         pytest.param(lambda f: _run(atv.scf.UHF("STO-3G", 5, 4, charge=1), f, "cpu"), id="UHF-cpu", marks=_HF),
         pytest.param(lambda f: _run(atv.scf.RKS("STO-3G", "PBE"), f, "cpu"), id="RKS-cpu", marks=_HF),
-        pytest.param(lambda f: _run(atv.semiempirical.AM1(), f, "cpu"), id="AM1-cpu", marks=_SQM),
+        pytest.param(lambda f: _run(atv.semiempirical.AM1(), f, "cpu", cutoff=14.0), id="AM1-cpu", marks=_SQM),
         pytest.param(lambda f: _run(atv.semiempirical.GFN0(), f, "cpu"), id="GFN0-cpu", marks=_SQM),
         pytest.param(lambda f: _run(atv.semiempirical.GFN1(), f, "cpu", cutoff=2.0), id="GFN1-cpu", marks=_SQM),
         pytest.param(lambda f: _run(atv.semiempirical.IPEA(), f, "cpu", cutoff=2.0), id="IPEA-cpu", marks=_SQM),
@@ -196,7 +196,7 @@ def _chain(box):
     "run",
     [
         pytest.param(lambda f: _run(atv.scf.RHF("STO-3G"), f, "cpu"), id="RHF-cpu", marks=_HF),
-        pytest.param(lambda f: _run(atv.semiempirical.AM1(), f, "cpu"), id="AM1-cpu", marks=_SQM),
+        pytest.param(lambda f: _run(atv.semiempirical.AM1(), f, "cpu", cutoff=14.0), id="AM1-cpu", marks=_SQM),
         pytest.param(lambda f: _run(atv.semiempirical.GFN2(), f, "cpu", cutoff=14.0), id="GFN2-cpu", marks=_SQM),
         pytest.param(_cuda_rhf, id="RHF-cuda", marks=_cuda("CudaRHF", "ATV_BUILD_HF")),
         pytest.param(_cuda_rks, id="RKS-cuda", marks=_cuda("CudaRKS", "ATV_BUILD_HF")),

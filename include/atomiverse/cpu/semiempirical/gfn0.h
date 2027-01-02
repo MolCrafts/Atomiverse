@@ -2,7 +2,6 @@
 /// @brief GFN0-xTB energy, analytic nuclear forces, and FD Hessian.
 #pragma once
 
-#include <array>
 #include <memory>
 #include <span>
 #include <string>
@@ -31,8 +30,9 @@ namespace ATV::cpu::semiempirical
 ///
 /// Standalone calls and private QM models own their lists. On a driver register
 /// a full list covering 40 Bohr with skin or extra reach for the inclusive endpoint.
-/// The list supplies molecular coordination, repulsion and short-range bonds.
-/// Coulomb, orbital screening and dispersion retain their own ranges.
+/// Every row must also cover the entire molecule, including partners beyond
+/// 40 Bohr. EEQ, orbital assembly and their derivatives use those same owners.
+/// Coordination, repulsion, short-range bonds and D4 retain their own cutoffs.
 ///
 /// Units on the public surface: energy [eV], positions [Å], forces [eV/Å].
 ///
@@ -93,7 +93,7 @@ class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Nei
 
     [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
-    /// @brief Inclusive interaction radius for molecular pairs.
+    /// @brief Minimum list radius for finite-range terms. EEQ also requires complete rows.
     /// @return Radius [Å], before conversion to the provider's length unit.
     [[nodiscard]] AccReal neighbor_cutoff() const override;
     [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override
@@ -108,7 +108,7 @@ class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Nei
     /// @brief Prepare a dedicated full list on the QM geometry.
     /// @param qm_ctx Private model with link atoms in electronic units.
     void prepare(const BuildContext& qm_ctx) override;
-    /// @brief Refresh the model list and evaluate the private geometry.
+    /// @brief Evaluate the current private geometry with its complete molecular rows.
     /// @param qm_ctx Model receiving energy [eV], charges [e] and requested forces [eV/Å].
     void evaluate(const LaunchContext& qm_ctx) override;
 
@@ -125,7 +125,6 @@ class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Nei
     double entropy_ = 0, internal_energy_ = 0;
     std::vector<double> eeq_lu_;
     std::vector<int> eeq_pivots_;
-    std::vector<std::array<double, 3>> residual_derivative_;
     struct Basis;
     std::shared_ptr<Basis> basis_;
     std::vector<double> gradient_, cn_gradient_, lambda_;

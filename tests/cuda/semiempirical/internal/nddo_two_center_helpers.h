@@ -5,6 +5,8 @@
 ///        tested source file) from it. Parameter: false = AM1, true = RM1.
 #pragma once
 
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_derivative.h"
 #include "atomiverse/cuda/frame/transfer.cuh"
@@ -43,7 +45,10 @@ class NddoTwoCenterFixture : public ::testing::TestWithParam<bool>
     std::array<double, na> x{0.0, 1.1, 0.0, 0.0, 0.2, 2.7, -0.8, 1.6};
     std::array<double, na> y{0.0, 0.0, 1.5, 0.0, 0.8, -0.4, 0.4, 2.2};
     std::array<double, na> z{0.0, 0.0, 0.0, -1.2, 1.3, 0.6, 2.1, -0.7};
-    std::array<ATV::StorageReal, na> hx{}, hy{}, hz{};
+    ATV::cpu::Frame reference{na};
+    ATV::cpu::Span<ATV::StorageReal> hx = reference.span(ATV::kAtom_x);
+    ATV::cpu::Span<ATV::StorageReal> hy = reference.span(ATV::kAtom_y);
+    ATV::cpu::Span<ATV::StorageReal> hz = reference.span(ATV::kAtom_z);
     std::array<gpu::NDDOAtom, na> descriptors{};
     std::vector<double> density, spin, hcore, packed_p, packed_spin, packed_h;
     cudaStream_t stream = nullptr;
@@ -57,6 +62,7 @@ class NddoTwoCenterFixture : public ::testing::TestWithParam<bool>
 
     void upload_geometry()
     {
+        bool finite = true;
         for (int i = 0; i < na; ++i)
         {
             // Compare the same represented coordinates in storage-float builds.
@@ -66,7 +72,14 @@ class NddoTwoCenterFixture : public ::testing::TestWithParam<bool>
             x[i] = hx[i];
             y[i] = hy[i];
             z[i] = hz[i];
+            finite = finite && std::isfinite(x[i]) && std::isfinite(y[i]) && std::isfinite(z[i]);
         }
+        // Non-finite inputs exercise device error reporting only. Discard
+        // the old rows and prepare the CPU reference again on retry.
+        if (finite)
+            system.neighbors.prepare(reference);
+        else
+            system.neighbors = {};
         ASSERT_EQ(cudaMemcpyAsync(dx, x.data(), sizeof(x), cudaMemcpyHostToDevice, stream), cudaSuccess);
         ASSERT_EQ(cudaMemcpyAsync(dy, y.data(), sizeof(y), cudaMemcpyHostToDevice, stream), cudaSuccess);
         ASSERT_EQ(cudaMemcpyAsync(dz, z.data(), sizeof(z), cudaMemcpyHostToDevice, stream), cudaSuccess);
@@ -82,6 +95,7 @@ class NddoTwoCenterFixture : public ::testing::TestWithParam<bool>
             const auto* p =
                 GetParam() ? ATV::semiempirical::rm1_parameter(zs[i]) : ATV::semiempirical::am1_parameter(zs[i]);
             ASSERT_NE(p, nullptr);
+            reference.span(ATV::kAtom_atomic_number)[i] = zs[i];
             cpu::NDDOAtom a;
             a.atomic_number = zs[i];
             a.first_ao = first;
@@ -150,15 +164,7 @@ class NddoTwoCenterFixture : public ::testing::TestWithParam<bool>
         ASSERT_EQ(cudaMemcpyAsync(ds, spin.data(), nn * sizeof(double), cudaMemcpyHostToDevice, stream), cudaSuccess);
         ASSERT_EQ(cudaMemcpyAsync(dh, hcore.data(), nn * sizeof(double), cudaMemcpyHostToDevice, stream), cudaSuccess);
         upload_geometry();
-        ATV::cpu::Frame host(na);
-        for (int i = 0; i < na; ++i)
-        {
-            host.span(ATV::kAtom_atomic_number)[i] = zs[i];
-            host.span(ATV::kAtom_x)[i] = hx[i];
-            host.span(ATV::kAtom_y)[i] = hy[i];
-            host.span(ATV::kAtom_z)[i] = hz[i];
-        }
-        auto frame = ATV::cpu::to_cuda(host);
+        auto frame = ATV::cpu::to_cuda(reference);
         ATV::cuda::Context ctx{};
         ctx.stream = stream;
         gpu::NddoNeighbors neighbors;

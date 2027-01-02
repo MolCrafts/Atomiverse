@@ -43,6 +43,8 @@ class ExternalTerm : public ScfTerm
     }
 
   protected:
+    Potential& potential() { return potential_; }
+
     // dE/dR = (population - valence) grad V. The orbital space already
     // includes the external shift in the overlap derivative.
     template <class Gradient>
@@ -52,8 +54,8 @@ class ExternalTerm : public ScfTerm
         for (std::size_t s = 0; s < in.charge.size(); ++s)
         {
             const int a = basis_.site_atom[s];
-            const auto& g = gradient(a);
             const double q = in.charge[s];
+            const auto& g = gradient(a, q);
             const double derivative[3] = {q * g[0], q * g[1], q * g[2]};
             if (out.force)
             {
@@ -82,7 +84,7 @@ class FieldTerm final : public ExternalTerm<std::vector<double>>
 
     void add_gradient(const ScfPopulations& in, const ScfGradient& out) const override
     {
-        add_field_gradient(in, out, [this](int) -> const auto& { return field_; }, x_, y_, z_);
+        add_field_gradient(in, out, [this](int, double) -> const auto& { return field_; }, x_, y_, z_);
     }
 
   private:
@@ -114,7 +116,7 @@ class SampledTerm final : public ExternalTerm<std::span<const StorageReal>>
 
     void add_gradient(const ScfPopulations& in, const ScfGradient& out) const override
     {
-        add_field_gradient(in, out, [this](int a) -> const auto& { return gradient_[a]; }, x_, y_, z_);
+        add_field_gradient(in, out, [this](int a, double) -> const auto& { return gradient_[a]; }, x_, y_, z_);
     }
 
   private:

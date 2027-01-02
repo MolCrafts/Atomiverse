@@ -74,6 +74,12 @@ def _dftb2_field():
     return method
 
 
+def _dftb2_point_charges():
+    method = dftb2("cluster")
+    method.set_point_charges([[2.7, -0.55, 1.2], [-1.4, 2.1, -0.85]], [0.4, -0.3])
+    return method
+
+
 def _dftb2_external_potential(frame, want):
     # Resample the laboratory potential [eV] at every displaced geometry [Å].
     x, y, z = (frame["atoms"][axis] for axis in "xyz")
@@ -258,6 +264,7 @@ METHODS = [
     Method("dftb2-shell-scc", water, evaluator(dftb2_shell_scc), _ISOLATED, (_SQM,)),
     # Axial strains keep the laboratory field fixed when the cell is put in triangular form.
     Method("dftb2-external-potential", water_box, _dftb2_external_potential, frozenset({FORCE, STRESS}), (_SQM,), strain="axes"),
+    Method("dftb2-point-charges", water_box, evaluator(_dftb2_point_charges), frozenset({FORCE, STRESS}), (_SQM,), strain="axes"),
     Method("dftb2-field", water_box, evaluator(_dftb2_field), frozenset({FORCE, STRESS}), (_SQM,), strain="axes"),
     Method("dftb2-spin-fermi", _tilted_methylene, evaluator(_dftb2_spin_fermi), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-onsite", water, evaluator(dftb2_onsite), _ISOLATED, (_SQM,)),

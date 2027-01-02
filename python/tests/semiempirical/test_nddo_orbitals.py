@@ -12,6 +12,25 @@ import atomiverse as atv
 from _semiempirical import _BOX_MOPAC, _c2v_water_coords, _gfn_frame, _make_h2_frame, _make_water_frame
 
 
+@pytest.mark.parametrize("name", ["AM1", "RM1", "MNDO", "PM3"])
+def test_nddo_mounted_neighbors_follow_the_geometry(name):
+    frame = _make_h2_frame(0.74)
+    method = getattr(atv.semiempirical, name)()
+    with pytest.raises(RuntimeError, match="NeighborList"):
+        atv.Evaluate(units="metal").set_evaluator(method).run(frame)
+
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(0.8, 0.3))
+    driver.set_evaluator(method).run(frame)
+    assert method.last_result().converged
+    # Still in the skin, outside the supported cutoff.
+    frame["atoms"]["z"][1] = 0.9
+    with pytest.raises(RuntimeError, match="NeighborList"):
+        driver.run(frame)
+    frame["atoms"]["z"][1] = 0.76
+    driver.run(frame)
+    assert method.last_result().converged
+
+
 class TestNddoOrbitals:
     @pytest.mark.parametrize("name", ["AM1", "RM1", "MNDO", "PM3"])
     def test_restricted_snapshots_keep_ev_and_own_their_arrays(self, name):
@@ -142,13 +161,16 @@ class TestNddoOrbitals:
         forced = method.last_result()
         assert forced.alpha_density_matrix.shape == forced.beta_density_matrix.shape == (1, 1)
         assert np.isnan(result.alpha_homo_lumo_gap_ev) and np.isnan(result.beta_homo_lumo_gap_ev)
-        atv.Evaluate(units="metal").set_evaluator(method).run(frame)
+        driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
+        driver.set_evaluator(method).run(frame)
         mounted = method.last_result()
         assert mounted.converged and mounted.total_energy_ev == frame.meta["energy"]
         np.testing.assert_array_equal(mounted.alpha_occupations, [1])
         np.testing.assert_array_equal(mounted.beta_occupations, [0])
+        invalid = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
+        invalid.set_evaluator(atv.semiempirical.AM1(multiplicity=3))
         with pytest.raises(RuntimeError, match="spin electron count"):
-            atv.Evaluate(units="metal").set_evaluator(atv.semiempirical.AM1(multiplicity=3)).run(frame)
+            invalid.run(frame)
 
 
 def _methylene_frame():
@@ -166,6 +188,7 @@ def test_am1_triplet_md_continues_across_calls():
         frame = _methylene_frame()
         method = atv.semiempirical.AM1(multiplicity=3)
         driver = atv.md.MD(units="metal")
+        driver.set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))
         driver.set_integrator(atv.md.integrator.VelocityVerlet(0.00001))  # 0.01 fs
         driver.set_evaluator(method)
         for steps in chunks:
@@ -190,6 +213,7 @@ def test_am1_triplet_minimize_commits_lower_energy_step():
     method = atv.semiempirical.AM1(multiplicity=3)
     initial = method.calc_energy(frame).total_energy_ev
     driver = atv.minimizer.Minimize(units="metal")
+    driver.set_neighbor(atv.neighbor.NeighborList(3.0, 0.3))
     driver.set_optimizer(atv.minimizer.SteepestDescent(1e-7, device="cpu"))
     driver.set_evaluator(method)
     driver.add_criterion(atv.minimizer.ForceConverged())

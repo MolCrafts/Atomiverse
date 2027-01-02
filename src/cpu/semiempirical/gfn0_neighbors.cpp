@@ -1,9 +1,7 @@
 /// @file src/cpu/semiempirical/gfn0_neighbors.cpp
 /// @brief GFN0 molecular neighbor lists, finite-range interactions and coordination response.
-#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
-#include "atomiverse/cpu/communication/comm.h"
-#include "atomiverse/cpu/frame/pbc.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/scf/dftd4.h"
 #include "atomiverse/cpu/semiempirical/internal/gfn0_pairs.h"
 #include "gfn0_basis.h"
@@ -134,7 +132,13 @@ double srb_energy(const std::vector<const Gfn0Element*>& el, const Gfn0Pairs& pa
 
 AccReal GFN0::neighbor_cutoff() const { return kInteractionRadius; }
 
-std::optional<double> GFN0::native_neighbor_cutoff_(Frame& /*frame*/) const { return kCandidateRadius; }
+std::optional<double> GFN0::native_neighbor_cutoff_(Frame& frame) const
+{
+    if (frame.nlocal() < 1)
+        throw std::invalid_argument("GFN0: empty frame");
+    const cpu::internal::OpenPositions open(frame);
+    return std::max(kCandidateRadius, molecular_cutoff_(frame, "GFN0"));
+}
 
 void GFN0::build(const BuildContext& ctx)
 {
@@ -149,24 +153,19 @@ void GFN0::prepare(const BuildContext& qm_ctx)
 {
     clear_results_();
     initialize_(qm_ctx.frame);
-    basis_->qm = std::make_unique<Basis::QmPairs>(qm_ctx.frame, kCandidateRadius);
+    // Complete topology survives arbitrary motion. Only the owned coordinates
+    // in compute_ enter distances, even for a model that expands after prepare.
+    basis_->qm.emplace(true, qm_ctx.frame, nullptr, kCandidateRadius);
+    basis_->qm->context()->runtime.units = units::UnitSystem::electronic();
 }
 
 void GFN0::evaluate(const LaunchContext& qm_ctx)
 {
     clear_results_();
     auto& frame = qm_ctx.frame;
-    if (!basis_ || !basis_->qm || frame.nlocal() != basis_->qm->model.context().frame.nlocal())
+    if (!basis_ || !basis_->qm || frame.nlocal() != basis_->qm->context()->frame.nlocal())
         throw std::invalid_argument("GFN0: prepare the private QM model before evaluation");
-    const auto local = basis_->qm->model.context();
-    local.frame.box = frame.box;
-    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
-        std::copy_n(frame.span(key).data(), frame.nlocal(), local.frame.span(key).data());
-    std::fill_n(local.frame.span(kAtom_image).data(), 3 * frame.nlocal(), ImageInt{0});
-    md::wrap_owned(local.frame, frame.nlocal());
-    local.runtime.md.comm->borders(local);
-    basis_->qm->neighbor.launch(local);
-    compute_(frame, local, qm_ctx.forces_requested);
+    compute_(frame, *basis_->qm->context(), qm_ctx.forces_requested);
 }
 
 double GFN0::Basis::energy(GFN0& method, const LaunchContext& ctx, bool want_grad)
@@ -175,6 +174,8 @@ double GFN0::Basis::energy(GFN0& method, const LaunchContext& ctx, bool want_gra
     const auto* parent = ctx.runtime.exec.inherited_units;
     const double reach = method.cutoff_conversion(parent ? *parent : ctx.runtime.units)(method.neighbor_cutoff());
     const Gfn0Pairs pairs(ctx, reach, xyz, seen);
+    const auto n = xyz.size();
+    const Rows rows(ctx, std::span(partners).first(n * (n - 1)), std::span(seen).first(n), "GFN0");
     const int n_at = static_cast<int>(numbers.size());
     const int chrg = method.charge();
     const auto filling = resolve_shells(chrg, method.multiplicity());
@@ -183,7 +184,7 @@ double GFN0::Basis::energy(GFN0& method, const LaunchContext& ctx, bool want_gra
         grad.assign(static_cast<std::size_t>(n_at), Grad3{});
     const auto counts = std::span(cn).first(n_at);
     coordination_numbers(elements, pairs, counts, want_grad, cap);
-    const double e_ies = eeq_charges(method, want_grad);
+    const double e_ies = eeq_charges(method, rows, want_grad);
     const double e_rep = repulsion_energy(elements, pairs, want_grad, grad);
     const double e_srb = srb_energy(elements, pairs, counts, want_grad, std::span(srb).first(n_at), grad);
 
@@ -214,9 +215,10 @@ double GFN0::Basis::energy(GFN0& method, const LaunchContext& ctx, bool want_gra
 
     const auto qat = method.last_charges();
     shift_levels(qat);
-    const double e_h0 = eht_energy(method, filling, want_grad);
+    const double e_h0 = eht_energy(method, rows, filling, want_grad);
     if (want_grad)
     {
+        eeq_gradient(rows, qat, method.lambda_);
         // J dq = dx - dJ q. The band adjoint contributes lambda^T dx,
         // electrostatics -q^T dx. Contract the capped counts in reverse:
         // one weight per atom, then one scatter per bond, O(N + list size).

@@ -5,6 +5,7 @@
 #include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/linalg/eigen_solver.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/semiempirical/dftb0.cuh"
 #include "atomiverse/semiempirical/internal/dftb0_density.h"
 #include "dftb_pairs.cuh"
@@ -21,6 +22,31 @@ namespace
 {
 using namespace cpu::semiempirical::basis_data;
 using namespace internal::sk;
+
+// Each warp visits one partner slot across the neighboring clusters.
+// Use the original atom order for the directed SK tables and gradient sign.
+template <bool Gradient>
+__global__ void pairs(PairList list, Frame::Atoms atoms, Box box, int count, const Site* sites, const Table* tables,
+                      const double* data, int n, double* h, double* s, double* terms, Bond* bonds, int* error,
+                      unsigned char* needed)
+{
+    const int slot = blockIdx.x / 8;
+    const int a = list.cl_orig_index[slot];
+    if (a < 0)
+        return;
+    const int ci = slot / kNeighborClusterSize;
+    const int j = blockIdx.x % 8 * 4 + threadIdx.x / 32;
+    for (int p = list.cl_row_ptr[ci]; p < list.cl_row_ptr[ci + 1]; ++p)
+    {
+        if (!(cluster_mask_jbits(list.cl_mask, p, slot % kNeighborClusterSize) & (1u << j)))
+            continue;
+        const int b = list.cl_orig_index[list.cl_col_idx[p] * kNeighborClusterSize + j];
+        if (a < b)
+            bond<Gradient>(atoms, box, a, b, a * count + b, sites, tables, data, n, h, s, terms, bonds, error, nullptr,
+                           needed);
+    }
+}
+
 __global__ void check_solution(int n, int occ, const double* eps, const double* hc, const double* sc,
                                const double* metric, double* terms, int* status)
 {
@@ -39,11 +65,53 @@ __global__ void check_solution(int n, int occ, const double* eps, const double* 
 
 using ATV::semiempirical::internal::Dftb0Density;
 
-__global__ void residual(Dftb0Density d, const double* h, const double* s, double* sc, double* low, double* r)
+constexpr int threads = 128;
+// A warp of residual outputs shares one list across all occupied states.
+// Compact only columns with a nonzero H or S entry in these rows.
+constexpr int row_tile = 32;
+__global__ void active_columns(int n, const double* h, const double* s, int* lists)
 {
-    int id = blockIdx.x * blockDim.x + threadIdx.x;
-    if (id < d.n * d.occ)
-        d.residual(id, h, s, sc, low, r);
+    using Scan = cub::BlockScan<int, threads>;
+    __shared__ Scan::TempStorage temp;
+    int first = blockIdx.x * row_tile;
+    int* list = lists + blockIdx.x * (n + 1);
+    int count = 0;
+    for (int base = 0; base < n; base += threads)
+    {
+        int col = base + threadIdx.x;
+        int active = 0;
+        if (col < n)
+        {
+            for (int i = first; i < min(first + row_tile, n); ++i)
+            {
+                if (h[i + n * col] != 0 || s[i + n * col] != 0)
+                {
+                    active = 1;
+                    break;
+                }
+            }
+        }
+        int offset = 0;
+        int total = 0;
+        Scan(temp).ExclusiveSum(active, offset, total);
+        if (active)
+            list[1 + count + offset] = col;
+        count += total;
+        __syncthreads();
+    }
+    if (!threadIdx.x)
+        list[0] = count;
+}
+
+__global__ void residual(Dftb0Density d, const double* h, const double* s, double* sc, double* low, double* r,
+                         const int* lists)
+{
+    int row = blockIdx.x * blockDim.x + threadIdx.x;
+    if (row < d.n)
+    {
+        const int* list = lists + (row / row_tile) * (d.n + 1);
+        d.residual(row + blockIdx.y * d.n, h, s, sc, low, r, list + 1, list[0]);
+    }
 }
 
 __global__ void correction(Dftb0Density d, const double* sc, const double* low, const double* r, double* x, double* y)
@@ -53,17 +121,22 @@ __global__ void correction(Dftb0Density d, const double* sc, const double* low, 
         d.correction(id, sc, low, r, x, y);
 }
 
-__global__ void contract(Dftb0Density d, const double* cx, const double* cy, double* p, double* w)
+__global__ void contract(Dftb0Density d, const double* cx, const double* cy, double* p, double* w,
+                         const unsigned char* needed)
 {
     int id = blockIdx.x * blockDim.x + threadIdx.x;
-    if (id < d.n * d.n)
+    if (id < d.n * d.n && (needed[id] || id % d.n == id / d.n))
         d.contract(id, cx, cy, p, w);
 }
 
-__global__ void observables(int count, const Site* sites, int n, const double* density, const double* overlap,
-                            const Bond* bonds, double* q, Bond* force, int* error)
+__global__ void observables(PairList list, int count, const Site* sites, int n, const double* density,
+                            const double* overlap, const Bond* bonds, double* q, Bond* force, int* error)
 {
-    int a = blockIdx.x;
+    const int slot = blockIdx.x;
+    const int a = list.cl_orig_index[slot];
+    if (a < 0)
+        return;
+    const int ci = slot / kNeighborClusterSize;
     Site site = sites[a];
     double pop = 0;
     for (int j = threadIdx.x; j < n; j += blockDim.x)
@@ -71,7 +144,11 @@ __global__ void observables(int count, const Site* sites, int n, const double* d
         for (int i = 0; i < site.count; i++)
         {
             int index = site.first + i + n * j;
-            pop += density[index] * overlap[index];
+            if (overlap[index] != 0.)
+            {
+                const int row = site.first + i;
+                pop += density[min(row, j) + n * max(row, j)] * overlap[index];
+            }
         }
     }
     using Reduce = cub::BlockReduce<double, 128>;
@@ -88,8 +165,13 @@ __global__ void observables(int count, const Site* sites, int n, const double* d
     for (int k = 0; k < 3; k++)
     {
         double f = 0;
-        for (int b = threadIdx.x; b < count; b += blockDim.x)
+        const int j = threadIdx.x % kNeighborClusterSize;
+        for (int p = list.cl_row_ptr[ci] + threadIdx.x / kNeighborClusterSize; p < list.cl_row_ptr[ci + 1];
+             p += blockDim.x / kNeighborClusterSize)
         {
+            if (!(cluster_mask_jbits(list.cl_mask, p, slot % kNeighborClusterSize) & (1u << j)))
+                continue;
+            const int b = list.cl_orig_index[list.cl_col_idx[p] * kNeighborClusterSize + j];
             if (b > a)
                 f += bonds[a * count + b].f[k];
             if (b < a)
@@ -138,6 +220,9 @@ struct DFTB0::Workspace
     cublasHandle_t blas{};
     cusolverDnHandle_t solver{};
     linalg::EigenSolver eigen;
+    thrust::device_vector<double> divide_conquer;
+    thrust::device_vector<int> columns;
+    thrust::device_vector<unsigned char> needed;
     thrust::device_vector<Site> sites;
     thrust::device_vector<Table> tables;
     thrust::device_vector<double> data, storage;
@@ -158,7 +243,7 @@ struct DFTB0::Workspace
             cublasDestroy(blas);
     }
 
-    void prepare(const BuildContext& ctx)
+    void prepare(const BuildContext& ctx, bool standalone_forces)
     {
         stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         count = ctx.frame.n_local();
@@ -191,7 +276,7 @@ struct DFTB0::Workspace
         pack_mio(index, packed);
         tables = index;
         data = packed;
-        // Failure code, Cholesky status, then the two eigensolver words.
+        // Failure code, Cholesky status, then the eigensolver status.
         status.resize(4);
         force.resize(count);
         bonds.resize(count * count);
@@ -217,7 +302,22 @@ struct DFTB0::Workspace
         DFTB_CHECK(cublasSetWorkspace(blas, blas_work.data().get(), blas_work.size()));
         DFTB_CHECK(cusolverDnCreate(&solver));
         DFTB_CHECK(cusolverDnSetStream(solver, stream));
-        eigen.build(n, stream);
+        // A single, non-iterative force call can use divide and conquer.
+        // The library reads a norm on the host for large matrices. A driver
+        // loop instead needs the resident solver, including in graph capture.
+        if (standalone_forces && n > linalg::EigenSolver::library_limit)
+        {
+            int size = 0;
+            DFTB_CHECK(cusolverDnDsyevd_bufferSize(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, a, n,
+                                                   eps, &size));
+            divide_conquer.resize(size);
+        }
+        else
+        {
+            eigen.build(n, stream);
+        }
+        columns.resize((n + row_tile - 1) / row_tile * (n + 1));
+        needed.resize(nn);
         ATV_CUDA_CHECK(cub::DeviceReduce::Sum(nullptr, bytes, terms, energy, count * count + occ, stream));
         scratch.resize(bytes);
     }
@@ -225,11 +325,24 @@ struct DFTB0::Workspace
 
 DFTB0::DFTB0() = default;
 DFTB0::~DFTB0() = default;
+double DFTB0::neighbor_cutoff() const
+{
+    double reach = 0;
+    for (const auto& t : kMioSkPairs)
+        reach = std::max({reach, t.rep_cutoff_bohr, t.grid_dist_bohr * t.n_grid + kMioSk_distFudge_Bohr});
+    return reach * units::kBohrInAngstrom;
+}
+
 void DFTB0::build(const BuildContext& ctx)
 {
     clear_results_();
+    const auto* list = ctx.runtime.md.pair_list;
+    if (!list || !(list->cutoff >= neighbor_cutoff()))
+        throw std::invalid_argument("CUDA DFTB0: register a NeighborList covering the mio tables");
+    if (ctx.frame.row_counts || ctx.frame.n_local() != ctx.frame.n_atoms())
+        throw std::invalid_argument("CUDA DFTB0 requires one device with all atoms");
     work_ = std::make_unique<Workspace>();
-    work_->prepare(ctx);
+    work_->prepare(ctx, !mutable_standalone_forces_().empty());
 }
 void DFTB0::destroy(const DestroyContext& /*ctx*/) { work_.reset(); }
 
@@ -246,14 +359,20 @@ void DFTB0::launch(const LaunchContext& ctx)
     auto* tables = d.tables.data().get();
     auto* data = d.data.data().get();
     auto* bonds = d.bonds.data().get();
+    auto* needed = d.needed.data().get();
+    ATV_CUDA_CHECK(cudaMemsetAsync(needed, 0, d.needed.size(), stream));
     int blocks = (m + 127) / 128;
-    int tiles = (m * m + 3) / 4;
+    const auto* list = ctx.runtime.md.pair_list;
+    if (!list || !list->cl_row_ptr || !list->cl_mask || list->num_clusters != (m + 31) / 32)
+        throw std::runtime_error("CUDA DFTB0: rebuild the cluster neighbor list");
+    const int slots = list->num_clusters * kNeighborClusterSize;
+    const int tiles = slots * 8;
     ATV_CUDA_CHECK(cudaMemsetAsync(d.h, 0, bytes, stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(d.s, 0, bytes, stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(d.terms, 0, m * m * sizeof(double), stream));
     diagonal<<<blocks, 128, 0, stream>>>(f.atoms, m, sites, n, d.h, d.s, status);
-    pairs<false><<<tiles, 128, 0, stream>>>(f.atoms, ctx.runtime.host_box, m, sites, tables, data, n, d.h, d.s, d.terms,
-                                            nullptr, status);
+    pairs<false><<<tiles, 128, 0, stream>>>(*list, f.atoms, ctx.runtime.host_box, m, sites, tables, data, n, d.h, d.s,
+                                            d.terms, nullptr, status, needed);
 
     // Reduce to L^-1 H L^-T, retaining both inputs for the residual.
     ATV_CUDA_CHECK(cudaMemcpyAsync(d.l, d.s, bytes, cudaMemcpyDeviceToDevice, stream));
@@ -269,7 +388,19 @@ void DFTB0::launch(const LaunchContext& ctx)
     solve(d.a, CUBLAS_SIDE_LEFT, CUBLAS_OP_N);
     solve(d.a, CUBLAS_SIDE_RIGHT, CUBLAS_OP_T);
     double* c = d.c;
-    d.eigen.launch(n, d.a, c, d.eps, stream, status + 2);
+    double* r = d.a;
+    if (d.divide_conquer.empty())
+    {
+        d.eigen.launch(n, d.a, c, d.eps, stream, status + 2);
+    }
+    else
+    {
+        // The in-place solve leaves the other matrix free for the residual.
+        std::swap(c, r);
+        DFTB_CHECK(cusolverDnDsyevd(d.solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, c, n, d.eps,
+                                    d.divide_conquer.data().get(), static_cast<int>(d.divide_conquer.size()),
+                                    status + 2));
+    }
     solve(c, CUBLAS_SIDE_LEFT, CUBLAS_OP_T);
     auto product = [&](cublasOperation_t left, cublasOperation_t right, int cols, int k, const double* alpha, double* x,
                        double* y, double* z) {
@@ -288,18 +419,20 @@ void DFTB0::launch(const LaunchContext& ctx)
     {
         // Reuse the metric and the solved matrix after validation.
         Dftb0Density density{n, d.occ, c, d.eps};
-        double* r = d.a;
         int blocks = (n * d.occ + 127) / 128;
-        residual<<<blocks, 128, 0, stream>>>(density, d.h, d.s, d.l, d.scaled, r);
+        auto* columns = d.columns.data().get();
+        active_columns<<<(n + row_tile - 1) / row_tile, threads, 0, stream>>>(n, d.h, d.s, columns);
+        const dim3 grid((n + threads - 1) / threads, d.occ);
+        residual<<<grid, threads, 0, stream>>>(density, d.h, d.s, d.l, d.scaled, r, columns);
         correction<<<blocks, 128, 0, stream>>>(density, d.l, d.scaled, r, d.p, d.w);
         product(CUBLAS_OP_N, CUBLAS_OP_N, d.occ, n, &one, c, d.p, d.l);
         product(CUBLAS_OP_N, CUBLAS_OP_N, d.occ, n, &one, c, d.w, d.scaled);
-        contract<<<(n * n + 127) / 128, 128, 0, stream>>>(density, d.l, d.scaled, d.p, d.w);
-        pairs<true><<<tiles, 128, 0, stream>>>(f.atoms, ctx.runtime.host_box, m, sites, tables, data, n, d.p, d.w,
-                                               nullptr, bonds, status);
+        contract<<<(n * n + 127) / 128, 128, 0, stream>>>(density, d.l, d.scaled, d.p, d.w, needed);
+        pairs<true><<<tiles, 128, 0, stream>>>(*list, f.atoms, ctx.runtime.host_box, m, sites, tables, data, n, d.p,
+                                               d.w, nullptr, bonds, status, needed);
     }
-    observables<<<m, 128, 0, stream>>>(m, sites, n, d.p, d.s, ctx.forces_requested ? bonds : nullptr, d.q,
-                                       d.force.data().get(), status);
+    observables<<<slots, 128, 0, stream>>>(*list, m, sites, n, d.p, d.s, ctx.forces_requested ? bonds : nullptr, d.q,
+                                           d.force.data().get(), status);
     publish<<<blocks, 128, 0, stream>>>(f.atoms, f.force_fault, ctx.energy_requested ? f.scalars : nullptr, m, d.energy,
                                         d.q, ctx.forces_requested ? d.force.data().get() : nullptr, status);
     ATV_CUDA_CHECK(cudaGetLastError());

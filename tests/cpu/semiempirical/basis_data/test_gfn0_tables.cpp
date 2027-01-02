@@ -38,7 +38,7 @@ TEST(Gfn0Tables, HalogensHaveSevenElectronsAndValenceCoupling)
     for (const auto& ref : halogens)
     {
         SCOPED_TRACE(ref.z);
-        const auto row = std::ranges::find(kGfn0Elements, ref.z, &Gfn0Element::z);
+        const auto* const row = std::ranges::find(kGfn0Elements, ref.z, &Gfn0Element::z);
         ASSERT_NE(row, std::end(kGfn0Elements));
         ASSERT_EQ(row->n_shell, ref.z == 9 ? 2 : 3);
         for (int l = 0; l < row->n_shell; ++l)

@@ -19,7 +19,7 @@ void DFTB2::finish_charges(const Frame& f, bool lattice_bc)
     if (!lattice_bc)
     {
         // Save the continuous geometry in Å before restoring the caller's images and units.
-        // Charge derivatives and electrostatic potential share this snapshot.
+        // Charge derivatives and electrostatic potential samples share this snapshot.
         if (!w.molecular_frame.has_value())
             throw std::logic_error("DFTB2: molecular geometry storage was not prepared");
         auto& snapshot = *w.molecular_frame;

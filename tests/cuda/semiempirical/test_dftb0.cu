@@ -43,11 +43,12 @@ TEST(DFTB0, ForcesMatchCpuForDirectedSpAndPp)
             check(kAtom_fz, "fz");
         }
     };
-    for (int count : {1, 6})
+    // Eleven waters cross a 32-atom neighbor cluster and leave a partial residual tile.
+    for (int count : {1, 6, 7, 11})
     {
         auto water = qm::make_water();
         cpu::Frame f(count * 3);
-        f.box = cpu::Box::cubic(30);
+        f.box = cpu::Box::cubic(count > 6 ? 60 : 30);
         for (int i = 0; i < 3 * count; i++)
         {
             f.span(kAtom_atomic_number)[i] = water.span(kAtom_atomic_number)[i % 3];
@@ -114,8 +115,7 @@ TEST(DFTB0, RunRejectsInvalidGeometryAndBasis)
 
 TEST(DFTB0, ForcesRejectSingularOverlapWithoutPublishing)
 {
-    // Above 32 AOs the shared solver leaves the cuSOLVER path. The first
-    // two H sites have unit mio overlap despite their nonzero separation.
+    // The first two H sites have unit mio overlap despite their nonzero separation.
     cpu::Frame f(34);
     f.box = cpu::Box::cubic(80);
     for (int i = 0; i < f.nlocal(); ++i)
@@ -140,4 +140,27 @@ TEST(DFTB0, ForcesRejectSingularOverlapWithoutPublishing)
     method.calc_forces(f);
     EXPECT_TRUE(std::isfinite(method.last_energy()));
     EXPECT_EQ(method.last_charges().size(), 34);
+}
+
+TEST(DFTB0, CalcForcesPublishesTiltedCarbonMonoxide)
+{
+    // DFTB+ 26.1 results.tag, SCC=No, mio-1-1 C:p O:p, PrintForces=Yes.
+    // GEN in Å: C at the origin, O at (1.20, 0.15, 0). Match the GEN Bohr.
+    constexpr double scale = units::kBohrInAngstrom / 0.529177249;
+    auto f = qm::make_h2(1.2 * scale);
+    f.span(kAtom_atomic_number)[0] = 6;
+    f.span(kAtom_atomic_number)[1] = 8;
+    f.span(kAtom_y)[1] = 0.15 * scale;
+    DFTB0 method;
+    method.calc_forces(f);
+    EXPECT_NEAR(method.last_energy(), -5.02707250228732 * units::kHartreeInEv, 1e-6);
+    ASSERT_EQ(method.last_charges().size(), 2u);
+    for (int i = 0; i < 2; ++i)
+    {
+        const double sign = i == 0 ? 1. : -1.;
+        EXPECT_NEAR(method.last_charges()[i], sign * 0.172102622283331, 1e-7);
+        EXPECT_NEAR(f.span(kAtom_fx)[i], sign * 0.183901804021031 * units::kHartreePerBohrInEvPerAngstrom, 1e-5);
+        EXPECT_NEAR(f.span(kAtom_fy)[i], sign * 0.0229877242053466 * units::kHartreePerBohrInEvPerAngstrom, 1e-5);
+        EXPECT_NEAR(f.span(kAtom_fz)[i], 0., 1e-5);
+    }
 }

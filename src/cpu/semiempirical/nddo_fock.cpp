@@ -352,7 +352,7 @@ bool NDDOFockBuilder::cache_two_center(const NDDOSystem& system, const StorageRe
     release_two_center();
     internal::NddoPairs pairs(system, sp_x, sp_y, sp_z);
     const int n_atoms = static_cast<int>(system.atoms.size());
-    const std::size_t n_pairs = static_cast<std::size_t>(n_atoms) * (n_atoms > 0 ? n_atoms - 1 : 0) / 2;
+    const std::size_t n_pairs = pairs.size();
     pair_offset_.resize(n_pairs + 1);
     std::size_t total = 0;
     std::size_t p = 0;
