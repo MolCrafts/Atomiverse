@@ -168,6 +168,7 @@ semiempirical.gfn1-alpb,semiempirical/gfn1-alpb,xtb,--variant peptide --size 120
 semiempirical.gfn1-br-i,semiempirical/gfn1-molecular-bromine-and-iodine,xtb,--size 13 --threads 1
 semiempirical.gfn1-dipole,semiempirical/gfn1-molecular-dipole,tblite,--variant peptide --size 16 --threads 1
 semiempirical.gfn1-gbsa,semiempirical/gfn1-gbsa,xtb,--variant peptide --size 144 --threads 1
+semiempirical.gfn1-open-shell,semiempirical/gfn1-integer-open-shells,xtb,--variant peptide --size 12 --threads 1
 semiempirical.gfn1-periodic,semiempirical/gfn1-periodic,tblite,--size 4 --threads 1
 semiempirical.gfn1-stress,semiempirical/gfn1-periodic-stress,tblite,--size 5 --threads 1
 semiempirical.gfn1-wiberg,semiempirical/gfn1-wiberg-bond-orders,xtb,--variant polyene --size 220 --threads 1

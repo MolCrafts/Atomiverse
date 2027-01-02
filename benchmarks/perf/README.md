@@ -519,6 +519,7 @@ thread).
 | `semiempirical.gfn1-gbsa-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `peptide` | Aqueous GBSA forces on polyglycine. `--size` counts residues. Check the shell residual, total energy and solvent contribution. |
 | `semiempirical.gfn1-orbitals-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `polyene` | SCC and analytic forces. `--size` counts double bonds. Check the level count, shell residual and frontier gap. |
 | `semiempirical.gfn1-wiberg-cpu` | `semiempirical/gfn1_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `polyene` | Energy and Wiberg bond orders at 300 K. `--size` counts double bonds. Check the shell residual and terminal C=C order. |
+| `semiempirical.gfn1-wiberg-cuda` | `semiempirical/gfn1_cuda.cu` | CUDA, SEMIEMPIRICAL, EVALUATE, FP64 | `polyene` | Energy and Wiberg bond orders on the same chain at 300 K. |
 | `semiempirical.gfn2-alpb-cpu` | `semiempirical/gfn2_alpb_cpu.cpp` | SEMIEMPIRICAL, EVALUATE, FP64 | `peptide` | Aqueous polyglycine forces. `--size` counts residues. Check the SCC residual, total energy and solvent contribution. |
 | `semiempirical.gfn2-matrices-cpu` | `semiempirical/gfn2_matrices_cpu.cpp` | SEMIEMPIRICAL, FP64 | `polyene` | GFN2 energy and both AO matrices at 0 K. Check the SCC residual and electron count from the density and overlap. |
 | `semiempirical.gfn2-orbitals-cpu` | `semiempirical/gfn2_orbitals_cpu.cpp` | SEMIEMPIRICAL, FP64 | `polyene` | GFN2 energy and orbital spectrum at 0 K. Check the orbital and electron counts, SCC residual and frontier gap. |
@@ -617,6 +618,31 @@ used the Python GFN1-xTB calculator in tblite 0.8.0 with accuracy 0.0001,
 warm-up took 62.1394 s for Atomiverse and 103.9610 s for tblite (1.67 times
 as fast). Each used one active thread with CPU time above 99.8% of wall time.
 All 777924 matrix entries agreed within 2.66e-10.
+
+On an AMD EPYC 9655 and a GeForce RTX 5090, repeat the same C440H442
+calculation in the order CPU, CUDA, xtb 6.8.0 and tblite 0.8.0, with one
+CPU thread each. Keep the requested shell tolerance at 2e-9 e. To resolve
+small Wiberg orders, both Atomiverse backends also require a residual
+below 1e-11 e. The best wall times of two rounds after one warm-up were
+21.310 s, 8.004 s, 26.518 s and 33.996 s, respectively. CUDA was 2.66
+times as fast as CPU. The largest CUDA difference from the CPU matrix was
+8.53e-14. The CPU differences were at most 2.90e-10 for the 883 entries
+printed by xtb and 2.70e-10 for the full tblite matrix.
+
+The extra density accuracy raised the SCC count from 15 to 20 on CPU
+and from 18 to 23 on CUDA. Earlier timings at the requested tolerance
+alone were 16.103 s and 7.510 s, respectively. Before the density response
+and Cholesky transformation, CUDA took 22.153 s with one overlap
+diagonalization and 16 full orbital solves.
+
+Trace the full Python CUDA call with CUDA graph nodes in Nsight Systems.
+The 23 SCC steps comprised 4 full orbital solves (`occupations`) and
+19 predictions (`response_matrix`). Kernels occupied 98.79% of the interval
+from the first kernel start to the last kernel end. Jacobi diagonalization
+took 6.543 s, the final density-overlap product took 22.270 ms and the
+Wiberg reduction took 0.056 ms. From the first Jacobi solve to the last
+convergence decision, the trace recorded four device-to-device copies
+and no host transfers or synchronization events.
 
 For neutral H-(Gly)120-OH (843 atoms), use the geometry in
 `polyglycine_geometry.h` and the 1 M gas and solution standard state.

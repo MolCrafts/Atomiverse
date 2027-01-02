@@ -49,7 +49,7 @@ class Gfn1Dipole(Case):
 
 
 def gfn1_field():
-    method = atv.semiempirical.GFN1()
+    method = atv.semiempirical.GFN1(device="cuda" if hasattr(_cpp, "_CudaGFN1") else "cpu")
     method.set_electric_field((0.001, -0.001, 0.0005))
     return method
 
@@ -63,6 +63,26 @@ def _gfn1_alpb():
 def _gfn1_gbsa():
     method = atv.semiempirical.GFN1(electronic_temperature=300)
     method.set_solvation(atv.semiempirical.GBSA("water"))
+    return method
+
+
+def gfn1_wiberg_backends(row):
+    yield "cpu", row.orders
+    if hasattr(_cpp, "_CudaGFN1"):
+        yield "cuda", _cuda_orders
+
+
+def _cuda_orders(system):
+    method = atv.semiempirical.GFN1(electronic_temperature=10000, device="cuda")
+    method.set_convergence(2e-9)
+    method.calc_energy(system.frame())
+    return method.last_bond_orders()
+
+
+def _gfn1_open_shell():
+    device = "cuda" if hasattr(_cpp, "_CudaGFN1") else "cpu"
+    method = atv.semiempirical.GFN1(charge=1, multiplicity=2, electronic_temperature=10000, device=device)
+    method.set_convergence(1e-11)
     return method
 
 
@@ -88,8 +108,10 @@ METHODS = [
     Method("gfn1-b-si", _silylborane, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn1-br-i", bromoiodomethane_water, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn1-f-cl", chlorofluoromethane_gfn1, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
+    Method("gfn1-f-cl-cuda", chlorofluoromethane_gfn1, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300, device="cuda")), _ISOLATED, (_SQM, "ATV_BUILD_CUDA")),
     Method("gfn1-field", water, evaluator(gfn1_field), frozenset({FORCE}), (_SQM,)),
     Method("gfn1-gbsa", water, evaluator(_gfn1_gbsa), frozenset({FORCE}), (_SQM,)),
+    Method("gfn1-open-shell", water, evaluator(_gfn1_open_shell), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn1-orbitals", water, energy_only(_gfn1_gap), frozenset({SYMMETRY}), (_SQM,)),
     Method("gfn1-orbitals-forces", water, energy_only(_gfn1_force_gap), frozenset({SYMMETRY}), (_SQM,)),
     Method("gfn1-neighbors", water_pair, classical(6., atv.semiempirical.GFN1), frozenset({FORCE, SYMMETRY}), (_SQM, "ATV_BUILD_NEIGHBOR", "ATV_BUILD_EVALUATE")),

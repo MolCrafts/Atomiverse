@@ -9,14 +9,20 @@ namespace ATV::electronic::internal
 // Adding a sub-microhartree shift to an absolute energy loses count precision.
 struct Gfn1Fermi
 {
-    static double width(double kelvin)
+    // Open shells use the fitted thermal constant [Eh/K]. Singlets retain
+    // the CODATA width used by the paired model.
+    static constexpr double reference_kb_eh = 3.166808578545117e-6;
+
+    static double width(double kelvin, int unpaired = 0)
     {
         if (!std::isfinite(kelvin) || kelvin < 0)
         {
             throw std::invalid_argument("GFN1: electronic temperature must be "
                                         "finite and nonnegative [K]");
         }
-        return kelvin > 0.1 ? kelvin * units::kB_ev_per_k * units::kEvInHartree : 0.;
+        if (kelvin <= 0.1)
+            return 0.;
+        return unpaired ? kelvin * reference_kb_eh : kelvin * units::kB_ev_per_k * units::kEvInHartree;
     }
 
     double ref, lo, hi, mu;

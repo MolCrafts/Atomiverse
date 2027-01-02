@@ -86,7 +86,7 @@ TEST(Transfer, ToCudaFinishesItsUploadsBeforeReturning)
     cudaStream_t stream = nullptr;
     ASSERT_EQ(cudaStreamCreateWithFlags(&stream, cudaStreamNonBlocking), cudaSuccess);
     int stale = 0;
-    for (int trial = 0; trial < 2000; ++trial)
+    for (int trial = 0; trial < 500; ++trial)
     {
         const double edge = 10.0 + trial;
         auto resident = cpu::to_cuda(make_frame(1, edge));

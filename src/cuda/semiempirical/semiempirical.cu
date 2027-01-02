@@ -74,6 +74,13 @@ void Semiempirical::register_standalone_neighbors(Evaluate& pass, cpu::Frame& fr
         const auto [lo, hi] = std::minmax_element(column, column + frame.nlocal());
         diameter = std::hypot(diameter, static_cast<double>(*hi) - *lo);
     }
+    if (!frame.box.is_orthorhombic())
+    {
+        // Rounding each fractional component into [-1/2, 1/2] can lengthen a
+        // displacement in a skew cell. The centered bounds are symmetric.
+        const auto bounds = frame.box.cartesian_bounds({-0.5, -0.5, -0.5}, {0.5, 0.5, 0.5});
+        diameter = std::max<double>(diameter, bounds.second.norm());
+    }
     const double padding = run.length_from_angstrom(.01);
     const double cutoff = diameter * 1.001 + padding;
     NeighborList list{cutoff, padding};

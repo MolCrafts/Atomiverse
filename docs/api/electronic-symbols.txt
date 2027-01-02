@@ -351,6 +351,8 @@
 ::: ATV::cuda::semiempirical::GFN0
 ::: ATV::cuda::semiempirical::GFN1
 ::: ATV::cuda::semiempirical::GFN1::invalidate_results
+::: ATV::cuda::semiempirical::GFN1::electric_field
+::: ATV::cuda::semiempirical::GFN1::last_bond_orders
 ::: ATV::cuda::semiempirical::GFN1::last_electron_count
 ::: ATV::cuda::semiempirical::GFN1::last_entropy
 ::: ATV::cuda::semiempirical::GFN1::last_homo_lumo_gap
@@ -361,6 +363,7 @@
 ::: ATV::cuda::semiempirical::IPEA
 ::: ATV::cuda::semiempirical::IPEA::last_scc_residual
 ::: ATV::cuda::semiempirical::NddoMethod::last_result
+::: ATV::cuda::semiempirical::GFN1::set_electric_field
 ::: ATV::dispersion::d2_element
 ::: ATV::dispersion::D2Element
 ::: ATV::electronic::EnergyResult

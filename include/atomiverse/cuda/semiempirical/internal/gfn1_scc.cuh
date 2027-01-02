@@ -1,18 +1,18 @@
 /// @file cuda/semiempirical/internal/gfn1_scc.cuh
-/// @brief Restricted GFN1 shell interactions on fixed H/C/N/O geometry.
+/// @brief GFN1 shell interactions on fixed geometry.
 #pragma once
-#include "atomiverse/cuda/semiempirical/internal/gfn1_geometry.cuh"
+#include "atomiverse/cuda/semiempirical/internal/gfn1_shells.cuh"
 #include <atomiverse/cuda/device/compat/cublas_v2.h>
 #include <atomiverse/cuda/device/compat/cusolverDn.h>
 
 namespace ATV::cuda::semiempirical::internal
 {
-// Gamma3 is per atom,
-// already negated for electron excess q. All matrices are symmetric.
+// Gamma3 is per atom, negated for electron excess q. Matrices are symmetric.
 class Gfn1Scc
 {
   public:
-    Gfn1Scc(int atoms, int orbitals, IpeaShells ipea = {});
+    // Optional device array of F dot R [Eh] per atom, refreshed with the geometry.
+    Gfn1Scc(int atoms, int orbitals, Gfn1Shells layout, const double* field_shift = nullptr);
 
 #ifndef ATV_GPU_HIP
     // Form X = L^(-T) for S = L L^T without overwriting S. Both handles
@@ -34,7 +34,8 @@ class Gfn1Scc
                            double* free_eh, cudaStream_t stream) const;
 
   private:
-    IpeaShells ipea_;
-    int shells_, n_;
+    Gfn1Shells layout_;
+    int n_;
+    const double* field_shift_;
 };
 } // namespace ATV::cuda::semiempirical::internal

@@ -1,5 +1,6 @@
 #include "atomiverse/cpu/semiempirical/gfn1.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 #include "cuda/open_space_helpers.h"
@@ -144,6 +145,7 @@ TEST(GFN1, LastOrbitalEnergiesClearWhenEvaluateRejectsFrameBeforeBuild)
         GFN1 method;
         ATV::cuda::Evaluate evaluator(forces, false);
         evaluator.set_units("metal");
+        evaluator.set_neighbor(ATV::cuda::NeighborList{2., 0.3});
         evaluator.set_evaluator_ref(method);
         auto frame = atv_test::semiempirical::make_h2();
         evaluator.run(frame);

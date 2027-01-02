@@ -997,6 +997,8 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/gfn1_filling.cu
             src/cuda/semiempirical/gfn1_response.cu
             src/cuda/semiempirical/gfn1_rows.cu
+            src/cuda/semiempirical/gfn1_spin_curvature.cu
+            src/cuda/semiempirical/gfn1_spin_response.cu
             src/cuda/semiempirical/gfn1_scc.cu
             src/cuda/semiempirical/gfn1_geometry.cu
             src/cuda/semiempirical/gfn2_geometry.cu

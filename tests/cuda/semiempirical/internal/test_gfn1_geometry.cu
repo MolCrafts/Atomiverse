@@ -13,6 +13,7 @@ class Gfn1Geometry : public ::testing::Test
   public:
     struct Data
     {
+        int first[3] = {0, 2, 4}, atom[4] = {0, 0, 1, 1};
         G::Atom atoms[2] = {{1, 0.5, 1, 0}, {1, 0.5, 1, 0}};
         G::Shell shells[4] = {
             {0, 1, 0, 1, -1, 0.5, 0, 1}, {1, 3, 0, 1, 0, 0, 0, 1}, {4, 1, 0, 1, -1, 0, 0, 1}, {5, 1, 0, 1, 0, 0, 0, 1}};
@@ -31,7 +32,19 @@ class Gfn1Geometry : public ::testing::Test
         host.w[4] = host.w[24] = -0.75;
         ASSERT_EQ(cudaMalloc(&d, sizeof(Data)), cudaSuccess);
         ASSERT_EQ(cudaMemcpy(d, &host, sizeof(Data), cudaMemcpyHostToDevice), cudaSuccess);
-        g = {d->atoms, d->shells, &d->prim, d->hs, d->xyz, d->onsite, d->gamma, d->scale, d->s, d->h, d->ds, d->rep};
+        g = {{4, d->first, d->atom},
+             d->atoms,
+             d->shells,
+             &d->prim,
+             d->hs,
+             d->xyz,
+             d->onsite,
+             d->gamma,
+             d->scale,
+             d->s,
+             d->h,
+             d->ds,
+             d->rep};
     }
     void TearDown() override { cudaFree(d); }
 };
@@ -53,6 +66,25 @@ TEST_F(Gfn1Geometry, UpdateContractsCartesianShellsAndRefreshesOnsite)
     ASSERT_EQ(cudaMemcpy(&host, d, sizeof(Data), cudaMemcpyDeviceToHost), cudaSuccess);
     EXPECT_NEAR(host.onsite[0], -1. - 0.5 / (1. + std::exp(8.)), 1e-14);
     EXPECT_NEAR(host.s[4], overlap * std::exp(-1.5), 1e-14);
+}
+
+TEST_F(Gfn1Geometry, GradientDifferentiatesCenteredDipole)
+{
+    // At equal unit exponents the product is centered at the midpoint.
+    // <py|y|s> is the Gaussian variance (1/4) times the s-s overlap.
+    // At separation 1 Bohr along x its x derivative is minus this moment.
+    g.field = {{0., 0.002, 0.}};
+    host.p[16] = host.p[26] = 0.5;
+    host.w[4] = host.w[24] = 0.;
+    ASSERT_EQ(cudaMemcpy(d, &host, sizeof(Data), cudaMemcpyHostToDevice), cudaSuccess);
+    g.update(2, 6, nullptr);
+    g.gradient(2, 6, d->p, d->w, d->v, d->q, d->scratch, d->grad, nullptr);
+    ASSERT_EQ(cudaMemcpy(&host, d, sizeof(Data), cudaMemcpyDeviceToHost), cudaSuccess);
+    const double shift = 0.002 * 0.25 * overlap;
+    EXPECT_NEAR(host.h[16], shift, 1e-14);
+    EXPECT_NEAR(host.h[26], shift, 1e-14);
+    EXPECT_NEAR(host.grad[0].x[0], -shift, 1e-14);
+    EXPECT_NEAR(host.grad[1].x[0], shift, 1e-14);
 }
 
 TEST_F(Gfn1Geometry, UpdateScreensGaussianAndShortRangeTermsOnly)

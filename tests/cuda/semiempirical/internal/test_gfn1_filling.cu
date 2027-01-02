@@ -29,15 +29,17 @@ class Gfn1Filling : public ::testing::Test
             cublasDestroy(blas);
         cudaFree(d);
     }
-    void fill(int pairs, double kelvin)
+    void fill(int pairs, double kelvin, int unpaired = 0)
     {
         ASSERT_EQ(cudaMemcpy(d, h, 2 * sizeof(double), cudaMemcpyHostToDevice), cudaSuccess);
-        Filling(2, pairs, kelvin).fill(d, d + 2, d + 4, nullptr);
+        Filling(2, pairs, kelvin, unpaired).fill(d, d + 2, d + 4, nullptr);
         ASSERT_EQ(cudaMemcpy(h, d, 5 * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
     }
 };
 TEST_F(Gfn1Filling, ConstructorRejectsInvalidInputs)
 {
+    EXPECT_THROW(Filling(2, 1, 300, -1), std::invalid_argument);
+    EXPECT_THROW(Filling(2, 1, 300, 2), std::invalid_argument);
     EXPECT_THROW(Filling(2, 3, 0), std::invalid_argument);
     EXPECT_THROW(Filling(2, 1, -1), std::invalid_argument);
     EXPECT_THROW(Filling(2, 1, std::numeric_limits<double>::infinity()), std::invalid_argument);
@@ -56,6 +58,36 @@ TEST_F(Gfn1Filling, FillResetsEntropyAtIntegerLimits)
         EXPECT_EQ(h[4], 0);
     }
 }
+TEST_F(Gfn1Filling, FillConservesOneSpinWhenTheOtherIsEmptyOrFull)
+{
+    // Two degenerate orbitals. Only the spin with one electron contributes
+    // entropy, and only above the integer threshold.
+    for (int pairs : {0, 1})
+    {
+        fill(pairs, 0.1, 1);
+        EXPECT_EQ(h[2], 1 + pairs);
+        EXPECT_EQ(h[3], pairs);
+        EXPECT_EQ(h[4], 0);
+        fill(pairs, std::nextafter(0.1, 1.), 1);
+        EXPECT_DOUBLE_EQ(h[2], pairs + 0.5);
+        EXPECT_DOUBLE_EQ(h[3], pairs + 0.5);
+        EXPECT_NEAR(h[4], 2 * std::log(2.), 1e-13);
+    }
+}
+
+TEST_F(Gfn1Filling, FillConservesBothUnequalSpinCounts)
+{
+    // On four equal levels each alpha occupation is 3/4 and each beta
+    // occupation 1/4. A common chemical potential gives the wrong entropy.
+    const double eps[4]{};
+    ASSERT_EQ(cudaMemcpy(d, eps, sizeof(eps), cudaMemcpyHostToDevice), cudaSuccess);
+    Filling(4, 1, 300, 2).fill(d, d + 4, d + 8, nullptr);
+    ASSERT_EQ(cudaMemcpy(h, d + 4, 5 * sizeof(double), cudaMemcpyDeviceToHost), cudaSuccess);
+    for (int i = 0; i < 4; ++i)
+        EXPECT_NEAR(h[i], 1., 1e-13);
+    EXPECT_NEAR(h[4], -8 * (0.75 * std::log(0.75) + 0.25 * std::log(0.25)), 1e-13);
+}
+
 TEST_F(Gfn1Filling, FillFlagsInvalidSpectra)
 {
     h[0] = std::numeric_limits<double>::quiet_NaN();

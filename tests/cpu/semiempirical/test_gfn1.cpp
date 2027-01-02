@@ -24,6 +24,8 @@
 
 #include "../../../src/cpu/semiempirical/gfn1_geometry.h"
 #include "../../../src/cpu/semiempirical/gfn_born.h"
+#include "cpu/semiempirical/gfn1_bond_orders_helpers.h"
+#include "cpu/semiempirical/gfn1_field_helpers.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 
 using namespace ATV;
@@ -111,23 +113,7 @@ TEST(Gfn1Alpb, EnergyIncludesShapeTermOnHydronium)
 
 TEST(GFN1, LastBondOrdersResolvesAllBenzeneSeparations)
 {
-    // tblite 0.8.0, GFN1-xTB, neutral singlet at 300 K, accuracy 0.0001,
-    // xyz [Angstrom] below divided by 0.529177210903. The first carbon
-    // and hydrogen rows of bond-orders give the four angular separations
-    // of each block. Keep even the entries omitted by xtb 6.8.0 --wbo.
-    constexpr std::array cc{0., 1.441817570461083, 0.000765881038672, 0.113991759811031};
-    constexpr std::array ch{0.975087275062890, 0.001394014080132, 0.009362050186689, 0.000130406647444};
-    constexpr std::array hh{0., 0.002814762845595, 0.000497242212191, 0.000313454366002};
-    cpu::Frame frame(12);
-    for (int i = 0; i < 12; ++i)
-    {
-        const double angle = (i % 6) * std::numbers::pi / 3;
-        const double radius = i < 6 ? 1.397 : 2.48;
-        frame.span(kAtom_atomic_number)[i] = i < 6 ? 6 : 1;
-        frame.span(kAtom_x)[i] = radius * std::cos(angle);
-        frame.span(kAtom_y)[i] = radius * std::sin(angle);
-        frame.span(kAtom_z)[i] = 0.;
-    }
+    auto frame = qm::gfn1_benzene();
     GFN1 method(0, 1, 300);
     method.set_convergence(2e-9);
     method.calc_energy(frame);
@@ -143,9 +129,7 @@ TEST(GFN1, LastBondOrdersResolvesAllBenzeneSeparations)
         EXPECT_NEAR(method.last_charges()[i], i < 6 ? -0.029092635049685 : 0.029092635049685, 1e-4);
         for (int j = 0; j < 12; ++j)
         {
-            const int d = std::abs(i % 6 - j % 6);
-            const auto& row = (i < 6) != (j < 6) ? ch : (i < 6 ? cc : hh);
-            EXPECT_NEAR(orders[i * 12 + j], row[std::min(d, 6 - d)], 1e-5);
+            EXPECT_NEAR(orders[i * 12 + j], qm::benzene_order(i, j), 1e-5);
             EXPECT_EQ(orders[i * 12 + j], orders[j * 12 + i]);
         }
     }
@@ -167,9 +151,7 @@ TEST(GFN1, LastBondOrdersUsesThermalOccupations)
     constexpr std::array charges{-0.662849829822169, 0.331454319342680, 0.331395510481290};
     for (int i = 0; i < 3; ++i)
         EXPECT_NEAR(method.last_charges()[i], charges[i], 1e-4);
-    EXPECT_NEAR(orders[1], 0.892154736386081, 1e-5);
-    EXPECT_NEAR(orders[2], 0.892199239654195, 1e-5);
-    EXPECT_NEAR(orders[5], 0.000476687153883, 1e-5);
+    qm::check_thermal_water_orders(orders);
 }
 
 TEST(GFN1, LastBondOrdersIncludesTripletSpinDensity)
@@ -623,49 +605,12 @@ TEST(GFN1, SetElectricFieldUsesInputOriginForIon)
 
 TEST(GFN1, CalcForcesMatchesStaticFieldsInBothDirections)
 {
-    // tblite 0.8.0 Calculator("GFN1-xTB"), neutral singlet H2O, 0 K, max-iter 250.
-    // O (0,0,0), H (0.96,0,0), H (-0.24,0.93,0.10) Angstrom, same origin throughout.
-    // add("electric-field", F) in atomic units. Accuracy 5e-4 (1e-8 e RMS,
-    // here max shell residual 1e-8 e), checked again at 5e-5. Result energy
-    // relative to F=0 [eV], charges [e], negative gradient [eV/Angstrom].
-    // 27.211386245988 eV/Eh and 1.8897261245650618 Bohr/Angstrom.
-    struct Reference
-    {
-        std::array<double, 3> field;
-        double shift;
-        double charge[3];
-        double force[3][3];
-    };
-    constexpr Reference cases[] = {{{0.002, 0., 0.},
-                                    -0.03750370999,
-                                    {-0.669267601, 0.336904830, 0.332362770},
-                                    {{0.044281268, 0.480201205, 0.051634538},
-                                     {-0.010910227, -0.161791824, -0.017396970},
-                                     {-0.033371041, -0.318409381, -0.034237568}}},
-                                   {{-0.002, 0., 0.},
-                                    0.03716889860,
-                                    {-0.665650154, 0.331206842, 0.334443312},
-                                    {{0.173138116, 0.491563269, 0.052856265},
-                                     {-0.051020866, -0.152887653, -0.016439533},
-                                     {-0.122117250, -0.338675616, -0.036416733}}},
-                                   {{0., 0.001, 0.002},
-                                    -0.02919979200,
-                                    {-0.668894531, 0.333855973, 0.335038559},
-                                    {{0.105704842, 0.455840626, -0.048948587},
-                                     {-0.029097546, -0.135008668, 0.034466000},
-                                     {-0.076607296, -0.320831958, 0.014482587}}},
-                                   {{0., -0.001, -0.002},
-                                    0.02908980932,
-                                    {-0.666028314, 0.334263646, 0.331764668},
-                                    {{0.112536421, 0.515729107, 0.153119363},
-                                     {-0.033811652, -0.179741348, -0.068351931},
-                                     {-0.078724769, -0.335987759, -0.084767432}}}};
     auto frame = qm::make_water();
     frame.span(kAtom_z)[2] = 0.1;
     GFN1 method;
     method.calc_energy(frame);
     const double zero = method.last_energy();
-    for (const auto& ref : cases)
+    for (const auto& ref : qm::gfn1_fields)
     {
         SCOPED_TRACE(::testing::PrintToString(ref.field));
         method.set_electric_field(ref.field);

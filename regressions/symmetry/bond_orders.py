@@ -2,6 +2,7 @@
 
 import numpy as np
 from catalog import Gfn1Wiberg, Gfn2Wiberg, cases
+from methods.gfn1 import gfn1_wiberg_backends
 from methods.ipea import IpeaObservables
 from systems import water
 
@@ -21,12 +22,18 @@ def test_bond_orders_follow_both_atom_indices(row, check):
 @cases("row", [Gfn1Wiberg()])
 def test_thermal_bond_orders_transform_with_both_atom_indices(row, check):
     system = water()
-    orders = row.orders(system)
-    check("reciprocity", abs(orders - orders.T), 0, "1")
-    check("diagonal", abs(orders.diagonal()), 0, "1")
     order = [2, 1, 0]
     transformed = system.swapped(0, 2).rotated(_rotation()).moved([0.37, -0.21, 0.53])
-    check("permutation_and_rigid_motion", abs(row.orders(transformed) - orders[np.ix_(order, order)]), 1e-7, "1")
+    for device, evaluate in gfn1_wiberg_backends(row):
+        orders = evaluate(system)
+        check(f"{device}_reciprocity", abs(orders - orders.T), 0, "1")
+        check(f"{device}_diagonal", abs(orders.diagonal()), 0, "1")
+        check(
+            f"{device}_permutation_and_rigid_motion",
+            abs(evaluate(transformed) - orders[np.ix_(order, order)]),
+            1e-7,
+            "1",
+        )
 
 
 @cases("row", [IpeaObservables()])

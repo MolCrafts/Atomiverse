@@ -1,7 +1,7 @@
 public:
 /// @brief GFN1-xTB.
 /// @param charge Net molecular charge [e].
-/// @param multiplicity Spin multiplicity 2S+1. Only 1 (closed shell) is supported.
+/// @param multiplicity Spin multiplicity 2S+1. The unpaired count must fit the valence electrons and holes.
 /// @param electronic_temperature Finite, nonnegative electronic temperature [K].
 explicit GFN1(int charge = 0, int multiplicity = 1, double electronic_temperature = 0);
 

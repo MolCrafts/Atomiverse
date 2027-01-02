@@ -43,8 +43,8 @@ void IPEA::launch(const LaunchContext& ctx)
     if (!ctx.runtime.md.pair_list)
         throw std::logic_error("IPEA: register a NeighborList spanning the molecule");
     unit_boundary::ElectronicFrame::Scope scope(work_->native, ctx.runtime, ctx.frame);
-    work_->evaluate(scope.frame(), ctx.runtime.host_box, static_cast<cudaStream_t>(ctx.runtime.stream),
-                    ctx.forces_requested, 0, ctx.runtime.md.pair_list);
+    work_->evaluate(scope.frame(), ctx.runtime.host_box, *ctx.runtime.md.pair_list,
+                    static_cast<cudaStream_t>(ctx.runtime.stream), ctx.forces_requested);
     scope.publish();
 }
 void IPEA::on_retrieve(const BuildContext& ctx)

@@ -17,7 +17,7 @@ def GFN1(
     for elements by backend.
 
     The default treats the atoms as an isolated molecule. Standalone calls
-    register a full neighbor list. In a CPU driver, set a cutoff larger than
+    register a full neighbor list. In a driver, set a cutoff larger than
     every unwrapped pair distance, in vacuum and in solution.
 
     For a neutral
@@ -50,10 +50,14 @@ def GFN1(
     full neighbor list spanning the molecule for halogen bonds.
     Lattice calculations and both solvent fits are limited to H/C/N/O/P/S.
 
-    Set multiplicity to one plus the unpaired count. Above 0.1 K CPU
+    For ClF at 300 K, pass a Frame with atomic numbers 17 and 9 to
+    ``GFN1(device="cuda", electronic_temperature=300).calc_forces(frame)``.
+
+    Set multiplicity to one plus the unpaired count. Use 2 for a doublet
+    or 3 for a triplet. Through 0.1 K the filling is integer. Above 0.1 K
     open shells use separate Fermi levels on shared orbitals and the
     thermal constant of the reference data (3.166808578545117e-6 Hartree/K).
-    CUDA requires a singlet.
+    last_occupations() sums both spins. last_entropy() is in units of k_B.
     last_orbital_energies() copies all accepted spatial levels in ascending
     order, aligned with last_occupations(). last_homo_lumo_gap() uses the integer
     alpha count before smearing. Both use eV regardless of Frame units.

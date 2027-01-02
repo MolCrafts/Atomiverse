@@ -30,6 +30,23 @@ TEST_F(Gfn1Predictor, StartKeepsOverlappingAtomsTogether)
     EXPECT_FALSE(predictor.active());
 }
 
+TEST_F(Gfn1Predictor, StartUsesAllShellsOfEachAtom)
+{
+    sys.n_at = 2;
+    sys.atom_sh0 = {0, 3, 5};
+    sys.sh.resize(5);
+    sys.sh[1].ao0 = 1;
+    sys.sh[2].ao0 = 2;
+    sys.sh[3].ao0 = 4;
+    sys.sh[4].ao0 = 5;
+    sys.S(3, 7) = sys.S(7, 3) = 0.08;
+    predictor.start(sys, 100);
+    EXPECT_TRUE(predictor.active());
+    sys.S(3, 6) = sys.S(6, 3) = 0.08;
+    predictor.start(sys, 100);
+    EXPECT_FALSE(predictor.active());
+}
+
 TEST_F(Gfn1Predictor, AdvanceReservesFullStepsAndStopsOnSmallResidual)
 {
     predictor.start(sys, 4);

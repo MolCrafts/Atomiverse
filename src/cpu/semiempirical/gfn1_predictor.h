@@ -36,9 +36,12 @@ class Gfn1Predictor
             const int end = a + 1 == sys.n_at ? n : sys.sh[sys.atom_sh0[a + 1]].ao0;
             for (int j = begin; j < end; ++j)
             {
-                for (int i = n - 1; i > last && i > j; --i)
+                double weight = 0;
+                for (int i = n - 1; i > last && i >= end; --i)
                 {
-                    if (std::abs(sys.S(i, j)) > 0.01)
+                    const double overlap = sys.S(i, j);
+                    weight += overlap * overlap;
+                    if (weight > gfn1_predictor_tail_weight)
                     {
                         last = i;
                         break;

@@ -5,16 +5,15 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_geometry.cuh"
 #include "atomiverse/electronic/internal/gfn1_range.h"
+#include "gfn1_overlap.cuh"
 
 #include <cmath>
-#include <numbers>
 
 namespace ATV::cuda::semiempirical::internal
 {
 namespace
 {
 using ATV::electronic::internal::kShortRangeBohr;
-using ATV::electronic::internal::screen_primitive;
 
 using G = Gfn1Geometry;
 using namespace ATV::cpu::semiempirical::basis_data;
@@ -52,7 +51,7 @@ __global__ void onsite_terms(G g, int nat)
             continue;
         G::Vector d;
         const double r = sqrt(separation(g, a, b, d));
-        if (!g.ipea.count && r > kShortRangeBohr)
+        if (!g.ipea && r > kShortRangeBohr)
             continue;
         if (r <= kShortRangeBohr)
             cn += coordination(r, g.atoms[a].rcov + g.atoms[b].rcov);
@@ -66,15 +65,14 @@ __global__ void onsite_terms(G g, int nat)
     if (!threadIdx.x)
     {
         g.repulsion[a] = 0.5 * energy;
-        for (int i = g.ipea.first(a); i < g.ipea.first(a + 1); ++i)
+        for (int i = g.layout.first[a]; i < g.layout.first[a + 1]; ++i)
             g.onsite[i] = g.shells[i].level - g.shells[i].kcn * total;
     }
 }
 
 // One thread per lower triangular shell pair. Each AO pair shares its
 // Gaussian factor across the overlap and all three derivatives.
-template <bool deriv>
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over a pair of shells
+template <bool deriv, bool field>
 __global__ void matrices(G g, int m, int n, int nat)
 {
     const int ij = blockIdx.x * blockDim.x + threadIdx.x;
@@ -86,12 +84,12 @@ __global__ void matrices(G g, int m, int n, int nat)
         return;
     const auto u = g.shells[i];
     const auto v = g.shells[j];
-    const int a = g.ipea.atom(i);
-    const int b = g.partner(a, g.ipea.atom(j), nat);
+    const int a = g.layout.atom[i];
+    const int b = g.partner(a, g.layout.atom[j], nat);
     G::Vector d;
     const double rr = separation(g, a, b, d);
     const double inv = 0.5 * (1 / u.hardness + 1 / v.hardness);
-    g.gamma[ij] = g.gamma[j * m + i] = g.ipea.count ? 1 / (sqrt(rr) + inv) : 1 / sqrt(rr + inv * inv);
+    g.gamma[ij] = g.gamma[j * m + i] = g.ipea ? 1 / (sqrt(rr) + inv) : 1 / sqrt(rr + inv * inv);
     double scale = 1;
     if (a != b)
     {
@@ -100,50 +98,30 @@ __global__ void matrices(G g, int m, int n, int nat)
     }
     g.scale[ij] = g.scale[j * m + i] = scale;
     const double h = 0.5 * (g.onsite[i] + g.onsite[j]) * scale;
+    const Gfn1Overlap overlap(g.primitives, u, v, rr);
     for (int x = 0; x < u.size; ++x)
     {
         for (int y = 0; y < v.size; ++y)
         {
             if (i == j && x < y)
                 continue;
-            double s = 0;
             G::Vector ds{};
-            for (int l = u.first; l < u.first + u.count; ++l)
-            {
-                const auto p = g.primitives[l];
-                for (int z = v.first; z < v.first + v.count; ++z)
-                {
-                    const auto q = g.primitives[z];
-                    if (screen_primitive(p.exponent, q.exponent, rr))
-                        continue;
-                    const double invsum = 1 / (p.exponent + q.exponent);
-                    const double mu = p.exponent * q.exponent * invsum;
-                    const double norm = std::numbers::pi * invsum;
-                    const double base = p.coefficient * q.coefficient * norm * sqrt(norm) * exp(-mu * rr);
-                    const double left = u.size == 1 ? 0. : -q.exponent * invsum;
-                    const double right = v.size == 1 ? 0. : p.exponent * invsum;
-                    const double X = u.size == 1 ? 1. : left * d.x[x];
-                    const double Y = v.size == 1 ? 1. : right * d.x[y];
-                    const double term = base * (X * Y + (u.size == 3 && v.size == 3 && x == y ? 0.5 * invsum : 0.));
-                    s += term;
-                    if constexpr (deriv)
-                    {
-                        for (int k = 0; k < 3; ++k)
-                            ds.x[k] -= 2 * mu * d.x[k] * term;
-                        ds.x[x] += base * left * Y;
-                        ds.x[y] += base * right * X;
-                    }
-                }
-            }
+            const double s = overlap.value<deriv>(u.size, v.size, x, y, d, ds);
+            double shift = 0;
+            G::Vector dshift{};
+            if constexpr (field)
+                shift = field_moment<deriv>(g.primitives, u, v, x, y, d, rr, g.field, dshift);
             const int ab = (u.ao + x) * n + v.ao + y;
             const int ba = (v.ao + y) * n + u.ao + x;
             g.overlap[ab] = g.overlap[ba] = s;
-            g.h0[ab] = g.h0[ba] = s * h;
+            g.h0[ab] = g.h0[ba] = s * h + shift;
             if constexpr (deriv)
             {
                 g.ds[ab] = ds;
+                // Both derivatives are antisymmetric. Use the redundant
+                // triangle for the field derivative without another AO matrix.
                 for (int k = 0; k < 3; ++k)
-                    g.ds[ba].x[k] = -ds.x[k];
+                    g.ds[ba].x[k] = field ? dshift.x[k] : -ds.x[k];
             }
         }
     }
@@ -156,7 +134,7 @@ __global__ void cn_response(G g, int m, int n, const double* p, double* response
     for (int j = threadIdx.x; j < m; j += kDefaultBlock)
     {
         const auto v = g.shells[j];
-        for (int i = g.ipea.first(a); i < g.ipea.first(a + 1); ++i)
+        for (int i = g.layout.first[a]; i < g.layout.first[a + 1]; ++i)
         {
             const auto u = g.shells[i];
             double ps = 0;
@@ -172,6 +150,27 @@ __global__ void cn_response(G g, int m, int n, const double* p, double* response
     const double total = Sum(buf).Sum(value);
     if (!threadIdx.x)
         response[a] = total;
+}
+
+// The field derivative and dS change sign together on exchanging centers.
+__device__ void contract_derivatives(G g, int n, int x, int y, double p, double w, double coeff,
+                                     ::cuda::std::array<double, 3>& grad)
+{
+    const int xy = x * n + y;
+    const double weight = 2 * (p * coeff - w);
+    if (g.has_field())
+    {
+        const int yx = y * n + x;
+        const auto ds = g.ds[x > y ? xy : yx];
+        const auto dshift = g.ds[x > y ? yx : xy];
+        for (int k = 0; k < 3; ++k)
+            grad[k] += (x > y ? 1. : -1.) * (weight * ds.x[k] + 2 * p * dshift.x[k]);
+    }
+    else
+    {
+        for (int k = 0; k < 3; ++k)
+            grad[k] += weight * g.ds[xy].x[k];
+    }
 }
 
 __global__ void contract_gradient(G g, int nat, int n, const double* p, const double* w, const double* potential,
@@ -191,7 +190,7 @@ __global__ void contract_gradient(G g, int nat, int n, const double* p, const do
         const double rr = separation(g, a, b, d);
         const double r = sqrt(rr);
         double radial = 0;
-        if (g.ipea.count || r <= kShortRangeBohr)
+        if (g.ipea || r <= kShortRangeBohr)
         {
             const double rcov = A.rcov + B.rcov;
             const double f = r <= kShortRangeBohr ? coordination(r, rcov) : 0.;
@@ -202,15 +201,15 @@ __global__ void contract_gradient(G g, int nat, int n, const double* p, const do
                      rep * (1 + kGfn1RepKExp * exponent) / rr;
         }
         const double t = sqrt(r / (A.radius + B.radius));
-        for (int i = g.ipea.first(a); i < g.ipea.first(a + 1); ++i)
+        for (int i = g.layout.first[a]; i < g.layout.first[a + 1]; ++i)
         {
-            for (int j = g.ipea.first(b); j < g.ipea.first(b + 1); ++j)
+            for (int j = g.layout.first[b]; j < g.layout.first[b + 1]; ++j)
             {
                 const auto u = g.shells[i];
                 const auto v = g.shells[j];
-                const int ij = i * (g.ipea.count ? g.ipea.count : 2 * nat) + j;
+                const int ij = i * g.layout.count + j;
                 const double gamma = g.gamma[ij];
-                radial -= q[i] * q[j] * gamma * gamma * (g.ipea.count ? 1 / r : gamma);
+                radial -= q[i] * q[j] * gamma * gamma * (g.ipea ? 1 / r : gamma);
                 const double h = 0.5 * (g.onsite[i] + g.onsite[j]);
                 const double slope = g.hscale[ij] * (u.poly + v.poly + 2 * u.poly * v.poly * t) * 0.5 * t / rr;
                 const double coeff = h * g.scale[ij] + 0.5 * (potential[i] + potential[j]);
@@ -220,8 +219,7 @@ __global__ void contract_gradient(G g, int nat, int n, const double* p, const do
                     {
                         const int xy = x * n + y;
                         radial += 2 * p[xy] * h * slope * g.overlap[xy];
-                        for (int k = 0; k < 3; ++k)
-                            grad[k] += 2 * (p[xy] * coeff - w[xy]) * g.ds[xy].x[k];
+                        contract_derivatives(g, n, x, y, p[xy], w[xy], coeff, grad);
                     }
                 }
             }
@@ -234,8 +232,13 @@ __global__ void contract_gradient(G g, int nat, int n, const double* p, const do
     const auto total = Reduce(buf).Reduce(grad, SumComponents<double, 3>{});
     if (!threadIdx.x)
     {
+        // The potential already includes the overlap response. Differentiate
+        // the site potential itself with the accepted electron excess.
+        double excess = 0;
+        for (int i = g.layout.first[a]; i < g.layout.first[a + 1]; ++i)
+            excess += q[i];
         for (int k = 0; k < 3; ++k)
-            result[a].x[k] = total[k];
+            result[a].x[k] = total[k] + excess * g.field.x[k];
     }
 }
 } // namespace
@@ -244,15 +247,25 @@ void Gfn1Geometry::update(int nat, int nao, cudaStream_t stream) const
 {
     onsite_terms<<<nat, kDefaultBlock, 0, stream>>>(*this, nat);
     ATV_CUDA_CHECK(cudaGetLastError());
-    const int m = ipea.count ? ipea.count : 2 * nat;
+    const int m = layout.count;
     const int blocks = grid_size(m * m);
+    const auto launch = [&]<bool deriv>() {
+        if (has_field())
+        {
+            matrices<deriv, true><<<blocks, kDefaultBlock, 0, stream>>>(*this, m, nao, nat);
+        }
+        else
+        {
+            matrices<deriv, false><<<blocks, kDefaultBlock, 0, stream>>>(*this, m, nao, nat);
+        }
+    };
     if (ds)
     {
-        matrices<true><<<blocks, kDefaultBlock, 0, stream>>>(*this, m, nao, nat);
+        launch.template operator()<true>();
     }
     else
     {
-        matrices<false><<<blocks, kDefaultBlock, 0, stream>>>(*this, m, nao, nat);
+        launch.template operator()<false>();
     }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
@@ -260,7 +273,7 @@ void Gfn1Geometry::update(int nat, int nao, cudaStream_t stream) const
 void Gfn1Geometry::gradient(int nat, int nao, const double* p, const double* w, const double* v, const double* q,
                             double* scratch, Vector* result, cudaStream_t stream) const
 {
-    cn_response<<<nat, kDefaultBlock, 0, stream>>>(*this, ipea.count ? ipea.count : 2 * nat, nao, p, scratch);
+    cn_response<<<nat, kDefaultBlock, 0, stream>>>(*this, layout.count, nao, p, scratch);
     ATV_CUDA_CHECK(cudaGetLastError());
     contract_gradient<<<nat, kDefaultBlock, 0, stream>>>(*this, nat, nao, p, w, v, q, scratch, result);
     ATV_CUDA_CHECK(cudaGetLastError());

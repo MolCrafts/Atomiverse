@@ -39,6 +39,12 @@ __global__ void coordinates(System s, Frame f, Box box)
     if (s.z[i] != a.atomic_number[i] || !isfinite(r.x[0]) || !isfinite(r.x[1]) || !isfinite(r.x[2]))
         atomicCAS(&s.state->error, 0, -1);
     s.xyz[i] = r;
+    // The captured SCC graph reads these shifts, even if the field changes
+    // between evaluations. Keep the unwrapped input origin for ions.
+    double shift = 0;
+    for (int k = 0; k < 3; ++k)
+        shift += r.x[k] * s.g.field.x[k];
+    s.field_shift[i] = shift;
 }
 
 __device__ double separation(System s, int i, int j, Vec& d)
@@ -138,9 +144,9 @@ __global__ void dispersion(System s)
                 }
             }
             double rr = 3 * e.r2r4 * b.r2r4;
-            double r0 = s.g.ipea.count ? kIpeaD3a1 * sqrt(rr) + kIpeaD3a2 : kGfn1D3a1 * sqrt(rr) + kGfn1D3a2;
-            const double s6 = s.g.ipea.count ? kIpeaD3s6 : kGfn1D3s6;
-            const double s8 = s.g.ipea.count ? kIpeaD3s8 : kGfn1D3s8;
+            double r0 = s.g.ipea ? kIpeaD3a1 * sqrt(rr) + kIpeaD3a2 : kGfn1D3a1 * sqrt(rr) + kGfn1D3a2;
+            const double s6 = s.g.ipea ? kIpeaD3s6 : kGfn1D3s6;
+            const double s8 = s.g.ipea ? kIpeaD3s8 : kGfn1D3s8;
             double u = r0 * r0;
             double u6 = u * u * u;
             double r4 = r2 * r2;
@@ -176,11 +182,10 @@ __global__ void dispersion(System s)
 }
 } // namespace
 
-void internal::Gfn1Workspace::geometry(Frame frame, const Box& box, cudaStream_t stream, const PairList* list) const
+void internal::Gfn1Workspace::geometry(Frame frame, const Box& box, const PairList& list, cudaStream_t stream) const
 {
     coordinates<<<grid_size(s.atoms), kDefaultBlock, 0, stream>>>(s, frame, box);
-    if (list)
-        internal::molecular_rows(*list, s.atoms, s.xyz, s.cutoff, s.rows, &s.state->error, stream);
+    internal::molecular_rows(list, s.atoms, s.xyz, s.cutoff, s.rows, &s.state->error, stream);
     s.g.update(s.atoms, s.n, stream);
     reference_weights<<<s.atoms, kDefaultBlock, 0, stream>>>(s);
     dispersion<false><<<s.atoms, kDefaultBlock, 0, stream>>>(s);
@@ -203,7 +208,7 @@ void internal::Gfn1Workspace::gradient(cudaStream_t stream) const
         populations().density(blas, c, s.occ, s.eps, tmp, w, stream);
     }
     // IPEA differentiates the electrostatic energy at the output populations.
-    if (s.g.ipea.count)
+    if (s.g.ipea)
     {
         interactions().hamiltonian(s.out, s.g.gamma, s.cubic, s.ao_shell, s.g.overlap, s.g.h0, s.v, h, stream);
     }

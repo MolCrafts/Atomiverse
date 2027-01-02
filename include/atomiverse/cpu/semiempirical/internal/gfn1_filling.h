@@ -18,18 +18,15 @@ namespace ATV::cpu::semiempirical::internal
 class Gfn1Filling
 {
   public:
-    static constexpr double reference_kb_eh = 3.166808578545117e-6;
+    static constexpr double reference_kb_eh = ATV::electronic::internal::Gfn1Fermi::reference_kb_eh;
     struct HartreeWidth
     {
         double value;
     };
     Gfn1Filling(int orbitals, int pairs, double kelvin, int unpaired = 0)
-        : Gfn1Filling(orbitals, pairs, HartreeWidth{ATV::electronic::internal::Gfn1Fermi::width(kelvin)}, unpaired)
+        : Gfn1Filling(orbitals, pairs, HartreeWidth{ATV::electronic::internal::Gfn1Fermi::width(kelvin, unpaired)},
+                      unpaired)
     {
-        // Open shells use the k_B [Eh/K] of the reference data.
-        // Preserve the existing paired GFN1 and DFTB width convention.
-        if (unpaired && width_ > 0)
-            width_ = kelvin * reference_kb_eh;
     }
     Gfn1Filling(int orbitals, int pairs, HartreeWidth width, int unpaired = 0) : width_(width.value)
     {

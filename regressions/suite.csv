@@ -143,6 +143,7 @@ semiempirical.gfn1-br-i,semiempirical/gfn1-molecular-bromine-and-iodine
 semiempirical.gfn1-b-si,semiempirical/gfn1-molecular-boron-and-silicon
 semiempirical.gfn1-dipole,semiempirical/gfn1-molecular-dipole
 semiempirical.gfn1-f-cl,semiempirical/gfn1
+semiempirical.gfn1-f-cl-cuda,semiempirical/gfn1-fluorine-and-chlorine
 semiempirical.gfn1-gbsa,semiempirical/gfn1-gbsa
 semiempirical.gfn1-periodic,semiempirical/gfn1-periodic
 semiempirical.gfn1-stress,semiempirical/gfn1-periodic-stress
@@ -426,6 +427,7 @@ scf.f12-pairs,post-hf/occupied-slater-geminal-and-yukawa-matrix-elements
 potentials.solvation-windows,sampling/mbar-absolute-solvation-bar-campaigns
 scf.uadc3-ip,excited-states/unrestricted-ip-adc-3-on-uhf
 semiempirical.gfn2-orbitals,semiempirical/gfn2-orbital-spectrum
+semiempirical.gfn1-open-shell,semiempirical/gfn1-integer-open-shells
 semiempirical.gfn1-orbitals,semiempirical/gfn1-orbital-spectrum
 semiempirical.gfn1-orbitals-forces,semiempirical/gfn1-orbital-spectrum
 md.smd-couple,molecular-dynamics/steered-dynamics-lammps-fix-smd-cvel-couple

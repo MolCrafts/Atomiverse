@@ -183,6 +183,51 @@ lattice, ALPB or GBSA for these atoms raises `ValueError` on evaluation.
 See the [GFN1 roadmap](../../roadmap/semiempirical.md#3-extended-tight-binding-xtb)
 for backend coverage.
 
+## Uniform molecular electric field
+
+For an isolated water molecule, set the Cartesian field in Hartree per
+elementary charge per Bohr. Keep the same input coordinates when comparing
+two fields. This example uses a water Frame in electronic units.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+water = molpy.Frame()
+water.meta["units_style"] = "electronic"
+water.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+xyz = np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.10]])  # Å
+for key, column in zip("xyz", xyz.T, strict=True):
+    atoms.insert(key, column.copy())
+water["atoms"] = atoms
+
+method = atv.semiempirical.GFN1(device="cuda")
+method.calc_energy(water)
+zero = method.last_energy()
+method.set_electric_field((0.002, 0.0, 0.0))
+forces = method.calc_forces(water)  # eV/Å
+print(method.electric_field, method.last_energy() - zero)  # atomic units, eV
+method.set_electric_field((0.0, 0.0, 0.0))
+```
+
+The potential vanishes at the input origin. Each SCC iteration includes
+the field in the shell potentials. The site contribution is
+\(-\sum_A Q_A \mathbf F \cdot \mathbf R_A\), with Mulliken charges
+\(Q_A\) in elementary charges and positions in Bohr. The Hamiltonian
+also couples the field to the first moment of each orbital product about
+its midpoint. Translating an ion
+of charge \(Q\) by \(\mathbf d\) changes its energy by
+\(-Q\mathbf F\cdot\mathbf d\) Hartree. The net force is \(Q\mathbf F\).
+Changing the field clears the previous results. Setting it to zero restores
+the field-free calculation.
+
+When running GFN1 in a driver, register a neighbor list that covers every
+pair in the molecule. The charge interaction has no distance cutoff. Standalone `calc_energy` and `calc_forces`
+calls register the list automatically.
+
 ## Bromine and iodine in vacuum
 
 Br (atomic number 35) and I (53) each contribute seven valence electrons
@@ -225,17 +270,22 @@ charges with smaller orbital solves. These steps count toward
 Only a full molecular solve can satisfy `tol`. Atom ordering can
 affect which groups the predictor finds and how many iterations it takes.
 
-For a large closed-shell calculation on CUDA, the first charge estimates
-can use trace-correcting density matrix purification. These estimates
+For a large closed-shell calculation on CUDA below about 1300 K, the first
+charge estimates can use trace-correcting density matrix purification. These estimates
 count toward `last_scc_iterations()` and use at most 32 iterations and at
 most half of `max_iter`. Single precision estimates the initial projector
 and its changes around a double precision reference. Only a full double
 precision diagonalization with the requested electronic temperature can
 pass the charge tolerance or supply orbital energies and forces.
 
+Between full solves with thermal occupations, large closed shells on CUDA
+predict the charges from the first-order response of the occupations and
+orbitals. A prediction never passes the charge tolerance either, so every
+accepted result comes from a full solve.
+
 ### Open shells
 
-On CPU, set `multiplicity` to one plus the number of unpaired electrons
+Set `multiplicity` to one plus the number of unpaired electrons
 (xtb's `--uhf` argument). For example, removing one electron from water
 leaves seven valence electrons in a doublet.
 
@@ -307,11 +357,13 @@ sum the two channels. Open shells use the xtb 6.8.0 Boltzmann constant
 (3.166808578545117 × 10⁻⁶ Ha/K) for both filling and free energy.
 Singlets retain the run-independent CODATA 2018 constant.
 
-Using the same water ion and frame above, request the free-energy gradient
-with its sign reversed to obtain forces.
+For the same water ion, use `device="cuda"` to evaluate the forces on a GPU.
+The forces are the negative gradient of the electronic free energy. Read
+`last_entropy()` in units of the Boltzmann constant and `last_occupations()`
+in electrons per spatial orbital.
 
 ```python
-hot = atv.semiempirical.GFN1(charge=1, multiplicity=2, electronic_temperature=20000)
+hot = atv.semiempirical.GFN1(charge=1, multiplicity=2, electronic_temperature=20000, device="cuda")
 forces = hot.calc_forces(frame)
 print(hot.last_entropy(), hot.last_occupations())
 ```
@@ -340,6 +392,8 @@ frame.box = molpy.Box.cube(30.0)
 method = atv.semiempirical.GFN1(electronic_temperature=10000, device="cuda")
 forces = method.calc_forces(frame)
 print(frame.meta["energy"], forces, method.last_occupations())
+orders = method.last_bond_orders()
+print(orders[0, 1], orders[0, 2])  # O-H bond orders
 ```
 
 To mount the same instance, continue with the same device and Å/eV units.
@@ -407,6 +461,17 @@ forces \(-\nabla A\) in run units. After a successful evaluation,
 Mulliken charges in Frame order, positive for electron loss. Copy charge
 and occupation spans before running the method again.
 
+After either energy or force evaluation, `last_bond_orders()` returns the
+dimensionless Wiberg matrix. Both axes follow the Frame atom order. For a
+closed shell the entry for distinct atoms \(A,B\) is
+\(\sum_{\mu\in A,\nu\in B}(PS)_{\mu\nu}(PS)_{\nu\mu}\), where \(S\) is the
+overlap and \(P\) includes the converged occupations at the chosen temperature.
+The matrix is symmetric with a zero diagonal. It retains even small entries
+between distant atoms. Python returns an independent NumPy array with shape
+`(N, N)`, or `(0, 0)` before a successful call and after a failed calculation.
+This includes a Frame rejected by `Evaluate.run` before the calculation starts.
+A successful retry supplies a new matrix.
+
 ## Method
 
 Internal energy on the public surface (internals in Hartree / Bohr):
@@ -464,7 +529,18 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}} + E_{
    On-site third-order \(E_{\Gamma}=\frac13\sum_A\Gamma_A q_A^3\). Anderson
    mixing uses the fraction `mix_beta`. For \(M\) shells, both backends retain up
    to \(\min(16, \max(6, \lfloor\sqrt{M}\rfloor))\) residuals.
-   Both require \(\max|\Delta q_{\mathrm{shell}}| <
+   For open shells above 0.1 K with at most 512 spatial orbitals, CUDA
+   uses a Newton step. It differentiates the Mulliken populations at fixed
+   alpha and beta counts. Each spin has its own Fermi level shift. Their
+   responses add to give the shell charge Jacobian, including the derivative
+   of the on-site third-order potential. A second solve with that Jacobian
+   corrects for curvature along the Newton direction when the correction
+   is smaller than the step. Near convergence the solver can reuse the
+   last Jacobian for one step. If the residual stops decreasing,
+   the solver returns to Anderson mixing. Larger systems use Anderson mixing
+   throughout to limit the memory needed for orbital transitions.
+   Each convergence check and the final density use a full diagonalization.
+   Both backends require \(\max|\Delta q_{\mathrm{shell}}| <
    \texttt{tol}\). Equality requires another iteration. A negative or
    nonfinite residual stops the calculation with an error before results
    are published. Use spin-summed occupations in both the density and energy-weighted density.
@@ -479,7 +555,7 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}} + E_{
 
 Parameter path: static tables → D3 exponential CN → shifted atomic levels
 \(\varepsilon_{A\ell}\) → \(H/S\) → generalized eigen → Mulliken shell \(q\) →
-Anderson SCC → repulsion/D3 → \(E/F\), with static parameters in
+shell SCC → repulsion/D3 → \(E/F\), with static parameters in
 `basis_data/gfn1_tables.h`. Unsupported \(Z\) throws.
 
 | Path | Role |
@@ -526,7 +602,6 @@ Build with `ATV_BUILD_SEMIEMPIRICAL`, and `ATV_BUILD_EVALUATE` for
 
 - Vacuum clusters accept H, B, C, N, O, F, Si, P, S, Cl, Br and I.
   Lattice and solvent calculations accept H, C, N, O, P and S.
-- CUDA requires a singlet.
 - Only Br and I have fitted halogen-bond donor terms in this set.
 - No CPCM-X/ddCOSMO, spin polarization or sTDA. GFN-FF is
   classical and outside this method.

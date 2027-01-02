@@ -26,6 +26,7 @@ from _semiempirical import (
     _make_h2_frame,
     _make_water_frame,
 )
+from atomiverse._binding import _cpp
 
 
 @pytest.mark.parametrize("z, charge", [(5, 0), (14, 1)], ids=["BH", "SiH+"])
@@ -110,20 +111,78 @@ def test_gfn1_dipole_invalidated_on_frame_error(entry, failure, error):
 
 
 def test_gfn1_bond_orders():
-    method = atv.semiempirical.GFN1()
-    assert method.last_bond_orders().shape == (0, 0)
-    frame = _make_h2_frame(0.74)
-    assert method.calc_energy(frame).converged
-    saved = method.last_bond_orders()
-    assert saved.shape == (2, 2) and saved.dtype == np.float64
-    assert np.isfinite(saved).all()
-    saved[0, 1] = np.nan
-    assert np.isfinite(method.last_bond_orders()).all()
-    method.set_solvation(atv.semiempirical.ALPB("water"))
-    assert method.last_bond_orders().shape == (0, 0)
-    method.calc_forces(frame)
-    assert method.last_bond_orders().shape == (2, 2)
-    assert np.isnan(saved[0, 1])
+    for device in ["cpu", "cuda"] if hasattr(_cpp, "_CudaGFN1") else ["cpu"]:
+        method = atv.semiempirical.GFN1(device=device)
+        assert method.last_bond_orders().shape == (0, 0)
+        frame = _make_h2_frame(0.74)
+        assert method.calc_energy(frame).converged
+        saved = method.last_bond_orders()
+        assert saved.shape == (2, 2) and saved.dtype == np.float64
+        assert np.isfinite(saved).all()
+        saved[0, 1] = np.nan
+        assert np.isfinite(method.last_bond_orders()).all()
+        if device == "cpu":
+            method.set_solvation(atv.semiempirical.ALPB("water"))
+        else:
+            method.set_convergence(2e-9)
+        assert method.last_bond_orders().shape == (0, 0)
+        method.calc_forces(frame)
+        assert method.last_bond_orders().shape == (2, 2)
+        assert np.isnan(saved[0, 1])
+        with pytest.raises(TypeError, match=r"molpy\.Frame"):
+            method.calc_energy(None)
+        assert method.last_bond_orders().shape == (0, 0)
+        method.calc_energy(frame)
+        frame["atoms"]["atomic_number"] = np.array([12, 1], dtype=np.uint32)
+        with pytest.raises(RuntimeError if device == "cpu" else ValueError, match="unsupported element"):
+            method.calc_forces(frame)
+        assert method.last_bond_orders().shape == (0, 0)
+
+
+@pytest.mark.parametrize(
+    "failure, error",
+    [("none", TypeError), ("object", RuntimeError), ("atomic_number", RuntimeError), ("units", ValueError)],
+)
+def test_gfn1_bond_orders_invalidated_on_evaluate_import_error(failure, error):
+    for device in ["cpu", "cuda"] if hasattr(_cpp, "_CudaGFN1") else ["cpu"]:
+        method = atv.semiempirical.GFN1(device=device)
+        driver = atv.Evaluate(device=device, units="metal").set_evaluator(method)
+        driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
+        frame = _make_h2_frame(0.74)
+        frame.meta["units_style"] = "metal"
+        driver.run(frame)
+        assert method.last_bond_orders().shape == (2, 2)
+        invalid = _make_h2_frame(0.92)
+        if failure == "none":
+            invalid = None
+        elif failure == "object":
+            invalid = object()
+        elif failure == "atomic_number":
+            invalid["atoms"]["atomic_number"][0] = 119
+        else:
+            invalid.meta["units_style"] = "unknown"
+        with pytest.raises(error):
+            driver.run(invalid)
+        empty = method.last_bond_orders()
+        driver.run(frame)
+        assert method.last_bond_orders().shape == (2, 2)
+        assert empty.shape == (0, 0), device
+
+
+def test_gfn1_open_shell_device():
+    for device in ["cpu", "cuda"] if hasattr(_cpp, "_CudaGFN1") else ["cpu"]:
+        frame = _gfn_frame([7, 8], np.array([[0.0, 0.0, 0.0], [1.12, 0.23, 0.14]]))
+        method = atv.semiempirical.GFN1(device=device, multiplicity=2, electronic_temperature=300)
+        assert (method.device, method.multiplicity, method.electronic_temperature) == (device, 2, 300)
+        forces = method.calc_forces(frame)
+        assert forces.shape == (2, 3)
+        assert frame.meta["energy"] == method.last_energy()
+        assert frame.meta["units_style"] == "electronic"
+        assert method.last_occupations().shape == (8,)
+        assert np.isfinite(method.last_entropy())
+        np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+        with pytest.raises(ValueError, match="multiplicity"):
+            atv.semiempirical.GFN1(device=device, multiplicity=3).calc_forces(frame)
 
 
 _GFN1_OPEN_SHELL = [
@@ -274,8 +333,9 @@ def test_gfn1_orbital_controls(setter, control, value):
     _assert_gfn1_empty(method)
 
 
-def test_gfn1_electric_field():
-    method = atv.semiempirical.GFN1()
+@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaGFN1") else ["cpu"])
+def test_gfn1_electric_field(device):
+    method = atv.semiempirical.GFN1(device=device)
     frame = _make_h2_frame(0.74)
     np.testing.assert_array_equal(method.electric_field, (0, 0, 0))
     field = (0.0, 0.0, 0.002)
@@ -295,7 +355,11 @@ def test_gfn1_electric_field():
     method.set_electric_field(field)
     assert method.last_energy() == energy
     method.set_electric_field((0, 0, 0))
-    _assert_gfn1_empty(method)
+    if device == "cpu":
+        _assert_gfn1_empty(method)
+    else:
+        assert np.isnan(method.last_energy())
+        assert method.last_charges().size == 0
     method.calc_energy(frame)
     assert method.last_energy() != energy
 
@@ -323,8 +387,6 @@ def test_gfn1_orbital_retry():
 
 
 def test_gfn1_orbital_result_lifetime():
-    from atomiverse._binding import _cpp
-
     for device in ["cpu", "cuda"] if hasattr(_cpp, "_CudaGFN1") else ["cpu"]:
         method = atv.semiempirical.GFN1(device=device)
 
@@ -361,10 +423,26 @@ def test_gfn1_orbital_result_lifetime():
         assert levels[0] == 42
 
 
+def test_gfn1_cuda_halogen_frame():
+    if not hasattr(_cpp, "_CudaGFN1"):
+        with pytest.raises(ValueError, match="CUDA"):
+            atv.semiempirical.GFN1(device="cuda")
+        return
+    xyz = np.array([[0.0, 0.0, 0.0], [1.64, 0.05, -0.02]])
+    frame = _gfn_frame([9, 17], xyz)
+    method = atv.semiempirical.GFN1(device="cuda", electronic_temperature=300)
+    forces = method.calc_forces(frame)
+    assert frame.meta["units_style"] == "electronic"
+    assert frame.meta["energy"] == method.last_energy()
+    assert forces.shape == (2, 3)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+    with pytest.raises(ValueError, match="unsupported element Z=35"):
+        method.calc_energy(_gfn_frame([9, 35], xyz))
+
+
 def test_gfn1_thermal_water():
     """Compare both public paths on the 10000 K xtb 6.8.0 water pin."""
-    from atomiverse._binding import _cpp
-
     xyz = np.array([[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]])
     frame = _make_water_frame(xyz, 30)
     cpu = atv.semiempirical.GFN1(electronic_temperature=10000)
@@ -398,13 +476,10 @@ def test_gfn1_thermal_water():
 @pytest.mark.parametrize("failure", ["none", "object", "empty", "missing_z", "unknown_units"])
 def test_gfn1_borrowed_evaluate_rejected_frame(failure):
     """A Frame rejected by the bridge must withdraw the borrowed method's spectrum."""
-    from atomiverse._binding import _cpp
-
     for device in ["cpu", "cuda"] if hasattr(_cpp, "_CudaGFN1") else ["cpu"]:
         method = atv.semiempirical.GFN1(device=device)
         driver = atv.Evaluate(device=device, units="metal").set_evaluator(method)
-        if device == "cpu":
-            driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
+        driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
         frame = _make_h2_frame(0.74)
         frame.meta["units_style"] = "metal"
         driver.run(frame)
@@ -435,16 +510,16 @@ def test_gfn1_borrowed_evaluate_rejected_frame(failure):
 
 def test_gfn1_borrowed_evaluate_retry():
     """A rejected SCC trial preserves the Frame. CPU diagnostics clear on failure."""
-    from atomiverse._binding import _cpp
-
     xyz = np.array([[0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]])
     for device in ["cpu", "cuda"] if hasattr(_cpp, "_CudaGFN1") else ["cpu"]:
         frame = _make_water_frame(xyz, 30)
         frame.meta["units_style"] = "metal"
         method = atv.semiempirical.GFN1(electronic_temperature=10000, device=device)
         driver = atv.Evaluate(device=device, units="metal").set_evaluator(method)
-        if device == "cpu":
-            driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
+        if device == "cuda":
+            with pytest.raises(RuntimeError, match="neighbor"):
+                driver.build()
+        driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
         method.set_convergence(1e-11)
         driver.run(frame)
         assert method.last_energy() == pytest.approx(frame.meta["energy"])
@@ -463,6 +538,7 @@ def test_gfn1_borrowed_evaluate_retry():
             assert frame.meta["energy"] == 42.0
             np.testing.assert_array_equal(frame["atoms"]["fx"], np.full(3, 17.0))
             np.testing.assert_array_equal(method.last_charges(), charges)
+            assert method.last_bond_orders().shape == (0, 0)
             _assert_gfn1_empty_spectrum(method)
             method.set_max_iter(250)
         else:

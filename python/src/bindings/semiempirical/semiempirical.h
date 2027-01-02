@@ -78,8 +78,9 @@ void bind_last_bond_orders(Class& cls)
     cls.def(
         "last_bond_orders",
         [](const Method& self) {
-            const auto n = self.last_charges().size();
-            return to_matrix_array(self.last_bond_orders(), n, n);
+            const auto orders = self.last_bond_orders();
+            const auto n = orders.empty() ? 0 : self.last_charges().size();
+            return to_matrix_array(orders, n, n);
         },
         "Dimensionless Wiberg bond orders in Frame order. Returns a symmetric (N, N) copy with zero diagonal, "
         "or an empty (0, 0) array when no converged result is available.");

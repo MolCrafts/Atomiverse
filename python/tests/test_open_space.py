@@ -144,7 +144,7 @@ def _cuda_rks(frame):
         pytest.param(lambda f: _run(_cuda_gb("GbObc1"), f, "cuda"), id="GbObc1-cuda", marks=_cuda("_CudaGbObc1")),
         pytest.param(lambda f: _run(_cuda_gb("GbObc2"), f, "cuda"), id="GbObc2-cuda", marks=_cuda("_CudaGbObc2")),
         pytest.param(
-            lambda f: _run(atv.semiempirical.GFN1(device="cuda"), f, "cuda"),
+            lambda f: _run(atv.semiempirical.GFN1(device="cuda"), f, "cuda", cutoff=2.0),
             id="GFN1-cuda",
             marks=_cuda("_CudaGFN1", "ATV_BUILD_SEMIEMPIRICAL"),
         ),

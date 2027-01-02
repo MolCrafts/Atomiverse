@@ -21,14 +21,15 @@ enum class OrbitalStep
 };
 
 // Check the projector last. Only that branch can change thermal_steps
-// and hence the choice of algorithm for the following iteration.
+// and hence the choice of algorithm for the following iteration. GFN1
+// publishes its orbital energies, so it never replaces them by a projector.
 __global__ void orbital_gate(System s, OrbitalStep choice, double* reference, double* change,
                              cudaGraphConditionalHandle gate)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    const auto step = s.state->thermal_steps < 2       ? OrbitalStep::projector
-                      : s.state->response.predicting() ? OrbitalStep::response
-                                                       : OrbitalStep::thermal;
+    const auto step = s.g.ipea && s.state->thermal_steps < 2 ? OrbitalStep::projector
+                      : s.state->response.predicting()       ? OrbitalStep::response
+                                                             : OrbitalStep::thermal;
     if (!i)
         cudaGraphSetConditional(gate, static_cast<unsigned>(step == choice));
     if (choice != step || i >= s.shells)
@@ -121,7 +122,7 @@ internal::Gfn1Workspace::~Gfn1Workspace()
         cudaFree(ptr);
 }
 
-void internal::Gfn1Workspace::setup_solver(int pairs, cudaStream_t stream, size_t bytes)
+void internal::Gfn1Workspace::setup_solver(int pairs, cudaStream_t stream)
 {
 #ifndef ATV_GPU_HIP
     const int n = s.n;
@@ -133,8 +134,12 @@ void internal::Gfn1Workspace::setup_solver(int pairs, cudaStream_t stream, size_
         reference_shifts = allocate<double>(s.shells);
         ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&orbital_stream, cudaStreamNonBlocking));
         check_solver(cusolverDnSetStream(solver, orbital_stream));
-        projector = std::make_unique<IpeaProjector>();
-        projector->prepare(pairs, allocate<Purification>(1), allocate<Column>(n), allocate<char>(bytes), bytes);
+        if (s.g.ipea)
+        {
+            projector = std::make_unique<IpeaProjector>();
+            projector->prepare(pairs, allocate<Purification>(1), allocate<Column>(n), allocate<char>(blas_bytes),
+                               blas_bytes);
+        }
     }
 #endif
 }
@@ -174,13 +179,41 @@ void internal::Gfn1Workspace::orthogonalize(cudaStream_t stream)
     }
 }
 
+// The eigensolver inside the loop rotates from the columns of X and takes
+// longest when they are far from eigenvectors. The library is faster on
+// such a matrix, but above order 512 it waits on the host and cannot be
+// captured. So solve the first Hamiltonian here, before the loop.
+void internal::Gfn1Workspace::start_basis(cudaStream_t stream)
+{
+    interactions().hamiltonian(s.q, s.g.gamma, s.cubic, s.ao_shell, s.g.overlap, s.g.h0, s.v, h, stream);
+    product(h, x, tmp);
+    product(x, tmp, orth, CUBLAS_OP_T);
+    dense.launch(cholesky ? cholesky : solver, s.n, orth, s.eps, &s.state->eigen_info, stream);
+    product(x, orth, c);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(x, c, sizeof(double) * s.n * s.n, cudaMemcpyDeviceToDevice, stream));
+}
+
 void internal::Gfn1Workspace::diagonalize(cudaStream_t stream)
 {
 #ifndef ATV_GPU_HIP
-    if (projector)
+    if (orbital_stream && loop.spectrum_step() != gfn1::SpectrumStep::diagonalize)
+    {
+        // The charge seeds run on the main stream, without a choice of solver.
+        auto bind = [this](cudaStream_t target) {
+            check_blas(cublasSetStream(blas, target));
+            check_blas(cublasSetWorkspace(blas, blas_scratch, blas_bytes));
+        };
+        bind(stream);
+        solve_orbitals(stream, false);
+        bind(orbital_stream);
+        return;
+    }
+    if (orbital_stream)
     {
         for (auto step : {OrbitalStep::response, OrbitalStep::thermal, OrbitalStep::projector})
         {
+            if (step == OrbitalStep::projector && !projector)
+                continue;
             graph_capture::splice_conditional(
                 stream, orbital_stream, cudaGraphCondTypeIf,
                 [&](auto gate) {
@@ -241,6 +274,17 @@ void internal::Gfn1Workspace::solve_orbitals(cudaStream_t stream, [[maybe_unused
         populations().excess(s.shells, s.offset, s.neutral, p, s.g.overlap, s.out, stream);
         return;
     }
+    if (newton && cholesky)
+    {
+        // Each Newton step moves the spectrum too far for a warm start.
+        dense.launch(cholesky, s.n, orth, s.eps, &s.state->eigen_info, stream);
+        populations().fill(s.eps, s.occ, &s.state->entropy, stream);
+        product(x, orth, c);
+        product(s.g.overlap, c, w);
+        populations().density(blas, c, s.occ, nullptr, tmp, p, stream);
+        populations().excess(s.shells, s.offset, s.neutral, p, s.g.overlap, s.out, stream);
+        return;
+    }
     auto solve = [this](cudaStream_t current, cublasHandle_t handle) {
         eigen.launch(s.n, orth, u, s.eps, current, info, &s.state->error);
         populations().fill(s.eps, s.occ, &s.state->entropy, current);
@@ -268,9 +312,11 @@ void internal::Gfn1Workspace::solve_orbitals(cudaStream_t stream, [[maybe_unused
     {
         solve(stream, blas);
     }
+    if (newton)
+        product(s.g.overlap, c, w);
     populations().density(blas, c, s.occ, nullptr, tmp, p, stream);
     populations().excess(s.shells, s.offset, s.neutral, p, s.g.overlap, s.out, stream);
-    if (s.g.ipea.count)
+    if (s.g.ipea)
     {
         interactions().electronic_energy(s.out, s.g.gamma, s.cubic, p, s.g.h0, width, &s.state->entropy, s.charges,
                                          &s.state->internal, &s.state->energy, stream);

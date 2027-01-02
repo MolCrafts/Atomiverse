@@ -3,13 +3,11 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/stage.h"
 #include "atomiverse/core/unit_constants.h"
-#include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "formamide.h"
-#include <type_traits>
 namespace atv_perf
 {
-template <class Driver, class Method>
+template <class Driver, class Method, class List = ATV::cpu::NeighborList<>>
 void gfn1_formamide(Session& s)
 {
     using namespace ATV;
@@ -32,8 +30,7 @@ void gfn1_formamide(Session& s)
     model.set_max_iter(500);
     Driver eval;
     eval.set_units("metal");
-    if constexpr (std::is_same_v<Driver, cpu::Evaluate>)
-        eval.set_neighbor(cpu::NeighborList<>{12. * copies, 0.3});
+    eval.set_neighbor(List{12. * copies, 0.3});
     eval.on(evaluate::Phase::evaluate).add_ref(model);
     eval.build();
     auto run = [&] { eval.run(f); };

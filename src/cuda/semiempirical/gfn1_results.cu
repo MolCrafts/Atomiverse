@@ -62,7 +62,7 @@ __global__ void validate(System s, bool forces)
         return;
     // The energy-weighted density has consumed the spectrum in Hartree.
     // Publish levels in the energy unit of the fitted parameters.
-    if (!s.g.ipea.count)
+    if (!s.g.ipea)
     {
         s.eps[i] *= 1. / cpu::semiempirical::basis_data::kXtbEvInHartree;
         if (!isfinite(s.eps[i]))
@@ -96,11 +96,37 @@ __global__ void publish(System s, Frame f, bool forces)
         f.atoms.charge[i] = s.charges[i];
     if (forces)
     {
-        s.state->symmetry.project(~s.state->rejected, s.xyz[i].x, s.grad[i].x);
+        if (!s.g.has_field())
+            s.state->symmetry.project(~s.state->rejected, s.xyz[i].x, s.grad[i].x);
         add_force_owned(f.atoms.fx, i, kForceScale * s.grad[i].x[0], f.force_fault);
         add_force_owned(f.atoms.fy, i, kForceScale * s.grad[i].x[1], f.force_fault);
         add_force_owned(f.atoms.fz, i, kForceScale * s.grad[i].x[2], f.force_fault);
     }
+}
+// The nonorthogonal form reduces (PS) .* (PS)^T over atomic blocks. This is a
+// dense observable, including pairs beyond the overlap and neighbor ranges.
+// A second call adds the term of the spin density.
+template <bool add>
+__global__ void atomic_bond_orders(System s, const double* ps, double* orders)
+{
+    const int index = blockIdx.x * blockDim.x + threadIdx.x;
+    const int a = index / s.atoms;
+    const int b = index % s.atoms;
+    if (a >= s.atoms || b > a)
+        return;
+    double order = 0;
+    if (a != b)
+    {
+        const auto* first = s.g.layout.first;
+        for (int i = s.offset[first[a]]; i < s.offset[first[a + 1]]; ++i)
+        {
+            for (int j = s.offset[first[b]]; j < s.offset[first[b + 1]]; ++j)
+                order += ps[i * s.n + j] * ps[j * s.n + i];
+        }
+    }
+    if constexpr (add)
+        order += orders[index];
+    orders[index] = orders[b * s.atoms + a] = order;
 }
 } // namespace
 
@@ -108,7 +134,8 @@ void internal::Gfn1Workspace::publish_results(Frame frame, cudaStream_t stream, 
 {
     if (forces)
     {
-        site_symmetries<<<s.atoms, kDefaultBlock, 0, stream>>>(s);
+        if (!s.g.has_field())
+            site_symmetries<<<s.atoms, kDefaultBlock, 0, stream>>>(s);
         gradient(stream);
     }
     validate<<<grid_size(s.n), kDefaultBlock, 0, stream>>>(s, forces);
@@ -129,6 +156,27 @@ void internal::Gfn1Workspace::retrieve(State& state, std::vector<double>& charge
             component *= kForceScale;
     }
 }
+// Only a retrieved density needs the matrix. Dynamics pays nothing for its
+// intermediate steps, and the SCC buffers are free after the last gradient.
+std::vector<double> internal::Gfn1Workspace::bond_orders(cudaStream_t stream) const
+{
+    const int count = s.atoms * s.atoms;
+    product(p, s.g.overlap, tmp);
+    atomic_bond_orders<false><<<grid_size(count), kDefaultBlock, 0, stream>>>(s, tmp, w);
+    if (populations().open_shell())
+    {
+        populations().spin(h, stream);
+        populations().density(blas, c, h, nullptr, orth, u, stream);
+        product(u, s.g.overlap, tmp);
+        atomic_bond_orders<true><<<grid_size(count), kDefaultBlock, 0, stream>>>(s, tmp, w);
+    }
+    ATV_CUDA_CHECK(cudaGetLastError());
+    std::vector<double> orders(count);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(orders.data(), w, count * sizeof(double), cudaMemcpyDeviceToHost, stream));
+    ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    return orders;
+}
+
 void GFN1::on_retrieve(const BuildContext& ctx)
 {
     clear_results_();
@@ -136,6 +184,7 @@ void GFN1::on_retrieve(const BuildContext& ctx)
 
     work_->retrieve(st, mutable_charges_(), mutable_standalone_forces_());
     retrieve_orbitals_();
+    bond_orders_ = work_->bond_orders(static_cast<cudaStream_t>(ctx.runtime.stream));
     set_energy_ev_((st.energy + st.nuclear) * units::kHartreeInEv);
     internal_energy_ = (st.internal + st.nuclear) * units::kHartreeInEv;
     entropy_ = st.entropy;

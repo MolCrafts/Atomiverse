@@ -1,20 +1,11 @@
 /// @file cuda/semiempirical/internal/gfn1_geometry.cuh
-/// @brief Non-owning device storage for a molecular H/C/N/O geometry.
+/// @brief Non-owning device storage for a molecular geometry.
 #pragma once
+#include "atomiverse/cuda/semiempirical/internal/gfn1_shells.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 
 namespace ATV::cuda::semiempirical::internal
 {
-// IPEA has an additional s shell on C/N/O. Empty maps select GFN1.
-struct IpeaShells
-{
-    int count = 0;
-    const int* offsets = nullptr; // nat + 1 entries
-    const int* centers = nullptr; // count entries
-    __device__ int first(int a) const { return count ? offsets[a] : 2 * a; }
-    __device__ int atom(int i) const { return count ? centers[i] : i / 2; }
-};
-
 struct Gfn1Geometry
 {
     struct Atom
@@ -37,6 +28,7 @@ struct Gfn1Geometry
     };
 
     // Symmetric dense matrices.
+    Gfn1Shells layout;
     const Atom* atoms;
     const Shell* shells;
     const Primitive* primitives;
@@ -45,12 +37,20 @@ struct Gfn1Geometry
     double* onsite;        // one per shell, Hartree
     double *gamma, *scale; // shell matrices
     double *overlap, *h0;  // AO matrices
-    Vector* ds;            // optional AO matrix, derivative w.r.t. row center
-    double* repulsion;     // half pair sums per atom, Hartree
+    // Optional derivatives. In a field, store dS below the diagonal and
+    // d(F dot centered dipole) above, both for motion of the higher AO.
+    Vector* ds;
+    double* repulsion; // half pair sums per atom, Hartree
 
-    IpeaShells ipea{};
-    const int* rows = nullptr;
+    const int* rows = nullptr; // registered partners, one row of nat per atom
+    bool ipea = false;         // Coulomb and range conventions of the IPEA fit
+    Vector field{};            // Cartesian electric field [Eh/(e Bohr)]
+
     __device__ int partner(int a, int j, int n) const { return rows ? rows[a * n + j] : j; }
+    [[nodiscard]] __host__ __device__ bool has_field() const
+    {
+        return field.x[0] != 0 || field.x[1] != 0 || field.x[2] != 0;
+    }
 
     void update(int nat, int nao, cudaStream_t stream) const;
 

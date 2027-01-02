@@ -1,7 +1,9 @@
 #pragma once
+#include "atomiverse/cuda/component/neighbor_protocol.cuh"
 #include "atomiverse/cuda/component/semiempirical.cuh"
 #include "atomiverse/cuda/evaluate/internal/input_geometry.cuh"
 #include "atomiverse/semiempirical/scc_controls.h"
+#include <array>
 #include <memory>
 #include <span>
 #include <vector>
@@ -12,17 +14,25 @@ namespace internal
 {
 struct Gfn1Workspace;
 }
-/// @brief Isolated H/C/N/O GFN1-xTB free energy and analytic forces.
+/// @brief Isolated GFN1-xTB free energy and analytic forces.
+/// A driver must register a NeighborList whose cutoff covers every pair of the
+/// molecule. Standalone calls register it automatically.
 /// The resident symmetric solver requires dense matrices with 32-bit indices.
 ///
 /// The SCC loop is compiled into a device graph by `build`, so the SCC controls
 /// are set before that; later calls throw std::logic_error.
 class GFN1 final : public Semiempirical,
+                   public NeighborConsumer,
                    public cuda::driver::internal::InputGeometry,
                    public ATV::semiempirical::SccControls
 {
   public:
     [[nodiscard]] std::string name() const override { return "gfn1"; }
+
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    /// @brief There is no fixed range. Each launch checks the molecular diameter.
+    /// @return Fixed minimum cutoff [Angstrom].
+    [[nodiscard]] double neighbor_cutoff() const override { return 0.; }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
@@ -35,6 +45,14 @@ class GFN1 final : public Semiempirical,
     void on_retrieve(const BuildContext& /*ctx*/) override;
     void destroy(const DestroyContext& /*ctx*/) override;
 
+    /// @brief Wiberg bond orders from the accepted total and spin densities.
+    /// @return Dimensionless symmetric N by N matrix in row-major Frame order,
+    ///         with zero diagonal. Empty before success, after failure or after
+    ///         an SCC control change.
+    [[nodiscard]] std::span<const double> last_bond_orders() const
+    {
+        return last_charges().empty() ? std::span<const double>{} : bond_orders_;
+    }
     /// @brief Accepted density trace.
     /// @return Tr(PS) [electrons].
     [[nodiscard]] double last_electron_count() const { return electron_count_; }
@@ -50,7 +68,11 @@ class GFN1 final : public Semiempirical,
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
     /// @brief Withdraw the orbital results if Frame exchange fails outside the solve.
-    void invalidate_results() noexcept override { orbitals_.clear(); }
+    void invalidate_results() noexcept override
+    {
+        orbitals_.clear();
+        bond_orders_.clear();
+    }
     /// @brief All accepted spatial levels, in ascending order.
     /// @return Energies [eV] until the next evaluation or SCC control change.
     ///         Empty before success and after failure.
@@ -71,8 +93,10 @@ class GFN1 final : public Semiempirical,
     void require_changeable_() const override;
     std::unique_ptr<internal::Gfn1Workspace> work_;
 
+#include "gfn1/field.inc"
 #include "gfn1/orbitals.inc"
 
+    std::vector<double> bond_orders_;
     double electron_count_ = 0, entropy_ = 0, internal_energy_ = 0;
     double scc_residual_ = 0;
 
