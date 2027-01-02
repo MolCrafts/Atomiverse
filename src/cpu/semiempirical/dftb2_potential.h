@@ -16,7 +16,8 @@ namespace ATV::cpu::semiempirical::internal::dftb2
 {
 // Each observation samples the whole molecular charge distribution.
 // These points are external to the Frame and have no atom neighbor rows.
-inline std::vector<double> electrostatic_potential(const std::array<std::vector<StorageReal>, 3>& coordinates,
+template <class Axis>
+inline std::vector<double> electrostatic_potential(const std::array<Axis, 3>& coordinates,
                                                    std::span<const double> charges,
                                                    std::span<const std::array<double, 3>> positions)
 {

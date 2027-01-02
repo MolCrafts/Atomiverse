@@ -18,14 +18,13 @@ void DFTB2::finish_charges(const Frame& f, bool lattice_bc)
     std::ranges::transform(last_dq_, mutable_charges_().begin(), std::negate{});
     if (!lattice_bc)
     {
-        // Save the continuous geometry before restoring the caller's images and units.
+        // Save the continuous geometry for charge derivatives and potential samples before restoring the Frame.
         if (!w.molecular_frame.has_value())
             throw std::logic_error("DFTB2: molecular geometry storage was not prepared");
         auto& snapshot = *w.molecular_frame;
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
             std::copy_n(f.span(key).data(), n_at_launch, snapshot.span(key).data());
         std::copy_n(species.data(), n_at_launch, snapshot.span(kAtom_atomic_number).data());
-        w.copy_positions(f);
         w.cm5.resize(last_dq_.size());
         internal::dftb2::cm5_charges(f, w.spin_species, last_charges(), w.cm5);
     }
