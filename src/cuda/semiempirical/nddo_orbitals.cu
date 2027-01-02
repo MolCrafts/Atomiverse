@@ -29,8 +29,9 @@ void NddoWorkspace::download_orbitals(cudaStream_t stream)
     // A parent may already have detached its stream. The solver is idle
     // here, and ensure() sets its stream again on the next evaluation.
     check_solver(cusolverDnSetStream(solver, stream));
-    auto* matrix = unpaired ? c : (forces_valid ? eigen_work : f);
+    auto* matrix = unpaired ? c : (forces_valid && !ion ? eigen_work : f);
     auto* info = metrics->spin_info;
+    const bool ready = forces_valid && host_metrics->levels_ready;
     if (spectrum_work_size)
     {
         // Large restricted SCF steps can use projector rotations. Resolve
@@ -38,7 +39,7 @@ void NddoWorkspace::download_orbitals(cudaStream_t stream)
         check_solver(cusolverDnDsyevd(solver, CUSOLVER_EIG_MODE_NOVECTOR, CUBLAS_FILL_MODE_LOWER, n, matrix, n,
                                       eigenvalues, static_cast<double*>(scratch), spectrum_work_size, info));
     }
-    else if (!ion || !forces_valid || occupied == n) // The force response of an ion has solved this matrix.
+    else if (!ready)
     {
         batched->launch(solver, n, matrix, eigenvalues, info, stream);
     }
@@ -47,8 +48,11 @@ void NddoWorkspace::download_orbitals(cudaStream_t stream)
     first.resize(n);
     if (unpaired)
         result.beta_orbital_energies_ev.resize(n);
-    ATV_CUDA_CHECK(
-        cudaMemcpyAsync(host_metrics->spin_info, info, channels * sizeof(int), cudaMemcpyDeviceToHost, stream));
+    if (!ready)
+    {
+        ATV_CUDA_CHECK(
+            cudaMemcpyAsync(host_metrics->spin_info, info, channels * sizeof(int), cudaMemcpyDeviceToHost, stream));
+    }
     ATV_CUDA_CHECK(cudaMemcpyAsync(first.data(), eigenvalues, n * sizeof(double), cudaMemcpyDeviceToHost, stream));
     if (unpaired)
     {
@@ -56,6 +60,11 @@ void NddoWorkspace::download_orbitals(cudaStream_t stream)
                                        cudaMemcpyDeviceToHost, stream));
     }
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+    if (ready)
+    {
+        host_metrics->spin_info[0] = 0;
+        std::ranges::sort(first);
+    }
 
     const auto fill = [&](int spin, int count, const std::vector<double>& levels, std::vector<double>& occupations) {
         if (host_metrics->spin_info[spin] ||

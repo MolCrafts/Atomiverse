@@ -34,7 +34,8 @@ __global__ void pair_kernel(NddoPairs pairs, int n, const NDDOAtom* atoms, const
     if (incomplete_rows(pairs, status))
         return;
     const auto [i, j] = pairs.entries[blockIdx.x];
-    __shared__ double ri[22], axes[9], transform[100];
+    __shared__ double inverse[69], ri[22], axes[9], transform[100];
+    __shared__ double distance;
     __shared__ int invalid;
     if constexpr (!Cached)
     {
@@ -43,23 +44,22 @@ __global__ void pair_kernel(NddoPairs pairs, int n, const NDDOAtom* atoms, const
             const double dx = x[j] - x[i];
             const double dy = y[j] - y[i];
             const double dz = z[j] - z[i];
-            const double r = sqrt(dx * dx + dy * dy + dz * dz);
-            invalid = !isfinite(r) || r < 1e-12;
-            for (double& integral : ri)
-                integral = 0.0;
+            distance = sqrt(dx * dx + dy * dy + dz * dz);
+            invalid = !isfinite(distance) || distance < 1e-12;
             if (!invalid)
-            {
-                detail::pair_axes(dx, dy, dz, r, axes);
-                detail::radial_integrals<true>(atoms[i], atoms[j], r, ri);
-                for (const double integral : ri)
-                    invalid |= !isfinite(integral);
-            }
-            if (invalid)
-                atomicExch(status, 1);
+                detail::pair_axes(dx, dy, dz, distance, axes);
         }
         __syncthreads();
-        if (invalid)
+        bool failed = invalid != 0;
+        if (!failed)
         {
+            detail::radial_integrals<true>(atoms[i], atoms[j], distance, inverse, ri);
+            __syncthreads();
+            failed = __syncthreads_or(static_cast<int>(threadIdx.x < 22 && !isfinite(ri[threadIdx.x]))) != 0;
+        }
+        if (failed)
+        {
+            atomicExch(status, 1);
             if constexpr (!Contract)
             {
                 for (int entry = threadIdx.x; entry < 100; entry += blockDim.x)

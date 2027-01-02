@@ -4,7 +4,8 @@
 
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
-#include <optional>
+#include <memory>
+#include <utility>
 
 namespace ATV::cuda::semiempirical::internal
 {
@@ -31,6 +32,15 @@ class NddoRows
     ~NddoRows() { release(); }
     NddoRows(const NddoRows&) = delete;
     NddoRows& operator=(const NddoRows&) = delete;
+    NddoRows(NddoRows&& other) noexcept { *this = std::move(other); }
+    NddoRows& operator=(NddoRows&& other) noexcept
+    {
+        std::swap(atoms_, other.atoms_);
+        std::swap(size_, other.size_);
+        std::swap(entries_, other.entries_);
+        std::swap(flags_, other.flags_);
+        return *this;
+    }
 
     void reserve(int atoms);
     void release() noexcept;
@@ -58,6 +68,6 @@ class NddoNeighbors
     void destroy(Context& ctx, Frame& frame);
 
   private:
-    std::optional<NeighborList> list_;
+    std::unique_ptr<NeighborList> list_; // The context keeps the address of its pairs.
 };
 } // namespace ATV::cuda::semiempirical::internal

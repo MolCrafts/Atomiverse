@@ -41,7 +41,8 @@ struct NddoMetrics
     int spin_info[2]{}, failed = 0, converged = 0;
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
     int iterations = 0;
-    bool ion_basis = false;
+    bool ion_retry = false;    // An ion waits for the orbitals of the eigensolver.
+    bool levels_ready = false; // The response has resolved the spectrum of an ion.
     int rotations = 0;
     bool basis_ready = false;
     int full_solves = 0, refinement_steps = 0;
@@ -78,6 +79,7 @@ void density_residual(int n, const double* current, const double* next, double* 
                       std::size_t bytes, cudaStream_t stream);
 
 struct NddoWorkspace;
+struct IonSystem;
 
 class NddoStep final : public cuda::Component
 {
@@ -132,6 +134,29 @@ __host__ __device__ inline void begin_vote(NddoMetrics& m)
     m.decision.add(0, m.verdict, true);
 }
 
+// The physical energy of the current density is in m.energy, without the nuclei.
+__host__ __device__ inline void measure_energy(NddoMetrics& m)
+{
+    m.energy += m.nuclear_energy;
+    m.energy_delta = std::fabs(m.energy - m.previous_energy);
+    // This update changes no judgement: the first residual is infinity, as CPU.
+    m.previous_energy = m.energy;
+}
+
+// Another iteration follows when the vote is open and no policy adds to it.
+__host__ __device__ inline bool vote_iteration(NddoMetrics& m, NddoMetrics* checks)
+{
+    begin_vote(m);
+    if (m.external)
+    {
+        m.values = {};
+        m.publish(m.values);
+    }
+    if (checks)
+        checks[m.iterations - 1] = m;
+    return !m.external && m.verdict == Verdict::Continue;
+}
+
 // Storage and the graph nodes bound to its addresses travel together.
 // Stages, criteria, transaction flags and host results stay with their owner.
 struct NddoStorage
@@ -164,6 +189,7 @@ struct NddoStorage
     cudaGraphExec_t graph = nullptr, response_graph = nullptr;
     std::unique_ptr<linalg::BatchedEigen> batched = std::make_unique<linalg::BatchedEigen>();
     syevjInfo_t pivot_params = nullptr;
+    int start_work_size = 0; // Of the single precision start of an ion [floats].
     std::size_t eigen_bytes = 0;
     const void *x = nullptr, *y = nullptr, *z = nullptr;
 };
@@ -195,6 +221,9 @@ struct NddoWorkspace : NddoStorage
     void setup_solver();
     void diagonalize_restricted(cudaStream_t stream);
     void refine_basis(cudaStream_t stream);
+    void start_ion(cudaStream_t stream);
+    void iterate_ion(cudaStream_t stream, cudaGraphConditionalHandle loop);
+    [[nodiscard]] IonSystem ion_system(double* mixed);
     [[nodiscard]] bool uses_refinement() const
     {
         return unpaired == 0 && !ion && occupied > 0 && occupied < n && n <= kRefinementLimit;

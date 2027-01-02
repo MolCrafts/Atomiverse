@@ -8,6 +8,7 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "nddo_one_electron.cuh"
+#include <atomiverse/cuda/device/compat/cub/warp/warp_reduce.cuh>
 #include <cmath>
 #include <stdexcept>
 
@@ -36,7 +37,11 @@ __global__ void hcore_pairs(NddoPairs pairs, int n, const NDDOAtom* atoms, const
     if (incomplete_rows(pairs, status))
         return;
     const auto [ia, ja] = pairs.entries[blockIdx.x];
-    __shared__ double radial[22], axes[9], overlap[5];
+    __shared__ double inverse[13], radial[22], axes[9], overlap[5];
+    __shared__ double distance;
+    using Reduce = cub::WarpReduce<double, warp::kSubgroupSize>;
+    __shared__ Reduce::TempStorage reduction;
+    const int lane = threadIdx.x;
     __shared__ int invalid;
     // Read the shared error word atomically: other blocks may publish a
     // geometry failure concurrently. Unsupported identities stop every block.
@@ -53,34 +58,33 @@ __global__ void hcore_pairs(NddoPairs pairs, int n, const NDDOAtom* atoms, const
         const double dx = x[ja] - x[ia];
         const double dy = y[ja] - y[ia];
         const double dz = z[ja] - z[ia];
-        const double r2 = dx * dx + dy * dy + dz * dz;
-        const double r = sqrt(r2);
-        invalid = static_cast<int>(!isfinite(r) || r < 1e-12);
-        for (double& integral : radial)
-            integral = 0;
+        distance = sqrt(dx * dx + dy * dy + dz * dz);
+        invalid = static_cast<int>(!isfinite(distance) || distance < 1e-12);
         if (!invalid)
-        {
-            detail::pair_axes(dx, dy, dz, r, axes);
-            detail::radial_integrals<false>(atoms[ia], atoms[ja], r, radial);
-            detail::sto_overlap(atoms[ia], atoms[ja], r, r2, overlap);
-            const double core = detail::core_repulsion(atoms[ia], atoms[ja], r, radial[0]);
-            invalid = static_cast<int>(!isfinite(core));
-            for (const double value : radial)
-                invalid |= static_cast<int>(!isfinite(value));
-            for (const double value : overlap)
-                invalid |= static_cast<int>(!isfinite(value));
-            if (!invalid)
-                atomicAdd(core_energy, core);
-        }
-        if (invalid)
-            atomicMax(status, 1);
+            detail::pair_axes(dx, dy, dz, distance, axes);
     }
     __syncthreads();
     if (invalid)
+    {
+        atomicMax(status, 1);
         return;
+    }
     const auto& ai = atoms[ia];
     const auto& aj = atoms[ja];
-    const int lane = threadIdx.x;
+    detail::radial_integrals<false>(ai, aj, distance, inverse, radial);
+    const double integral = lane < 5 ? detail::sto_overlap(ai, aj, distance, lane) : 0.;
+    if (lane < 5)
+        overlap[lane] = integral;
+    __syncthreads();
+    const double core = Reduce(reduction).Sum(detail::core_repulsion(ai, aj, distance, radial[0], lane));
+    if (__syncthreads_or(static_cast<int>(!isfinite(integral) || (lane < 22 && !isfinite(radial[lane])) ||
+                                          (lane == 0 && !isfinite(core)))))
+    {
+        atomicMax(status, 1);
+        return;
+    }
+    if (lane == 0)
+        atomicAdd(core_energy, core);
     // Cross-atom resonance block: only this pair owns these matrix entries.
     if (lane < ai.n_orbitals * aj.n_orbitals)
     {

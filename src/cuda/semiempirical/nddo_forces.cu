@@ -32,8 +32,9 @@ __global__ void validate_force_inputs(int na, int n, const NDDOAtom* atoms, cons
         atomicMax(status, 1);
 }
 
-// Independent dimension: atom pairs. A block is exactly one warp. Lane 0
-// computes radial/STO scalars, lanes cooperatively rotate and contract up to
+// Independent dimension: atom pairs. A block is exactly one warp. Its lanes
+// share the radial laws, which they differentiate along the distance alone,
+// and cooperatively rotate and contract up to
 // 100 ERIs. Bounded shared derivatives are reused; no derivative tile is stored.
 // Three CUB reductions produce one pair gradient, then six FP64 atomics enforce
 // equal/opposite force contributions. Atom type divergence is warp uniform.
@@ -44,7 +45,8 @@ __global__ void force_pairs(NddoPairs pairs, int n, const NDDOAtom* atoms, const
     if (incomplete_rows(pairs, status))
         return;
     const auto [i, j] = pairs.entries[blockIdx.x];
-    __shared__ PairDerivative ri[22], axes[9], transform[100], overlap[5], core;
+    __shared__ RadialDerivative inverse[69], radial[22];
+    __shared__ PairDerivative ri[22], axes[9], transform[100], overlap[5], distance;
     __shared__ int invalid;
     using Reduce = cub::WarpReduce<double, warp::kSubgroupSize>;
     __shared__ Reduce::TempStorage reduction;
@@ -59,28 +61,10 @@ __global__ void force_pairs(NddoPairs pairs, int n, const NDDOAtom* atoms, const
             PairDerivative dy(y[j] - y[i]);
             PairDerivative dz(z[j] - z[i]);
             dx.gradient[0] = dy.gradient[1] = dz.gradient[2] = -1.0;
-            const auto r2 = dx * dx + dy * dy + dz * dz;
-            const auto r = sqrt(r2);
-            invalid = static_cast<int>(!finite(r) || r.value < 1e-12);
+            distance = sqrt(dx * dx + dy * dy + dz * dz);
+            invalid = static_cast<int>(!finite(distance) || distance.value < 1e-12);
             if (!invalid)
-            {
-                for (auto& integral : ri)
-                    integral = 0.0;
-                pair_axes(dx, dy, dz, r, axes);
-                radial_integrals<true>(atoms[i], atoms[j], r, ri);
-                sto_overlap(atoms[i], atoms[j], r, r2, overlap);
-                core = core_repulsion(atoms[i], atoms[j], r, ri[0]);
-                invalid = static_cast<int>(!finite(core));
-                // NOLINTNEXTLINE(modernize-loop-convert): the index loop gives the shorter kernel
-                for (int k = 0; k < 22; ++k)
-                    invalid |= static_cast<int>(!finite(ri[k]));
-                // NOLINTNEXTLINE(modernize-loop-convert): the index loop gives the shorter kernel
-                for (int k = 0; k < 9; ++k)
-                    invalid |= static_cast<int>(!finite(axes[k]));
-                // NOLINTNEXTLINE(modernize-loop-convert): the index loop gives the shorter kernel
-                for (int k = 0; k < 5; ++k)
-                    invalid |= static_cast<int>(!finite(overlap[k]));
-            }
+                pair_axes(dx, dy, dz, distance, axes);
         }
         if (invalid)
             atomicMax(status, 1);
@@ -88,12 +72,30 @@ __global__ void force_pairs(NddoPairs pairs, int n, const NDDOAtom* atoms, const
     __syncthreads();
     if (invalid)
         return;
+    const auto& ai = atoms[i];
+    const auto& aj = atoms[j];
+    RadialDerivative r(distance.value);
+    r.gradient[0] = 1.;
+    radial_integrals<true>(ai, aj, r, inverse, radial);
+    const RadialDerivative s = lane < 5 ? sto_overlap(ai, aj, r, lane) : RadialDerivative(0.);
+    if (lane < 5)
+        overlap[lane] = along(s, distance);
     for (int k = lane; k < 100; k += 32)
         transform[k] = rotation_coefficient(axes, k / 10, k % 10);
     __syncthreads();
-    const auto& ai = atoms[i];
-    const auto& aj = atoms[j];
-    PairDerivative gradient = lane == 0 ? core : PairDerivative(0.0);
+    const RadialDerivative core = core_repulsion(ai, aj, r, radial[0], lane);
+    bool defined = finite(s) && finite(core) && (lane >= 9 || finite(axes[lane]));
+    if (lane < 22)
+    {
+        ri[lane] = along(radial[lane], distance);
+        defined = defined && finite(radial[lane]);
+    }
+    if (!__syncthreads_and(static_cast<int>(defined)))
+    {
+        atomicMax(status, 1);
+        return;
+    }
+    PairDerivative gradient = along(core, distance);
     // Full on-center blocks count off-diagonal terms twice, as Tr[P dH].
     for (int side = 0; side < 2; ++side)
     {

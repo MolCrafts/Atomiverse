@@ -22,7 +22,7 @@ class NddoWorkspace : public ::testing::Test
 {
   public:
     sei::NddoWorkspace work{ATV::semiempirical::SemiEmpiricalMethod::AM1};
-    void prepare_trimer(sei::NddoWorkspace* ion = nullptr)
+    void prepare_trimer()
     {
         ATV::cpu::Frame atoms(3);
         for (int i = 0; i < 3; ++i)
@@ -33,15 +33,8 @@ class NddoWorkspace : public ::testing::Test
             atoms.span(ATV::kAtom_y)[i] = atoms.span(ATV::kAtom_z)[i] = 0;
         }
         auto frame = ATV::cpu::to_cuda(atoms);
-        if (ion)
-        {
-            ion->ensure(frame, stream, false, true);
-        }
-        else
-        {
-            work.unpaired = 1;
-            work.ensure(frame, stream);
-        }
+        work.unpaired = 1;
+        work.ensure(frame, stream);
         ATV::cuda::destroy(frame);
     }
     void prepare_hydrogen()
@@ -105,7 +98,11 @@ TEST_F(NddoWorkspace, EnsureCountsIonicSpinOccupations)
         ion.ensure(frame, stream, false, true);
         // A single projection must already conserve the total electron
         // count, irrespective of the starting density or atom positions.
-        ion.prepare(frame, stream, 1);
+        ATV::cuda::Context ctx{};
+        ctx.stream = stream;
+        ion.standalone_neighbors.build(ctx, frame);
+        ion.standalone_neighbors.launch(ctx, frame);
+        ion.prepare(frame, ctx, 1);
         ion.diagonalize(stream);
         ion.density(stream);
         sei::atomic_charges(ion.n_atoms, ion.n, ion.atoms, ion.p, ion.charges, stream);
@@ -113,6 +110,7 @@ TEST_F(NddoWorkspace, EnsureCountsIonicSpinOccupations)
         EXPECT_EQ(cudaMemcpyAsync(charges.data(), ion.charges, sizeof(charges), cudaMemcpyDeviceToHost, stream),
                   cudaSuccess);
         EXPECT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        ion.standalone_neighbors.destroy(ctx, frame);
         ATV::cuda::destroy(frame);
         EXPECT_NEAR(charges[0] + charges[1] + charges[2], q, 1e-10);
         EXPECT_EQ(ion.occupied, q > 0 ? 4 : 9);
@@ -607,87 +605,142 @@ TEST_F(NddoWorkspace, DiagonalizeRejectsNonfiniteBetaAndMasksBothPlanes)
     }
 }
 
-TEST_F(NddoWorkspace, DiagonalizeRestrictedIonPurifiesAndRetriesAcrossGapChanges)
+// One resident iteration of a closed-shell ion, for an outside policy. Each
+// replay takes the extrapolated Fock matrix that the test leaves in force_p.
+struct ResidentIon
+{
+    sei::NddoWorkspace work;
+    ATV::cuda::Frame frame;
+    ATV::cuda::Context ctx{};
+    sei::NddoMetrics before{};
+
+    ResidentIon(const ATV::cpu::Frame& atoms, int charge, cudaStream_t stream)
+        : work(ATV::semiempirical::SemiEmpiricalMethod::AM1, charge), frame(ATV::cpu::to_cuda(atoms))
+    {
+        ctx.stream = stream;
+        work.ensure(frame, stream, false, true);
+        work.standalone_neighbors.build(ctx, frame);
+        work.standalone_neighbors.launch(ctx, frame);
+        work.prepare(frame, ctx, 100);
+        work.capture(frame, stream);
+        EXPECT_EQ(cudaMemsetAsync(work.spin_history, 0, 12 * sizeof(double) * work.n * work.n, stream), cudaSuccess);
+        EXPECT_EQ(cudaMemcpyAsync(&before, work.metrics, sizeof(before), cudaMemcpyDeviceToHost, stream), cudaSuccess);
+        EXPECT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        before.iterations = 1;
+        before.previous_energy = 0;
+        before.external = true;
+    }
+    ResidentIon(const ResidentIon&) = delete;
+    ResidentIon& operator=(const ResidentIon&) = delete;
+    ~ResidentIon()
+    {
+        cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.stream));
+        work.standalone_neighbors.destroy(ctx, frame);
+        ATV::cuda::destroy(frame);
+    }
+    [[nodiscard]] sei::NddoMetrics iterate() const
+    {
+        auto* const stream = static_cast<cudaStream_t>(ctx.stream);
+        sei::NddoMetrics after{};
+        EXPECT_EQ(cudaMemcpyAsync(work.metrics, &before, sizeof(before), cudaMemcpyHostToDevice, stream), cudaSuccess);
+        EXPECT_EQ(cudaGraphLaunch(work.graph, stream), cudaSuccess);
+        EXPECT_EQ(cudaMemcpyAsync(&after, work.metrics, sizeof(after), cudaMemcpyDeviceToHost, stream), cudaSuccess);
+        EXPECT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        return after;
+    }
+};
+
+TEST_F(NddoWorkspace, IterateIonRotatesOrSolvesByGap)
 {
     // H3+ has one doubly occupied orbital. The projector is twice the
     // outer product of the lowest eigenvector of each test matrix.
-    sei::NddoWorkspace ion(ATV::semiempirical::SemiEmpiricalMethod::AM1, 1);
-    prepare_trimer(&ion);
-    cudaGraph_t graph = nullptr;
-    ASSERT_EQ(cudaGraphCreate(&graph, 0), cudaSuccess);
-    ASSERT_EQ(cudaStreamBeginCaptureToGraph(stream, graph, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal),
-              cudaSuccess);
-    ion.diagonalize(stream);
-    ion.density(stream);
-    ASSERT_EQ(cudaStreamEndCapture(stream, &graph), cudaSuccess);
-    cudaGraphExec_t exec = nullptr;
-    ASSERT_EQ(cudaGraphInstantiate(&exec, graph, 0), cudaSuccess);
-    // At the spectral bound the lowest level seeds exactly at one.
-    // Moving the same 1e-9 eV gap into the interior forces a retry.
-    // The wide gap must still give (1,0,1)/sqrt(2) after the retry.
-    enum class Gap
+    ATV::cpu::Frame atoms(3);
+    for (int i = 0; i < 3; ++i)
     {
-        Wide,
-        Edge,
-        Interior
-    };
-    for (const auto gap : {Gap::Wide, Gap::Edge, Gap::Interior, Gap::Wide})
+        atoms.span(ATV::kAtom_atomic_number)[i] = 1;
+        atoms.span(ATV::kAtom_mass)[i] = 1;
+        atoms.span(ATV::kAtom_x)[i] = i;
+        atoms.span(ATV::kAtom_y)[i] = atoms.span(ATV::kAtom_z)[i] = 0;
+    }
+    const ResidentIon ion(atoms, 1, stream);
+    // The occupied orbital starts 0.2 rad away from (1,0,1)/sqrt(2), towards
+    // the second AO, and the norms carry an FP32 roundoff.
+    const double inner = (1. + 1e-7) * std::cos(.2);
+    const double outer = (1. + 1e-7) * std::sin(.2);
+    const double half = std::sqrt(.5);
+    const std::array<double, 9> start{inner * half,  outer, inner * half, -outer * half, inner,
+                                      -outer * half, half,  0.,           -half};
+    // A wide gap needs rotations alone. A gap of 1e-9 eV goes to the eigensolver,
+    // which replaces the sentinel. The next wide gap rotates again.
+    for (const bool narrow : {false, true, false})
     {
-        const bool retry = gap == Gap::Interior;
-        const bool narrow = gap != Gap::Wide;
         const double middle = narrow ? -1. - 1e-9 : 0.;
-        const std::array<double, 9> f = retry ? std::array<double, 9>{0, 0, -2, 0, middle, 0, -2, 0, 3}
-                                              : std::array<double, 9>{0, 0, -1, 0, middle, 0, -1, 0, 0};
+        const std::array<double, 9> f{0, 0, -1, 0, middle, 0, -1, 0, 0};
         const double sentinel = 42.;
-        ASSERT_EQ(cudaMemcpyAsync(ion.f, f.data(), sizeof(f), cudaMemcpyHostToDevice, stream), cudaSuccess);
-        ASSERT_EQ(cudaMemcpyAsync(ion.eigenvalues, &sentinel, sizeof(double), cudaMemcpyHostToDevice, stream),
+        ASSERT_EQ(cudaMemcpyAsync(ion.work.c, start.data(), sizeof(start), cudaMemcpyHostToDevice, stream),
                   cudaSuccess);
-        ASSERT_EQ(cudaMemsetAsync(ion.p, 0, sizeof(f), stream), cudaSuccess);
-        ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(ion.work.eigenvalues, &sentinel, sizeof(double), cudaMemcpyHostToDevice, stream),
+                  cudaSuccess);
+        for (int step = 0; step < (narrow ? 1 : 4); ++step)
+        {
+            ASSERT_EQ(cudaMemcpyAsync(ion.work.force_p, f.data(), sizeof(f), cudaMemcpyHostToDevice, stream),
+                      cudaSuccess);
+            const auto after = ion.iterate();
+            EXPECT_EQ(after.iterations, 2);
+            EXPECT_FALSE(after.ion_retry);
+        }
         std::array<double, 9> density{};
-        std::array<double, 9> saved{};
         double lowest = 0;
-        ASSERT_EQ(cudaMemcpyAsync(density.data(), ion.p, sizeof(f), cudaMemcpyDeviceToHost, stream), cudaSuccess);
-        ASSERT_EQ(cudaMemcpyAsync(saved.data(), ion.force_p, sizeof(f), cudaMemcpyDeviceToHost, stream), cudaSuccess);
-        ASSERT_EQ(cudaMemcpyAsync(&lowest, ion.eigenvalues, sizeof(double), cudaMemcpyDeviceToHost, stream),
+        ASSERT_EQ(cudaMemcpyAsync(density.data(), ion.work.p, sizeof(f), cudaMemcpyDeviceToHost, stream), cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(&lowest, ion.work.eigenvalues, sizeof(double), cudaMemcpyDeviceToHost, stream),
                   cudaSuccess);
         ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
-        EXPECT_EQ(saved, f);
-        EXPECT_NEAR(lowest, retry ? middle : sentinel, 1e-13);
+        EXPECT_NEAR(lowest, narrow ? middle : sentinel, 1e-13);
         for (int i = 0; i < 9; ++i)
         {
             const double expected = narrow ? (i == 4 ? 2. : 0.) : (i / 3 != 1 && i % 3 != 1 ? 1. : 0.);
             EXPECT_NEAR(density[i], expected, 1e-13);
         }
     }
-    // Seed the near-converged basis, rotate a two-level block, then
-    // exceed the safe rotation radius. Only the middle replay can reuse the basis.
-    sei::NddoMetrics near{};
-    near.iterations = 4;
-    near.density_delta = 1e-8;
-    ASSERT_EQ(cudaMemcpyAsync(ion.metrics, &near, sizeof(near), cudaMemcpyHostToDevice, stream), cudaSuccess);
-    for (const double coupling : {0., 1.e-7, 1.})
+}
+
+// The resident iteration adds up the Fock matrix of its own density. The
+// separate stages are checked against the CPU matrices in test_nddo_fock.cu
+// and test_nddo_two_electron.cu. Methanoate has every kind of AO pair.
+TEST_F(NddoWorkspace, IterateIonMatchesSeparateFockAndEnergy)
+{
+    ATV::cpu::Frame atoms(4);
+    constexpr int z[] = {6, 8, 8, 1};
+    constexpr double xyz[][3] = {{.01, .02, -.03}, {1.1, .62, .05}, {-1.12, .6, -.04}, {.03, -1.1, .2}};
+    for (int i = 0; i < 4; ++i)
     {
-        const std::array<double, 9> f = {-2, coupling, 0, coupling, 0, 0, 0, 0, 1};
-        ASSERT_EQ(cudaMemcpyAsync(ion.f, f.data(), sizeof(f), cudaMemcpyHostToDevice, stream), cudaSuccess);
-        const double sentinel = 42.;
-        ASSERT_EQ(cudaMemcpyAsync(ion.eigenvalues, &sentinel, sizeof(double), cudaMemcpyHostToDevice, stream),
-                  cudaSuccess);
-        ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
-        std::array<double, 9> density{};
-        double lowest = 0;
-        ASSERT_EQ(cudaMemcpyAsync(density.data(), ion.p, sizeof(f), cudaMemcpyDeviceToHost, stream), cudaSuccess);
-        ASSERT_EQ(cudaMemcpyAsync(&lowest, ion.eigenvalues, sizeof(double), cudaMemcpyDeviceToHost, stream),
-                  cudaSuccess);
-        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
-        const double radius = std::hypot(1., coupling);
-        EXPECT_NEAR(lowest, coupling == 1.e-7 ? sentinel : -1. - radius, 1e-13);
-        EXPECT_NEAR(density[0], 1. + 1. / radius, 1e-13);
-        EXPECT_NEAR(density[1], -coupling / radius, 1e-13);
-        EXPECT_NEAR(density[4], 1. - 1. / radius, 1e-13);
+        atoms.span(ATV::kAtom_atomic_number)[i] = z[i];
+        atoms.span(ATV::kAtom_mass)[i] = 1;
+        atoms.span(ATV::kAtom_x)[i] = xyz[i][0];
+        atoms.span(ATV::kAtom_y)[i] = xyz[i][1];
+        atoms.span(ATV::kAtom_z)[i] = xyz[i][2];
     }
-    EXPECT_EQ(cudaGraphExecDestroy(exec), cudaSuccess);
-    EXPECT_EQ(cudaGraphDestroy(graph), cudaSuccess);
+    ResidentIon ion(atoms, -1, stream);
+    ion.work.fock(ion.frame, stream);
+    const std::size_t nn = ion.work.n * ion.work.n;
+    ASSERT_EQ(cudaMemcpyAsync(ion.work.force_p, ion.work.f, nn * sizeof(double), cudaMemcpyDeviceToDevice, stream),
+              cudaSuccess);
+    const auto after = ion.iterate();
+    std::vector<double> resident(nn);
+    std::vector<double> separate(nn);
+    ASSERT_EQ(cudaMemcpyAsync(resident.data(), ion.work.f, nn * sizeof(double), cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ion.work.fock(ion.frame, stream);
+    ion.work.check(stream);
+    sei::NddoMetrics expected{};
+    ASSERT_EQ(cudaMemcpyAsync(separate.data(), ion.work.f, nn * sizeof(double), cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaMemcpyAsync(&expected, ion.work.metrics, sizeof(expected), cudaMemcpyDeviceToHost, stream),
+              cudaSuccess);
+    ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+    EXPECT_NEAR(after.energy, expected.energy, 1e-10);
+    for (std::size_t i = 0; i < nn; ++i)
+        EXPECT_NEAR(resident[i], separate[i], 1e-11) << i;
 }
 
 TEST_F(NddoWorkspace, DiagonalizeCapturesOccupiedProjectorsAcrossGapChanges)

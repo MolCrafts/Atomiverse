@@ -3,6 +3,7 @@
 /// Radial multipoles follow cpu/semiempirical/nddo_two_electron.cpp.
 #pragma once
 #include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_fock.cuh"
 #include "nddo_derivative.cuh"
 #include <cmath>
@@ -10,242 +11,166 @@
 namespace ATV::cuda::semiempirical::internal::detail
 {
 
-template <bool Full, class Scalar>
-__device__ inline void radial_integrals(const NDDOAtom& pi, const NDDOAtom& pj, Scalar r_angstrom, Scalar* ri)
+// (ij|kl) of the s and p orbitals of one atom [eV].
+__device__ inline double one_center_integral(const NDDOAtom& a, int i, int j, int k, int l)
 {
-    const double ev1 = units::kHartreeInEv / 2.0;
-    const double ev2 = ev1 / 2.0;
-    const double ev3 = ev2 / 2.0;
-    const double ev4 = ev3 / 2.0;
-    constexpr double td = 2.0;
-    constexpr double pp = 0.5;
+    if (i == j && k == l)
+    {
+        if (i == 0 && k == 0)
+            return a.gss;
+        if (i == 0 || k == 0)
+            return a.gsp;
+        return i == k ? a.gpp : a.gp2;
+    }
+    if ((i == k && j == l) || (i == l && j == k))
+    {
+        if (i == 0 || j == 0)
+            return a.hsp;
+        return 0.5 * (a.gpp - a.gp2);
+    }
+    return 0.0;
+}
 
-    Scalar arg[Full ? 72 : 13]{};
-    Scalar* sqr = arg; // In-place square roots: one 72-value radial scratch.
-    const Scalar r = r_angstrom / units::kBohrInAngstrom;
+// A multipole of one atom is a set of point charges. Their lengths are the
+// dipole or quadrupole distance, and every interaction is a sum of inverse
+// distances with one additive term per pair of multipoles (MNDO, TCA 46, 89).
+struct ChargePair
+{
+    signed char order_i, order_j; // 0 monopole, 1 dipole, 2 quadrupole
+    signed char along_i, along_j; // On the axis of the pair, in units of the multipole length.
+    signed char side_i, side_j;   // Normal to the axis.
+    signed char crossed;          // The two normal displacements are perpendicular.
+};
+static __device__ __constant__ ChargePair charge_pairs[69] = {
+    {0, 0, 0, 0, 0, 0, 0},   {1, 0, 1, 0, 0, 0, 0},    {1, 0, -1, 0, 0, 0, 0},  {2, 0, -2, 0, 0, 0, 0},
+    {2, 0, 2, 0, 0, 0, 0},   {2, 0, 0, 0, 0, 0, 0},    {2, 0, 0, 0, 2, 0, 0},   {0, 1, 0, -1, 0, 0, 0},
+    {0, 1, 0, 1, 0, 0, 0},   {0, 2, 0, -2, 0, 0, 0},   {0, 2, 0, 2, 0, 0, 0},   {0, 2, 0, 0, 0, 0, 0},
+    {0, 2, 0, 0, 0, 2, 0},   {1, 1, 0, 0, 1, -1, 0},   {1, 1, 0, 0, 1, 1, 0},   {1, 1, 1, -1, 0, 0, 0},
+    {1, 1, -1, 1, 0, 0, 0},  {1, 1, -1, -1, 0, 0, 0},  {1, 1, 1, 1, 0, 0, 0},   {1, 2, 1, 0, 0, 0, 0},
+    {1, 2, 1, 0, 0, 2, 0},   {1, 2, -1, 0, 0, 0, 0},   {1, 2, -1, 0, 0, 2, 0},  {2, 1, 0, -1, 0, 0, 0},
+    {2, 1, 0, -1, 2, 0, 0},  {2, 1, 0, 1, 0, 0, 0},    {2, 1, 0, 1, 2, 0, 0},   {1, 2, 1, -2, 0, 0, 0},
+    {1, 2, -1, -2, 0, 0, 0}, {1, 2, 1, 2, 0, 0, 0},    {1, 2, -1, 2, 0, 0, 0},  {2, 1, 2, -1, 0, 0, 0},
+    {2, 1, 2, 1, 0, 0, 0},   {2, 1, -2, -1, 0, 0, 0},  {2, 1, -2, 1, 0, 0, 0},  {2, 2, 0, 0, 0, 0, 0},
+    {2, 2, 0, 0, 2, -2, 0},  {2, 2, 0, 0, 2, 2, 0},    {2, 2, 0, 0, 2, 0, 0},   {2, 2, 0, 0, 0, 2, 0},
+    {2, 2, 0, 0, 2, 2, 1},   {2, 2, 0, -2, 0, 0, 0},   {2, 2, 0, -2, 2, 0, 0},  {2, 2, 0, 2, 0, 0, 0},
+    {2, 2, 0, 2, 2, 0, 0},   {2, 2, 2, 0, 0, 0, 0},    {2, 2, 2, 0, 0, 2, 0},   {2, 2, -2, 0, 0, 0, 0},
+    {2, 2, -2, 0, 0, 2, 0},  {2, 2, 2, -2, 0, 0, 0},   {2, 2, 2, 2, 0, 0, 0},   {2, 2, -2, -2, 0, 0, 0},
+    {2, 2, -2, 2, 0, 0, 0},  {1, 2, 0, -1, 1, -1, 0},  {1, 2, 0, 1, 1, -1, 0},  {1, 2, 0, -1, 1, 1, 0},
+    {1, 2, 0, 1, 1, 1, 0},   {2, 1, 1, 0, 1, -1, 0},   {2, 1, -1, 0, 1, -1, 0}, {2, 1, 1, 0, 1, 1, 0},
+    {2, 1, -1, 0, 1, 1, 0},  {2, 2, 1, -1, 1, -1, 0},  {2, 2, 1, -1, 1, 1, 0},  {2, 2, 1, 1, 1, -1, 0},
+    {2, 2, 1, 1, 1, 1, 0},   {2, 2, -1, -1, 1, -1, 0}, {2, 2, -1, -1, 1, 1, 0}, {2, 2, -1, 1, 1, -1, 0},
+    {2, 2, -1, 1, 1, 1, 0}};
+
+template <class Scalar>
+__device__ inline Scalar inverse_distance(const NDDOAtom& pi, const NDDOAtom& pj, const Scalar& r,
+                                          const ChargePair& pair)
+{
+    const auto length = [](const NDDOAtom& a, int order) { return order == 0 ? 0. : (order == 1 ? a.dd : a.qq); };
+    const auto radius = [](const NDDOAtom& a, int order) {
+        return .5 / (order == 0 ? a.am : (order == 1 ? a.ad : a.aq));
+    };
+    const double li = length(pi, pair.order_i);
+    const double lj = length(pj, pair.order_j);
+    const double additive = radius(pi, pair.order_i) + radius(pj, pair.order_j);
+    const double side = pair.side_i * li + pair.side_j * lj;
+    const double normal =
+        pair.crossed ? pair.side_i * li * (pair.side_i * li) + pair.side_j * lj * (pair.side_j * lj) : side * side;
+    const Scalar distance = r + (pair.along_i * li + pair.along_j * lj);
+    return 1. / sqrt(distance * distance + (additive * additive + normal));
+}
+
+// Every lane of a warp calls with the same arguments. inverse (69 entries,
+// 13 unless Full) and ri (22) are shared. The integrals are ready after the
+// next synchronization.
+template <bool Full, class Scalar>
+__device__ inline void radial_integrals(const NDDOAtom& pi, const NDDOAtom& pj, const Scalar& r_angstrom,
+                                        Scalar* inverse, Scalar* ri)
+{
+    constexpr double ev = units::kHartreeInEv;
+    constexpr double ev1 = ev / 2.0;
+    constexpr double ev2 = ev1 / 2.0;
     const bool si = pi.n_orbitals >= 3;
     const bool sj = pj.n_orbitals >= 3;
-
-    double aee = pp / pi.am + pp / pj.am;
-    aee = aee * aee;
-    if (!si && !sj)
+    const Scalar r = r_angstrom / units::kBohrInAngstrom;
+    const int lane = warp::lane();
+    for (int k = lane; k < (Full ? 69 : 13); k += warp::kSubgroupSize)
     {
-        ri[0] = units::kHartreeInEv / sqrt(r * r + aee);
+        const auto& pair = charge_pairs[k];
+        if ((si || pair.order_i == 0) && (sj || pair.order_j == 0))
+            inverse[k] = inverse_distance(pi, pj, r, pair);
     }
-    else if (si && !sj)
+    if (lane < 22)
+        ri[lane] = 0.;
+    warp::sync();
+    if (lane)
+        return;
+    const Scalar ee = ev * inverse[0];
+    ri[0] = ee;
+    Scalar qzze = 0.;
+    Scalar qxxe = 0.;
+    Scalar eqzz = 0.;
+    Scalar eqxx = 0.;
+    if (si)
     {
-        const double da = pi.dd;
-        double qa = pi.qq * td;
-        double ade = pp / pi.ad + pp / pj.am;
-        ade *= ade;
-        double aqe = pp / pi.aq + pp / pj.am;
-        aqe *= aqe;
-        const Scalar rsq = r * r;
-        arg[0] = rsq + aee;
-        arg[1] = (r + da) * (r + da) + ade;
-        arg[2] = (r - da) * (r - da) + ade;
-        arg[3] = (r + qa) * (r + qa) + aqe;
-        arg[4] = (r - qa) * (r - qa) + aqe;
-        arg[5] = rsq + aqe;
-        arg[6] = arg[5] + qa * qa;
-        for (int i = 0; i < 7; ++i)
-        {
-            sqr[i] = sqrt(arg[i]);
-        }
-        const Scalar ee = units::kHartreeInEv / sqr[0];
-        ri[0] = ee;
-        ri[1] = ev1 / sqr[1] - ev1 / sqr[2];
-        ri[2] = ee + ev2 / sqr[3] + ev2 / sqr[4] - ev1 / sqr[5];
-        ri[3] = ee + ev1 / sqr[6] - ev1 / sqr[5];
+        qzze = ev2 * inverse[3] + ev2 * inverse[4] - ev1 * inverse[5];
+        qxxe = ev1 * inverse[6] - ev1 * inverse[5];
+        ri[1] = ev1 * inverse[2] - ev1 * inverse[1];
+        ri[2] = ee + qzze;
+        ri[3] = ee + qxxe;
     }
-    else if (!si && sj)
+    if (sj)
     {
-        const double db = pj.dd;
-        double qb = pj.qq * td;
-        double aed = pp / pi.am + pp / pj.ad;
-        aed *= aed;
-        double aeq = pp / pi.am + pp / pj.aq;
-        aeq *= aeq;
-        const Scalar rsq = r * r;
-        arg[0] = rsq + aee;
-        arg[1] = (r - db) * (r - db) + aed;
-        arg[2] = (r + db) * (r + db) + aed;
-        arg[3] = (r - qb) * (r - qb) + aeq;
-        arg[4] = (r + qb) * (r + qb) + aeq;
-        arg[5] = rsq + aeq;
-        arg[6] = arg[5] + qb * qb;
-        for (int i = 0; i < 7; ++i)
-        {
-            sqr[i] = sqrt(arg[i]);
-        }
-        const Scalar ee = units::kHartreeInEv / sqr[0];
-        ri[0] = ee;
-        ri[4] = ev1 / sqr[1] - ev1 / sqr[2];
-        ri[10] = ee + ev2 / sqr[3] + ev2 / sqr[4] - ev1 / sqr[5];
-        ri[11] = ee + ev1 / sqr[6] - ev1 / sqr[5];
+        eqzz = ev2 * inverse[9] + ev2 * inverse[10] - ev1 * inverse[11];
+        eqxx = ev1 * inverse[12] - ev1 * inverse[11];
+        ri[4] = ev1 * inverse[8] - ev1 * inverse[7];
+        ri[10] = ee + eqzz;
+        ri[11] = ee + eqxx;
     }
-    else
+    if constexpr (Full)
     {
-        const double da = pi.dd;
-        const double db = pj.dd;
-        double qa = pi.qq * td;
-        double qb = pj.qq * td;
-        double ade = pp / pi.ad + pp / pj.am;
-        ade *= ade;
-        double aqe = pp / pi.aq + pp / pj.am;
-        aqe *= aqe;
-        double aed = pp / pi.am + pp / pj.ad;
-        aed *= aed;
-        double aeq = pp / pi.am + pp / pj.aq;
-        aeq *= aeq;
-        double axx = pp / pi.ad + pp / pj.ad;
-        axx *= axx;
-        double adq = pp / pi.ad + pp / pj.aq;
-        adq *= adq;
-        double aqd = pp / pi.aq + pp / pj.ad;
-        aqd *= aqd;
-        double aqq = pp / pi.aq + pp / pj.aq;
-        aqq *= aqq;
-        const Scalar rsq = r * r;
-        arg[0] = rsq + aee;
-        arg[1] = (r + da) * (r + da) + ade;
-        arg[2] = (r - da) * (r - da) + ade;
-        arg[3] = (r - qa) * (r - qa) + aqe;
-        arg[4] = (r + qa) * (r + qa) + aqe;
-        arg[5] = rsq + aqe;
-        arg[6] = arg[5] + qa * qa;
-        arg[7] = (r - db) * (r - db) + aed;
-        arg[8] = (r + db) * (r + db) + aed;
-        arg[9] = (r - qb) * (r - qb) + aeq;
-        arg[10] = (r + qb) * (r + qb) + aeq;
-        arg[11] = rsq + aeq;
-        arg[12] = arg[11] + qb * qb;
-        for (int i = 0; i < 13; ++i)
-            sqr[i] = sqrt(arg[i]);
-        const Scalar ee = units::kHartreeInEv / sqr[0];
-        ri[0] = ee;
-        ri[1] = ev1 / sqr[1] - ev1 / sqr[2];
-        ri[2] = ee + ev2 / sqr[3] + ev2 / sqr[4] - ev1 / sqr[5];
-        ri[3] = ee + ev1 / sqr[6] - ev1 / sqr[5];
-        ri[4] = ev1 / sqr[7] - ev1 / sqr[8];
-        ri[10] = ee + ev2 / sqr[9] + ev2 / sqr[10] - ev1 / sqr[11];
-        ri[11] = ee + ev1 / sqr[12] - ev1 / sqr[11];
-        if constexpr (Full)
-        {
-            arg[13] = rsq + axx + (da - db) * (da - db);
-            arg[14] = rsq + axx + (da + db) * (da + db);
-            arg[15] = (r + da - db) * (r + da - db) + axx;
-            arg[16] = (r - da + db) * (r - da + db) + axx;
-            arg[17] = (r - da - db) * (r - da - db) + axx;
-            arg[18] = (r + da + db) * (r + da + db) + axx;
-            arg[19] = (r + da) * (r + da) + adq;
-            arg[20] = arg[19] + qb * qb;
-            arg[21] = (r - da) * (r - da) + adq;
-            arg[22] = arg[21] + qb * qb;
-            arg[23] = (r - db) * (r - db) + aqd;
-            arg[24] = arg[23] + qa * qa;
-            arg[25] = (r + db) * (r + db) + aqd;
-            arg[26] = arg[25] + qa * qa;
-            arg[27] = (r + da - qb) * (r + da - qb) + adq;
-            arg[28] = (r - da - qb) * (r - da - qb) + adq;
-            arg[29] = (r + da + qb) * (r + da + qb) + adq;
-            arg[30] = (r - da + qb) * (r - da + qb) + adq;
-            arg[31] = (r + qa - db) * (r + qa - db) + aqd;
-            arg[32] = (r + qa + db) * (r + qa + db) + aqd;
-            arg[33] = (r - qa - db) * (r - qa - db) + aqd;
-            arg[34] = (r - qa + db) * (r - qa + db) + aqd;
-            arg[35] = rsq + aqq;
-            arg[36] = arg[35] + (qa - qb) * (qa - qb);
-            arg[37] = arg[35] + (qa + qb) * (qa + qb);
-            arg[38] = arg[35] + qa * qa;
-            arg[39] = arg[35] + qb * qb;
-            arg[40] = arg[38] + qb * qb;
-            arg[41] = (r - qb) * (r - qb) + aqq;
-            arg[42] = arg[41] + qa * qa;
-            arg[43] = (r + qb) * (r + qb) + aqq;
-            arg[44] = arg[43] + qa * qa;
-            arg[45] = (r + qa) * (r + qa) + aqq;
-            arg[46] = arg[45] + qb * qb;
-            arg[47] = (r - qa) * (r - qa) + aqq;
-            arg[48] = arg[47] + qb * qb;
-            arg[49] = (r + qa - qb) * (r + qa - qb) + aqq;
-            arg[50] = (r + qa + qb) * (r + qa + qb) + aqq;
-            arg[51] = (r - qa - qb) * (r - qa - qb) + aqq;
-            arg[52] = (r - qa + qb) * (r - qa + qb) + aqq;
-            qa = pi.qq;
-            qb = pj.qq;
-            arg[53] = (da - qb) * (da - qb) + (r - qb) * (r - qb) + adq;
-            arg[54] = (da - qb) * (da - qb) + (r + qb) * (r + qb) + adq;
-            arg[55] = (da + qb) * (da + qb) + (r - qb) * (r - qb) + adq;
-            arg[56] = (da + qb) * (da + qb) + (r + qb) * (r + qb) + adq;
-            arg[57] = (r + qa) * (r + qa) + (qa - db) * (qa - db) + aqd;
-            arg[58] = (r - qa) * (r - qa) + (qa - db) * (qa - db) + aqd;
-            arg[59] = (r + qa) * (r + qa) + (qa + db) * (qa + db) + aqd;
-            arg[60] = (r - qa) * (r - qa) + (qa + db) * (qa + db) + aqd;
-            arg[61] = arg[35] + td * (qa - qb) * (qa - qb);
-            arg[62] = arg[35] + td * (qa + qb) * (qa + qb);
-            arg[63] = arg[35] + td * (qa * qa + qb * qb);
-            arg[64] = (r + qa - qb) * (r + qa - qb) + (qa - qb) * (qa - qb) + aqq;
-            arg[65] = (r + qa - qb) * (r + qa - qb) + (qa + qb) * (qa + qb) + aqq;
-            arg[66] = (r + qa + qb) * (r + qa + qb) + (qa - qb) * (qa - qb) + aqq;
-            arg[67] = (r + qa + qb) * (r + qa + qb) + (qa + qb) * (qa + qb) + aqq;
-            arg[68] = (r - qa - qb) * (r - qa - qb) + (qa - qb) * (qa - qb) + aqq;
-            arg[69] = (r - qa - qb) * (r - qa - qb) + (qa + qb) * (qa + qb) + aqq;
-            arg[70] = (r - qa + qb) * (r - qa + qb) + (qa - qb) * (qa - qb) + aqq;
-            arg[71] = (r - qa + qb) * (r - qa + qb) + (qa + qb) * (qa + qb) + aqq;
-            for (int i = 13; i < 72; ++i)
-            {
-                sqr[i] = sqrt(arg[i]);
-            }
-            const Scalar dze = -ri[1];
-            const Scalar edz = -ri[4];
-            const Scalar qzze = ev2 / sqr[3] + ev2 / sqr[4] - ev1 / sqr[5];
-            const Scalar qxxe = ev1 / sqr[6] - ev1 / sqr[5];
-            const Scalar eqzz = ev2 / sqr[9] + ev2 / sqr[10] - ev1 / sqr[11];
-            const Scalar eqxx = ev1 / sqr[12] - ev1 / sqr[11];
-            const Scalar dxdx = ev1 / sqr[13] - ev1 / sqr[14];
-            const Scalar dzdz = ev2 / sqr[15] + ev2 / sqr[16] - ev2 / sqr[17] - ev2 / sqr[18];
-            const Scalar dzqxx = ev2 / sqr[19] - ev2 / sqr[20] - ev2 / sqr[21] + ev2 / sqr[22];
-            const Scalar qxxdz = ev2 / sqr[23] - ev2 / sqr[24] - ev2 / sqr[25] + ev2 / sqr[26];
-            const Scalar dzqzz =
-                (-ev3 / sqr[27]) + ev3 / sqr[28] - ev3 / sqr[29] + ev3 / sqr[30] - ev2 / sqr[21] + ev2 / sqr[19];
-            const Scalar qzzdz =
-                (-ev3 / sqr[31]) + ev3 / sqr[32] - ev3 / sqr[33] + ev3 / sqr[34] + ev2 / sqr[23] - ev2 / sqr[25];
-            const Scalar qxxqxx = ev3 / sqr[36] + ev3 / sqr[37] - ev2 / sqr[38] - ev2 / sqr[39] + ev2 / sqr[35];
-            const Scalar qxxqyy = ev2 / sqr[40] - ev2 / sqr[38] - ev2 / sqr[39] + ev2 / sqr[35];
-            const Scalar qxxqzz =
-                ev3 / sqr[42] + ev3 / sqr[44] - ev3 / sqr[41] - ev3 / sqr[43] - ev2 / sqr[38] + ev2 / sqr[35];
-            const Scalar qzzqxx =
-                ev3 / sqr[46] + ev3 / sqr[48] - ev3 / sqr[45] - ev3 / sqr[47] - ev2 / sqr[39] + ev2 / sqr[35];
-            const Scalar qzzqzz = ev4 / sqr[49] + ev4 / sqr[50] + ev4 / sqr[51] + ev4 / sqr[52] - ev3 / sqr[47] -
-                                  ev3 / sqr[45] - ev3 / sqr[41] - ev3 / sqr[43] + ev2 / sqr[35];
-            const Scalar dxqxz = (-ev2 / sqr[53]) + ev2 / sqr[54] + ev2 / sqr[55] - ev2 / sqr[56];
-            const Scalar qxzdx = (-ev2 / sqr[57]) + ev2 / sqr[58] + ev2 / sqr[59] - ev2 / sqr[60];
-            const Scalar qxzqxz = ev3 / sqr[64] - ev3 / sqr[66] - ev3 / sqr[68] + ev3 / sqr[70] - ev3 / sqr[65] +
-                                  ev3 / sqr[67] + ev3 / sqr[69] - ev3 / sqr[71];
-            ri[5] = dzdz;
-            ri[6] = dxdx;
-            ri[7] = (-edz) - qzzdz;
-            ri[8] = (-edz) - qxxdz;
-            ri[9] = -qxzdx;
-            ri[12] = (-dze) - dzqzz;
-            ri[13] = (-dze) - dzqxx;
-            ri[14] = -dxqxz;
-            ri[15] = ee + eqzz + qzze + qzzqzz;
-            ri[16] = ee + eqzz + qxxe + qxxqzz;
-            ri[17] = ee + eqxx + qzze + qzzqxx;
-            ri[18] = ee + eqxx + qxxe + qxxqxx;
-            ri[19] = qxzqxz;
-            ri[20] = ee + eqxx + qxxe + qxxqyy;
-            ri[21] = pp * (qxxqxx - qxxqyy);
-        }
-    }
-
-    constexpr double kNri[22] = {1.0, -1.0, 1.0,  1.0,  -1.0, 1.0, 1.0, -1.0, -1.0, -1.0, 1.0,
-                                 1.0, -1.0, -1.0, -1.0, 1.0,  1.0, 1.0, 1.0,  1.0,  1.0,  1.0};
-    for (int i = 0; i < 22; ++i)
-    {
-        ri[i] *= kNri[i];
+        if (!si || !sj)
+            return;
+        constexpr double ev3 = ev2 / 2.0;
+        constexpr double ev4 = ev3 / 2.0;
+        const Scalar dze = ri[1];
+        const Scalar edz = ri[4];
+        const Scalar dxdx = ev1 * inverse[13] - ev1 * inverse[14];
+        const Scalar dzdz = ev2 * inverse[15] + ev2 * inverse[16] - ev2 * inverse[17] - ev2 * inverse[18];
+        const Scalar dzqxx = ev2 * inverse[19] - ev2 * inverse[20] - ev2 * inverse[21] + ev2 * inverse[22];
+        const Scalar qxxdz = ev2 * inverse[23] - ev2 * inverse[24] - ev2 * inverse[25] + ev2 * inverse[26];
+        const Scalar dzqzz = (-ev3 * inverse[27]) + ev3 * inverse[28] - ev3 * inverse[29] + ev3 * inverse[30] -
+                             ev2 * inverse[21] + ev2 * inverse[19];
+        const Scalar qzzdz = (-ev3 * inverse[31]) + ev3 * inverse[32] - ev3 * inverse[33] + ev3 * inverse[34] +
+                             ev2 * inverse[23] - ev2 * inverse[25];
+        const Scalar qxxqxx =
+            ev3 * inverse[36] + ev3 * inverse[37] - ev2 * inverse[38] - ev2 * inverse[39] + ev2 * inverse[35];
+        const Scalar qxxqyy = ev2 * inverse[40] - ev2 * inverse[38] - ev2 * inverse[39] + ev2 * inverse[35];
+        const Scalar qxxqzz = ev3 * inverse[42] + ev3 * inverse[44] - ev3 * inverse[41] - ev3 * inverse[43] -
+                              ev2 * inverse[38] + ev2 * inverse[35];
+        const Scalar qzzqxx = ev3 * inverse[46] + ev3 * inverse[48] - ev3 * inverse[45] - ev3 * inverse[47] -
+                              ev2 * inverse[39] + ev2 * inverse[35];
+        const Scalar qzzqzz = ev4 * inverse[49] + ev4 * inverse[50] + ev4 * inverse[51] + ev4 * inverse[52] -
+                              ev3 * inverse[47] - ev3 * inverse[45] - ev3 * inverse[41] - ev3 * inverse[43] +
+                              ev2 * inverse[35];
+        const Scalar dxqxz = (-ev2 * inverse[53]) + ev2 * inverse[54] + ev2 * inverse[55] - ev2 * inverse[56];
+        const Scalar qxzdx = (-ev2 * inverse[57]) + ev2 * inverse[58] + ev2 * inverse[59] - ev2 * inverse[60];
+        const Scalar qxzqxz = ev3 * inverse[61] - ev3 * inverse[63] - ev3 * inverse[65] + ev3 * inverse[67] -
+                              ev3 * inverse[62] + ev3 * inverse[64] + ev3 * inverse[66] - ev3 * inverse[68];
+        ri[5] = dzdz;
+        ri[6] = dxdx;
+        ri[7] = edz + qzzdz;
+        ri[8] = edz + qxxdz;
+        ri[9] = qxzdx;
+        ri[12] = dze + dzqzz;
+        ri[13] = dze + dzqxx;
+        ri[14] = dxqxz;
+        ri[15] = ee + eqzz + qzze + qzzqzz;
+        ri[16] = ee + eqzz + qxxe + qxxqzz;
+        ri[17] = ee + eqxx + qzze + qzzqxx;
+        ri[18] = ee + eqxx + qxxe + qxxqxx;
+        ri[19] = qxzqxz;
+        ri[20] = ee + eqxx + qxxe + qxxqyy;
+        ri[21] = 0.5 * (qxxqxx - qxxqyy);
     }
 }
 

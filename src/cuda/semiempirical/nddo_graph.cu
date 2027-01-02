@@ -6,6 +6,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_forces.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
+#include "nddo_ion.cuh"
 #include "nddo_orbitals.cuh"
 #include <algorithm>
 #include <climits>
@@ -20,15 +21,7 @@ namespace
 {
 __global__ void decide(NddoMetrics* m, NddoMetrics* checks, cudaGraphConditionalHandle loop)
 {
-    begin_vote(*m);
-    if (m->external)
-    {
-        m->values = {};
-        m->publish(m->values);
-    }
-    if (checks)
-        checks[m->iterations - 1] = *m;
-    cudaGraphSetConditional(loop, static_cast<unsigned int>(!m->external && m->verdict == Verdict::Continue));
+    cudaGraphSetConditional(loop, static_cast<unsigned int>(vote_iteration(*m, checks)));
 }
 
 __global__ void enter_iteration(NddoMetrics* m, cudaGraphConditionalHandle loop, bool response)
@@ -613,13 +606,89 @@ void NddoWorkspace::refine_basis(cudaStream_t stream)
     ATV_CUDA_CHECK(cudaGetLastError());
     node = begin_branch(stream, body, solve, cudaGraphCondTypeIf);
     ATV_CUDA_CHECK(cudaMemcpyAsync(c, f, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
-    batched.launch(solver, n, c, eigenvalues, &metrics->eigen_info, stream);
+    batched->launch(solver, n, c, eigenvalues, &metrics->eigen_info, stream);
     end_branch(stream, body, node);
+}
+
+IonSystem NddoWorkspace::ion_system(double* mixed)
+{
+    // Only large matrices need this scratch during the SCF.
+    auto* const coupling = eigen_work;
+    return {n,
+            n_atoms,
+            occupied,
+            rows.view(),
+            atoms,
+            pair_tiles,
+            h,
+            p,
+            f,
+            c,
+            mixed,
+            next,
+            coupling,
+            coupling + static_cast<std::size_t>(n) * n,
+            reinterpret_cast<PulayHistory*>(spin_history),
+            static_cast<IonExchange*>(scratch),
+            metrics,
+            device_checks};
+}
+
+// One kernel runs the iterations. It leaves only to converge, to stop, for an
+// outside policy, or for a Fock matrix without a gap.
+void NddoWorkspace::iterate_ion(cudaStream_t stream, cudaGraphConditionalHandle loop)
+{
+    cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
+    cudaGraph_t body = nullptr;
+    ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, &body));
+    cudaGraphConditionalHandle retry = 0;
+    ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&retry, body, 0, cudaGraphCondAssignDefault));
+    launch_ion_scf(ion_system(force_p), stream, loop, retry);
+    auto* const node = begin_branch(stream, body, retry, cudaGraphCondTypeIf);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(c, force_p, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
+    batched->launch(solver, n, c, eigenvalues, &metrics->eigen_info, stream);
+    end_branch(stream, body, node);
+}
+
+namespace
+{
+template <class To, class From>
+__global__ void convert(int count, const From* from, To* to)
+{
+    const int k = blockIdx.x * blockDim.x + threadIdx.x;
+    if (k < count)
+        to[k] = static_cast<To>(from[k]);
+}
+} // namespace
+
+// The eigenvectors of the first Fock matrix, in single precision. A failure
+// leaves a basis that the gap test of the SCF kernel rejects.
+void NddoWorkspace::start_ion(cudaStream_t stream)
+{
+    const int nn = n * n;
+    auto* const matrix = reinterpret_cast<float*>(next);
+    auto* const levels = reinterpret_cast<float*>(eigenvalues);
+    convert<<<grid_size(nn), kDefaultBlock, 0, stream>>>(nn, f, matrix);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    check_solver(cusolverDnSsyevjBatched(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, matrix, n, levels,
+                                         reinterpret_cast<float*>(eigen_work), start_work_size,
+                                         reinterpret_cast<int*>(scratch), pivot_params, 1));
+    convert<<<grid_size(nn), kDefaultBlock, 0, stream>>>(nn, matrix, c);
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 void NddoWorkspace::setup_solver()
 {
     spectrum_work_size = 0;
+    if (ion)
+    {
+        // A rough basis in single precision starts the refinement.
+        check_solver(cusolverDnCreateSyevjInfo(&pivot_params));
+        check_solver(cusolverDnXsyevjSetSortEig(pivot_params, 1));
+        check_solver(cusolverDnSsyevjBatched_bufferSize(
+            solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, n, reinterpret_cast<float*>(next), n,
+            reinterpret_cast<float*>(eigenvalues), &start_work_size, pivot_params, 1));
+    }
     if (n <= capture_limit)
     {
         batched->reserve(solver, false, n, 1);
@@ -646,7 +715,8 @@ void NddoWorkspace::setup_solver()
         initialize_basis<<<dim3(grid_size(n), n), kDefaultBlock, 0, stream>>>(n, c);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
-    const auto total = BlockJacobi::blas_offset(*this) + BlockJacobi::blas_bytes;
+    const auto total = std::max(BlockJacobi::blas_offset(*this) + BlockJacobi::blas_bytes,
+                                sizeof(float) * static_cast<std::size_t>(start_work_size));
     ATV_CUDA_CHECK(device_malloc(&eigen_work, total));
 }
 
@@ -827,6 +897,11 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream)
             if (!response)
             {
                 append(cudaGraphCondTypeWhile, [&](auto loop) {
+                    if (ion)
+                    {
+                        iterate_ion(stream, loop);
+                        return;
+                    }
                     if (uses_pulay(*this))
                     {
                         // Extrapolate the next Fock only. The physical Fock
@@ -871,14 +946,17 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream)
             }
             else
             {
-                if (occupied < n)
+                if (occupied < n && !ion)
                     append(cudaGraphCondTypeWhile, [&](auto loop) { rotate(frame, stream, loop); });
                 // Admit analytic forces only after a successful SCF and response.
                 append(cudaGraphCondTypeIf, [&](auto) {
+                    if (ion)
+                        launch_ion_response(ion_system(eigen_work + 2 * static_cast<std::size_t>(n) * n), force_p,
+                                            eigenvalues, stream);
                     pair_forces(rows, n, atoms, reinterpret_cast<const double*>(frame.atoms.x),
                                 reinterpret_cast<const double*>(frame.atoms.y),
-                                reinterpret_cast<const double*>(frame.atoms.z), occupied < n ? force_p : p, forces,
-                                &metrics->pair_error, stream);
+                                reinterpret_cast<const double*>(frame.atoms.z), ion || occupied < n ? force_p : p,
+                                forces, &metrics->pair_error, stream);
                 });
             }
             ATV_CUDA_CHECK(cudaGraphInstantiate(&executable, definition, 0));

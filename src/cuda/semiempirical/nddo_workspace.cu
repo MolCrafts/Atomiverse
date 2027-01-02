@@ -3,7 +3,9 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
+#include "nddo_ion.cuh"
 #include "nddo_orbitals.cuh"
+#include "nddo_pulay.cuh"
 
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
@@ -29,7 +31,6 @@
 #include "atomiverse/cuda/semiempirical/internal/nddo_two_electron.cuh"
 #include "atomiverse/semiempirical/am1_parameters.h"
 #include "atomiverse/semiempirical/nddo_parameters.h"
-#include "nddo_ion_refinement.cuh"
 
 namespace ATV::cuda::semiempirical::internal
 {
@@ -184,174 +185,6 @@ __global__ void purify(int n, int alpha, int beta, const double* x, double* out,
     }
 }
 
-__device__ double ion_seed(int n, int occupied, const IonMatrix& x, double element, bool active)
-{
-    constexpr int width = ion_width;
-    const int lane = threadIdx.x % width;
-    const int group = threadIdx.x / width;
-    __shared__ double lo;
-    __shared__ double hi;
-    using Reduce = cub::WarpReduce<double, width>;
-    __shared__ Reduce::TempStorage tmp;
-    // Map the Gershgorin enclosure of F to [1,0]. Include only real AOs.
-    if (!group)
-    {
-        double radius = 0.;
-        for (int k = 0; k < n; ++k)
-        {
-            if (k != lane)
-                radius += fabs(x[lane][k]);
-        }
-        const double lower = Reduce(tmp).Reduce(lane < n ? element - radius : HUGE_VAL, ::cuda::minimum<>{});
-        if (!lane)
-            lo = lower;
-        warp::sync();
-        const double upper = Reduce(tmp).Reduce(lane < n ? element + radius : -HUGE_VAL, ::cuda::maximum<>{});
-        if (!lane)
-            hi = upper;
-    }
-    __syncthreads();
-    const double identity = !group && active ? 1. : 0.;
-    return occupied == n ? identity : (hi > lo ? (hi * identity - element) / (hi - lo) : .5 * identity);
-}
-
-__device__ double ion_scale(double delta, int step, int n, int occupied)
-{
-    const bool lower = fabs(delta) < 1.e-12 ? (step & 1) != 0 : delta > 0.;
-    // Scale and fold (Rubensson, JCTC 7, 1233, 2011). Excess trace
-    // divided by the number of virtuals bounds their largest eigenvalue
-    // from below. Likewise for I-X. The sign selects the polynomial.
-    const double tail = fmax(0., lower ? delta / max(1, n - occupied) : -delta / occupied);
-    const double scale = 2. / (2. - tail);
-    return lower ? scale : -scale;
-}
-
-// One block holds a complete restricted projector. The first warp
-// owns the diagonal. Each remaining lane owns a symmetric pair, so
-// each SP2 square needs only the lower triangle and no global scratch.
-constexpr int sp2_threads = ion_width * (1 + ion_width / 2);
-
-__global__ void restricted_sp2(int n, int occupied, const double* f, double* saved, double* next, const double* c,
-                               NddoMetrics* metrics, cudaGraphConditionalHandle retry)
-{
-    constexpr int width = ion_width;
-    const int lane = threadIdx.x % width;
-    const int group = threadIdx.x / width;
-    // Fold the strict triangle into pairs of rows of lengths r and 31-r.
-    const int r = group - 1;
-    const int row = !group ? lane : (lane < r ? r : width - 1 - r);
-    const int col = !group ? lane : (lane < r ? lane : width - 2 - lane);
-    const bool active = col >= 0 && row < n;
-    const int i = row + col * n;
-    const int j = col + row * n;
-    const double element = active ? f[i] : 0.;
-    // The force response needs the same Fock matrix that gave the final
-    // projector. Its scratch is otherwise idle throughout the SCF.
-    if (active)
-    {
-        saved[i] = element;
-        saved[j] = element;
-    }
-
-    __shared__ IonMatrix x;
-    __shared__ double trace;
-    __shared__ double coefficient;
-    __shared__ double offset;
-    using Reduce = cub::WarpReduce<double, width>;
-    __shared__ Reduce::TempStorage tmp;
-    if (col >= 0)
-        x[row][col] = x[col][row] = element;
-    __syncthreads();
-    // Obtain a reference basis once near convergence. Subsequent
-    // iterations rotate its occupied space only while the gap is safe.
-    if (occupied < n && metrics->iterations > 0 && metrics->density_delta <= 1.e-6)
-    {
-        const bool refined = metrics->ion_basis && refine_occupied(n, occupied, c, x, next);
-        __syncthreads();
-        if (!threadIdx.x)
-        {
-            metrics->ion_basis = true;
-            cudaGraphSetConditional(retry, static_cast<unsigned int>(!refined));
-        }
-        return;
-    }
-    const double identity = !group && active ? 1. : 0.;
-    double value = ion_seed(n, occupied, x, element, active);
-    bool accepted = false;
-    for (int step = 0; step <= purification_steps; ++step)
-    {
-        if (col >= 0)
-            x[row][col] = x[col][row] = value;
-        if (!group)
-        {
-            const double count = Reduce(tmp).Sum(value);
-            if (!lane)
-            {
-                trace = count;
-                const double scale = ion_scale(count - occupied, step, n, occupied);
-                coefficient = scale * fabs(scale);
-                offset = (1. - fabs(scale)) * (1. - fabs(scale));
-            }
-        }
-        __syncthreads();
-        double square = 0.;
-        if (active)
-        {
-            // Four independent FP64 sums, still subject to the same
-            // 2e-15 idempotency and 1e-13 trace checks.
-            double sums[4]{};
-#pragma unroll
-            for (int k = 0; k < width; ++k)
-                sums[k % 4] += x[row][k] * x[col][k];
-            square = (sums[0] + sums[1]) + (sums[2] + sums[3]);
-        }
-        // The vote also fences all reads of x before the next square.
-        const double change = coefficient * (square - value) + offset * (coefficient > 0 ? identity - value : -value);
-        const double error = trace - occupied;
-        const bool valid = fabs(error) <= 1.e-13 && fabs(square - value) <= 2.e-15;
-        if (!__syncthreads_or(static_cast<int>(active && !valid)))
-        {
-            accepted = true;
-            break;
-        }
-        value += change;
-    }
-    if (accepted && active)
-        next[i] = next[j] = 2 * value;
-    if (!threadIdx.x)
-        cudaGraphSetConditional(retry, static_cast<unsigned int>(!accepted));
-}
-
-cudaGraphNode_t capture_retry(cudaStream_t stream, cudaGraph_t body, cudaGraphConditionalHandle handle)
-{
-    cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
-    cudaGraphNode_t retry = nullptr;
-    const cudaGraphNode_t* tails = nullptr;
-    size_t count = 0;
-    ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, nullptr, &tails, nullptr, &count));
-    if (count != 1)
-        throw std::logic_error("Unexpected NDDO projector capture dependencies");
-    auto* const tail = tails[0];
-    cudaGraph_t captured = nullptr;
-    ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
-    cudaGraphNodeParams params{};
-    params.type = cudaGraphNodeTypeConditional;
-    params.conditional.handle = handle;
-    params.conditional.type = cudaGraphCondTypeIf;
-    params.conditional.size = 1;
-    ATV_CUDA_CHECK(cudaGraphAddNode(&retry, body, &tail, nullptr, 1, &params));
-    ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, params.conditional.phGraph_out[0], nullptr, nullptr, 0,
-                                                 cudaStreamCaptureModeThreadLocal));
-    return retry;
-}
-
-void restricted_projector(cublasHandle_t blas, int n, int occupied, const double* c, double* next)
-{
-    const double two = 2;
-    const double zero = 0;
-    transform_orbitals(blas, CUBLAS_OP_N, CUBLAS_OP_T, n, n, occupied, &two, c, n, c, n, &zero, next, n);
-}
-
 __global__ void select_retry(cudaGraphConditionalHandle handle, NddoMetrics* m)
 {
     cudaGraphSetConditional(handle, static_cast<unsigned int>(m->spin_info[0] != 0 || m->failed != 0));
@@ -399,16 +232,6 @@ __global__ void check_trace(int n, int alpha, int beta, const double* next, Nddo
     if (!lane && (!isfinite(m->trial_delta) || !(fabs(sum - (spin ? beta : alpha)) <= 1e-10)))
         atomicExch(&m->failed, 1);
 }
-// One six-vector Pulay subspace for both spins, as in NDDOSolver.
-// The order and restart depend on device state. The HF mixer takes a host
-// history size and rejects small nonzero pivots at late SCF iterations.
-constexpr int depth = 6;
-struct SpinHistory
-{
-    int count, slot, newest;
-    bool restart;
-    double gram[depth][depth], row[depth], weights[depth];
-};
 // The spectrum is dead after density construction. Store a partial per
 // block there, then finish both spin sums in the metrics warp.
 static_assert(2 * ((spin_width * spin_width + kDefaultBlock - 1) / kDefaultBlock) <= spin_width);
@@ -435,7 +258,7 @@ __global__ void spin_metrics(NddoMetrics* m, double* storage, const double* part
     if (m->failed || m->converged)
         return;
     if (!m->iterations)
-        *reinterpret_cast<SpinHistory*>(storage) = {};
+        *reinterpret_cast<PulayHistory*>(storage) = {};
     ++m->iterations;
     m->energy = energy + m->nuclear_energy;
     m->energy_delta = fabs(m->energy - m->previous_energy);
@@ -452,7 +275,7 @@ __global__ void spin_verdict(NddoMetrics* m, double dtol, double etol)
 
 // One block per independent residual entry, including its transposed
 // history slot. The standalone UHF orbital limit fits the reduction.
-__global__ void save_spins(int n, const double* f, const double* p, SpinHistory* state, const NddoMetrics* m)
+__global__ void save_spins(int n, const double* f, const double* p, PulayHistory* state, const NddoMetrics* m)
 {
     const int row = blockIdx.x;
     const int col = blockIdx.y;
@@ -460,7 +283,7 @@ __global__ void save_spins(int n, const double* f, const double* p, SpinHistory*
         return;
     const int k = threadIdx.x;
     const int nn = n * n;
-    const int length = static_cast<int>(gridDim.z) * nn;
+    const int length = 2 * nn;
     const int base = blockIdx.z * nn;
     double term = 0;
     if (k < n && row != col)
@@ -471,7 +294,7 @@ __global__ void save_spins(int n, const double* f, const double* p, SpinHistory*
     if (k == 0)
     {
         auto* history = reinterpret_cast<double*>(state + 1) + state->slot * length;
-        auto* errors = history + depth * length;
+        auto* errors = history + pulay_depth * length;
         const int i = base + col * n + row;
         const int j = base + row * n + col;
         history[i] = f[i];
@@ -483,111 +306,39 @@ __global__ void save_spins(int n, const double* f, const double* p, SpinHistory*
         }
     }
 }
-__global__ void gram_row(int length, SpinHistory* state, const NddoMetrics* m)
+__global__ void gram_row(int length, PulayHistory* state, const NddoMetrics* m)
 {
     const int k = blockIdx.y;
     if (m->failed || m->converged || k > state->count)
         return;
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    const auto* errors = reinterpret_cast<double*>(state + 1) + depth * length;
+    const auto* errors = reinterpret_cast<double*>(state + 1) + pulay_depth * length;
     using Reduce = cub::BlockReduce<double, kDefaultBlock>;
     __shared__ Reduce::TempStorage tmp;
     const double dot = Reduce(tmp).Sum(i < length ? errors[state->slot * length + i] * errors[k * length + i] : 0.);
     if (threadIdx.x == 0)
         atomicAdd(state->row + k, dot);
 }
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over the retries of a small dense system
-__global__ void solve_weights(SpinHistory* storage, const NddoMetrics* m)
+__global__ void solve_weights(PulayHistory* state, const NddoMetrics* m)
 {
-    if (m->failed || m->converged)
-        return;
-    auto& state = *storage;
-    const int slot = state.slot;
-    const int count = min(depth, state.count + 1);
-    // One lane per column of the bordered system, including the RHS.
-    // Keep pivot selection and the singular-subspace restart common to all lanes.
-    const int j = threadIdx.x;
-    if (j < count)
-    {
-        state.gram[j][slot] = state.gram[slot][j] = state.row[j];
-        state.row[j] = 0;
-    }
-    __syncthreads();
-    __shared__ double a[depth + 1][depth + 2];
-    if (j <= count + 1)
-    {
-        for (int i = 0; i < count; ++i)
-            a[i][j] = j < count ? state.gram[i][j] : (j == count ? -1 : 0);
-        a[count][j] = j == count ? 0 : -1;
-    }
-    __syncthreads();
-    bool restart = false;
-#pragma unroll
-    for (int k = 0; k <= depth; ++k)
-    {
-        if (k > count)
-            break;
-        int pivot = k;
-#pragma unroll
-        for (int i = k + 1; i <= depth; ++i)
-        {
-            if (i <= count && fabs(a[i][k]) > fabs(a[pivot][k]))
-                pivot = i;
-        }
-        const double d = a[pivot][k];
-        if (d == 0 || !isfinite(d))
-        {
-            restart = true;
-            break;
-        }
-        // Leave the pivot column intact as the elimination multipliers.
-        // After swapping rows the old row k supplies the pivot-row multiplier.
-        if (j > k && j <= count + 1)
-        {
-            const double v = a[pivot][j];
-            a[pivot][j] = a[k][j];
-            a[k][j] = v / d;
-#pragma unroll
-            for (int i = 0; i <= depth; ++i)
-            {
-                if (i <= count && i != k)
-                    a[i][j] -= a[i == pivot ? k : i][k] * a[k][j];
-            }
-        }
-        __syncthreads();
-    }
-    if (j == 0)
-    {
-        state.newest = slot;
-        for (int k = 0; k < count; ++k)
-        {
-            state.weights[k] = a[k][count + 1];
-            restart |= !isfinite(state.weights[k]);
-        }
-        state.restart = restart;
-        state.count = restart ? 1 : count;
-        state.slot = restart ? 1 : (slot + 1) % depth;
-        if (restart)
-            state.gram[0][0] = state.gram[slot][slot];
-    }
+    if (!m->failed && !m->converged)
+        solve_pulay(*state);
 }
-__global__ void mix_spins(int length, double* f, double* physical, SpinHistory* state, const NddoMetrics* m)
+__global__ void mix_spins(int length, double* f, double* physical, PulayHistory* state, const NddoMetrics* m)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
     if (m->failed || i >= length)
         return;
     // Purification and Pulay extrapolation need no eigenvectors here.
     // Retain both unmixed Fock planes in that storage until the next step.
-    // A restricted ion keeps its reference orbitals there.
-    if (physical)
-        physical[i] = f[i];
+    physical[i] = f[i];
     if (m->converged)
         return;
     auto* history = reinterpret_cast<double*>(state + 1);
     if (state->restart)
     {
         history[i] = f[i];
-        auto* errors = history + depth * length;
+        auto* errors = history + pulay_depth * length;
         errors[i] = errors[state->newest * length + i];
     }
     else
@@ -616,7 +367,7 @@ __global__ void prepare_metrics(NddoMetrics* m, int cap, double dtol, double eto
     m->basis_ready = basis_ready;
     m->full_solves = m->refinement_steps = 0;
     m->rotations = 0;
-    m->ion_basis = false;
+    m->ion_retry = m->levels_ready = false;
     m->rotation_error = false;
     m->previous_rotation = 1.e-5;
     m->converged = 0;
@@ -627,13 +378,7 @@ __global__ void prepare_metrics(NddoMetrics* m, int cap, double dtol, double eto
     m->density_delta = HUGE_VAL;
     m->eigen_info = 0;
 }
-__global__ void energy_metrics(NddoMetrics* m)
-{
-    m->energy += m->nuclear_energy;
-    m->energy_delta = fabs(m->energy - m->previous_energy);
-    // This update changes no judgement: the first residual is infinity, as CPU.
-    m->previous_energy = m->energy;
-}
+__global__ void energy_metrics(NddoMetrics* m) { measure_energy(*m); }
 __global__ void publish_result(int count, int n, const NDDOAtom* atoms, const double* density, const double* charges,
                                NddoMetrics* metrics, const double* forces, cuda::Frame frame, bool accumulate,
                                unsigned long long* iterations, bool unrestricted)
@@ -765,6 +510,7 @@ void NddoWorkspace::release(bool keep_observers) noexcept
     host_metrics = nullptr;
     h = f = c = p = next = accepted_p = pending_p = force_p = nullptr;
     n = n_atoms = occupied = 0;
+    start_work_size = 0;
     ion = false;
     accepted = false;
     pending = false;
@@ -926,11 +672,12 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream, bool t
             }
             scratch_bytes = std::max(electronic_energy_workspace_bytes(n), density_residual_workspace_bytes(n));
             scratch_bytes = std::max(scratch_bytes, sizeof(double) * spectrum_work_size);
+            scratch_bytes = std::max(scratch_bytes, sizeof(IonExchange));
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scratch, scratch_bytes));
             if (unpaired || ion)
             {
-                ATV_CUDA_CHECK(
-                    ATV::cuda::device_malloc(&spin_history, sizeof(SpinHistory) + 2 * depth * plane * sizeof(double)));
+                ATV_CUDA_CHECK(ATV::cuda::device_malloc(&spin_history, sizeof(PulayHistory) +
+                                                                           2 * pulay_depth * plane * sizeof(double)));
             }
             if (unpaired)
             {
@@ -988,10 +735,6 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, const cuda::Context& ctx, 
     prepare_metrics<<<1, 1, 0, stream>>>(metrics, cap, criterion.density_tol(), criterion.energy_tol(), external,
                                          rows.view().invalid, pending || accepted);
     ATV_CUDA_CHECK(cudaGetLastError());
-    // UHF resets the subspace in spin_metrics. A restricted ion needs
-    // a fresh subspace even when starting from an accepted density.
-    if (spin_history && !unpaired)
-        ATV_CUDA_CHECK(cudaMemsetAsync(spin_history, 0, sizeof(SpinHistory), stream));
     // Positions stay fixed across SCF iterations, including warm starts
     // at a new geometry. Rebuild the pair table once for this geometry.
     if (pair_tiles)
@@ -1001,6 +744,8 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, const cuda::Context& ctx, 
                              reinterpret_cast<const double*>(frame.atoms.z), pair_tiles, &metrics->pair_error, stream);
     }
     fock(frame, stream);
+    if (ion)
+        start_ion(stream);
 }
 void NddoWorkspace::diagonalize(cudaStream_t stream)
 {
@@ -1033,11 +778,26 @@ void NddoWorkspace::diagonalize(cudaStream_t stream)
                                                            metrics->spin_info, eigenvalues + 2 * end);
             };
             auto begin_retry = [&] {
+                cudaGraphNode_t retry = nullptr;
                 cudaGraphConditionalHandle handle = 0;
                 ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&handle, spin_body, 0, cudaGraphCondAssignDefault));
                 select_retry<<<1, 1, 0, stream>>>(handle, metrics);
                 ATV_CUDA_CHECK(cudaGetLastError());
-                return capture_retry(stream, spin_body, handle);
+                const cudaGraphNode_t* tails = nullptr;
+                size_t count = 0;
+                ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, nullptr, &tails, nullptr, &count));
+                auto* const tail = tails[0];
+                cudaGraph_t captured = nullptr;
+                ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
+                cudaGraphNodeParams params{};
+                params.type = cudaGraphNodeTypeConditional;
+                params.conditional.handle = handle;
+                params.conditional.type = cudaGraphCondTypeIf;
+                params.conditional.size = 1;
+                ATV_CUDA_CHECK(cudaGraphAddNode(&retry, spin_body, &tail, nullptr, 1, &params));
+                ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, params.conditional.phGraph_out[0], nullptr,
+                                                             nullptr, 0, cudaStreamCaptureModeThreadLocal));
+                return retry;
             };
             constexpr int first_check = 28;
             advance(0, first_check);
@@ -1061,30 +821,6 @@ void NddoWorkspace::diagonalize(cudaStream_t stream)
                                                          cudaStreamCaptureModeThreadLocal));
         }
         return;
-    }
-    // Restricted standalone ions share the small-matrix Pulay workspace.
-    // Outside capture, the direct diagonalization API still returns orbitals.
-    if (spin_history)
-    {
-        cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
-        cudaGraph_t body = nullptr;
-        ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, &body));
-        if (status == cudaStreamCaptureStatusActive)
-        {
-            cudaGraphConditionalHandle handle = 0;
-            ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&handle, body, 0, cudaGraphCondAssignDefault));
-            restricted_sp2<<<1, sp2_threads, 0, stream>>>(n, occupied, f, force_p, next, c, metrics, handle);
-            ATV_CUDA_CHECK(cudaGetLastError());
-            auto* const retry = capture_retry(stream, body, handle);
-            diagonalize_restricted(stream);
-            restricted_projector(blas, n, occupied, c, next);
-            cudaGraph_t captured = nullptr;
-            ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
-            ATV_CUDA_CHECK(
-                cudaStreamBeginCaptureToGraph(stream, body, &retry, nullptr, 1, cudaStreamCaptureModeThreadLocal));
-            projectors_ready = true;
-            return;
-        }
     }
     diagonalize_restricted(stream);
 }
@@ -1113,6 +849,8 @@ void NddoWorkspace::form_spin_projectors(cudaStream_t stream)
 
 void NddoWorkspace::density(cudaStream_t stream)
 {
+    const double two = 2;
+    const double zero = 0;
     if (unpaired)
     {
         if (!projectors_ready)
@@ -1124,9 +862,7 @@ void NddoWorkspace::density(cudaStream_t stream)
         ATV_CUDA_CHECK(cudaGetLastError());
         return;
     }
-    if (!projectors_ready)
-        restricted_projector(blas, n, occupied, c, next);
-    projectors_ready = false;
+    transform_orbitals(blas, CUBLAS_OP_N, CUBLAS_OP_T, n, n, occupied, &two, c, n, c, n, &zero, next, n);
     density_residual(n, p, next, &metrics->density_delta, scratch, scratch_bytes, stream);
     // Graph nodes bind both addresses once, including the next residual.
     ATV_CUDA_CHECK(cudaMemcpyAsync(p, next, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
@@ -1194,25 +930,18 @@ void NddoWorkspace::check(cudaStream_t stream) const
         const int tiles = grid_size(nn);
         spin_energy<<<dim3(tiles, 2), kDefaultBlock, 0, stream>>>(nn, p + nn, h, f, eigenvalues);
         spin_metrics<<<1, spin_width, 0, stream>>>(metrics, spin_history, eigenvalues, 2 * tiles);
+        // A nonfinite physical energy masks the history update.
+        auto* state = reinterpret_cast<PulayHistory*>(spin_history);
+        const int blocks = grid_size(2 * nn);
+        save_spins<<<dim3(n, n, 2), spin_width, 0, stream>>>(n, f, p + nn, state, metrics);
+        gram_row<<<dim3(blocks, pulay_depth), kDefaultBlock, 0, stream>>>(2 * nn, state, metrics);
+        solve_weights<<<1, pulay_depth + 2, 0, stream>>>(state, metrics);
+        mix_spins<<<blocks, kDefaultBlock, 0, stream>>>(2 * nn, f, c, state, metrics);
+        ATV_CUDA_CHECK(cudaGetLastError());
+        return;
     }
-    else
-    {
-        electronic_energy(n, p, h, f, &metrics->energy, scratch, scratch_bytes, stream);
-        energy_metrics<<<1, 1, 0, stream>>>(metrics);
-    }
-    // Mix only after measuring the physical Fock matrix. A restricted ion
-    // has one commutator FP-PF, an unrestricted molecule has two.
-    if (spin_history)
-    {
-        auto* state = reinterpret_cast<SpinHistory*>(spin_history);
-        const int planes = unpaired ? 2 : 1;
-        const int length = planes * n * n;
-        const int blocks = grid_size(length);
-        save_spins<<<dim3(n, n, planes), spin_width, 0, stream>>>(n, f, unpaired ? p + n * n : p, state, metrics);
-        gram_row<<<dim3(blocks, depth), kDefaultBlock, 0, stream>>>(length, state, metrics);
-        solve_weights<<<1, depth + 2, 0, stream>>>(state, metrics);
-        mix_spins<<<blocks, kDefaultBlock, 0, stream>>>(length, f, unpaired ? c : nullptr, state, metrics);
-    }
+    electronic_energy(n, p, h, f, &metrics->energy, scratch, scratch_bytes, stream);
+    energy_metrics<<<1, 1, 0, stream>>>(metrics);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 void NddoWorkspace::record_energy(double energy)
@@ -1304,17 +1033,11 @@ void NddoWorkspace::compute_forces(const cuda::Frame& frame, cudaStream_t stream
         throw std::invalid_argument("CUDA NDDO forces require Frame force storage");
     if (!unpaired)
     {
-        ATV_CUDA_CHECK(cudaMemcpyAsync(eigen_work, f, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
-        if (occupied < n)
+        if (!ion) // The response of an ion leaves its Fock matrix in place.
         {
-            if (spin_history)
-            {
-                // SP2 does not construct the virtual orbitals. Diagonalize the
-                // final Fock matrix once for the orbital response and the spectrum.
-                ATV_CUDA_CHECK(cudaMemcpyAsync(c, f, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
-                batched->launch(solver, n, c, eigenvalues, &metrics->eigen_info, stream);
-            }
-            ATV_CUDA_CHECK(cudaMemcpyAsync(force_p, p, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
+            ATV_CUDA_CHECK(cudaMemcpyAsync(eigen_work, f, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
+            if (occupied < n)
+                ATV_CUDA_CHECK(cudaMemcpyAsync(force_p, p, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
         }
         ATV_CUDA_CHECK(cudaGraphLaunch(response_graph, stream));
         forces_valid = true;

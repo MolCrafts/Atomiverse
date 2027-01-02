@@ -56,6 +56,8 @@ struct IdleIon
             return;
         // The host thread can have selected another device before exit.
         const bool pushed = !matches_context() && cuCtxPushCurrent(context) == CUDA_SUCCESS;
+        ATV::detail::cleanup("CUDA AM1 cached neighbors",
+                             [&] { workspace->standalone_neighbors.destroy(backend->context(), backend->frame()); });
         workspace.reset();
         ATV::detail::cleanup("CUDA AM1 cached backend", [&] { backend->shutdown(); });
         backend.reset();

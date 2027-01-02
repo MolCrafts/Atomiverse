@@ -110,7 +110,8 @@ void NddoNeighbors::build(Context& ctx, Frame& frame)
 {
     // No distance truncation: cover every representable squared separation.
     const int nc = (frame.n_atoms() + width - 1) / width;
-    auto& list = list_.emplace(std::sqrt(std::numeric_limits<force_t>::max()), 0.);
+    list_ = std::make_unique<NeighborList>(std::sqrt(std::numeric_limits<force_t>::max()), 0.);
+    auto& list = *list_;
     list.set_cluster_pair_capacity(nc * nc);
     list.build({ctx, frame});
 }

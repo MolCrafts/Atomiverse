@@ -5,6 +5,7 @@
 
 #include "atomiverse/cuda/semiempirical/internal/nddo_fock.cuh"
 
+#include "nddo_pair.cuh"
 #include <atomiverse/cuda/device/compat/cub/device/device_reduce.cuh>
 #include <atomiverse/cuda/device/compat/thrust/iterator/counting_iterator.h>
 #include <atomiverse/cuda/device/compat/thrust/iterator/transform_iterator.h>
@@ -18,25 +19,6 @@ namespace ATV::cuda::semiempirical::internal
 {
 namespace
 {
-
-__device__ double integral(const NDDOAtom& a, int i, int j, int k, int l)
-{
-    if (i == j && k == l)
-    {
-        if (i == 0 && k == 0)
-            return a.gss;
-        if (i == 0 || k == 0)
-            return a.gsp;
-        return i == k ? a.gpp : a.gp2;
-    }
-    if ((i == k && j == l) || (i == l && j == k))
-    {
-        if (i == 0 || j == 0)
-            return a.hsp;
-        return 0.5 * (a.gpp - a.gp2);
-    }
-    return 0.0;
-}
 
 __global__ void hcore_kernel(int n_atoms, int n, const NDDOAtom* atoms, double* hcore)
 {
@@ -71,15 +53,16 @@ __global__ void fock_kernel(int n, const NDDOAtom* atoms, const double* hcore, c
         for (int k = 0; k < a.n_orbitals; ++k)
         {
             const int kk = (a.first_ao + k) * (n + 1);
-            sum += density[kk] * integral(a, i, i, k, k) - spin_scale * ps[kk] * integral(a, k, i, k, i);
+            sum += density[kk] * detail::one_center_integral(a, i, i, k, k) -
+                   spin_scale * ps[kk] * detail::one_center_integral(a, k, i, k, i);
         }
     }
     else if (j >= 0 && j < a.n_orbitals)
     {
         const int ji = (a.first_ao + i) * n + col;
-        const double exchange = integral(a, i, j, i, j);
+        const double exchange = detail::one_center_integral(a, i, j, i, j);
         sum = (density[ij] + density[ji]) * exchange -
-              spin_scale * (ps[ij] * exchange + ps[ji] * integral(a, j, j, i, i));
+              spin_scale * (ps[ij] * exchange + ps[ji] * detail::one_center_integral(a, j, j, i, i));
     }
     fock[offset + ij] = hcore[ij] + sum;
 }

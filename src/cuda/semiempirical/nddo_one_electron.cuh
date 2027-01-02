@@ -9,14 +9,11 @@ namespace ATV::cuda::semiempirical::internal::detail
 template <class Scalar>
 struct OverlapSet
 {
-    int isp, ips;
     double sa, sb;
     Scalar a[6], b[6];
 
     __device__ void set(double s1, double s2, int za, int zb, Scalar rab, int ii)
     {
-        isp = za <= zb ? 1 : 2;
-        ips = za <= zb ? 2 : 1;
         sa = za <= zb ? s1 : s2;
         sb = za <= zb ? s2 : s1;
         const int k = ii == 4 ? 4 : ii + 1;
@@ -36,9 +33,10 @@ struct OverlapSet
             constexpr double fact[7] = {1, 1, 2, 6, 24, 120, 720};
             // All five overlap moments use the same powers and derivatives.
             Scalar powers[7];
+            powers[0] = 1.;
 #pragma unroll
-            for (int m = 0; m <= 6; ++m)
-                powers[m] = pow(-beta, m);
+            for (int m = 1; m <= 6; ++m)
+                powers[m] = powers[m - 1] * -beta;
 #pragma unroll
             for (int i = 0; i <= 4; ++i)
             {
@@ -65,92 +63,74 @@ struct OverlapSet
     }
 };
 
-// ss, sp, ps, pp-sigma, pp-pi in the molecular coordinate system. Only
-// CHNO's n=1/2 formulas are present; no unused general d-orbital machinery.
+// Integral k of ss, sp, ps, pp-sigma, pp-pi in the molecular coordinate
+// system. Only CHNO's n=1/2 formulas are present; no unused general
+// d-orbital machinery.
 template <class Scalar>
-__device__ void sto_overlap(const NDDOAtom& pi, const NDDOAtom& pj, Scalar r, Scalar r2, Scalar* s)
+__device__ Scalar sto_overlap(const NDDOAtom& pi, const NDDOAtom& pj, const Scalar& r, int k)
 {
-    for (int i = 0; i < 5; ++i)
-        s[i] = 0;
-    if (r2 >= 225.0 || r < 0.001)
-        return;
     constexpr double inv_sqrt3 = std::numbers::inv_sqrt3;
     const int za = pi.atomic_number;
     const int zb = pj.atomic_number;
+    const bool pa = k == 2 || k >= 3;
+    const bool pb = k == 1 || k >= 3;
+    if (r >= 15. || r < 0.001 || (pa && za == 1) || (pb && zb == 1))
+        return 0.;
     const int ii = za == 1 && zb == 1 ? 1 : (za == 1 || zb == 1 ? 2 : 4);
     const Scalar rab = r / units::kBohrInAngstrom;
     // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): set() writes every field that is read
     OverlapSet<Scalar> st;
-    st.set(pi.zs, pj.zs, za, zb, rab, ii);
+    st.set(pa ? pi.zp : pi.zs, pb ? pj.zp : pj.zs, za, zb, rab, ii);
     if (ii == 1)
-    {
-        s[0] = 0.25 * sqrt(pow(st.sa * st.sb * rab * rab, 3)) * (st.a[3] * st.b[1] - st.b[3] * st.a[1]);
-        return;
-    }
+        return 0.25 * sqrt(pow(st.sa * st.sb * rab * rab, 3)) * (st.a[3] * st.b[1] - st.b[3] * st.a[1]);
+    const Scalar rab4 = rab * rab * (rab * rab);
     if (ii == 2)
     {
-        const Scalar rab4 = pow(rab, 4) * 0.125;
-        Scalar w = sqrt(pow(st.sa, 3) * pow(st.sb, 5)) * rab4;
-        s[0] = w * inv_sqrt3 * (st.a[4] * st.b[1] - st.b[4] * st.a[1] + st.a[3] * st.b[2] - st.b[3] * st.a[2]);
-        if (za > 1)
-            st.set(pi.zp, pj.zs, za, zb, rab, ii);
-        if (zb > 1)
-            st.set(pi.zs, pj.zp, za, zb, rab, ii);
-        w = sqrt(pow(st.sa, 3) * pow(st.sb, 5)) * rab4;
-        s[st.isp] = w * (st.a[3] * st.b[1] - st.b[3] * st.a[1] + st.a[4] * st.b[2] - st.b[4] * st.a[2]);
-        return;
+        const Scalar w = sqrt(pow(st.sa, 3) * pow(st.sb, 5)) * 0.125 * rab4;
+        if (k == 0)
+            return w * inv_sqrt3 * (st.a[4] * st.b[1] - st.b[4] * st.a[1] + st.a[3] * st.b[2] - st.b[3] * st.a[2]);
+        return w * (st.a[3] * st.b[1] - st.b[3] * st.a[1] + st.a[4] * st.b[2] - st.b[4] * st.a[2]);
     }
-    const Scalar rab5 = pow(rab, 5) * 0.0625;
-    Scalar w = sqrt(pow(st.sa * st.sb, 5)) * rab5;
-    s[0] = w * (st.a[5] * st.b[1] + st.b[5] * st.a[1] - 2.0 * st.a[3] * st.b[3]) / 3.0;
-    st.set(pi.zs, pj.zp, za, zb, rab, ii);
-    if (za > zb)
-        st.set(pi.zp, pj.zs, za, zb, rab, ii);
-    w = sqrt(pow(st.sa * st.sb, 5)) * rab5;
-    Scalar d = st.a[4] * (st.b[1] - st.b[3]) - st.a[2] * (st.b[3] - st.b[5]);
-    Scalar e = st.b[4] * (st.a[1] - st.a[3]) - st.b[2] * (st.a[3] - st.a[5]);
-    s[st.isp] = w * inv_sqrt3 * (d + e);
-    st.set(pi.zp, pj.zs, za, zb, rab, ii);
-    if (za > zb)
-        st.set(pi.zs, pj.zp, za, zb, rab, ii);
-    w = sqrt(pow(st.sa * st.sb, 5)) * rab5;
-    d = st.a[4] * (st.b[1] - st.b[3]) - st.a[2] * (st.b[3] - st.b[5]);
-    e = st.b[4] * (st.a[1] - st.a[3]) - st.b[2] * (st.a[3] - st.a[5]);
-    s[st.ips] = w * inv_sqrt3 * (d - e);
-    st.set(pi.zp, pj.zp, za, zb, rab, ii);
-    w = sqrt(pow(st.sa * st.sb, 5)) * rab5;
-    s[3] = -w * (st.b[3] * (st.a[5] + st.a[1]) - st.a[3] * (st.b[5] + st.b[1]));
-    s[4] = 0.5 * w *
-           (st.a[5] * (st.b[1] - st.b[3]) - st.b[5] * (st.a[1] - st.a[3]) - st.a[3] * st.b[1] + st.b[3] * st.a[1]);
+    const Scalar w = sqrt(pow(st.sa * st.sb, 5)) * 0.0625 * (rab4 * rab);
+    if (k == 0)
+        return w * (st.a[5] * st.b[1] + st.b[5] * st.a[1] - 2.0 * st.a[3] * st.b[3]) / 3.0;
+    if (k == 3)
+        return -w * (st.b[3] * (st.a[5] + st.a[1]) - st.a[3] * (st.b[5] + st.b[1]));
+    if (k == 4)
+    {
+        return 0.5 * w *
+               (st.a[5] * (st.b[1] - st.b[3]) - st.b[5] * (st.a[1] - st.a[3]) - st.a[3] * st.b[1] + st.b[3] * st.a[1]);
+    }
+    const Scalar d = st.a[4] * (st.b[1] - st.b[3]) - st.a[2] * (st.b[3] - st.b[5]);
+    const Scalar e = st.b[4] * (st.a[1] - st.a[3]) - st.b[2] * (st.a[3] - st.a[5]);
+    // The p orbital on the heavier atom takes the sum.
+    return w * inv_sqrt3 * (pb == (za <= zb) ? d + e : d - e);
 }
 
+// The core repulsion is the sum of these terms over the lanes of a warp.
 template <class Scalar>
-__device__ Scalar core_repulsion(const NDDOAtom& pi, const NDDOAtom& pj, Scalar r, Scalar ss)
+__device__ Scalar core_repulsion(const NDDOAtom& pi, const NDDOAtom& pj, const Scalar& r, const Scalar& ss, int lane)
 {
-    const Scalar enuc = pi.core_charge * pj.core_charge * ss;
-    const Scalar eni = exp(-pi.alp * r);
-    const Scalar enj = exp(-pj.alp * r);
-    Scalar scale = eni + enj;
-    const int zsum = pi.atomic_number + pj.atomic_number;
-    if (zsum == 8 || zsum == 9)
+    if (lane >= 10)
+        return 0.;
+    const auto& a = lane % 2 ? pj : pi;
+    const auto& b = lane % 2 ? pi : pj;
+    const double charges = a.core_charge * b.core_charge;
+    const int g = lane / 2;
+    if (g == 4)
     {
-        if (pi.atomic_number == 7 || pi.atomic_number == 8)
-            scale += (r - 1.0) * eni;
-        if (pj.atomic_number == 7 || pj.atomic_number == 8)
-            scale += (r - 1.0) * enj;
+        // Half of the plain repulsion, and the exponential screening of one atom.
+        const bool heavy = a.atomic_number == 7 || a.atomic_number == 8;
+        Scalar screening = exp(-a.alp * r);
+        if (heavy && b.atomic_number == 1)
+            screening *= r;
+        return charges * ss * (0.5 + screening);
     }
-    Scalar gaussian = 0;
-    const Scalar prefactor = pi.core_charge * pj.core_charge / r;
-    for (int g = 0; g < 4; ++g)
-    {
-        const Scalar ai = pi.guess2[g] * (r - pi.guess3[g]) * (r - pi.guess3[g]);
-        const Scalar aj = pj.guess2[g] * (r - pj.guess3[g]) * (r - pj.guess3[g]);
-        if (pi.guess1[g] != 0 && ai <= 25.0)
-            gaussian += prefactor * pi.guess1[g] * exp(-ai);
-        if (pj.guess1[g] != 0 && aj <= 25.0)
-            gaussian += prefactor * pj.guess1[g] * exp(-aj);
-    }
-    return enuc + fabs(scale * enuc) + gaussian;
+    const Scalar shifted = r - a.guess3[g];
+    const Scalar exponent = a.guess2[g] * shifted * shifted;
+    if (a.guess1[g] == 0 || !(exponent <= 25.0))
+        return 0.;
+    return charges * a.guess1[g] * exp(-exponent) / r;
 }
 
 template <class Scalar>
