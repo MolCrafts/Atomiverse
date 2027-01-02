@@ -488,7 +488,9 @@ TEST(DFTB2, CalcEnergySharesThermalThreeObFillingAcrossPoints)
             EXPECT_NEAR(total / std::accumulate(row.weights.begin(), row.weights.end(), 0), target, 1e-9);
             EXPECT_NEAR(method.last_electron_count(), target, 1e-9);
             if (index != 0 && method.electronic_temperature() == 20000.)
+            {
                 EXPECT_GT(deviation, 1e-4);
+            }
             if (index == 1)
             {
                 full.assign(occ.begin(), occ.end());
