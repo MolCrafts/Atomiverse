@@ -38,6 +38,7 @@ One principle, one file:
 | File | Principle |
 |---|---|
 | `test_conservation.py` | a trajectory without a thermostat keeps energy and momentum; half the step gives a quarter of the energy error. With rescaling, include heat removed by the bath in the energy balance |
+| `test_electrode_response.py` | two Gaussian plates at fixed potentials follow the analytic charge response and its lagged covariance as an ion moves between them |
 | `test_force.py` | the force is the negative gradient of the energy |
 | `test_stress.py` | the virial is the negative derivative of the energy by the strain |
 | `test_symmetry.py` | translation, rotation and the exchange of equal atoms change nothing; net force and torque are zero |
