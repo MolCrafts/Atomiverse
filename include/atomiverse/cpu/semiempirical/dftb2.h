@@ -641,6 +641,9 @@ class DFTB2 : public cpu::Semiempirical,
     void prepare_neighbor_cell(const Frame& frame) const override;
     /// Solves @p frame, which is in the electronic unit profile. A cluster is made whole meanwhile.
     void compute(Frame& frame, bool forces, bool stress, bool history_step, const LaunchContext* mounted);
+    class PredictorStep;
+    void finish_charges(const Frame& frame, bool lattice_bc);
+    void finish_filling(bool multi_k);
     void publish(Frame& frame, bool forces, bool stress, bool accumulate);
     void accept_units(const Frame& frame);
     void evaluate(Frame& frame, bool forces, bool stress, const LaunchContext* mounted);
