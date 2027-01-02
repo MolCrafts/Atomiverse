@@ -61,7 +61,7 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, bool with_forces, bool 
     internal::dftb2::ScfOrbitals* orbitals = nullptr;
     if (mesh_3ob)
     {
-        orbitals = &bloch.emplace(*mesh_3ob, first.back());
+        orbitals = &bloch.emplace(*mesh_3ob, first.back(), periodic_filling ? &*periodic_filling : nullptr);
     }
     else
     {

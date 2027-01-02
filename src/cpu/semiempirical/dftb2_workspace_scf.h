@@ -89,7 +89,7 @@ class DFTB2::Workspace::BlochSpace final : public internal::dftb2::ScfOrbitals
 class DFTB2::Workspace::PackedBlochSpace final : public internal::dftb2::ScfOrbitals
 {
   public:
-    explicit PackedBlochSpace(internal::Dftb3KMesh& mesh, int orbitals);
+    explicit PackedBlochSpace(internal::Dftb3KMesh& mesh, int orbitals, internal::Dftb2Filling* thermal);
 
     void solve(const internal::dftb2::ScfPotential& v, internal::dftb2::ScfTerms terms) override;
     void populations(std::vector<double>& alpha, std::vector<double>& beta) override;
@@ -100,6 +100,7 @@ class DFTB2::Workspace::PackedBlochSpace final : public internal::dftb2::ScfOrbi
 
   private:
     internal::Dftb3KMesh& mesh_;
+    internal::Dftb2Filling* thermal_;
     std::vector<double> half_shift_;
 };
 

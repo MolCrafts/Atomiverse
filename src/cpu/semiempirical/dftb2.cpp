@@ -32,8 +32,6 @@ DFTB2::DFTB2(const std::variant<DftbSkSet, SlaterKosterSet>& sk_set, DftbBoundar
     if (electronic_temperature > 0 && multiplicity != 1 &&
         (sk_set != DftbSkSet::MioSketch || boundary != DftbBoundary::cluster))
         throw std::invalid_argument("DFTB2: above 0 K, use a closed shell or a mio cluster");
-    if (sk_set == DftbSkSet::ThreeOb && boundary == DftbBoundary::lattice && electronic_temperature > 0)
-        throw std::invalid_argument("DFTB2: periodic ThreeOb requires zero electronic temperature");
     if (sk_set == DftbSkSet::ThreeOb && boundary == DftbBoundary::lattice && (multiplicity != 1 || charge != 0))
         throw std::invalid_argument("DFTB2: ThreeOb requires a closed shell and a neutral lattice");
     cpu::Driver<ATV::scc::Phase>::build();

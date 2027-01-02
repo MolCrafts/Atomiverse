@@ -69,7 +69,7 @@ void bind_dftb2(nb::module_& m)
              "declared cell counts as a lattice, so an isolated molecule must "
              "say boundary=cluster. A positive temperature needs a "
              "mio cluster with fixed spin counts or a "
-             "closed shell. Lattice mio shares one chemical potential across k points. "
+             "closed shell. Periodic mio and threeob share one chemical potential across k points. "
              "For thermal open shells call set_spin(kDftbSpinConstantsPbeHa) before evaluation. "
              "Each spin has its own chemical potential. last_occupations() gives all alpha "
              "then all beta orbitals in increasing energy order within each spin [0 to 1 e]. "
@@ -78,7 +78,7 @@ void bind_dftb2(nb::module_& m)
              "energy, forces and stress use the Mermin free energy at fixed electron count. "
              "Open-shell threeob molecules need set_spin at 0 K. In a driver, register a full "
              "NeighborList covering the molecule. Standalone calls provide their own list. "
-             "A threeob lattice must be neutral and closed-shell at 0 K. It uses undamped second-order "
+             "A threeob lattice must be neutral and closed-shell. It uses undamped second-order "
              "SCC and needs a full NeighborList in a driver. Use set_k_points to sample threeob "
              "beyond the default Gamma point.")
         .def_prop_ro("neighbor_cutoff", &DFTB2::neighbor_cutoff, "Maximum periodic 3ob and D3 cutoff [Å].")
