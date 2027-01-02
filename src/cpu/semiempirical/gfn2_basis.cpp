@@ -19,7 +19,6 @@ using basis_data::kGfn2AesShift;
 using basis_data::kGfn2Elements;
 using basis_data::kXtbEvInHartree;
 using internal::gfn2::is_finite;
-using internal::gfn2::kBohr;
 
 namespace
 {
