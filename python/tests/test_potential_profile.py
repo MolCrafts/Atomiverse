@@ -159,3 +159,25 @@ def test_run_publishes_last_window_and_tracks_box_edits(capacitor, device):
         drop = pytest.approx(-2.5 * gap, abs=1e-12, rel=0)
         assert left.potential_drop == drop
         assert capacitor.meta["potential_drop"] == drop
+
+
+@pytest.mark.parametrize(
+    "tilt,z,z_max,message",
+    [
+        (1.0, 5.5, 20.0, "orthorhombic"),
+        (0.0, np.nan, 20.0, "finite.*z"),
+        (0.0, 5.5, 1e308, "bin volume"),
+    ],
+)
+def test_run_rejects_invalid_planar_sample(capacitor, tilt, z, z_max, message):
+    if tilt:
+        capacitor.box = molpy.Box.from_lengths_tilts([10, 10, 20], [0, tilt, 0])
+    capacitor["atoms"].insert("z", np.array([z, 14.5]))
+    capacitor["atoms"].insert("charge", np.array([1.0, -1.0]))
+    sim = MD(device="cpu", units="metal")
+    sim.set_integrator(VelocityVerlet(0.001))
+    sim.set_evaluator(FixEfield(0.0, 0.0, 0.0))
+    sim.set_observer(PotentialProfile(1, 0, z_max))
+    with pytest.raises(ValueError, match=rf"PotentialProfile.*{message}"):
+        sim.run(capacitor, 1)
+    assert "potential_drop" not in capacitor.meta

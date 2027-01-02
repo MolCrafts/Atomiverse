@@ -8,6 +8,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/communication/domain.h"
 #include "atomiverse/cpu/component/owned_range.h"
+#include "atomiverse/cpu/observe/internal/planar_profile.h"
 
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
@@ -18,25 +19,18 @@ namespace ATV::cpu
 
 void SpeciesDensityProfile::launch(const LaunchContext& ctx)
 {
-    auto& f = ctx.frame;
+    const auto& f = ctx.frame;
     const int n = owned_count(ctx); // ghosts would double-count owners
     const StorageReal* __restrict z = f.span(kAtom_z);
     const int* __restrict type = f.span(kAtom_type);
 
     const double volume = f.box.length(0) * f.box.length(1) * dz_;
-    if (!(volume > 0) || !std::isfinite(volume))
-    {
-        throw std::invalid_argument("SpeciesDensityProfile: set frame.box for "
-                                    "a positive finite bin volume");
-    }
-    const double inv_vol = 1.0 / volume;
-    if (!std::isfinite(inv_vol))
-        throw std::invalid_argument("SpeciesDensityProfile: bin volume too small");
-
+    const double inv_vol = internal::inverse_bin_volume(volume, "SpeciesDensityProfile");
+    internal::PlanarBins bins(n_bins_, z_min_, z_max_, dz_);
     const std::size_t ns = types_.size();
     const auto nb = static_cast<std::size_t>(n_bins_);
-    std::ranges::fill(density_, 0.0);
-    std::ranges::fill(counts_, 0);
+    std::ranges::fill(next_density_, 0.0);
+    std::ranges::fill(next_counts_, 0);
 
     for (int i = 0; i < n; ++i)
     {
@@ -45,33 +39,37 @@ void SpeciesDensityProfile::launch(const LaunchContext& ctx)
         {
             if (ti != types_[s])
                 continue;
-            const auto zi = static_cast<double>(z[i]);
-            if (zi >= z_min_ && zi < z_max_)
+            if (const auto bin = bins.index(z[i]))
             {
-                int bin = static_cast<int>((zi - z_min_) / dz_);
-                bin = std::max(bin, 0);
-                if (bin >= n_bins_)
-                    bin = n_bins_ - 1;
-                density_[s * nb + static_cast<std::size_t>(bin)] += 1.0;
-                ++counts_[s];
+                next_density_[s * nb + *bin] += 1.0;
+                ++next_counts_[s];
             }
             break; // one species per type; types are exclusive
         }
     }
 
+    bins.check_coordinates(ctx.runtime, "SpeciesDensityProfile");
+
 #ifdef ATV_HAS_MPI
-    if (ctx.runtime.md.dd && ctx.runtime.mpi_size > 1 && ctx.runtime.md.dd->cart_comm != MPI_COMM_NULL)
+    if (multi_rank_dd(ctx.runtime))
     {
-        MPI_Allreduce(MPI_IN_PLACE, density_.data(), static_cast<int>(density_.size()), MPI_DOUBLE, MPI_SUM,
+        MPI_Allreduce(MPI_IN_PLACE, next_density_.data(), static_cast<int>(next_density_.size()), MPI_DOUBLE, MPI_SUM,
                       ctx.runtime.md.dd->cart_comm);
-        MPI_Allreduce(MPI_IN_PLACE, counts_.data(), static_cast<int>(ns), MPI_LONG, MPI_SUM,
+        MPI_Allreduce(MPI_IN_PLACE, next_counts_.data(), static_cast<int>(ns), MPI_LONG, MPI_SUM,
                       ctx.runtime.md.dd->cart_comm);
     }
 #endif
 
+    for (std::size_t c = 0; c < next_density_.size(); ++c)
+    {
+        next_density_[c] *= inv_vol;
+        if (!std::isfinite(mean_sum_[c] + next_density_[c]))
+            throw std::invalid_argument("SpeciesDensityProfile: increase the bin volume for finite densities");
+    }
+    counts_.swap(next_counts_);
     for (std::size_t c = 0; c < density_.size(); ++c)
     {
-        density_[c] *= inv_vol;
+        density_[c] = next_density_[c];
         mean_sum_[c] += density_[c];
     }
     ++n_samples_;

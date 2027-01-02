@@ -5,11 +5,13 @@
 
 #include <gtest/gtest.h>
 
+#include <cmath>
 #include <limits>
 #include <stdexcept>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/units.h"
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/observe/species_density_profile.h"
@@ -178,4 +180,80 @@ TEST(SpeciesDensityProfile, LaunchRejectsMissingBoxWithoutChangingSample)
     EXPECT_EQ(obs.binned_count(0), 2);
     EXPECT_DOUBLE_EQ(obs.density(0)[1], 0.01);
     EXPECT_DOUBLE_EQ(obs.mean_density(0, 1), 0.01);
+}
+
+TEST(SpeciesDensityProfile, LaunchRejectsNonfiniteSelectedZWithoutChangingSample)
+{
+    auto f = three_ion_slab();
+    SpeciesDensityProfile obs({1}, 10, 0, 10);
+    cpu::Context ctx;
+    cpu::LaunchContext lc{ctx, f, 0, 0};
+    using Limits = std::numeric_limits<StorageReal>;
+    f.span(kAtom_z)[2] = Limits::quiet_NaN(); // type 2 is not sampled
+    obs.launch(lc);
+    f.span(kAtom_z)[0] = 0.0;
+    for (const auto z : {Limits::quiet_NaN(), Limits::infinity(), -Limits::infinity()})
+    {
+        f.span(kAtom_z)[1] = z;
+        EXPECT_THROW(obs.launch(lc), std::invalid_argument);
+        EXPECT_EQ(obs.n_samples(), 1);
+        EXPECT_EQ(obs.binned_count(0), 2);
+        EXPECT_EQ(obs.density(0)[0], 0.0);
+        EXPECT_DOUBLE_EQ(obs.density(0)[1], 0.01);
+        EXPECT_DOUBLE_EQ(obs.mean_density(0, 5), 0.01);
+    }
+}
+
+TEST(SpeciesDensityProfile, LaunchRejectsUnrepresentableBinVolume)
+{
+    auto f = three_ion_slab();
+    cpu::Context ctx;
+    cpu::LaunchContext lc{ctx, f, 0, 0};
+    for (const double dz : {1e308, 1e-200, 1e-109})
+    {
+        f.box = cpu::Box::orthorhombic(dz > 1 ? 10.0 : 1e-200, 1.0, 10.0);
+        SpeciesDensityProfile obs({1}, 1, 0.0, dz);
+        EXPECT_THROW(obs.launch(lc), std::invalid_argument);
+        EXPECT_EQ(obs.n_samples(), 0);
+        EXPECT_EQ(obs.mean_density(0, 0), 0.0);
+    }
+}
+
+TEST(SpeciesDensityProfile, LaunchPreservesIntegerPopulationsInHalfOpenBins)
+{
+    auto f = three_ion_slab();
+    f.span(kAtom_z)[1] = 1.5;
+    f.box = cpu::Box::orthorhombic(7.0, 11.0, 10.0);
+    SpeciesDensityProfile obs({1, 2}, 2, 1.5, 5.5);
+    cpu::Context ctx;
+    ctx.units = units::from_style("metal");
+    cpu::LaunchContext lc{ctx, f, 0, 0};
+    obs.launch(lc);
+    constexpr double volume = 7.0 * 11.0 * 2.0; // Å³
+    EXPECT_EQ(obs.binned_count(0), 2);
+    EXPECT_EQ(obs.binned_count(1), 0);
+    EXPECT_NEAR(obs.density(0)[0] * volume, 2.0, 1e-12);
+    EXPECT_NEAR(obs.density(0)[1] * volume, 0.0, 1e-12);
+    EXPECT_NEAR(obs.density(1)[0] * volume, 0.0, 1e-12);
+    EXPECT_NEAR(obs.density(1)[1] * volume, 0.0, 1e-12);
+}
+
+TEST(SpeciesDensityProfile, LaunchRejectsOverflowWithoutCorruptingMean)
+{
+    auto f = three_ion_slab();
+    f.box = cpu::Box::orthorhombic(1e-154, 1e-154, 10.0);
+    SpeciesDensityProfile obs({1}, 10, 0, 10);
+    cpu::Context ctx;
+    cpu::LaunchContext lc{ctx, f, 0, 0};
+    obs.launch(lc);
+    const double first = obs.density(0)[1];
+    ASSERT_TRUE(std::isfinite(first));
+    // One ion per bin overflows the running sum on repetition. Two in
+    // one bin overflow the instantaneous density as well.
+    EXPECT_THROW(obs.launch(lc), std::invalid_argument);
+    f.span(kAtom_z)[1] = 1.5;
+    EXPECT_THROW(obs.launch(lc), std::invalid_argument);
+    EXPECT_EQ(obs.n_samples(), 1);
+    EXPECT_EQ(obs.density(0)[5], first);
+    EXPECT_EQ(obs.mean_density(0, 1), first);
 }

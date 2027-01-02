@@ -67,6 +67,8 @@ class SpeciesDensityProfile : public Observer
         }
         counts_.assign(types_.size(), 0);
         const std::size_t cells = types_.size() * static_cast<std::size_t>(n_bins_);
+        next_density_.resize(cells);
+        next_counts_.resize(types_.size());
         density_.assign(cells, 0.0);
         mean_sum_.assign(cells, 0.0);
     }
@@ -83,6 +85,8 @@ class SpeciesDensityProfile : public Observer
 
     /// @brief Bin owned atoms per species; refresh instantaneous + mean.
     /// @param ctx Launch context (frame + optional domain decomposition).
+    /// @throws std::invalid_argument for a nonfinite selected z coordinate or
+    ///         an unrepresentable bin volume, reciprocal or density.
     void launch(const LaunchContext& ctx) override;
 
     /// @brief Number of species (size of the type list).
@@ -155,6 +159,8 @@ class SpeciesDensityProfile : public Observer
     int n_bins_;
     double z_min_, z_max_, dz_ = 0.0;
 
+    std::vector<double> next_density_;
+    std::vector<long> next_counts_;
     std::vector<double> density_;  ///< instantaneous [n_species × n_bins]
     std::vector<double> mean_sum_; ///< Σ over launches [n_species × n_bins]
     std::vector<long> counts_ = {};
