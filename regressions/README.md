@@ -47,6 +47,12 @@ One principle, one file:
 | `test_vertical_gaps.py` | computing vertical ionization or attachment energies leaves the parent state unchanged |
 | `test_vibration.py` | the Hessian is symmetric, is the derivative of the forces and leaves rigid motions free |
 
+The C++ recorder interface is exercised by CTest in the HF build.
+
+| C++ case | Principle |
+|---|---|
+| [SphericalCube](../integration/spherical_cube.cpp) | The H2 density integrates to two electrons and equals twice the squared occupied orbital on a grid in Bohr. |
+
 ## Adding a method
 
 Add one file with its row to `methods/` and its name to `suite.csv`. Reuse the existing

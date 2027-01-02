@@ -85,3 +85,55 @@ TEST(DensityCubeWriter, FinalOutputWritesEarlyStopState)
     cube_test::expect_state_of_step(path, 3);
     std::filesystem::remove(path);
 }
+
+TEST(DensityCubeWriter, SetupOutputWritesNormalizedPureDTotalDensity)
+{
+    using cube_test::PureD;
+    const auto path = fresh_tmp("atv_rho_d_");
+    cpu::recorder::DensityCubeWriter writer{PureD::outputs(), path, 5.0, 0.25};
+    cube_test::drive_output(writer, 0, false);
+    const auto cube = cube_test::parse_cube(path);
+    cube_test::expect_samples(
+        cube,
+        [](double x, double y, double z) {
+            const double psi = PureD::alpha(x, y, z);
+            return 2 * psi * psi;
+        },
+        1e-10);
+    double electrons = 0.;
+    for (double v : cube.values)
+        electrons += v * 0.25 * 0.25 * 0.25;
+    EXPECT_NEAR(electrons, 2., 1e-6);
+    std::filesystem::remove(path);
+}
+
+TEST(DensityCubeWriter, SetupOutputRejectsIncompatibleBasisBeforeWriting)
+{
+    const auto path = fresh_tmp("atv_rho_bad_");
+    for (const auto& handle : cube_test::incompatible_bases())
+    {
+        cpu::recorder::DensityCubeWriter writer{handle, path};
+        EXPECT_THROW(cube_test::drive_output(writer, 0, false), std::invalid_argument);
+        EXPECT_FALSE(std::filesystem::exists(path));
+        EXPECT_EQ(writer.n_writes(), 0);
+        EXPECT_EQ(writer.last_step_written(), -1);
+    }
+}
+
+TEST(DensityCubeWriter, LaunchSumsBothPureDSpinDensities)
+{
+    using cube_test::PureD;
+    const auto path = fresh_tmp("atv_rho_uhf_");
+    const cpu::recorder::CubeGrid grid{{-0.5, -0.5, -0.5}, {7, 6, 5}, {0.25, 0.25, 0.25}};
+    cpu::recorder::DensityCubeWriter writer{PureD::outputs(true), path, grid};
+    cube_test::drive_output(writer, 1, false);
+    cube_test::expect_samples(
+        cube_test::parse_cube(path),
+        [](double x, double y, double z) {
+            const double a = PureD::alpha(x, y, z);
+            const double b = PureD::beta(x, y, z);
+            return a * a + b * b;
+        },
+        1e-10);
+    std::filesystem::remove(path);
+}

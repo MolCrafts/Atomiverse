@@ -24,6 +24,8 @@ namespace cube_test = atv_test::record;
 namespace
 {
 
+constexpr cpu::recorder::CubeGrid kLobeGrid{{0, 0, 0}, {5, 2, 6}, {0.25, 0.25, 0.25}};
+
 std::string fresh_tmp(const std::string& stem)
 {
     const auto path = std::filesystem::temp_directory_path() / (stem + std::to_string(::getpid()) + ".cube");
@@ -72,5 +74,58 @@ TEST(OrbitalCubeWriter, LaunchWritesOnStrideOnly)
     EXPECT_EQ(writer.n_writes(), 2);
     EXPECT_EQ(writer.last_step_written(), 2);
     cube_test::expect_state_of_step(path, 2);
+    std::filesystem::remove(path);
+}
+
+TEST(OrbitalCubeWriter, LaunchSelectsPureDSpinAndFlipsOnlyNegativePeak)
+{
+    using cpu::recorder::OrbitalSpin;
+    using cube_test::PureD;
+    // The largest |alpha| sample is on the z axis. The largest |beta|
+    // sample is on the x axis, where the supplied beta orbital is negative.
+    for (const auto spin : {OrbitalSpin::Alpha, OrbitalSpin::Beta})
+    {
+        SCOPED_TRACE(spin == OrbitalSpin::Alpha ? "alpha" : "beta");
+        const auto path = fresh_tmp("atv_mo_d_");
+        cpu::recorder::OrbitalCubeWriter writer{PureD::outputs(true), path, 0, spin, kLobeGrid};
+        cube_test::drive_output(writer, 1, false);
+        cube_test::expect_samples(
+            cube_test::parse_cube(path),
+            [spin](double x, double y, double z) {
+                return spin == OrbitalSpin::Alpha ? PureD::alpha(x, y, z) : -PureD::beta(x, y, z);
+            },
+            1e-10);
+        std::filesystem::remove(path);
+    }
+}
+
+TEST(OrbitalCubeWriter, SetupOutputRejectsIncompatibleBasisBeforeWriting)
+{
+    const auto path = fresh_tmp("atv_mo_bad_");
+    for (const auto& handle : cube_test::incompatible_bases())
+    {
+        cpu::recorder::OrbitalCubeWriter writer{handle, path, 0};
+        EXPECT_THROW(cube_test::drive_output(writer, 0, false), std::invalid_argument);
+        EXPECT_FALSE(std::filesystem::exists(path));
+        EXPECT_EQ(writer.n_writes(), 0);
+        EXPECT_EQ(writer.last_step_written(), -1);
+    }
+}
+
+// A real spinor stores both components in one column. The beta rows
+// start after the five spherical AOs, for the six Cartesian d functions.
+TEST(OrbitalCubeWriter, LaunchProjectsBetaComponentOfSphericalSpinor)
+{
+    using namespace cpu::scf;
+    auto handle = cube_test::PureD::outputs();
+    const RealMatrix spinor{{0.6}, {0.}, {0.}, {0.}, {0.}, {0.}, {0.}, {0.}, {0.}, {-0.8}};
+    handle.result = std::make_shared<SlaterDeterminant>(SlaterDeterminant::Generalized{}, spinor, RealVector{-0.5},
+                                                        RealVector{1.}, 1);
+    const auto path = fresh_tmp("atv_mo_spinor_");
+    cpu::recorder::OrbitalCubeWriter writer{handle, path, 0, cpu::recorder::OrbitalSpin::Beta, kLobeGrid};
+    cube_test::drive_output(writer, 1, false);
+    cube_test::expect_samples(
+        cube_test::parse_cube(path),
+        [](double x, double y, double z) { return -0.8 * cube_test::PureD::beta(x, y, z); }, 1e-10);
     std::filesystem::remove(path);
 }

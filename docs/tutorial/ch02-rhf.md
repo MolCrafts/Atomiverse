@@ -825,6 +825,21 @@ changes the energy relative to relaxing all eight occupied pairs in diazene.
 
 ### Density and HOMO
 
+Both cube writers take the same `result_handle()`. The grid coordinates and
+spacing are in Bohr. The basis may use Cartesian functions (six per d shell)
+or real spherical harmonics (five per d shell, as in def2-SVP). For spherical
+orbitals the handle supplies a matrix $T$ with one row per Cartesian
+function and one column per spatial atomic orbital. The writers use
+$T P T^\mathsf{T}$ for the total density matrix and $T c_i$ for orbital
+$i$. With a Cartesian basis the transform is empty. A mismatch between
+these dimensions raises an error before the file is opened.
+
+Density includes both spins and is in electrons per Bohr³. Orbital values
+are in Bohr$^{-3/2}$. Choose `OrbitalSpin::Alpha` or `OrbitalSpin::Beta`
+for an unrestricted determinant. The writer reverses the sign of the
+entire orbital if its most negative sample exceeds the positive peak in
+magnitude. This leaves the density unchanged.
+
 Isosurfaces from the same H₂ / STO-3G RHF via `DensityCubeWriter` /
 `OrbitalCubeWriter`. On a 0.3 Bohr mesh the grid-integrated density is
 **1.99945** electrons (target 2.0).
