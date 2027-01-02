@@ -20,8 +20,8 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | NDDO one-center primitives | ✓ | ✓ | CHNO AM1/RM1 FP64: shared parameters, Hcore/Fock, charges and electronic-energy reduction; primitive checks and complete `semiempirical/am1` external/CPU comparisons pass on GH200. Native SCF SE-only linkage passes without HF/PW/GPW/MD/Minimize |
 | NDDO molecular dipole | ✓ | ○ | AM1, RM1, MNDO and PM3. Cartesian components and magnitude in Debye from the converged s,p density. [OpenMOPAC 23.2.5 checks](https://github.com/MolCrafts/Atomiverse/blob/0bc526dbfb73f9978fc02b88d127efde8ec68c8b/tests/cpu/semiempirical/internal/test_nddo_dipole.cpp) on water, CO and ammonia. |
 | NDDO two-center primitives | ✓ | ✓ | CHNO AM1/RM1 FP64: analytic-STO Hcore, core repulsion, ERI, direct Fock and analytic pair derivatives without a global ERI cache; CPU comparisons, GH200 memcheck and racecheck pass |
-| MNDO | ✓ | ✓ | `semiempirical/mndo`: Closed-shell CHNO energy, Mulliken charges, heat of formation and analytic forces. CPU supports neutral molecules and ions. CUDA supports neutral molecules only. [Ion evidence](../../tests/cpu/semiempirical/test_nddo_method.cpp) |
-| PM3 | ✓ | ✓ | `semiempirical/pm3`: Closed-shell CHNO energy, Mulliken charges, heat of formation and analytic forces. CPU supports neutral molecules and ions. CUDA supports neutral molecules only. [Ion evidence](../../tests/cpu/semiempirical/test_nddo_method.cpp) |
+| MNDO | ✓ | ✓ | `semiempirical/mndo`: Closed-shell CHNO energy, Mulliken charges, heat of formation and analytic forces. CPU supports neutral molecules and ions. CUDA supports neutral molecules only. [Ion evidence](https://github.com/MolCrafts/Atomiverse/blob/334e2cd883f3d4cee3553c96f538f4dca69cbc7b/tests/cpu/semiempirical/internal/test_nddo_solver.cpp#L78-L112) |
+| PM3 | ✓ | ✓ | `semiempirical/pm3`: Closed-shell CHNO energy, Mulliken charges, heat of formation and analytic forces. CPU supports neutral molecules and ions. CUDA supports neutral molecules only. [Ion evidence](https://github.com/MolCrafts/Atomiverse/blob/334e2cd883f3d4cee3553c96f538f4dca69cbc7b/tests/cpu/semiempirical/internal/test_nddo_solver.cpp#L78-L112) |
 | PDDG/MNDO, PDDG/PM3, PDDG/PM3-08 | ○ | ○ | Method-specific fitted parameters, corrections and external E/q/full-force qualification remain open; base MNDO/PM3 acceptance does not cover these variants |
 | PM3-CARB1 / ZNB / MAIS | ○ | ○ | No native variant-specific parameter/correction implementation or acceptance |
 | AM1/d / MNDO/d | ○ | ○ | Required d-orbital parameter and integral/derivative paths remain open |
@@ -183,11 +183,11 @@ workspace; the new public methods expose physical results and keep solver
 indexing/matrices private.
 
 On CPU, MNDO and PM3 also accept closed-shell CHNO ions. The
-[charged single points](../../tests/cpu/semiempirical/test_nddo_method.cpp)
+[charged single points](https://github.com/MolCrafts/Atomiverse/blob/334e2cd883f3d4cee3553c96f538f4dca69cbc7b/python/tests/test_semiempirical.py#L639-L724)
 compare NH₄⁺ and HCOO⁻ with AmberTools 26.0 SQM 19. The absolute limits are
 0.001 eV each for total energy and heat of formation, 0.0006 e per Mulliken
 charge, 1e-8 e for the unrounded sum and 0.002 eV/Å per signed force component.
-[Methanoate regressions](../../regressions/methods/nddo.py) check the energy
+[Methanoate regressions](https://github.com/MolCrafts/Atomiverse/blob/334e2cd883f3d4cee3553c96f538f4dca69cbc7b/regressions/methods/nddo.py#L18-L20) check the energy
 gradient and molecular symmetries. CUDA remains limited to neutral closed-shell
 CHNO for these methods. Open shells, heavier elements and long-term stability
 of ionic trajectories remain unverified.
