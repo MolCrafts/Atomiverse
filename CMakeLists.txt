@@ -984,6 +984,7 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/gfn1_spin.cu
             src/cuda/semiempirical/semiempirical.cu
             src/cuda/semiempirical/dftb0.cu
+            src/cuda/semiempirical/dftb2.cu
             src/cuda/semiempirical/nddo_graph.cu
             src/cuda/semiempirical/am1_bcc_charges.cu
             src/cuda/semiempirical/nddo_fock.cu
@@ -1811,6 +1812,7 @@ if(ATV_BUILD_HIP)
     set_source_files_properties(
         src/cuda/potentials/periodic_torsion.cu
         src/cuda/semiempirical/dftb0.cu
+        src/cuda/semiempirical/dftb2.cu
         PROPERTIES COMPILE_OPTIONS -ffp-contract=off
     )
 endif()

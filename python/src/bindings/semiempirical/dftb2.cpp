@@ -6,6 +6,10 @@
 
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 
+#ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/semiempirical/dftb2.cuh"
+#endif
+
 using namespace ATV;
 
 void bind_dftb2(nb::module_& m)
@@ -71,5 +75,20 @@ void bind_dftb2(nb::module_& m)
     bind_entries(dftb2);
     bind_last_results(dftb2);
     bind_last_scc(dftb2);
+#ifdef ATV_HAS_CUDA
+    using Device = cuda::semiempirical::DFTB2;
+    nb::class_<Device> gpu(m, "_CudaDFTB2", "Closed-shell molecular SCC-DFTB2 at 0 K.");
+    gpu.def(nb::init<DftbSkSet, int>(), nb::arg("sk_set"), nb::arg("charge") = 0)
+        .def_prop_ro("device", [](const Device&) { return "cuda"; })
+        .def_prop_ro("boundary", [](const Device&) { return DftbBoundary::cluster; })
+        .def_prop_ro("multiplicity", [](const Device&) { return 1; })
+        .def_prop_ro("electronic_temperature", [](const Device&) { return 0.; })
+        .def_prop_ro("charge", &Device::charge)
+        .def_prop_ro("sk_set", &Device::sk_set);
+    bind_scc_controls(gpu);
+    bind_entries(gpu);
+    bind_last_results(gpu);
+    bind_last_scc(gpu);
+#endif
     bind_last_thermal(dftb2);
 }

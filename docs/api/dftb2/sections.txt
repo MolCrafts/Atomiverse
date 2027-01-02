@@ -41,6 +41,8 @@ dftb2/3ob-periodic.md.inc
 
 dftb2/analytic-forces.md.inc
 
+dftb2/molecular-evaluate.md.inc
+
 dftb2/collinear-spin.md.inc
 
 dftb2/shell-resolved-spin.md.inc

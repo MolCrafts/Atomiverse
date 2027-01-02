@@ -3,6 +3,7 @@
 #include "atomiverse/cuda/component/semiempirical.cuh"
 
 #include <algorithm>
+#include <cmath>
 #include <optional>
 #include <string>
 #include <utility>
@@ -10,6 +11,7 @@
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/cuda/evaluate/evaluate.cuh"
+#include "atomiverse/cuda/neighbor/neighbor_list.cuh"
 #include "result_units.cuh"
 
 namespace ATV::cuda
@@ -58,6 +60,20 @@ void Semiempirical::evaluate_alone_(cpu::Frame& frame, bool forces)
     {
         Evaluate eval(forces, false);
         eval.set_units("metal");
+        if (as_neighbor_consumer() && work.nlocal() > 0)
+        {
+            double diameter2 = 0;
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            {
+                const auto* x = work.span(key).data();
+                const auto [lo, hi] = std::minmax_element(x, x + work.nlocal());
+                const double span = static_cast<double>(*hi) - *lo;
+                diameter2 += span * span;
+            }
+            NeighborList list(std::sqrt(diameter2) * 1.001 + .01, .01);
+            list.set_rebuild_on_request(true);
+            eval.set_neighbor(std::move(list));
+        }
         eval.on(ATV::evaluate::Phase::evaluate).add_ref(*this);
         eval.build();
         eval.run(work);

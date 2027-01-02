@@ -1,135 +1,19 @@
 /// @file cpu/semiempirical/internal/dftb_gamma.h
-/// @brief Elstner short-range γ (SCC charge kernel) — private.
-///
-/// Full γ is assembled as: \f[ \gamma_{AB}(R) = \frac{1}{R} -
-/// S(\tau_A,\tau_B,R),\quad
-///     \tau = \frac{16}{5} U = 3.2\,U \f]
-/// with on-site \f$\gamma_{AA}=U_A\f$. The short-range piece \f$S\f$ is the
-/// published Elstner form (Elstner et al., *Phys. Rev. B* **58**, 7260 (1998),
-/// DOI 10.1103/PhysRevB.58.7260, with the review-article sign convention).
-///
-/// **Not** Ohno–Klopman \f$1/\sqrt{R^2+\tau^2}\f$ — that form gives H₂O E² ≈
-/// 0.65 eV instead of 0.496 eV at the same Δq.
-///
-/// Maths are evaluated in Hartree/Bohr then converted to the public eV/Å
-/// surface used by MioSketch paths.
+/// @brief Hubbard derivatives of the short-range SCC kernel.
 #pragma once
 
-#include <algorithm>
-#include <cmath>
-
 #include "atomiverse/core/units.h"
+#include "atomiverse/semiempirical/internal/dftb_gamma.h"
 
 namespace ATV::cpu::semiempirical::internal::dftb_gamma
 {
-
-/// Thresholds (a.u.).
-inline constexpr double kTolSameDist = 1.0e-5;
-inline constexpr double kMinHubDiff = 0.3125e-5; // 0.3125 * 1e-5 Ha
-
-/// Short-range piece `expGamma` [Ha]. Full off-site γ = 1/R − expGamma; on-site
-/// is handled as U outside.
-inline double exp_gamma_au(double rab, double Ua, double Ub)
-{
-    const double tauA = 3.2 * Ua;
-    const double tauB = 3.2 * Ub;
-    if (rab < kTolSameDist)
-    {
-        if (std::abs(Ua - Ub) < kMinHubDiff)
-            return -0.5 * (Ua + Ub);
-        return -0.5 * ((tauA * tauB) / (tauA + tauB) +
-                       (tauA * tauB) * (tauA * tauB) / ((tauA + tauB) * (tauA + tauB) * (tauA + tauB)));
-    }
-    if (std::abs(Ua - Ub) < kMinHubDiff)
-    {
-        const double tauMean = 0.5 * (tauA + tauB);
-        return std::exp(-tauMean * rab) * (1.0 / rab + 0.6875 * tauMean + 0.1875 * rab * tauMean * tauMean +
-                                           0.02083333333333333333 * rab * rab * tauMean * tauMean * tauMean);
-    }
-    auto sub = [](double r, double t1, double t2) {
-        const double t1s = t1 * t1;
-        const double t2s = t2 * t2;
-        const double d = t1s - t2s;
-        const double d2 = d * d;
-        const double d3 = d2 * d;
-        return std::exp(-t1 * r) * ((0.5 * t2s * t2s * t1 / d2) - (t2s * t2s * t2s - 3.0 * t2s * t2s * t1s) / (r * d3));
-    };
-    return sub(rab, tauA, tauB) + sub(rab, tauB, tauA);
-}
-
-/// d(expGamma)/dR [Ha/Bohr].
-inline double exp_gamma_prime_au(double rab, double Ua, double Ub)
-{
-    if (rab < kTolSameDist)
-        return 0.0;
-    const double tauA = 3.2 * Ua;
-    const double tauB = 3.2 * Ub;
-    if (std::abs(Ua - Ub) < kMinHubDiff)
-    {
-        const double tauMean = 0.5 * (tauA + tauB);
-        const double s = 1.0 / rab + 0.6875 * tauMean + 0.1875 * rab * tauMean * tauMean +
-                         0.02083333333333333333 * rab * rab * tauMean * tauMean * tauMean;
-        const double sp = -1.0 / (rab * rab) + 0.1875 * tauMean * tauMean +
-                          2.0 * 0.02083333333333333333 * rab * tauMean * tauMean * tauMean;
-        return -tauMean * std::exp(-tauMean * rab) * s + std::exp(-tauMean * rab) * sp;
-    }
-    auto sub_prime = [](double r, double t1, double t2) {
-        const double t1s = t1 * t1;
-        const double t2s = t2 * t2;
-        const double d = t1s - t2s;
-        const double d2 = d * d;
-        const double d3 = d2 * d;
-        const double f = (0.5 * t2s * t2s * t1 / d2) - (t2s * t2s * t2s - 3.0 * t2s * t2s * t1s) / (r * d3);
-        const double fp = (t2s * t2s * t2s - 3.0 * t2s * t2s * t1s) / (r * r * d3);
-        return -t1 * std::exp(-t1 * r) * f + std::exp(-t1 * r) * fp;
-    };
-    return sub_prime(rab, tauA, tauB) + sub_prime(rab, tauB, tauA);
-}
-
-/// Full γ_AB [Ha] at R [Bohr], U [Ha]. On-site → U_A (caller a==b).
-inline double gamma_au(double r_bohr, double ua_ha, double ub_ha)
-{
-    if (r_bohr < kTolSameDist)
-        return ua_ha; // identical-atom onsite; hetero R≈0 rare
-    return 1.0 / r_bohr - exp_gamma_au(r_bohr, ua_ha, ub_ha);
-}
-
-/// ∂γ/∂R [Ha/Bohr].
-inline double dgamma_dr_au(double r_bohr, double ua_ha, double ub_ha)
-{
-    if (r_bohr < kTolSameDist)
-        return 0.0;
-    return -1.0 / (r_bohr * r_bohr) - exp_gamma_prime_au(r_bohr, ua_ha, ub_ha);
-}
-
-/// Full γ_AB [eV] at R [Å], U [eV].
-inline double gamma_eV(double r_A, double ua_eV, double ub_eV)
-{
-    if (r_A < 1e-12)
-        return ua_eV;
-    const double r = r_A * units::kAngstromInBohr;
-    const double ua = ua_eV * units::kEvInHartree;
-    const double ub = ub_eV * units::kEvInHartree;
-    return gamma_au(r, ua, ub) * units::kHartreeInEv;
-}
-
-/// ∂γ/∂R [eV/Å].
-inline double dgamma_dr_eV(double r_A, double ua_eV, double ub_eV)
-{
-    if (r_A < 1e-12)
-        return 0.0;
-    const double r = r_A * units::kAngstromInBohr;
-    const double ua = ua_eV * units::kEvInHartree;
-    const double ub = ub_eV * units::kEvInHartree;
-    // dγ_eV/dR_Å = (dγ_Ha/dR_Bohr) * (dR_Bohr/dR_Å) * (eV/Ha)
-    return dgamma_dr_au(r, ua, ub) * units::kAngstromInBohr * units::kHartreeInEv;
-}
+using namespace ATV::semiempirical::internal::dftb_gamma;
 
 /// Stable step [Ha] for real central-difference ∂/∂U_A on the hetero branch.
 ///
-/// The hetero Elstner form has poles in (τ_A²−τ_B²)^{-3}; steps ≲ 10^{-5} Ha
-/// blow up when U_A≈U_B. Relative step ≳ 10^{-3} Ha keeps the sample points
-/// off the pole.
+/// The unequal-exponent kernel combines the cancelling terms for small
+/// exponent differences. The step here sets the accuracy of the Hubbard
+/// derivative independently of that expansion.
 inline double hubbard_fd_step_ha(double ua_ha) { return std::max(2.0e-3 * std::max(ua_ha, 1.0e-3), 5.0e-4); }
 
 /// ∂γ_same/∂U at equal Hubbard U (both arguments move together) [a.u.].

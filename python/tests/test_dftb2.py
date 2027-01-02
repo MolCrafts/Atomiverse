@@ -52,6 +52,14 @@ def test_cluster_evaluate_requires_full_coverage(hydrogen, sk):
     assert hydrogen["atoms"]["fx"][0] != 0.0
 
 
+def test_dftb2_identifies_cpu_evaluators():
+    se = atv.semiempirical
+    for sk in (se.DftbSkSet.mio, se.DftbSkSet.threeob):
+        assert isinstance(se.DFTB2(sk), se.DFTB2)
+        assert isinstance(se.DFTB2(sk, se.DftbBoundary.cluster), se.DFTB2)
+    assert not isinstance(se.DFTB0(), se.DFTB2)
+
+
 def test_invalid_subdivision():
     method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
     with pytest.raises(ValueError, match="k mesh axis"):

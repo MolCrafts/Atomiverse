@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 #include "dftb_d_block.h"
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <span>
 // Column-major GEMM. Spelled out here rather than reached through an array
@@ -153,8 +154,7 @@ const Dftb3obPair& pair_3ob(int za, int zb, const SlaterKosterSet* tables)
 namespace
 {
 
-// Uniform eight-point Lagrange interpolation. Accumulate all radial
-// channels together so each point is read exactly once.
+// Uniform eight-point Lagrange interpolation of all radial channels.
 template <std::size_t N>
 void interp_3ob_sk(const Dftb3obPair& p, double r, double (&out)[N], double* derivative = nullptr)
 {
@@ -165,8 +165,23 @@ void interp_3ob_sk(const Dftb3obPair& p, double r, double (&out)[N], double* der
     if (r >= end + 1)
         return;
     int last = std::clamp(static_cast<int>(r / p.grid) + 4, 8, p.n_grid);
+    auto point = [&](int row) {
+        if constexpr (N == 12)
+        {
+            return std::to_array(p.d[row]);
+        }
+        else
+        {
+            static_assert(N == 8);
+            const auto& t = p.sk[row];
+            return std::array{t.h_ss, t.h_sp, t.h_pps, t.h_ppp, t.s_ss, t.s_sp, t.s_pps, t.s_ppp};
+        }
+    };
     auto sample = [&](double distance, double* y, double* slope = nullptr) {
         const double x = distance / p.grid - (last - 7);
+        // The weights sum to one and their derivatives to zero. Removing
+        // the nearest ordinate keeps the 1/grid terms from cancelling.
+        const auto base = point(last - 8 + std::clamp(static_cast<int>(std::lround(x)), 0, 7));
         for (int i = 0; i < 8; ++i)
         {
             // Product rule without division by x-j, including exact knots.
@@ -180,28 +195,17 @@ void interp_3ob_sk(const Dftb3obPair& p, double r, double (&out)[N], double* der
                     w *= (x - j) / (i - j);
                 }
             }
-            const int row = last - 8 + i;
-            auto add = [&](const double* v) {
-                for (std::size_t k = 0; k < N; ++k)
-                    y[k] += w * v[k];
+            const auto value = point(last - 8 + i);
+            for (std::size_t k = 0; k < N; ++k)
+            {
+                const double delta = value[k] - base[k];
+                y[k] += w * delta;
                 if (slope)
-                {
-                    for (std::size_t k = 0; k < N; ++k)
-                        slope[k] += dw * v[k] / p.grid;
-                }
-            };
-            if constexpr (N == 12)
-            {
-                add(p.d[row]);
-            }
-            else
-            {
-                static_assert(N == 8);
-                const auto& t = p.sk[row];
-                const double v[] = {t.h_ss, t.h_sp, t.h_pps, t.h_ppp, t.s_ss, t.s_sp, t.s_pps, t.s_ppp};
-                add(v);
+                    slope[k] += dw * delta / p.grid;
             }
         }
+        for (std::size_t k = 0; k < N; ++k)
+            y[k] += base[k];
     };
     if (r < end)
     {

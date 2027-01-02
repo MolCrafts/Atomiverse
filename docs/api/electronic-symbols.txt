@@ -346,6 +346,8 @@
 ::: ATV::cuda::Semiempirical::last_scc_iterations
 ::: ATV::cuda::semiempirical::AM1BCCCharges
 ::: ATV::cuda::semiempirical::DFTB0
+::: ATV::cuda::semiempirical::DFTB2
+::: ATV::cuda::semiempirical::DFTB2::last_scc_residual
 ::: ATV::cuda::semiempirical::GFN0
 ::: ATV::cuda::semiempirical::GFN1
 ::: ATV::cuda::semiempirical::GFN1::last_electron_count

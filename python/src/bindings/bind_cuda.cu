@@ -45,6 +45,7 @@
 // classical-MD build without ATV_BUILD_SEMIEMPIRICAL still binds _CudaMD.
 #ifdef ATV_HAS_SEMIEMPIRICAL
 #include "atomiverse/cuda/semiempirical/am1.cuh"
+#include "atomiverse/cuda/semiempirical/dftb2.cuh"
 #include "atomiverse/cuda/semiempirical/gasteiger.cuh"
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gasteiger.cuh"
@@ -316,6 +317,8 @@ void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls)
     bind_cuda_evaluator<Handle, python::CudaHfHandle<cuda::scf::UHF>>(cls);
 #endif
 #ifdef ATV_HAS_SEMIEMPIRICAL
+    if constexpr (std::is_same_v<Handle, CudaEvaluateHandle>)
+        bind_cuda_evaluator<Handle, cuda::semiempirical::DFTB2>(cls);
     bind_cuda_evaluator<Handle, cuda::semiempirical::GFN1>(cls);
     bind_cuda_evaluator<Handle, cuda::semiempirical::AM1>(cls);
     bind_cuda_evaluator<Handle, cuda::semiempirical::RM1>(cls);

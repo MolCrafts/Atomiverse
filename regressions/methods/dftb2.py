@@ -7,6 +7,7 @@ from pathlib import Path
 
 import atomiverse as atv
 import numpy as np
+from atomiverse._binding import _cpp
 from model import (
     _CRYSTAL,
     _ISOLATED,
@@ -40,6 +41,14 @@ def dftb2(boundary: str, temperature: float = 0):
     )
     method.set_convergence(1e-11)
     method.set_max_iter(200)
+    return method
+
+
+def _molecular():
+    se = atv.semiempirical
+    device = "cuda" if hasattr(_cpp, "_CudaDFTB2") else "cpu"
+    method = se.DFTB2(se.DftbSkSet.mio, se.DftbBoundary.cluster, charge=-1, device=device)
+    method.set_convergence(1e-11)
     return method
 
 
@@ -227,6 +236,7 @@ def _td_dftb_mesh(frame):
 METHODS = [
     Method("dftb2", water, evaluator(lambda: dftb2("cluster")), _ISOLATED, (_SQM,)),
     Method("dftb2-molecular-neighbors", lambda: replace(water(), units="metal"), classical(3.0, lambda: dftb2("cluster")), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("dftb2-molecular", methanoate, evaluator(_molecular), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-3ob-charge", methanoate, evaluator(dftb2_3ob_charge), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-charge-derivatives", water, evaluator(lambda: dftb2("cluster")), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-cm5", methanoate, evaluator(dftb2_3ob_charge), frozenset({SYMMETRY}), (_SQM,)),

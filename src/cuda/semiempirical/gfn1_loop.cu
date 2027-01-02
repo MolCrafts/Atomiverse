@@ -3,6 +3,7 @@
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_residual.cuh"
 #include "gfn1_workspace.cuh"
+#include "scc_coefficients.cuh"
 #include <functional>
 
 namespace ATV::cuda::semiempirical
@@ -55,65 +56,6 @@ __global__ void residual(System s, double beta)
         for (int j = 0; j < depth && j <= st.iterations; ++j)
             atomicAdd(&st.gram[row][j], dots[j]);
     }
-}
-// Bounded bordered system. Match ChargeMixer's pivot floor and
-// discard only the oldest residual on a rank-deficient history.
-__device__ bool coefficients(State& st, int depth)
-{
-    int m = st.count;
-    double a[gfn1_max_history + 1][gfn1_max_history + 2] = {};
-    double scale = 0;
-    for (int i = 0; i < m; ++i)
-    {
-        for (int j = 0; j < m; ++j)
-        {
-            a[i][j] = st.gram[(st.first + i) % depth][(st.first + j) % depth];
-            scale = fmax(scale, fabs(a[i][j]));
-        }
-        a[m][i] = a[i][m] = -1;
-    }
-    // Normalize only the local Gram copy. The ring stores raw dot products.
-    if (!(scale > 0) || !isfinite(scale))
-        return false;
-    for (int i = 0; i < m; ++i)
-    {
-        for (int j = 0; j < m; ++j)
-            a[i][j] /= scale;
-    }
-    a[m][m + 1] = -1;
-    for (int c = 0; c <= m; ++c)
-    {
-        int p = c;
-        for (int r = c + 1; r <= m; ++r)
-        {
-            if (fabs(a[r][c]) > fabs(a[p][c]))
-                p = r;
-        }
-        if (fabs(a[p][c]) < 1e-14)
-            return false;
-        for (int j = c; j <= m + 1; ++j)
-        {
-            double tmp = a[p][j];
-            a[p][j] = a[c][j];
-            a[c][j] = tmp;
-        }
-        for (int r = c + 1; r <= m; ++r)
-        {
-            double f = a[r][c] / a[c][c];
-            for (int j = c + 1; j <= m + 1; ++j)
-                a[r][j] -= f * a[c][j];
-        }
-    }
-    for (int i = m; i >= 0; --i)
-    {
-        double x = a[i][m + 1];
-        for (int j = i + 1; j <= m; ++j)
-            x -= a[i][j] * st.coef[j];
-        st.coef[i] = x / a[i][i];
-        if (!isfinite(st.coef[i]))
-            return false;
-    }
-    return true;
 }
 } // namespace
 namespace internal
@@ -171,7 +113,7 @@ __global__ void prepare_mix(State* state, int depth)
     {
         ++st.count;
     }
-    while (st.count > 1 && !coefficients(st, depth))
+    while (st.count > 1 && !internal::coefficients<gfn1_max_history>(st, depth))
     {
         --st.count;
         st.first = (st.first + 1) % depth;

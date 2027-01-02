@@ -1,10 +1,11 @@
 """Density-functional tight-binding methods."""
 
-from atomiverse._binding import _cpp
+from atomiverse._binding import _cpp, backend_type
 
 #: Non-SCC DFTB for CHNO molecules, ions and neutral 3-D lattices.
 #: At 0 K, mio and threeob lattices need a gap. Thermal lattice filling uses mio.
 DFTB0 = _cpp.DFTB0
+
 
 #: SCC-DFTB2 for H/C/N/O — Elstner et al., Phys. Rev. B 58, 7260 (1998).
 #: Molecular mio also includes P and S with all nine s, p and d orbitals.
@@ -33,7 +34,30 @@ DFTB0 = _cpp.DFTB0
 #:         atv.semiempirical.DftbSkSet.mio, atv.semiempirical.DftbBoundary.cluster, multiplicity=3
 #:     )
 #:     d.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa)
-DFTB2 = _cpp.DFTB2
+class DFTB2(_cpp.DFTB2):
+    """SCC-DFTB2 with charge in e and electronic temperature in K.
+
+    Choose the same device as Evaluate. For a molecular calculation use
+    DftbBoundary.cluster and a NeighborList that covers the molecule.
+    """
+
+    def __new__(cls, sk_set, boundary=None, charge=0, multiplicity=1, electronic_temperature=0.0, *, device="cpu"):
+        if device == "cpu":
+            return super().__new__(cls)
+        method = backend_type(device, "DFTB2", "_CudaDFTB2")
+        if boundary not in (None, _cpp.DftbBoundary.cluster) or multiplicity != 1 or electronic_temperature != 0:
+            raise ValueError("CUDA DFTB2 requires a closed-shell cluster at 0 K")
+        return method(sk_set, charge)
+
+    def __init__(self, sk_set, boundary=None, charge=0, multiplicity=1, electronic_temperature=0.0, *, device="cpu"):
+        if boundary is None:
+            super().__init__(
+                sk_set, charge=charge, multiplicity=multiplicity, electronic_temperature=electronic_temperature
+            )
+        else:
+            super().__init__(sk_set, boundary, charge, multiplicity, electronic_temperature)
+
+
 TdDftbChannel = _cpp.TdDftbChannel
 TdDftbResult = _cpp.TdDftbResult
 

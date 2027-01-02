@@ -111,6 +111,7 @@ semiempirical.dftb2-bands,semiempirical/dftb2-fixed-density-band-path
 semiempirical.dftb2-fll-fermi,semiempirical/fermi-filling-with-molecular-orbital-dftb-u
 semiempirical.dftb2-charge-derivatives,semiempirical/dftb2-molecular-gross-charge-derivatives
 semiempirical.dftb2-hubbard,semiempirical/dftb-u-γ-point-cell-stress
+semiempirical.dftb2-molecular,semiempirical/molecular-closed-shell-dftb2
 semiempirical.dftb2-periodic,semiempirical/γ-point-periodic-dftb2
 semiempirical.dftb2-sk-import,semiempirical/dftb2-molecular-skf-import
 semiempirical.dftb2-u-kmesh,semiempirical/dftb-u

@@ -1174,6 +1174,7 @@ atv_unit_test(cuda/semiempirical/internal/test_nddo_workspace.cu REQUIRES SEMIEM
 atv_unit_test(cuda/semiempirical/test_am1.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/test_am1_bcc_charges.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/test_dftb0.cu REQUIRES SEMIEMPIRICAL EVALUATE)
+atv_unit_test(cuda/semiempirical/test_dftb2.cu REQUIRES SEMIEMPIRICAL EVALUATE)
 atv_unit_test(cuda/semiempirical/test_gasteiger.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/test_gfn0.cu REQUIRES SEMIEMPIRICAL EVALUATE)
 atv_unit_test(cuda/semiempirical/test_gfn1.cu REQUIRES SEMIEMPIRICAL EVALUATE)
