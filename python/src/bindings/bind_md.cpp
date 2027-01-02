@@ -2241,21 +2241,20 @@ void bind_md(nb::module_& m)
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver(); },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
 #ifdef ATV_HAS_ANALYSIS
-    nb::class_<RDF, cpu::Component>(m, "RDF",
-                                    "Stream g(r) to r_max [run length]. freq is in steps (0 means every step).")
+    nb::class_<RDF>(m, "RDF", "Stream g(r) to r_max [run length]. freq is in steps (0 means every step).")
         .def(nb::init<double, int, int>(), nb::arg("r_max"), nb::arg("n_bins"), nb::arg("freq") = 0)
         .def_prop_ro("freq", &RDF::frequency)
         .def_prop_ro("n_samples", &RDF::n_samples, "Frames accumulated through the last run.")
         .def_prop_ro("bin_centers", &RDF::bin_centers, "Bin centers [run length] after MD.shutdown().")
         .def_prop_ro("gr", &RDF::gr, "Normalized pair distribution [dimensionless] after MD.shutdown().");
-    nb::class_<MSD, cpu::Component>(m, "MSD", "All-origins MSD. dt is the time between captures in run units.")
+    nb::class_<MSD>(m, "MSD", "All-origins MSD. dt is the time between captures in run units.")
         .def(nb::init<double, int, int>(), nb::arg("dt"), nb::arg("freq") = 0, nb::arg("window") = 256)
         .def_prop_ro("freq", &MSD::frequency)
         .def_prop_ro("n_frames", &MSD::n_frames, "Frames accumulated through the last run.")
         .def_prop_ro("lag_times", &MSD::lag_times, "Lags [run time] after MD.shutdown().")
         .def_prop_ro("curve", &MSD::curve, "Mean squared displacement [length squared] after MD.shutdown().")
         .def_prop_ro("diffusion", &MSD::diffusion, "Einstein fit [length squared / time] after MD.shutdown().");
-    nb::class_<VACF, cpu::Component>(m, "VACF", "Mean-subtracted VACF. dt is the time between captures in run units.")
+    nb::class_<VACF>(m, "VACF", "Mean-subtracted VACF. dt is the time between captures in run units.")
         .def(nb::init<double, int, int>(), nb::arg("dt"), nb::arg("resolution") = 256, nb::arg("freq") = 0)
         .def_prop_ro("freq", &VACF::frequency)
         .def_prop_ro("n_frames", &VACF::n_frames, "Frames accumulated through the last run.")

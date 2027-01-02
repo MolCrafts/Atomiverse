@@ -62,8 +62,10 @@ its results. Reading a curve too early or with too few samples raises
 - `VACF(dt, resolution=256, freq=0)` returns mean-subtracted covariance
   per velocity component in squared velocity units ((Å/ps)² here).
 
-Both correlations require unique, positive `atoms.tag` values. Set `dt` to the fixed time between
-captures in run time units (ps here). Lags start at zero. Capture at least
+Both correlations require unique, positive `atoms.tag` values. Set `dt` to
+the fixed time between captures in run time units (ps here). MD rejects
+adaptive steps and mismatched intervals before sampling. Lags start at
+zero. Capture at least
 `window + 1` or `resolution + 1` frames, respectively. See the
 [trajectory analysis tutorial](../tutorial/ch13-observables.md) for the estimators.
 

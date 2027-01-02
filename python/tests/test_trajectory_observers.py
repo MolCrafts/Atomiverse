@@ -22,6 +22,8 @@ def test_continued_capture_and_result_lifetime(tagged_frame):
     sim.set_thermostat(atv.md.thermostat.Langevin(1, 1, 1, 0.01, 7))
     for obs in (rdf, msd, vacf):
         assert sim.set_observer(obs) is sim
+        with pytest.raises(TypeError):
+            atv.md.MD().set_evaluator(obs)
     assert (rdf.freq, msd.freq, vacf.freq) == (3, 2, 0)
     sim.run(tagged_frame, 0)
     assert (rdf.n_samples, msd.n_frames, vacf.n_frames) == (1, 1, 1)
@@ -103,3 +105,27 @@ def test_invalid_parameters_and_duplicate_attachment():
     for driver in (sim, atv.md.MD()):
         with pytest.raises(ValueError, match="already attached"):
             driver.set_observer(obs)
+
+
+@pytest.mark.parametrize("name", ["MSD", "VACF"])
+def test_mismatched_capture_interval_fails_before_sampling(name):
+    sim = atv.md.MD(dt=0.1, units="metal")
+    sim.set_evaluator(atv.md.FixAddForce(0, 0, 0, 1))
+    obs = getattr(atv.md, name)(dt=0.1, freq=2)
+    sim.set_observer(obs)
+    with pytest.raises(ValueError, match="capture stride"):
+        sim.build()
+    assert obs.n_frames == 0
+
+
+def test_capture_uses_run_units_across_frame_conversion(tagged_frame, n_atoms):
+    tagged_frame.meta["units_style"] = "real"
+    tagged_frame["atoms"].insert("vx", np.full(n_atoms, 0.001))  # Å/fs = 1 Å/ps
+    sim = atv.md.MD(dt=0.25, units="metal")
+    sim.set_evaluator(atv.md.FixAddForce(0, 0, 0, 1))
+    msd = atv.md.MSD(dt=0.25, window=1)
+    sim.set_observer(msd)
+    sim.run(tagged_frame, 1)
+    sim.shutdown()
+    assert msd.lag_times == [0.0, 0.25]  # ps
+    assert msd.curve[1] == pytest.approx(0.25**2)  # Å²

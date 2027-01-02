@@ -31,8 +31,9 @@ CUDA counterparts include Mulliken, standalone HF Löwdin populations, MK, CHELP
 ## Streaming trajectory observers
 
 [Python usage and units](../api/output.md#streaming-trajectory-observers).
-The [capture test](../../tests/cpu/observe/test_rdf.cpp) checks each column
-mask and compares all three curves with and without a slow consumer behind
+The [unit test](../../tests/cpu/observe/test_rdf.cpp) checks each column mask.
+The [capture test](../../integration/trajectory_correlation.cpp) compares all
+three curves with and without a slow consumer behind
 a one-frame budget. The [interface tests](../../python/tests/test_trajectory_observers.py)
 cover continued calls, finalization and rejected input.
 

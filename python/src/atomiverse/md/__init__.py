@@ -1020,7 +1020,8 @@ class MD:
         Nosé–Hoover chains), the step count and the recorders' step axis
         carry over. Editing that frame between runs restarts what depends
         on the edited input (e.g. the Gear history and ξ after a position or
-        velocity edit).
+        velocity edit). With RDF, MSD or VACF attached, an edit or a
+        different frame requires a fresh driver and new observers.
         """
         if not self._built:
             self.build()

@@ -89,7 +89,7 @@ class MSD : public cpu::md::AsyncObserver
     void finalize() override;
 
     /// @brief The MSD(t) curve [Å²] over lags `0..=window` (index 0 = 0).
-    /// @throws the reason when there is no result: too few frames, or the driver of the run still exists.
+    /// @throws the reason when there is no result: too few frames, or the driver has yet to finalize the observer.
     [[nodiscard]] const std::vector<double>& curve() const
     {
         outcome_.require();

@@ -49,8 +49,8 @@ class ConstantCountGate
 
 /// @brief Whether an observer has its result, or why not.
 ///
-/// The result is computed while the driver is destroyed, where nothing may be thrown. A failure is
-/// logged there and thrown to whoever reads the result.
+/// Shutdown finalizes the observer, including during driver destruction.
+/// A failure is logged there and thrown to whoever reads the result.
 class Outcome
 {
   public:
@@ -78,8 +78,8 @@ class Outcome
     }
 
   private:
-    std::exception_ptr failure_ =
-        std::make_exception_ptr(std::logic_error("no result yet: it exists once the driver of the run is destroyed"));
+    std::exception_ptr failure_ = std::make_exception_ptr(
+        std::logic_error("no result yet: call shutdown() after the final run or destroy the driver"));
 };
 
 /// @brief Keep correlator rows tied to stable atom tags and equally spaced captures.
