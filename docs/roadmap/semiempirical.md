@@ -123,6 +123,7 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | GFN2 molecular dipole and quadrupole | ✓ | ○ | [evidence](../../tests/cpu/semiempirical/test_gfn2.cpp) |
 | IPEA-xTB | ✓ | ○ | Energy, forces, FD Hessian and ΔSCC VIP/VEA, CHNO only. Polar energies, signed forces, isolated NVE trajectories and the methane Hessian and frequencies through Python vs xtb 6.8.0. [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/ipea-xtb) Restricted open shells and independent daughter spins at 300 K. Allyl and methane free energies, charges, forces and gaps vs tblite 0.8.0. [evidence](../../python/tests/test_semiempirical.py) [evidence](../../tests/cpu/semiempirical/test_ipea.cpp) |
 | IPEA-xTB phosphorus and sulfur | ✓ | ○ | The 3s, 3p and 3d shells of P and S extend the original H/C/N/O set. Free energy, Mulliken charges and signed forces at 300 K agree with tblite 0.8.0 for (MeO)(HO)P(=S)NH₂. Diphosphane and disulfane also test P–P and S–S bonds. [evidence](../../tests/cpu/semiempirical/test_ipea.cpp) |
+| IPEA-xTB fluorine and chlorine | ○ | ○ | Methyl fluoride and methyl chloride at 300 K. |
 | Periodic / spin / ALPB / GBSA / CPCM-X / Fermi / sTDA-xTB | ◐ | ○ | `--gbsa` is not ALPB. Extra-Z tables too — only isolated neutral closed-shell H/C/N/O singlets are covered for sTDA-xTB. Other variants remain open. [evidence](../../python/tests/test_stda_xtb.py) |
 | GFN-FF | ○ | ○ | Classical FF scope-out |
 

@@ -5,6 +5,7 @@ from __future__ import annotations
 import atomiverse as atv
 from model import _ISOLATED, _SQM, FORCE, SYMMETRY, Method, evaluator
 from systems import (
+    chlorofluoromethane,
     phosphine_sulfide,
     water,
 )
@@ -12,6 +13,7 @@ from systems import (
 # fmt: off
 METHODS = [
     Method("ipea", water, evaluator(lambda: atv.semiempirical.IPEA()), _ISOLATED, (_SQM,)),
+    Method("ipea-f-cl", chlorofluoromethane, evaluator(lambda: atv.semiempirical.IPEA()), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("ipea-open-shell", water, evaluator(lambda: atv.semiempirical.IPEA(charge=1, multiplicity=2)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("ipea-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.IPEA()), frozenset({FORCE, SYMMETRY}), (_SQM,)),
 ]

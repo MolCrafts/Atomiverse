@@ -9,6 +9,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -16,6 +17,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/ipea.h"
+#include "atomiverse/cpu/units/frame.h"
 
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 #include "support/reference.h"
@@ -28,19 +30,11 @@ namespace qm = atv_test::semiempirical;
 TEST(IPEA, BuildRejectsUnsupportedElement)
 {
     IPEA ipea;
-    auto f = qm::make_fluorine_atom();
+    cpu::Frame f(1);
+    f.span(kAtom_atomic_number)[0] = 10;
     cpu::Context ctx;
-    try
-    {
-        ipea.build({ctx, f});
-        FAIL() << "expected throw for unsupported Z";
-    }
-    catch (const std::runtime_error& e)
-    {
-        const std::string message(e.what());
-        EXPECT_NE(message.find("unsupported element"), std::string::npos);
-        EXPECT_NE(message.find("H/C/N/O/P/S"), std::string::npos);
-    }
+    qm::expect_throw_has<std::runtime_error>([&] { ipea.build({ctx, f}); },
+                                             {"unsupported element Z=10", "Use H/C/N/O/F/P/S/Cl"});
 }
 
 TEST(IPEA, ConstructorRejectsNonpositiveMultiplicity) { EXPECT_THROW(IPEA(0, 0), std::invalid_argument); }
@@ -56,6 +50,9 @@ TEST(IPEA, BuildChecksValenceParityAndCapacityBeforeNarrowing)
 
 TEST(IPEA, SetComputeVipValidatesOneElectronSpinChanges)
 {
+    IPEA singlet;
+    EXPECT_THROW(singlet.set_compute_vip(true, 1), std::invalid_argument);
+    EXPECT_THROW(singlet.set_compute_vea(true, 3), std::invalid_argument);
     IPEA method(0, 2);
     method.set_compute_vip(true);
     EXPECT_EQ(method.vip_multiplicity(), 1);
@@ -207,6 +204,116 @@ TEST(IPEA, CalcForcesMatchesAllylSpinStatesAndVerticalGaps)
             method.calc_energy(frame);
             EXPECT_NEAR(method.last_vip(), 11.221396740364876, 1e-4);
             EXPECT_NEAR(method.last_vea(), 0.5470179887161635, 1e-4);
+        }
+    }
+}
+
+TEST(IPEA, CalcForcesMatchesMethylHalideIonsAndRetainsNeutralResults)
+{
+    // xtb 6.8.0, xtb_loadGFN1xTB with param_ipea-xtb.txt (SHA-256
+    // 08a39b7854b915501d8ba87b7d3330f28932f293479a0dc52b502f039c19f122).
+    // Independent xtb_singlepoint calls at 300 K, accuracy 0.01, maxiter 250,
+    // (charge, uhf) = (0,0), (+1,1), (-1,1). For CH3F then CH3Cl, each row
+    // holds energy [eV], five charges [e] and atom-major -gradient [eV/Å]
+    // using 27.211386245988 eV/Eh and 1.8897261245650618 Bohr/Å.
+    // VIP and VEA follow the three rows, each shifted by -4.84550412446845 eV.
+    struct Reference
+    {
+        std::array<std::array<double, 21>, 3> states;
+        double vip, vea;
+        void read(atv_test::Reference& in) { in(states, vip, vea); }
+    };
+    const auto pins = atv_test::Reference::load<std::array<Reference, 2>>("ipea_f_cl");
+    constexpr int states[][2] = {{0, 1}, {1, 2}, {-1, 2}};
+    for (std::size_t molecule = 0; molecule < pins.size(); ++molecule)
+    {
+        const int z = molecule == 0 ? 9 : 17;
+        SCOPED_TRACE(z);
+        const double xyz[][3] = {
+            {0, 0, 0}, {.08, -.06, z == 9 ? 1.39 : 1.83}, {1.03, .06, -.37}, {-.50, .91, -.33}, {-.57, -.84, -.42}};
+        auto geometry = qm::make_ch4();
+        units::annotate(geometry, "electronic");
+        geometry.span(kAtom_atomic_number)[1] = z;
+        for (int i = 0; i < geometry.nlocal(); ++i)
+        {
+            int axis = 0;
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+                geometry.span(key)[i] = static_cast<StorageReal>(xyz[i][axis++]);
+        }
+        const auto& ref = pins[molecule];
+        for (std::size_t row = 0; row < ref.states.size(); ++row)
+        {
+            const auto [charge, spin] = states[row];
+            SCOPED_TRACE(charge);
+            const auto& pin = ref.states[row];
+            auto frame = geometry;
+            IPEA method(charge, spin);
+            method.set_convergence(2e-7);
+            method.calc_forces(frame);
+            EXPECT_LT(method.last_scc_residual(), method.tol());
+            EXPECT_NEAR(method.last_energy(), pin[0], 1e-4);
+            EXPECT_EQ(frame.meta.get(kEnergy), method.last_energy());
+            EXPECT_TRUE(std::isnan(method.last_vip()));
+            EXPECT_TRUE(std::isnan(method.last_vea()));
+            ASSERT_EQ(method.last_charges().size(), 5U);
+            double total = 0;
+            for (int i = 0; i < frame.nlocal(); ++i)
+            {
+                SCOPED_TRACE(i);
+                total += method.last_charges()[i];
+                EXPECT_NEAR(method.last_charges()[i], pin[1 + i], 1e-4);
+                EXPECT_NEAR(frame.span(kAtom_charge)[i], pin[1 + i], 1e-4);
+                int axis = 0;
+                for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                    EXPECT_NEAR(frame.span(key)[i], pin[6 + 3 * i + axis++], 1e-3);
+            }
+            EXPECT_NEAR(total, charge, 1e-6);
+            auto energy_frame = geometry;
+            IPEA energy_only(charge, spin);
+            energy_only.set_convergence(method.tol());
+            energy_only.calc_energy(energy_frame);
+            EXPECT_NEAR(energy_only.last_energy(), pin[0], 1e-4);
+            EXPECT_EQ(energy_frame.meta.get(kEnergy), energy_only.last_energy());
+            if (charge != 0)
+                continue;
+
+            for (const auto& [vip, vea] : {std::pair{true, false}, std::pair{false, true}, std::pair{true, true}})
+            {
+                IPEA parent;
+                parent.set_convergence(method.tol());
+                if (vip && vea)
+                {
+                    parent.set_compute_vip(true, 2);
+                    parent.set_compute_vea(true, 2);
+                }
+                else
+                {
+                    parent.set_compute_vip(vip);
+                    parent.set_compute_vea(vea);
+                }
+                auto combined = geometry;
+                parent.calc_forces(combined);
+                if (vip)
+                    EXPECT_NEAR(parent.last_vip(), ref.vip, 1e-4);
+                else
+                    EXPECT_TRUE(std::isnan(parent.last_vip()));
+                if (vea)
+                    EXPECT_NEAR(parent.last_vea(), ref.vea, 1e-4);
+                else
+                    EXPECT_TRUE(std::isnan(parent.last_vea()));
+                EXPECT_EQ(parent.last_energy(), frame.meta.get(kEnergy));
+                EXPECT_EQ(combined.meta.get(kEnergy), method.last_energy());
+                EXPECT_EQ(parent.last_scc_iterations(), method.last_scc_iterations());
+                EXPECT_EQ(parent.last_scc_residual(), method.last_scc_residual());
+                ASSERT_EQ(parent.last_charges().size(), method.last_charges().size());
+                for (int i = 0; i < frame.nlocal(); ++i)
+                {
+                    EXPECT_EQ(parent.last_charges()[i], method.last_charges()[i]);
+                    EXPECT_EQ(combined.span(kAtom_charge)[i], frame.span(kAtom_charge)[i]);
+                    for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                        EXPECT_EQ(combined.span(key)[i], frame.span(key)[i]);
+                }
+            }
         }
     }
 }

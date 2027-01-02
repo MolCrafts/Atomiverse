@@ -1252,16 +1252,23 @@ class TestIPEA:
             method.calc_energy(h)
         assert np.isnan(method.last_vip())
 
+    @pytest.mark.parametrize("z,distance", [(9, 0.93), (17, 1.28)])
+    def test_hydrogen_halide_vertical_gaps(self, z, distance):
+        frame = _gfn_frame([1, z], np.array([[0.0, 0.0, 0.0], [distance, 0.0, 0.0]]))
+        method = atv.semiempirical.IPEA()
+        method.set_compute_vip(True)
+        method.set_compute_vea(True, daughter_multiplicity=2)
+        forces = method.calc_forces(frame)
+        assert (method.vip_multiplicity, method.vea_multiplicity) == (2, 2)
+        assert np.isfinite([method.last_vip(), method.last_vea()]).all()
+        assert forces.shape == (2, 3)
+        assert np.isfinite(forces).all()
+        assert frame.meta["energy"] == method.last_energy()
+        np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+
     def test_single_point_rejects_unsupported_species(self):
-        frame = molpy.Frame()
-        frame.meta["units_style"] = "electronic"
-        frame.box = molpy.Box.cube(20.0)
-        atoms = molpy.Block()
-        for axis in "xyz":
-            atoms.insert(axis, np.zeros(1))
-        atoms.insert("atomic_number", np.array([9], dtype=np.uint32))
-        frame["atoms"] = atoms
-        with pytest.raises(RuntimeError, match="unsupported element Z=9"):
+        frame = _gfn_frame([10], np.zeros((1, 3)))
+        with pytest.raises(RuntimeError, match=r"unsupported element Z=10.*Use H/C/N/O/F/P/S/Cl"):
             atv.single_point(frame, atv.semiempirical.IPEA())
 
 

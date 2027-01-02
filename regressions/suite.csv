@@ -438,6 +438,7 @@ potentials.improper-distance-harmonic,force-fields/signed-distance-harmonic-impr
 potentials.improper-squared-distance-harmonic,force-fields/squared-distance-harmonic-improper
 md.qeq-shielded,force-fields/shielded-qeq-for-neutral-reaxff-charges
 potentials.dihedral-spherical,force-fields/spherical-coupled-torsions
+semiempirical.ipea-f-cl,semiempirical/ipea-xtb-fluorine-and-chlorine
 semiempirical.ipea-open-shell,semiempirical/ipea-xtb
 semiempirical.ipea-ps,semiempirical/ipea-xtb-phosphorus-and-sulfur
 potentials.angle-fourier-simple,force-fields/single-fourier-angle-with-real-order
