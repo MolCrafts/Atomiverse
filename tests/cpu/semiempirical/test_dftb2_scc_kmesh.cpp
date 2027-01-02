@@ -394,7 +394,9 @@ struct ThreeObRow
         charges.resize(atoms);
         forces.resize(atoms);
         occupations.resize(weights.size() * bands);
-        std::span q0(seed), q(charges), occ(occupations);
+        std::span q0(seed);
+        std::span q(charges);
+        std::span occ(occupations);
         std::span f(forces);
         in(internal, free, entropy, q0, q, f, stress, occ);
     }
@@ -496,7 +498,7 @@ TEST(DFTB2, CalcEnergySharesThermalThreeObFillingAcrossPoints)
             {
                 EXPECT_NEAR(method.last_energy(), full_energy, 1e-9);
                 for (std::size_t j = 0; j < full.size(); ++j)
-                    EXPECT_NEAR(full[j], occ[j % (2 * bands)], 1e-9) << j;
+                    EXPECT_NEAR(full[j], occ[j % occ.size()], 1e-9) << j;
             }
         }
     });

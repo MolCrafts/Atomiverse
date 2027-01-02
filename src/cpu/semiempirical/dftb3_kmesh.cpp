@@ -345,9 +345,13 @@ void Dftb3KMesh::solve(const std::vector<double>& half_shift, Dftb2Filling* ther
         }
     }
     if (thermal)
+    {
         fill(*thermal);
+    }
     else
+    {
         fill();
+    }
     for (auto& k : points_)
     {
         if (k.real)
