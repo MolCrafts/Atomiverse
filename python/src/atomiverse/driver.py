@@ -326,6 +326,8 @@ class Evaluate:
             for key in ("dipole", "quadrupole", "multipole_origin"):
                 if key in frame.meta:
                     del frame.meta[key]
+            if self._multipole_source.ghost_atoms:
+                raise ValueError("Multipoles require all-electron RHF without ghost atoms")
             if self._multipole_source.ecp:
                 raise ValueError("Multipoles require all-electron RHF without ECPs")
         if not self._built:
