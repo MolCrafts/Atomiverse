@@ -8,7 +8,7 @@ pass external E/q/ΔHf/full-force and CPU comparisons for neutral closed-shell
 CHNO molecules in FP64. CUDA Evaluate, short BOMD and three-step steepest-descent
 composition are verified within the limits below. This is a method-by-method
 implementation, not complete AmberTools SQM feature or input-file compatibility. Oracles:
-**OpenMOPAC** (NDDO), **DFTB+** 24.1 (DFTB), **xtb 6.7.1** (GFN/IPEA). Legend: [Roadmap index](index.md).
+**OpenMOPAC** (neutral NDDO), **AmberTools SQM 26.0** (MNDO and PM3 ions), **DFTB+** 24.1 (DFTB), **xtb 6.7.1** (GFN/IPEA). Legend: [Roadmap index](index.md).
 
 ## 1. NDDO
 
@@ -20,8 +20,8 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | NDDO one-center primitives | ✓ | ✓ | CHNO AM1/RM1 FP64: shared parameters, Hcore/Fock, charges and electronic-energy reduction; primitive checks and complete `semiempirical/am1` external/CPU comparisons pass on GH200. Native SCF SE-only linkage passes without HF/PW/GPW/MD/Minimize |
 | NDDO molecular dipole | ✓ | ○ | AM1, RM1, MNDO and PM3. Cartesian components and magnitude in Debye from the converged s,p density. [OpenMOPAC 23.2.5 checks](https://github.com/MolCrafts/Atomiverse/blob/0bc526dbfb73f9978fc02b88d127efde8ec68c8b/tests/cpu/semiempirical/internal/test_nddo_dipole.cpp) on water, CO and ammonia. |
 | NDDO two-center primitives | ✓ | ✓ | CHNO AM1/RM1 FP64: analytic-STO Hcore, core repulsion, ERI, direct Fock and analytic pair derivatives without a global ERI cache; CPU comparisons, GH200 memcheck and racecheck pass |
-| MNDO | ✓ | ✓ | `semiempirical/mndo`: neutral closed-shell CHNO E/q/ΔHf/analytic F, native composition and Python pass CPU/GH200 external and cross-backend gates; no heavier-element pair corrections |
-| PM3 | ✓ | ✓ | `semiempirical/pm3`: neutral closed-shell CHNO E/q/ΔHf/analytic F, native composition and Python pass CPU/GH200 external and cross-backend gates; no heavier-element pair corrections |
+| MNDO | ✓ | ✓ | `semiempirical/mndo`: Closed-shell CHNO energy, Mulliken charges, heat of formation and analytic forces. CPU supports neutral molecules and ions. CUDA supports neutral molecules only. [Ion evidence](../../tests/cpu/semiempirical/test_nddo_method.cpp) |
+| PM3 | ✓ | ✓ | `semiempirical/pm3`: Closed-shell CHNO energy, Mulliken charges, heat of formation and analytic forces. CPU supports neutral molecules and ions. CUDA supports neutral molecules only. [Ion evidence](../../tests/cpu/semiempirical/test_nddo_method.cpp) |
 | PDDG/MNDO, PDDG/PM3, PDDG/PM3-08 | ○ | ○ | Method-specific fitted parameters, corrections and external E/q/full-force qualification remain open; base MNDO/PM3 acceptance does not cover these variants |
 | PM3-CARB1 / ZNB / MAIS | ○ | ○ | No native variant-specific parameter/correction implementation or acceptance |
 | AM1/d / MNDO/d | ○ | ○ | Required d-orbital parameter and integral/derivative paths remain open |
@@ -132,8 +132,8 @@ implementation, not complete AmberTools SQM feature or input-file compatibility.
 | --- | --- | --- |
 | AM1 | `semiempirical/am1` passed, including six AM1/RM1 CHNO energy/q/ΔHf/full-force fixtures; CPU/CUDA transaction and direct MD input boundaries pass, with CPU/CUDA Python composition | Broader-element external forces, larger-system performance and full host-allocator coverage |
 | RM1 | `semiempirical/rm1` plus the RM1 fixtures in `semiempirical/am1` passed; CPU/CUDA transaction and direct MD input boundaries pass, with CPU/CUDA Python composition | Remaining parameter coverage, larger-system performance and full host-allocator coverage |
-| MNDO | `semiempirical/mndo`: three external E/q/ΔHf/full-force pins, Frame/Evaluate, history/line-search, MD inputs and Python composition pass | Broader elements/variants and resource/performance qualification beyond the measured clusters |
-| PM3 | `semiempirical/pm3`: three external E/q/ΔHf/full-force pins, Frame/Evaluate, history/line-search, MD inputs and Python composition pass | Broader elements/variants and resource/performance qualification beyond the measured clusters |
+| MNDO | `semiempirical/mndo`: three neutral E/q/ΔHf/full-force pins on CPU and CUDA, plus ammonium and methanoate on CPU. Frame/Evaluate, history/line-search, MD inputs and Python composition pass for neutral molecules | Broader elements/variants and resource/performance qualification beyond the measured clusters |
+| PM3 | `semiempirical/pm3`: three neutral E/q/ΔHf/full-force pins on CPU and CUDA, plus ammonium and methanoate on CPU. Frame/Evaluate, history/line-search, MD inputs and Python composition pass for neutral molecules | Broader elements/variants and resource/performance qualification beyond the measured clusters |
 | AM1-BCC / ABCG2 | CPU and CUDA match SQM 19 Mulliken and AmberTools 26.0/26.1 corrected charges for phenol and acetate within 6e-4 e per atom (`semiempirical/am1-bcc`) | CUDA covers FP64 closed-shell CHNO with host molpy correction. Full CUDA GAFF parameterization remains open |
 | DFTB0 | CPU and CUDA C++ `run`, `forces` and `Evaluate` vs [DFTB+ 26.1](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb0/REFERENCE.md) | CUDA Python binding |
 | DFTB2 | `semiempirical/dftb2` passed; concrete SCC Driver and Frame entry points are present | Native CUDA implementation and the variant limits above |
@@ -180,9 +180,17 @@ composition on CPU and CUDA. Their complete method sections pass memcheck;
 Python independently checks the same external fixtures and workflow boundaries.
 The unique fitted tables feed the existing backend-owned NDDO kernels and
 workspace; the new public methods expose physical results and keep solver
-indexing/matrices private. This does not extend MNDO/PM3 beyond neutral
-closed-shell CHNO or establish performance, long NVE stability or optimization
-convergence.
+indexing/matrices private.
+
+On CPU, MNDO and PM3 also accept closed-shell CHNO ions. The
+[charged single points](../../tests/cpu/semiempirical/test_nddo_method.cpp)
+compare NH₄⁺ and HCOO⁻ with AmberTools 26.0 SQM 19. The absolute limits are
+0.001 eV each for total energy and heat of formation, 0.0006 e per Mulliken
+charge, 1e-8 e for the unrounded sum and 0.002 eV/Å per signed force component.
+[Methanoate regressions](../../regressions/methods/nddo.py) check the energy
+gradient and molecular symmetries. CUDA remains limited to neutral closed-shell
+CHNO for these methods. Open shells, heavier elements and long-term stability
+of ionic trajectories remain unverified.
 
 The four `nddo-nve` sections pass locally and on GH200 with the same nonzero,
 zero-total-momentum initial velocities, O/H masses of 16/1 amu and SCF residual

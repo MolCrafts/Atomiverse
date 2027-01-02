@@ -83,11 +83,11 @@ double max_abs_delta(const std::vector<double>& a, const std::vector<double>& b)
 } // namespace
 
 NDDOSolver::NDDOSolver(ATV::semiempirical::SemiEmpiricalMethod method, int charge, int multiplicity, bool sto6g)
-    : NddoControls(method, charge, multiplicity), sto6g_(sto6g)
+    : NddoControls(method, charge, multiplicity), sto6g_(sto6g || (charge != 0 && is_mndo_or_pm3(method)))
 {
     result_.method = method;
     result_.reference = std::string("Internal ") + ATV::semiempirical::nddo_method_name(method) +
-                        (sto6g ? "/STO-6G" : "/NDDO reference data");
+                        (sto6g_ ? "/STO-6G" : "/NDDO reference data");
 }
 
 void NDDOSolver::set_controls(const NddoControls& method)
@@ -446,6 +446,10 @@ void NDDOSolver::scf_check()
         }
         result_.dipole_debye =
             internal::nddo_dipole(system_, scf_density_, result_.mulliken_charges, scf_x_, scf_y_, scf_z_);
+        // Ionic MNDO and PM3 use the rounded thermochemical convention for the
+        // atomic reference only. Keep physical units at the result boundary.
+        if (charge() != 0 && is_mndo_or_pm3(method()))
+            sum_atheat *= ATV::semiempirical::kAm1EvToKcalMol / 23.061;
         result_.heat_of_formation_kcal_mol = (total_ev - sum_eisol) * ATV::semiempirical::kAm1EvToKcalMol + sum_atheat;
         return;
     }
@@ -734,10 +738,8 @@ void NDDOSolver::validate_supported_atoms_(const cpu::Frame& frame) const
     {
         throw std::runtime_error("NDDOSolver: unsupported semiempirical method");
     }
-    if ((method() == ATV::semiempirical::SemiEmpiricalMethod::MNDO ||
-         method() == ATV::semiempirical::SemiEmpiricalMethod::PM3) &&
-        (charge() != 0 || multiplicity() != 1))
-        throw std::invalid_argument("MNDO/PM3 currently require neutral closed-shell molecules");
+    if (is_mndo_or_pm3(method()) && multiplicity() != 1)
+        throw std::invalid_argument("MNDO/PM3 require a singlet (multiplicity = 1)");
     if (frame.nlocal() < 1)
         throw std::invalid_argument("NDDO requires at least one atom");
     const std::array coordinates{frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z)};

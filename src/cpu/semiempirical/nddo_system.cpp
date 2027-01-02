@@ -21,30 +21,43 @@ namespace
 {
 // Dipole and quadrupole screening roots at 27.21 eV/Hartree (same five secant
 // updates as tests/semiempirical/calpar_helpers.h).
-const ATV::semiempirical::AM1Parameter& sto6g_parameter(int z)
+const ATV::semiempirical::AM1Parameter& sto6g_parameter(ATV::semiempirical::SemiEmpiricalMethod method, int z)
 {
-    static const auto table = [] {
-        std::array<ATV::semiempirical::AM1Parameter, 9> rows{};
-        auto set = [&](int number, double ad, double aq) {
+    using Method = ATV::semiempirical::SemiEmpiricalMethod;
+    using Table = std::array<ATV::semiempirical::AM1Parameter, 9>;
+    const auto table = [](Method family, std::array<double, 3> ad, std::array<double, 3> aq) {
+        Table rows{};
+        for (int number : {1, 6, 7, 8})
+        {
             auto& p = rows[number];
-            p = *ATV::semiempirical::am1_parameter(number);
+            p = *ATV::semiempirical::nddo_parameter(family, number);
             p.sto6g = true;
             p.am = p.gss / p.hartree_ev();
-            p.ad = ad;
-            p.aq = aq;
-        };
-        set(1, 0.47217934582873944, 0.47217934582873944);
-        set(6, 0.6082945723474816, 0.6423492363023406);
-        set(7, 0.7820839642237007, 0.7883497899618732);
-        set(8, 0.9961066340133592, 0.9065222677054328);
+            p.ad = number == 1 ? p.am : ad[number - 6];
+            p.aq = number == 1 ? p.am : aq[number - 6];
+        }
         return rows;
-    }();
-    if (z < 0 || z >= static_cast<int>(table.size()) || !table[z].sto6g)
+    };
+    // Each triple follows C, N, O. Hydrogen has only a monopole.
+    static const auto am1 = table(Method::AM1, {0.6082945723474816, 0.7820839642237007, 0.9961066340133592},
+                                  {0.6423492363023406, 0.7883497899618732, 0.9065222677054328});
+    static const auto mndo = table(Method::MNDO, {0.6149473573551394, 0.784364276578532, 0.959256196144364},
+                                   {0.6685897363931931, 0.8126444922096601, 0.9495933788825103});
+    static const auto pm3 = table(Method::PM3, {0.5885862437951824, 0.5030994880884644, 0.5299630472231104},
+                                  {0.7647666564220513, 0.7364933436460739, 0.8179629732706429});
+    if (z != 1 && z != 6 && z != 7 && z != 8)
+        throw std::invalid_argument("STO-6G overlaps support H, C, N and O only");
+    switch (method)
     {
-        throw std::invalid_argument("AM1 with STO-6G overlaps supports H, C, "
-                                    "N and O only");
+    case Method::AM1:
+        return am1[z];
+    case Method::MNDO:
+        return mndo[z];
+    case Method::PM3:
+        return pm3[z];
+    default:
+        throw std::invalid_argument("STO-6G overlaps require AM1, MNDO or PM3");
     }
-    return table[z];
 }
 } // namespace
 
@@ -68,7 +81,7 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         const int z = sp_type[i];
-        const auto* p = sto6g ? &sto6g_parameter(z) : ATV::semiempirical::nddo_parameter(method_in, z);
+        const auto* p = sto6g ? &sto6g_parameter(method_in, z) : ATV::semiempirical::nddo_parameter(method_in, z);
         if (p == nullptr)
         {
             throw std::runtime_error(std::string(method_name) + " parameters unavailable for atomic number " +
@@ -93,16 +106,24 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
 
     n_orbitals = next_ao;
     const auto electrons = std::llround(electron_count);
+    const bool ion = charge != 0 && is_mndo_or_pm3(method);
+    constexpr auto capacity = "NDDO electron count is outside the AO capacity";
     if (electrons <= 0 || electrons > 2LL * n_orbitals || electrons > std::numeric_limits<int>::max())
     {
-        throw std::runtime_error("NDDO electron count is outside the AO capacity");
+        if (ion)
+            throw std::invalid_argument(capacity);
+        throw std::runtime_error(capacity);
     }
 
+    using ATV::semiempirical::internal::nddo_alpha_count;
+    constexpr auto spin_capacity = "NDDO spin electron count is outside AO capacity";
+    n_alpha =
+        ion ? nddo_alpha_count<std::invalid_argument>(electrons, multiplicity - 1, n_orbitals, capacity,
+                                                      "MNDO/PM3 singlets require an even electron count", capacity)
+            : nddo_alpha_count<std::runtime_error>(electrons, multiplicity - 1, n_orbitals, spin_capacity,
+                                                   "NDDO multiplicity is inconsistent with the electron count",
+                                                   spin_capacity);
     n_electrons = static_cast<int>(electrons);
-    constexpr auto capacity = "NDDO spin electron count is outside AO capacity";
-    n_alpha = ATV::semiempirical::internal::nddo_alpha_count<std::runtime_error>(
-        electrons, multiplicity - 1, n_orbitals, capacity, "NDDO multiplicity is inconsistent with the electron count",
-        capacity);
     n_beta = n_electrons - n_alpha;
 }
 

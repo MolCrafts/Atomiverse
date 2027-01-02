@@ -129,8 +129,10 @@ semiempirical.gfn2-spin-fermi,semiempirical/gfn2-spin-constrained-fermi-filling
 semiempirical.gfn2-spin-doublet,semiempirical/gfn2-spin-polarization
 semiempirical.ipea,semiempirical/ipea-xtb
 semiempirical.mndo,semiempirical/mndo
+semiempirical.mndo-charge,semiempirical/mndo
 semiempirical.mndo-dipole,semiempirical/nddo-molecular-dipole
 semiempirical.pm3,semiempirical/pm3
+semiempirical.pm3-charge,semiempirical/pm3
 semiempirical.pm3-dipole,semiempirical/nddo-molecular-dipole
 semiempirical.rm1,semiempirical/rm1
 semiempirical.rm1-dipole,semiempirical/nddo-molecular-dipole

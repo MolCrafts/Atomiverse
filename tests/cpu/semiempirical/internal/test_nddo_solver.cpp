@@ -13,6 +13,8 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_solver.h"
 
+#include "cpu/semiempirical/qm_molecule_helpers.h"
+
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
 
@@ -34,7 +36,7 @@ cpu::Frame make_h2_frame()
 
 } // namespace
 
-TEST(NDDOSolver, BuildRejectsUnvalidatedChargeAndMultiplicityForMndoPm3)
+TEST(NDDOSolver, BuildChecksSingletOccupationsForMndoPm3)
 {
     cpu::Frame frame = make_h2_frame();
     frame.span(kAtom_x)[1] = .8;
@@ -45,8 +47,29 @@ TEST(NDDOSolver, BuildRejectsUnvalidatedChargeAndMultiplicityForMndoPm3)
         EXPECT_NO_THROW(supported.build(frame));
         EXPECT_EQ(supported.result().method, method);
         EXPECT_FALSE(supported.result().converged);
+        // CH has five valence electrons before applying the signed charge.
+        auto ch = frame;
+        ch.span(kAtom_atomic_number)[0] = 6;
+        for (int charge : {-1, 1})
+        {
+            NDDOSolver ion{method, charge};
+            ASSERT_NO_THROW(ion.build(ch));
+            EXPECT_EQ(ion.system().n_alpha, (5 - charge) / 2);
+            EXPECT_EQ(ion.system().n_beta, ion.system().n_alpha);
+        }
+        NDDOSolver full{method, -2};
+        ASSERT_NO_THROW(full.build(frame));
+        EXPECT_EQ(full.system().n_alpha, 2);
+        EXPECT_EQ(full.system().n_beta, 2);
         NDDOSolver charged{method, /*charge=*/1};
-        EXPECT_THROW(charged.build(frame), std::invalid_argument);
+        atv_test::semiempirical::expect_throw_has<std::invalid_argument>([&] { charged.build(frame); }, {"even"});
+        for (int charge : {2, -4, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()})
+        {
+            SCOPED_TRACE(charge);
+            NDDOSolver invalid{method, charge};
+            atv_test::semiempirical::expect_throw_has<std::invalid_argument>([&] { invalid.build(frame); },
+                                                                             {"capacity"});
+        }
         NDDOSolver triplet{method, 0, /*multiplicity=*/3};
         EXPECT_THROW(triplet.build(frame), std::invalid_argument);
     }

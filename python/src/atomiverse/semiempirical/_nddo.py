@@ -52,7 +52,13 @@ def MNDO(
     *,
     device: str = "cpu",
 ):
-    """Construct native MNDO; CUDA supports neutral closed-shell CHNO."""
+    """Construct MNDO for a closed-shell molecule containing H, C, N or O.
+
+    Positive charge removes electrons and negative charge adds them.
+    Use multiplicity=1 and a positive even valence electron count that
+    fits the orbitals. CPU ions use STO-6G overlaps and rounded integral
+    constants. CUDA requires charge=0.
+    """
     return backend_type(device, "MNDO", "_CudaMNDO")(charge, multiplicity)
 
 
@@ -62,7 +68,13 @@ def PM3(
     *,
     device: str = "cpu",
 ):
-    """Construct native PM3 with the same Frame/results contract as MNDO."""
+    """Construct PM3 for a closed-shell molecule containing H, C, N or O.
+
+    Positive charge removes electrons and negative charge adds them.
+    Use multiplicity=1 and a positive even valence electron count that
+    fits the orbitals. CPU ions use STO-6G overlaps and rounded integral
+    constants. CUDA requires charge=0.
+    """
     return backend_type(device, "PM3", "_CudaPM3")(charge, multiplicity)
 
 

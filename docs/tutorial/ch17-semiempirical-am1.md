@@ -175,9 +175,48 @@ coordinates, velocities, elements or atom count are picked up before the
 forces are prepared. Unsupported cell changes raise an error and can be corrected
 on the same object.
 
-MNDO and PM3 use their own fitted CHNO parameter tables with the same integrals,
-SCF and derivatives. On both backends they accept neutral closed-shell molecules only.
-See the [roadmap](../roadmap/semiempirical.md) for the state of each method.
+## MNDO and PM3 ions
+
+For an isolated molecule, set `charge` to the signed molecular charge in units
+of the elementary charge. A positive charge removes electrons. A negative
+charge adds them. Keep `multiplicity=1`. Count 1, 4, 5 and 6 valence electrons
+for H, C, N and O, respectively, then subtract the charge. The result must be
+positive and even, with at most two electrons per orbital. H supplies one
+orbital and C, N and O each supply four. Ammonium (NH₄⁺) has 8 electrons in
+8 orbitals. Methanoate (HCOO⁻) has 18 electrons in 13 orbitals.
+
+This example calculates the forces on methanoate and checks its net charge.
+See the [roadmap](../roadmap/semiempirical.md) for backend limits.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame, atoms = molpy.Frame(), molpy.Block()
+frame.meta["units_style"] = "metal"
+atoms.insert("atomic_number", np.array([6, 8, 8, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 1.22, -0.61, -0.58]))  # Å
+atoms.insert("y", np.array([0.0, 0.08, 1.12, -0.94]))
+atoms.insert("z", np.array([0.0, 0.03, -0.04, 0.08]))
+frame["atoms"] = atoms
+
+for model in (atv.semiempirical.MNDO, atv.semiempirical.PM3):
+    method = model(charge=-1, multiplicity=1)
+    forces = method.calc_forces(frame)  # eV/Å in input atom order
+    assert abs(sum(method.last_charges()) + 1) < 1e-8
+    print(model.__name__, "energy (eV)", method.last_energy())
+    print("Heat of formation (eV)", method.last_heat_of_formation())
+```
+
+Both methods keep their own fitted parameters and core charges. Neutral
+molecules use analytic Slater overlaps. Ions use the STO-6G approximation
+and the rounded integral constants 27.21 eV per Hartree and 0.529177249 Å
+per bohr. The two conventions can affect energy differences between charge
+states. For an ion, the heat of formation in eV equals the total SCF energy
+minus the isolated atomic electronic energies plus the experimental atomic
+heats converted at 23.061 kcal/mol per eV. The Mulliken charges sum to
+the specified charge before rounding.
 
 ## Practice plan
 

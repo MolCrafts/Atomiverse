@@ -385,19 +385,70 @@ class TestAM1:
                 atv.Evaluate().set_evaluator(method)
 
     @pytest.mark.parametrize("factory", [atv.semiempirical.MNDO, atv.semiempirical.PM3])
-    @pytest.mark.parametrize("identity", [{"charge": 1}, {"multiplicity": 3}])
-    def test_cpu_new_method_identity_rejected_before_scf(self, factory, identity) -> None:
+    @pytest.mark.parametrize(
+        "identity, message", [({"charge": 1}, "even electron count"), ({"multiplicity": 3}, "singlet")]
+    )
+    def test_cpu_new_method_identity_rejected_before_scf(self, factory, identity, message) -> None:
         """CPU stores identity in the ctor, then rejects unsupported preparation."""
         method = factory(**identity)
         for key, value in identity.items():
             assert getattr(method, key) == value
         frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
         frame.meta["energy"] = 123.0
-        with pytest.raises(ValueError, match="neutral closed-shell"):
+        with pytest.raises(ValueError, match=message):
             method.calc_energy(frame)
         assert not method.has_density()
         assert np.isnan(method.last_energy())
         assert frame.meta["energy"] == 123.0
+
+    @pytest.mark.parametrize("factory", [atv.semiempirical.MNDO, atv.semiempirical.PM3])
+    @pytest.mark.parametrize("charge", [1, -1])
+    def test_ion_standalone_and_mounted(self, factory, charge) -> None:
+        if charge == 1:
+            frame = _make_ch4_frame()
+            frame["atoms"]["atomic_number"][0] = 7  # ammonium
+            frame["atoms"]["mass"][0] = 14.007
+        else:
+            frame = _make_acetate_frame(with_bonds=False)
+        frame.meta["units_style"] = "metal"
+        n = len(frame["atoms"]["x"])
+        method = factory(charge=charge)
+        method.set_convergence(1e-10)
+        for key in ("fx", "fy", "fz"):
+            frame["atoms"][key] = np.full(n, 7.0)
+        energy = method.calc_energy(frame)
+        assert energy.converged and energy.total_energy_ev == frame.meta["energy"]
+        np.testing.assert_array_equal(energy.mulliken_charges, frame["atoms"]["charge"])
+        for key in ("fx", "fy", "fz"):
+            np.testing.assert_array_equal(frame["atoms"][key], np.full(n, 7.0))
+        forces = method.calc_forces(frame)
+        assert forces.shape == (n, 3) and np.isfinite(forces).all()
+        heat = method.last_heat_of_formation()
+        assert np.isfinite(heat)
+
+        def check_publication(current):
+            result = current.last_result()
+            assert result.converged and current.charge == charge
+            assert result.total_energy_ev == pytest.approx(energy.total_energy_ev, abs=1e-8)
+            assert current.last_energy() == pytest.approx(result.total_energy_ev, abs=1e-8)
+            assert frame.meta["energy"] == pytest.approx(result.total_energy_ev, abs=1e-8)
+            assert current.last_heat_of_formation() == pytest.approx(heat, abs=1e-8)
+            assert sum(result.mulliken_charges) == pytest.approx(charge, abs=1e-8)
+            np.testing.assert_allclose(result.mulliken_charges, frame["atoms"]["charge"], rtol=0, atol=1e-8)
+            np.testing.assert_allclose(result.forces_ev_a, forces.ravel(), rtol=0, atol=1e-7)
+            columns = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
+            np.testing.assert_allclose(columns, forces, rtol=0, atol=1e-7)
+
+        check_publication(method)
+        mounted = factory(charge=charge)
+        mounted.set_convergence(1e-10)
+        driver = atv.Evaluate(units="metal").set_evaluator(mounted)
+        for _ in range(2):
+            frame.meta["energy"] = 123.0
+            for key in ("charge", "fx", "fy", "fz"):
+                frame["atoms"][key][:] = 7.0
+            driver.run(frame)
+            check_publication(mounted)
 
     @pytest.mark.parametrize("factory", [atv.semiempirical.MNDO, atv.semiempirical.PM3])
     @pytest.mark.parametrize("identity", [{"charge": 1}, {"multiplicity": 3}])
