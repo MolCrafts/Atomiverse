@@ -46,16 +46,19 @@ class PlanarBins
         return static_cast<std::size_t>(std::min((z - lower_) / width_, static_cast<double>(count_ - 1)));
     }
 
-    void check_coordinates(const Context& ctx, const char* observer) const
+    /// Reject incomplete input on all spatial ranks before the histogram reduction.
+    void check_inputs(const Context& ctx, const char* observer, bool missing_charge = false) const
     {
-        bool invalid = invalid_;
+        bool errors[] = {invalid_, missing_charge};
 #ifdef ATV_HAS_MPI
         if (multi_rank_dd(ctx))
-            MPI_Allreduce(MPI_IN_PLACE, &invalid, 1, MPI_C_BOOL, MPI_LOR, ctx.md.dd->cart_comm);
+            MPI_Allreduce(MPI_IN_PLACE, errors, 2, MPI_C_BOOL, MPI_LOR, ctx.md.dd->cart_comm);
 #else
         (void)ctx;
 #endif
-        if (invalid)
+        if (errors[1])
+            throw std::invalid_argument(std::string(observer) + ": supply atoms.charge for every atom");
+        if (errors[0])
             throw std::invalid_argument(std::string(observer) + ": supply finite z coordinates for sampled atoms");
     }
 

@@ -48,7 +48,7 @@ void SpeciesDensityProfile::launch(const LaunchContext& ctx)
         }
     }
 
-    bins.check_coordinates(ctx.runtime, "SpeciesDensityProfile");
+    bins.check_inputs(ctx.runtime, "SpeciesDensityProfile");
 
 #ifdef ATV_HAS_MPI
     if (multi_rank_dd(ctx.runtime))

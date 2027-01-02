@@ -24,20 +24,21 @@ void PotentialProfile::launch(const LaunchContext& ctx)
 {
     auto& f = ctx.frame;
     const int n = owned_count(ctx);
-    if (!f.has("atoms", "charge") || f.block("atoms").unset("charge"))
-        throw std::invalid_argument("PotentialProfile: supply atoms.charge for every atom");
-    const StorageReal* __restrict q = std::as_const(f).span(kAtom_charge);
-    const StorageReal* __restrict z = std::as_const(f).span(kAtom_z);
-
+    const bool missing_charge = !f.has("atoms", "charge") || f.block("atoms").unset("charge");
     const double inv_volume = internal::inverse_bin_volume(area(f) * dz_, "PotentialProfile");
     internal::PlanarBins bins(n_bins_, z_min_, z_max_, dz_);
     std::ranges::fill(q_bin_, 0.0);
-    for (int i = 0; i < n; ++i)
+    if (!missing_charge)
     {
-        if (const auto bin = bins.index(z[i]))
-            q_bin_[*bin] += static_cast<double>(q[i]);
+        const StorageReal* __restrict q = std::as_const(f).span(kAtom_charge);
+        const StorageReal* __restrict z = std::as_const(f).span(kAtom_z);
+        for (int i = 0; i < n; ++i)
+        {
+            if (const auto bin = bins.index(z[i]))
+                q_bin_[*bin] += static_cast<double>(q[i]);
+        }
     }
-    bins.check_coordinates(ctx.runtime, "PotentialProfile");
+    bins.check_inputs(ctx.runtime, "PotentialProfile", missing_charge);
 
 #ifdef ATV_HAS_MPI
     if (multi_rank_dd(ctx.runtime))
