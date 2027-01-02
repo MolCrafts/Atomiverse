@@ -98,6 +98,7 @@ semiempirical.am1-dipole,semiempirical/nddo-molecular-dipole
 semiempirical.am1-displacements,semiempirical/fd-hessian-via-vib-hessian
 semiempirical.am1-doublet-density,semiempirical/nddo-molecular-density-matrices
 semiempirical.am1-doublet-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
+semiempirical.am1-hydroxyl-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
 semiempirical.am1-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
 semiempirical.am1-triplet-density,semiempirical/nddo-molecular-density-matrices
 semiempirical.am1-triplet-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps

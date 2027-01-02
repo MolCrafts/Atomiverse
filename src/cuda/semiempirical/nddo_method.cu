@@ -498,7 +498,10 @@ const ATV::semiempirical::NDDOResult& NddoMethod::last_result() const
         throw std::logic_error("Moved-from CUDA NDDO");
     try
     {
-        workspace_->download(static_cast<cudaStream_t>(last_stream_));
+        auto* stream = static_cast<cudaStream_t>(last_stream_);
+        if (workspace_->result.converged && !workspace_->results_on_host)
+            workspace_->download_orbitals(stream);
+        workspace_->download(stream);
     }
     catch (...)
     {

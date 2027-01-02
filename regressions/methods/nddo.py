@@ -2,16 +2,49 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import atomiverse as atv
+import numpy as np
 from atomiverse._binding import _cpp
 from model import _ISOLATED, _SQM, FORCE, SYMMETRY, Case, Method, _tilted_methylene, classical, evaluator
 from systems import (
+    System,
     methanoate,
     water,
     water_pair,
 )
+
+
+def hydroxyl() -> System:
+    return System(np.array([8, 1]), np.array([[0.0, 0.0, 0.0], [0.0, 0.0, 0.97]]))
+
+
+@dataclass(frozen=True)
+class NddoElectronCount(Case):
+    name: str
+    method: str
+    charge: int = 0
+    multiplicity: int = 1
+    system: Callable[[], System] = water
+    needs: tuple[str, ...] = ("ATV_BUILD_SEMIEMPIRICAL",)
+
+    def devices(self):
+        yield "cpu"
+        if self.charge == 0 and hasattr(_cpp, "_CudaAM1") and _cpp._cuda_precision == "double":
+            yield "cuda"
+
+
+ORBITAL_COUNTS = [
+    NddoElectronCount("am1-orbitals", "AM1"),
+    NddoElectronCount("am1-doublet-orbitals", "AM1", 1, 2),
+    NddoElectronCount("am1-hydroxyl-orbitals", "AM1", multiplicity=2, system=hydroxyl),
+    NddoElectronCount("am1-triplet-orbitals", "AM1", 0, 3),
+    NddoElectronCount("mndo-orbitals", "MNDO"),
+    NddoElectronCount("pm3-orbitals", "PM3"),
+    NddoElectronCount("rm1-orbitals", "RM1"),
+]
 
 
 def _molecular_rows(frame, _want):
@@ -63,15 +96,6 @@ class NddoDipole(Case):
 
 
 NDDO_DIPOLES = [NddoDipole(name) for name in ("AM1", "RM1", "MNDO", "PM3")]
-
-
-@dataclass(frozen=True)
-class NddoElectronCount(Case):
-    name: str
-    method: str
-    charge: int = 0
-    multiplicity: int = 1
-    needs: tuple[str, ...] = ("ATV_BUILD_SEMIEMPIRICAL",)
 
 
 DENSITIES = [

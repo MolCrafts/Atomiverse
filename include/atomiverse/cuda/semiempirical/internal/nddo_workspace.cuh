@@ -270,6 +270,7 @@ struct NddoWorkspace
     {
         result.converged = false;
         result.dipole_debye.reset();
+        clear_orbitals();
         result.forces_ev_a.clear();
         result.mulliken_charges.clear();
         result.heat_of_formation_kcal_mol = result.total_energy_ev = result.energy_ha =
@@ -283,6 +284,9 @@ struct NddoWorkspace
     }
     void publish(cuda::Frame& frame, cudaStream_t stream, bool accumulate, unsigned long long* iterations = nullptr);
     void download(cudaStream_t stream);
+    void download_orbitals(cudaStream_t stream);
+    void clear_orbitals() noexcept;
+    int spectrum_work_size = 0;
     void release(bool keep_observers = false) noexcept;
 
     ATV::semiempirical::NDDOResult result;

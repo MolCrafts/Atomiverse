@@ -908,6 +908,11 @@ entries are 2 or 0 electrons. The first zero marks the lowest unoccupied
 orbital (LUMO). The preceding level is the highest occupied orbital (HOMO).
 Their energy difference is `result.homo_lumo_gap_ev`.
 Orbital energies and gaps stay in eV in every Frame unit style.
+For example, with a neutral water Frame without a cell, use
+`method = atv.semiempirical.AM1(device="cuda")` and then
+`result = method.calc_energy(frame)`. After `method.calc_forces(frame)`,
+read `method.last_result().homo_lumo_gap_ev`. The spectrum uses the same
+accepted density even when the force calculation relaxes the orbitals.
 
 Open-shell AM1 uses `alpha_` and `beta_` on all three names,
 for example `result.alpha_homo_lumo_gap_ev`. Each spin level holds 1 or 0

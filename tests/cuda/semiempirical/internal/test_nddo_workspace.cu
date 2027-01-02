@@ -3,6 +3,7 @@
 #include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
+#include "atomiverse/semiempirical/nddo_parameters.h"
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -294,6 +295,18 @@ TEST_F(NddoWorkspace, DiagonalizeCapturesLargeFockMatrix)
             projector += vectors[j * n] * vectors[j * n + n - 1];
         EXPECT_NEAR(projector, -.5 * coupling / std::hypot(1., coupling), 1.e-15);
 
+        // A projector rotation can leave the diagonal at +/-1. The
+        // published outer roots must include the second-order shift.
+        ASSERT_EQ(cudaMallocHost(&work.host_metrics, sizeof(sei::NddoMetrics)), cudaSuccess);
+        if (work.spectrum_work_size)
+            ASSERT_EQ(cudaMalloc(&work.scratch, work.spectrum_work_size * sizeof(double)), cudaSuccess);
+        work.download_orbitals(stream);
+        const auto& levels = work.result.orbital_energies_ev;
+        ASSERT_EQ(levels.size(), static_cast<std::size_t>(n));
+        EXPECT_NEAR(levels.front(), -std::hypot(1., coupling), 1.e-11);
+        EXPECT_NEAR(levels.back(), std::hypot(1., coupling), 1.e-11);
+        EXPECT_NEAR(work.result.homo_lumo_gap_ev, 2., 1.e-11);
+
         a[0] = std::numeric_limits<double>::quiet_NaN();
         ASSERT_EQ(cudaMemcpyAsync(work.f, a.data(), bytes, cudaMemcpyHostToDevice, stream), cudaSuccess);
         ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
@@ -427,6 +440,40 @@ TEST_F(NddoWorkspace, ConstructorRejectsInvalidMethod)
 }
 
 #ifdef ATV_CUDA_PRECISION_DOUBLE
+TEST_F(NddoWorkspace, CaptureAcceptsRestrictedSpectraAcrossSolverSizes)
+{
+    using Method = ATV::semiempirical::SemiEmpiricalMethod;
+    // The public entry captures a conditional SCF graph before any spectrum
+    // can be read. A stand-alone diagonalization does not exercise that graph.
+    constexpr double xyz[3][3] = {{0., 0., 0.}, {.96, 0., 0.}, {-.24, .93, .1}};
+    for (int waters : {16, 32, 85, 86})
+    {
+        SCOPED_TRACE(testing::Message() << 6 * waters << " orbitals");
+        ATV::cpu::Frame atoms(3 * waters);
+        for (int i = 0; i < 3 * waters; ++i)
+        {
+            const int w = i / 3;
+            const int layer = w / 16;
+            const int site = i % 3;
+            atoms.span(ATV::kAtom_atomic_number)[i] = site == 0 ? 8 : 1;
+            atoms.span(ATV::kAtom_mass)[i] = site == 0 ? 15.999 : 1.008;
+            atoms.span(ATV::kAtom_tag)[i] = i + 1;
+            atoms.span(ATV::kAtom_x)[i] = 4 * (w % 4) + xyz[site][0];
+            atoms.span(ATV::kAtom_y)[i] = 4 * (w / 4 % 4) + xyz[site][1];
+            atoms.span(ATV::kAtom_z)[i] = 4 * layer + xyz[site][2];
+        }
+        auto frame = ATV::cpu::to_cuda(atoms);
+        for (const auto method : {Method::AM1, Method::RM1, Method::MNDO, Method::PM3})
+        {
+            SCOPED_TRACE(ATV::semiempirical::nddo_method_name(method));
+            sei::NddoWorkspace restricted(method);
+            restricted.ensure(frame, stream);
+            EXPECT_NO_THROW(restricted.capture(frame, stream));
+        }
+        ATV::cuda::destroy(frame);
+    }
+}
+
 TEST_F(NddoWorkspace, ReleaseClearsOutputViewsBeforeResizing)
 {
     prepare_hydrogen();

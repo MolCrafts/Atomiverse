@@ -1001,6 +1001,7 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/gfn1_spin_response.cu
             src/cuda/semiempirical/gfn1_scc.cu
             src/cuda/semiempirical/gfn1_geometry.cu
+            src/cuda/semiempirical/nddo_orbitals.cu
             src/cuda/semiempirical/gfn2_geometry.cu
             src/cuda/semiempirical/gfn2_integrals.cu
             src/cuda/semiempirical/gfn2_interactions.cu

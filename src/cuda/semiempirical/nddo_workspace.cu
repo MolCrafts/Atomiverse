@@ -402,10 +402,15 @@ __global__ void solve_weights(SpinHistory* storage, const NddoMetrics* m)
             state.gram[0][0] = state.gram[slot][slot];
     }
 }
-__global__ void mix_spins(int length, double* f, SpinHistory* state, const NddoMetrics* m)
+__global__ void mix_spins(int length, double* f, double* physical, SpinHistory* state, const NddoMetrics* m)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
-    if (m->failed || m->converged || i >= length)
+    if (m->failed || i >= length)
+        return;
+    // Purification and Pulay extrapolation need no eigenvectors here.
+    // Retain both unmixed Fock planes in that storage until the next step.
+    physical[i] = f[i];
+    if (m->converged)
         return;
     auto* history = reinterpret_cast<double*>(state + 1);
     if (state->restart)
@@ -743,6 +748,7 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream, bool t
                 setup_solver();
             }
             scratch_bytes = std::max(electronic_energy_workspace_bytes(n), density_residual_workspace_bytes(n));
+            scratch_bytes = std::max(scratch_bytes, sizeof(double) * spectrum_work_size);
             ATV_CUDA_CHECK(ATV::cuda::device_malloc(&scratch, scratch_bytes));
             if (unpaired)
             {
@@ -1001,7 +1007,7 @@ void NddoWorkspace::check(cudaStream_t stream) const
         save_spins<<<dim3(n, n, 2), spin_width, 0, stream>>>(n, f, p + nn, state, metrics);
         gram_row<<<dim3(blocks, depth), kDefaultBlock, 0, stream>>>(2 * nn, state, metrics);
         solve_weights<<<1, depth + 2, 0, stream>>>(state, metrics);
-        mix_spins<<<blocks, kDefaultBlock, 0, stream>>>(2 * nn, f, state, metrics);
+        mix_spins<<<blocks, kDefaultBlock, 0, stream>>>(2 * nn, f, c, state, metrics);
         ATV_CUDA_CHECK(cudaGetLastError());
         return;
     }
@@ -1098,6 +1104,7 @@ void NddoWorkspace::compute_forces(const cuda::Frame& frame, cudaStream_t stream
         throw std::invalid_argument("CUDA NDDO forces require Frame force storage");
     if (!unpaired)
     {
+        ATV_CUDA_CHECK(cudaMemcpyAsync(eigen_work, f, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
         if (occupied < n)
         {
             ATV_CUDA_CHECK(cudaMemcpyAsync(force_p, p, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));

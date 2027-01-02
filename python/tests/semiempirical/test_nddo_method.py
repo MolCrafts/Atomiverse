@@ -111,8 +111,7 @@ class TestAM1:
         assert rejected.dipole_debye is None and rejected.dipole_norm_debye is None
         assert rejected.orbital_energies_ev.size == 0 and np.isnan(rejected.homo_lumo_gap_ev)
         assert energy.converged
-        if device == "cpu":
-            assert energy.orbital_energies_ev.size > 0
+        assert energy.orbital_energies_ev.size > 0
         assert np.linalg.norm(energy.dipole_debye) > 1
 
         frame.meta["units_style"] = "real"
@@ -141,8 +140,7 @@ class TestAM1:
             assert rejected.orbital_energies_ev.size == 0 and rejected.occupations.size == 0
             assert np.isnan(rejected.homo_lumo_gap_ev) and np.isnan(rejected.heat_of_formation_kcal_mol)
             assert saved.converged and saved.dipole_debye is not None
-            if device == "cpu":
-                assert saved.orbital_energies_ev.size > 0
+            assert saved.orbital_energies_ev.size > 0
 
         nested = factory(device=device)
         nested.set_convergence(1e-11, 1e-12)

@@ -41,6 +41,24 @@ variant selects the method and the geometry mode (`am1-fixed`, `pm3-moving`):
 Run serially on reserved resources, with no competing builds or tests. Keep
 raw outputs under `build/` or outside the source tree.
 
+## Cost of reading the orbital spectrum
+
+To isolate this part of result retrieval, use `water_cluster(256)` from
+`../nddo_water.h` (1,536 orbitals). Build the restricted AM1 Fock matrix once
+on each backend at the neutral atomic density. Time `spectrum_packed` on CPU
+and `download_orbitals` on CUDA, including the transfer of all eigenvalues.
+Restore the device matrix outside the timer. This measures the final
+diagonalization and filling only. It excludes SCF and force assembly.
+
+With one thread for OpenMP and OpenBLAS, one warm-up and five alternating
+pairs, the best FP64 times were 112.63 ms on an AMD EPYC 9655 and 35.18 ms on
+a GeForce RTX 5090 (3.20 times faster). Occupations matched exactly. The
+largest level or gap difference was 1.96e-12 eV. The independent reference
+is a table of OpenMOPAC 23.2.5 AUX records for water and the methyl radical,
+so it has no execution time. In a separate Nsight Systems capture, kernels
+occupied 98.4% of the interval from the first kernel start to the last
+kernel end. The longest were `laed2_par` (2.09 ms) and `sytrd4_cta` (2.06 ms).
+
 ## CPU allocation counts
 
 Build `bench_nddo_allocations` in a static, non-MPI Release build with

@@ -92,7 +92,7 @@ def MNDO(
     Use a singlet (multiplicity=1) with a positive, even number of valence
     electrons and at most two per orbital. Ions use STO-6G overlaps and
     rounded integral constants. See the [NDDO roadmap](https://molcrafts.github.io/Atomiverse/roadmap/semiempirical/#1-nddo)
-    for backend availability. See AM1 for the orbital result fields on CPU.
+    for backend availability. See AM1 for the orbital result fields.
     """
     return backend_type(device, "MNDO", "_CudaMNDO")(charge, multiplicity)
 
@@ -109,7 +109,7 @@ def PM3(
     Use a singlet (multiplicity=1) with a positive, even number of valence
     electrons and at most two per orbital. Ions use STO-6G overlaps and
     rounded integral constants. See the [NDDO roadmap](https://molcrafts.github.io/Atomiverse/roadmap/semiempirical/#1-nddo)
-    for backend availability. See AM1 for the orbital result fields on CPU.
+    for backend availability. See AM1 for the orbital result fields.
     """
     return backend_type(device, "PM3", "_CudaPM3")(charge, multiplicity)
 

@@ -66,6 +66,8 @@ constexpr int capture_limit = INT_MAX;
 #else
 constexpr int capture_limit = NddoWorkspace::kRefinementLimit;
 #endif
+bool uses_pulay(const NddoWorkspace& work) { return work.n > capture_limit || work.uses_refinement(); }
+
 constexpr int width = 32; // two equal block columns per Jacobi pivot
 constexpr int half_width = width / 2;
 
@@ -190,10 +192,14 @@ struct BlockJacobi
     }
 
     static constexpr std::size_t blas_bytes = 4 * 1024 * 1024;
-    static std::size_t blas_offset(int n, std::size_t eigen_bytes)
+    static std::size_t blas_offset(const NddoWorkspace& work)
     {
+        const int n = work.n;
         const auto size = ((n + width - 1) / width) * width;
-        const auto end = eigen_bytes + bytes(size) + 2 * history * sizeof(double) * n * n;
+        // Save the physical Fock matrix during force response. The Pulay
+        // and Jacobi buffers are idle then, so reuse them when available.
+        const auto end = uses_pulay(work) ? work.eigen_bytes + bytes(size) + 2 * history * sizeof(double) * n * n
+                                          : sizeof(double) * n * n;
         return (end + 255) / 256 * 256;
     }
 
@@ -613,13 +619,15 @@ void NddoWorkspace::refine_basis(cudaStream_t stream)
 
 void NddoWorkspace::setup_solver()
 {
-    std::size_t total = 0;
+    spectrum_work_size = 0;
     if (n <= capture_limit)
     {
         batched.reserve(solver, false, n, 1);
     }
     else
     {
+        check_solver(cusolverDnDsyevd_bufferSize(solver, CUSOLVER_EIG_MODE_NOVECTOR, CUBLAS_FILL_MODE_LOWER, n, f, n,
+                                                 eigenvalues, &spectrum_work_size));
         // A pivot fits the small-matrix Jacobi solver. Keep its columns
         // sorted so the lower block receives the lower half of the spectrum.
         static_assert(width <= 32);
@@ -631,16 +639,15 @@ void NddoWorkspace::setup_solver()
                                                         c, width, eigenvalues, &work_size, pivot_params, batches));
         eigen_bytes = sizeof(double) * work_size;
     }
-    if (n > capture_limit || uses_refinement())
+    if (uses_pulay(*this))
     {
-        total = BlockJacobi::blas_offset(n, eigen_bytes) + BlockJacobi::blas_bytes;
         cudaStream_t stream = nullptr;
         check_blas(cublasGetStream(blas, &stream));
         initialize_basis<<<dim3(grid_size(n), n), kDefaultBlock, 0, stream>>>(n, c);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
-    if (total)
-        ATV_CUDA_CHECK(device_malloc(&eigen_work, total));
+    const auto total = BlockJacobi::blas_offset(*this) + BlockJacobi::blas_bytes;
+    ATV_CUDA_CHECK(device_malloc(&eigen_work, total));
 }
 
 void NddoWorkspace::diagonalize_restricted(cudaStream_t stream)
@@ -776,13 +783,11 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream)
     if (graph && x == frame.atoms.x && y == frame.atoms.y && z == frame.atoms.z)
         return;
     invalidate_graph();
-    // cublasSetStream resets the workspace on every build. Supply the
-    // Gram product scratch after that reset and before entering capture.
-    if (eigen_work)
-    {
-        const std::size_t offset = BlockJacobi::blas_offset(n, eigen_bytes) / sizeof(double);
-        check_blas(cublasSetWorkspace(blas, eigen_work + offset, BlockJacobi::blas_bytes));
-    }
+    // Both density and response GEMMs can require temporary storage.
+    // Conditional graphs forbid allocation nodes, so supply scratch after
+    // cublasSetStream resets the handle and before capturing either graph.
+    const auto offset = BlockJacobi::blas_offset(*this) / sizeof(double);
+    check_blas(cublasSetWorkspace(blas, eigen_work + offset, BlockJacobi::blas_bytes));
     auto capture_loop = [&](cudaGraphExec_t& executable, bool response) {
         cudaGraph_t definition = nullptr;
         ATV_CUDA_CHECK(cudaGraphCreate(&definition, 0));
@@ -822,7 +827,7 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream)
             if (!response)
             {
                 append(cudaGraphCondTypeWhile, [&](auto loop) {
-                    if (eigen_work)
+                    if (uses_pulay(*this))
                     {
                         // Extrapolate the next Fock only. The physical Fock
                         // still supplies the energy and force response.

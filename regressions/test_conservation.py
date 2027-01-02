@@ -17,7 +17,7 @@ import numpy as np
 from catalog import ROTATIONS, SLLOD_CONTINUATIONS, AdiabaticPath, HeatFlux, UnrestrictedImpulse, cases
 from methods.dftb2 import dftb2
 from methods.dftb3 import Dftb3ElectronCount
-from methods.nddo import DENSITIES, Am1Spin, NddoElectronCount
+from methods.nddo import DENSITIES, ORBITAL_COUNTS, Am1Spin, NddoElectronCount
 from model import Case
 from systems import System, argon, hydrogen_cell, rigid_waters, three_atoms, water
 
@@ -147,12 +147,7 @@ ROWS = [
     Dftb2ElectronCount(),
     Dftb3ElectronCount(),
     LowdinEcp(),
-    NddoElectronCount("am1-orbitals", "AM1"),
-    NddoElectronCount("am1-doublet-orbitals", "AM1", 1, 2),
-    NddoElectronCount("am1-triplet-orbitals", "AM1", 0, 3),
-    NddoElectronCount("mndo-orbitals", "MNDO"),
-    NddoElectronCount("pm3-orbitals", "PM3"),
-    NddoElectronCount("rm1-orbitals", "RM1"),
+    *ORBITAL_COUNTS,
     HeatFlux(),
     Contact("continuum-contact", 0.001),
     ProjectedSolid(),
@@ -249,15 +244,20 @@ def test_lowdin_conserves_charge_and_spin_with_replaced_core(row, check):
 
 @cases("row", (row for row in ROWS if isinstance(row, NddoElectronCount)))
 def test_nddo_occupations_conserve_valence_electrons_and_spin(row, check):
-    method = getattr(atv.semiempirical, row.method)(charge=row.charge, multiplicity=row.multiplicity)
-    result = method.calc_energy(water().frame())
-    if row.multiplicity == 1:
-        electrons = result.occupations.sum()
-    else:
-        alpha, beta = result.alpha_occupations.sum(), result.beta_occupations.sum()
-        check("spin_excess", abs(alpha - beta - (row.multiplicity - 1)), 1e-10, "e")
-        electrons = alpha + beta
-    check("valence_electrons", abs(electrons - (6 + 2 - row.charge)), 1e-10, "e")
+    for device in row.devices():
+        system = row.system()
+        frame = system.frame()
+        frame.box = None
+        method = getattr(atv.semiempirical, row.method)(charge=row.charge, multiplicity=row.multiplicity, device=device)
+        result = method.calc_energy(frame)
+        if row.multiplicity == 1:
+            electrons = result.occupations.sum()
+        else:
+            alpha, beta = result.alpha_occupations.sum(), result.beta_occupations.sum()
+            check(f"{device}_spin_excess", abs(alpha - beta - (row.multiplicity - 1)), 1e-10, "e")
+            electrons = alpha + beta
+        valence = sum({1: 1, 8: 6}[z] for z in system.numbers) - row.charge
+        check(f"{device}_valence_electrons", abs(electrons - valence), 1e-10, "e")
 
 
 @cases("row", (row for row in ROWS if isinstance(row, VoronoiTessellation)))
