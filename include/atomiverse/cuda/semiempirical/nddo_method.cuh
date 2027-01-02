@@ -16,7 +16,7 @@ struct NddoWorkspace;
 }
 /// @brief Self-consistency driver of the CUDA NDDO methods.
 ///
-/// FP64 neutral CHNO molecules without periodic cells. AM1, RM1, MNDO and PM3
+/// FP64 CHNO molecules without periodic cells. AM1, RM1, MNDO and PM3
 /// differ only in their published parameters, so each is this driver with
 /// another `SemiEmpiricalMethod`. It owns diagonalize → density → fock → check
 /// and the criterion. Device matrices persist across solves.
@@ -79,7 +79,7 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
 
   protected:
     /// @param method Parameter set.
-    /// @param charge Total molecular charge [e], zero.
+    /// @param charge Total molecular charge [e]. Only standalone AM1 accepts ions.
     /// @param multiplicity Values above one need AM1.
     NddoMethod(ATV::semiempirical::SemiEmpiricalMethod method, int charge, int multiplicity);
     NddoMethod(NddoMethod&& other) noexcept;

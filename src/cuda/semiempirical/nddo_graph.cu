@@ -622,7 +622,7 @@ void NddoWorkspace::setup_solver()
     spectrum_work_size = 0;
     if (n <= capture_limit)
     {
-        batched.reserve(solver, false, n, 1);
+        batched->reserve(solver, false, n, 1);
     }
     else
     {
@@ -660,7 +660,7 @@ void NddoWorkspace::diagonalize_restricted(cudaStream_t stream)
     if (n <= capture_limit)
     {
         ATV_CUDA_CHECK(cudaMemcpyAsync(c, f, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
-        batched.launch(solver, n, c, eigenvalues, &metrics->eigen_info, stream);
+        batched->launch(solver, n, c, eigenvalues, &metrics->eigen_info, stream);
         return;
     }
     const std::size_t eigen_size = eigen_bytes / sizeof(double);

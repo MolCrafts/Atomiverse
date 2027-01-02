@@ -36,7 +36,8 @@ def AM1(
     S(S+1) with S=(multiplicity-1)/2 to get the spin contamination.
     Unavailable diagnostics give None for scalars and an empty array.
 
-    Use multiplicity=2 for a doublet or 3 for a triplet. AM1 solves for
+    Positive charge removes electrons. Use multiplicity=2 for a doublet
+    or 3 for a triplet. Unrestricted AM1 solves for
     both spin densities with the density tolerance capped at 1e-13.
     Pass the method to set_evaluator() on Evaluate, MD or Minimize.
     On CPU, use set_neighbor() with a cutoff covering the entire
@@ -44,7 +45,7 @@ def AM1(
     Each accepted step saves both densities for the next solve. Failed
     solves and rejected trials keep the previous guess for the same
     orbital layout. Forces use eV/Å in electronic units.
-    CUDA open shells require standalone calls on neutral, isolated CHNO
+    CUDA ions and open shells require standalone calls on isolated CHNO
     in FP64 with at most 32 orbitals.
 
     For all four methods with device="cuda", standalone calls build a

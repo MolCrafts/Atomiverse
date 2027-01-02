@@ -148,6 +148,7 @@ scf.uhf,hartree-fock/uhf-molecular-energy,PySCF,
 scf.uhf-tda,excited-states/spin-conserving-cis-tda-uhf,PySCF,--variant h32
 scf.uks-tda,excited-states/tda-tddft-uks,PySCF,
 scf.ump2,post-hf/ump2,PySCF,--variant warm --size 13
+semiempirical.am1-charge,semiempirical/standalone-am1-ions,AmberTools,--variant tetramethylammonium --threads 1
 semiempirical.dftb-d3-atm,semiempirical/dftb-d3-three-body-atm,DFTB+,
 semiempirical.dftb2,semiempirical/dftb2-scc,DFTB+,
 semiempirical.dftb2-molecular-neighbors,semiempirical/dftb2-molecular-neighbor-coverage,DFTB+,--size 3 --threads 1

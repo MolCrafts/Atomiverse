@@ -38,9 +38,9 @@ void NddoWorkspace::download_orbitals(cudaStream_t stream)
         check_solver(cusolverDnDsyevd(solver, CUSOLVER_EIG_MODE_NOVECTOR, CUBLAS_FILL_MODE_LOWER, n, matrix, n,
                                       eigenvalues, static_cast<double*>(scratch), spectrum_work_size, info));
     }
-    else
+    else if (!ion || !forces_valid || occupied == n) // The force response of an ion has solved this matrix.
     {
-        batched.launch(solver, n, matrix, eigenvalues, info, stream);
+        batched->launch(solver, n, matrix, eigenvalues, info, stream);
     }
     const int channels = unpaired ? 2 : 1;
     auto& first = unpaired ? result.alpha_orbital_energies_ev : result.orbital_energies_ev;

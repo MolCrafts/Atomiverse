@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import molpy
 import numpy as np
 import pytest
 from _domains import skip_module_unless
@@ -35,6 +36,67 @@ class TestAM1:
         assert ion.has_density()
         assert ion.last_charges().sum() == pytest.approx(1.0)
 
+    def test_standalone_cuda_ion(self) -> None:
+        if not hasattr(_cpp, "_CudaAM1"):
+            with pytest.raises(ValueError, match="CUDA"):
+                atv.semiempirical.AM1(charge=1, multiplicity=2, device="cuda")
+            return
+        frame = molpy.Frame(
+            {
+                "atoms": {
+                    "atomic_number": np.array([1, 1]),
+                    "x": np.array([0.0, 0.9]),
+                    "y": np.zeros(2),
+                    "z": np.zeros(2),
+                }
+            }
+        )
+        frame.meta["units_style"] = "electronic"
+        ion = atv.semiempirical.AM1(charge=1, multiplicity=2, device="cuda")
+        assert (ion.charge, ion.multiplicity, ion.device) == (1, 2, "cuda")
+        forces = ion.calc_forces(frame)
+        assert forces.shape == (2, 3)
+        np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")]))
+        assert ion.last_energy() == frame.meta["energy"]
+        np.testing.assert_array_equal(ion.last_charges(), frame["atoms"]["charge"])
+        with pytest.raises(ValueError, match="parity"):
+            atv.semiempirical.AM1(charge=1, device="cuda").calc_energy(frame)
+        with pytest.raises(ValueError, match="standalone"):
+            atv.Evaluate(device="cuda", units="metal").set_evaluator(
+                atv.semiempirical.AM1(charge=-2, device="cuda")
+            ).run(frame)
+
+    def test_fresh_cuda_ion_discards_previous_density(self):
+        if not hasattr(_cpp, "_CudaAM1"):
+            with pytest.raises(ValueError, match="CUDA"):
+                atv.semiempirical.AM1(charge=-1, device="cuda")
+            return
+        frame = molpy.Frame(
+            {
+                "atoms": {
+                    "atomic_number": np.array([8, 1]),
+                    "x": np.array([0.0, 0.96]),
+                    "y": np.zeros(2),
+                    "z": np.zeros(2),
+                }
+            }
+        )
+        frame.meta["units_style"] = "electronic"
+        first = atv.semiempirical.AM1(charge=-1, device="cuda")
+        first.calc_energy(frame)
+        assert first.has_density()
+        del first
+        second = atv.semiempirical.AM1(charge=-1, device="cuda")
+        assert not second.has_density()
+        assert np.isnan(second.last_energy())
+        assert len(second.last_charges()) == 0
+        second.set_max_iter(2)
+        with pytest.raises(RuntimeError, match="budget"):
+            second.calc_energy(frame)
+        assert not second.has_density()
+        second.set_max_iter(200)
+        assert second.calc_forces(frame).shape == (2, 3)
+
     def test_kwargs_roundtrip(self) -> None:
         """Constructor kwargs land on the matching getters."""
         m = atv.semiempirical.AM1(charge=-1, multiplicity=2, sto6g=True)
@@ -54,8 +116,6 @@ class TestAM1:
     )
     def test_identity_and_live_controls(self, factory) -> None:
         """Identity is fixed; numerical controls belong to the mounted method."""
-        from atomiverse._binding import _cpp
-
         m = factory()
         assert isinstance(m, getattr(_cpp, factory.__name__))
         assert m.device == "cpu"
@@ -172,8 +232,6 @@ class TestAM1:
     def test_loop_mount_keeps_native_method(self, factory, driver_name) -> None:
         import sys
 
-        from atomiverse._binding import _cpp
-
         if not hasattr(_cpp, driver_name):
             pytest.skip(f"{driver_name} binding not built")
         method = factory()
@@ -191,8 +249,6 @@ class TestAM1:
         "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
     )
     def test_backend_selection_is_explicit(self, factory) -> None:
-        from atomiverse._binding import _cpp
-
         with pytest.raises(ValueError, match="Unknown device"):
             factory(device="metal")
         if not hasattr(_cpp, "_Cuda" + factory.__name__):
@@ -275,8 +331,6 @@ class TestAM1:
     @pytest.mark.parametrize("factory", [atv.semiempirical.MNDO, atv.semiempirical.PM3])
     @pytest.mark.parametrize("identity", [{"charge": 1}, {"multiplicity": 3}])
     def test_cuda_new_method_identity_rejected_at_construction(self, factory, identity) -> None:
-        from atomiverse._binding import _cpp
-
         if not hasattr(_cpp, "_Cuda" + factory.__name__):
             pytest.skip("CUDA binding not built")
         with pytest.raises(ValueError, match=r"zero charge|closed-shell molecules only"):

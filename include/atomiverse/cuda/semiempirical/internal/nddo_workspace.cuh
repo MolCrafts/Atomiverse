@@ -11,6 +11,7 @@
 #include <cstddef>
 #include <exception>
 #include <limits>
+#include <memory>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -40,6 +41,7 @@ struct NddoMetrics
     int spin_info[2]{}, failed = 0, converged = 0;
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
     int iterations = 0;
+    bool ion_basis = false;
     int rotations = 0;
     bool basis_ready = false;
     int full_solves = 0, refinement_steps = 0;
@@ -130,9 +132,45 @@ __host__ __device__ inline void begin_vote(NddoMetrics& m)
     m.decision.add(0, m.verdict, true);
 }
 
+// Storage and the graph nodes bound to its addresses travel together.
+// Stages, criteria, transaction flags and host results stay with their owner.
+struct NddoStorage
+{
+    int beta_occupied = 0;
+    double* spin_history = nullptr;
+    double* host_output = nullptr;
+    int n_atoms = 0, n = 0, occupied = 0;
+    bool ion = false; // A restricted standalone molecule with a net charge.
+    double sum_eisol = 0, sum_atomic_heat = 0;
+    // UHF doubles F/C/next and keeps total, alpha, beta together in
+    // each current, accepted and pending density allocation.
+    double* matrices = nullptr;
+    NddoRows rows;
+    NddoNeighbors standalone_neighbors;
+    double* pair_tiles = nullptr;                       // Fixed throughout SCF and response at one geometry.
+    double *accepted_c = nullptr, *pending_c = nullptr; // Paired with the matching density.
+    double *h = nullptr, *f = nullptr, *c = nullptr, *p = nullptr;
+    double *next = nullptr, *accepted_p = nullptr, *eigenvalues = nullptr;
+    double *pending_p = nullptr, *force_p = nullptr;
+    double* charges = nullptr;
+    double* forces = nullptr; // Interleaved 3*N FP64 force scratch, eV/Angstrom.
+    NDDOAtom* atoms = nullptr;
+    NddoMetrics *metrics = nullptr, *host_metrics = nullptr;
+    void* scratch = nullptr;
+    std::size_t scratch_bytes = 0;
+    cublasHandle_t blas = nullptr;
+    cusolverDnHandle_t solver = nullptr;
+    double* eigen_work = nullptr;
+    cudaGraphExec_t graph = nullptr, response_graph = nullptr;
+    std::unique_ptr<linalg::BatchedEigen> batched = std::make_unique<linalg::BatchedEigen>();
+    syevjInfo_t pivot_params = nullptr;
+    std::size_t eigen_bytes = 0;
+    const void *x = nullptr, *y = nullptr, *z = nullptr;
+};
+
 /// Only persistent data, parameter preparation and physical single-step bodies.
 /// `NddoMethod` owns the Driver plan, loop, budget and publication decision.
-struct NddoWorkspace
+struct NddoWorkspace : NddoStorage
 {
     // Larger batches can trigger host norm reads inside cuSOLVER.
     static constexpr int kMaxUhfOrbitals = 32;
@@ -143,7 +181,7 @@ struct NddoWorkspace
     NddoWorkspace(const NddoWorkspace&) = delete;
     NddoWorkspace& operator=(const NddoWorkspace&) = delete;
 
-    void ensure(const cuda::Frame& frame, cudaStream_t stream, bool trial_evaluation = false);
+    void ensure(const cuda::Frame& frame, cudaStream_t stream, bool trial_evaluation = false, bool standalone = false);
     void prepare(const cuda::Frame& frame, const cuda::Context& ctx, int cap);
     void diagonalize(cudaStream_t stream);
     void form_spin_projectors(cudaStream_t stream);
@@ -159,7 +197,7 @@ struct NddoWorkspace
     void refine_basis(cudaStream_t stream);
     [[nodiscard]] bool uses_refinement() const
     {
-        return unpaired == 0 && occupied > 0 && occupied < n && n <= kRefinementLimit;
+        return unpaired == 0 && !ion && occupied > 0 && occupied < n && n <= kRefinementLimit;
     }
     void setup_observers(const Plan<cuda::Component>& plan, int cap);
     // A completed submission exposes its mapped record to Check components.
@@ -241,12 +279,7 @@ struct NddoWorkspace
     std::condition_variable completed;
     std::size_t submitted = 0, retired = 0, terminal = 0;
     void invalidate_graph() noexcept;
-    cudaGraphExec_t graph = nullptr, response_graph = nullptr;
     void rotate(const cuda::Frame& frame, cudaStream_t stream, cudaGraphConditionalHandle loop);
-    linalg::BatchedEigen batched;
-    syevjInfo_t pivot_params = nullptr;
-    std::size_t eigen_bytes = 0;
-    const void *x = nullptr, *y = nullptr, *z = nullptr;
 
     void attach(NddoMethod& method, cuda::Context& ctx, cuda::Frame& frame)
     {
@@ -297,29 +330,6 @@ struct NddoWorkspace
     bool projectors_ready = false;
     bool accepted = false, results_on_host = false, forces_valid = false;
     bool pending = false;
-    int unpaired = 0, beta_occupied = 0;
-    double* spin_history = nullptr;
-    double* host_output = nullptr;
-    int n_atoms = 0, n = 0, occupied = 0;
-    double sum_eisol = 0, sum_atomic_heat = 0;
-    // UHF doubles F/C/next and keeps total, alpha, beta together in
-    // each current, accepted and pending density allocation.
-    double* matrices = nullptr;
-    NddoRows rows;
-    NddoNeighbors standalone_neighbors;
-    double* pair_tiles = nullptr;                       // Fixed throughout SCF and response at one geometry.
-    double *accepted_c = nullptr, *pending_c = nullptr; // Paired with the matching density.
-    double *h = nullptr, *f = nullptr, *c = nullptr, *p = nullptr;
-    double *next = nullptr, *accepted_p = nullptr, *eigenvalues = nullptr;
-    double *pending_p = nullptr, *force_p = nullptr;
-    double* charges = nullptr;
-    double* forces = nullptr; // Interleaved 3*N FP64 force scratch, eV/Angstrom.
-    NDDOAtom* atoms = nullptr;
-    NddoMetrics *metrics = nullptr, *host_metrics = nullptr;
-    void* scratch = nullptr;
-    std::size_t scratch_bytes = 0;
-    cublasHandle_t blas = nullptr;
-    cusolverDnHandle_t solver = nullptr;
-    double* eigen_work = nullptr;
+    int unpaired = 0;
 };
 } // namespace ATV::cuda::semiempirical::internal

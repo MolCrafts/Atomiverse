@@ -93,6 +93,7 @@ scf.rks,dft/rks-molecular-gradient
 scf.spin,hartree-fock/uhf-molecular-energy
 scf.wb97m-v,dft/ωb97m-v-ωb97m-no-vv10
 semiempirical.am1,semiempirical/am1
+semiempirical.am1-charge,semiempirical/standalone-am1-ions
 semiempirical.am1-density,semiempirical/nddo-molecular-density-matrices
 semiempirical.am1-dipole,semiempirical/nddo-molecular-dipole
 semiempirical.am1-displacements,semiempirical/fd-hessian-via-vib-hessian

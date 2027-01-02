@@ -208,8 +208,16 @@ steepest descent. With metal units, for example, use
 of 1e-7 ps². Supply masses for mobile atoms and velocities for dynamics.
 See the [NDDO roadmap](../roadmap/semiempirical.md#1-nddo) for device limits.
 
-CPU AM1 also accepts charged molecules. RM1's
-table covers H/C/N/O/P/S; a parameter row does not show that the method is accurate in every
+For AM1 ions, set the signed molecular charge in elementary charges.
+For example, on a water molecule without a cell, use
+`atv.semiempirical.AM1(charge=1, multiplicity=2, device="cuda").calc_forces(frame)`.
+This removes one electron, leaving four alpha and three beta electrons.
+The Mulliken charges in `frame["atoms"]["charge"]` sum to +1 e.
+Keep ions and radicals on the standalone CUDA AM1 entry points, with
+isolated CHNO in FP64 and at most 32 valence orbitals. The native AM1
+overlaps are analytic for ions and neutral molecules alike.
+
+RM1's table covers H/C/N/O/P/S; a parameter row does not show that the method is accurate in every
 chemical environment. A box serves only to join one
 isolated fragment that was wrapped; it does not introduce periodic electronic interactions.
 There is no NDDO lattice stress or solvent model.
@@ -221,8 +229,8 @@ preserving existing forces. `calc_energy(const Frame&)` updates only the method 
 `calc_forces(frame)` overwrites energy, charges and forces. An explicit
 `last_result()` after a nested solve gives the molecular dipole in Debye,
 charges and any requested forces.
-Stress, non-CHNO species, nonzero charge and periodic cells are
-rejected. In a driver, trial evaluations stage the electronic history;
+Stress, non-CHNO species and periodic cells are rejected.
+Mounted calculations require neutral singlets. In a driver, trial evaluations stage the electronic history;
 only a successful complete parent step accepts it. Between chunks, changes to
 coordinates, velocities, elements or atom count are picked up before the
 forces are prepared. Unsupported cell changes raise an error and can be corrected

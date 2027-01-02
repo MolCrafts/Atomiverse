@@ -4,6 +4,7 @@
 #include "atomiverse/core/internal/cleanup.h"
 #include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "atomiverse/cuda/device/compat/cuda.h"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
@@ -26,6 +27,50 @@ namespace ATV::cuda::semiempirical
 namespace
 {
 #ifndef ATV_GPU_HIP
+// One idle restricted ion per host thread. Only a destroyed method may
+// donate storage. A live method always has exclusive use of its streams,
+// library handles, matrix buffers and both graph executables.
+struct IdleIon
+{
+    IdleIon() = default;
+    IdleIon(const IdleIon&) = delete;
+    IdleIon& operator=(const IdleIon&) = delete;
+
+    CUcontext context = nullptr;
+    unsigned long long id = 0;
+    std::unique_ptr<cuda::Backend> backend;
+    std::unique_ptr<internal::NddoWorkspace> workspace;
+    Plan<cuda::Component> idle_plan;
+
+    [[nodiscard]] bool matches_context() const
+    {
+        CUcontext current = nullptr;
+        unsigned long long current_id = 0;
+        return cuCtxGetCurrent(&current) == CUDA_SUCCESS && current != nullptr && current == context &&
+               cuCtxGetId(current, &current_id) == CUDA_SUCCESS && current_id == id;
+    }
+
+    void clear() noexcept
+    {
+        if (!backend)
+            return;
+        // The host thread can have selected another device before exit.
+        const bool pushed = !matches_context() && cuCtxPushCurrent(context) == CUDA_SUCCESS;
+        workspace.reset();
+        ATV::detail::cleanup("CUDA AM1 cached backend", [&] { backend->shutdown(); });
+        backend.reset();
+        if (pushed)
+        {
+            CUcontext previous = nullptr;
+            cuCtxPopCurrent(&previous);
+        }
+    }
+
+    ~IdleIon() { clear(); }
+};
+
+thread_local IdleIon idle_ion;
+
 __global__ void continue_spin_scf(const internal::NddoMetrics* metrics, int cap, cudaGraphConditionalHandle loop)
 {
     cudaGraphSetConditional(
@@ -41,12 +86,14 @@ NddoMethod::NddoMethod(ATV::semiempirical::SemiEmpiricalMethod method, int charg
 {
 }
 NddoMethod::NddoMethod(const NddoControls& controls)
-    : NddoControls(controls), workspace_(std::make_unique<internal::NddoWorkspace>(method()))
+    : NddoControls(controls), workspace_(std::make_unique<internal::NddoWorkspace>(method(), charge()))
 {
     const auto* const name = ATV::semiempirical::nddo_method_name(method());
     const int mult = multiplicity();
-    if (charge() != 0 || mult < 1)
-        throw std::invalid_argument(std::string("CUDA ") + name + " requires zero charge and positive multiplicity");
+    if (mult < 1)
+        throw std::invalid_argument(std::string("CUDA ") + name + " requires positive multiplicity");
+    if (charge() != 0 && method() != ATV::semiempirical::SemiEmpiricalMethod::AM1)
+        throw std::invalid_argument(std::string("CUDA ") + name + " requires zero charge");
     if (mult > 1 && method() != ATV::semiempirical::SemiEmpiricalMethod::AM1)
     {
         throw std::invalid_argument(std::string("CUDA ") + name +
@@ -56,8 +103,8 @@ NddoMethod::NddoMethod(const NddoControls& controls)
     // Each unpaired electron needs a distinct spatial orbital.
     if (mult - 1 > internal::NddoWorkspace::kMaxUhfOrbitals)
         throw std::invalid_argument("CUDA NDDO multiplicity exceeds the UHF orbital capacity");
-    if (mult > 1 && !kStandaloneFp64)
-        throw std::invalid_argument("CUDA NDDO UHF requires FP64 Frame storage");
+    if ((charge() != 0 || mult > 1) && !kStandaloneFp64)
+        throw std::invalid_argument("CUDA charged or unrestricted AM1 requires FP64 Frame storage");
     workspace_->unpaired = mult - 1;
     start_();
     for (int i = 0; i < 4; ++i)
@@ -93,6 +140,27 @@ NddoMethod::NddoMethod(NddoMethod&& o) noexcept
 }
 NddoMethod::~NddoMethod()
 {
+#ifndef ATV_GPU_HIP
+    if (this->backend_ && workspace_ && charge() != 0 && multiplicity() == 1 && workspace_->graph &&
+        workspace_->response_graph && !workspace_->checks && workspace_->policies.empty())
+    {
+        ATV::detail::cleanup("CUDA AM1 resource reuse", [&] {
+            CUcontext owner = nullptr;
+            unsigned long long id = 0;
+            auto* stream = static_cast<cudaStream_t>(this->backend_->context().stream);
+            if (cuStreamGetCtx(stream, &owner) != CUDA_SUCCESS || cuCtxGetId(owner, &id) != CUDA_SUCCESS)
+                return;
+            this->backend_->sync();
+            this->destroy_borrowed_(this->backend_->context(), this->backend_->frame());
+            idle_ion.clear();
+            this->backend_->load(idle_ion.idle_plan);
+            idle_ion.context = owner;
+            idle_ion.id = id;
+            idle_ion.backend = std::move(this->backend_);
+            idle_ion.workspace = std::move(workspace_);
+        });
+    }
+#endif
     ATV::detail::cleanup("cuda::semiempirical::NddoMethod", [&] { release_backend_(); });
 }
 void NddoMethod::start_()
@@ -184,6 +252,23 @@ void NddoMethod::standalone_(const cpu::Frame& frame)
     if (frame.nlocal() <= 0 || frame.nghost() != 0)
         throw std::invalid_argument("CUDA NDDO requires a nonempty complete molecule");
     const int count = frame.nlocal();
+#ifndef ATV_GPU_HIP
+    if (!this->backend_ && !workspace_->matrices && charge() != 0 && multiplicity() == 1 && idle_ion.workspace &&
+        idle_ion.workspace->charge == charge() && idle_ion.workspace->n_atoms == count && idle_ion.matches_context())
+    {
+        // Only the allocations move. The new owner's accepted and pending
+        // flags stay false, so prepare() starts from the diagonal guess.
+        // ensure() still validates the species, AO layout and cell below.
+        auto& storage = static_cast<internal::NddoStorage&>(*workspace_);
+        std::swap(storage, static_cast<internal::NddoStorage&>(*idle_ion.workspace));
+        this->backend_ = std::move(idle_ion.backend);
+        idle_ion.workspace.reset();
+        this->backend_->load(this->plan());
+        workspace_->result.mulliken_charges.resize(count);
+        workspace_->result.forces_ev_a.reserve(3 * static_cast<std::size_t>(count));
+        standalone_atoms_ = count;
+    }
+#endif
     if (!this->backend_ || standalone_atoms_ != count)
     {
         release_backend_();
@@ -227,7 +312,8 @@ void NddoMethod::standalone_(const cpu::Frame& frame)
     auto& ctx = this->backend_->context();
     ctx.exec.forces_requested = false;
     ctx.exec.stress_requested = false;
-    workspace_->ensure(this->backend_->frame(), static_cast<cudaStream_t>(ctx.stream));
+    workspace_->ensure(this->backend_->frame(), static_cast<cudaStream_t>(ctx.stream),
+                       /*trial_evaluation=*/false, /*standalone=*/true);
     if (!ctx.md.pair_list)
         workspace_->standalone_neighbors.build(ctx, this->backend_->frame());
     this->build_borrowed_(ctx, this->backend_->frame());
@@ -564,6 +650,8 @@ void NddoMethod::build_on(cuda::Context& ctx, cuda::Frame& frame)
 {
     if (!workspace_)
         throw std::logic_error("Moved-from CUDA NDDO");
+    if (charge() != 0)
+        throw std::invalid_argument("CUDA charged AM1 requires standalone calc_energy or calc_forces");
     if (multiplicity() > 1)
     {
         throw std::invalid_argument("CUDA unrestricted NDDO requires "

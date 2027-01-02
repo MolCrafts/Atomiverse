@@ -6,8 +6,9 @@
 
 namespace ATV::cuda::semiempirical
 {
-/// @brief AM1 for neutral CHNO molecules in FP64, without a periodic cell.
+/// @brief AM1 for isolated CHNO molecules in FP64, without a periodic cell.
 ///
+/// Standalone ions support at most 32 orbitals. Positive charge removes electrons.
 /// Standalone multiplicity > 1 selects UHF (at most 32 AOs). Both spin
 /// projectors must converge to at most 1e-13 before history is reusable.
 class AM1 : public NddoMethod

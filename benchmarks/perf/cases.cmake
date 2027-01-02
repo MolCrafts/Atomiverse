@@ -301,6 +301,8 @@ atv_perf_cases(SOURCES semiempirical/ipea_cuda.cu REQUIRES CUDA SEMIEMPIRICAL EV
 atv_perf_cases(SOURCES semiempirical/ipea_observables_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/ipea_open_shell_cpu.cpp REQUIRES SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/lc_dftb_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
+atv_perf_cases(SOURCES semiempirical/am1_charge.cu REQUIRES CUDA SEMIEMPIRICAL FP64)
+atv_perf_cases(SOURCES semiempirical/am1_charge_cpu.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES semiempirical/nddo_density_cpu.cpp REQUIRES SEMIEMPIRICAL FP64)
 atv_perf_cases(SOURCES semiempirical/nddo_forces.cu semiempirical/nddo_energy.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/nddo_forces_cpu.cpp semiempirical/nddo_energy_cpu.cpp REQUIRES SEMIEMPIRICAL)

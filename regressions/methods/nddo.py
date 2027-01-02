@@ -62,6 +62,7 @@ def _molecular_rows(frame, _want):
 METHODS = [
     # semiempirical methods
     Method("am1", water, evaluator(lambda: atv.semiempirical.AM1()), _ISOLATED, (_SQM,)),
+    Method("am1-charge", methanoate, evaluator(lambda: atv.semiempirical.AM1(charge=-1)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("am1-uhf", _tilted_methylene, classical(3.0, lambda: atv.semiempirical.AM1(multiplicity=3)), frozenset({FORCE, SYMMETRY}), (_SQM, "ATV_BUILD_EVALUATE", "ATV_BUILD_NEIGHBOR")),
     Method("rm1", water, evaluator(lambda: atv.semiempirical.RM1()), _ISOLATED, (_SQM,)),
     Method("mndo", water, evaluator(lambda: atv.semiempirical.MNDO()), _ISOLATED, (_SQM,)),
