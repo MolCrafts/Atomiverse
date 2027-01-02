@@ -379,6 +379,15 @@ void set_formamide(cpu::Frame& frame)
 // mermin_energy [eV], detailed.out TS/kBT, then results.tag gross_atomic_charges
 // [e] at 1e-12 e (separate seed) and 1e-9 e, forces [eV/A] by atom, stress
 // [eV/A^3] and filling [e] by point, band fastest (checked against band.out).
+//
+// Only the formamide starting guesses use a second 1e-12 e run. The
+// pair cutoffs in shortgammafuncs.F90 expGammaCutoff (1e-10 Ha) omit
+// enough screening to move the first update beyond 1e-9 e. Restore
+// the tail with AtomSitePotential Gross Vext[A] = sum(B,T) q[B] S_AB(R)
+// in Ha, using the first run's gross charges and expGamma over images
+// T in [-6,6]^3 beyond each pair cutoff. The sign follows gamma = 1/R - S
+// and electron excess = -q. All expected outputs use the original,
+// field-free 1e-9 e run.
 struct ThreeObRow
 {
     electronic::MonkhorstPack mesh;
