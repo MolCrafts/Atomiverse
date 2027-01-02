@@ -21,6 +21,7 @@
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/types.h"
 #include "atomiverse/cpu/frame/box.h"
+#include "atomiverse/cpu/frame/internal/open_positions.h"
 
 namespace ATV::cpu
 {
@@ -122,6 +123,24 @@ class CorrelationInput
         }
         last_step_ = step;
         ready_ = true;
+    }
+
+    /// @brief Add the cell translations to the positions just packed in tag order.
+    /// @param positions Blocked x|y|z [run length].
+    /// @param box Cell at this capture.
+    /// @param images Three signed image counters per original atom row.
+    void unwrap(std::span<double> positions, const Box& box, std::span<const ImageInt> images) const
+    {
+        const auto n = order_.size();
+        if (images.size() != 3 * n || positions.size() != 3 * n)
+            throw std::invalid_argument("MSD requires three positions and image flags per atom");
+        for (std::size_t i = 0; i < n; ++i)
+        {
+            const auto shift = internal::image_offset(box, images.data(), order_[i]);
+            positions[i] += shift[0];
+            positions[n + i] += shift[1];
+            positions[2 * n + i] += shift[2];
+        }
     }
 
   private:

@@ -74,6 +74,8 @@ def _device_types(cpu_name: str, cuda_name: str) -> dict[type, str]:
     return types
 
 
+_TRAJECTORY_TYPES = (_cpp.RDF, _cpp.MSD, _cpp.VACF) if has_domain("analysis") else ()
+
 #: Components that couple the atoms to a solid; absent from a build without FEM.
 _SOLID_TYPES = tuple(
     getattr(_cpp, name) for name in ("ContinuumContact", "ContinuumTie", "ElasticSolid") if hasattr(_cpp, name)
@@ -586,6 +588,12 @@ class MD:
     def set_observer(self, component: object) -> MD:
         """Install an observer (``Driver::set_observer``).
 
+        RDF, MSD and VACF sample the initial state and every ``freq``
+        completed steps (0 means every step). Continue with the same
+        unedited frame. For MSD and VACF, pass the fixed time between
+        samples as ``dt`` in run units. Keep the observer and call
+        :meth:`shutdown` after the last run to read its results.
+
         ``InitVelocity`` (Maxwell–Boltzmann seeding, net momentum removed),
         ``FixShake`` and ``FixRattle`` (distance constraints; a bond/angle
         type is the value the Frame stores — a molpy ``type_id`` as is, the
@@ -678,6 +686,7 @@ class MD:
                 _cpp.FixWallReflect,
                 _cpp.FixRecenter,
                 _cpp.SpeciesDensityProfile,
+                *_TRAJECTORY_TYPES,
                 _cpp.FixSettle,
             ),
         )
@@ -719,7 +728,7 @@ class MD:
             raise TypeError(
                 f"set_observer expects InitVelocity, FixShake, FixRattle, "
                 "VirtualSites, ClassicalPolarization, PotentialProfile, "
-                "SpeciesDensityProfile, FixWallLJ93 (fixed or moving on CPU), FixWallLJ126, FixWallLJ1043, "
+                "RDF, MSD, VACF, SpeciesDensityProfile, FixWallLJ93 (fixed or moving on CPU), FixWallLJ126, FixWallLJ1043, "
                 "FixMove, FixWallReflect, FixRecenter, "
                 "FixLincs, FixSettle, ZeroMomentum, ConfigurationalTemperature, QEq, ConstPotBO, DipoleElectrodeJoint, "
                 "CapacitanceChargeFluctuation, ChargeChargeAutocorr, "
@@ -1017,6 +1026,17 @@ class MD:
             self.build()
         self._cpp.run(frame, n_steps)
 
+    def shutdown(self) -> None:
+        """End a local CPU trajectory and finalize its streaming observers.
+
+        The observer retains the result. Reading a curve with too few
+        samples raises RuntimeError. Use a fresh driver and observers
+        for another trajectory.
+        """
+        if self.device != "cpu":
+            raise ValueError("MD.shutdown requires a local CPU driver")
+        self._cpp.shutdown()
+
     def capture_stats(self) -> dict[str, float]:
         """Accounting of the driver's shared capture buffer.
 
@@ -1171,6 +1191,10 @@ __all__ = [
     "PhaseBuilder",
 ]
 __all__ += [name for name in vars(_names) if not name.startswith("_")]
+
+if _TRAJECTORY_TYPES:
+    RDF, MSD, VACF = _TRAJECTORY_TYPES
+    __all__ += ["MSD", "RDF", "VACF"]
 
 if hasattr(_cpp, "Remd"):
     Remd = _cpp.Remd

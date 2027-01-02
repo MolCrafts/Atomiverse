@@ -144,7 +144,7 @@ Start with these types:
 - [`cpu::write_xyz_frame` / `cpu::write_mrec_frame` (molpy-backed single-frame writers; the latter writes a `*.mrec` checkpoint)](output.md)
 - [`cpu::MrecRecorder` (streaming `*.mrec` MD trajectory Recorder — `set_record`, step stride, `time` axis from the integrator; needs molpy's `MrecWriter` bridge)](output.md)
 - [`cpu::MrecWriter` (bare streaming writer beneath the Recorder)](output.md)
-- [`ATV::RDF`](output.md)
+- [`ATV::RDF`, `ATV::MSD` and `ATV::VACF`](output.md#streaming-trajectory-observers)
 - [trajectory analysis (`cpu::compute::*` streaming accumulators — push frame by frame, no batch form)](output.md)
 - [`cpu::XyzRecorder` (MD trajectory Recorder — `set_record`, step stride)](output.md)
 - [`cpu::XYZ` (bare XYZ writer beneath the Recorder)](output.md)

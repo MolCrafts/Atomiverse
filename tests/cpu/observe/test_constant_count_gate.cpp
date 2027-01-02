@@ -45,3 +45,19 @@ TEST(CorrelationInput, PackRejectsMissingCapture)
     input.pack(packed, T{1}, V{0}, V{0}, V{0}, 1, 10, 10);
     EXPECT_THROW(input.pack(packed, T{1}, V{0}, V{0}, V{0}, 1, 30, 10), std::runtime_error);
 }
+
+TEST(CorrelationInput, UnwrapAppliesOriginalRowImagesInTagOrder)
+{
+    ATV::cpu::CorrelationInput input;
+    std::vector<double> packed;
+    const std::vector<std::int64_t> tags{20, 10};
+    const std::vector<double> zeros(2);
+    input.pack(packed, tags, zeros, zeros, zeros, 2, 0, 1);
+    auto cell = ATV::Mat3::diagonal(10, 12, 14);
+    cell(0, 1) = 2;
+    const ATV::cpu::Box box(cell);
+    const std::vector<ATV::ImageInt> images{0, -1, 0, 1, 0, 2};
+    input.unwrap(packed, box, images);
+    EXPECT_EQ(packed, (std::vector<double>{10, -2, 0, -12, 28, 0}));
+    EXPECT_THROW(input.unwrap(packed, box, {}), std::invalid_argument);
+}
