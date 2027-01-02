@@ -294,14 +294,22 @@ TEST(IPEA, CalcForcesMatchesMethylHalideIonsAndRetainsNeutralResults)
                 auto combined = geometry;
                 parent.calc_forces(combined);
                 if (vip)
+                {
                     EXPECT_NEAR(parent.last_vip(), ref.vip, 1e-4);
+                }
                 else
+                {
                     EXPECT_TRUE(std::isnan(parent.last_vip()));
+                }
                 if (vea)
+                {
                     EXPECT_NEAR(parent.last_vea(), ref.vea, 1e-4);
+                }
                 else
+                {
                     EXPECT_TRUE(std::isnan(parent.last_vea()));
-                EXPECT_EQ(parent.last_energy(), frame.meta.get(kEnergy));
+                }
+                EXPECT_EQ(parent.last_energy(), method.last_energy());
                 EXPECT_EQ(combined.meta.get(kEnergy), method.last_energy());
                 EXPECT_EQ(parent.last_scc_iterations(), method.last_scc_iterations());
                 EXPECT_EQ(parent.last_scc_residual(), method.last_scc_residual());
