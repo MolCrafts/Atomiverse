@@ -6,7 +6,7 @@
 
 namespace ATV::cpu::semiempirical::basis_data
 {
-// Columns follow kGfn1Elements (H, C, N, O, P, S).
+// Columns follow the first six rows of kGfn1Elements (H, C, N, O, P, S).
 inline constexpr GbsaSolvent kGfn1GbsaSolvents[] = {
     {"acetone",
      20.70000000,

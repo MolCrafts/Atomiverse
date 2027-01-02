@@ -39,7 +39,7 @@ struct Gfn1Element {
     double kcn[3] = {-0.006 * level[0], (ang[1] == 0 ? -0.006 : 0.003) * level[1], 0.005 * level[2]};
 };
 
-/// @brief H, C, N, O, P, S in Z order.
+/// @brief Keep H, C, N, O, P, S first: CM5 uses the solvent column to index these radii.
 inline constexpr Gfn1Element kGfn1Elements[] = {
     // H: 1s (valence) + 2s (polarization). shpoly s = 0.
     {1,
@@ -159,6 +159,45 @@ inline constexpr Gfn1Element kGfn1Elements[] = {
      2.58,
      1.04,
      6,
+     9},
+    // F and Cl: seven valence electrons. Cl uses valence scaling for 3d.
+    {9,
+     2,
+     {0, 1},
+     {2, 2},
+     {6, 6},
+     {-24.776175 * kXtbEvInHartree, -17.274415 * kXtbEvInHartree},
+     {2.968015, 2.256959},
+     {-0.03921613, -0.11422491},
+     {2, 5},
+     {1, 0.9172648},
+     {true, true},
+     0.788194,
+     0.1615037,
+     6.931741,
+     2.507078,
+     3.98,
+     0.60,
+     7,
+     4},
+    {17,
+     3,
+     {0, 1, 2},
+     {3, 3, 3},
+     {6, 6, 4},
+     {-24.452163 * kXtbEvInHartree, -12.883714 * kXtbEvInHartree, -1.190095 * kXtbEvInHartree},
+     {2.847946, 2.077534, 1.932463},
+     {-0.09341919, -0.08499805, 0.13088867},
+     {2, 5, 0},
+     {1, 0.5518159, 1},
+     {true, true, true},
+     0.519712,
+     0.1,
+     17.,
+     1.404155,
+     3.16,
+     1.00,
+     7,
      9},
 };
 
