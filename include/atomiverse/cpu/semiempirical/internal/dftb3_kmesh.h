@@ -7,6 +7,8 @@
 
 namespace ATV::cpu::semiempirical::internal
 {
+class Dftb2Filling;
+
 // Per-geometry Bloch matrices and accepted orbitals. Only the lower triangle
 // of each Hermitian matrix is stored in the authoritative half of the buffer.
 class Dftb3KMesh
@@ -20,7 +22,7 @@ class Dftb3KMesh
     void reset(const linalg::RealMatrix& onsite);
     void add_block(Image image, int a, int b, int na, int nb, const linalg::RealMatrix& h, const linalg::RealMatrix& s);
     void factor();
-    void solve(const std::vector<double>& half_shift);
+    void solve(const std::vector<double>& half_shift, Dftb2Filling* thermal = nullptr);
     void populations(std::vector<double>& diag) const;
     [[nodiscard]] double band_energy() const;
     void weight_density();
@@ -63,5 +65,6 @@ class Dftb3KMesh
     std::vector<int> iwork_;
     [[nodiscard]] std::size_t index(Image image) const;
     void fill();
+    void fill(Dftb2Filling& thermal);
 };
 } // namespace ATV::cpu::semiempirical::internal

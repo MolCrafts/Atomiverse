@@ -153,15 +153,15 @@ def dftb2_onsite(temperature: float = 0):
     return method
 
 
-def dftb2_3ob_kmesh():
-    method = dftb2_3ob_periodic()
+def dftb2_3ob_kmesh(temperature=0.0):
+    method = dftb2_3ob_periodic(temperature)
     method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
     return method
 
 
-def dftb2_3ob_periodic():
+def dftb2_3ob_periodic(temperature=0.0):
     se = atv.semiempirical
-    method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice)
+    method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice, electronic_temperature=temperature)
     method.set_convergence(1e-11)
     method.set_max_iter(200)
     method.set_ewald(12.0, 1e-12)
@@ -201,7 +201,9 @@ METHODS = [
     Method("dftb2-3ob-charge", methanoate, evaluator(dftb2_3ob_charge), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-cm5", methanoate, evaluator(dftb2_3ob_charge), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-3ob-kmesh", water_box, evaluator(dftb2_3ob_kmesh), _CRYSTAL - {SIZE}, (_SQM,)),
+    Method("dftb2-3ob-kmesh-fermi", water_box, evaluator(lambda: dftb2_3ob_kmesh(20000)), frozenset({FORCE, STRESS}), (_SQM,)),
     Method("dftb2-3ob-periodic", water_box, evaluator(dftb2_3ob_periodic), _CRYSTAL - {SIZE}, (_SQM,)),
+    Method("dftb2-3ob-periodic-fermi", water_box, evaluator(lambda: dftb2_3ob_periodic(20000)), frozenset({FORCE, STRESS}), (_SQM,)),
     Method("dftb2-3ob-spin", _tilted_methylene, evaluator(dftb2_3ob_spin), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("td-dftb-kpoints", hydrogen_cell, energy_only(_td_dftb_mesh), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-bands", hydrogen_cell, energy_only(_dftb2_direct_gap), frozenset({SYMMETRY}), (_SQM,)),

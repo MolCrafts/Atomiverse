@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/basis_data/ipea_tables.h
-/// @brief Static IPEA-xTB (H/C/N/O/P/S) parameters.
+/// @brief Static IPEA-xTB (H/C/N/O/F/P/S/Cl) parameters.
 ///
 /// Ásgeirsson, Bauer, Grimme, Chem. Sci. 2017, DOI 10.1039/c7sc00601b. No
 /// runtime parser.
@@ -17,10 +17,10 @@ namespace basis_data {
 /// @brief Coordination coefficients for main-group s, p and d levels.
 inline constexpr double kIpeaCnScale[] = {-0.01, 0.003, 0.005};
 
-/// @brief One IPEA element row. Extra 3s on C/N/O.
+/// @brief One IPEA element row. Extra 3s on C/N/O/F.
 struct IpeaElement {
     int z = 0;              ///< Atomic number.
-    int n_shell = 0;        ///< Number of AO shells (2 H, 3 C/N/O/P/S).
+    int n_shell = 0;        ///< Number of AO shells (2 H, 3 otherwise).
     int ang[3] = {0, 0, 0}; ///< Angular momentum per shell (0=s, 1=p, 2=d).
     int pqn[3] = {0, 0, 0}; ///< Principal quantum number per shell.
     int nprim[3] = {0, 0, 0}; ///< Stewart STO-nG primitive count per shell.
@@ -43,7 +43,7 @@ struct IpeaElement {
                      kIpeaCnScale[ang[2]] * level[2]};
 };
 
-/// @brief H, C, N, O, P, S in Z order.
+/// @brief H, C, N, O, F, P, S, Cl in Z order.
 inline constexpr IpeaElement kIpeaElements[] = {
     // H: 1s (valence) + 2s (polarization).
     {1,
@@ -128,7 +128,27 @@ inline constexpr IpeaElement kIpeaElements[] = {
      0.64, // distinct from the radius of the D3 CN
      6,
      5},
-    // P and S: 3s, 3p and all five 3d functions. The 3d shell is
+    // F: 2s + 2p + 3s (polarization).
+    {9,
+     3,
+     {0, 1, 0},
+     {2, 2, 3},
+     {6, 6, 3},
+     {-27.565998 * kXtbEvInHartree, -17.439238 * kXtbEvInHartree, -6.120500 * kXtbEvInHartree},
+     {2.304073, 2.314354, 0.570243},
+     {-0.11637428, -0.09003663, -0.11637428},
+     {2, 5, 0},
+     {1, 1.0808738, 1},
+     {true, true, false},
+     0.574104,
+     0.2000000,
+     7.370899,
+     2.538852,
+     3.98,
+     0.60,
+     7,
+     5},
+    // P, S and Cl: 3s, 3p and all five 3d functions. The 3d shell is
     // unoccupied in the free atom but uses the valence pair scale.
     {15,
      3,
@@ -167,6 +187,25 @@ inline constexpr IpeaElement kIpeaElements[] = {
      2.58,
      1.04,
      6,
+     9},
+    {17,
+     3,
+     {0, 1, 2},
+     {3, 3, 3},
+     {6, 6, 4},
+     {-24.452163 * kXtbEvInHartree, -13.465451 * kXtbEvInHartree, -1.836065 * kXtbEvInHartree},
+     {2.559226, 2.054846, 1.762522},
+     {-0.09341919, -0.12605796, 0.14905217},
+     {2, 5, 0},
+     {1, 0.6005102, 1},
+     {true, true, true},
+     0.559471,
+     0.2395510,
+     17.000000,
+     1.404155,
+     3.16,
+     1.00,
+     7,
      9},
 };
 

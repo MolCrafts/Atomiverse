@@ -1,8 +1,9 @@
 ## dftb2-kpoints — Periodic polar water on a 3×1×1 mesh {#dftb2-kpoints}
 
-Use a lattice boundary and the mio tables. The restricted solver fills
-the same number of bands at every point, so choose an insulator with a
-common gap. This example uses eight water molecules in a 7 Å cube.
+This example uses the mio tables at 0 K for eight water molecules in a
+7 Å cube. The bands have a common gap. With mio or [3ob](#periodic-3ob)
+at positive electronic temperature, the number of electrons at each point
+can vary while the weighted total stays fixed.
 
 ```python
 import atomiverse as atv

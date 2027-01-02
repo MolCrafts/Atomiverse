@@ -79,7 +79,7 @@ inline bool operator==(const std::variant<DftbSkSet, SlaterKosterSet>& set, Dftb
 /// - `DftbSkSet::ThreeOb`: `basis_data/dftb_3ob_tables.h` 3ob-3-1 radial H/S +
 ///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Neutral or ionic clusters
 ///   support collinear spin at 0 K. Periodic cells must be neutral and closed-shell
-///   at 0 K. They support k meshes beyond Γ, sum the
+///   at every electronic temperature. They support k meshes beyond Γ, sum the
 ///   undamped second-order charge interaction by Ewald and include self-images
 ///   in the analytic cell stress. An attached run needs a full NeighborList
 ///   covering neighbor_cutoff(). For open-shell clusters it must include
@@ -161,7 +161,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief SCC-DFTB2.
     /// @param sk_set Built-in set or imported SKF tables for closed-shell clusters.
     ///        ThreeOb covers neutral and ionic
-    ///        molecules and neutral closed-shell lattices at 0 K.
+    ///        molecules and neutral closed-shell lattices.
     /// @param boundary Cluster or lattice Hamiltonian. A Frame always carries
     ///        a Box, so the box alone cannot say whether the caller means a
     ///        crystal or a molecule in a large empty cell. A declared cell
@@ -171,7 +171,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless), >= 1.
     /// @param electronic_temperature Fermi temperature [K], finite and >= 0.
     ///        Molecular mio uses separate chemical potentials at fixed alpha
-    ///        and beta counts for open shells. Periodic mio at positive
+    ///        and beta counts for open shells. Periodic mio and ThreeOb at positive
     ///        temperature requires a closed shell and shares one chemical
     ///        potential across the mesh at fixed electron count.
     /// @throws std::invalid_argument for a value out of range or a combination

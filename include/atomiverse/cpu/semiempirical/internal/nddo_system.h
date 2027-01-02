@@ -15,6 +15,17 @@
 namespace ATV::cpu::semiempirical
 {
 
+constexpr bool is_mndo_or_pm3(ATV::semiempirical::SemiEmpiricalMethod method)
+{
+    using Method = ATV::semiempirical::SemiEmpiricalMethod;
+    return method == Method::MNDO || method == Method::PM3;
+}
+
+constexpr bool is_ionic_mndo_or_pm3(ATV::semiempirical::SemiEmpiricalMethod method, int charge)
+{
+    return charge != 0 && is_mndo_or_pm3(method);
+}
+
 struct NDDOAtom
 {
     int atomic_number = 0;
@@ -49,7 +60,7 @@ struct NDDOSystem
     /// @param charge        Molecular charge.
     /// @param multiplicity  Spin multiplicity M = 2S + 1 (>= 1).
     /// @param method        NDDO parameter table.
-    /// @param sto6g Use STO-6G conventions for AM1 on H, C, N and O.
+    /// @param sto6g Use STO-6G conventions for AM1, MNDO or PM3 on H, C, N and O.
     NDDOSystem(const cpu::Frame& frame, int charge, int multiplicity,
                ATV::semiempirical::SemiEmpiricalMethod method = ATV::semiempirical::SemiEmpiricalMethod::AM1,
                bool sto6g = false);

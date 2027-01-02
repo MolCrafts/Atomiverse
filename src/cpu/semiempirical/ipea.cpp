@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/ipea.cpp
-/// IPEA-xTB energy, analytic nuclear forces, and ΔSCC VIP/VEA (H/C/N/O/P/S).
+/// IPEA-xTB energy, analytic nuclear forces, and ΔSCC VIP/VEA (H/C/N/O/F/P/S/Cl).
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -65,7 +65,7 @@ const IpeaElement& element_row(int z)
             return kIpeaElement;
     }
     throw std::runtime_error("IPEA: unsupported element Z=" + std::to_string(z) +
-                             ". Use H/C/N/O/P/S or extend basis_data/ipea_tables.h.");
+                             ". Use H/C/N/O/F/P/S/Cl or extend basis_data/ipea_tables.h.");
 }
 
 double kshell(int la, int lb)

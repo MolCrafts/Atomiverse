@@ -754,7 +754,10 @@ PM3, DFTB0, GFN0 and GFN1.
 - **NDDO** — `AM1`, `RM1`, `MNDO` and `PM3`, with analytic nuclear forces from
   three-direction Cartesian derivatives of the pair integrals, contracted with
   the converged density. Convergence requires both the density and the energy
-  tolerance.
+  tolerance. For [MNDO and PM3 ions](../tutorial/ch17-semiempirical-am1.md#mndo-and-pm3-ions),
+  set the molecular charge in units of the elementary charge. For example,
+  use `MNDO(charge=1)` for ammonium or `PM3(charge=-1)` for methanoate.
+  Both require a closed-shell singlet. See the [backend limits](../roadmap/semiempirical.md).
 - **DFTB** — `DFTB0` (non-SCC), `DFTB2` (SCC) and `DFTB3` (third order) on the
   shipped Slater-Koster tables for H/C/N/O. [Molecular DFTB0](../tutorial/methods/semiempirical-dftb0.md)
   accepts mio-1-1 (default) and 3ob-3-1 for closed-shell molecules and ions. For neutral mio cells,
@@ -769,8 +772,10 @@ PM3, DFTB0, GFN0 and GFN1.
   use the cluster boundary and an integer `charge` that leaves an even electron
   count. Positive values remove electrons. At positive electronic temperature
   the forces follow the free energy. Periodic 3ob requires a neutral closed
-  shell and Γ at 0 K for energy, charges, analytic forces and cell stress. Use mio for open
-  shells or a k mesh. Additional capabilities include two-body D3 dispersion,
+  shell. At Γ or on a k mesh, set `electronic_temperature` in kelvin for
+  [Fermi occupations](../tutorial/methods/semiempirical-dftb2.md#electronic-temperature),
+  free energy, charges, analytic forces and cell stress. Use mio for open-shell
+  lattices at 0 K. Additional capabilities include two-body D3 dispersion,
   DFTB+U (forces by finite differences and cell stress at Γ), and
   [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
   through `DFTB2.td_casida(frame, n_states)`. For a closed-shell mio insulator,
@@ -801,6 +806,11 @@ PM3, DFTB0, GFN0 and GFN1.
   For a radical with one
   unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
   [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
+  IPEA accepts isolated H/C/N/O/F/P/S/Cl molecules. For the
+  [methyl halide singlets](../tutorial/methods/semiempirical-ipea-xtb.md#vertical-gaps-of-methyl-halides),
+  both ions are doublets at 300 K. The gaps use the parent geometry and the
+  affinity retains its sign. Energy, charges, forces and SCC diagnostics
+  describe the parent.
   For vertical gaps of a neutral doublet, use `atv.semiempirical.IPEA(multiplicity=2)`.
   Enable removal and addition independently with `set_compute_vip(True)` and
   `set_compute_vea(True)`. Both default to singlet ions. Pass

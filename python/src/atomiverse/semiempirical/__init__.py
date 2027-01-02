@@ -8,7 +8,11 @@ differential overlap* — and AM1, *Austin Model 1*, is one parameterization of
 it. The result costs far less than a Gaussian-basis Hartree-Fock solve and far
 more than a classical force field, and it is only as good as its fit.
 
-For closed-shell H/C/N/O molecules, pass ``IPEA()`` to
+For isolated H/C/N/O/F/P/S/Cl molecules, ``IPEA()`` defaults to a neutral
+singlet at 300 K. Enable ``set_compute_vip(True)`` and ``set_compute_vea(True)``
+for vertical ionization and signed electron affinity at fixed geometry.
+The energy, charges, forces and SCC diagnostics still describe the parent.
+For vibrational modes, pass the method to
 ``Hessian.set_evaluator``. The driver returns the Cartesian Hessian in eV/Å² and projected modes in cm⁻¹.
 
 For vertical singlet sticks of an isolated neutral closed-shell H/C/N/O molecule,

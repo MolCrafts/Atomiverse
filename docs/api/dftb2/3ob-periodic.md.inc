@@ -2,9 +2,11 @@
 
 Use a fully periodic cell of positive volume, with lattice vectors in
 columns. The 3ob Hamiltonian requires neutral closed-shell H/C/N/O with
-an even valence count at 0 K. The default is Γ alone. For a mesh,
-the electrons fill the lowest bands across all points using the point
-weights. Degenerate levels at the Fermi energy share the same filling.
+an even valence count. The default is Γ alone at 0 K. On a mesh at 0 K,
+electrons fill the lowest bands across all points using the point weights.
+Degenerate levels at the Fermi energy share the same filling. At positive
+[electronic temperature](#electronic-temperature), each charge update uses
+one Fermi level for the whole cell, both at Γ and on a mesh.
 Select `cluster` explicitly for an isolated molecule.
 
 ```python
@@ -45,6 +47,37 @@ water = atv.units.convert(frame, "electron")
 atomic = atv.Evaluate(units="electron")
 atomic.set_neighbor(atv.neighbor.NeighborList(30.0, 0.3))
 atomic.set_evaluator(method).run(water)
+```
+
+To see fractional occupations across the gap, use a high electronic
+temperature. The example below prints the count per cell in electrons,
+the entropy in units of \(k_B\) and the free energy in eV. The folded
+mesh keeps two points with weights 2/3 and 1/3. Changing the sampling
+clears the previous results.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+atoms = {
+    "atomic_number": np.array([6, 8], dtype=np.uint32),
+    "x": np.array([0.0, 1.15]),
+    "y": np.zeros(2),
+    "z": np.zeros(2),
+}
+frame = molpy.Frame({"atoms": atoms})
+frame.box = molpy.Box.ortho([4.25, 12.0, 12.0])
+frame.meta["units_style"] = "electronic"
+se = atv.semiempirical
+warm = se.DFTB2(se.DftbSkSet.threeob, electronic_temperature=20000.0)
+warm.set_convergence(1e-9)
+warm.set_max_iter(300)
+warm.set_ewald(10.0, 1e-15)
+for mesh in (se.MonkhorstPack(), se.MonkhorstPack((3, 1, 1))):
+    warm.set_k_points(mesh)
+    warm.calc_energy(frame)
+    print(warm.last_electron_count(), warm.last_entropy(), warm.last_energy())
 ```
 
 The standalone calls return forces in eV/Å and mechanical stress in

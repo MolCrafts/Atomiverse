@@ -400,19 +400,70 @@ class TestAM1:
                 atv.Evaluate().set_evaluator(method)
 
     @pytest.mark.parametrize("factory", [atv.semiempirical.MNDO, atv.semiempirical.PM3])
-    @pytest.mark.parametrize("identity", [{"charge": 1}, {"multiplicity": 3}])
-    def test_cpu_new_method_identity_rejected_before_scf(self, factory, identity) -> None:
+    @pytest.mark.parametrize(
+        "identity, message", [({"charge": 1}, "even electron count"), ({"multiplicity": 3}, "singlet")]
+    )
+    def test_cpu_new_method_identity_rejected_before_scf(self, factory, identity, message) -> None:
         """CPU stores identity in the ctor, then rejects unsupported preparation."""
         method = factory(**identity)
         for key, value in identity.items():
             assert getattr(method, key) == value
         frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
         frame.meta["energy"] = 123.0
-        with pytest.raises(ValueError, match="neutral closed-shell"):
+        with pytest.raises(ValueError, match=message):
             method.calc_energy(frame)
         assert not method.has_density()
         assert np.isnan(method.last_energy())
         assert frame.meta["energy"] == 123.0
+
+    @pytest.mark.parametrize("factory", [atv.semiempirical.MNDO, atv.semiempirical.PM3])
+    @pytest.mark.parametrize("charge", [1, -1])
+    def test_ion_standalone_and_mounted(self, factory, charge) -> None:
+        if charge == 1:
+            frame = _make_ch4_frame()
+            frame["atoms"]["atomic_number"][0] = 7  # ammonium
+            frame["atoms"]["mass"][0] = 14.007
+        else:
+            frame = _make_acetate_frame(with_bonds=False)
+        frame.meta["units_style"] = "metal"
+        n = len(frame["atoms"]["x"])
+        method = factory(charge=charge)
+        method.set_convergence(1e-10)
+        for key in ("fx", "fy", "fz"):
+            frame["atoms"][key] = np.full(n, 7.0)
+        energy = method.calc_energy(frame)
+        assert energy.converged and energy.total_energy_ev == frame.meta["energy"]
+        np.testing.assert_array_equal(energy.mulliken_charges, frame["atoms"]["charge"])
+        for key in ("fx", "fy", "fz"):
+            np.testing.assert_array_equal(frame["atoms"][key], np.full(n, 7.0))
+        forces = method.calc_forces(frame)
+        assert forces.shape == (n, 3) and np.isfinite(forces).all()
+        heat = method.last_heat_of_formation()
+        assert np.isfinite(heat)
+
+        def check_publication(current):
+            result = current.last_result()
+            assert result.converged and current.charge == charge
+            assert result.total_energy_ev == pytest.approx(energy.total_energy_ev, abs=1e-8)
+            assert current.last_energy() == pytest.approx(result.total_energy_ev, abs=1e-8)
+            assert frame.meta["energy"] == pytest.approx(result.total_energy_ev, abs=1e-8)
+            assert current.last_heat_of_formation() == pytest.approx(heat, abs=1e-8)
+            assert sum(result.mulliken_charges) == pytest.approx(charge, abs=1e-8)
+            np.testing.assert_allclose(result.mulliken_charges, frame["atoms"]["charge"], rtol=0, atol=1e-8)
+            np.testing.assert_allclose(result.forces_ev_a, forces.ravel(), rtol=0, atol=1e-7)
+            columns = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
+            np.testing.assert_allclose(columns, forces, rtol=0, atol=1e-7)
+
+        check_publication(method)
+        mounted = factory(charge=charge)
+        mounted.set_convergence(1e-10)
+        driver = atv.Evaluate(units="metal").set_evaluator(mounted)
+        for _ in range(2):
+            frame.meta["energy"] = 123.0
+            for key in ("charge", "fx", "fy", "fz"):
+                frame["atoms"][key][:] = 7.0
+            driver.run(frame)
+            check_publication(mounted)
 
     @pytest.mark.parametrize("factory", [atv.semiempirical.MNDO, atv.semiempirical.PM3])
     @pytest.mark.parametrize("identity", [{"charge": 1}, {"multiplicity": 3}])
@@ -694,6 +745,94 @@ class TestScfExhaustion:
         assert float(match.group(1)) > 1e-8
         assert math.isfinite(float(match.group(2)))
         assert np.isnan(method.last_energy())
+
+
+# AmberTools 26.0 SQM 19, sqm -O -i sqm.in -o sqm.out. Singlet, qm_theory and
+# qmcharge below, maxcyc=0, tight_p_conv=1, scfconv=1.d-10, itrmax=1000,
+# verbosity=4, printcharges=1. Total SCF energy and heat of formation in eV,
+# Mulliken charges rounded to 0.001 e. Negate "Forces on QM atoms" (gradients)
+# and divide by 23.061 kcal/mol per eV to obtain forces in eV/Angstrom.
+@pytest.mark.parametrize(
+    "factory, charge, energy, heat, charges, forces",
+    [
+        (
+            atv.semiempirical.MNDO,
+            +1,
+            -256.94719502,
+            7.18140672,
+            [0.061, 0.242, 0.246, 0.227, 0.223],
+            [
+                [-0.7969230085, -0.6667069165, 1.092608852],
+                [-0.2719669478, -0.0634738813, -0.1267944294],
+                [0.7928769539, 0.7310227584, -0.6261648955],
+                [-0.267467452, 0.5430477658, -0.059381374],
+                [0.5434804544, -0.5438897264, -0.2802681532],
+            ],
+        ),
+        (
+            atv.semiempirical.MNDO,
+            -1,
+            -787.08766869,
+            -4.10877188,
+            [0.342, -0.602, -0.663, -0.077],
+            [
+                [-3.1892000774, 2.869571333, 0.2894128966],
+                [4.859644599, -1.5847551743, 0.0118329464],
+                [-1.5194468001, -0.5712317054, -0.1776203261],
+                [-0.1509977214, -0.7135844533, -0.1236255169],
+            ],
+        ),
+        (
+            atv.semiempirical.PM3,
+            +1,
+            -217.07838005,
+            6.76597619,
+            [0.929, 0.023, 0.027, 0.012, 0.009],
+            [
+                [-0.675947475, -0.5709585282, 0.8825519364],
+                [-1.0236390625, -0.7917879867, -0.7596330723],
+                [1.3844303558, 1.347754617, -1.2529867557],
+                [0.4374406932, -0.1079446737, 0.6618548969],
+                [-0.1222845114, 0.1229365717, 0.4682129948],
+            ],
+        ),
+        (
+            atv.semiempirical.PM3,
+            -1,
+            -722.48934262,
+            -4.6666888,
+            [0.388, -0.638, -0.701, -0.049],
+            [
+                [-2.597011792, 2.2195279192, 0.2663455833],
+                [2.8416905024, -0.9243778358, -0.0252289786],
+                [-0.3879568744, -1.1565325463, -0.1054323896],
+                [0.1432781639, -0.1386175371, -0.1356842151],
+            ],
+        ),
+    ],
+)
+def test_sqm_ion_results_in_metal_units(factory, charge, energy, heat, charges, forces):
+    if charge == 1:
+        frame = _gfn_frame(
+            [7, 1, 1, 1, 1],
+            np.array([[0, 0, 0], [0.62, 0.60, 0.56], [-0.59, -0.61, 0.63], [-0.62, 0.54, -0.59], [0.55, -0.58, -0.61]]),
+        )
+    else:
+        frame = _gfn_frame(
+            [6, 8, 8, 1], np.array([[0, 0, 0], [1.22, 0.08, 0.03], [-0.61, 1.12, -0.04], [-0.58, -0.94, 0.08]])
+        )
+    frame.meta["units_style"] = "metal"
+    method = factory(charge=charge)
+    method.set_convergence(1e-10, 1e-11)
+    actual = method.calc_forces(frame)
+    result = method.last_result()
+    assert result.converged
+    assert result.total_energy_ev == pytest.approx(energy, abs=0.001)
+    assert method.last_heat_of_formation() == pytest.approx(heat, abs=0.001)
+    assert sum(result.mulliken_charges) == pytest.approx(charge, abs=1e-8)
+    np.testing.assert_allclose(result.mulliken_charges, charges, rtol=0, atol=0.0006)
+    np.testing.assert_allclose(actual, forces, rtol=0, atol=0.002)
+    np.testing.assert_allclose(result.forces_ev_a, np.ravel(forces), rtol=0, atol=0.002)
 
 
 # ── Mulliken parity with AmberTools SQM on a 71-atom molecule ────────
@@ -1363,16 +1502,23 @@ class TestIPEA:
             method.calc_energy(h)
         assert np.isnan(method.last_vip())
 
+    @pytest.mark.parametrize("z,distance", [(9, 0.93), (17, 1.28)])
+    def test_hydrogen_halide_vertical_gaps(self, z, distance):
+        frame = _gfn_frame([1, z], np.array([[0.0, 0.0, 0.0], [distance, 0.0, 0.0]]))
+        method = atv.semiempirical.IPEA()
+        method.set_compute_vip(True)
+        method.set_compute_vea(True, daughter_multiplicity=2)
+        forces = method.calc_forces(frame)
+        assert (method.vip_multiplicity, method.vea_multiplicity) == (2, 2)
+        assert np.isfinite([method.last_vip(), method.last_vea()]).all()
+        assert forces.shape == (2, 3)
+        assert np.isfinite(forces).all()
+        assert frame.meta["energy"] == method.last_energy()
+        np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+
     def test_single_point_rejects_unsupported_species(self):
-        frame = molpy.Frame()
-        frame.meta["units_style"] = "electronic"
-        frame.box = molpy.Box.cube(20.0)
-        atoms = molpy.Block()
-        for axis in "xyz":
-            atoms.insert(axis, np.zeros(1))
-        atoms.insert("atomic_number", np.array([9], dtype=np.uint32))
-        frame["atoms"] = atoms
-        with pytest.raises(RuntimeError, match="unsupported element Z=9"):
+        frame = _gfn_frame([10], np.zeros((1, 3)))
+        with pytest.raises(RuntimeError, match=r"unsupported element Z=10.*Use H/C/N/O/F/P/S/Cl"):
             atv.single_point(frame, atv.semiempirical.IPEA())
 
 

@@ -10,8 +10,9 @@ namespace ATV::cpu::semiempirical
 using internal::dftb2::ScfPotential;
 using internal::dftb2::ScfTerms;
 
-DFTB2::Workspace::PackedBlochSpace::PackedBlochSpace(internal::Dftb3KMesh& mesh, int orbitals)
-    : mesh_(mesh), half_shift_(orbitals)
+DFTB2::Workspace::PackedBlochSpace::PackedBlochSpace(internal::Dftb3KMesh& mesh, int orbitals,
+                                                     internal::Dftb2Filling* thermal)
+    : mesh_(mesh), thermal_(thermal), half_shift_(orbitals)
 {
     mesh_.factor();
 }
@@ -20,7 +21,7 @@ void DFTB2::Workspace::PackedBlochSpace::solve(const ScfPotential& v, ScfTerms /
 {
     for (std::size_t i = 0; i < half_shift_.size(); ++i)
         half_shift_[i] = 0.5 * units::kEvInHartree * v.alpha[i];
-    mesh_.solve(half_shift_);
+    mesh_.solve(half_shift_, thermal_);
 }
 
 void DFTB2::Workspace::PackedBlochSpace::populations(std::vector<double>& alpha, std::vector<double>& /*beta*/)
@@ -30,7 +31,10 @@ void DFTB2::Workspace::PackedBlochSpace::populations(std::vector<double>& alpha,
 
 double DFTB2::Workspace::PackedBlochSpace::core_energy() const { return mesh_.band_energy() * units::kHartreeInEv; }
 
-double DFTB2::Workspace::PackedBlochSpace::band_energy() const { return mesh_.eigenvalue_sum() * units::kHartreeInEv; }
+double DFTB2::Workspace::PackedBlochSpace::band_energy() const
+{
+    return thermal_ ? thermal_->band_energy() : mesh_.eigenvalue_sum() * units::kHartreeInEv;
+}
 
 void DFTB2::Workspace::PackedBlochSpace::prepare_gradient(const ScfPotential& v, ScfTerms /*terms*/)
 {
