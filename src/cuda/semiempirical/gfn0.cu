@@ -2,7 +2,6 @@
 /// @brief Single-pass GFN0 with separate Hamiltonian and D4 response solves.
 #include "../../cpu/semiempirical/gfn0_basis.h"
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/path/internal/compensated_sum.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/internal/dftd4_tables.h"
 #include "atomiverse/cuda/device/allocation.cuh"
@@ -34,8 +33,7 @@ struct System
 {
     int n, m, charge, occupied;
     double *xyz, *grad, *energy, *cn, *dc;
-    double *j, *eeq, *q, *adj, *jd, *qd, *ad;
-    double origin;
+    double *j, *q, *adj, *jd, *qd, *ad;
     double *h, *overlap, *p, *w, *eps;
     int *error, *partners, *counts, *first_ao;
     double cutoff2;
@@ -167,12 +165,6 @@ struct GFN0::Workspace
         s.n = n;
         s.m = m;
         s.charge = charge;
-        // Subtract a constant multiple of S before orthogonalization.
-        // The mean atomic level centers the orbital energies near zero
-        // without changing the occupied subspace.
-        s.origin = 0.;
-        for (const auto& orbital : basis_set)
-            s.origin += orbital.self_e / m;
         s.occupied = static_cast<int>(electrons / 2);
         list = ctx.runtime.md.pair_list;
         if (!list || list->num_clusters != (n + kNeighborClusterSize - 1) / kNeighborClusterSize)
@@ -209,14 +201,14 @@ struct GFN0::Workspace
         s.eps = allocate<double>(std::max(m, projection_steps + 2));
         s.error = allocate<int>(1);
         ATV_CUDA_CHECK(cudaMemsetAsync(s.error, 0, sizeof(int), stream));
-        for (auto* ptr : {&s.j, &s.jd, &s.eeq})
+        for (auto* ptr : {&s.j, &s.jd})
             *ptr = allocate<double>(d * d);
         for (auto* ptr : {&s.q, &s.qd, &s.adj, &s.ad})
             *ptr = allocate<double>(d);
         for (auto* ptr : {&s.h, &s.overlap, &s.p, &s.w})
             *ptr = allocate<double>(m * m);
-        double* pointers[] = {s.j, s.jd, s.q, s.qd, s.adj, s.ad, s.overlap, s.eps};
-        batch = allocate(8, pointers);
+        double* pointers[] = {s.j, s.jd, s.q, s.qd, s.adj, s.ad, s.overlap};
+        batch = allocate(7, pointers);
         pivots = allocate<int>(2 * d);
         // Two LU, one Cholesky, two eigensolver words and a retry flag.
         info = allocate<int>(6);
@@ -283,9 +275,10 @@ struct GFN0::Workspace
             ATV_CUDA_CHECK(fallback.launch(stream));
         }
         // After a retry form U_occ U_occ^T from the sorted eigenvectors.
+        normalize_orbitals<<<s.occupied, 256, 0, stream>>>(s, retry);
         square(s.occupied);
         spin_density<<<grid, 256, 0, stream>>>(s, retry);
-        // W = (F - origin I) P in the orthogonal basis.
+        // W = F P in the orthogonal basis.
         const double scale = kXtbEvInHartree;
         library(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, m, m, m, &scale, s.h, m, s.p, m, &zero, s.w, m));
         band_energy<<<grid_size(m), 256, 0, stream>>>(s);
@@ -293,32 +286,17 @@ struct GFN0::Workspace
 
     // Two independent indefinite bordered systems in a single pivoted batch.
     // getrs returns only argument validation on host. LU status stays on device.
-    void solve(bool response, cudaStream_t stream) const
+    void solve(bool response) const
     {
         int d = s.n + 1;
         if (!response)
         {
-            ATV_CUDA_CHECK(cudaMemcpyAsync(s.eeq, s.j, d * d * sizeof(double), cudaMemcpyDeviceToDevice, stream));
             library(cublasDgetrfBatched(blas, d, batch, d, pivots, info, 2));
-        }
-        else
-        {
-            // H is no longer needed after the orbital force contraction.
-            ATV_CUDA_CHECK(cudaMemcpyAsync(s.h, s.adj, d * sizeof(double), cudaMemcpyDeviceToDevice, stream));
         }
         int argument = 0;
         library(cublasDgetrsBatched(blas, CUBLAS_OP_N, d, 1, batch, d, pivots, batch + (response ? 4 : 2), d, &argument,
                                     2));
         library(argument);
-
-        // Refine both the Hamiltonian charges and their adjoint against
-        // the unfactored matrix, using the same pivoted LU.
-        double* solution = response ? s.adj : s.q;
-        eeq_residual<<<d, 128, 0, stream>>>(s, pair, solution, response);
-        library(cublasDgetrsBatched(blas, CUBLAS_OP_N, d, 1, batch, d, pivots, batch + 7, d, &argument, 1));
-        library(argument);
-        const double unit = 1.;
-        library(cublasDaxpy(blas, d, &unit, s.eps, 1, solution, 1));
     }
 
     template <bool Grad>
@@ -340,7 +318,7 @@ struct GFN0::Workspace
         geometry<<<blocks, 128, 0, stream>>>(s, frame, box, species);
         pair_setup<<<rows, 128, 0, stream>>>(s, pair, *list);
         d4_setup<<<rows, 128, 0, stream>>>(s, d4);
-        solve(false, stream);
+        solve(false);
         pair_energy<Grad><<<rows, 128, 0, stream>>>(s, pair, info);
         d4_weights<Grad><<<blocks, 128, 0, stream>>>(s, d4);
         d4_energy<Grad><<<rows, 128, 0, stream>>>(s, d4, table);
@@ -354,9 +332,6 @@ struct GFN0::Workspace
         };
         triangular(s.h, CUBLAS_SIDE_LEFT, CUBLAS_OP_N);
         triangular(s.h, CUBLAS_SIDE_RIGHT, CUBLAS_OP_T);
-        // Form the occupied projector directly even for small systems.
-        // Roundoff in individual eigenvectors can overwhelm weak couplings
-        // that enter the overlap derivative along a nearly planar axis.
         project(stream);
         if constexpr (Grad)
         {
@@ -366,7 +341,7 @@ struct GFN0::Workspace
                 triangular(matrix, CUBLAS_SIDE_RIGHT, CUBLAS_OP_N);
             }
             ao_pairs<true><<<orbitals_grid, 128, 0, stream>>>(s, ao);
-            solve(true, stream);
+            solve(true);
             pair_response<<<rows, 128, 0, stream>>>(s, pair);
             d4_response<<<rows, 128, 0, stream>>>(s, d4);
         }

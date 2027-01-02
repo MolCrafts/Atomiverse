@@ -2,9 +2,9 @@
 /// @brief Trace-correcting purification for the closed-shell density.
 #pragma once
 
-// Niklasson, Phys. Rev. B 66, 155115 (2002). As in the NDDO spin solver,
-// Niklasson SP2 needs only the occupied projector. cuBLAS forms the symmetric
-// squares for all sizes, including matrices larger than shared memory.
+// Niklasson, Phys. Rev. B 66, 155115 (2002). SP2 needs only the occupied
+// projector. cuBLAS forms the symmetric squares for all sizes, including
+// matrices larger than shared memory.
 // A fixed budget bounds the product cost. A narrow or vanishing gap
 // can exhaust it, in which case the device diagonalizes F instead.
 constexpr int projection_steps = 36;
@@ -75,6 +75,27 @@ __global__ void choose_solver(System s, int* info, cudaGraphConditionalHandle ha
         cudaGraphSetConditional(handle, static_cast<unsigned>(info[2]));
 }
 
+// The Jacobi rotations of a retry let the norms of the eigenvectors drift
+// by about 1e-13, which would scale the density and all its forces.
+__global__ void normalize_orbitals(System s, const int* retry)
+{
+    if (!*retry)
+        return;
+    double* u = s.p + blockIdx.x * s.m;
+    double sum = 0;
+    for (int row = threadIdx.x; row < s.m; row += blockDim.x)
+        sum += u[row] * u[row];
+    using Reduce = cub::BlockReduce<double, 256>;
+    __shared__ Reduce::TempStorage temp;
+    __shared__ double scale;
+    const double norm2 = Reduce(temp).Sum(sum);
+    if (!threadIdx.x)
+        scale = 1 / sqrt(norm2);
+    __syncthreads();
+    for (int row = threadIdx.x; row < s.m; row += blockDim.x)
+        u[row] *= scale;
+}
+
 __global__ void spin_density(System s, const int* retry)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
@@ -91,6 +112,6 @@ __global__ void band_energy(System s)
     if (i < s.m)
     {
         const int ii = i * (s.m + 1);
-        atomicAdd(s.energy, s.w[ii] + s.origin * kXtbEvInHartree * s.p[ii]);
+        atomicAdd(s.energy, s.w[ii]);
     }
 }

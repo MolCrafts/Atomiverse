@@ -111,7 +111,7 @@ __global__ void ao_pairs(System s, const Orbital* ao)
             else
             {
                 s.overlap[ij] = s.overlap[ji] = mu == nu ? 1.0 : 0.0;
-                s.h[ij] = s.h[ji] = mu == nu ? u.level(s) - s.origin : 0.0;
+                s.h[ij] = s.h[ji] = mu == nu ? u.level(s) : 0.0;
             }
         }
         return;
@@ -160,7 +160,7 @@ __global__ void ao_pairs(System s, const Orbital* ao)
     {
         const double pij = s.p[ij] * kXtbEvInHartree;
         // The symmetric derivative sees only the symmetric part of W.
-        const double pulay = 2.0 * ((hav * poly - s.origin) * pij - 0.5 * (s.w[ij] + s.w[ji]));
+        const double pulay = 2.0 * (hav * poly * pij - 0.5 * (s.w[ij] + s.w[ji]));
         // Differentiate the product directly, including at polynomial zeros.
         const double radial = 2.0 * hav * pij * overlap;
         for (int k = 0; k < 3; ++k)
@@ -176,6 +176,6 @@ __global__ void ao_pairs(System s, const Orbital* ao)
     else
     {
         s.overlap[ij] = s.overlap[ji] = overlap;
-        s.h[ij] = s.h[ji] = (hav * poly - s.origin) * overlap;
+        s.h[ij] = s.h[ji] = hav * poly * overlap;
     }
 }

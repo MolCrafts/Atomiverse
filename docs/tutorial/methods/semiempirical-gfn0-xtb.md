@@ -276,10 +276,6 @@ band energy + classical terms, with static element tables in
 `basis_data/gfn0_tables.h`.
 Unsupported \(Z\) throws.
 
-For nearly neutral sites, cancellation in the constrained EEQ solve can
-hide significant digits. One refinement solves \(J\,\delta q=x-Jq\)
-with the same LU factors. A compensated sum keeps the small residual.
-
 For a closed shell on CUDA, only the occupied subspace is needed. With
 \(S=LL^T\) and \(F=L^{-1}HL^{-T}\), CUDA forms its projector \(X\) by
 trace-correcting purification (Niklasson, Phys. Rev. B **66**, 155115, 2002).
@@ -288,24 +284,10 @@ uses \(2X-X^2\) to raise it. Near the target the two steps alternate.
 After 36 steps the device checks that the trace differs from the
 occupied count by at most \(10^{-10}\) and every entry of \(X^2-X\)
 is within \(2\times10^{-14}\) of zero. If either check fails, the device
-diagonalizes \(F\) and forms \(X\) from the lowest occupied orbitals.
+diagonalizes \(F\) and forms \(X\) from the lowest occupied orbitals. This
+happens when the gap between the occupied and empty levels is narrow.
 The band energy is \(2\,\mathrm{tr}(FX)\). Transforming \(2X\) and \(2FX\)
 back to the original basis gives the two density matrices for the forces.
-
-This direct projector preserves weak couplings, for example between a
-water molecule and a distant molecule just outside its plane. On the CPU,
-which also reports the orbital spectrum, a nearly isolated orbital \(i\)
-can instead use the off-site part of \(HC=SC\varepsilon\),
-
-\[
-(\varepsilon_m-H_{ii})C_{im} =
-\sum_{j\ne i}(H_{ij}-\varepsilon_m S_{ij}) C_{jm}.
-\]
-
-For a closed shell with a gap, subtracting the on-site occupation times
-\(SCC^T=I\) leaves off-diagonal densities unchanged. Only levels across
-the gap then require division by \(\varepsilon_m-H_{ii}\). This avoids
-taking small force components from the difference of large orbital terms.
 
 **Coordination number** (Pyykkö radii, \(k_{\mathrm{CN}}=7.5\), cut at
 \(\mathrm{CN}_{\max}=8\)):

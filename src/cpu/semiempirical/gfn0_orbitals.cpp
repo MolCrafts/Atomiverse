@@ -16,99 +16,6 @@ namespace ATV::cpu::semiempirical
 namespace
 {
 constexpr int kDensityBlock = 128;
-
-// Form the lower triangle of C diag(weight) C^T. Group columns by sign
-// since occupied levels can have either sign. Leave the original upper
-// triangle intact for the weak-coupling calculation.
-void density_lower(const linalg::RealMatrix& C, int n_occ, auto weight, double* scaled, linalg::RealMatrix& result)
-{
-    const int n = static_cast<int>(C.shape(0));
-    for (int first = 0; first < n_occ;)
-    {
-        const bool negative = weight(first) < 0;
-        int count = 0;
-        while (count < kDensityBlock && first + count < n_occ && (weight(first + count) < 0) == negative)
-        {
-            const double scale = std::sqrt(std::abs(weight(first + count)));
-            for (int i = 0; i < n; ++i)
-                scaled[count * n + i] = scale * C(i, first + count);
-            ++count;
-        }
-        linalg::internal::syrk_lower('N', n, count, negative ? -1. : 1., scaled, n, first ? 1. : 0., result.data(), n);
-        first += count;
-    }
-}
-
-// An almost isolated AO (e.g. a p orbital normal to a molecular plane)
-// has tiny off-diagonal densities, yet their overlap derivatives can be
-// large. Reconstruct those entries from the small couplings themselves
-// so that absolute errors in individual eigenvectors do not set the force.
-void weak_densities(const linalg::GeneralizedEigenSolver& solver, int n_occ, const double* level, double* work,
-                    linalg::RealMatrix& P, linalg::RealMatrix& W)
-{
-    using basis_data::kXtbEvInHartree;
-    const auto& eps = solver.eigenvalues();
-    const auto& C = solver.eigenvectors();
-    const int n = static_cast<int>(eps.size());
-    double* p = work;
-    double* w = work + n;
-    for (int i = 0; i < n; ++i)
-    {
-        const double h = level[i];
-        const double below = h - eps(n_occ - 1);
-        const double above = eps(n_occ) - h;
-        const double f = below < above ? 2. : 0.;
-        // Bound the row norm of (H - eps S)/(eps - h) across the gap.
-        // Use this form only if it reduces sensitivity to eigenvector
-        // errors by at least one order of magnitude. Keep all couplings.
-        const double distance = std::max(below, above);
-        const double limit = 0.1 * distance;
-        double bound = 0.;
-        for (int j = 0; j < n && bound < limit; ++j)
-        {
-            if (i == j)
-                continue;
-            const auto [a, b] = std::minmax(i, j);
-            bound += std::abs(P(a, b) - h * W(a, b)) + distance * std::abs(W(a, b));
-        }
-        if (bound >= limit)
-            continue;
-        std::fill_n(work, 2 * n, 0.);
-        for (int m = 0; m < n && bound > 0.; ++m)
-        {
-            double offset = 0.;
-            double residual = 0.;
-            for (int j = 0; j < n; ++j)
-            {
-                if (i == j)
-                    continue;
-                const auto [a, b] = std::minmax(i, j);
-                const double sij = W(a, b);
-                offset += sij * C(j, m);
-                residual += (P(a, b) - eps(m) * sij) * C(j, m);
-            }
-            // HC = SC eps gives residual = (eps_m - h) C_im.
-            // Subtract f times row i of S C C^T = I from P. The
-            // divided difference vanishes on the same side of the gap.
-            const double occ = m < n_occ ? 2. : 0.;
-            const double pm = (occ == f ? 0. : (occ - f) * residual / (eps(m) - h)) - f * offset;
-            const double wm = (h * pm + occ * residual) * kXtbEvInHartree;
-            for (int j = 0; j < n; ++j)
-            {
-                p[j] += pm * C(j, m);
-                w[j] += wm * C(j, m);
-            }
-        }
-        for (int j = 0; j < n; ++j)
-        {
-            if (i == j)
-                continue;
-            const auto [a, b] = std::minmax(i, j);
-            P(b, a) = p[j];
-            W(b, a) = w[j];
-        }
-    }
-}
 } // namespace
 
 double GFN0::last_homo_lumo_gap() const
@@ -136,7 +43,8 @@ void GFN0::Basis::prepare_orbitals(GFN0& method, std::size_t n)
     // Up to nine orbitals (s, p and d) per atom, even after a change of species.
     method.orbital_energies_.reserve(9 * n);
     method.occupations_.reserve(9 * n);
-    method.scaled_.resize(9 * n * (1 + std::min<std::size_t>(9 * n, kDensityBlock)));
+    if (width_ha > 0.)
+        method.scaled_.resize(9 * n * std::min<std::size_t>(9 * n, kDensityBlock));
 }
 
 // Sum occupied levels [Eh]. For forces, replace H and S by the density
@@ -175,24 +83,37 @@ double GFN0::Basis::band_energy(GFN0& method, internal::Gfn0Filling filling, boo
     if (!want_grad)
         return e_ha;
 
-    // Keep the on-site energies and the strict upper triangles of H
-    // and S. The gradient uses only the lower triangles of P and W.
-    auto* level = method.scaled_.data();
-    auto* scaled = level + nao;
-    const bool gapped =
-        width_ha == 0 && filling.pairs() == n_occ && n_occ > 0 && n_occ < nao && eps(n_occ - 1) < eps(n_occ);
-    if (gapped)
-    {
-        for (int i = 0; i < nao; ++i)
-            level[i] = H(i, i);
-    }
-    auto& P = H;
+    // H and S are dead after diagonalization. Reuse their storage for
+    // C_occ diag(f eps in Hartree) and its product W with C_occ^T.
+    auto& weighted = H;
     auto& W = S;
-    density_lower(C, n_occ, [&](int o) { return occ[o] * eps(o) * kXtbEvInHartree; }, scaled, W);
+    for (int o = 0; o < n_occ; ++o)
+    {
+        const double weight = occ[o] * eps(o) * kXtbEvInHartree;
+        for (int mu = 0; mu < nao; ++mu)
+            weighted(mu, o) = weight * C(mu, o);
+    }
+    linalg::internal::gemm('N', 'T', nao, nao, n_occ, 1.0, weighted.data(), nao, C.data(), nao, 0.0, W.data(), nao);
+    // The gradient reads only P(mu, nu) for nu <= mu. Once W is complete,
+    // overwrite the weighted coefficients with that triangle of C diag(f) C^T.
+    auto& P = H;
     // The occupation response cancels d(TS) at fixed spin counts. Both
     // densities therefore use the same f, including the virtual tails.
     if (width_ha > 0)
-        density_lower(C, n_occ, [&](int o) { return occ[o]; }, scaled, P);
+    {
+        for (int first = 0; first < n_occ; first += kDensityBlock)
+        {
+            const int count = std::min(kDensityBlock, n_occ - first);
+            for (int j = 0; j < count; ++j)
+            {
+                const double weight = std::sqrt(occ[first + j]);
+                for (int mu = 0; mu < nao; ++mu)
+                    method.scaled_[j * nao + mu] = weight * C(mu, first + j);
+            }
+            linalg::internal::syrk_lower('N', nao, count, 1., method.scaled_.data(), nao, first ? 1. : 0., P.data(),
+                                         nao);
+        }
+    }
     else
     {
         const int pairs = filling.pairs();
@@ -204,8 +125,6 @@ double GFN0::Basis::band_energy(GFN0& method, internal::Gfn0Filling filling, boo
                                          P.data(), nao);
         }
     }
-    if (gapped)
-        weak_densities(solver, n_occ, level, scaled, P, W);
     return e_ha;
 }
 

@@ -1,7 +1,6 @@
 /// @file src/cpu/semiempirical/gfn0.cpp
 /// @brief GFN0-xTB evaluation, charge equilibration and analytic gradient (Pracht 2019).
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/path/internal/compensated_sum.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/frame/internal/open_positions.h"
@@ -57,37 +56,12 @@ void GFN0::Basis::shell_pairs(const Rows& rows, const Gfn0Shell& u, Visit visit)
     }
 }
 
-// J is symmetric. Both the charges and the band adjoint enter small
-// force differences, so correct both solves with a compensated residual.
-// Neither solve overlaps the density contraction that uses scaled_.
-void GFN0::Basis::refine_eeq(GFN0& method, const double* rhs, double* solution) const
-{
-    const int ndim = static_cast<int>(eeq.shape(0));
-    auto* correction = method.scaled_.data();
-    for (int i = 0; i < ndim; ++i)
-    {
-        ATV::path::internal::CompensatedSum residual{rhs[i], 0.};
-        for (int j = 0; j < ndim; ++j)
-        {
-            const double product = eeq(j, i) * solution[j];
-            residual += -product;
-            residual += std::fma(-eeq(j, i), solution[j], product);
-        }
-        correction[i] = residual.high;
-    }
-    if (cxxlapack::getrs('N', ndim, 1, method.eeq_lu_.data(), ndim, method.eeq_pivots_.data(), correction, ndim) != 0)
-        throw std::runtime_error("GFN0: EEQ refinement failed");
-    for (int i = 0; i < ndim; ++i)
-        solution[i] += correction[i];
-}
-
 double GFN0::Basis::eeq_charges(GFN0& method, const Rows& rows, bool want_grad)
 {
     const int n_at = static_cast<int>(elements.size());
     auto& qat = method.mutable_charges_();
     const int ndim = n_at + 1;
-    auto& J = eeq;
-    J.resize({elements.size() + 1, elements.size() + 1});
+    linalg::RealMatrix J = xt::zeros<double>({ndim, ndim});
     linalg::RealVector x = xt::zeros<double>({ndim});
     for (int i = 0; i < n_at; ++i)
     {
@@ -115,16 +89,13 @@ double GFN0::Basis::eeq_charges(GFN0& method, const Rows& rows, bool want_grad)
     linalg::RealVector q = x;
     if (cxxlapack::gesv(ndim, 1, method.eeq_lu_.data(), ndim, method.eeq_pivots_.data(), q.data(), ndim) != 0)
         throw std::runtime_error("GFN0: singular EEQ matrix");
-    refine_eeq(method, x.data(), q.data());
     qat.resize(static_cast<std::size_t>(n_at));
-    double e_ies = 0.;
+    for (int i = 0; i < n_at; ++i)
+        qat[static_cast<std::size_t>(i)] = q(i);
+    linalg::RealVector Jq = xt::linalg::dot(J, q);
+    double e_ies = 0;
     for (int i = 0; i < ndim; ++i)
-    {
-        if (i < n_at)
-            qat[i] = q(i);
-        // At stationarity Jq = x, including the charge constraint.
-        e_ies -= .5 * q(i) * x(i);
-    }
+        e_ies += q(i) * (0.5 * Jq(i) - x(i));
     return e_ies;
 }
 
@@ -198,12 +169,6 @@ double GFN0::Basis::eht_energy(GFN0& method, const Rows& rows, internal::Gfn0Fil
     const auto& P = H;
     const auto& W = S;
 
-    // Reflection through a molecular plane makes the normal force zero.
-    // An eigensolver may mix the two reflection parities by roundoff.
-    std::array<bool, 3> planar{};
-    for (int k = 0; k < 3; ++k)
-        planar[k] = std::ranges::all_of(xyz, [&](const Grad3& r) { return r[k] == xyz.front()[k]; });
-
     // Each pair contributes to both atoms. Reduce the Cartesian, CN and
     // charge derivatives together before the single EEQ adjoint solve.
     const auto n = static_cast<std::size_t>(n_at);
@@ -251,7 +216,7 @@ double GFN0::Basis::eht_energy(GFN0& method, const Rows& rows, internal::Gfn0Fil
                         const double radial = 2 * hav * ps * poly.slope / r;
                         for (int k = 0; k < 3; ++k)
                         {
-                            const double component = planar[k] ? 0. : pair[k] + radial * d[k];
+                            const double component = pair[k] + radial * d[k];
                             direct[3 * u.atom + k] += component;
                             direct[3 * v.atom + k] -= component;
                         }
@@ -266,11 +231,8 @@ double GFN0::Basis::eht_energy(GFN0& method, const Rows& rows, internal::Gfn0Fil
     // J q = x, so dE/dq · dq = -lambda^T (dJ q - dx). The constraint
     // multiplier has zero energy sensitivity. Reuse the charge solve's LU.
     const int ndim = n_at + 1;
-    auto* rhs = method.scaled_.data() + ndim;
-    std::copy_n(dHdq, ndim, rhs);
     if (cxxlapack::getrs('T', ndim, 1, method.eeq_lu_.data(), ndim, method.eeq_pivots_.data(), dHdq, ndim) != 0)
         throw std::runtime_error("GFN0: EEQ adjoint solve failed");
-    refine_eeq(method, rhs, dHdq);
     for (int moved = 0; moved < n_at; ++moved)
     {
         for (int k = 0; k < 3; ++k)
@@ -295,7 +257,6 @@ void GFN0::initialize_(const Frame& frame)
     eeq_pivots_.resize(n + 1);
     basis_ = std::make_shared<Basis>();
     mutable_charges_().reserve(n);
-    basis_->eeq.resize({n + 1, n + 1});
     basis_->cn.resize(n);
     basis_->cap.resize(n);
     basis_->dxdcn.resize(n);
@@ -303,7 +264,6 @@ void GFN0::initialize_(const Frame& frame)
     basis_->seen.resize(n);
     basis_->partners.resize(n * (n - 1));
     basis_->xyz.resize(n);
-    basis_->wraps.reserve(n);
     basis_->grad.reserve(n);
     basis_->prepare_elements(n);
     basis_->prepare_orbitals(*this, n);
@@ -311,38 +271,6 @@ void GFN0::initialize_(const Frame& frame)
     gradient_.resize(3 * n);
     cn_gradient_.resize(n);
     lambda_.resize(n + 1);
-}
-
-// Wrapping a small negative coordinate into a large cell loses low bits
-// that cannot be recovered by adding the image vector to the stored value.
-void GFN0::before_neighbor_wrap(const Frame& frame) const
-{
-    if (!basis_ || basis_->qm)
-        return;
-    auto& wraps = basis_->wraps;
-    wraps.clear();
-    const auto tags = frame.span(kAtom_tag);
-    const auto x = frame.span(kAtom_x);
-    const auto y = frame.span(kAtom_y);
-    const auto z = frame.span(kAtom_z);
-    const auto image = frame.span(kAtom_image);
-    for (int i = 0; i < frame.nlocal(); ++i)
-    {
-        const std::array flags{image(i, 0), image(i, 1), image(i, 2)};
-        auto shifted = flags;
-        Basis::Grad3 point{x[i], y[i], z[i]};
-        frame.box.wrap_into(point[0], point[1], point[2], shifted.data());
-        if (flags != shifted)
-        {
-            wraps.push_back({tags[i],
-                             {x[i], y[i], z[i]},
-                             {static_cast<StorageReal>(point[0]), static_cast<StorageReal>(point[1]),
-                              static_cast<StorageReal>(point[2])},
-                             flags,
-                             shifted});
-        }
-    }
-    std::ranges::sort(wraps, {}, &Basis::Wrap::tag);
 }
 
 void GFN0::launch(const LaunchContext& ctx)
@@ -364,6 +292,7 @@ void GFN0::launch(const LaunchContext& ctx)
 
 void GFN0::compute_(Frame& f, const LaunchContext& ctx, bool do_f)
 {
+    const cpu::internal::OpenPositions open(f);
     const int n_at = f.nlocal();
     if (n_at < 1)
         throw std::invalid_argument("GFN0: empty frame");
@@ -382,37 +311,8 @@ void GFN0::compute_(Frame& f, const LaunchContext& ctx, bool do_f)
     auto& w = *basis_;
     w.numbers.assign(type.data(), type.data() + n_at);
     w.xyz.resize(n_at);
-    {
-        const cpu::internal::OpenPositions open(f);
-        for (int i = 0; i < n_at; ++i)
-            w.xyz[i] = {x[i] * kAatoau, y[i] * kAatoau, z[i] * kAatoau};
-    }
-    if (!w.wraps.empty())
-    {
-        const auto& input = std::as_const(ctx.frame);
-        const auto tags = input.span(kAtom_tag);
-        const auto image = input.span(kAtom_image);
-        const auto source_x = input.span(kAtom_x);
-        const auto source_y = input.span(kAtom_y);
-        const auto source_z = input.span(kAtom_z);
-        const auto* parent = ctx.runtime.exec.inherited_units;
-        const auto& source = parent ? *parent : ctx.runtime.units;
-        const double angstrom =
-            units::convert(1., source.physical().length(), units::PhysicalUnits::from_style("electronic").length());
-        for (int i = 0; i < n_at; ++i)
-        {
-            // Sorting can move a row and integration can change its coordinates.
-            const auto it = std::ranges::lower_bound(w.wraps, tags[i], {}, &Basis::Wrap::tag);
-            if (it != w.wraps.end() && it->tag == tags[i] &&
-                it->wrapped == std::array{source_x[i], source_y[i], source_z[i]} &&
-                it->wrapped_image == std::array{image(i, 0), image(i, 1), image(i, 2)})
-            {
-                const auto offset = cpu::internal::image_offset(input.box, it->image.data(), 0);
-                for (int d = 0; d < 3; ++d)
-                    w.xyz[i][d] = (it->original[d] + offset[d]) * angstrom * kAatoau;
-            }
-        }
-    }
+    for (int i = 0; i < n_at; ++i)
+        w.xyz[i] = {x[i] * kAatoau, y[i] * kAatoau, z[i] * kAatoau};
     auto& grad = w.grad;
     auto charges = f.span(kAtom_charge);
     double e_ha = 0;

@@ -23,7 +23,7 @@ void setup_pairs(std::vector<PairAtom>& atoms, const std::vector<const Gfn0Eleme
         const auto& e = *elements[i];
         auto& a = atoms[i];
         a.z = e.z;
-        a.rcov = e.rcov_d3_ang;
+        a.rcov = e.rcov_d3_ang * ATV::units::kAngstromInBohr * 4.0 / 3.0;
         a.chi = e.eeq_chi;
         a.kcn = e.eeq_kcn;
         a.alp2 = e.eeq_alp * e.eeq_alp;
@@ -117,11 +117,11 @@ __global__ void pair_setup(System s, PairAtom* a, PairList list)
         if (p.r2 > s.cutoff2)
             atomicCAS(s.error, 0, 6);
         const double r = sqrt(p.r2);
-        s.j[i * ld + j] = erf((1. / sqrt(a[i].alp2 + a[j].alp2)) * r) / r;
+        s.j[i * ld + j] = erf(r / sqrt(a[i].alp2 + a[j].alp2)) / r;
         if (p.r2 <= 1600 && p.r2 >= 1.e-12)
         {
-            const double r0 = (a[i].rcov + a[j].rcov) * ATV::units::kAngstromInBohr * 4.0 / 3.0;
-            count += 0.5 * (1 + erf((-kCnSteepness / r0) * (r - r0)));
+            const double r0 = a[i].rcov + a[j].rcov;
+            count += 0.5 * (1 + erf(-kCnSteepness * (r - r0) / r0));
         }
     }
     if (size != s.n - 1)
@@ -154,27 +154,6 @@ __global__ void pair_setup(System s, PairAtom* a, PairList list)
         s.q[s.n] = s.charge;
         s.j[s.n * ld + s.n] = 0;
     }
-}
-
-// The projector uses eps only between the two EEQ solves.
-__global__ void eeq_residual(System s, const PairAtom* a, const double* solution, bool response)
-{
-    using ATV::path::internal::CompensatedSum;
-    using Reduce = cub::BlockReduce<CompensatedSum, 128>;
-    __shared__ Reduce::TempStorage temp;
-    const int i = blockIdx.x;
-    const double rhs = response ? s.h[i] : (i == s.n ? s.charge : a[i].rhs);
-    CompensatedSum residual{threadIdx.x == 0 ? rhs : 0., 0.};
-    for (int j = threadIdx.x; j <= s.n; j += blockDim.x)
-    {
-        const double entry = s.eeq[i * (s.n + 1) + j];
-        const double product = entry * solution[j];
-        residual += -product;
-        residual += fma(-entry, solution[j], product);
-    }
-    const auto sum = Reduce(temp).Sum(residual);
-    if (!threadIdx.x)
-        s.eps[i] = sum.high;
 }
 
 template <bool Grad>
@@ -283,7 +262,7 @@ __global__ void pair_response(System s, PairAtom* a)
         double radial = (s.q[i] * s.q[j] - s.adj[i] * s.q[j] - s.adj[j] * s.q[i]) * dJ;
         if (p.r2 <= 1600 && p.r2 >= 1.e-12)
         {
-            const double r0 = (a[i].rcov + a[j].rcov) * ATV::units::kAngstromInBohr * 4.0 / 3.0;
+            const double r0 = a[i].rcov + a[j].rcov;
             const double t = kCnSteepness * (r - r0) / r0;
             const double derf = -kCnSteepness / (kPairSqrtPi * r0) * exp(-t * t);
             radial += (dc + cn_response(s, a, j)) * derf / r;

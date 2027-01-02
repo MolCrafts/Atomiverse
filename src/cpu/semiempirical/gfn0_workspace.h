@@ -52,19 +52,10 @@ struct GFN0::Basis
     int nao = 0;
     double width_ha = 0;
     std::vector<double> cn, cap, dxdcn, srb;
-    linalg::RealMatrix eeq;
     std::vector<int> seen, partners;
     std::vector<std::size_t> shell_offsets;
     std::vector<Grad3> xyz, grad;
     std::optional<internal::MolecularRows> qm;
-
-    struct Wrap
-    {
-        TagInt tag;
-        std::array<StorageReal, 3> original, wrapped;
-        std::array<ImageInt, 3> image, wrapped_image;
-    };
-    std::vector<Wrap> wraps;
 
     void prepare_elements(std::size_t n);
     internal::Gfn0Filling resolve_shells(int charge, int multiplicity);
@@ -75,7 +66,6 @@ struct GFN0::Basis
                        linalg::RealMatrix& S) const;
 
     double energy(GFN0& method, const LaunchContext& ctx, bool want_grad);
-    void refine_eeq(GFN0& method, const double* rhs, double* solution) const;
     double eeq_charges(GFN0& method, const Rows& rows, bool want_grad);
     void eeq_gradient(const Rows& rows, std::span<const double> q, std::span<const double> lambda);
     template <class Visit>
