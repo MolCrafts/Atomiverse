@@ -32,10 +32,12 @@ constexpr NddoSolverRules nddo_solver_rules(ATV::semiempirical::SemiEmpiricalMet
     using Method = ATV::semiempirical::SemiEmpiricalMethod;
     const bool ion = is_ionic_mndo_or_pm3(method, charge);
     const char* error = multiplicity == 1 ? nullptr : "MNDO/PM3 require a singlet (multiplicity = 1)";
+    const char* pddg_error = charge == 0 && multiplicity == 1 ? nullptr : "PDDG/PM3 requires a neutral singlet";
     const NddoSolverRules singlet{NddoShell::restricted, ion, ion, error};
     const std::pair<Method, NddoSolverRules> methods[] = {
         {Method::AM1, {NddoShell::unrestricted}},
         {Method::MNDO, singlet},
+        {Method::PDDGPM3, {NddoShell::restricted, true, true, pddg_error}},
         {Method::PM3, singlet},
         {Method::RM1, {NddoShell::restricted}},
     };

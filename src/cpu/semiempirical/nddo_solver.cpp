@@ -2,6 +2,7 @@
 /// @brief NDDO density, Fock extrapolation and analytic forces.
 
 #include "atomiverse/cpu/semiempirical/internal/nddo_solver.h"
+#include "nddo_pairs.h"
 
 #include <algorithm>
 #include <array>
@@ -328,6 +329,7 @@ try
     const std::vector<double>& projector = unrestricted_ ? scf_density_ : relaxed_projector_(trial);
     // Contract all three analytic Cartesian derivatives together.
     const std::array<const StorageReal*, 3> coordinates{frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z)};
+    const internal::NddoPairs pairs(system_);
     const int n_threads = force_thread_count_();
     force_threads_.resize(static_cast<std::size_t>(n_threads));
     std::exception_ptr failure;
@@ -346,7 +348,7 @@ try
         {
             try
             {
-                for (int j = 0; j < i; ++j)
+                for (int j : pairs.lower(i))
                     accumulate_pair_force_(i, j, coordinates, projector, scratch.pair, scratch.forces);
             }
             catch (...)

@@ -132,6 +132,7 @@ class NDDOSolver : public ATV::semiempirical::NddoControls
     void validate_supported_atoms_(const cpu::Frame& frame) const;
 
   private:
+    void require_contacts_(const cpu::Frame& frame) const;
     /// Per-thread force workspace, retained across force evaluations.
     struct ForceThread
     {

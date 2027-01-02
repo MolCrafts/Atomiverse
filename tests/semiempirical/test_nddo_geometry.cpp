@@ -2,6 +2,7 @@
 /// @brief Unit tests of the free functions of semiempirical/nddo_geometry.h:
 ///        `covalent_radius_angstrom` (Cordero table) and
 ///        `require_nddo_contacts` (physical-contact refusal before any SCF).
+#include <algorithm>
 #include <stdexcept>
 #include <string>
 #include <tuple>
@@ -10,6 +11,7 @@
 #include <gtest/gtest.h>
 
 #include "atomiverse/core/precision.h"
+#include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 #include "atomiverse/semiempirical/nddo_geometry.h"
 
 namespace
@@ -31,7 +33,12 @@ struct Atoms
     }
     void check(SemiEmpiricalMethod method = SemiEmpiricalMethod::AM1) const
     {
-        require_nddo_contacts(method, z.size(), z.data(), x.data(), y.data(), w.data());
+        cpu::Frame frame(static_cast<LocalInt>(z.size()));
+        std::ranges::copy(x, frame.span(kAtom_x).data());
+        std::ranges::copy(y, frame.span(kAtom_y).data());
+        std::ranges::copy(w, frame.span(kAtom_z).data());
+        require_nddo_contacts(method, z.size(), z.data(), x.data(), y.data(), w.data(),
+                              cpu::semiempirical::internal::nddo_partners(frame));
     }
 };
 
@@ -134,4 +141,12 @@ TEST(NddoGeometry, RequireNddoContactsRefusalListsClosestPairsFirstAndCountsRest
     EXPECT_NE(message.find("H8-H9"), std::string::npos) << message;
     EXPECT_EQ(message.find("H10-H11"), std::string::npos) << message;
     EXPECT_NE(message.find("(2 more)"), std::string::npos) << message;
+}
+
+TEST(NddoGeometry, RequireNddoContactsRejectsMissingList)
+{
+    const int z[] = {1, 1};
+    const StorageReal x[] = {0, 1};
+    const StorageReal yz[] = {0, 0};
+    EXPECT_THROW(require_nddo_contacts(SemiEmpiricalMethod::PDDGPM3, 2, z, x, yz, yz), std::invalid_argument);
 }

@@ -317,6 +317,7 @@
 ::: ATV::cpu::semiempirical::IPEA
 ::: ATV::cpu::semiempirical::NDDODiagonalizer::spectrum_packed
 ::: ATV::cpu::semiempirical::NddoMethod::invalidate_result
+::: ATV::cpu::semiempirical::PDDGPM3
 ::: ATV::cpu::semiempirical::RM1
 ::: ATV::cpu::semiempirical::SlaterKosterSet
 ::: ATV::cpu::xc::evaluate_xc

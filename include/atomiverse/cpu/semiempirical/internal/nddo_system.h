@@ -26,6 +26,12 @@ constexpr bool is_ionic_mndo_or_pm3(ATV::semiempirical::SemiEmpiricalMethod meth
     return charge != 0 && is_mndo_or_pm3(method);
 }
 
+namespace internal
+{
+/// Complete molecular neighbors in the lower triangle of packed atom order.
+std::vector<int> nddo_partners(const cpu::Frame& frame);
+} // namespace internal
+
 struct NDDOAtom
 {
     int atomic_number = 0;
@@ -40,6 +46,7 @@ struct NDDOAtom
 struct NDDOSystem
 {
     std::vector<NDDOAtom> atoms;
+    std::vector<int> partners; ///< Lower molecular neighbor rows in packed atom order.
     int n_orbitals = 0;
     int n_electrons = 0;
     int n_alpha = 0;

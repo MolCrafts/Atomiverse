@@ -135,9 +135,13 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
     {
         // In an open shell each spin spectrum holds one electron per level.
         if (unpaired)
+        {
             filling.emplace(m, 0, width_ha, occ);
+        }
         else
+        {
             filling.emplace(m, occ, width_ha);
+        }
         eigen = std::make_unique<FactoredOrbitals>(m);
         eps.resize({static_cast<std::size_t>(m)});
     }

@@ -298,6 +298,7 @@ atv_perf_cases(SOURCES semiempirical/nddo_forces.cu semiempirical/nddo_energy.cu
 atv_perf_cases(SOURCES semiempirical/nddo_forces_cpu.cpp semiempirical/nddo_energy_cpu.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES semiempirical/nddo_uhf.cu REQUIRES CUDA SEMIEMPIRICAL EVALUATE FP64)
 atv_perf_cases(SOURCES semiempirical/nddo_uhf_cpu.cpp REQUIRES SEMIEMPIRICAL)
+atv_perf_cases(SOURCES semiempirical/pddg_pm3.cpp REQUIRES SEMIEMPIRICAL)
 atv_perf_cases(SOURCES vibration/hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)
 atv_perf_cases(SOURCES vibration/hessian_lj_cpu.cpp REQUIRES VIB POTENTIALS NEIGHBOR EVALUATE FP64)
 atv_perf_cases(SOURCES vibration/partial_hessian_cpu.cpp REQUIRES VIB POTENTIALS FP64)

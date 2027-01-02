@@ -9,6 +9,8 @@ namespace ATV::semiempirical
 {
 namespace internal
 {
+constexpr bool uses_pddg(SemiEmpiricalMethod method) { return method == SemiEmpiricalMethod::PDDGPM3; }
+
 // Forces respond linearly to projector errors even when the energy is stationary.
 constexpr double nddo_density_tolerance(double requested, bool unrestricted)
 {

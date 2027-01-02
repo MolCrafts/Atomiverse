@@ -19,6 +19,7 @@ METHODS = [
     Method("rm1", water, evaluator(lambda: atv.semiempirical.RM1()), _ISOLATED, (_SQM,)),
     Method("mndo", water, evaluator(lambda: atv.semiempirical.MNDO()), _ISOLATED, (_SQM,)),
     Method("mndo-charge", methanoate, evaluator(lambda: atv.semiempirical.MNDO(charge=-1)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("pddg-pm3", water, evaluator(lambda: atv.semiempirical.PDDGPM3()), _ISOLATED, (_SQM,)),
     Method("pm3", water, evaluator(lambda: atv.semiempirical.PM3()), _ISOLATED, (_SQM,)),
     Method("pm3-charge", methanoate, evaluator(lambda: atv.semiempirical.PM3(charge=-1)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
 ]

@@ -58,7 +58,7 @@ double covalent_radius_angstrom(int z)
 }
 
 void require_nddo_contacts(SemiEmpiricalMethod method, std::size_t n, const int* z, const StorageReal* x,
-                           const StorageReal* y, const StorageReal* z_coord)
+                           const StorageReal* y, const StorageReal* z_coord, std::span<const int> partners)
 {
     std::vector<double> radius(n);
     for (std::size_t i = 0; i < n; ++i)
@@ -70,11 +70,16 @@ void require_nddo_contacts(SemiEmpiricalMethod method, std::size_t n, const int*
         }
         radius[i] = covalent_radius_angstrom(z[i]);
     }
+    if (partners.size() != n * (n - 1) / 2)
+        throw std::invalid_argument("NDDO contact validation requires a complete molecular NeighborList");
     std::vector<Contact> contacts;
     for (std::size_t i = 1; i < n; ++i)
     {
-        for (std::size_t j = 0; j < i; ++j)
+        for (int neighbor : partners.subspan(i * (i - 1) / 2, i))
         {
+            const auto j = static_cast<std::size_t>(neighbor);
+            if (j >= i)
+                throw std::invalid_argument("Invalid lower NeighborList row for NDDO contacts");
             const double limit = kNddoContactFraction * (radius[i] + radius[j]);
             const double dx = static_cast<double>(x[i]) - x[j];
             const double dy = static_cast<double>(y[i]) - y[j];

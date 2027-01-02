@@ -8,6 +8,7 @@
 #include "atomiverse/cpu/semiempirical/am1_bcc_charges.h"
 #include "atomiverse/cpu/semiempirical/mndo.h"
 #include "atomiverse/cpu/semiempirical/nddo_matrix.h"
+#include "atomiverse/cpu/semiempirical/pddg_pm3.h"
 #include "atomiverse/cpu/semiempirical/pm3.h"
 #include "atomiverse/cpu/semiempirical/rm1.h"
 #include "atomiverse/cpu/task/task_spec.h"
@@ -180,6 +181,7 @@ void bind_nddo(nb::module_& m)
     bind_nddo_method<AM1>(m, "AM1", "cpu", true, &run_am1);
     bind_nddo_method<cpu::semiempirical::RM1>(m, "RM1", "cpu", true);
     bind_nddo_method<cpu::semiempirical::MNDO>(m, "MNDO", "cpu");
+    bind_nddo_method<cpu::semiempirical::PDDGPM3>(m, "PDDGPM3", "cpu");
     bind_nddo_method<cpu::semiempirical::PM3>(m, "PM3", "cpu");
 
     // ── AM1Result (= NDDOResult) ──
@@ -264,6 +266,7 @@ void bind_nddo(nb::module_& m)
     // All method aliases refer to the one canonical NDDOResult C++ type.
     m.attr("RM1Result") = m.attr("AM1Result");
     m.attr("MNDOResult") = m.attr("AM1Result");
+    m.attr("PDDGPM3Result") = m.attr("AM1Result");
     m.attr("PM3Result") = m.attr("AM1Result");
 
     bind_bcc<AM1BCCCharges>(m, "AM1BCCCharges");

@@ -2,6 +2,8 @@
 /// @brief One-center terms of the NDDO core Hamiltonian.
 
 #include "atomiverse/cpu/semiempirical/nddo_hcore.h"
+#include "nddo_pairs.h"
+#include "nddo_pddg.h"
 
 #include "atomiverse/cpu/semiempirical/internal/nddo_derivative.h"
 #include <array>
@@ -225,9 +227,10 @@ void add_electron_nuclear_block(std::vector<double>& hcore, const NDDOAtom& atom
 }
 
 template <class Scalar>
-// NOLINTNEXTLINE(readability-function-cognitive-complexity): the branches are the pair terms of the four methods
-Scalar core_core_repulsion_ev(const ATV::semiempirical::AM1Parameter& pi, const ATV::semiempirical::AM1Parameter& pj,
-                              Scalar r_angstrom)
+// NOLINTNEXTLINE(readability-function-cognitive-complexity): the branches are the NDDO pair terms
+Scalar core_core_repulsion_ev(
+    const ATV::semiempirical::AM1Parameter& pi, const ATV::semiempirical::AM1Parameter& pj, Scalar r_angstrom,
+    ATV::semiempirical::SemiEmpiricalMethod method = ATV::semiempirical::SemiEmpiricalMethod::AM1)
 {
     const auto ki = ko_terms(pi);
     const auto kj = ko_terms(pj);
@@ -331,6 +334,8 @@ Scalar core_core_repulsion_ev(const ATV::semiempirical::AM1Parameter& pi, const 
             }
         }
     }
+    if (ATV::semiempirical::internal::uses_pddg(method))
+        gaussian += internal::pddg_repulsion_ev(pi, pj, r_angstrom);
     return enuclr + gaussian;
 }
 
@@ -368,6 +373,7 @@ NDDOHCoreResult NDDOHCoreBuilder::build(const NDDOSystem& system, const StorageR
 
     auto result = build_one_center(system);
     result.includes_two_center_terms = true;
+    const internal::NddoPairs pairs(system, sp_x, sp_y, sp_z);
 
     for (std::size_t i = 0; i < system.atoms.size(); ++i)
     {
@@ -383,7 +389,7 @@ NDDOHCoreResult NDDOHCoreBuilder::build(const NDDOSystem& system, const StorageR
             throw std::runtime_error("AM1 parameters unavailable for Hcore atom");
         }
         const auto xi = atom_xyz(sp_x, sp_y, sp_z, static_cast<int>(i));
-        for (std::size_t j = 0; j < i; ++j)
+        for (int j : pairs.lower(i))
         {
             const auto& atom_j = system.atoms[j];
             if (atom_j.n_orbitals > 4)
@@ -397,7 +403,7 @@ NDDOHCoreResult NDDOHCoreBuilder::build(const NDDOSystem& system, const StorageR
             {
                 throw std::runtime_error("AM1 parameters unavailable for Hcore atom");
             }
-            const auto xj = atom_xyz(sp_x, sp_y, sp_z, static_cast<int>(j));
+            const auto xj = atom_xyz(sp_x, sp_y, sp_z, j);
             const double rij = distance(xi, xj);
             if (rij < 1.0e-12)
             {
@@ -419,7 +425,7 @@ NDDOHCoreResult NDDOHCoreBuilder::build(const NDDOSystem& system, const StorageR
             const auto core = sp_core_terms(*pi, *pj, rij);
             add_electron_nuclear_block(result.packed_hcore, atom_i, core, rot, 0, 1.0);
             add_electron_nuclear_block(result.packed_hcore, atom_j, core, rot, 1, 1.0);
-            result.nuclear_repulsion_ev += core_core_repulsion_ev(*pi, *pj, rij);
+            result.nuclear_repulsion_ev += core_core_repulsion_ev(*pi, *pj, rij, system.method);
         }
     }
 
@@ -455,7 +461,7 @@ std::array<internal::NDDOPairHCoreDerivative, 3> internal::hcore_pair_derivative
     const auto r = sqrt(r2);
     const auto core = sp_core_terms(pi, pj, r);
     const auto rot = pair_rotation(xi, xj);
-    const auto enuc = core_core_repulsion_ev(pi, pj, r);
+    const auto enuc = core_core_repulsion_ev(pi, pj, r, pair.method);
     std::array<NDDOPairHCoreDerivative, 3> out{};
     for (int d = 0; d < 3; ++d)
     {

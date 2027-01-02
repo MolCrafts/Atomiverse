@@ -187,6 +187,7 @@ semiempirical.ipea-forces,semiempirical/ipea-xtb,xtb,--size 256
 semiempirical.ipea-hessian,semiempirical/ipea-xtb,xtb,
 semiempirical.nddo-density,semiempirical/nddo-molecular-density-matrices,SQM,--size 48 --threads 1
 semiempirical.nddo-forces-cold,semiempirical/nuclear-forces-chno-molecules,MOPAC,--variant am1 --size 128 --threads 1
+semiempirical.pddg-pm3,semiempirical/pddg-pm3,sqm,--size 40 --threads 1
 semiempirical.xtb-bomd,molecular-dynamics/dftb-xtb-md,xtb,
 vibration.hessian-lj,molecular-dynamics/fd-hessian-cpu-vib-hessian-cuda-vib-hessian,OpenMM,
 md.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline,LAMMPS,--threads 1

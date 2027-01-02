@@ -2,6 +2,7 @@
 #include "atomiverse/semiempirical/mndo_parameters.h"
 #include "atomiverse/semiempirical/pm3_parameters.h"
 #include "atomiverse/semiempirical/rm1_parameters.h"
+#include "pddg_pm3_parameters.h"
 #include <stdexcept>
 #include <string>
 
@@ -19,6 +20,8 @@ const AM1Parameter* nddo_parameter(SemiEmpiricalMethod method, int z) noexcept
         return mndo_parameter(z);
     case SemiEmpiricalMethod::PM3:
         return pm3_parameter(z);
+    case SemiEmpiricalMethod::PDDGPM3:
+        return internal::pddg_pm3_parameter(z);
     }
     return nullptr;
 }
@@ -45,6 +48,8 @@ const char* nddo_method_name(SemiEmpiricalMethod method) noexcept
         return "MNDO";
     case SemiEmpiricalMethod::PM3:
         return "PM3";
+    case SemiEmpiricalMethod::PDDGPM3:
+        return "PDDG/PM3";
     }
     return "unknown";
 }

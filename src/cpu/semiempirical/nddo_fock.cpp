@@ -2,6 +2,7 @@
 /// @brief One-center Fock terms and electronic energy for NDDO methods.
 
 #include "atomiverse/cpu/semiempirical/nddo_fock.h"
+#include "nddo_pairs.h"
 
 #include <algorithm>
 #include <cmath>
@@ -334,11 +335,13 @@ void NDDOFockBuilder::accumulate_direct_(const NDDOSystem& system, const Storage
                                          const StorageReal* sp_z, const std::vector<double>& total_density,
                                          const std::vector<double>& spin_density, std::vector<double>& fock)
 {
+    const internal::NddoPairs pairs(system, sp_x, sp_y, sp_z);
     // One bounded s/p block per thread is overwritten per pair.
-    accumulate_pairs_(system, total_density, spin_density, fock, [&](int i, int j, NDDOTwoCenterIntegralBlock& w) {
-        build_two_center_integral_block(system, sp_x, sp_y, sp_z, i, j, w);
-        return std::pair<const double*, int>{w.values.data(), w.n_pairs_j};
-    });
+    accumulate_pairs_(system, pairs, total_density, spin_density, fock,
+                      [&](int i, int j, NDDOTwoCenterIntegralBlock& w) {
+                          build_two_center_integral_block(system, sp_x, sp_y, sp_z, i, j, w);
+                          return std::pair<const double*, int>{w.values.data(), w.n_pairs_j};
+                      });
 }
 
 bool NDDOFockBuilder::cache_two_center(const NDDOSystem& system, const StorageReal* sp_x, const StorageReal* sp_y,
@@ -347,6 +350,7 @@ bool NDDOFockBuilder::cache_two_center(const NDDOSystem& system, const StorageRe
     if (sp_x == nullptr || sp_y == nullptr || sp_z == nullptr)
         throw std::runtime_error("NDDOFockBuilder::cache_two_center requires non-null coordinates");
     release_two_center();
+    internal::NddoPairs pairs(system, sp_x, sp_y, sp_z);
     const int n_atoms = static_cast<int>(system.atoms.size());
     const std::size_t n_pairs = static_cast<std::size_t>(n_atoms) * (n_atoms > 0 ? n_atoms - 1 : 0) / 2;
     pair_offset_.resize(n_pairs + 1);
@@ -354,9 +358,9 @@ bool NDDOFockBuilder::cache_two_center(const NDDOSystem& system, const StorageRe
     std::size_t p = 0;
     for (int i = 1; i < n_atoms; ++i)
     {
-        for (int j = 0; j < i; ++j, ++p)
+        for (int j : pairs.lower(i))
         {
-            pair_offset_[p] = total;
+            pair_offset_[p++] = total;
             total += pair_block_size(system.atoms[i], system.atoms[j]);
         }
     }
@@ -378,11 +382,12 @@ bool NDDOFockBuilder::cache_two_center(const NDDOSystem& system, const StorageRe
             try
             {
                 std::size_t q = static_cast<std::size_t>(i) * (i - 1) / 2;
-                for (int j = 0; j < i; ++j, ++q)
+                for (int j : pairs.lower(i))
                 {
                     build_two_center_integral_block(system, sp_x, sp_y, sp_z, i, j, w);
                     std::copy_n(w.values.data(), pair_offset_[q + 1] - pair_offset_[q],
                                 pair_values_.data() + pair_offset_[q]);
+                    ++q;
                 }
             }
             catch (...)
@@ -398,12 +403,14 @@ bool NDDOFockBuilder::cache_two_center(const NDDOSystem& system, const StorageRe
         release_two_center();
         std::rethrow_exception(failure);
     }
+    cached_partners_ = std::move(pairs).take_local();
     cached_atoms_ = n_atoms;
     return true;
 }
 
 void NDDOFockBuilder::release_two_center() noexcept
 {
+    cached_partners_.clear();
     pair_values_.clear();
     pair_offset_.clear();
     cached_atoms_ = -1;
@@ -423,7 +430,8 @@ std::vector<double> NDDOFockBuilder::build_cached(const NDDOSystem& system, cons
 void NDDOFockBuilder::accumulate_cached_(const NDDOSystem& system, const std::vector<double>& total_density,
                                          const std::vector<double>& spin_density, std::vector<double>& fock)
 {
-    accumulate_pairs_(system, total_density, spin_density, fock, [&](int i, int j, NDDOTwoCenterIntegralBlock&) {
+    const internal::NddoPairs pairs(system, cached_partners_);
+    accumulate_pairs_(system, pairs, total_density, spin_density, fock, [&](int i, int j, NDDOTwoCenterIntegralBlock&) {
         const std::size_t q = static_cast<std::size_t>(i) * (i - 1) / 2 + j;
         const int pj = system.atoms[j].n_orbitals * (system.atoms[j].n_orbitals + 1) / 2;
         return std::pair<const double*, int>{pair_values_.data() + pair_offset_[q], pj};
@@ -431,7 +439,8 @@ void NDDOFockBuilder::accumulate_cached_(const NDDOSystem& system, const std::ve
 }
 
 template <typename BlockFn>
-void NDDOFockBuilder::accumulate_pairs_(const NDDOSystem& system, const std::vector<double>& total_density,
+void NDDOFockBuilder::accumulate_pairs_(const NDDOSystem& system, const internal::NddoPairs& pairs,
+                                        const std::vector<double>& total_density,
                                         const std::vector<double>& spin_density, std::vector<double>& fock,
                                         BlockFn&& block)
 {
@@ -458,7 +467,7 @@ void NDDOFockBuilder::accumulate_pairs_(const NDDOSystem& system, const std::vec
         {
             try
             {
-                for (int j = 0; j < i; ++j)
+                for (int j : pairs.lower(i))
                 {
                     const auto [values, n_pairs_j] = block(i, j, w);
                     accumulate_two_center_pair(system.atoms[i], system.atoms[j], values, n_pairs_j, total_density,

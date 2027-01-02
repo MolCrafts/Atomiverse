@@ -374,6 +374,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/semiempirical/am1_parameters.cpp
         src/semiempirical/rm1_parameters.cpp
         src/semiempirical/mndo_parameters.cpp
+        src/semiempirical/pddg_pm3_parameters.cpp
         src/semiempirical/pm3_parameters.cpp
         src/semiempirical/nddo_parameters.cpp
         src/semiempirical/nddo_controls.cpp
@@ -384,6 +385,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/nddo_hcore.cpp
         src/cpu/semiempirical/nddo_matrix.cpp
         src/cpu/semiempirical/nddo_overlap.cpp
+        src/cpu/semiempirical/nddo_pairs.cpp
         src/cpu/semiempirical/nddo_system.cpp
         src/cpu/semiempirical/nddo_two_electron.cpp
         src/cpu/semiempirical/nddo_solver.cpp
@@ -398,6 +400,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/gasteiger.cpp
         src/cpu/semiempirical/rm1.cpp
         src/cpu/semiempirical/mndo.cpp
+        src/cpu/semiempirical/pddg_pm3.cpp
         src/cpu/semiempirical/pm3.cpp
         src/cpu/semiempirical/dftb2.cpp
         src/cpu/semiempirical/dftb2_3ob.cpp

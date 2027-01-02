@@ -13,6 +13,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 #include "atomiverse/cpu/semiempirical/nddo_fock.h"
+#include "atomiverse/semiempirical/nddo_parameters.h"
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
@@ -55,6 +56,34 @@ TEST(NDDOFockBuilder, BuildCachedMatchesDirectBuild)
         EXPECT_NEAR(fock[k], expected[k], 1e-12 * (1.0 + std::abs(expected[k])));
     cached.release_two_center();
     EXPECT_FALSE(cached.has_two_center_cache(system));
+}
+
+TEST(NDDOFockBuilder, BuildCachedRetainsNeighborsForStandalonePair)
+{
+    // Standalone integral callers supply the atom layout and raw coordinates.
+    // The cache must keep the molecular rows it registers for those coordinates.
+    NDDOSystem pair;
+    const auto* h = ATV::semiempirical::nddo_parameter(pair.method, 1);
+    ASSERT_NE(h, nullptr);
+    pair.atoms = {{1, 0, 0, 1, 1., h}, {1, 1, 1, 1, 1., h}};
+    pair.n_orbitals = pair.n_electrons = 2;
+    pair.n_alpha = pair.n_beta = 1;
+    const StorageReal yz[] = {0, 0};
+    const std::vector<double> core(3);
+    const std::vector<double> density{1., 1., 1.};
+    const std::vector<double> spin{.5, .5, .5};
+    NDDOFockBuilder cached;
+    for (const double distance : {0.74, 1.1})
+    {
+        const StorageReal x[] = {0, static_cast<StorageReal>(distance)};
+        const auto direct = NDDOFockBuilder{}.build(pair, x, yz, yz, core, density, spin);
+        EXPECT_THROW(cached.build_cached(pair, core, density, spin), std::logic_error);
+        ASSERT_TRUE(cached.cache_two_center(pair, x, yz, yz));
+        ASSERT_TRUE(cached.has_two_center_cache(pair));
+        EXPECT_EQ(cached.build_cached(pair, core, density, spin), direct);
+        cached.release_two_center();
+        EXPECT_FALSE(cached.has_two_center_cache(pair));
+    }
 }
 
 TEST(NDDOFockBuilder, BuildSpinExchangeAveragesToRestrictedFock)

@@ -165,6 +165,7 @@ semiempirical.mndo-charge,semiempirical/mndo
 semiempirical.mndo-density,semiempirical/nddo-molecular-density-matrices
 semiempirical.mndo-dipole,semiempirical/nddo-molecular-dipole
 semiempirical.mndo-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
+semiempirical.pddg-pm3,semiempirical/pddg-pm3
 semiempirical.pm3,semiempirical/pm3
 semiempirical.pm3-charge,semiempirical/pm3
 semiempirical.pm3-density,semiempirical/nddo-molecular-density-matrices

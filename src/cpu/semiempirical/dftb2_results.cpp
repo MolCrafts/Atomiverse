@@ -22,11 +22,14 @@ std::array<double, 6> DFTB2::last_stress() const
 std::vector<double> DFTB2::electrostatic_potential(std::span<const std::array<double, 3>> positions) const
 {
     const auto& snapshot = workspace_->molecular_frame;
-    if (boundary_ != DftbBoundary::cluster || last_charges().empty() || !snapshot ||
-        last_charges().size() != static_cast<std::size_t>(snapshot->nlocal()))
+    if (boundary_ != DftbBoundary::cluster || !snapshot.has_value())
         throw std::logic_error("DFTB2: electrostatic potential requires a converged cluster calculation");
-    const std::array coordinates{snapshot->span(kAtom_x), snapshot->span(kAtom_y), snapshot->span(kAtom_z)};
-    return internal::dftb2::electrostatic_potential(coordinates, last_charges(), positions);
+    const auto& frame = *snapshot;
+    const auto charges = last_charges();
+    if (charges.empty() || charges.size() != static_cast<std::size_t>(frame.nlocal()))
+        throw std::logic_error("DFTB2: electrostatic potential requires a converged cluster calculation");
+    const std::array coordinates{frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z)};
+    return internal::dftb2::electrostatic_potential(coordinates, charges, positions);
 }
 
 std::span<const double> DFTB2::last_cm5_charges() const { return workspace_->cm5; }

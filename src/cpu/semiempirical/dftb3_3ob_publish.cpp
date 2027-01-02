@@ -25,6 +25,8 @@ void Dftb3Density::prepare_force_densities()
     else
     {
         // At fixed electron count the occupation response cancels against T dS.
+        if (!filling)
+            throw std::logic_error("DFTB3: prepare orbital filling before computing force densities");
         filling->density(h, force->W, true);
         if (spin)
         {

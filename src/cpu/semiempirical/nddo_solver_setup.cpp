@@ -65,6 +65,7 @@ void NDDOSolver::build(const cpu::Frame& reference)
     validate_supported_atoms_(reference);
     fock_builder_.release_two_center();
     system_ = NDDOSystem{reference, charge(), multiplicity(), method(), sto6g_};
+    require_contacts_(reference);
     unrestricted_ = system_.n_alpha != system_.n_beta;
     if (unrestricted_ && internal::nddo_solver_rules(method(), charge()).shell != internal::NddoShell::unrestricted)
         throw std::runtime_error("Only AM1 supports unrestricted NDDO");
@@ -146,10 +147,14 @@ void NDDOSolver::validate_supported_atoms_(const cpu::Frame& frame) const
             throw std::runtime_error("NDDO parameters unavailable for atomic number " + std::to_string(z));
         }
     }
-    // Coincident and overlapping nuclei have no SCF solution: refuse them by
-    // name here, before any integral or Fock work.
-    ATV::semiempirical::require_nddo_contacts(method(), static_cast<std::size_t>(frame.nlocal()), sp_type,
-                                              coordinates[0], coordinates[1], coordinates[2]);
+}
+
+void NDDOSolver::require_contacts_(const cpu::Frame& frame) const
+{
+    // Refuse overlapping nuclei before any integral or Fock work.
+    ATV::semiempirical::require_nddo_contacts(system_.method, system_.atoms.size(), frame.span(kAtom_atomic_number),
+                                              frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z),
+                                              system_.partners);
 }
 
 } // namespace ATV::cpu::semiempirical

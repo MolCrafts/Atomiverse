@@ -24,7 +24,13 @@ void NDDOSolver::scf_prepare(const cpu::Frame& frame)
     for (int i = 0; same_system && i < n_atoms_; ++i)
         same_system = species[i] == system_.atoms[i].atomic_number;
     if (!same_system)
+    {
         build(frame);
+    }
+    else
+    {
+        require_contacts_(frame);
+    }
 
     scf_x_ = frame.span(kAtom_x);
     scf_y_ = frame.span(kAtom_y);

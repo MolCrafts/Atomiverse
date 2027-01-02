@@ -1,6 +1,6 @@
 """NDDO methods and their results.
 
-AM1Result, RM1Result, MNDOResult and PM3Result share the same fields.
+AM1Result, RM1Result, MNDOResult, PM3Result and PDDGPM3Result share the same fields.
 Read dipole_debye (an owned x, y, z array) and dipole_norm_debye in Debye
 from calc_energy(frame) or the local CPU method's last_result() snapshot
 after calc_forces(frame) or a nested evaluation. Both are None when
@@ -99,23 +99,39 @@ def PM3(
     return backend_type(device, "PM3", "_CudaPM3")(charge, multiplicity)
 
 
+def PDDGPM3(charge: int = 0, multiplicity: int = 1, *, device: str = "cpu"):
+    """Construct PDDG/PM3 for a neutral singlet containing H, C, N and O.
+
+    Use calc_energy(frame) for a snapshot or calc_forces(frame) for forces
+    in Frame units. After either call last_result() gives energy in eV, heat
+    of formation in kcal/mol and Mulliken charges in elementary charges.
+    The model uses fitted atomic reference energies and adds four pair
+    Gaussians to the repulsion of the refitted PM3 Hamiltonian.
+    """
+    return backend_type(device, "PDDGPM3", "_CudaPDDGPM3")(charge, multiplicity)
+
+
 # Keep the public module path for help() and pickle.
 AM1.__module__ = RM1.__module__ = MNDO.__module__ = PM3.__module__ = __package__
+PDDGPM3.__module__ = __package__
 
 #: Result of an NDDO solve, also of the charge models (``last_am1_result()``):
 #: energies [eV / Hartree / kcal·mol⁻¹], Mulliken charges [e], iterations.
 AM1Result = _cpp.AM1Result
 RM1Result = _cpp.RM1Result
 MNDOResult = _cpp.MNDOResult
+PDDGPM3Result = _cpp.PDDGPM3Result
 PM3Result = _cpp.PM3Result
 
 __all__ = [
     "AM1",
     "MNDO",
+    "PDDGPM3",
     "PM3",
     "RM1",
     "AM1Result",
     "MNDOResult",
+    "PDDGPM3Result",
     "PM3Result",
     "RM1Result",
 ]

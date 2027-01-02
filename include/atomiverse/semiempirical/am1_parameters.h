@@ -59,6 +59,9 @@ struct AM1Parameter
     std::array<double, 4> guess3{};
     /// @brief STO-6G overlap and the rounded units (Bohr 0.529177249 Å, Hartree 27.21 eV) of that parametrisation.
     bool sto6g = false;
+    /// @brief Pairwise distance directed Gaussian amplitudes [eV] and distances [Å].
+    std::array<double, 2> pddg_amplitude{};
+    std::array<double, 2> pddg_distance{};
     /// @brief Length of one Bohr in Å for two-center integrals.
     [[nodiscard]] constexpr double bohr_angstrom() const { return sto6g ? 0.529177249 : units::kBohrInAngstrom; }
     /// @brief Hartree in eV for two-center integrals.

@@ -11,6 +11,10 @@
 
 namespace ATV::cpu::semiempirical
 {
+namespace internal
+{
+class NddoPairs;
+}
 
 struct NDDOOneCenterIntegrals
 {
@@ -95,10 +99,12 @@ class NDDOFockBuilder
     void accumulate_cached_(const NDDOSystem& system, const std::vector<double>& total_density,
                             const std::vector<double>& spin_density, std::vector<double>& fock);
     template <typename BlockFn>
-    void accumulate_pairs_(const NDDOSystem& system, const std::vector<double>& total_density,
-                           const std::vector<double>& spin_density, std::vector<double>& fock, BlockFn&& block);
+    void accumulate_pairs_(const NDDOSystem& system, const internal::NddoPairs& pairs,
+                           const std::vector<double>& total_density, const std::vector<double>& spin_density,
+                           std::vector<double>& fock, BlockFn&& block);
 
     std::vector<std::vector<double>> thread_fock_;
+    std::vector<int> cached_partners_;     ///< Registered rows for standalone layouts without system partners.
     std::vector<double> pair_values_;      ///< Two-center blocks, pair-major.
     std::vector<std::size_t> pair_offset_; ///< Start of pair (i,j), i > j.
     int cached_atoms_ = -1;

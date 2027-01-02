@@ -84,6 +84,8 @@ void Dftb3Density::diagonalize()
         eigen->backtransform(orbitals, columns);
         channel.density(orbitals, density, false);
     };
+    if (!filling)
+        throw std::logic_error("DFTB3: prepare orbital filling before diagonalization");
     solve(h, eps, p, *filling, requested_columns);
     if (spin)
         solve(spin->h, spin->eps, spin->p, spin->filling, 0);

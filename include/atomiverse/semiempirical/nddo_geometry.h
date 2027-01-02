@@ -9,6 +9,7 @@
 #pragma once
 
 #include <cstddef>
+#include <span>
 
 #include "atomiverse/core/precision.h"
 #include "atomiverse/semiempirical/nddo_result.h"
@@ -48,8 +49,9 @@ double covalent_radius_angstrom(int z);
 /// @param n Atom count.
 /// @param z Atomic numbers [n].
 /// @param x,y,z_coord Cartesian coordinates [Å], [n] each; finite.
+/// @param partners Complete lower NeighborList rows in packed atom order.
 /// @throws std::invalid_argument when any pair is too close.
 void require_nddo_contacts(SemiEmpiricalMethod method, std::size_t n, const int* z, const StorageReal* x,
-                           const StorageReal* y, const StorageReal* z_coord);
+                           const StorageReal* y, const StorageReal* z_coord, std::span<const int> partners = {});
 
 } // namespace ATV::semiempirical

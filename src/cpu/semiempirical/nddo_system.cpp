@@ -81,7 +81,9 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
     for (int i = 0; i < frame.nlocal(); ++i)
     {
         const int z = sp_type[i];
-        const auto* p = sto6g ? &sto6g_parameter(method_in, z) : ATV::semiempirical::nddo_parameter(method_in, z);
+        const auto* p = sto6g && !ATV::semiempirical::internal::uses_pddg(method_in)
+                            ? &sto6g_parameter(method_in, z)
+                            : ATV::semiempirical::nddo_parameter(method_in, z);
         if (p == nullptr)
         {
             throw std::runtime_error(std::string(method_name) + " parameters unavailable for atomic number " +
@@ -125,6 +127,7 @@ NDDOSystem::NDDOSystem(const cpu::Frame& frame, int charge_in, int multiplicity,
                                                    spin_capacity);
     n_electrons = static_cast<int>(electrons);
     n_beta = n_electrons - n_alpha;
+    partners = internal::nddo_partners(frame);
 }
 
 void atomic_charges_from_packed_density(const NDDOSystem& system, const std::vector<double>& packed_density,
