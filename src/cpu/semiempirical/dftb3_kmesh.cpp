@@ -2,6 +2,9 @@
 #include "dftb2_hamiltonian.h"
 #include <numeric>
 
+#include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2_filling.h"
+
 namespace ATV::cpu::semiempirical::internal
 {
 template <class T>
@@ -246,7 +249,7 @@ void Dftb3KMesh::fill()
     }
 }
 
-void Dftb3KMesh::solve(const std::vector<double>& half_shift)
+void Dftb3KMesh::solve(const std::vector<double>& half_shift, Dftb2Filling* thermal)
 {
     const int lw = static_cast<int>(work_.size());
     auto* work = reinterpret_cast<double*>(work_.data());
@@ -319,7 +322,31 @@ void Dftb3KMesh::solve(const std::vector<double>& half_shift)
             throw std::runtime_error("3ob: complex diagonalization failed");
         }
     }
-    fill();
+    if (thermal)
+    {
+        // Stage all spectra in eV for one chemical potential. Keep eps in
+        // Hartree for the energy-weighted density and the band sum.
+        for (std::size_t i = 0; i < points_.size(); ++i)
+        {
+            auto& k = points_[i];
+            for (int j = 0; j < n_; ++j)
+                k.filling[j] = k.eps(j) * units::kHartreeInEv;
+            thermal->set_spectrum(i, k.filling);
+        }
+        thermal->fill(occupied_);
+        for (std::size_t i = 0; i < points_.size(); ++i)
+        {
+            auto& k = points_[i];
+            k.count = thermal->active_columns(i);
+            // Point::density applies spin degeneracy and k weight.
+            for (int j = 0; j < n_; ++j)
+                k.filling[j] = 0.5 * thermal->occupations()[i * n_ + j];
+        }
+    }
+    else
+    {
+        fill();
+    }
     for (auto& k : points_)
     {
         if (k.real)

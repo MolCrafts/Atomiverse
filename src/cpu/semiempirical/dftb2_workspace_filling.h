@@ -41,7 +41,8 @@ inline void DFTB2::Workspace::prepare_filling(const Frame& frame, Lookup lookup)
                 scaled.reserve(static_cast<std::size_t>(n) * n);
             periodic_filling.emplace(owner->k_points_, n, owner->electronic_temperature_ * units::kB_ev_per_k);
         }
-        if (!owner->k_points_.is_gamma_only() && occupied > 0 && occupied < n)
+        pairs = occupied;
+        if (owner->sk_set_ == DftbSkSet::MioSketch && !owner->k_points_.is_gamma_only() && occupied > 0 && occupied < n)
         {
             trial.prepare(periodic_filling->points().size(), n, frame.nlocal());
         }

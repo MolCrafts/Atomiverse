@@ -10,8 +10,9 @@ namespace ATV::cpu::semiempirical
 using internal::dftb2::ScfPotential;
 using internal::dftb2::ScfTerms;
 
-DFTB2::Workspace::PackedBlochSpace::PackedBlochSpace(internal::Dftb3KMesh& mesh, int orbitals)
-    : mesh_(mesh), half_shift_(orbitals)
+DFTB2::Workspace::PackedBlochSpace::PackedBlochSpace(internal::Dftb3KMesh& mesh, int orbitals,
+                                                     internal::Dftb2Filling* thermal)
+    : mesh_(mesh), thermal_(thermal), half_shift_(orbitals)
 {
     mesh_.factor();
 }
@@ -20,7 +21,7 @@ void DFTB2::Workspace::PackedBlochSpace::solve(const ScfPotential& v, ScfTerms /
 {
     for (std::size_t i = 0; i < half_shift_.size(); ++i)
         half_shift_[i] = 0.5 * units::kEvInHartree * v.alpha[i];
-    mesh_.solve(half_shift_);
+    mesh_.solve(half_shift_, thermal_);
 }
 
 void DFTB2::Workspace::PackedBlochSpace::populations(std::vector<double>& alpha, std::vector<double>& /*beta*/)
