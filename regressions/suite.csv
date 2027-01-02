@@ -9,6 +9,9 @@ md.configurational,molecular-dynamics/configurational-nosé-hoover-thermostat
 md.constraints,molecular-dynamics/shake-rattle
 md.csvr,molecular-dynamics/bussi-csvr
 md.csvr-group-constraints,molecular-dynamics/bussi-csvr
+md.electrode-response-ion,electrodes/c_qq-τ-elastance
+md.electrode-response-ion-stride-two,electrodes/c_qq-τ-elastance
+md.electrode-response-vacuum,electrodes/c_qq-τ-elastance
 md.electronic-structure,molecular-dynamics/dftb-xtb-md
 md.force-field,molecular-dynamics/velocity-verlet
 md.langevin,molecular-dynamics/langevin-schneider-stoll

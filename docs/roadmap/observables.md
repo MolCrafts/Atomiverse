@@ -27,7 +27,7 @@ CUDA counterparts include Mulliken, standalone HF Löwdin populations, MK, CHELP
 | Ψ(z) profile | `PotentialProfile` | Analytic planar Poisson |
 | Electrode Q(t) | `ElectrodeChargeObserver` | LAMMPS |
 | Capacitance ⟨δQ²⟩ | `CapacitanceChargeFluctuation` | Limmer closed form |
-| C_QQ(τ) / elastance | electrode observers | **No standing regression** — owe external pin |
+| C_QQ(τ) / elastance | [Electrode observers](electrodes.md#4-observers) | [Two-site Gaussian regression](../../regressions/test_electrode_response.py) following Scalfi et al. (2020). With and without a moving ion, compare plate charges, the spectral condition number, integral capacitance and charge covariance over the last three samples. |
 | Classical polarization P | `cpu::md::ClassicalPolarization` and `cuda::md::ClassicalPolarization` | Cox–Sprik itinerant dipole and polarization across periodic boundaries (see `md/electric-fields/dfield.cpp`) |
 
 ## Recorders
