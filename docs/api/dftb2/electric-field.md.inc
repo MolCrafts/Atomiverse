@@ -66,6 +66,9 @@ also contributes to the virial. Sampling \(V_A=\mathbf E\cdot\mathbf R_A\)
 with gradient \(\mathbf E\) reproduces the uniform field. If both are set,
 their contributions add.
 
+- For MD, set the samples before the first run. The driver keeps atoms in
+  input order when rebuilding the neighbor list. It does not resample the
+  potential as atoms move.
 - For energy, charges or a TD-DFTB reference, `set_external_potential(potential)`
   suffices. This call removes any previous gradients. For forces or stress,
   pass gradients explicitly, even when all components are zero.

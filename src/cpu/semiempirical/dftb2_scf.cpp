@@ -23,7 +23,6 @@ using internal::dftb2::ExchangeTerm;
 using internal::dftb2::ExternalTerm;
 using internal::dftb2::FieldTerm;
 using internal::dftb2::OnsiteTerm;
-using internal::dftb2::SampledTerm;
 using internal::dftb2::ScfOrbitals;
 using internal::dftb2::ScfPopulations;
 using internal::dftb2::SolventTerm;
@@ -46,7 +45,7 @@ DFTB2::Workspace::Scf::Scf(Workspace& workspace, ScfOrbitals& orbitals, const in
         std::span<const std::array<StorageReal, 3>> gradient;
         if (method.external_potential_gradient_)
             gradient = *method.external_potential_gradient_;
-        add<SampledTerm>(*method.external_potential_, gradient, x, y, z);
+        terms_.push_back(&sampled_.emplace(w_.basis, *method.external_potential_, gradient, x, y, z));
     }
     if (w_.solvent)
         add<SolventTerm>(w_.reaction);

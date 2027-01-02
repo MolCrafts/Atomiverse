@@ -14,6 +14,7 @@
 #include "atomiverse/core/driver_template.h"
 #include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/dynamics/atom_sort.h"
 #include "atomiverse/cpu/units/frame.h"
 
 namespace ATV::cpu::semiempirical
@@ -95,6 +96,9 @@ void DFTB2::build_on(Runtime& rt)
     workspace_->prepare_dispersion(rt.frame());
     workspace_->prepare_spin(rt.frame());
     workspace_->prepare_force(rt.frame());
+    // The sampled potential and its gradients follow the input rows through every rebuild.
+    if (auto* sort = rt.context().md.atom_sort; external_potential_ && sort)
+        sort->disable();
     cpu::Driver<ATV::scc::Phase>::build_on(rt);
 }
 
