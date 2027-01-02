@@ -21,6 +21,7 @@ struct PopulationSolve
 {
     const cpu::semiempirical::AM1& method;
     internal::NddoWorkspace w;
+    cuda::Context ctx{};
     cuda::Frame frame{};
     cudaStream_t stream = nullptr;
     explicit PopulationSolve(const cpu::semiempirical::AM1& am1)
@@ -33,6 +34,7 @@ struct PopulationSolve
     ~PopulationSolve()
     {
         w.invalidate_graph();
+        w.standalone_neighbors.destroy(ctx, frame);
         cuda::destroy(frame);
         if (stream)
             cudaStreamDestroy(stream);
@@ -45,7 +47,10 @@ struct PopulationSolve
         w.ensure(frame, stream);
         w.criterion.set_tolerances(method.density_tol(), method.energy_tol());
         w.capture(frame, stream);
-        w.prepare(frame, stream, method.max_iter());
+        ctx.stream = stream;
+        w.standalone_neighbors.build(ctx, frame);
+        w.standalone_neighbors.launch(ctx, frame);
+        w.prepare(frame, ctx, method.max_iter());
     }
 
     NDDOResult& calc_energy(const cpu::Frame& source)

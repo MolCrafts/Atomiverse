@@ -22,6 +22,7 @@
 #include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/linalg/batched_eigen.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_fock.cuh"
+#include "atomiverse/cuda/semiempirical/internal/nddo_rows.cuh"
 #include "atomiverse/cuda/semiempirical/nddo_method.cuh"
 #include "atomiverse/semiempirical/nddo_result.h"
 
@@ -40,6 +41,8 @@ struct NddoMetrics
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
     int iterations = 0;
     int rotations = 0;
+    bool basis_ready = false;
+    int full_solves = 0, refinement_steps = 0;
     bool use_rotation = false, rotation_error = false;
     double rotation_delta = 0, previous_rotation = 0;
     Verdict verdict = Verdict::Continue;
@@ -50,7 +53,7 @@ struct NddoMetrics
     ConvergenceMetrics values;
     Verdict vote = Verdict::Continue;
     int enabled = 1;
-    bool external = false, core_error = false;
+    bool external = false, core_error = false, neighbor_error = false;
 
     __host__ __device__ void measure()
     {
@@ -133,6 +136,7 @@ struct NddoWorkspace
 {
     // Larger batches can trigger host norm reads inside cuSOLVER.
     static constexpr int kMaxUhfOrbitals = 32;
+    static constexpr int kRefinementLimit = 512;
 
     explicit NddoWorkspace(ATV::semiempirical::SemiEmpiricalMethod identity, int q = 0);
     ~NddoWorkspace();
@@ -140,7 +144,7 @@ struct NddoWorkspace
     NddoWorkspace& operator=(const NddoWorkspace&) = delete;
 
     void ensure(const cuda::Frame& frame, cudaStream_t stream, bool trial_evaluation = false);
-    void prepare(const cuda::Frame& frame, cudaStream_t stream, int cap);
+    void prepare(const cuda::Frame& frame, const cuda::Context& ctx, int cap);
     void diagonalize(cudaStream_t stream);
     void form_spin_projectors(cudaStream_t stream);
     void density(cudaStream_t stream);
@@ -152,6 +156,11 @@ struct NddoWorkspace
     void stage(cudaStream_t stream);
     void setup_solver();
     void diagonalize_restricted(cudaStream_t stream);
+    void refine_basis(cudaStream_t stream);
+    [[nodiscard]] bool uses_refinement() const
+    {
+        return unpaired == 0 && occupied > 0 && occupied < n && n <= kRefinementLimit;
+    }
     void setup_observers(const Plan<cuda::Component>& plan, int cap);
     // A completed submission exposes its mapped record to Check components.
     NddoMetrics *checks = nullptr, *device_checks = nullptr;
@@ -168,6 +177,8 @@ struct NddoWorkspace
     {
         retrieve_metrics(ctx);
         awaiting_retrieval = false;
+        if (host_metrics->neighbor_error)
+            throw std::runtime_error("CUDA NDDO needs complete NeighborList rows without exclusions");
         if (observer_error)
             std::rethrow_exception(std::exchange(observer_error, {}));
         result.iterations = host_metrics->iterations;
@@ -241,6 +252,7 @@ struct NddoWorkspace
     {
         auto* const stream = static_cast<cudaStream_t>(ctx.stream);
         ensure(frame, stream, ctx.exec.trial_evaluation);
+        rows.require(ctx.md.pair_list);
         method.build_borrowed_(ctx, frame);
         try
         {
@@ -289,7 +301,10 @@ struct NddoWorkspace
     // UHF doubles F/C/next and keeps total, alpha, beta together in
     // each current, accepted and pending density allocation.
     double* matrices = nullptr;
-    double* pair_tiles = nullptr; // UHF only, stored in matrices.
+    NddoRows rows;
+    NddoNeighbors standalone_neighbors;
+    double* pair_tiles = nullptr;                       // Fixed throughout SCF and response at one geometry.
+    double *accepted_c = nullptr, *pending_c = nullptr; // Paired with the matching density.
     double *h = nullptr, *f = nullptr, *c = nullptr, *p = nullptr;
     double *next = nullptr, *accepted_p = nullptr, *eigenvalues = nullptr;
     double *pending_p = nullptr, *force_p = nullptr;

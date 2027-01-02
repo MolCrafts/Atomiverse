@@ -1169,6 +1169,7 @@ atv_unit_test(cuda/semiempirical/internal/test_nddo_dipole.cu REQUIRES SEMIEMPIR
 atv_unit_test(cuda/semiempirical/internal/test_nddo_fock.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_forces.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_hcore.cu REQUIRES SEMIEMPIRICAL)
+atv_unit_test(cuda/semiempirical/internal/test_nddo_rows.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_two_electron.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/internal/test_nddo_workspace.cu REQUIRES SEMIEMPIRICAL)
 atv_unit_test(cuda/semiempirical/test_am1.cu REQUIRES SEMIEMPIRICAL)

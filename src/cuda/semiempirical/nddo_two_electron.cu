@@ -27,26 +27,19 @@ __device__ void add_symmetric(double* fock, int n, int i, int j, double v)
 
 template <bool Contract, bool Cached = false>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one kernel over a pair; its phases share the integrals
-__global__ void pair_kernel(int n, const NDDOAtom* atoms, const double* x, const double* y, const double* z,
-                            const double* density, const double* spin_density, double* output, int* status,
-                            double spin_scale, bool both_spins, const double* tiles)
+__global__ void pair_kernel(NddoPairs pairs, int n, const NDDOAtom* atoms, const double* x, const double* y,
+                            const double* z, const double* density, const double* spin_density, double* output,
+                            int* status, double spin_scale, bool both_spins, const double* tiles)
 {
+    if (incomplete_rows(pairs, status))
+        return;
+    const auto [i, j] = pairs.entries[blockIdx.x];
     __shared__ double ri[22], axes[9], transform[100];
-    __shared__ int atom_i, atom_j, invalid;
-    if (threadIdx.x == 0)
+    __shared__ int invalid;
+    if constexpr (!Cached)
     {
-        const long long pair = blockIdx.x;
-        int i = static_cast<int>((1.0 + sqrt(1.0 + 8.0 * pair)) * 0.5);
-        // Correct rounding at a triangular boundary without storing a pair list.
-        while (static_cast<long long>(i) * (i - 1) / 2 > pair)
-            --i;
-        while (static_cast<long long>(i + 1) * i / 2 <= pair)
-            ++i;
-        atom_i = i;
-        atom_j = static_cast<int>(pair - static_cast<long long>(i) * (i - 1) / 2);
-        if constexpr (!Cached)
+        if (threadIdx.x == 0)
         {
-            const int j = atom_j;
             const double dx = x[j] - x[i];
             const double dy = y[j] - y[i];
             const double dz = z[j] - z[i];
@@ -64,10 +57,7 @@ __global__ void pair_kernel(int n, const NDDOAtom* atoms, const double* x, const
             if (invalid)
                 atomicExch(status, 1);
         }
-    }
-    __syncthreads();
-    if constexpr (!Cached)
-    {
+        __syncthreads();
         if (invalid)
         {
             if constexpr (!Contract)
@@ -81,8 +71,8 @@ __global__ void pair_kernel(int n, const NDDOAtom* atoms, const double* x, const
             transform[entry] = rotation_coefficient(axes, entry / 10, entry % 10);
         __syncthreads();
     }
-    const auto& ai = atoms[atom_i];
-    const auto& aj = atoms[atom_j];
+    const auto& ai = atoms[i];
+    const auto& aj = atoms[j];
     const int ni = ai.n_orbitals * (ai.n_orbitals + 1) / 2;
     const int nj = aj.n_orbitals * (aj.n_orbitals + 1) / 2;
     for (int entry = threadIdx.x; entry < 100; entry += blockDim.x)
@@ -139,51 +129,42 @@ __global__ void pair_kernel(int n, const NDDOAtom* atoms, const double* x, const
     }
 }
 
-int pair_count(int n_atoms)
-{
-    if (n_atoms < 1)
-        throw std::invalid_argument("NDDO pair kernels require at least one atom");
-    const long long count = static_cast<long long>(n_atoms) * (n_atoms - 1) / 2;
-    if (count > std::numeric_limits<int>::max())
-        throw std::invalid_argument("NDDO atom-pair extent exceeds the device grid");
-    return static_cast<int>(count);
-}
 } // namespace
 
-void two_center_integrals(int n_atoms, const NDDOAtom* atoms, const double* x, const double* y, const double* z,
-                          double* tiles, int* status, cudaStream_t stream)
+void two_center_integrals(const NddoRows& rows, const NDDOAtom* atoms, const double* x, const double* y,
+                          const double* z, double* tiles, int* status, cudaStream_t stream)
 {
-    const int count = pair_count(n_atoms);
-    if (!atoms || !x || !y || !z || !tiles || !status)
+    const int count = rows.size();
+    if (!rows.atoms() || !atoms || !x || !y || !z || !tiles || !status)
         throw std::invalid_argument("NDDO two-center integrals require device storage");
     ATV_CUDA_CHECK(cudaMemsetAsync(status, 0, sizeof(int), stream));
     if (count == 0)
         return;
-    pair_kernel<false><<<count, warp::kSubgroupSize, 0, stream>>>(0, atoms, x, y, z, nullptr, nullptr, tiles, status,
-                                                                  1.0, false, nullptr);
+    pair_kernel<false><<<count, warp::kSubgroupSize, 0, stream>>>(rows.view(), 0, atoms, x, y, z, nullptr, nullptr,
+                                                                  tiles, status, 1.0, false, nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
-void two_center_fock(int n_atoms, int n, const NDDOAtom* atoms, const double* x, const double* y, const double* z,
-                     const double* density, const double* spin_density, double* fock, int* status, cudaStream_t stream,
-                     double spin_scale, bool both_spins, const double* tiles)
+void two_center_fock(const NddoRows& rows, int n, const NDDOAtom* atoms, const double* x, const double* y,
+                     const double* z, const double* density, const double* spin_density, double* fock, int* status,
+                     cudaStream_t stream, double spin_scale, bool both_spins, const double* tiles)
 {
-    const int count = pair_count(n_atoms);
-    if (n <= 0 || n > std::numeric_limits<int>::max() / n || n_atoms > n || !atoms || !x || !y || !z || !density ||
-        !spin_density || !fock || !status || density == fock || spin_density == fock)
+    const int count = rows.size();
+    if (n <= 0 || n > std::numeric_limits<int>::max() / n || !rows.atoms() || rows.atoms() > n || !atoms || !x || !y ||
+        !z || !density || !spin_density || !fock || !status || density == fock || spin_density == fock)
         throw std::invalid_argument("NDDO pair Fock requires valid non-aliased device storage");
     ATV_CUDA_CHECK(cudaMemsetAsync(status, 0, sizeof(int), stream));
     if (count == 0)
         return;
     if (tiles)
     {
-        pair_kernel<true, true><<<count, warp::kSubgroupSize, 0, stream>>>(n, atoms, x, y, z, density, spin_density,
-                                                                           fock, status, spin_scale, both_spins, tiles);
+        pair_kernel<true, true><<<count, warp::kSubgroupSize, 0, stream>>>(
+            rows.view(), n, atoms, x, y, z, density, spin_density, fock, status, spin_scale, both_spins, tiles);
     }
     else
     {
-        pair_kernel<true><<<count, warp::kSubgroupSize, 0, stream>>>(n, atoms, x, y, z, density, spin_density, fock,
-                                                                     status, spin_scale, both_spins, nullptr);
+        pair_kernel<true><<<count, warp::kSubgroupSize, 0, stream>>>(
+            rows.view(), n, atoms, x, y, z, density, spin_density, fock, status, spin_scale, both_spins, nullptr);
     }
     ATV_CUDA_CHECK(cudaGetLastError());
 }

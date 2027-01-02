@@ -140,3 +140,78 @@ crossing the window and a final successful synchronization. Logical GPU allocati
 or total VRAM use. Runtime and driver API views overlap, so don't sum them.
 CUDA traces don't record host `malloc`/`new`. Profiled timings include
 overhead and are never compared.
+
+## Molecular neighbor rows on a moving cluster
+
+The resident evaluator registers a cluster list with zero skin. It covers
+all 48 atoms of the 16-water cluster, including atoms in different tiles.
+Each step packs both directed masks into a single set of pairs on the GPU.
+The energy and force cases compare the last geometry with a fresh CPU solve
+to 1e-9 relative with absolute floors of 1e-9 eV, 1e-9 e and 1e-9 eV/Angstrom.
+
+For AM1 in FP64, two alternating runs of the cases above used
+`--variant am1-moving --size 16 --threads 1 --steps 20 --repeats 1`.
+The CPU used one AMD EPYC 9655 core. The GPU was a GeForce RTX 5090.
+The build used GCC 15.2.0 and CUDA 13.5.79.
+
+Each pair starts with the warm CPU method and then runs the resident CUDA
+method. The energy cases use the same trajectory and controls.
+
+| Moving AM1 calculation | CPU (ms/step) | CUDA (ms/step) | CPU time / CUDA time |
+| --- | ---: | ---: | ---: |
+| Force, first pair | 8.073 | 2.765 | 2.92 |
+| Force, second pair | 8.092 | 2.695 | 3.00 |
+| Energy, first pair | 4.320 | 1.882 | 2.30 |
+| Energy, second pair | 4.309 | 1.809 | 2.38 |
+
+With full diagonalization on every iteration the CUDA force steps took
+59.88 and 56.55 ms and the energy steps took 54.39 and 55.80 ms. The
+restricted solver now keeps the accepted basis with the density. For up
+to 512 orbitals, it tests whether the occupied and virtual Gershgorin
+intervals are separated by at least 0.5 eV. It refines the occupied
+subspace and applies two polar corrections. A cold start, uncertain gap,
+failed refinement, or excessive overlap or occupied-virtual residual
+triggers a full eigensolve on the GPU. The physical energy and density
+tests still decide SCF convergence.
+
+## Moving steps in Nsight Systems
+
+Nsight Systems 2026.5.2 traced five steps per case with the command above
+and `--steps 5`. The first device synchronization inside the profiler
+markers drains queued warm-up work. Measure from its return to the return
+of the closing synchronization. In both intervals all copies were device
+to device. Kernel activity is the union of kernel intervals divided by
+the elapsed time. Rotation time includes the two initial basis transforms
+through the decision on whether a full solve is needed.
+
+| Five moving steps | Force | Energy |
+| --- | ---: | ---: |
+| Traced interval (ms) | 15.879 | 10.408 |
+| Kernel activity | 72.39% | 79.56% |
+| SCF iterations | 62 | 63 |
+| Full solves before refinement | 116 | 116 |
+| Full solves with refinement | 0 | 0 |
+| Refinement passes | 204 | 207 |
+| Rotation time (ms) | 5.748 | 5.835 |
+
+Before refinement, tridiagonal reduction alone took 179.76 ms per trace.
+The force trace now includes 43 force-response iterations spanning
+1.251 ms from the initial response blocks through the stopping decision.
+The analytic pair force averaged 436.40 microseconds per launch, the
+core Hamiltonian pairs 57.65 microseconds, the two-center kernels 7.53
+microseconds and row packing 2.98 microseconds. The six-vector Pulay
+Gram reduction averaged 2.55 microseconds.
+
+## Single-point comparison
+
+A separate alternating single-point comparison used the starting geometry,
+one thread and a warm process for the Python `calc_forces` calls. A new
+method was constructed for each call. AmberTools 26.0 SQM 19 ran once per
+deck with `maxcyc=0`, `tight_p_conv=1` and `scfconv=2.3060547830619029d-11`
+kcal/mol, equivalent to the 1e-12 eV energy threshold. Its times include
+process startup. The programs use different density convergence tests.
+The CPU and CUDA calls took 11.51 and 12.33 ms in the first comparison,
+11.30 and 12.30 ms in the second. SQM took 171.61 and 166.60 ms.
+SQM uses STO-6G overlaps and legacy constants. It gave a heat of formation
+of -963.593 kcal/mol, versus -963.954 kcal/mol with analytic overlaps.
+The accuracy checks use the OpenMOPAC 23.2.5 pins.

@@ -25,13 +25,11 @@
 #include "atomiverse/cpu/semiempirical/mndo.h"
 #include "atomiverse/cpu/semiempirical/pm3.h"
 #include "atomiverse/cpu/semiempirical/rm1.h"
-#include "atomiverse/cuda/device/error.cuh"
-#include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/semiempirical/am1.cuh"
 #include "atomiverse/cuda/semiempirical/mndo.cuh"
 #include "atomiverse/cuda/semiempirical/pm3.cuh"
 #include "atomiverse/cuda/semiempirical/rm1.cuh"
-#include "nddo_water.h"
+#include "nddo_resident.cuh"
 
 static_assert(sizeof(ATV::StorageReal) == sizeof(double) && sizeof(ATV::WorkReal) == sizeof(double),
               "the NDDO perf cases need ATV_REAL_STORAGE=ATV_REAL_WORK=double");
@@ -40,6 +38,7 @@ namespace
 {
 using namespace ATV;
 using namespace atv_perf;
+using namespace atv_perf::nddo_resident;
 
 template <class F>
 void with_cuda_method(std::string_view method, F&& f)
@@ -168,50 +167,11 @@ class EnergyIntent final : public cuda::Component
     }
 };
 
-/// Benchmark-only composition of the Evaluate lifecycle: setup once, many
-/// mounted steps, teardown once. The production Evaluate stays one pass.
-class ResidentEvaluate final : public cuda::Evaluate
-{
-  public:
-    void measure(Session& s, cpu::Frame& frame, BigInt steps)
-    {
-        try
-        {
-            setup_pass(frame);
-            BigInt index = 0;
-            s.warmup([&] {
-                for (int i = 0; i < nddo_water::kWarmCalls; ++i)
-                    step_once(index++);
-            });
-            s.measure(static_cast<double>(steps), "step", [&] {
-                for (BigInt k = 0; k < steps; ++k)
-                {
-                    step_once(index++);
-                }
-            });
-            teardown_pass(frame);
-        }
-        catch (...)
-        {
-            // Release the acquired components before the borrowed method is
-            // destroyed; keep the original failure.
-            try
-            {
-                this->backend_->shutdown();
-            }
-            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-            {
-            }
-            throw;
-        }
-    }
-};
-
 ATV_PERF_CASE(s, {"semiempirical.nddo-energy-resident-cuda",
                   Backend::cuda,
                   Scope::steady_loop,
                   "CUDA NDDO energy in a resident Evaluate loop",
-                  {"am1", "rm1"},
+                  {"am1", "rm1", "am1-moving", "rm1-moving", "mndo-moving", "pm3-moving"},
                   0.03,
                   1e-6})
 {
@@ -225,17 +185,28 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy-resident-cuda",
         M m(0, 1);
         nddo_water::set_controls(m);
         EnergyIntent intent;
-        ResidentEvaluate outer;
-        outer.set_units("metal"); // NDDO publishes eV
+        MovingGeometry geometry;
+        const bool move = nddo_water::moving(s.variant());
+
+        ResidentEvaluate outer(waters);
         outer.on(evaluate::Phase::prepare).add_ref(intent);
+        if (move)
+            outer.on(evaluate::Phase::prepare).add_ref(geometry);
         outer.on(evaluate::Phase::evaluate).add_ref(m);
         outer.build();
-        outer.measure(s, frame, steps);
+        outer.measure(s, frame, geometry, steps);
         const auto result = m.last_result(); // downloaded after the samples
         // The SCF loop is one device graph: only its last count is on the host.
         s.metric("last_step_scf_iterations", result.iterations, "count");
         m.shutdown();
-        check_all(s, result, frame, method, waters);
+        nddo_water::check_energy_publication(result, frame);
+        nddo_water::check_neutral(s, result);
+        auto at = nddo_water::water_cluster(waters);
+        if (move)
+            nddo_water::moving_geometry(at, geometry.step());
+        check_resident(s, result, cpu_twin(method, at));
+        if (waters == 1 && !move)
+            check_pin_energy(s, result, method);
     });
 }
 

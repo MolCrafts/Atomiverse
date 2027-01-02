@@ -30,11 +30,14 @@ __global__ void validate_atoms(int n_atoms, const NDDOAtom* atoms, const double*
         atomicMax(status, 1);
 }
 
-__global__ void hcore_pairs(int n, const NDDOAtom* atoms, const double* x, const double* y, const double* z,
-                            double* matrix, double* core_energy, int* status)
+__global__ void hcore_pairs(NddoPairs pairs, int n, const NDDOAtom* atoms, const double* x, const double* y,
+                            const double* z, double* matrix, double* core_energy, int* status)
 {
+    if (incomplete_rows(pairs, status))
+        return;
+    const auto [ia, ja] = pairs.entries[blockIdx.x];
     __shared__ double radial[22], axes[9], overlap[5];
-    __shared__ int ia, ja, invalid;
+    __shared__ int invalid;
     // Read the shared error word atomically: other blocks may publish a
     // geometry failure concurrently. Unsupported identities stop every block.
     if (threadIdx.x == 0)
@@ -47,14 +50,6 @@ __global__ void hcore_pairs(int n, const NDDOAtom* atoms, const double* x, const
     __syncthreads();
     if (threadIdx.x == 0)
     {
-        const long long pair = blockIdx.x;
-        int i = static_cast<int>((1.0 + sqrt(1.0 + 8.0 * pair)) * 0.5);
-        while (static_cast<long long>(i) * (i - 1) / 2 > pair)
-            --i;
-        while (static_cast<long long>(i + 1) * i / 2 <= pair)
-            ++i;
-        ia = i;
-        ja = static_cast<int>(pair - static_cast<long long>(i) * (i - 1) / 2);
         const double dx = x[ja] - x[ia];
         const double dy = y[ja] - y[ia];
         const double dz = z[ja] - z[ia];
@@ -110,21 +105,21 @@ __global__ void hcore_pairs(int n, const NDDOAtom* atoms, const double* x, const
 }
 } // namespace
 
-void hcore(int n_atoms, int n_orbitals, const NDDOAtom* atoms, const double* x, const double* y, const double* z,
-           double* matrix, double* core_repulsion, int* status, cudaStream_t stream)
+void hcore(const NddoRows& rows, int n_orbitals, const NDDOAtom* atoms, const double* x, const double* y,
+           const double* z, double* matrix, double* core_repulsion, int* status, cudaStream_t stream)
 {
     if (!x || !y || !z || !core_repulsion || !status || matrix == core_repulsion)
         throw std::invalid_argument("NDDO Hcore requires separate device arrays and scalars");
+    const int n_atoms = rows.atoms();
     one_center_hcore(n_atoms, n_orbitals, atoms, matrix, stream);
     ATV_CUDA_CHECK(cudaMemsetAsync(status, 0, sizeof(int), stream));
     ATV_CUDA_CHECK(cudaMemsetAsync(core_repulsion, 0, sizeof(double), stream));
     validate_atoms<<<grid_size(n_atoms), kDefaultBlock, 0, stream>>>(n_atoms, atoms, x, y, z, status);
     ATV_CUDA_CHECK(cudaGetLastError());
-    const int pairs = static_cast<int>(static_cast<long long>(n_atoms) * (n_atoms - 1) / 2);
-    if (pairs > 0)
+    if (rows.size() > 0)
     {
-        hcore_pairs<<<pairs, warp::kSubgroupSize, 0, stream>>>(n_orbitals, atoms, x, y, z, matrix, core_repulsion,
-                                                               status);
+        hcore_pairs<<<rows.size(), warp::kSubgroupSize, 0, stream>>>(rows.view(), n_orbitals, atoms, x, y, z, matrix,
+                                                                     core_repulsion, status);
         ATV_CUDA_CHECK(cudaGetLastError());
     }
 }

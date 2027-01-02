@@ -5,7 +5,9 @@
 ///        tested source file) from it. Parameter: false = AM1, true = RM1.
 #pragma once
 
+#include "atomiverse/cpu/frame/transfer.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_derivative.h"
+#include "atomiverse/cuda/frame/transfer.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_fock.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_forces.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_hcore.cuh"
@@ -36,6 +38,8 @@ class NddoTwoCenterFixture : public ::testing::TestWithParam<bool>
   public:
     static constexpr int na = 8, n = 26, nn = n * n, np = na * (na - 1) / 2;
     cpu::NDDOSystem system;
+    gpu::NddoRows rows;
+    std::array<int2, np> partners{};
     std::array<double, na> x{0.0, 1.1, 0.0, 0.0, 0.2, 2.7, -0.8, 1.6};
     std::array<double, na> y{0.0, 0.0, 1.5, 0.0, 0.8, -0.4, 0.4, 2.2};
     std::array<double, na> z{0.0, 0.0, 0.0, -1.2, 1.3, 0.6, 2.1, -0.7};
@@ -146,6 +150,28 @@ class NddoTwoCenterFixture : public ::testing::TestWithParam<bool>
         ASSERT_EQ(cudaMemcpyAsync(ds, spin.data(), nn * sizeof(double), cudaMemcpyHostToDevice, stream), cudaSuccess);
         ASSERT_EQ(cudaMemcpyAsync(dh, hcore.data(), nn * sizeof(double), cudaMemcpyHostToDevice, stream), cudaSuccess);
         upload_geometry();
+        ATV::cpu::Frame host(na);
+        for (int i = 0; i < na; ++i)
+        {
+            host.span(ATV::kAtom_atomic_number)[i] = zs[i];
+            host.span(ATV::kAtom_x)[i] = hx[i];
+            host.span(ATV::kAtom_y)[i] = hy[i];
+            host.span(ATV::kAtom_z)[i] = hz[i];
+        }
+        auto frame = ATV::cpu::to_cuda(host);
+        ATV::cuda::Context ctx{};
+        ctx.stream = stream;
+        gpu::NddoNeighbors neighbors;
+        neighbors.build(ctx, frame);
+        neighbors.launch(ctx, frame);
+        rows.reserve(na);
+        rows.pack(ctx.md.pair_list, stream);
+        ASSERT_EQ(
+            cudaMemcpyAsync(partners.data(), rows.view().entries, sizeof(partners), cudaMemcpyDeviceToHost, stream),
+            cudaSuccess);
+        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        neighbors.destroy(ctx, frame);
+        ATV::cuda::destroy(frame);
         scratch_bytes = gpu::electronic_energy_workspace_bytes(n);
         ASSERT_EQ(cudaMalloc(&scratch, scratch_bytes), cudaSuccess);
     }

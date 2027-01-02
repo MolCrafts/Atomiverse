@@ -35,7 +35,7 @@ TEST_P(NddoTwoElectron, TwoCenterIntegralsMatchCpuAcrossElementsAxesAndDistances
             z[i] = z0[i] * scale + 0.18;
         }
         upload_geometry();
-        gpu::two_center_integrals(na, atoms, dx, dy, dz, tiles, status, stream);
+        gpu::two_center_integrals(rows, atoms, dx, dy, dz, tiles, status, stream);
         std::vector<double> actual(np * 100);
         int error = -1;
         ASSERT_EQ(cudaMemcpyAsync(actual.data(), tiles, actual.size() * sizeof(double), cudaMemcpyDeviceToHost, stream),
@@ -43,21 +43,18 @@ TEST_P(NddoTwoElectron, TwoCenterIntegralsMatchCpuAcrossElementsAxesAndDistances
         ASSERT_EQ(cudaMemcpyAsync(&error, status, sizeof(error), cudaMemcpyDeviceToHost, stream), cudaSuccess);
         ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
         ASSERT_EQ(error, 0);
-        for (int i = 1; i < na; ++i)
+        for (int pair = 0; pair < np; ++pair)
         {
-            for (int j = 0; j < i; ++j)
+            const auto [i, j] = partners[pair];
+            cpu::NDDOTwoCenterIntegralBlock expected;
+            cpu::build_two_center_integral_block(system, hx.data(), hy.data(), hz.data(), i, j, expected);
+            for (int p = 0; p < 10; ++p)
             {
-                cpu::NDDOTwoCenterIntegralBlock expected;
-                cpu::build_two_center_integral_block(system, hx.data(), hy.data(), hz.data(), i, j, expected);
-                const int pair = i * (i - 1) / 2 + j;
-                for (int p = 0; p < 10; ++p)
+                for (int q = 0; q < 10; ++q)
                 {
-                    for (int q = 0; q < 10; ++q)
-                    {
-                        const double want = p < expected.n_pairs_i && q < expected.n_pairs_j ? expected.at(p, q) : 0.0;
-                        EXPECT_NEAR(actual[pair * 100 + p * 10 + q], want, 3e-12)
-                            << "atoms=" << i << ',' << j << " local=" << p << ',' << q << " scale=" << scale;
-                    }
+                    const double want = p < expected.n_pairs_i && q < expected.n_pairs_j ? expected.at(p, q) : 0.0;
+                    EXPECT_NEAR(actual[pair * 100 + p * 10 + q], want, 3e-12)
+                        << "atoms=" << i << ',' << j << " local=" << p << ',' << q << " scale=" << scale;
                 }
             }
         }
@@ -69,11 +66,14 @@ TEST_P(NddoTwoElectron, TwoCenterIntegralsReportInvalidGeometryAndRetry)
     const double saved_x = x[1];
     x[1] = x[0];
     upload_geometry(); // Pair (1,0) now coincides exactly.
-    gpu::two_center_integrals(na, atoms, dx, dy, dz, tiles, status, stream);
+    gpu::two_center_integrals(rows, atoms, dx, dy, dz, tiles, status, stream);
     int error = 0;
     std::array<double, 100> invalid_tile{};
     ASSERT_EQ(cudaMemcpyAsync(&error, status, sizeof(int), cudaMemcpyDeviceToHost, stream), cudaSuccess);
-    ASSERT_EQ(cudaMemcpyAsync(invalid_tile.data(), tiles, sizeof(invalid_tile), cudaMemcpyDeviceToHost, stream),
+    const auto* const bad = std::ranges::find_if(partners, [](int2 pair) { return pair.x == 1 && pair.y == 0; });
+    ASSERT_NE(bad, partners.end());
+    ASSERT_EQ(cudaMemcpyAsync(invalid_tile.data(), tiles + 100 * (bad - partners.begin()), sizeof(invalid_tile),
+                              cudaMemcpyDeviceToHost, stream),
               cudaSuccess);
     ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
     EXPECT_EQ(error, 1);
@@ -82,7 +82,7 @@ TEST_P(NddoTwoElectron, TwoCenterIntegralsReportInvalidGeometryAndRetry)
 
     x[1] = saved_x;
     upload_geometry();
-    gpu::two_center_integrals(na, atoms, dx, dy, dz, tiles, status, stream);
+    gpu::two_center_integrals(rows, atoms, dx, dy, dz, tiles, status, stream);
     ASSERT_EQ(cudaMemcpyAsync(&error, status, sizeof(int), cudaMemcpyDeviceToHost, stream), cudaSuccess);
     ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
     EXPECT_EQ(error, 0);
@@ -99,7 +99,7 @@ TEST_P(NddoTwoElectron, TwoCenterFockMatchesCpuWithMixedSpinDensity)
     for (int repeat = 0; repeat < 2; ++repeat)
     {
         ASSERT_EQ(cudaMemcpyAsync(df, dh, nn * sizeof(double), cudaMemcpyDeviceToDevice, stream), cudaSuccess);
-        gpu::two_center_fock(na, n, atoms, dx, dy, dz, dp, ds, df, status, stream);
+        gpu::two_center_fock(rows, n, atoms, dx, dy, dz, dp, ds, df, status, stream);
         gpu::electronic_energy(n, dp, dh, df, energy, scratch, scratch_bytes, stream);
         std::vector<double> actual(nn);
         double actual_energy = 0.0;
@@ -124,12 +124,12 @@ TEST_P(NddoTwoElectron, TwoCenterFockScalesRestrictedSpinWithoutDensityCopy)
         spin[i] = 0.5 * density[i];
     ASSERT_EQ(cudaMemcpyAsync(ds, spin.data(), nn * sizeof(double), cudaMemcpyHostToDevice, stream), cudaSuccess);
     ASSERT_EQ(cudaMemcpyAsync(df, dh, nn * sizeof(double), cudaMemcpyDeviceToDevice, stream), cudaSuccess);
-    gpu::two_center_fock(na, n, atoms, dx, dy, dz, dp, ds, df, status, stream);
+    gpu::two_center_fock(rows, n, atoms, dx, dy, dz, dp, ds, df, status, stream);
     std::vector<double> expected(nn);
     std::vector<double> actual(nn);
     ASSERT_EQ(cudaMemcpyAsync(expected.data(), df, nn * sizeof(double), cudaMemcpyDeviceToHost, stream), cudaSuccess);
     ASSERT_EQ(cudaMemcpyAsync(df, dh, nn * sizeof(double), cudaMemcpyDeviceToDevice, stream), cudaSuccess);
-    gpu::two_center_fock(na, n, atoms, dx, dy, dz, dp, dp, df, status, stream, 0.5);
+    gpu::two_center_fock(rows, n, atoms, dx, dy, dz, dp, dp, df, status, stream, 0.5);
     ASSERT_EQ(cudaMemcpyAsync(actual.data(), df, nn * sizeof(double), cudaMemcpyDeviceToHost, stream), cudaSuccess);
     ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
     for (int i = 0; i < nn; ++i)
@@ -141,7 +141,7 @@ TEST_P(NddoTwoElectron, TwoCenterFockContractsBothSpinPlanes)
     // Use the fixture's consecutive spin and core planes as distinct inputs.
     ASSERT_GE(np * 100, 2 * nn);
     ASSERT_EQ(cudaMemsetAsync(tiles, 0, 2 * nn * sizeof(double), stream), cudaSuccess);
-    gpu::two_center_fock(na, n, atoms, dx, dy, dz, dp, ds, tiles, status, stream, 1.0, true);
+    gpu::two_center_fock(rows, n, atoms, dx, dy, dz, dp, ds, tiles, status, stream, 1.0, true);
     std::vector<double> actual(2 * nn);
     ASSERT_EQ(cudaMemcpyAsync(actual.data(), tiles, 2 * nn * sizeof(double), cudaMemcpyDeviceToHost, stream),
               cudaSuccess);

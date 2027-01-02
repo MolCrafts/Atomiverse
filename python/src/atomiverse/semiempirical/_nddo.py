@@ -45,6 +45,19 @@ def AM1(
     CUDA open shells require standalone calls on neutral, isolated CHNO
     in FP64 with at most 32 orbitals.
 
+    For all four methods with device="cuda", standalone calls build a
+    complete molecular neighbor list. When mounting a method, call
+    driver.set_neighbor(atv.neighbor.NeighborList(cutoff, skin)) before
+    running. Choose a cutoff in run length units larger than the greatest
+    separation during the run. Every atom needs every other atom as a
+    neighbor, without exclusions.
+
+    With up to 512 orbitals and both occupied and virtual levels, CUDA
+    closed-shell methods save the orbital basis with the accepted density.
+    They refine that basis after motion. A cold start, uncertain gap or
+    failed refinement triggers a full diagonalization on the device.
+    The density and energy convergence tests apply in both cases.
+
     Set sto6g=True for STO-6G overlaps and legacy constants in local
     CPU calculations on H, C, N and O.
     """

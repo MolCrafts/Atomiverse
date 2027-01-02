@@ -137,6 +137,7 @@ void NddoMethod::release_backend_()
     {
         cleanup([&] { this->backend_->sync(); });
         cleanup([&] { this->destroy_borrowed_(this->backend_->context(), this->backend_->frame()); });
+        cleanup([&] { workspace_->standalone_neighbors.destroy(this->backend_->context(), this->backend_->frame()); });
         cleanup([&] { this->backend_->shutdown(); });
         this->backend_.reset();
     }
@@ -227,6 +228,8 @@ void NddoMethod::standalone_(const cpu::Frame& frame)
     ctx.exec.forces_requested = false;
     ctx.exec.stress_requested = false;
     workspace_->ensure(this->backend_->frame(), static_cast<cudaStream_t>(ctx.stream));
+    if (!ctx.md.pair_list)
+        workspace_->standalone_neighbors.build(ctx, this->backend_->frame());
     this->build_borrowed_(ctx, this->backend_->frame());
     if (multiplicity() == 1)
     {
@@ -266,13 +269,15 @@ int NddoMethod::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool 
     ctx.loop.status = &this->status_;
     ctx.loop.metrics = &this->metrics_;
     last_stream_ = ctx.stream;
+    if (!accumulate)
+        workspace_->standalone_neighbors.launch(ctx, frame);
     workspace_->criterion.set_tolerances(density_tol(), energy_tol());
     if (multiplicity() == 1)
         return workspace_->solve(*this, ctx, frame, cap, accumulate);
     auto* const stream = static_cast<cudaStream_t>(ctx.stream);
     if (accumulate)
         workspace_->ensure(frame, stream, ctx.exec.trial_evaluation);
-    workspace_->prepare(frame, stream, cap);
+    workspace_->prepare(frame, ctx, cap);
     const auto publish = [&] {
         if (ctx.exec.forces_requested)
             workspace_->compute_forces(frame, stream);

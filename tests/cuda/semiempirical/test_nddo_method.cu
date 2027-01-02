@@ -31,6 +31,19 @@ TEST(NddoMethod, ConstructorRejectsChargeAndOpenShell)
     expect_closed_shell_only<PM3>();
 }
 
+TEST(NddoMethod, BuildOnRequiresRegisteredMolecularNeighbors)
+{
+    auto water = atv_test::semiempirical::make_water();
+    water.box = {};
+    ATV::cuda::Backend backend;
+    backend.init();
+    backend.materialize(water);
+    PM3 method;
+    EXPECT_THROW(method.build_on(backend.context(), backend.frame()), std::invalid_argument);
+    method.destroy_on(backend.context(), backend.frame());
+    backend.shutdown();
+}
+
 TEST(NddoMethod, LastResultsAreEmptyBeforeASolve)
 {
     const PM3 method;

@@ -94,7 +94,7 @@ class NddoForces : public atv_test::semiempirical::NddoTwoCenterFixture
     {
         const auto expected = reference_forces(alpha);
         // Reuse fixture diagnostic tile storage for 3N output; the API owns none.
-        gpu::pair_forces(na, n, atoms, dx, dy, dz, dp, tiles, status, stream, alpha == 0.5 ? nullptr : ds);
+        gpu::pair_forces(rows, n, atoms, dx, dy, dz, dp, tiles, status, stream, alpha == 0.5 ? nullptr : ds);
         std::array<double, 3 * na> actual{};
         int error = -1;
         ASSERT_EQ(cudaMemcpyAsync(actual.data(), tiles, sizeof(actual), cudaMemcpyDeviceToHost, stream), cudaSuccess);
@@ -179,7 +179,7 @@ TEST_P(NddoForces, PairForcesReportInvalidInputAndRetryWithoutStaleOutput)
     const auto y0 = y;
     const auto z0 = z;
     const auto expect_error = [&](int wanted) {
-        gpu::pair_forces(na, n, atoms, dx, dy, dz, dp, tiles, status, stream);
+        gpu::pair_forces(rows, n, atoms, dx, dy, dz, dp, tiles, status, stream);
         int error = 0;
         EXPECT_EQ(cudaMemcpyAsync(&error, status, sizeof(error), cudaMemcpyDeviceToHost, stream), cudaSuccess);
         EXPECT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
@@ -219,7 +219,7 @@ TEST_P(NddoForces, PairForcesReportInvalidInputAndRetryWithoutStaleOutput)
     ASSERT_EQ(cudaMemcpyAsync(atoms, descriptors.data(), sizeof(descriptors), cudaMemcpyHostToDevice, stream),
               cudaSuccess);
     check_forces();
-    EXPECT_THROW(gpu::pair_forces(na, n, atoms, dx, dy, dz, dp, dp, status, stream), std::invalid_argument);
+    EXPECT_THROW(gpu::pair_forces(rows, n, atoms, dx, dy, dz, dp, dp, status, stream), std::invalid_argument);
 }
 
 INSTANTIATE_TEST_SUITE_P(AM1AndRM1, NddoForces, ::testing::Bool());

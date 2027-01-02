@@ -22,13 +22,11 @@
 #include "atomiverse/cpu/semiempirical/mndo.h"
 #include "atomiverse/cpu/semiempirical/pm3.h"
 #include "atomiverse/cpu/semiempirical/rm1.h"
-#include "atomiverse/cuda/device/error.cuh"
-#include "atomiverse/cuda/evaluate/evaluate.cuh"
 #include "atomiverse/cuda/semiempirical/am1.cuh"
 #include "atomiverse/cuda/semiempirical/mndo.cuh"
 #include "atomiverse/cuda/semiempirical/pm3.cuh"
 #include "atomiverse/cuda/semiempirical/rm1.cuh"
-#include "nddo_water.h"
+#include "nddo_resident.cuh"
 
 static_assert(sizeof(ATV::StorageReal) == sizeof(double) && sizeof(ATV::WorkReal) == sizeof(double),
               "the NDDO perf cases need ATV_REAL_STORAGE=ATV_REAL_WORK=double");
@@ -37,6 +35,7 @@ namespace
 {
 using namespace ATV;
 using namespace atv_perf;
+using namespace atv_perf::nddo_resident;
 
 template <class F>
 void with_cuda_method(std::string_view method, F&& f)
@@ -62,14 +61,6 @@ void require_fp64()
 {
     if (cuda::kPrecisionMode != cuda::PrecisionMode::Double)
         throw UsageError("the NDDO perf cases need ATV_CUDA_PREC_MODE=double");
-}
-
-double free_device_bytes()
-{
-    std::size_t free = 0;
-    std::size_t total = 0;
-    ATV_CUDA_CHECK(cudaMemGetInfo(&free, &total));
-    return static_cast<double>(free);
 }
 
 ATV_PERF_CASE(s, {"semiempirical.nddo-forces-cold-cuda",
@@ -115,74 +106,6 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces-cold-cuda",
     });
 }
 
-__global__ void moving_geometry_kernel(cuda::Frame frame, int waters, int step)
-{
-    const int w = static_cast<int>(blockIdx.x * blockDim.x + threadIdx.x);
-    if (w >= waters)
-        return;
-    frame.atoms.x[3 * w + 1] = .96 + 4 * (w % 4) + .002 * sin(.2 * step);
-    frame.atoms.y[3 * w + 2] = .93 + 4 * ((w / 4) % 4) + .002 * sin(.17 * step);
-    const int layer = w / 16;
-    frame.atoms.z[3 * w + 2] = .1 + 4 * layer + .001 * sin(.11 * step);
-}
-
-/// Writes the geometry of step `step` of the moving sequence on the device;
-/// only the scalar step crosses the launch boundary.
-class MovingGeometry final : public cuda::Component
-{
-  public:
-    int step = 0;
-    [[nodiscard]] std::string name() const override { return "benchmark_moving_geometry"; }
-    void launch(const cuda::LaunchContext& ctx) override
-    {
-        const int waters = ctx.frame.n_atoms() / 3;
-        moving_geometry_kernel<<<(waters + 31) / 32, 32, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
-            ctx.frame, waters, step);
-        ATV_CUDA_CHECK(cudaGetLastError());
-    }
-};
-
-/// Benchmark-only composition of the Evaluate lifecycle: setup once, many
-/// mounted steps, teardown once. The production Evaluate stays one pass.
-class ResidentEvaluate final : public cuda::Evaluate
-{
-  public:
-    void measure(Session& s, cpu::Frame& frame, MovingGeometry& geometry, BigInt steps)
-    {
-        try
-        {
-            setup_pass(frame);
-            BigInt index = 0;
-            s.warmup([&] {
-                for (int i = 0; i < nddo_water::kWarmCalls; ++i)
-                    step_once(index++);
-            });
-            s.metric("device_free_live_bytes", free_device_bytes(), "bytes");
-            s.measure(static_cast<double>(steps), "step", [&] {
-                for (BigInt k = 0; k < steps; ++k)
-                {
-                    ++geometry.step;
-                    step_once(index++);
-                }
-            });
-            teardown_pass(frame);
-        }
-        catch (...)
-        {
-            // Release the acquired components before the borrowed method is
-            // destroyed; keep the original failure.
-            try
-            {
-                this->backend_->shutdown();
-            }
-            catch (...) // NOLINT(bugprone-empty-catch): the first failure is the one to report
-            {
-            }
-            throw;
-        }
-    }
-};
-
 ATV_PERF_CASE(s, {"semiempirical.nddo-forces-resident-cuda",
                   Backend::cuda,
                   Scope::steady_loop,
@@ -204,8 +127,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces-resident-cuda",
         MovingGeometry geometry;
         M m(0, 1);
         nddo_water::set_controls(m);
-        ResidentEvaluate outer;
-        outer.set_units("metal"); // NDDO publishes eV and eV/Å
+        ResidentEvaluate outer(waters);
         if (move)
             outer.on(evaluate::Phase::prepare).add_ref(geometry);
         outer.on(evaluate::Phase::evaluate).add_ref(m);
@@ -219,8 +141,8 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-forces-resident-cuda",
         nddo_water::check_publication(result, frame);
         auto at = nddo_water::water_cluster(waters);
         if (move)
-            nddo_water::moving_geometry(at, geometry.step);
-        nddo_water::check_twin(s, result, cpu_twin(method, at));
+            nddo_water::moving_geometry(at, geometry.step());
+        check_resident(s, result, cpu_twin(method, at));
         if (waters == 1 && !move)
             nddo_water::check_pin(s, result, method);
     });

@@ -34,7 +34,7 @@ TEST_P(NddoHcore, HcoreMatchesCpuAcrossAllCHNOPairs)
         }
         upload_geometry();
         const auto expected = cpu::NDDOHCoreBuilder{}.build(system, hx.data(), hy.data(), hz.data());
-        gpu::hcore(na, n, atoms, dx, dy, dz, df, energy, status, stream);
+        gpu::hcore(rows, n, atoms, dx, dy, dz, df, energy, status, stream);
         std::vector<double> actual(nn);
         double actual_core = 0;
         int error = -1;
@@ -62,7 +62,7 @@ TEST_P(NddoHcore, HcoreRejectsInvalidAndUnsupportedInputsThenRetries)
     {
         x[1] = invalid_x;
         upload_geometry();
-        gpu::hcore(na, n, atoms, dx, dy, dz, df, energy, status, stream);
+        gpu::hcore(rows, n, atoms, dx, dy, dz, df, energy, status, stream);
         int error = 0;
         ASSERT_EQ(cudaMemcpyAsync(&error, status, sizeof(int), cudaMemcpyDeviceToHost, stream), cudaSuccess);
         ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
@@ -74,7 +74,9 @@ TEST_P(NddoHcore, HcoreRejectsInvalidAndUnsupportedInputsThenRetries)
     ASSERT_EQ(cudaMemcpyAsync(atoms, descriptors.data(), sizeof(gpu::NDDOAtom), cudaMemcpyHostToDevice, stream),
               cudaSuccess);
     // Even the no-pair case must reject an unsupported identity.
-    gpu::hcore(1, 1, atoms, dx, dy, dz, df, energy, status, stream);
+    gpu::NddoRows single;
+    single.reserve(1);
+    gpu::hcore(single, 1, atoms, dx, dy, dz, df, energy, status, stream);
     int error = 0;
     ASSERT_EQ(cudaMemcpyAsync(&error, status, sizeof(int), cudaMemcpyDeviceToHost, stream), cudaSuccess);
     ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
@@ -82,7 +84,7 @@ TEST_P(NddoHcore, HcoreRejectsInvalidAndUnsupportedInputsThenRetries)
     descriptors[0].atomic_number = 1;
     ASSERT_EQ(cudaMemcpyAsync(atoms, descriptors.data(), sizeof(gpu::NDDOAtom), cudaMemcpyHostToDevice, stream),
               cudaSuccess);
-    gpu::hcore(na, n, atoms, dx, dy, dz, df, energy, status, stream);
+    gpu::hcore(rows, n, atoms, dx, dy, dz, df, energy, status, stream);
     double actual_core = 0;
     std::vector<double> actual(nn);
     ASSERT_EQ(cudaMemcpyAsync(&error, status, sizeof(int), cudaMemcpyDeviceToHost, stream), cudaSuccess);

@@ -108,12 +108,19 @@ TEST_F(NddoWorkspace, StagePreservesCapturedDensityAndIsolatesDiscard)
     work.p = data;
     work.pending_p = data + 4;
     work.accepted_p = data + 8;
+    ASSERT_EQ(cudaMalloc(&work.matrices, 12 * sizeof(double)), cudaSuccess);
+    work.c = work.matrices;
+    work.pending_c = work.c + 4;
+    work.accepted_c = work.c + 8;
+    const std::array<double, 4> basis{0., 1., -1., 0.};
+    ASSERT_EQ(cudaMemcpyAsync(work.c, basis.data(), sizeof(basis), cudaMemcpyHostToDevice, stream), cudaSuccess);
     const std::array<double, 4> density{1, .25, .25, 1};
     ASSERT_EQ(cudaMemcpyAsync(data, density.data(), sizeof(density), cudaMemcpyHostToDevice, stream), cudaSuccess);
     work.stage(stream);
     work.commit();
     ASSERT_EQ(work.p, data);
     ASSERT_EQ(cudaMemsetAsync(data, 0, sizeof(density), stream), cudaSuccess);
+    ASSERT_EQ(cudaMemsetAsync(work.c, 0, sizeof(basis), stream), cudaSuccess);
     work.stage(stream);
     work.result.converged = work.forces_valid = true;
     work.result.forces_ev_a = {1., 2., 3.};
@@ -128,6 +135,8 @@ TEST_F(NddoWorkspace, StagePreservesCapturedDensityAndIsolatesDiscard)
               cudaSuccess);
     ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
     EXPECT_EQ(accepted, density);
+    ASSERT_EQ(cudaMemcpy(accepted.data(), work.accepted_c, sizeof(basis), cudaMemcpyDeviceToHost), cudaSuccess);
+    EXPECT_EQ(accepted, basis);
 }
 
 TEST_F(NddoWorkspace, PublishRejectsForceErrorsBeforeWritingFrame)
@@ -421,14 +430,73 @@ TEST_F(NddoWorkspace, ConstructorRejectsInvalidMethod)
 TEST_F(NddoWorkspace, ReleaseClearsOutputViewsBeforeResizing)
 {
     prepare_hydrogen();
+    EXPECT_EQ(work.rows.atoms(), 1);
+    EXPECT_EQ(work.rows.size(), 0);
     work.release();
+    EXPECT_EQ(work.rows.view().invalid, nullptr);
     EXPECT_EQ(work.host_output, nullptr);
     EXPECT_EQ(work.eigenvalues, nullptr);
     EXPECT_EQ(work.charges, nullptr);
     EXPECT_EQ(work.forces, nullptr);
     prepare_trimer();
+    EXPECT_EQ(work.rows.atoms(), 3);
+    EXPECT_EQ(work.rows.size(), 3);
+    EXPECT_NE(work.rows.view().entries, nullptr);
     EXPECT_NE(work.host_output, nullptr);
     EXPECT_EQ(work.forces, work.charges + work.n_atoms);
+}
+
+TEST_F(NddoWorkspace, DiagonalizeRefinesGappedBasisAndRestartsOnFailure)
+{
+    ATV::cpu::Frame atoms(2);
+    for (int i = 0; i < 2; ++i)
+    {
+        atoms.span(ATV::kAtom_atomic_number)[i] = 1;
+        atoms.span(ATV::kAtom_x)[i] = .74 * i;
+        atoms.span(ATV::kAtom_y)[i] = atoms.span(ATV::kAtom_z)[i] = 0.;
+    }
+    auto frame = ATV::cpu::to_cuda(atoms);
+    work.ensure(frame, stream);
+    ATV::cuda::destroy(frame);
+    cudaGraph_t graph = nullptr;
+    ASSERT_EQ(cudaGraphCreate(&graph, 0), cudaSuccess);
+    ASSERT_EQ(cudaStreamBeginCaptureToGraph(stream, graph, nullptr, nullptr, 0, cudaStreamCaptureModeThreadLocal),
+              cudaSuccess);
+    work.diagonalize(stream);
+    ASSERT_EQ(cudaStreamEndCapture(stream, &graph), cudaSuccess);
+    cudaGraphExec_t exec = nullptr;
+    ASSERT_EQ(cudaGraphInstantiate(&exec, graph, 0), cudaSuccess);
+    ASSERT_EQ(cudaGraphDestroy(graph), cudaSuccess);
+    // For F = [-d v; v d], the negative-energy projector is (I - F / hypot(d,v))/2.
+    auto solve = [&](double d, double v, bool warm, bool restart) {
+        sei::NddoMetrics m;
+        m.basis_ready = warm;
+        const double f[] = {-d, v, v, d};
+        double c[] = {1., 0., 0., 1.};
+        ASSERT_EQ(cudaMemcpyAsync(work.metrics, &m, sizeof(m), cudaMemcpyHostToDevice, stream), cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(work.f, f, sizeof(f), cudaMemcpyHostToDevice, stream), cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(work.c, c, sizeof(c), cudaMemcpyHostToDevice, stream), cudaSuccess);
+        ASSERT_EQ(cudaGraphLaunch(exec, stream), cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(c, work.c, sizeof(c), cudaMemcpyDeviceToHost, stream), cudaSuccess);
+        ASSERT_EQ(cudaMemcpyAsync(&m, work.metrics, sizeof(m), cudaMemcpyDeviceToHost, stream), cudaSuccess);
+        ASSERT_EQ(cudaStreamSynchronize(stream), cudaSuccess);
+        ASSERT_EQ(m.eigen_info, 0);
+        EXPECT_EQ(m.full_solves, static_cast<int>(restart));
+        if (warm && d > .25)
+            EXPECT_GT(m.refinement_steps, 1);
+        EXPECT_NEAR(c[0] * c[1], -.5 * v / std::hypot(d, v), 1.e-13);
+        EXPECT_NEAR(c[0] * c[0] + c[1] * c[1], 1., 1.e-13);
+        EXPECT_NEAR(c[2] * c[2] + c[3] * c[3], 1., 1.e-13);
+        EXPECT_NEAR(c[0] * c[2] + c[1] * c[3], 0., 1.e-13);
+    };
+    solve(1., .01, false, true);
+    solve(1., .01, true, false);
+    solve(.1, .01, true, true);
+    // The amplitudes converge, but two polar steps leave a measurable Gram error.
+    solve(1., .1, true, true);
+    solve(1., .6, true, true);
+    solve(1., -.01, true, false);
+    EXPECT_EQ(cudaGraphExecDestroy(exec), cudaSuccess);
 }
 
 TEST_F(NddoWorkspace, DiagonalizeRejectsNonfiniteBetaAndMasksBothPlanes)

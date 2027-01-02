@@ -6,7 +6,7 @@
 /// semiempirical.nddo-energy-cold-cpu: each sample constructs a fresh method
 /// and calls run(). semiempirical.nddo-energy-warm-cpu: one method,
 /// kWarmCalls untimed calls per --warmup, then --steps calls per sample at
-/// the fixed geometry (accepted density reused).
+/// fixed or moving geometry (accepted density reused).
 /// Checks: the monomer (--size 1) energy and charges against the OpenMOPAC
 /// pins; cpu-warm against a fresh method (cold restart); every result's
 /// Mulliken charges sum to zero (neutral closed shell). Clusters in
@@ -81,7 +81,7 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy-warm-cpu",
                   Backend::cpu,
                   Scope::steady_loop,
                   "CPU NDDO run() (energy, charges): one reused method",
-                  {"am1", "rm1"},
+                  {"am1", "rm1", "am1-moving", "rm1-moving", "mndo-moving", "pm3-moving"},
                   0.03,
                   1e-5})
 {
@@ -97,17 +97,25 @@ ATV_PERF_CASE(s, {"semiempirical.nddo-energy-warm-cpu",
             for (int i = 0; i < nddo_water::kWarmCalls; ++i)
                 m.calc_energy(frame);
         });
+        const bool move = nddo_water::moving(s.variant());
+        int step = 0;
         double iterations = 0;
         s.measure(static_cast<double>(calls), "call", [&] {
             for (BigInt c = 0; c < calls; ++c)
+            {
+                if (move)
+                    nddo_water::moving_geometry(frame, ++step);
                 iterations += m.calc_energy(frame).iterations;
+            }
         });
         s.metric("scf_iterations", iterations, "count");
         const auto& r = m.last_result();
         nddo_water::check_neutral(s, r);
-        if (waters == 1)
+        if (waters == 1 && !move)
             check_pin_energy(s, r, method);
         auto at = nddo_water::water_cluster(waters);
+        if (move)
+            nddo_water::moving_geometry(at, step);
         M cold(0, 1);
         nddo_water::set_controls(cold);
         nddo_water::check_twin(s, r, cold.calc_energy(at), nddo_water::kColdRestartWhy);

@@ -2,12 +2,15 @@
 /// @brief Capture one physical NDDO iteration for device-controlled replay.
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_forces.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_workspace.cuh"
+#include "nddo_orbitals.cuh"
 #include <algorithm>
 #include <climits>
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <utility>
 
@@ -61,11 +64,12 @@ __global__ void add_vote(NddoMetrics* m, std::size_t index, bool required, bool 
 #ifdef ATV_GPU_HIP
 constexpr int capture_limit = INT_MAX;
 #else
-constexpr int capture_limit = 512;
+constexpr int capture_limit = NddoWorkspace::kRefinementLimit;
 #endif
 constexpr int width = 32; // two equal block columns per Jacobi pivot
 constexpr int half_width = width / 2;
 
+constexpr double roundoff = 64. * std::numeric_limits<double>::epsilon();
 constexpr int history = 6; // CPU NDDOSolver::extrapolate_fock_
 
 // Newest first, so the Pulay singular-system fallback always selects slot 0.
@@ -90,6 +94,22 @@ __global__ void record_commutator(int n, const NddoMetrics* metrics, const doubl
     focks[k] = value;
 }
 
+// Split the long FP-PF inner products over the grid. Only the lower
+// triangle of the six-vector Gram matrix enters the Pulay solve.
+__global__ void commutator_gram(int nn, const NddoMetrics* metrics, const double* errors, double* gram)
+{
+    const int i = blockIdx.y;
+    const int j = blockIdx.z;
+    if (j > i || i >= metrics->iterations)
+        return;
+    const int k = blockIdx.x * blockDim.x + threadIdx.x;
+    using Reduce = cub::BlockReduce<double, kDefaultBlock>;
+    __shared__ Reduce::TempStorage tmp;
+    const double dot = Reduce(tmp).Sum(k < nn ? errors[k + i * nn] * errors[k + j * nn] : 0.);
+    if (!threadIdx.x)
+        atomicAdd(gram + i + j * history, dot);
+}
+
 // Eliminate c[0] via sum(c) = 1. The remaining Gram matrix is that of
 // R_i - R_0, so an unpivoted Cholesky solve suffices for independent
 // differences. This constant (at most 5 by 5) system stays in the graph:
@@ -97,45 +117,55 @@ __global__ void record_commutator(int n, const NddoMetrics* metrics, const doubl
 __global__ void pulay_weights(const NddoMetrics* metrics, const double* gram, double* weights)
 {
     const int count = min(history, metrics->iterations);
-    weights[0] = 1.;
-    for (int i = 1; i < history; ++i)
-        weights[i] = 0.;
-    double l[history][history];
-    double x[history];
-    for (int i = 1; i < count; ++i)
+    const int i = threadIdx.x;
+    weights[i] = static_cast<double>(i == 0);
+    __shared__ double l[history][history];
+    __shared__ double x[history];
+    // One lane per history vector, updating the trailing rows together.
+    double rhs = gram[0] - gram[i];
+    for (int j = 1; j < count; ++j)
     {
-        double rhs = gram[0] - gram[i];
-        for (int j = 1; j <= i; ++j)
+        double v = gram[i + j * history] - gram[i] - gram[j] + gram[0];
+        for (int k = 1; k < j; ++k)
         {
-            double v = gram[i + j * history] - gram[i] - gram[j] + gram[0];
-            for (int k = 1; k < j; ++k)
+            if (i >= j && i < count)
                 v -= l[i][k] * l[j][k];
-            if (i == j)
-            {
-                if (!(v > 1.e-14 * (gram[i + i * history] + gram[0])))
-                    return;
-                l[i][i] = sqrt(v);
-            }
-            else
-            {
-                l[i][j] = v / l[j][j];
-                rhs -= l[i][j] * x[j];
-            }
         }
-        x[i] = rhs / l[i][i];
-    }
-    for (int i = count - 1; i > 0; --i)
-    {
-        for (int j = i + 1; j < count; ++j)
-            x[i] -= l[j][i] * x[j];
-        x[i] /= l[i][i];
-        if (!isfinite(x[i]))
+        if (__syncthreads_or(static_cast<int>(i == j && !(v > 1.e-14 * (gram[i + i * history] + gram[0])))))
             return;
+        if (i == j)
+        {
+            l[j][j] = sqrt(v);
+            x[j] = rhs / l[j][j];
+        }
+        __syncthreads();
+        if (i > j && i < count)
+        {
+            l[i][j] = v / l[j][j];
+            rhs -= l[i][j] * x[j];
+        }
+        __syncthreads();
     }
-    for (int i = 1; i < count; ++i)
+    for (int j = count - 1; j > 0; --j)
+    {
+        if (i == j)
+        {
+            for (int k = j + 1; k < count; ++k)
+                x[j] -= l[k][j] * x[k];
+            x[j] /= l[j][j];
+        }
+        __syncthreads();
+    }
+    if (__syncthreads_or(static_cast<int>(i > 0 && i < count && !isfinite(x[i]))))
+        return;
+    if (i == 0)
+    {
+        for (int j = 1; j < count; ++j)
+            weights[0] -= x[j];
+    }
+    else if (i < count)
     {
         weights[i] = x[i];
-        weights[0] -= x[i];
     }
 }
 
@@ -231,6 +261,7 @@ __global__ void start_jacobi(BlockJacobi b, int n, const double* c, NddoMetrics*
 // Near a gapped solution only the occupied projector is needed. Use the
 // pairing buffers for [I -T^t; T I] and its image under A = C^t F C.
 // Leave A and the old basis intact until the residual passes.
+template <bool Refine>
 __global__ void seed_rotation(BlockJacobi b, int n, int occ)
 {
     using Reduce = cub::BlockReduce<double, kDefaultBlock>;
@@ -251,9 +282,22 @@ __global__ void seed_rotation(BlockJacobi b, int n, int occ)
         // Separated Gershgorin intervals certify the occupied cluster.
         double mid = .5 * (b.a[(occ - 1) * (b.size + 1)] + b.a[occ * (b.size + 1)]);
         double d = b.a[j * (b.size + 1)] - mid;
-        if (!(radius <= 1.e-4 && (j < occ ? -d : d) >= .5))
+        if constexpr (Refine)
+        {
+            b.levels[j] = static_cast<double>(!((j < occ ? -d : d) >= radius + .25));
+        }
+        else if (!(radius <= 1.e-4 && (j < occ ? -d : d) >= .5))
+        {
             atomicExch(b.order, 1);
+        }
     }
+}
+
+__device__ void correct_amplitude(BlockJacobi b, int n, int i, int j, double r)
+{
+    double t = b.packed[i + j * n] + r / (b.a[j * (b.size + 1)] - b.a[i * (b.size + 1)]);
+    b.packed[i + j * n] = t;
+    b.packed[j + i * n] = -t;
 }
 
 // For Y = A [I; T], solve Y_v - T Y_o = 0 by diagonal preconditioning.
@@ -270,9 +314,7 @@ __global__ void refine_rotation(BlockJacobi b, int n, int occ, bool check)
             atomicExch(b.order, 1);
         return;
     }
-    double t = b.packed[i + j * n] + r / (b.a[j * (b.size + 1)] - b.a[i * (b.size + 1)]);
-    b.packed[i + j * n] = t;
-    b.packed[j + i * n] = -t;
+    correct_amplitude(b, n, i, j, r);
 }
 
 __global__ void accept_rotation(BlockJacobi b, int n, const NddoMetrics* m, cudaGraphConditionalHandle loop)
@@ -382,7 +424,192 @@ __global__ void gather_vectors(BlockJacobi b, int n, double* c, const NddoMetric
     }
 }
 
+// The capture already owns the stream of both libraries. Suspend it at
+// the device gate and resume on the same stream inside the selected body.
+cudaGraphNode_t begin_branch(cudaStream_t stream, cudaGraph_t body, cudaGraphConditionalHandle handle,
+                             cudaGraphConditionalNodeType type)
+{
+    cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
+    const cudaGraphNode_t* tails = nullptr;
+    std::size_t count = 0;
+    ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, nullptr, &tails, nullptr, &count));
+    if (count != 1)
+        throw std::logic_error("Unexpected NDDO solver capture dependencies");
+    auto* const dependency = tails[0];
+    cudaGraph_t captured = nullptr;
+    ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
+    cudaGraphNodeParams branch{};
+    branch.type = cudaGraphNodeTypeConditional;
+    branch.conditional.type = type;
+    branch.conditional.handle = handle;
+    branch.conditional.size = 1;
+    cudaGraphNode_t node = nullptr;
+    ATV_CUDA_CHECK(cudaGraphAddNode(&node, body, &dependency, nullptr, count, &branch));
+    ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, branch.conditional.phGraph_out[0], nullptr, nullptr, 0,
+                                                 cudaStreamCaptureModeThreadLocal));
+    return node;
+}
+
+void end_branch(cudaStream_t stream, cudaGraph_t body, cudaGraphNode_t node)
+{
+    cudaGraph_t captured = nullptr;
+    ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
+    ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, body, &node, nullptr, 1, cudaStreamCaptureModeThreadLocal));
+}
+
+// Polar Newton step X <- X (3I - X^t X) / 2. Correct the full basis,
+// including the overlap between occupied and virtual columns.
+void polar_step(cublasHandle_t blas, int n, double* c, BlockJacobi b, cudaStream_t stream)
+{
+    const double one = 1.;
+    const double zero = 0.;
+    transform_orbitals(blas, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, c, n, c, n, &zero, b.a, n);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(b.vectors, c, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
+    const double minus_half = -0.5;
+    const double three_halves = 1.5;
+    transform_orbitals(blas, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &minus_half, b.vectors, n, b.a, n, &three_halves, c, n);
+}
+
+void rotation_residual(cublasHandle_t blas, BlockJacobi b, int n, int occ)
+{
+    const double one = 1.;
+    const double zero = 0.;
+    const double minus = -1.;
+    const int nv = n - occ;
+    transform_orbitals(blas, CUBLAS_OP_N, CUBLAS_OP_N, n, occ, n, &one, b.a, b.size, b.packed, n, &zero, b.product, n);
+    transform_orbitals(blas, CUBLAS_OP_N, CUBLAS_OP_N, nv, occ, occ, &minus, b.packed + occ, n, b.product, n, &one,
+                       b.product + occ, n);
+}
+
+// The columns of A = C^t F C must lie in disjoint occupied and virtual
+// Gershgorin intervals with at least 0.5 eV between the two sets.
+__global__ void start_refinement(BlockJacobi b, int n, const NddoMetrics* m, cudaGraphConditionalHandle loop)
+{
+    bool invalid = !m->basis_ready;
+    for (int j = threadIdx.x; j < n; j += blockDim.x)
+        invalid |= b.levels[j] != 0.;
+    const int fallback = __syncthreads_or(static_cast<int>(invalid));
+    if (!threadIdx.x)
+    {
+        *b.round = 0;
+        *b.order = fallback;
+        cudaGraphSetConditional(loop, static_cast<unsigned>(fallback == 0));
+    }
+}
+
+__global__ void update_rotation(BlockJacobi b, int n, int occ)
+{
+    const int j = blockIdx.x;
+    bool more = false;
+    for (int i = threadIdx.x + occ; i < n; i += blockDim.x)
+    {
+        const double r = b.product[i + j * n];
+        more |= !(fabs(r) <= 1.e-14);
+        correct_amplitude(b, n, i, j, r);
+    }
+    const int retry = __syncthreads_or(static_cast<int>(more));
+    if (!threadIdx.x)
+        b.levels[j] = retry;
+}
+
+__global__ void repeat_refinement(BlockJacobi b, int occ, NddoMetrics* m, cudaGraphConditionalHandle loop)
+{
+    bool more = false;
+    for (int j = threadIdx.x; j < occ; j += blockDim.x)
+        more |= b.levels[j] != 0.;
+    const int retry = __syncthreads_or(static_cast<int>(more));
+    if (!threadIdx.x)
+    {
+        ++m->refinement_steps;
+        // A slowly contracting or divergent iteration costs more than a
+        // restart. The budget here never replaces either SCF criterion.
+        *b.order = static_cast<int>(++*b.round >= 12 && retry != 0);
+        cudaGraphSetConditional(loop, static_cast<unsigned>(retry != 0 && *b.order == 0));
+    }
+}
+
+// Test the actual rotated orbitals, independently of the linearized
+// correction. Retain their Rayleigh energies for force response.
+__global__ void verify_rotation(BlockJacobi b, int n, int occ, double* energies)
+{
+    const int j = blockIdx.x;
+    const double energy = b.a[j * (b.size + 1)];
+    bool invalid = !isfinite(energy);
+    for (int i = threadIdx.x; i < n; i += blockDim.x)
+    {
+        const double overlap = b.packed[i + j * n] - static_cast<double>(i == j);
+        invalid |= !(fabs(overlap) <= roundoff);
+        if (i >= occ && j < occ)
+            invalid |= !(fabs(b.a[i + j * b.size]) <= roundoff * fmax(1., fabs(energy)));
+    }
+    const int failed = __syncthreads_or(static_cast<int>(invalid));
+    if (!threadIdx.x)
+    {
+        b.levels[j] = failed;
+        energies[j] = energy;
+    }
+}
+
+__global__ void select_full_solve(BlockJacobi b, int n, NddoMetrics* m, cudaGraphConditionalHandle solve)
+{
+    bool failed = *b.order != 0;
+    for (int j = threadIdx.x; j < n; j += blockDim.x)
+        failed |= b.levels[j] != 0.;
+    const int fallback = __syncthreads_or(static_cast<int>(failed));
+    if (!threadIdx.x)
+    {
+        m->full_solves += fallback;
+        m->basis_ready = true;
+        cudaGraphSetConditional(solve, static_cast<unsigned>(fallback));
+    }
+}
 } // namespace
+
+void NddoWorkspace::refine_basis(cudaStream_t stream)
+{
+    cudaStreamCaptureStatus status = cudaStreamCaptureStatusNone;
+    cudaGraph_t body = nullptr;
+    ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, &body));
+    cudaGraphConditionalHandle loop = 0;
+    cudaGraphConditionalHandle solve = 0;
+    ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&loop, body, 0, cudaGraphCondAssignDefault));
+    ATV_CUDA_CHECK(cudaGraphConditionalHandleCreate(&solve, body, 0, cudaGraphCondAssignDefault));
+
+    BlockJacobi b(n, eigen_work);
+    const double one = 1.;
+    const double zero = 0.;
+    auto transform = [&] {
+        check_blas(
+            cublasDsymm(blas, CUBLAS_SIDE_LEFT, CUBLAS_FILL_MODE_LOWER, n, n, &one, f, n, c, n, &zero, b.product, n));
+        transform_orbitals(blas, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, c, n, b.product, n, &zero, b.a, b.size);
+    };
+    transform();
+    seed_rotation<true><<<n, kDefaultBlock, 0, stream>>>(b, n, occupied);
+    start_refinement<<<1, kDefaultBlock, 0, stream>>>(b, n, metrics, loop);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    auto* node = begin_branch(stream, body, loop, cudaGraphCondTypeWhile);
+    rotation_residual(blas, b, n, occupied);
+    update_rotation<<<occupied, kDefaultBlock, 0, stream>>>(b, n, occupied);
+    repeat_refinement<<<1, kDefaultBlock, 0, stream>>>(b, occupied, metrics, loop);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    end_branch(stream, body, node);
+
+    // The unnormalized rotation has a quadratic Gram error. Two polar
+    // steps reduce it to eighth order in the occupied-virtual coupling.
+    transform_orbitals(blas, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, c, n, b.packed, n, &zero, b.product, n);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(c, b.product, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
+    polar_step(blas, n, c, b, stream);
+    polar_step(blas, n, c, b, stream);
+    transform();
+    transform_orbitals(blas, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, c, n, c, n, &zero, b.packed, n);
+    verify_rotation<<<n, kDefaultBlock, 0, stream>>>(b, n, occupied, eigenvalues);
+    select_full_solve<<<1, kDefaultBlock, 0, stream>>>(b, n, metrics, solve);
+    ATV_CUDA_CHECK(cudaGetLastError());
+    node = begin_branch(stream, body, solve, cudaGraphCondTypeIf);
+    ATV_CUDA_CHECK(cudaMemcpyAsync(c, f, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
+    batched.launch(solver, n, c, eigenvalues, &metrics->eigen_info, stream);
+    end_branch(stream, body, node);
+}
 
 void NddoWorkspace::setup_solver()
 {
@@ -403,6 +630,9 @@ void NddoWorkspace::setup_solver()
         check_solver(cusolverDnDsyevjBatched_bufferSize(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, width,
                                                         c, width, eigenvalues, &work_size, pivot_params, batches));
         eigen_bytes = sizeof(double) * work_size;
+    }
+    if (n > capture_limit || uses_refinement())
+    {
         total = BlockJacobi::blas_offset(n, eigen_bytes) + BlockJacobi::blas_bytes;
         cudaStream_t stream = nullptr;
         check_blas(cublasGetStream(blas, &stream));
@@ -415,6 +645,11 @@ void NddoWorkspace::setup_solver()
 
 void NddoWorkspace::diagonalize_restricted(cudaStream_t stream)
 {
+    if (uses_refinement() && graph_capture::active(stream))
+    {
+        refine_basis(stream);
+        return;
+    }
     if (n <= capture_limit)
     {
         ATV_CUDA_CHECK(cudaMemcpyAsync(c, f, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
@@ -446,38 +681,17 @@ void NddoWorkspace::diagonalize_restricted(cudaStream_t stream)
     start_jacobi<<<grid, kDefaultBlock, 0, stream>>>(b, n, c, metrics, inner);
     if (occupied > 0 && occupied < n)
     {
-        seed_rotation<<<n, kDefaultBlock, 0, stream>>>(b, n, occupied);
+        seed_rotation<false><<<n, kDefaultBlock, 0, stream>>>(b, n, occupied);
         const int nv = n - occupied;
-        const double minus = -1;
         for (int pass = 0; pass < 3; ++pass)
         {
-            check_blas(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, n, occupied, n, &one, b.a, b.size, b.packed, n,
-                                   &zero, b.product, n));
-            check_blas(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, nv, occupied, occupied, &minus, b.packed + occupied,
-                                   n, b.product, n, &one, b.product + occupied, n));
+            rotation_residual(blas, b, n, occupied);
             refine_rotation<<<dim3(grid_size(nv), occupied), kDefaultBlock, 0, stream>>>(b, n, occupied, pass == 2);
         }
         check_blas(cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &one, c, n, b.packed, n, &zero, b.product, n));
         accept_rotation<<<dim3(grid_size(n), n), kDefaultBlock, 0, stream>>>(b, n, metrics, inner);
     }
-    const cudaGraphNode_t* tails = nullptr;
-    std::size_t count = 0;
-    ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, nullptr, &tails, nullptr, &count));
-    // The device verdict is the single stream tail. Save it before ending capture.
-    if (count != 1)
-        throw std::logic_error("Unexpected Jacobi capture dependencies");
-    auto* const dependency = tails[0];
-    cudaGraph_t captured = nullptr;
-    ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
-    cudaGraphNodeParams sweep{};
-    sweep.type = cudaGraphNodeTypeConditional;
-    sweep.conditional.type = cudaGraphCondTypeWhile;
-    sweep.conditional.handle = inner;
-    sweep.conditional.size = 1;
-    cudaGraphNode_t node = nullptr;
-    ATV_CUDA_CHECK(cudaGraphAddNode(&node, body, &dependency, nullptr, count, &sweep));
-    ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, sweep.conditional.phGraph_out[0], nullptr, nullptr, 0,
-                                                 cudaStreamCaptureModeThreadLocal));
+    auto* const node = begin_branch(stream, body, inner, cudaGraphCondTypeWhile);
     pack_pairs<<<grid, kDefaultBlock, 0, stream>>>(b);
     const int batches = b.size / width;
     check_solver(cusolverDnDsyevjBatched(solver, CUSOLVER_EIG_MODE_VECTOR, CUBLAS_FILL_MODE_LOWER, width, b.pivots,
@@ -493,19 +707,11 @@ void NddoWorkspace::diagonalize_restricted(cudaStream_t stream)
                                          width * width, b.product, ld, width, &zero, b.packed, ld, width, batches));
     unpack_pairs<<<grid, kDefaultBlock, 0, stream>>>(b, metrics);
     repeat_jacobi<<<1, 1, 0, stream>>>(b, metrics, inner);
-    ATV_CUDA_CHECK(cudaStreamEndCapture(stream, &captured));
-    ATV_CUDA_CHECK(cudaStreamBeginCaptureToGraph(stream, body, &node, nullptr, 1, cudaStreamCaptureModeThreadLocal));
+    end_branch(stream, body, node);
     rank_levels<<<b.size, kDefaultBlock, 0, stream>>>(b, eigenvalues, n, metrics);
     gather_vectors<<<dim3(grid_size(n), n), kDefaultBlock, 0, stream>>>(b, n, c, metrics);
     ATV_CUDA_CHECK(cudaGetLastError());
-    // One polar Newton step removes first-order loss of orthogonality
-    // accumulated across the rotations, including occupied-virtual overlap.
-    check_blas(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, n, n, n, &one, c, n, c, n, &zero, b.a, n));
-    ATV_CUDA_CHECK(cudaMemcpyAsync(b.vectors, c, sizeof(double) * n * n, cudaMemcpyDeviceToDevice, stream));
-    const double minus_half = -0.5;
-    const double three_halves = 1.5;
-    check_blas(
-        cublasDgemm(blas, CUBLAS_OP_N, CUBLAS_OP_N, n, n, n, &minus_half, b.vectors, n, b.a, n, &three_halves, c, n));
+    polar_step(blas, n, c, b, stream);
 }
 
 void NddoWorkspace::setup_observers(const Plan<cuda::Component>& plan, int cap)
@@ -572,7 +778,7 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream)
     invalidate_graph();
     // cublasSetStream resets the workspace on every build. Supply the
     // Gram product scratch after that reset and before entering capture.
-    if (n > capture_limit)
+    if (eigen_work)
     {
         const std::size_t offset = BlockJacobi::blas_offset(n, eigen_bytes) / sizeof(double);
         check_blas(cublasSetWorkspace(blas, eigen_work + offset, BlockJacobi::blas_bytes));
@@ -616,9 +822,10 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream)
             if (!response)
             {
                 append(cudaGraphCondTypeWhile, [&](auto loop) {
-                    if (n > capture_limit)
+                    if (eigen_work)
                     {
-                        // Only the large block Jacobi path needs acceleration.
+                        // Extrapolate the next Fock only. The physical Fock
+                        // still supplies the energy and force response.
                         // Its temporary matrices are idle until diagonalization.
                         const std::size_t eigen_size = eigen_bytes / sizeof(double);
                         auto* storage = eigen_work + eigen_size;
@@ -633,9 +840,18 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream)
                                                &zero, b.a, n));
                         record_commutator<<<grid_size(nn), kDefaultBlock, 0, stream>>>(n, metrics, b.a, f, errors,
                                                                                        focks);
-                        check_blas(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, history, history, nn, &one, errors, nn,
-                                               errors, nn, &zero, b.a, history));
-                        pulay_weights<<<1, 1, 0, stream>>>(metrics, b.a, b.levels);
+                        if (uses_refinement())
+                        {
+                            ATV_CUDA_CHECK(cudaMemsetAsync(b.a, 0, history * history * sizeof(double), stream));
+                            commutator_gram<<<dim3(grid_size(nn), history, history), kDefaultBlock, 0, stream>>>(
+                                nn, metrics, errors, b.a);
+                        }
+                        else
+                        {
+                            check_blas(cublasDgemm(blas, CUBLAS_OP_T, CUBLAS_OP_N, history, history, nn, &one, errors,
+                                                   nn, errors, nn, &zero, b.a, history));
+                        }
+                        pulay_weights<<<1, history, 0, stream>>>(metrics, b.a, b.levels);
                         ATV_CUDA_CHECK(cudaGetLastError());
                         check_blas(
                             cublasDgemv(blas, CUBLAS_OP_N, nn, history, &one, focks, nn, b.levels, 1, &zero, f, 1));
@@ -654,7 +870,7 @@ void NddoWorkspace::capture(const cuda::Frame& frame, cudaStream_t stream)
                     append(cudaGraphCondTypeWhile, [&](auto loop) { rotate(frame, stream, loop); });
                 // Admit analytic forces only after a successful SCF and response.
                 append(cudaGraphCondTypeIf, [&](auto) {
-                    pair_forces(n_atoms, n, atoms, reinterpret_cast<const double*>(frame.atoms.x),
+                    pair_forces(rows, n, atoms, reinterpret_cast<const double*>(frame.atoms.x),
                                 reinterpret_cast<const double*>(frame.atoms.y),
                                 reinterpret_cast<const double*>(frame.atoms.z), occupied < n ? force_p : p, forces,
                                 &metrics->pair_error, stream);
@@ -694,7 +910,7 @@ void NddoWorkspace::launch(cuda::Context& ctx, cuda::Frame& frame, int cap)
         (checks && cap > check_capacity))
         throw std::logic_error("Rebuild CUDA NDDO after changing storage or observer capacity");
     auto* stream = static_cast<cudaStream_t>(ctx.stream);
-    prepare(frame, stream, cap);
+    prepare(frame, ctx, cap);
     if (policies.empty())
     {
         ATV_CUDA_CHECK(cudaGraphLaunch(graph, stream));

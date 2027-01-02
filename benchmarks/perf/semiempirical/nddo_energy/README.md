@@ -12,8 +12,13 @@ The distorted water geometry and grid spacing are those of
 `../nddo_water.h`: O `(0,0,0)`, H `(.96,0,0)`, H `(-.24,.93,.1)`, with
 4 Å between waters. Both backends use an isolated default Box, because CUDA
 molecular NDDO rejects periodic cells. The charge is zero and the multiplicity
-is one. Coordinates stay fixed across calls, and the accepted density is
-reused by warm calls. Both backends use the same controls: FP64,
+is one. Warm calls reuse the accepted density. The warm CPU and resident CUDA cases accept
+`am1-moving`, `rm1-moving`, `mndo-moving` and `pm3-moving`. These variants
+move the hydrogens on each step. The [moving benchmark](../nddo_forces/README.md#molecular-neighbor-rows-on-a-moving-cluster) gives the trajectory, timings and profile for both energies and forces.
+Both resident cases register a complete molecular neighbor list with zero skin
+and compare the final geometry with a fresh CPU calculation. The largest
+component error must be within 1e-9 relative with absolute floors of
+1e-9 eV, 1e-9 e and 1e-9 eV/Angstrom. Both backends use the same controls: FP64,
 `max_iter=1000`, density change `1e-10` and energy change `1e-12 eV`. Both
 residuals must converge. Every case needs `--threads 1`; the CUDA cases need
 `ATV_CUDA_PREC_MODE=double`, `ATV_REAL_STORAGE=double` and
