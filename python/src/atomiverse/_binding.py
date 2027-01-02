@@ -132,7 +132,7 @@ def require_cpp() -> ModuleType:
 DOMAINS: dict[str, tuple[str, str]] = {
     "potentials": ("ATV_BUILD_POTENTIALS", "PairLJCut"),
     "md": ("ATV_BUILD_MD", "MD"),
-    "analysis": ("ATV_BUILD_ANALYSIS", "RDF"),
+    "analysis": ("ATV_BUILD_ANALYSIS", "_trajectory_analysis"),
     "minimize": ("ATV_BUILD_MINIMIZER", "Minimize"),
     "path": ("ATV_BUILD_PATH", "NEB"),
     "mc": ("ATV_BUILD_MC", "MC"),

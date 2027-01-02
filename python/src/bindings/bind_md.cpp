@@ -2241,6 +2241,8 @@ void bind_md(nb::module_& m)
         md, [](MdHandle& h) -> cpu::md::MD& { return h.driver(); },
         [](const MdHandle& h, const char* s) { h.require_configurable_(s); });
 #ifdef ATV_HAS_ANALYSIS
+    // Domain discovery must not depend on any particular observer being registered.
+    m.attr("_trajectory_analysis") = true;
     nb::class_<RDF>(m, "RDF", "Stream g(r) to r_max [run length]. freq is in steps (0 means every step).")
         .def(nb::init<double, int, int>(), nb::arg("r_max"), nb::arg("n_bins"), nb::arg("freq") = 0)
         .def_prop_ro("freq", &RDF::frequency)
