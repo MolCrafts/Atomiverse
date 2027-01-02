@@ -1,7 +1,7 @@
 ## Molecular on-site correction
 
 The [Domínguez, Niehaus and Frauenheim correction](https://doi.org/10.1021/acs.jpca.5b01732)
-lets a valence shell polarize even at fixed atomic charge. Use a restricted
+lets a valence shell polarize even at fixed atomic charge. Use a
 mio-1-1 cluster with atomic SCC and H, C, N or O. Supply both parallel and opposite
 spin integrals in Hartree for every species, including explicit zeros for H.
 Each matrix is symmetric and flattened in row order
@@ -90,3 +90,31 @@ The projection is self-adjoint, so the explicit overlap derivative adds
 \((TP+PT)/2\) to the usual negative energy-weighted density.
 Only local column contractions are needed, quadratic in basis size
 with linear additional storage.
+
+### Collinear open shells at 0 K
+
+Set the multiplicity and supply spin constants as well as the on-site
+integrals. For example, use the oxygen row above for triplet oxygen.
+
+```python
+oxygen = molpy.Frame(
+    {"atoms": {"atomic_number": np.array([8, 8], dtype=np.uint32),
+               "x": np.array([0., 1.23]), "y": np.zeros(2), "z": np.zeros(2)}}
+)
+oxygen.box = molpy.Box.cube(20.0)
+oxygen.meta["units_style"] = "metal"
+triplet = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster, multiplicity=3)
+triplet.set_spin(se.kDftbSpinConstantsPbeHa)
+triplet.set_onsite_correction([rows[1]])
+forces = triplet.calc_forces(oxygen)  # eV/Å
+print(triplet.last_energy(), triplet.last_mulliken_spin())  # eV, e
+```
+
+For spin densities \(P_\alpha\) and \(P_\beta\), mix the blocks of
+\(P_\alpha+P_\beta\) and \(P_\alpha-P_\beta\) together. The second block
+uses \(U^{\uparrow\uparrow}-U^{\uparrow\downarrow}\) with the same
+spherical projection. Its potential enters the two Hamiltonians with
+opposite signs. Each overlap derivative uses the corresponding spin density.
+The spin traces also enter the convergence check. Use
+`set_spin(..., shell_resolved=True)` to resolve the spin by shell while
+keeping atomic charge SCC.

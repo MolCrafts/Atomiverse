@@ -141,7 +141,7 @@ vibrational Hessian is a finite difference of forces.
 ## Backend and method boundaries
 
 AM1 defaults to a singlet. For an isolated radical, pass the spin multiplicity
-$2S+1$ to standalone AM1. The electron count after subtracting the charge must
+$2S+1$ to AM1. The electron count after subtracting the charge must
 allow integer alpha and beta occupations within the valence basis. For example,
 a hydrogen atom has one alpha electron and an empty beta space.
 
@@ -173,9 +173,22 @@ The unprefixed orbital arrays are empty for this doublet. Each spin has its
 own spectrum. The second call reuses the converged spin densities. Both spins and the total
 density must meet the requested tolerance or 1e-13, whichever is tighter.
 If the SCF runs out of iterations, raise the limit with `method.set_max_iter()` and retry.
-A failed trial never supplies a new warm start. Use `device="cuda"` for
-neutral isolated CHNO radicals in FP64 with at most 32 valence orbitals.
-Keep open shells on the standalone AM1 entry points.
+A failed trial never supplies a new warm start.
+
+To use the same doublet in a single point with forces, mount the method
+on the driver. The method keeps both spin densities between accepted steps.
+
+```python
+atv.Evaluate(units="metal").set_evaluator(method).run(frame)
+result = method.last_result()
+print(result.total_energy_ev, result.mulliken_charges)  # eV, e
+```
+
+Use the same `set_evaluator(method)` call for velocity Verlet dynamics or
+steepest descent. With metal units, for example, use
+`atv.minimizer.SteepestDescent(1e-7, device="cpu")` for a step coefficient
+of 1e-7 ps². Supply masses for mobile atoms and velocities for dynamics.
+See the [NDDO roadmap](../roadmap/semiempirical.md#1-nddo) for device limits.
 
 CPU AM1 also accepts charged molecules. RM1's
 table covers H/C/N/O/P/S; a parameter row does not show that the method is accurate in every

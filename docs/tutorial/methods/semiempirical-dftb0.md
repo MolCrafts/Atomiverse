@@ -81,9 +81,8 @@ It accepts only Γ, the default 1×1×1 mesh with no shift. The explicit
 `ValueError` and preserves the current mesh and results.
 
 The lattice calculation needs three periodic directions and a neutral cell.
-The 3ob-3-1 table requires 0 K for a lattice. At 0 K (the default),
-either table requires an even valence count and fills the
-same number of bands at every sampled k.
+At 0 K (the default), either table requires an even valence count and fills
+the same number of bands at every sampled k.
 The lowest unoccupied energy across the mesh must exceed the highest
 occupied energy across the mesh by **more than** \(10^{-8}\) Hartree.
 DFTB0 has no charge feedback or Ewald charge correction.
@@ -166,13 +165,14 @@ sampled points, dense solves cost \(O(K M^3)\) and retained storage is
 
 ### Fermi filling at fixed electron count
 
-For a mio-1-1 lattice, set `electronic_temperature` in kelvin to allow fractional occupations.
+For either mio-1-1 or 3ob-3-1, set `electronic_temperature` in kelvin to allow
+fractional occupations at Γ or on a Monkhorst-Pack mesh.
 A positive temperature removes the gap requirement. A neutral cell with
 an odd valence count then represents a spin-unpolarized ensemble. Use
 the [semiempirical roadmap](../../roadmap/semiempirical.md) to check
 backend coverage.
 
-This distorted four-hydrogen cell has four electrons. At 6000 K the
+This distorted four-hydrogen cell has four electrons. With mio-1-1 at 6000 K the
 two rows contain about 4.31 and 3.37 electrons. Their weights are 2/3
 and 1/3. Here the high electronic temperature makes the effect easy to see.
 
@@ -202,6 +202,15 @@ count = np.dot(weights, occupations.sum(axis=1))
 assert abs(count - 4) < 1e-9
 print(method.last_electron_count(), method.last_entropy())  # e, k_B
 print(method.last_internal_energy(), method.last_energy())  # U and F in eV
+```
+
+To repeat the calculation with 3ob-3-1 at 300 K, keep the same cell and mesh.
+
+```python
+method = s.DFTB0(boundary=s.DftbBoundary.lattice, sk_set=s.DftbSkSet.threeob, electronic_temperature=300)
+method.set_k_points(mesh)
+method.calc_forces(frame)
+print(method.last_occupations(), method.last_electron_count())  # e
 ```
 
 One chemical potential \(\mu\) fixes the weighted count over the entire

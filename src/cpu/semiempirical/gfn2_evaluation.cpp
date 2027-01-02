@@ -74,6 +74,7 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
     }
     if (polarized())
     {
+        m.beta_orbital_energies_.reserve(nbf);
         difference.resize(shape);
         spin_shift.resize(nsh);
     }
@@ -343,6 +344,10 @@ GFN2::SolveOut GFN2::Evaluation::converge(const LaunchContext& ctx)
         const double charge = std::accumulate(mom.q.begin(), mom.q.end(), 0.);
         if (std::abs(magnetization - (n_occ - n_paired)) > 1e-8 || std::abs(charge - m.charge_) > 1e-8)
             throw std::runtime_error("GFN2: inconsistent spin or charge after final diagonalization");
+        // An empty beta channel contributes no density. Its final Fock matrix
+        // is still intact, so obtain the virtual levels once without back-transformation.
+        if (n_paired == 0)
+            diagonalize(beta_channel, 0);
     }
     // A uniform translation contributes -Q F.R0 to each fixed-charge solve.
     out.energy_eh = energy() - m.charge_ * field_shift;

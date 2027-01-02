@@ -38,8 +38,9 @@ def dftb3_stress():
     return method
 
 
-def dftb3_diagonal():
-    method = dftb3()
+def dftb3_diagonal(method=None):
+    if method is None:
+        method = dftb3()
     method.set_third_order(atv.semiempirical.DftbThirdOrder.diagonal)
     return method
 
@@ -88,6 +89,8 @@ METHODS = [
     Method("dftb3-d3-lattice", water_box, evaluator(lambda: dftb3_d3(dftb3_kmesh())), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb3-d3-stress", _skew_water, evaluator(lambda: dftb3_d3(dftb3_stress())), frozenset({STRESS}), (_SQM,)),
     Method("dftb3-diagonal", water, evaluator(dftb3_diagonal), _ISOLATED, (_SQM,)),
+    Method("dftb3-diagonal-gamma-stress", _skew_water, evaluator(lambda: dftb3_diagonal(dftb3_stress())), frozenset({STRESS}), (_SQM,)),
+    Method("dftb3-diagonal-k-stress", _skew_water, evaluator(lambda: dftb3_diagonal(dftb3_k_stress())), frozenset({STRESS}), (_SQM,)),
     Method("dftb3-fermi", water, evaluator(lambda: atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, electronic_temperature=10000)), _ISOLATED, (_SQM,)),
     Method("dftb3-fractional", water, evaluator(lambda: dftb3(3.5)), _ISOLATED, (_SQM,)),
     Method("dftb3-k-stress", _skew_water, evaluator(dftb3_k_stress), frozenset({STRESS}), (_SQM,)),

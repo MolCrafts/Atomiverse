@@ -94,7 +94,7 @@ class TestNddoOrbitals:
             np.testing.assert_array_equal(getattr(snapshot, field), values)
             np.testing.assert_allclose(getattr(current, field), values, rtol=0, atol=1e-5)
 
-    def test_hydrogen_has_no_frontier_pair_and_cannot_mount(self):
+    def test_mounted_hydrogen_has_no_frontier_pair(self):
         frame = _gfn_frame([1], np.zeros((1, 3)))
         method = atv.semiempirical.AM1(multiplicity=2)
         result = method.calc_energy(frame)
@@ -104,5 +104,59 @@ class TestNddoOrbitals:
         np.testing.assert_array_equal(result.beta_occupations, [0])
         assert result.alpha_orbital_energies_ev.shape == result.beta_orbital_energies_ev.shape == (1,)
         assert np.isnan(result.alpha_homo_lumo_gap_ev) and np.isnan(result.beta_homo_lumo_gap_ev)
-        with pytest.raises(ValueError, match="standalone"):
-            atv.Evaluate(units="metal").set_evaluator(method).run(frame)
+        atv.Evaluate(units="metal").set_evaluator(method).run(frame)
+        mounted = method.last_result()
+        assert mounted.converged and mounted.total_energy_ev == frame.meta["energy"]
+        np.testing.assert_array_equal(mounted.alpha_occupations, [1])
+        np.testing.assert_array_equal(mounted.beta_occupations, [0])
+        with pytest.raises(RuntimeError, match="spin electron count"):
+            atv.Evaluate(units="metal").set_evaluator(atv.semiempirical.AM1(multiplicity=3)).run(frame)
+
+
+def _methylene_frame():
+    frame = _gfn_frame([6, 1, 1], np.array([[0.0, 0.0, 0.0], [1.08, 0.08, -0.02], [-0.63, 0.94, 0.11]]) + 5.0)
+    frame.meta["units_style"] = "metal"
+    frame["atoms"]["mass"] = np.array([12.011, 1.008, 1.008])
+    for axis in "xyz":
+        frame["atoms"]["v" + axis] = np.zeros(3)
+    return frame
+
+
+@needs("ATV_BUILD_MD")
+def test_am1_triplet_md_continues_across_calls():
+    def trajectory(chunks):
+        frame = _methylene_frame()
+        method = atv.semiempirical.AM1(multiplicity=3)
+        driver = atv.md.MD(units="metal")
+        driver.set_integrator(atv.md.integrator.VelocityVerlet(0.00001))  # 0.01 fs
+        driver.set_evaluator(method)
+        for steps in chunks:
+            driver.run(frame, steps)
+            assert method.has_density() and method.last_result().converged
+        return frame, method
+
+    split, resumed = trajectory((2, 2))
+    full, continuous = trajectory((4,))
+    assert split.meta["energy"] == full.meta["energy"]
+    for key in ("x", "y", "z", "vx", "vy", "vz", "fx", "fy", "fz", "charge"):
+        np.testing.assert_array_equal(split["atoms"][key], full["atoms"][key])
+    for method, frame in ((resumed, split), (continuous, full)):
+        # Only the spin densities at the final geometry allow this short restart.
+        method.set_max_iter(2)
+        assert method.calc_energy(frame).converged
+
+
+@needs("ATV_BUILD_MINIMIZER")
+def test_am1_triplet_minimize_commits_lower_energy_step():
+    frame = _methylene_frame()
+    method = atv.semiempirical.AM1(multiplicity=3)
+    initial = method.calc_energy(frame).total_energy_ev
+    driver = atv.minimizer.Minimize(units="metal")
+    driver.set_optimizer(atv.minimizer.SteepestDescent(1e-7, device="cpu"))
+    driver.set_evaluator(method)
+    driver.add_criterion(atv.minimizer.ForceConverged())
+    assert driver.run(frame, 1).iterations == 1
+    assert frame.meta["energy"] == method.last_energy() < initial
+    del driver
+    method.set_max_iter(2)
+    assert method.calc_energy(frame).converged

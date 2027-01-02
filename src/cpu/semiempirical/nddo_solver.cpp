@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/nddo_solver.cpp
-/// @brief NDDO semiempirical inner solver scaffold.
+/// @brief NDDO density, Fock extrapolation and analytic forces.
 
 #include "atomiverse/cpu/semiempirical/internal/nddo_solver.h"
 
@@ -7,7 +7,6 @@
 #include <array>
 #include <cmath>
 #include <exception>
-#include <limits>
 #include <stdexcept>
 
 #ifdef _OPENMP
@@ -15,20 +14,13 @@
 #endif
 
 #include "atomiverse/core/frame_schema.h"
-#include "atomiverse/core/units.h"
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/pulay_coefficients.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_derivative.h"
-#include "atomiverse/cpu/semiempirical/internal/nddo_dipole.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 #include "atomiverse/cpu/semiempirical/nddo_density.h"
 #include "atomiverse/cpu/semiempirical/nddo_fock.h"
-#include "atomiverse/cpu/semiempirical/nddo_hcore.h"
 #include "atomiverse/cpu/semiempirical/nddo_matrix.h"
-#include "atomiverse/semiempirical/am1_parameters.h"
-#include "atomiverse/semiempirical/nddo_geometry.h"
-#include "atomiverse/semiempirical/nddo_parameters.h"
-#include "atomiverse/semiempirical/rm1_parameters.h"
 
 namespace ATV::cpu::semiempirical
 {
@@ -42,26 +34,6 @@ constexpr int kPseudoDiagFirstIteration = 3;
 constexpr double kPseudoDiagCommutatorEv = 0.05;
 /// Below this HOMO–LUMO-like gap [eV] first-order mixing is unreliable.
 constexpr double kPseudoDiagMinGapEv = 0.5;
-
-std::vector<double> packed_density_from_diagonal(const std::vector<double>& diagonal)
-{
-    std::vector<double> packed(diagonal.size() * (diagonal.size() + 1u) / 2u, 0.0);
-    for (std::size_t i = 0; i < diagonal.size(); ++i)
-    {
-        packed[packed_index(static_cast<int>(i), static_cast<int>(i))] = diagonal[i];
-    }
-    return packed;
-}
-
-std::vector<double> scaled_density(const std::vector<double>& density, double scale)
-{
-    auto out = density;
-    for (auto& value : out)
-    {
-        value *= scale;
-    }
-    return out;
-}
 
 double max_abs_delta(const std::vector<double>& a, const std::vector<double>& b)
 {
@@ -81,145 +53,6 @@ double max_abs_delta(const std::vector<double>& a, const std::vector<double>& b)
 }
 
 } // namespace
-
-NDDOSolver::NDDOSolver(ATV::semiempirical::SemiEmpiricalMethod method, int charge, int multiplicity, bool sto6g)
-    : NddoControls(method, charge, multiplicity), sto6g_(sto6g || is_ionic_mndo_or_pm3(method, charge))
-{
-    result_.method = method;
-    result_.reference = std::string("Internal ") + ATV::semiempirical::nddo_method_name(method) +
-                        (sto6g_ ? "/STO-6G" : "/NDDO reference data");
-}
-
-void NDDOSolver::set_controls(const NddoControls& method)
-{
-    set_max_iter(method.max_iter());
-    set_convergence(method.density_tol(), method.energy_tol());
-}
-
-void NDDOSolver::build(const cpu::Frame& reference)
-{
-    built_ = false;
-    reset_history();
-    validate_supported_atoms_(reference);
-    fock_builder_.release_two_center();
-    system_ = NDDOSystem{reference, charge(), multiplicity(), method(), sto6g_};
-    unrestricted_ = system_.n_alpha != system_.n_beta;
-    if (unrestricted_ && method() != ATV::semiempirical::SemiEmpiricalMethod::AM1)
-        throw std::runtime_error("Only AM1 supports unrestricted NDDO");
-    state_.initial_diagonal_density = initial_diagonal_density_guess(system_);
-    state_.initial_packed_density = packed_density_from_diagonal(state_.initial_diagonal_density);
-    state_.initial_spin_density =
-        scaled_density(state_.initial_packed_density,
-                       unrestricted_ ? static_cast<double>(system_.n_alpha) / system_.n_electrons : 0.5);
-    const auto hcore = NDDOHCoreBuilder{}.build(system_, reference);
-    state_.packed_hcore = hcore.packed_hcore;
-    state_.nuclear_repulsion_ev = hcore.nuclear_repulsion_ev;
-    one_center_.clear();
-    one_center_.reserve(system_.atoms.size());
-    for (const auto& atom : system_.atoms)
-        one_center_.push_back(NDDOOneCenterIntegralBuilder{}.build(atom));
-    fock_builder_.build_into_(system_, reference.span(kAtom_x), reference.span(kAtom_y), reference.span(kAtom_z),
-                              state_.packed_hcore, state_.initial_packed_density, state_.initial_spin_density,
-                              state_.initial_one_center_fock, one_center_);
-
-    diagonalizer_.build(system_.n_orbitals);
-    const auto n = static_cast<std::size_t>(system_.n_orbitals);
-    scf_coeff_.reserve(n * n);
-    density_builder_.dense_.resize(n * n);
-    n_atoms_ = reference.nlocal();
-    scf_delta_ = std::numeric_limits<double>::infinity();
-    scf_energy_delta_ = std::numeric_limits<double>::infinity();
-    result_.mulliken_charges.reserve(static_cast<std::size_t>(n_atoms_));
-    if (unrestricted_)
-    {
-        result_.alpha_orbital_energies_ev.reserve(n);
-        result_.alpha_occupations.reserve(n);
-        result_.beta_orbital_energies_ev.reserve(n);
-        result_.beta_occupations.reserve(n);
-    }
-    else
-    {
-        result_.orbital_energies_ev.reserve(n);
-        result_.occupations.reserve(n);
-    }
-    result_.forces_ev_a.reserve(3 * static_cast<std::size_t>(n_atoms_));
-    force_scratch_.resize(3 * static_cast<std::size_t>(n_atoms_));
-    scf_fock_.resize(state_.initial_packed_density.size());
-    density_.reserve(state_.initial_packed_density.size());
-    spin_density_.reserve(state_.initial_spin_density.size());
-    pending_density_.reserve(state_.initial_packed_density.size());
-    pending_spin_density_.reserve(state_.initial_spin_density.size());
-    if (unrestricted_)
-    {
-        const auto packed = state_.initial_packed_density.size();
-        beta_coeff_.reserve(n * n);
-        beta_density_.resize(packed);
-        beta_trial_.resize(packed);
-        beta_fock_.resize(packed);
-        scf_fock_diis_.resize(packed);
-        diis_f_.reserve(n * n);
-        diis_p_.reserve(n * n);
-        diis_fp_.reserve(n * n);
-        for (int k = 0; k < kDiisVectors; ++k)
-        {
-            diis_error_[k].reserve(n * (n - 1));
-            diis_fock_[k].reserve(packed);
-            beta_history_[k].reserve(packed);
-        }
-    }
-    built_ = true;
-}
-
-void NDDOSolver::scf_prepare(const cpu::Frame& frame)
-{
-    invalidate_result();
-    if (!built_)
-    {
-        throw std::runtime_error("NDDOSolver::scf_prepare called before build()");
-    }
-    validate_supported_atoms_(frame);
-    const auto species = frame.span(kAtom_atomic_number);
-    bool same_system = frame.nlocal() == n_atoms_;
-    for (int i = 0; same_system && i < n_atoms_; ++i)
-        same_system = species[i] == system_.atoms[i].atomic_number;
-    if (!same_system)
-        build(frame);
-
-    scf_x_ = frame.span(kAtom_x);
-    scf_y_ = frame.span(kAtom_y);
-    scf_z_ = frame.span(kAtom_z);
-
-    const auto hcore = NDDOHCoreBuilder{}.build(system_, scf_x_, scf_y_, scf_z_);
-    scf_hcore_ = hcore.packed_hcore;
-    scf_nuc_ev_ = hcore.nuclear_repulsion_ev;
-    // Warm-start from the last converged density when available (AIMD / opt).
-    // Do not clear has_density_ before this branch — that would force a cold
-    // start every step and break multi-step MD/Minimize SCF stability.
-    scf_density_ = has_density_ ? density_ : state_.initial_packed_density;
-    scf_spin_ = has_density_ ? spin_density_ : state_.initial_spin_density;
-    if (unrestricted_)
-    {
-        for (std::size_t k = 0; k < scf_density_.size(); ++k)
-            beta_density_[k] = scf_density_[k] - scf_spin_[k];
-    }
-    // Two-center blocks depend only on geometry: compute them once per solve
-    // (unless they exceed the builder's memory budget) and reuse them in
-    // every Fock build of this SCF.
-    fock_builder_.cache_two_center(system_, scf_x_, scf_y_, scf_z_);
-    build_scf_focks_();
-    scf_prev_energy_ev_ = std::numeric_limits<double>::infinity();
-    scf_delta_ = std::numeric_limits<double>::infinity();
-    scf_energy_delta_ = std::numeric_limits<double>::infinity();
-    scf_iter_ = 0;
-    scf_coeff_.clear();
-    // The guess Fock is diagonalized as is; DIIS history starts afresh.
-    diis_count_ = 0;
-    diis_next_ = 0;
-    scf_fock_diis_ = scf_fock_;
-    if (unrestricted_)
-        beta_trial_ = beta_fock_;
-    scf_commutator_ = std::numeric_limits<double>::infinity();
-}
 
 void NDDOSolver::scf_diagonalize()
 {
@@ -297,47 +130,6 @@ void NDDOSolver::build_scf_focks_()
         fock_builder_.build_into_(system_, scf_x_, scf_y_, scf_z_, scf_hcore_, scf_density_, beta_density_, beta_fock_,
                                   one_center_);
     }
-}
-
-void NDDOSolver::compute_orbitals()
-{
-    if (!built_ || !result_.converged)
-        throw std::runtime_error("NDDO orbital energies require a converged density");
-    // DIIS trial matrices belong to the next iteration. The SCF energy and
-    // these levels use the same unshifted F(P) of the accepted density.
-    if (unrestricted_)
-    {
-        result_.alpha_homo_lumo_gap_ev = diagonalizer_.spectrum_packed(
-            scf_fock_, system_.n_alpha, 1, result_.alpha_orbital_energies_ev, result_.alpha_occupations);
-        result_.beta_homo_lumo_gap_ev = diagonalizer_.spectrum_packed(
-            beta_fock_, system_.n_beta, 1, result_.beta_orbital_energies_ev, result_.beta_occupations);
-    }
-    else
-    {
-        result_.homo_lumo_gap_ev = diagonalizer_.spectrum_packed(scf_fock_, system_.n_beta, 2,
-                                                                 result_.orbital_energies_ev, result_.occupations);
-    }
-}
-
-void NDDOSolver::invalidate_result() noexcept
-{
-    result_.converged = false;
-    result_.dipole_debye.reset();
-    result_.iterations = 0;
-    result_.energy_ha = std::numeric_limits<double>::quiet_NaN();
-    result_.total_energy_ev = std::numeric_limits<double>::quiet_NaN();
-    result_.heat_of_formation_kcal_mol = std::numeric_limits<double>::quiet_NaN();
-    result_.mulliken_charges.clear();
-    result_.forces_ev_a.clear();
-    result_.orbital_energies_ev.clear();
-    result_.occupations.clear();
-    result_.alpha_orbital_energies_ev.clear();
-    result_.alpha_occupations.clear();
-    result_.beta_orbital_energies_ev.clear();
-    result_.beta_occupations.clear();
-    result_.homo_lumo_gap_ev = std::numeric_limits<double>::quiet_NaN();
-    result_.alpha_homo_lumo_gap_ev = std::numeric_limits<double>::quiet_NaN();
-    result_.beta_homo_lumo_gap_ev = std::numeric_limits<double>::quiet_NaN();
 }
 
 double NDDOSolver::commutator_(const std::vector<double>& fock, const std::vector<double>& density, double* error)
@@ -458,88 +250,6 @@ void NDDOSolver::extrapolate_fock_()
                 beta_trial_[q] += c * beta_history_[k][q];
         }
     }
-}
-
-void NDDOSolver::scf_check()
-{
-    ++scf_iter_;
-    double electronic_ev =
-        electronic_energy_ev(system_.n_orbitals, unrestricted_ ? scf_spin_ : scf_density_, scf_hcore_, scf_fock_);
-    if (unrestricted_)
-        electronic_ev += electronic_energy_ev(system_.n_orbitals, beta_density_, scf_hcore_, beta_fock_);
-    const double total_ev = electronic_ev + scf_nuc_ev_;
-    if (!std::isfinite(total_ev))
-        throw std::runtime_error("NDDO non-finite SCF energy");
-    const double energy_delta = std::abs(total_ev - scf_prev_energy_ev_);
-
-    result_.iterations = scf_iter_;
-    result_.total_energy_ev = total_ev;
-    result_.energy_ha = total_ev * units::kEvInHartree;
-    result_.mulliken_charges.resize(system_.atoms.size());
-    atomic_charges_from_packed_density(system_, scf_density_, result_.mulliken_charges);
-    scf_energy_delta_ = energy_delta;
-    if (scf_delta_ <= density_tol() && energy_delta <= energy_tol())
-    {
-        // Heat of formation: (E_elec + E_nuc − Σ eisol)·(eV→kcal) + Σ atomic
-        // ΔHf.
-        double sum_eisol = 0.0;
-        double sum_atheat = 0.0;
-        for (const auto& atom : system_.atoms)
-        {
-            const auto* p = atom.params;
-            if (p == nullptr)
-            {
-                throw std::runtime_error("NDDO parameters missing during heat-of-formation");
-            }
-            sum_eisol += p->eisol;
-            sum_atheat += ATV::semiempirical::nddo_atomic_heat_kcal_mol(method(), atom.atomic_number);
-        }
-        result_.dipole_debye =
-            internal::nddo_dipole(system_, scf_density_, result_.mulliken_charges, scf_x_, scf_y_, scf_z_);
-        // Ionic MNDO and PM3 use the rounded thermochemical convention for the
-        // atomic reference only. Keep physical units at the result boundary.
-        if (is_ionic_mndo_or_pm3(method(), charge()))
-            sum_atheat *= ATV::semiempirical::kAm1EvToKcalMol / 23.061;
-        result_.heat_of_formation_kcal_mol = (total_ev - sum_eisol) * ATV::semiempirical::kAm1EvToKcalMol + sum_atheat;
-        return;
-    }
-    scf_prev_energy_ev_ = total_ev;
-}
-
-void NDDOSolver::stage_density()
-{
-    const auto packed_size = static_cast<std::size_t>(system_.n_orbitals) * (system_.n_orbitals + 1) / 2;
-    pending_density_valid_ = false;
-    if (!built_ || !result_.converged || scf_density_.size() != packed_size || scf_spin_.size() != packed_size)
-        throw std::runtime_error("NDDO cannot accept an unconverged density");
-    pending_density_ = scf_density_;
-    pending_spin_density_ = scf_spin_;
-    pending_density_valid_ = true;
-}
-
-void NDDOSolver::commit_staged_density() noexcept
-{
-    if (!pending_density_valid_)
-        return;
-    density_.swap(pending_density_);
-    spin_density_.swap(pending_spin_density_);
-    has_density_ = true;
-    pending_density_valid_ = false;
-}
-
-void NDDOSolver::commit_density()
-{
-    stage_density();
-    commit_staged_density();
-}
-
-void NDDOSolver::reset_history() noexcept
-{
-    invalidate_result();
-    density_.clear();
-    spin_density_.clear();
-    has_density_ = false;
-    pending_density_valid_ = false;
 }
 
 /// The gradient is first order in the remaining occupied-virtual residual.
@@ -777,43 +487,6 @@ void NDDOSolver::accumulate_pair_force_(int i, int j, const std::array<const Sto
         forces[3 * i + d] -= gradient;
         forces[3 * j + d] += gradient;
     }
-}
-
-void NDDOSolver::validate_supported_atoms_(const cpu::Frame& frame) const
-{
-    if (method() != ATV::semiempirical::SemiEmpiricalMethod::AM1 &&
-        method() != ATV::semiempirical::SemiEmpiricalMethod::RM1 &&
-        method() != ATV::semiempirical::SemiEmpiricalMethod::MNDO &&
-        method() != ATV::semiempirical::SemiEmpiricalMethod::PM3)
-    {
-        throw std::runtime_error("NDDOSolver: unsupported semiempirical method");
-    }
-    if (is_mndo_or_pm3(method()) && multiplicity() != 1)
-        throw std::invalid_argument("MNDO/PM3 require a singlet (multiplicity = 1)");
-    if (frame.nlocal() < 1)
-        throw std::invalid_argument("NDDO requires at least one atom");
-    const std::array coordinates{frame.span(kAtom_x), frame.span(kAtom_y), frame.span(kAtom_z)};
-    for (int i = 0; i < frame.nlocal(); ++i)
-    {
-        for (const auto& axis : coordinates)
-        {
-            if (!std::isfinite(axis[i]))
-                throw std::invalid_argument("NDDO non-finite coordinate");
-        }
-    }
-    const int* __restrict sp_type = frame.span(kAtom_atomic_number);
-    for (int i = 0; i < frame.nlocal(); ++i)
-    {
-        const int z = sp_type[i];
-        if (!ATV::semiempirical::nddo_has_parameter(method(), z))
-        {
-            throw std::runtime_error("NDDO parameters unavailable for atomic number " + std::to_string(z));
-        }
-    }
-    // Coincident and overlapping nuclei have no SCF solution: refuse them by
-    // name here, before any integral or Fock work.
-    ATV::semiempirical::require_nddo_contacts(method(), static_cast<std::size_t>(frame.nlocal()), sp_type,
-                                              coordinates[0], coordinates[1], coordinates[2]);
 }
 
 } // namespace ATV::cpu::semiempirical

@@ -41,6 +41,8 @@ void DFTB2::Workspace::GammaSpace::solve(const ScfPotential& v, ScfTerms terms)
         return;
     }
     apply_shift(w_.H0, w_.S, v.beta, w_.Hb);
+    for (const auto* term : terms)
+        term->add_beta_shift(w_.S, w_.Hb);
     w_.spin_entropy = 0;
     active_[0] = spin_density(w_.H, w_.eps, w_.P, occupancy_.n_alpha, 0);
     active_[1] = spin_density(w_.Hb, w_.eps_beta, w_.Pb, occupancy_.n_beta, w_.basis.orbitals());

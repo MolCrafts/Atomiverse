@@ -163,7 +163,6 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     /// Run energy units per eV; NaN while there is no result.
     double energy_scale_ = std::numeric_limits<double>::quiet_NaN();
     std::vector<double> charges_;
-    virtual void validate_nested_() const {}
     void commit_evaluation() noexcept override;
     std::unique_ptr<NDDOSolver> engine_;
     NDDOSolver* pending_solver_ = nullptr;

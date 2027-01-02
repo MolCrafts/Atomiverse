@@ -153,7 +153,7 @@ TEST(DFTB0, ConstructorChecksTablesAndThreeObLatticeFilling)
     EXPECT_THROW(DFTB0(DftbBoundary::cluster, static_cast<DftbSkSet>(99)), std::invalid_argument);
     EXPECT_EQ(DFTB0(DftbBoundary::lattice, DftbSkSet::ThreeOb).sk_set(), DftbSkSet::ThreeOb);
     EXPECT_THROW(DFTB0(DftbBoundary::lattice, DftbSkSet::ThreeOb, 2), std::invalid_argument);
-    EXPECT_THROW(DFTB0(DftbBoundary::lattice, DftbSkSet::ThreeOb, 0, 300.), std::invalid_argument);
+    EXPECT_EQ(DFTB0(DftbBoundary::lattice, DftbSkSet::ThreeOb, 0, 300.).electronic_temperature(), 300.);
     EXPECT_THROW(DFTB0(DftbBoundary::lattice, DftbSkSet::MioSketch, 1, 300.), std::invalid_argument);
 }
 
@@ -863,7 +863,7 @@ TEST(DFTB0, CalcForcesMatchesThermalHydrogenRing)
 
 namespace
 {
-// DFTB+ 26.1 (nompi 101), mio-1-1 H:s, SCC=No, neutral, RelativelyRobust,
+// DFTB+ 26.1, mio-1-1 and 3ob-3-1 H:s, SCC=No, neutral, RelativelyRobust,
 // Fermi 0.01900086938073367 Ha (6000 K), IndependentKFilling=No.
 // Cartesian coordinates and lattice vectors in Bohr. Use the same skew cell
 // for the single H test, where all bonds are to images of the one site.
@@ -887,13 +887,12 @@ cpu::Frame periodic_hydrogen(int atoms)
     }
     return frame;
 }
-} // namespace
 
-TEST(DFTB0, CalcForcesFillsPeriodicBandsAtOneChemicalPotential)
+void check_periodic_fermi(DftbSkSet table, const char* reference)
 {
     // KPointsAndWeights along x in band.out order: Gamma, (-1/3,0),
     // (-1/3,0,1/3), -1/4. Each record stores detailed.out Total energy,
-    // results.tag mermin_energy, detailed.out TS divided by kT, then
+    // results.tag mermin_energy, TS divided by kT, then
     // results.tag gross_atomic_charges, forces (xyz per site), stress
     // (indices 0,4,8,1,2,5), eigenvalues and filling (band fastest).
     // Units eV, e, Angstrom and k_B using 27.211386245988 eV/Ha. The
@@ -908,9 +907,9 @@ TEST(DFTB0, CalcForcesFillsPeriodicBandsAtOneChemicalPotential)
                               {{.mesh = {3, 1, 1}}, {2. / 3, 1. / 3}},
                               {{.mesh = {3, 1, 1}, .time_reversal = false}, {1. / 3, 1. / 3, 1. / 3}},
                               {{.mesh = {2, 1, 1}}, {1.}}};
-    atv_test::Reference in("dftb0_fermi_periodic");
+    atv_test::Reference in(reference);
     auto frame = periodic_hydrogen(4);
-    DFTB0 method(DftbBoundary::lattice, DftbSkSet::MioSketch, 0, 6000.);
+    DFTB0 method(DftbBoundary::lattice, table, 0, 6000.);
     double folded = 0.;
     for (const auto& [mesh, weights] : cases)
     {
@@ -986,24 +985,42 @@ TEST(DFTB0, CalcForcesFillsPeriodicBandsAtOneChemicalPotential)
             EXPECT_NEAR(tensor[i], stress[i], 1e-5);
     }
 }
+} // namespace
+
+TEST(DFTB0, CalcForcesFillsPeriodicBandsAtOneChemicalPotential)
+{
+    check_periodic_fermi(DftbSkSet::MioSketch, "dftb0_fermi_periodic");
+}
+
+TEST(DFTB0, CalcForcesFillsThreeObPeriodicBandsAtOneChemicalPotential)
+{
+    check_periodic_fermi(DftbSkSet::ThreeOb, "dftb0_3ob_fermi_periodic");
+}
 
 TEST(DFTB0, CalcStressAllowsOddNeutralLatticeOnlyAtPositiveTemperature)
 {
     auto frame = periodic_hydrogen(1);
-    DFTB0 cold(DftbBoundary::lattice);
-    EXPECT_THROW(cold.calc_energy(frame), std::invalid_argument);
-    DFTB0 method(DftbBoundary::lattice, DftbSkSet::MioSketch, 0, 6000.);
-    method.set_k_points({.mesh = {3, 1, 1}});
-    const auto stress = method.calc_stress(frame);
-    // DFTB+ 26.1, same folded input and units as H4.
-    EXPECT_NEAR(method.last_energy(), -7.3281850828062, 1e-5);
-    EXPECT_NEAR(method.last_electron_count(), 1., 1e-9);
-    const auto occ = method.last_occupations();
-    ASSERT_EQ(occ.size(), 2u);
-    EXPECT_NEAR(occ[0], .849137508487781, 1e-5);
-    EXPECT_NEAR(occ[1], 1.30172498302444, 1e-5);
-    EXPECT_NEAR((2 * occ[0] + occ[1]) / 3, 1., 1e-9);
-    EXPECT_NEAR(stress[0], -.00812261681452, 1e-5);
+    // DFTB+ 26.1, same folded input and units as H4 with only the first H.
+    // At 300 K use kT = 0.0009500434690366835 Ha. Read mermin_energy,
+    // filling and stress[0] from results.tag.
+    const auto check = [&](DftbSkSet table, double temperature, double free, double first, double gamma, double xx) {
+        SCOPED_TRACE(temperature);
+        DFTB0 cold(DftbBoundary::lattice, table);
+        EXPECT_THROW(cold.calc_energy(frame), std::invalid_argument);
+        DFTB0 method(DftbBoundary::lattice, table, 0, temperature);
+        method.set_k_points({.mesh = {3, 1, 1}});
+        const auto stress = method.calc_stress(frame);
+        EXPECT_NEAR(method.last_energy(), free, 1e-5);
+        EXPECT_NEAR(method.last_electron_count(), 1., 1e-9);
+        const auto occ = method.last_occupations();
+        ASSERT_EQ(occ.size(), 2u);
+        EXPECT_NEAR(occ[0], first, 1e-5);
+        EXPECT_NEAR(occ[1], gamma, 1e-5);
+        EXPECT_NEAR((2 * occ[0] + occ[1]) / 3, 1., 1e-9);
+        EXPECT_NEAR(stress[0], xx, 1e-5);
+    };
+    check(DftbSkSet::MioSketch, 6000., -7.3281850828062, .849137508487781, 1.30172498302444, -.00812261681452);
+    check(DftbSkSet::ThreeOb, 300., -6.766125325996553, .50000002645472, 1.99999994709056, -.0287148442903868);
 }
 
 TEST(DFTB0, CalcEnergyResolvesDegenerateLatticeOnlyAtPositiveTemperature)

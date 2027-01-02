@@ -55,15 +55,8 @@ bool AM1::built() const noexcept { return engine() != nullptr && engine()->built
 
 bool AM1::has_density() const noexcept { return engine() != nullptr && engine()->has_density(); }
 
-void AM1::validate_nested_() const
-{
-    if (multiplicity() > 1)
-        throw std::invalid_argument("Unrestricted AM1 requires standalone calc_energy or calc_forces");
-}
-
 void AM1::prepare(const cpu::BuildContext& qm_ctx)
 {
-    validate_nested_();
     // Repeated parent passes must not erase the last accepted guess.
     // scf_prepare validates/rebuilds changed atom identities at evaluation.
     if (!built())

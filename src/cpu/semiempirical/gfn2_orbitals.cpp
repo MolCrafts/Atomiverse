@@ -76,22 +76,8 @@ void GFN2::Evaluation::diagonalize(Channel& channel, int columns)
         throw std::runtime_error("GFN2: non-finite eigenvalue");
     if (width_eh > 0.)
     {
-        const std::span<const double> levels{eps_mo.data(), eps_mo.size()};
-        auto& [alpha, beta] = spin_occupations;
-        entropy = internal::Gfn1Filling::channel(levels, width_eh, n_occ, 1, alpha);
-        if (n_paired == n_occ)
-        {
-            beta = alpha;
-            entropy *= 2.;
-        }
-        else
-        {
-            entropy += internal::Gfn1Filling::channel(levels, width_eh, n_paired, 1, beta);
-        }
-        for (int i = 0; i < n_ao; ++i)
-            occupations[U(i)] = alpha[U(i)] + beta[U(i)];
-        active = active_columns(occupations);
-        columns = std::max(columns, active);
+        fill(channel);
+        columns = std::max(columns, channel.active);
     }
     if (columns == 0)
         return;
@@ -106,30 +92,74 @@ void GFN2::Evaluation::diagonalize(Channel& channel, int columns)
     });
 }
 
+/// Each spin conserves its own electron count. Even identical Fock matrices
+/// can have different chemical potentials and different active column counts.
+void GFN2::Evaluation::fill(Channel& channel)
+{
+    const std::span<const double> levels{channel.energies.data(), channel.energies.size()};
+    auto& [alpha, beta] = spin_occupations;
+    if (&channel == &alpha_channel)
+        entropy = internal::Gfn1Filling::channel(levels, width_eh, n_occ, 1, alpha);
+    if (!polarized() || &channel == &beta_channel)
+    {
+        if (!polarized() && n_paired == n_occ)
+        {
+            beta = alpha;
+            entropy *= 2.;
+        }
+        else
+        {
+            entropy += internal::Gfn1Filling::channel(levels, width_eh, n_paired, 1, beta);
+        }
+    }
+    if (!polarized() || &channel == &beta_channel || !n_paired)
+    {
+        for (int i = 0; i < n_ao; ++i)
+            occupations[U(i)] = alpha[U(i)] + beta[U(i)];
+    }
+    channel.active = active_columns(channel.weights);
+}
+
 /// P = C diag(f) Cᵀ. Both spin populations
 /// contribute to the same shell populations and multipoles.
 void GFN2::Evaluation::update_density()
 {
     using linalg::internal::gemm;
-    const double* c = predicting ? alpha_channel.fock.data() : alpha_channel.orbitals.data();
     const int singles = n_occ - n_paired;
+    const auto scale = [&](Channel& channel) {
+        for (int o = 0; o < channel.active; ++o)
+        {
+            const double weight = std::sqrt(channel.weights[U(o)]);
+            for (int mu = 0; mu < n_ao; ++mu)
+                channel.fock(mu, o) = weight * channel.orbitals(mu, o);
+        }
+    };
     if (width_eh > 0. && !predicting)
     {
-        for (int o = 0; o < active; ++o)
-        {
-            const double weight = std::sqrt(occupations[U(o)]);
-            for (int mu = 0; mu < n_ao; ++mu)
-                alpha_channel.fock(mu, o) = weight * alpha_channel.orbitals(mu, o);
-        }
-        c = alpha_channel.fock.data();
+        scale(alpha_channel);
+        if (polarized())
+            scale(beta_channel);
     }
     tiles([&](int i, int rows, int lo, int width) {
+        const auto contract = [&](const Channel& channel, double* block) {
+            const auto* orbitals = channel.orbitals.data();
+            const auto* c = predicting || width_eh > 0. ? channel.fock.data() : orbitals;
+            const int active = channel.active;
+            if (width_eh > 0. && predicting)
+            {
+                gemm('N', 'T', rows, width, active, 1., c + i, n_ao, orbitals + lo, n_ao, 0., block, n_ao);
+                gemm('N', 'T', rows, width, active, 1., orbitals + i, n_ao, c + lo, n_ao, 1., block, n_ao);
+            }
+            else
+            {
+                gemm('N', 'T', rows, width, active, 1., c + i, n_ao, c + lo, n_ao, 0., block, n_ao);
+            }
+        };
         if (polarized())
         {
             // Form Pα and Pβ only where the overlap or its derivatives survive.
-            const double* d = predicting ? beta_channel.fock.data() : beta_channel.orbitals.data();
-            gemm('N', 'T', rows, width, n_occ, 1., c + i, n_ao, c + lo, n_ao, 0., &P(i, lo), n_ao);
-            gemm('N', 'T', rows, width, n_paired, 1., d + i, n_ao, d + lo, n_ao, 0., &difference(i, lo), n_ao);
+            contract(alpha_channel, &P(i, lo));
+            contract(beta_channel, &difference(i, lo));
             for (int col = lo; col < lo + width; ++col)
             {
                 for (int row = i; row < i + rows; ++row)
@@ -144,18 +174,10 @@ void GFN2::Evaluation::update_density()
         }
         if (width_eh > 0.)
         {
-            if (predicting)
-            {
-                const auto* orbitals = alpha_channel.orbitals.data();
-                gemm('N', 'T', rows, width, active, 1., c + i, n_ao, orbitals + lo, n_ao, 0., &P(i, lo), n_ao);
-                gemm('N', 'T', rows, width, active, 1., orbitals + i, n_ao, c + lo, n_ao, 1., &P(i, lo), n_ao);
-            }
-            else
-            {
-                gemm('N', 'T', rows, width, active, 1., c + i, n_ao, c + lo, n_ao, 0., &P(i, lo), n_ao);
-            }
+            contract(alpha_channel, &P(i, lo));
             return;
         }
+        const double* c = predicting ? alpha_channel.fock.data() : alpha_channel.orbitals.data();
         if (n_paired || !singles)
             gemm('N', 'T', rows, width, n_paired, 2., c + i, n_ao, c + lo, n_ao, 0., &P(i, lo), n_ao);
         if (singles)

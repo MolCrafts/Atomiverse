@@ -23,6 +23,16 @@ class OnsiteTerm final : public ScfTerm
     {
         blocks_.add_shift(p, first_, 0.5, m);
     }
+    void add_beta_shift(const linalg::RealMatrix& x, linalg::RealMatrix& target) const override
+    {
+        blocks_.add_shift(x, first_, 0.5, target, true);
+    }
+    void add_spin_overlap_gradient(const linalg::RealMatrix& alpha, const linalg::RealMatrix& beta,
+                                   linalg::RealMatrix& m) const override
+    {
+        add_overlap_gradient(alpha, m);
+        add_beta_shift(beta, m);
+    }
     [[nodiscard]] double energy(const ScfPopulations& /*in*/) override { return blocks_.energy(); }
 
   private:

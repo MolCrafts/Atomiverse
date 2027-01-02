@@ -125,6 +125,99 @@ TEST(IPEA, CopyUsesBuiltWorkspaceForWaterCationAffinity)
     EXPECT_TRUE(std::isnan(copy.last_vip()));
 }
 
+namespace
+{
+// tblite 0.8.0 IPEA1-xTB singlepoint, accuracy 0.01, kT=300*3.166808578545117e-6 Eh.
+// orbital-energies [Eh] times 27.211386245988 eV/Eh, orbital-occupations [e].
+// Both parents have four alpha electrons. The gap is the fifth level minus the fourth.
+template <std::size_t N>
+void check_parent_orbitals(const IPEA& method, const std::array<double, N>& levels,
+                           const std::array<double, N>& occupations, double gap)
+{
+    ASSERT_EQ(method.last_orbital_energies().size(), N);
+    ASSERT_EQ(method.last_occupations().size(), N);
+    for (std::size_t i = 0; i < N; ++i)
+    {
+        SCOPED_TRACE(i);
+        EXPECT_NEAR(method.last_orbital_energies()[i], levels[i], 1e-4);
+        EXPECT_NEAR(method.last_occupations()[i], occupations[i], 1e-5);
+    }
+    EXPECT_NEAR(method.last_homo_lumo_gap(), gap, 1e-4);
+}
+} // namespace
+
+TEST(IPEA, CalcEnergyKeepsWaterOrbitalsAfterBothIonSolves)
+{
+    // H2O, Q=0, uhf=0. O at the origin, H at (0.96,0,0) and (-0.24,0.93,0) Å.
+    auto water = qm::make_water();
+    IPEA method;
+    method.set_compute_vip(true);
+    method.set_compute_vea(true);
+    method.calc_energy(water);
+    check_parent_orbitals(method,
+                          std::array{-25.6247529935, -17.2092185975, -14.5284649425, -12.6093822494, -7.1507523303,
+                                     0.4524892103, 9.5923220937, 50.5073641121, 67.6592349372},
+                          {2, 2, 2, 2, 0, 0, 0, 0, 0}, 5.4586299191);
+}
+
+TEST(IPEA, CalcForcesReturnsFractionalHydroxylOccupations)
+{
+    // OH radical, Q=0, uhf=1. The degenerate pi levels share three electrons.
+    cpu::Frame hydroxyl(2);
+    hydroxyl.span(kAtom_atomic_number)[0] = 8;
+    hydroxyl.span(kAtom_atomic_number)[1] = 1;
+    hydroxyl.span(kAtom_x)[1] = 0.96; // Å from O at the origin
+    IPEA method(0, 2);
+    method.calc_forces(hydroxyl);
+    check_parent_orbitals(method,
+                          std::array{-26.0667748600, -16.9084950721, -14.1582177540, -14.1582177540, -7.2035731124,
+                                     2.3155309427, 36.7262935156},
+                          {2, 2, 1.5, 1.5, 0, 0, 0}, 6.9546446416);
+}
+
+TEST(IPEA, LastOrbitalEnergiesRequireAnAcceptedParent)
+{
+    IPEA method;
+    const auto expect_empty = [&] {
+        EXPECT_TRUE(method.last_orbital_energies().empty());
+        EXPECT_TRUE(method.last_occupations().empty());
+        EXPECT_TRUE(std::isnan(method.last_homo_lumo_gap()));
+    };
+    expect_empty();
+    auto water = qm::make_water();
+    method.calc_energy(water);
+    const double gap = method.last_homo_lumo_gap();
+    ASSERT_TRUE(std::isfinite(gap));
+    method.set_mixing(method.mix_beta());
+    EXPECT_THROW(method.set_max_iter(0), std::invalid_argument);
+    method.set_compute_vip(true);
+    EXPECT_EQ(method.last_homo_lumo_gap(), gap);
+    IPEA copy(method);
+    method.set_convergence(1e-9);
+    expect_empty();
+    EXPECT_EQ(copy.last_homo_lumo_gap(), gap);
+    method.calc_forces(water);
+    ASSERT_FALSE(method.last_occupations().empty());
+    cpu::Frame invalid(1);
+    invalid.span(kAtom_atomic_number)[0] = 1;
+    EXPECT_THROW(method.calc_energy(invalid), std::runtime_error);
+    expect_empty();
+    method.set_max_iter(1);
+    EXPECT_THROW(method.calc_forces(water), std::runtime_error);
+    expect_empty();
+}
+
+TEST(IPEA, LastHomoLumoGapNeedsAVirtualOrbital)
+{
+    // Fill both spatial orbitals to capacity to exercise the upper boundary.
+    cpu::Frame atom(1);
+    atom.span(kAtom_atomic_number)[0] = 1;
+    IPEA method(-3);
+    method.calc_energy(atom);
+    EXPECT_EQ(method.last_orbital_energies().size(), 2U);
+    EXPECT_TRUE(std::isnan(method.last_homo_lumo_gap()));
+}
+
 TEST(IPEA, CalcEnergyMatchesMethaneRedox)
 {
     // tblite 0.8.0 IPEA1-xTB singlepoint, 300 K, accuracy 0.01, Q=0,+1,-1

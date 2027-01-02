@@ -1,4 +1,4 @@
-"""Restricted mio-1-1 on-site correction through the public Python API."""
+"""Molecular mio-1-1 on-site correction through the public Python API."""
 
 import molpy
 import numpy as np
@@ -115,3 +115,22 @@ def test_incompatible_options(method):
         method.calc_stress(molecule(*WATER))
     with pytest.raises(ValueError, match="on-site"):
         method.td_casida(molecule(*WATER), 1)
+
+
+def test_open_shell_onsite_requires_both_tables():
+    frame = molecule([7, 8], [[0, 0, 0], [0.4, -0.8, 0.8]])
+    model = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster, multiplicity=2)
+    nitrogen = row(7, [0, 0.06816, 0.06816, -0.00879], [0, 0.12770, 0.12770, 0.03246])
+    model.set_onsite_correction([nitrogen, TABLE[2]])
+    with pytest.raises(ValueError, match="spin constants"):
+        model.calc_energy(frame)
+    model.set_spin(se.kDftbSpinConstantsPbeHa)
+    model.set_onsite_correction([nitrogen])
+    with pytest.raises(ValueError, match="missing on-site integrals for Z=8"):
+        model.calc_forces(frame)
+    model.set_onsite_correction([nitrogen, TABLE[2]])
+    forces = model.calc_forces(frame)
+    assert forces.shape == (2, 3) and np.isfinite(forces).all()
+    assert frame.meta["energy"] == model.last_energy()
+    assert len(model.last_mulliken_spin()) == 2
+    np.testing.assert_array_equal(frame["atoms"]["charge"], model.last_charges())

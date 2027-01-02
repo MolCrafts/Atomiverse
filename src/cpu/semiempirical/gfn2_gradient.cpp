@@ -18,10 +18,11 @@ void GFN2::Evaluation::gradient()
     // X = Σσ Cσ diag(fσ εσ) Cσᵀ. Reuse the Focks for weighted columns
     // and the dead core Hamiltonian for the sum.
     auto& W = m.core_;
-    const auto accumulate = [&](Channel& channel, int occupied, double prior) {
+    const auto accumulate = [&](Channel& channel, double prior) {
+        const int occupied = channel.active;
         for (int o = 0; o < occupied; ++o)
         {
-            const double weight = (polarized() ? 1. : occupations[U(o)]) * channel.energies(o);
+            const double weight = channel.weights[U(o)] * channel.energies(o);
             for (int mu = 0; mu < n_ao; ++mu)
                 channel.fock(mu, o) = weight * channel.orbitals(mu, o);
         }
@@ -30,9 +31,9 @@ void GFN2::Evaluation::gradient()
                                    channel.orbitals.data() + lo, n_ao, prior, &W(i, lo), n_ao);
         });
     };
-    accumulate(alpha_channel, active, 0.);
+    accumulate(alpha_channel, 0.);
     if (polarized() && n_paired)
-        accumulate(beta_channel, n_paired, 1.);
+        accumulate(beta_channel, 1.);
 
     g.assign(nat, Grad3{0, 0, 0});
     dEdcn.assign(nat, 0.0);

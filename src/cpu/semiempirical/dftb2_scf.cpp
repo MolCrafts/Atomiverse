@@ -142,6 +142,14 @@ double DFTB2::Workspace::Scf::energy(EnergyTerms& parts)
     return total;
 }
 
+namespace
+{
+ScfPopulations site_populations(std::span<const double> x, int charges)
+{
+    return {x.first(charges), x.subspan(charges)};
+}
+} // namespace
+
 DFTB2::Workspace::SiteVariables::SiteVariables(Workspace& workspace, double mix) : w_(workspace)
 {
     w_.mixer.reset(w_.mix_in.size(), mix);
@@ -149,8 +157,7 @@ DFTB2::Workspace::SiteVariables::SiteVariables(Workspace& workspace, double mix)
 
 ScfPopulations DFTB2::Workspace::SiteVariables::populations() const
 {
-    const std::span<const double> x = w_.mix_in;
-    return {x.first(w_.basis.charges()), x.subspan(w_.basis.charges())};
+    return site_populations(w_.mix_in, w_.basis.charges());
 }
 
 double DFTB2::Workspace::SiteVariables::measure(ScfOrbitals& orbitals)
@@ -192,11 +199,14 @@ DFTB2::Workspace::BlockVariables::BlockVariables(Workspace& workspace, internal:
     blocks_.seed(w_.mix_in);
 }
 
-ScfPopulations DFTB2::Workspace::BlockVariables::populations() const { return {w_.mix_in, {}}; }
+ScfPopulations DFTB2::Workspace::BlockVariables::populations() const
+{
+    return site_populations(w_.mix_in, w_.basis.charges());
+}
 
 double DFTB2::Workspace::BlockVariables::measure(ScfOrbitals& /*orbitals*/)
 {
-    return blocks_.populations(w_.P, w_.S, w_.basis.first);
+    return blocks_.populations(w_.P, w_.S, w_.basis.first, w_.basis.spins ? &w_.Pb : nullptr);
 }
 
 void DFTB2::Workspace::BlockVariables::accept() { blocks_.update(w_.mix_in, nullptr); }

@@ -6,6 +6,12 @@
 /// Both used 3ob-3-1, full third order, X-H damping exponent 4, 0 K, SCC 1e-10 e
 /// and Ewald tolerance 1e-13. At --size 8 the reference exceeded 120 s.
 /// The largest absolute stress difference across the tensor was 1.68e-10 eV/Å³ or less.
+///
+/// --variant diagonal --size 4 uses 64 waters with on-site cubic terms only.
+/// With the same thresholds and protocol on one AMD EPYC 9965 thread, the best
+/// of five alternating calls was 0.157482 s for Python calc_stress and 1.098921 s
+/// for DFTB+ 26.1 (ThirdOrder=Yes, ThirdOrderFull=No, including startup and
+/// results.tag). All nine entries agreed within 1.66e-10 eV/Å³ in each pair.
 #include "../core/perf.h"
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/semiempirical/dftb3.h"
@@ -20,7 +26,7 @@ ATV_PERF_CASE(s, {"semiempirical.dftb3-stress-cpu",
                   Backend::cpu,
                   Scope::warm_e2e,
                   "DFTB3 Gamma stress of a sheared water supercell",
-                  {"stress"}})
+                  {"stress", "diagonal"}})
 {
     using namespace ATV;
     using namespace ATV::cpu::semiempirical;
@@ -45,6 +51,8 @@ ATV_PERF_CASE(s, {"semiempirical.dftb3-stress-cpu",
         frame.span(kAtom_z)[a] = xyz[a % 3][2] + shift[2];
     }
     DFTB3 method{DftbSkSet::ThreeOb, DftbBoundary::lattice};
+    if (s.variant() == "diagonal")
+        method.set_third_order(DftbThirdOrder::diagonal);
     method.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
     method.set_convergence(1e-10);
     method.set_max_iter(200);

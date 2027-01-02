@@ -5,11 +5,13 @@
 #include <limits>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string>
 
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/frame_evaluation.h"
 #include "atomiverse/semiempirical/scc_controls.h"
 
 namespace ATV::cpu::semiempirical
@@ -100,6 +102,17 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
     void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
 
+    /// @brief Parent spatial levels in ascending order, including virtual orbitals.
+    /// @return Energies [eV] until the next evaluation or SCC control change.
+    ///         Empty before success, after failure or after a control change.
+    [[nodiscard]] std::span<const double> last_orbital_energies() const;
+    /// @brief Spin-summed parent occupations at 300 K in the same order.
+    /// @return Electrons per spatial orbital [e], valid with last_orbital_energies().
+    [[nodiscard]] std::span<const double> last_occupations() const;
+    /// @brief Parent frontier spacing at the integer alpha count before smearing.
+    /// @return Gap [eV], or NaN without an accepted spectrum or a virtual orbital.
+    [[nodiscard]] double last_homo_lumo_gap() const;
+
     /// @brief Last SCC residual max|Δq| [e].
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
     /// @brief Last vertical IP in the units of last_energy() (NaN if
@@ -110,6 +123,12 @@ class IPEA : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     [[nodiscard]] double last_vea() const { return in_frame_units_(vea_); }
 
   private:
+    friend class cpu::internal::FrameEvaluation<IPEA>;
+    void invalidate_results() noexcept override { clear_results_(); }
+    void clear_results_() noexcept override;
+    void on_controls_changed_() override { clear_orbitals_(); }
+    void clear_orbitals_() noexcept;
+
     struct Workspace;
     std::unique_ptr<Workspace> workspace_;
     double scc_residual_ = 0;

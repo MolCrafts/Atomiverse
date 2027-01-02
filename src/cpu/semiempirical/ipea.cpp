@@ -167,6 +167,8 @@ struct IPEA::Workspace
     std::vector<double> q_at, q_out, ao_shift;
     Gfn1Filling filling;
     std::vector<double> equilibrium_q, parent_q;
+    std::vector<double> parent_levels, parent_occupations;
+    std::optional<std::size_t> parent_alpha;
     internal::ChargeMixer mixer;
     linalg::RealMatrix C;
     linalg::RealVector eps;
@@ -176,7 +178,8 @@ struct IPEA::Workspace
         : sys(std::move(basis)), solver(sys.n_ao), forces(sys.n_at), gradient(sys.n_at), q_at(sys.n_at),
           q_out(sys.n_sh), ao_shift(sys.n_ao),
           filling(sys.n_ao, 0, Gfn1Filling::HartreeWidth{kIpeaEtempK * Gfn1Filling::reference_kb_eh}),
-          parent_q(sys.n_sh), mixer(beta, internal::gfn1_history_depth(sys.n_sh))
+          parent_q(sys.n_sh), parent_levels(sys.n_ao), parent_occupations(sys.n_ao),
+          mixer(beta, internal::gfn1_history_depth(sys.n_sh))
     {
         mixer.reset(sys.n_sh, beta);
         d3.resize(sys.n_at);
@@ -330,8 +333,49 @@ IPEA::IPEA(const IPEA& other)
 {
 }
 
+std::span<const double> IPEA::last_orbital_energies() const
+{
+    if (!workspace_ || !workspace_->parent_alpha)
+        return {};
+    return workspace_->parent_levels;
+}
+
+std::span<const double> IPEA::last_occupations() const
+{
+    if (!workspace_ || !workspace_->parent_alpha)
+        return {};
+    return workspace_->parent_occupations;
+}
+
+double IPEA::last_homo_lumo_gap() const
+{
+    if (!workspace_ || !workspace_->parent_alpha)
+        return std::numeric_limits<double>::quiet_NaN();
+    const auto alpha = *workspace_->parent_alpha;
+    const auto& levels = workspace_->parent_levels;
+    if (alpha == 0 || alpha >= levels.size())
+        return std::numeric_limits<double>::quiet_NaN();
+    return levels[alpha] - levels[alpha - 1];
+}
+
+void IPEA::clear_orbitals_() noexcept
+{
+    if (workspace_)
+        workspace_->parent_alpha.reset();
+}
+
+void IPEA::clear_results_() noexcept
+{
+    Semiempirical::clear_results_();
+    clear_orbitals_();
+    vip_ = vea_ = std::numeric_limits<double>::quiet_NaN();
+    scc_residual_ = 0;
+    mutable_scc_iterations_() = 0;
+}
+
 void IPEA::build(const BuildContext& ctx)
 {
+    clear_results_();
     const int n = ctx.frame.nlocal();
     if (n < 1)
         throw std::invalid_argument("IPEA: empty frame");
@@ -367,6 +411,7 @@ void IPEA::build(const BuildContext& ctx)
 
 void IPEA::launch(const LaunchContext& ctx)
 {
+    clear_results_();
     if (units::needs_conversion(ctx.frame, "electronic"))
     {
         units::evaluate_in(ctx.frame, "electronic", [&](Frame& native) {
@@ -380,8 +425,6 @@ void IPEA::launch(const LaunchContext& ctx)
     }
     const cpu::internal::OpenPositions open(ctx.frame);
 
-    clear_results_();
-    vip_ = vea_ = std::numeric_limits<double>::quiet_NaN();
     auto& f = ctx.frame;
     const int n_at = f.nlocal();
     if (n_at < 1)
@@ -417,6 +460,10 @@ void IPEA::launch(const LaunchContext& ctx)
     const double residual = w.out.residual;
     const int iterations = w.out.iterations;
     w.parent_q = w.out.q;
+    // The ion solves overwrite both the full spectrum and the thermal filling.
+    w.parent_occupations = w.filling.occupations();
+    for (std::size_t i = 0; i < w.parent_levels.size(); ++i)
+        w.parent_levels[i] = w.eps[i] * kHa2eV;
     // Consume the parent density before reusing the SCC buffers for ions.
     if (do_f)
         nuclear_gradient(sys, w.out.P, w.out.W, w.out.V, w.out.q, type, kPairTerms, hscale_pair, w.gradient);
@@ -449,6 +496,7 @@ void IPEA::launch(const LaunchContext& ctx)
         }
     }
     accept_results_(f);
+    w.parent_alpha = sys.pairs(0, multiplicity_) + (multiplicity_ - 1);
 }
 
 } // namespace ATV::cpu::semiempirical

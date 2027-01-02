@@ -261,6 +261,8 @@
 ::: ATV::cpu::semiempirical::DftbThirdOrder
 ::: ATV::cpu::semiempirical::GasteigerCharges
 ::: ATV::cpu::semiempirical::GFN0
+::: ATV::cpu::semiempirical::GFN0::last_homo_lumo_gap
+::: ATV::cpu::semiempirical::GFN0::last_orbital_energies
 ::: ATV::cpu::semiempirical::GFN1
 ::: ATV::cpu::semiempirical::GFN1::calc_stress
 ::: ATV::cpu::semiempirical::GFN1::electric_field
@@ -280,8 +282,12 @@
 ::: ATV::cpu::semiempirical::CPCMX::solvent
 ::: ATV::cpu::semiempirical::GFN2
 ::: ATV::cpu::semiempirical::GFN2::electronic_temperature
+::: ATV::cpu::semiempirical::GFN2::last_alpha_homo_lumo_gap
 ::: ATV::cpu::semiempirical::GFN2::last_alpha_occupations
+::: ATV::cpu::semiempirical::GFN2::last_alpha_orbital_energies
+::: ATV::cpu::semiempirical::GFN2::last_beta_homo_lumo_gap
 ::: ATV::cpu::semiempirical::GFN2::last_beta_occupations
+::: ATV::cpu::semiempirical::GFN2::last_beta_orbital_energies
 ::: ATV::cpu::semiempirical::GFN2::last_electron_count
 ::: ATV::cpu::semiempirical::GFN2::last_entropy
 ::: ATV::cpu::semiempirical::GFN2::last_homo_lumo_gap

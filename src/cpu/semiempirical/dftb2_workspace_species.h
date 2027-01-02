@@ -30,7 +30,8 @@ inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
         throw std::invalid_argument(
             "DFTB2: mio P and S need boundary=cluster, atomic SCC and atomic spin without on-site correction or FLL");
     }
-    if (owner->shell_resolved_scc_ || has_d_shell || fll || owner->range_separation_)
+    if (owner->shell_resolved_scc_ || has_d_shell || fll || (owner->onsite_ && owner->multiplicity_ > 1) ||
+        owner->range_separation_)
     {
         reference.clear();
         hubbard.clear();
@@ -55,7 +56,11 @@ inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
         mixer.reset(0, owner->mix_beta(), mixing_depth());
     prepare_basis(frame);
     if (owner->boundary_ == DftbBoundary::cluster)
+    {
         cm5.reserve(frame.nlocal());
+        for (auto& axis : probe_positions)
+            axis.reserve(frame.nlocal());
+    }
     if (solvent)
     {
         reaction.reserve(frame.nlocal());

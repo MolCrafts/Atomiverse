@@ -528,7 +528,18 @@ double Dftb0Lattice::solve(const LaunchContext& ctx, double length, double frame
         }
         if (filling_)
         {
-            filling_->set_spectrum(ik, eps);
+            // The Fermi width is in eV. Keep the original 3ob levels in
+            // Hartree for the energy-weighted density and reuse solver scratch.
+            if (threeob_.empty())
+            {
+                filling_->set_spectrum(ik, eps);
+            }
+            else
+            {
+                auto* ev = real_ ? real_->eps.data() : complex_->rwork.data();
+                std::ranges::transform(eps, ev, [](double e) { return e * units::kHartreeInEv; });
+                filling_->set_spectrum(ik, {ev, eps.size()});
+            }
         }
         else
         {
@@ -541,7 +552,7 @@ double Dftb0Lattice::solve(const LaunchContext& ctx, double length, double frame
     if (filling_)
     {
         filling_->fill(0.5 * electrons_);
-        energy += filling_->band_energy();
+        energy += filling_->band_energy() / ev;
         for (std::size_t ik = 0; ik < points_.size(); ++ik)
         {
             set_phases(ik);

@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/basis_data/gfn2_xtb_tables.h
-/// @brief Static GFN2-xTB element parameters (H/B/C/N/O/F/P/S/Cl). Bannwarth, Ehlert,
+/// @brief Static GFN2-xTB element parameters (H/B/C/N/O/F/P/S/Cl/Br/I). Bannwarth, Ehlert,
 ///        Grimme, JCTC 2019.
 #pragma once
 
@@ -38,12 +38,12 @@ struct Gfn2ElementRow
     double mpvcn = 0;     ///< AES valence CN.
     double en = 0;        ///< Pauling electronegativity.
     double rcov = 0;      ///< Pyykkö covalent radius [Å] (CN', ×4/3).
-    /// H⁰ polynomial radius [Å]; differs from the CN radius for B, O, F, P, S and Cl.
+    /// H⁰ polynomial radius [Å], independent of the CN radius.
     double rpoly = 0;
     bool supports_lattice = false; ///< Verified for periodic calculations.
 };
 
-/// @brief GFN2-xTB H/B/C/N/O/F/P/S/Cl.
+/// @brief GFN2-xTB H/B/C/N/O/F/P/S/Cl/Br/I.
 inline constexpr Gfn2ElementRow kGfn2Elements[] = {
     // H
     {1,
@@ -258,6 +258,52 @@ inline constexpr Gfn2ElementRow kGfn2Elements[] = {
      3.16,
      0.99,
      1.00},
+    // Br
+    {35,
+     3,
+     {0, 1, 2},
+     {4, 4, 4},
+     {4, 4, 3},
+     {2.077587, 2.263120, 1.845038},
+     {-23.583718, -12.588824, 0.047980},
+     {0.0006150, -0.0058347, 0.2250180},
+     {-0.25005079, -0.14520078, 0.36614038},
+     {2, 5, 0},
+     0.261253,
+     {1, 1.5203002, 1.4},
+     0.130000,
+     1.296174,
+     32.845361,
+     -0.01088586,
+     0.00216935,
+     4.0,
+     1,
+     2.96,
+     1.14,
+     1.17},
+    // I
+    {53,
+     3,
+     {0, 1, 2},
+     {5, 5, 5},
+     {4, 4, 3},
+     {2.159500, 2.308379, 1.691185},
+     {-20.949407, -12.180159, -0.266596},
+     {-0.0506150, 0.0084766, 0.3077127},
+     {-0.26957547, -0.14183312, 0.28211905},
+     {2, 5, 0},
+     0.383124,
+     {1, 0.9661265, 1.3},
+     0.120000,
+     1.017946,
+     63.319176,
+     -0.00603648,
+     0.00069660,
+     5.0,
+     1,
+     2.66,
+     1.32,
+     1.36},
 };
 
 /// @brief Global GFN2 Hamiltonian scales.

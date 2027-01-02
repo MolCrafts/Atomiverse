@@ -43,7 +43,7 @@ inline const Gfn0Element& element_row(int z)
             return kGfn0Element;
     }
     throw std::runtime_error("GFN0: unsupported element Z=" + std::to_string(z) +
-                             " (static tables cover H/C/N/O/F/P/S/Cl only; add a transcribed row to "
+                             " (static tables cover H/B/C/N/O/F/Si/P/S/Cl/Br/I only; add a transcribed row to "
                              "basis_data/gfn0_tables.h)");
 }
 
@@ -53,6 +53,8 @@ inline double pauling_en(int z)
     {
     case 1:
         return 2.20;
+    case 5:
+        return 2.04;
     case 6:
         return 2.55;
     case 7:

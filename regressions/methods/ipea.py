@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import atomiverse as atv
-from model import _ISOLATED, _SQM, FORCE, SYMMETRY, Method, evaluator
+from model import _ISOLATED, _SQM, FORCE, SYMMETRY, Case, Method, evaluator
 from systems import (
     chlorofluoromethane,
     phosphine_sulfide,
@@ -18,3 +18,13 @@ METHODS = [
     Method("ipea-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.IPEA()), frozenset({FORCE, SYMMETRY}), (_SQM,)),
 ]
 # fmt: on
+
+
+class IpeaOrbitals(Case):
+    """Vertical removal and attachment from the water radical cation."""
+
+    name = "ipea-orbitals"
+    needs = (_SQM,)
+
+    def parent(self):
+        return atv.semiempirical.IPEA(charge=1, multiplicity=2)

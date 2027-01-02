@@ -790,8 +790,6 @@ DFTB0::DFTB0(DftbBoundary boundary, DftbSkSet sk_set, int charge, double electro
         throw std::invalid_argument("DFTB0: invalid Slater-Koster set");
     if (boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice)
         throw std::invalid_argument("DFTB0: invalid boundary");
-    if (boundary == DftbBoundary::lattice && sk_set == DftbSkSet::ThreeOb && electronic_temperature > 0.)
-        throw std::invalid_argument("DFTB0: 3ob Fermi filling requires boundary=cluster");
     if (boundary == DftbBoundary::lattice)
         lattice_rows_ = std::make_unique<LatticeRows>(sk_set);
 }

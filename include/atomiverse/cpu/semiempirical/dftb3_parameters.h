@@ -30,11 +30,6 @@ inline DFTB3::DFTB3(DftbSkSet sk_set, DftbBoundary boundary, int charge, int mul
         hubbard_du_ha_ = basis_data::k3obHubbardDerivsHa;
 }
 
-inline DFTB3::DFTB3(DftbSkSet sk_set, double electronic_temperature)
-    : DFTB3(sk_set, DftbBoundary::cluster, electronic_temperature)
-{
-}
-
 inline DftbSkSet DFTB3::sk_set() const { return sk_set_; }
 
 inline DftbBoundary DFTB3::boundary() const { return boundary_; }

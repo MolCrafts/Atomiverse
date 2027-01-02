@@ -14,7 +14,7 @@ using namespace ATV::cpu::semiempirical::basis_data;
 
 TEST(Gfn2XtbTables, ElementsAreSortedByAtomicNumber)
 {
-    constexpr int numbers[] = {1, 5, 6, 7, 8, 9, 15, 16, 17};
+    constexpr int numbers[] = {1, 5, 6, 7, 8, 9, 15, 16, 17, 35, 53};
     ASSERT_EQ(std::size(kGfn2Elements), std::size(numbers));
     for (std::size_t i = 0; i < std::size(numbers); ++i)
         EXPECT_EQ(kGfn2Elements[i].z, numbers[i]);
@@ -50,6 +50,27 @@ TEST(Gfn2XtbTables, ElementsIncludeEmptyPolarizationShells)
         EXPECT_DOUBLE_EQ(e.shpoly[2], e.z == 15 ? 0.26397535 : 0.25993857);
         EXPECT_DOUBLE_EQ(e.lgam[2], e.z == 15 ? 0.65 : 0.75);
         EXPECT_DOUBLE_EQ(e.mpvcn, 3.);
+    }
+}
+
+TEST(Gfn2XtbTables, ElementsIncludeBromineAndIodinePolarizationShells)
+{
+    // GFN2-xTB (Bannwarth et al. 2019), Br 4s4p4d and I 5s5p5d.
+    for (const auto& row : kGfn2Elements)
+    {
+        if (row.z != 35 && row.z != 53)
+            continue;
+        SCOPED_TRACE(row.z);
+        ASSERT_EQ(row.n_shell, 3);
+        for (int s = 0; s < 3; ++s)
+        {
+            EXPECT_EQ(row.l[s], s);
+            EXPECT_EQ(row.pqn[s], row.z == 35 ? 4 : 5);
+            EXPECT_EQ(row.n_prim[s], s == 2 ? 3 : 4);
+        }
+        EXPECT_EQ(row.refocc[0], 2);
+        EXPECT_EQ(row.refocc[1], 5);
+        EXPECT_EQ(row.refocc[2], 0);
     }
 }
 

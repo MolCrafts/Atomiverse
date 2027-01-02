@@ -760,7 +760,7 @@ PM3, DFTB0, GFN0 and GFN1.
   Both require a closed-shell singlet. See the [backend limits](../roadmap/semiempirical.md).
 - **DFTB** — `DFTB0` (non-SCC), `DFTB2` (SCC) and `DFTB3` (third order) on the
   shipped Slater-Koster tables for H/C/N/O. [Molecular DFTB0](../tutorial/methods/semiempirical-dftb0.md)
-  accepts mio-1-1 (default) and 3ob-3-1 for closed-shell molecules and ions. For neutral mio cells,
+  accepts mio-1-1 (default) and 3ob-3-1 for closed-shell molecules and ions. For neutral cells with either table,
   [periodic DFTB0](../tutorial/methods/semiempirical-dftb0.md#periodic-cells-and-bands)
   requires a global gap above 1e-8 Hartree at 0 K. A positive
   [electronic temperature](../tutorial/methods/semiempirical-dftb0.md#fermi-filling-at-fixed-electron-count)
@@ -796,7 +796,8 @@ PM3, DFTB0, GFN0 and GFN1.
   an explicit `atv.semiempirical.KPointList` to `method.set_k_points`.
   The default samples Γ alone.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
-  analytic forces and an FD Hessian. GFN0 accepts isolated molecules containing H, C, N, O, F, P, S and Cl.
+  analytic forces and an FD Hessian. GFN0 accepts isolated molecules containing H, B, C, N, O, F, Si, P, S, Cl,
+  [Br and I](../tutorial/methods/semiempirical-gfn0-xtb.md#methyl-bromide-and-methyl-iodide).
   On CPU `Evaluate` and `Hessian`, call `driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))`
   for metal units. The cutoff must cover 40 Bohr, with positive skin at equality.
   The [water example](../tutorial/methods/semiempirical-gfn0-xtb.md#energy-charges-and-forces-in-python)
@@ -827,7 +828,8 @@ PM3, DFTB0, GFN0 and GFN1.
   in the same units. For the [GFN1 orbital spectrum](../tutorial/methods/semiempirical-gfn1-xtb.md#open-shells),
   call `last_orbital_energies()` and `last_homo_lumo_gap()` after evaluation.
   Both use eV even when the Frame uses another energy unit.
-  GFN2 also accepts fluorine, phosphorus and sulfur. For [boron and chlorine](../tutorial/methods/semiempirical-gfn2-xtb.md#boron-and-chlorine),
+  GFN2 also accepts fluorine, phosphorus and sulfur. For [boron and chlorine](../tutorial/methods/semiempirical-gfn2-xtb.md#boron-and-chlorine)
+  or [bromine and iodine](../tutorial/methods/semiempirical-gfn2-xtb.md#bromine-and-iodine),
   use an isolated molecule without solvation and keep `spin_scale=0`.
   At 0 K the default is an isolated
   singlet with common spatial orbitals. For separate alpha and beta orbitals
@@ -855,8 +857,9 @@ preserves forces; `calc_energy(const Frame&)` updates only the method result;
 `calc_forces(Frame&)` also overwrites the forces. Mounted evaluation adds energy
 and requested forces and writes charges. The CPU methods treat isolated
 molecules without stress. Charged species are supported, and RM1's parameters
-cover H/C/N/O/P/S. `AM1` also solves open shells standalone: pass the
-multiplicity as its second argument.
+cover H/C/N/O/P/S. For an open shell, pass the multiplicity as the second
+argument to `AM1`. Use the same method in `Evaluate`, `MD` or `Minimize`.
+After each accepted step the next SCF starts from both spin densities.
 
 #### Reading NDDO orbitals
 
@@ -868,7 +871,7 @@ orbital (LUMO). The preceding level is the highest occupied orbital (HOMO).
 Their energy difference is `result.homo_lumo_gap_ev`.
 Orbital energies and gaps stay in eV in every Frame unit style.
 
-Standalone open-shell AM1 uses `alpha_` and `beta_` on all three names,
+Open-shell AM1 uses `alpha_` and `beta_` on all three names,
 for example `result.alpha_homo_lumo_gap_ev`. Each spin level holds 1 or 0
 electrons. Each gap uses only levels of that spin. A full or empty channel
 has no frontier pair and its gap is NaN. Unused channels and results from

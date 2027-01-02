@@ -41,7 +41,7 @@ int multiplicity_;
 DftbBoundary boundary_;
 double spin_scale_;
 double electronic_temperature_;
-std::vector<double> orbital_energies_;
+std::vector<double> orbital_energies_, beta_orbital_energies_;
 std::vector<double> occupations_, alpha_occupations_, beta_occupations_;
 double entropy_ = 0, internal_energy_ = 0;
 std::array<double, 3> electric_field_{};

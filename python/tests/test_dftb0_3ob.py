@@ -43,9 +43,8 @@ def _frame(xyz):
 def test_constructor_selects_tables():
     assert s.DFTB0().sk_set == s.DftbSkSet.mio
     assert s.DFTB0(sk_set=s.DftbSkSet.mio).sk_set == s.DftbSkSet.mio
-    for args in ({"charge": 2}, {"electronic_temperature": 300.0}):
-        with pytest.raises(ValueError, match="boundary=cluster"):
-            s.DFTB0(boundary=s.DftbBoundary.lattice, sk_set=s.DftbSkSet.threeob, **args)
+    with pytest.raises(ValueError, match="boundary=cluster"):
+        s.DFTB0(boundary=s.DftbBoundary.lattice, sk_set=s.DftbSkSet.threeob, charge=2)
 
 
 def test_threeob_lattice_mesh_results_and_invalidation():

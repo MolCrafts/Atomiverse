@@ -3,6 +3,8 @@ dftb2/overview.md.inc
 
 dftb2/cm5-charges.md.inc
 
+dftb2/electrostatic-potential.md.inc
+
 dftb2/saving-results.md.inc
 
 dftb2/electric-field.md.inc

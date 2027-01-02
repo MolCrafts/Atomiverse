@@ -103,4 +103,4 @@ def test_invalid_electronic_temperature():
     with pytest.raises(ValueError, match="boundary=cluster"):
         se.DFTB0(lattice, charge=1, electronic_temperature=300.0)
     with pytest.raises(ValueError, match="boundary=cluster"):
-        se.DFTB0(lattice, se.DftbSkSet.threeob, electronic_temperature=300.0)
+        se.DFTB0(lattice, se.DftbSkSet.threeob, charge=1, electronic_temperature=300.0)

@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/gfn0.h
-/// @brief GFN0-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O/F/P/S/Cl).
+/// @brief GFN0-xTB energy, analytic nuclear forces, and FD Hessian.
 #pragma once
 
 #include <array>
@@ -12,11 +12,12 @@
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/frame_evaluation.h"
 
 namespace ATV::cpu::semiempirical
 {
 
-/// @brief GFN0-xTB non-SCC energy, EEQ charges and analytic forces for H/C/N/O/F/P/S/Cl.
+/// @brief GFN0-xTB non-SCC energy, EEQ charges and analytic forces for H/B/C/N/O/F/Si/P/S/Cl/Br/I.
 ///
 /// Each evaluation replaces kAtom_charge with the Hamiltonian EEQ charges
 /// [e], including energy-only calls. D4 uses its own internal charges.
@@ -26,7 +27,7 @@ namespace ATV::cpu::semiempirical
 /// equilibration charges, one extended-Hückel diagonalization of a
 /// CN- and charge-shifted Hamiltonian, classical repulsion, two-body D4(BJ)
 /// and the polar-bond short-range correction. Not SCC-DFTB; not GFN1/GFN2.
-/// Static tables: `basis_data/gfn0_tables.h` (H/C/N/O/F/P/S/Cl). Unsupported Z throws.
+/// Static tables: `basis_data/gfn0_tables.h`. Unsupported Z throws.
 ///
 /// Standalone calls and private QM models own their lists. On a driver register
 /// a full list covering 40 Bohr with skin or extra reach for the inclusive endpoint.
@@ -63,6 +64,14 @@ class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Nei
     /// @brief Electronic temperature for Fermi filling.
     /// @return Temperature [K].
     [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
+
+    /// @brief Spatial orbital energies in ascending order, including unoccupied levels.
+    /// @return Levels [eV] until the next evaluation, empty without a result.
+    [[nodiscard]] std::span<const double> last_orbital_energies() const { return orbital_energies_; }
+
+    /// @brief HOMO-LUMO gap at the integer alpha electron count before thermal filling.
+    /// @return Gap [eV], or NaN without a result or a frontier pair.
+    [[nodiscard]] double last_homo_lumo_gap() const;
 
     /// @brief Spin-summed occupations in ascending orbital energy order.
     /// @return Electrons per orbital until the next evaluation, empty without a result.
@@ -108,7 +117,11 @@ class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Nei
     void initialize_(const Frame& frame);
     void compute_(Frame& f, const LaunchContext& ctx, bool do_f);
     void clear_results_() override;
-    std::vector<double> occupations_, scaled_;
+    // Frame validation can fail before build or launch.
+    friend class cpu::internal::FrameEvaluation<GFN0>;
+    void invalidate_results() noexcept override { clear_results_(); }
+    std::vector<double> orbital_energies_, occupations_, scaled_;
+    std::size_t n_alpha_ = 0;
     double entropy_ = 0, internal_energy_ = 0;
     std::vector<double> eeq_lu_;
     std::vector<int> eeq_pivots_;

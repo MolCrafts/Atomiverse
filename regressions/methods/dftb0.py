@@ -11,9 +11,9 @@ from systems import (
 )
 
 
-def _dftb0_periodic_fermi():
+def _dftb0_periodic_fermi(sk_set="mio"):
     se = atv.semiempirical
-    method = se.DFTB0(se.DftbBoundary.lattice, electronic_temperature=30000.0)
+    method = se.DFTB0(se.DftbBoundary.lattice, sk_set=getattr(se.DftbSkSet, sk_set), electronic_temperature=30000.0)
     method.set_k_points(se.MonkhorstPack((3, 1, 1)))
     return method
 
@@ -27,5 +27,6 @@ METHODS = [
     Method("dftb0-periodic", water_box, evaluator(lambda: atv.semiempirical.DFTB0(atv.semiempirical.DftbBoundary.lattice)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb0-3ob-lattice", water_box, evaluator(lambda: atv.semiempirical.DFTB0(atv.semiempirical.DftbBoundary.lattice, atv.semiempirical.DftbSkSet.threeob)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb0-periodic-fermi", _skew_water, evaluator(_dftb0_periodic_fermi), _CRYSTAL - {SIZE}, (_SQM,)),
+    Method("dftb0-3ob-periodic-fermi", _skew_water, evaluator(lambda: _dftb0_periodic_fermi("threeob")), _CRYSTAL - {SIZE}, (_SQM,)),
 ]
 # fmt: on

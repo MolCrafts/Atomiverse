@@ -36,6 +36,11 @@ def method():
     return model
 
 
+def test_lattice_rejects_electronic_temperature():
+    with pytest.raises(ValueError, match="cluster"):
+        se.DFTB3(se.DftbSkSet.threeob, se.DftbBoundary.lattice, electronic_temperature=300)
+
+
 def test_calc_forces_at_weighted_k_points(method, water):
     method.set_k_points(se.KPointList([[0, 0, 0], [0.25, 0, 0]], [1, 3]))
     forces = method.calc_forces(water)
@@ -64,7 +69,9 @@ def test_evaluate_requires_registered_neighbor_list(method, water):
 
 
 @pytest.mark.parametrize("mesh", [(1, 1, 1), (2, 2, 2)])
-def test_calc_stress_publishes_frame_units(method, water, mesh):
+@pytest.mark.parametrize("order", [se.DftbThirdOrder.full, se.DftbThirdOrder.diagonal])
+def test_calc_stress_publishes_frame_units(method, water, mesh, order):
+    method.set_third_order(order)
     method.set_k_points(se.MonkhorstPack(mesh))
     water["atoms"]["fx"] = np.ones(3)
     stress = np.asarray(method.calc_stress(water))

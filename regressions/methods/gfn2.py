@@ -75,6 +75,13 @@ def _gfn2_gap(frame):
     return method.last_homo_lumo_gap()
 
 
+def _gfn2_spin_gap_difference(frame):
+    method = gfn2_spin_doublet()
+    method.set_convergence(1e-11)
+    method.calc_energy(frame)
+    return method.last_alpha_homo_lumo_gap() - method.last_beta_homo_lumo_gap()
+
+
 # fmt: off
 METHODS = [
     Method("stda-xtb", water, differenced(lambda frame: atv.semiempirical.StdaXtb(frame, 12.0).solve(1).energy_ev[0], step=0.00125), frozenset({SYMMETRY}), (_SQM,)),
@@ -84,6 +91,10 @@ METHODS = [
         np.array([5, 17, 9, 9]),
         np.array([[0.03, -0.02, 0.06], [1.76, 0.17, -0.11], [-0.74, 1.09, 0.19], [-0.58, -1.23, -0.09]]),
     ), evaluator(lambda: atv.semiempirical.GFN2()), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("gfn2-br-i", lambda: System(
+        np.array([6, 53, 1, 1, 35]),
+        np.array([[0., 0., 0.], [0.08, -0.06, 2.16], [1.03, 0.06, -0.37], [-0.50, 0.91, -0.33], [-0.95, -1.54, -0.65]]),
+    ), evaluator(lambda: atv.semiempirical.GFN2(electronic_temperature=300)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     # Doubling a doublet at fixed multiplicity gives the wrong electron parity.
     Method("gfn2-open-shell", lambda: System(
         np.array([6, 1, 1, 1]),
@@ -93,9 +104,11 @@ METHODS = [
     Method("gfn2-spin-doublet", water, evaluator(gfn2_spin_doublet), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     # The H3PS dipole interaction falls as R^-3 and still exceeds the energy bound at 400 Å.
     Method("gfn2-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN2()), _ISOLATED, (_SQM,), separation=800.0),
+    Method("gfn2-spinp-fermi", _tilted_methylene, evaluator(lambda: atv.semiempirical.GFN2(multiplicity=3, spin_scale=0.5, electronic_temperature=10000)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn2-spin-fermi", _tilted_methylene, evaluator(lambda: atv.semiempirical.GFN2(multiplicity=3, electronic_temperature=10000)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn2-fermi", lambda: hydrogen(2.5), evaluator(lambda: atv.semiempirical.GFN2(electronic_temperature=10000)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn2-orbitals", water, energy_only(_gfn2_gap), frozenset({SYMMETRY}), (_SQM,)),
+    Method("gfn2-spin-spectra", water, energy_only(_gfn2_spin_gap_difference), frozenset({SYMMETRY}), (_SQM,)),
     Method("gfn2-alpb", water, evaluator(gfn2_alpb), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-cpcmx", water_box, energy_only(gfn2_cpcmx), frozenset({SYMMETRY}), (_SQM,)),
     Method("gfn2-gbsa", water, evaluator(gfn2_gbsa), frozenset({FORCE}), (_SQM,)),

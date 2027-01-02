@@ -1,7 +1,8 @@
 ### Collinear spin polarization
 
-For nonzero \(\lambda=\)`spin_scale`, occupy the lowest \(b+u\) alpha and
-\(b\) beta orbitals with unit weights. Only the sum of the two densities
+At 0 K with nonzero \(\lambda=\)`spin_scale`, occupy the lowest \(b+u\) alpha and
+\(b\) beta orbitals with unit weights. Above 0.1 K, use the Fermi weights
+of each spin channel in its density. Only the sum of the two densities
 enters the ordinary GFN2 terms. Following [Moradi et al., Eqs. 2–3](https://arxiv.org/abs/2405.05761),
 form the shell populations from \(D=P_\alpha-P_\beta\),
 

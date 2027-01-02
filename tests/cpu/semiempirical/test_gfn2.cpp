@@ -145,7 +145,7 @@ TEST(GFN2, BuildRejectsUnsupportedElement)
     {
         const std::string msg(e.what());
         EXPECT_NE(msg.find("unsupported element Z=10"), std::string::npos);
-        EXPECT_NE(msg.find("H/B/C/N/O/F/P/S/Cl"), std::string::npos);
+        EXPECT_NE(msg.find("H/B/C/N/O/F/P/S/Cl/Br/I"), std::string::npos);
     }
 }
 
@@ -193,7 +193,7 @@ TEST(GFN2, LatticeRejectsMolecularElementsAtBuildAndAfterSpeciesChange)
         numbers[0] = z;
         EXPECT_NO_THROW(method.build({context, frame}));
     }
-    for (int z : {5, 17})
+    for (int z : {5, 17, 35, 53})
     {
         GFN2 method(0, 1, DftbBoundary::lattice);
         numbers[0] = z;

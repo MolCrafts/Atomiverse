@@ -283,11 +283,37 @@ def chlorofluoromethane() -> System:
     )
 
 
+def bromoiodomethane() -> System:
+    """Distorted CH2BrI with off-axis C–Br and C–I bonds."""
+    return System(
+        np.array([6, 35, 53, 1, 1]),
+        np.array([[0, 0, 0], [0.08, -0.06, 1.94], [2.01, 0.09, -0.71], [-0.50, 0.91, -0.33], [-0.57, -0.84, -0.42]]),
+    )
+
+
 def phosphine_sulfide() -> System:
     """Distorted H3PS with an off-axis P–S bond."""
     return System(
         np.array([15, 16, 1, 1, 1]),
         np.array([[0, 0, 0], [0.12, -0.08, 1.94], [1.31, 0.03, -0.53], [-0.62, 1.18, -0.44], [-0.71, -1.11, -0.48]]),
+    )
+
+
+def silylborane() -> System:
+    """Distorted H2B-SiH3 with a tilted B-Si bond."""
+    return System(
+        np.array([5, 14, 1, 1, 1, 1, 1]),
+        np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [1.95, 0.03, -0.05],
+                [-0.63, 1.03, -0.02],
+                [-0.56, -1.04, 0.06],
+                [2.47, 1.36, 0.08],
+                [2.40, -0.69, 1.18],
+                [2.49, -0.72, -1.20],
+            ]
+        ),
     )
 
 

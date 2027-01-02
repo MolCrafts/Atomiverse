@@ -47,6 +47,35 @@ class TestGFN0:
         assert method.last_energy() == pytest.approx(frame.meta["energy"])
         assert method.last_internal_energy() > method.last_energy()
 
+    def test_orbital_spectrum(self):
+        method = atv.semiempirical.GFN0(electronic_temperature=4000)
+        assert method.last_orbital_energies().size == 0
+        assert np.isnan(method.last_homo_lumo_gap())
+        frame = _make_h2_frame(0.74)
+        method.calc_energy(frame)
+        levels = method.last_orbital_energies()
+        assert levels.shape == method.last_occupations().shape == (4,)
+        assert levels.dtype == np.float64
+        gap = method.last_homo_lumo_gap()
+        assert gap == levels[1] - levels[0] > 0
+
+        # Orbital energies stay in eV when the Frame uses Hartree.
+        method.calc_forces(atv.units.convert(frame, "electron"))
+        np.testing.assert_allclose(method.last_orbital_energies(), levels, atol=1e-10, rtol=0)
+        assert method.last_homo_lumo_gap() == pytest.approx(gap, abs=1e-10, rel=0)
+        levels.fill(np.nan)
+        assert np.isfinite(method.last_orbital_energies()).all()
+        with pytest.raises(TypeError, match=r"molpy\.Frame"):
+            method.calc_forces(None)
+        assert method.last_orbital_energies().size == method.last_occupations().size == 0
+        assert np.isnan(method.last_homo_lumo_gap())
+
+        method.calc_energy(frame)
+        with pytest.raises(RuntimeError, match="unsupported element"):
+            method.calc_energy(_gfn_frame([10], np.zeros((1, 3))))
+        assert method.last_orbital_energies().size == 0
+        assert np.isnan(method.last_homo_lumo_gap())
+
     # xTB 6.8.0, neutral CH2 (Å): --gfn 0 --chrg 0 --uhf 2 --etemp 0 --acc 1.0 --grad --json --norestart
     # SCF energy (Eh) and negative gradients (Eh/bohr), converted to eV and eV/Å; partial charges (e).
     def test_triplet(self):
@@ -68,6 +97,19 @@ class TestGFN0:
         np.testing.assert_allclose(forces, expected, atol=1e-3, rtol=0)
         assert frame.meta["energy"] == pytest.approx(energy, abs=1e-4, rel=0)
         np.testing.assert_allclose(frame["atoms"]["charge"], [-0.45470483, 0.22689568, 0.22780915], atol=1e-6, rtol=0)
+
+    def test_boron_silicon_frame(self):
+        xyz = np.array([[0.0, 0.0, 0.0], [1.92, 0.07, -0.04]])
+        frame = _gfn_frame([5, 14], xyz)
+        method = atv.semiempirical.GFN0(multiplicity=2)
+        forces = method.calc_forces(frame)
+        assert forces.shape == (2, 3)
+        assert np.isfinite(forces).all()
+        assert method.last_energy() == pytest.approx(frame.meta["energy"])
+        np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+        assert method.last_occupations().shape == (13,)
+        with pytest.raises(RuntimeError, match="unsupported element Z=10"):
+            method.calc_energy(_gfn_frame([5, 10], xyz))
 
     def test_single_point_ammonium(self):
         frame = _make_ch4_frame()
@@ -98,9 +140,12 @@ class TestGFN0:
         driver.run(frame)
         assert frame.meta["energy"] != pytest.approx(energy)
 
-    def test_calc_energy_and_forces_chlorine_monofluoride(self):
-        frame = _gfn_frame([17, 9], np.array([[0.0, 0.0, 0.0], [1.65, 0.12, -0.08]]))
-        method = atv.semiempirical.GFN0()
+    @pytest.mark.parametrize(
+        "numbers, distance, temperature", [([17, 9], 1.65, 0), ([53, 35], 2.53, 300)], ids=["ClF", "IBr"]
+    )
+    def test_calc_energy_and_forces_interhalogen(self, numbers, distance, temperature):
+        frame = _gfn_frame(numbers, np.array([[0.0, 0.0, 0.0], [distance, 0.12, -0.08]]))
+        method = atv.semiempirical.GFN0(electronic_temperature=temperature)
         method.calc_energy(frame)
         energy = frame.meta["energy"]
         np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())

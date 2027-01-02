@@ -25,7 +25,7 @@ TEST(GFN2, ConstructorChecksElectronicTemperature)
     for (double kelvin : {-1., std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
         EXPECT_THROW((GFN2{0, 1, DftbBoundary::cluster, 0., kelvin}), std::invalid_argument);
     EXPECT_THROW((GFN2{0, 1, DftbBoundary::lattice, 0., 300.}), std::invalid_argument);
-    EXPECT_THROW((GFN2{0, 1, DftbBoundary::cluster, 1., 300.}), std::invalid_argument);
+    EXPECT_NO_THROW((GFN2{0, 1, DftbBoundary::cluster, 1., 300.}));
     EXPECT_NO_THROW((GFN2{0, 3, DftbBoundary::cluster, 0., 300.}));
 }
 
@@ -223,4 +223,25 @@ TEST(GFN2, CalcEnergyRespectsChargeAndInvalidatesThermalResults)
     ion.set_electric_field({0., 0., 0.001});
     EXPECT_TRUE(ion.last_occupations().empty());
     EXPECT_TRUE(std::isnan(ion.last_internal_energy()));
+}
+
+TEST(GFN2, CalcForcesKeepsIntegerLimitWithSpinPolarization)
+{
+    auto frame = qm::make_h2(1.2);
+    GFN2 cold{1, 2, DftbBoundary::cluster, 1.};
+    cold.calc_forces(frame);
+    const double force = frame.span(kAtom_fx)[0];
+    for (double temperature : {0.1, 1.})
+    {
+        // H2+ has an empty beta channel and a gap much larger than k_B T.
+        GFN2 method{1, 2, DftbBoundary::cluster, 1., temperature};
+        method.calc_forces(frame);
+        EXPECT_NEAR(method.last_energy(), cold.last_energy(), 1e-4);
+        EXPECT_NEAR(frame.span(kAtom_fx)[0], force, 1e-3);
+        EXPECT_EQ(method.last_entropy(), 0.);
+        EXPECT_EQ(method.last_alpha_occupations()[0], 1.);
+        EXPECT_EQ(method.last_alpha_occupations()[1], 0.);
+        EXPECT_EQ(method.last_beta_occupations()[0], 0.);
+        EXPECT_EQ(method.last_beta_occupations()[1], 0.);
+    }
 }

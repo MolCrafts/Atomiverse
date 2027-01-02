@@ -72,6 +72,8 @@ class ScfTerm
     virtual void add_hamiltonian(const linalg::RealMatrix& /*overlap*/, linalg::RealMatrix& /*h*/) const {}
     /// Its dE/dS at the density @p p.
     virtual void add_overlap_gradient(const linalg::RealMatrix& /*p*/, linalg::RealMatrix& /*m*/) const {}
+    /// For a spin-dependent Mulliken block, add {T_beta, X}/2 with X = S or P_beta.
+    virtual void add_beta_shift(const linalg::RealMatrix& /*x*/, linalg::RealMatrix& /*target*/) const {}
     /// For two spins, add both contributions to dE/dS before the densities are combined.
     virtual void add_spin_overlap_gradient(const linalg::RealMatrix& /*alpha*/, const linalg::RealMatrix& /*beta*/,
                                            linalg::RealMatrix& /*m*/) const

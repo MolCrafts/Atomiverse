@@ -94,8 +94,8 @@ GFN0 = _cpp.GFN0
 StdaXtb = _cpp.StdaXtb
 StdaXtbResult = _cpp.StdaXtbResult
 
-#: GFN2-xTB for H/B/C/N/O/F/P/S/Cl. The default is an isolated singlet at 0 K.
-#: B and Cl require a cluster without solvation or spin polarization.
+#: GFN2-xTB for H/B/C/N/O/F/P/S/Cl/Br/I. The default is an isolated singlet at 0 K.
+#: B, Cl, Br and I require a cluster without solvation or spin polarization.
 #: Set electronic_temperature in kelvin for molecular free energy and
 #: forces with shared orbitals. last_entropy() is in units of k_B.
 #: last_alpha_occupations() and last_beta_occupations() give electrons

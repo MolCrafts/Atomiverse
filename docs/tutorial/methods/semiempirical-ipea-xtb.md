@@ -67,6 +67,29 @@ omitting the spin. Its multiplicity then reads `None` and its gap reads NaN.
 The Frame, SCC diagnostics, energy, charges and forces describe the parent.
 Both gaps use the same energy unit as the Frame.
 
+## Parent orbitals
+
+After either `calc_energy(frame)` or `calc_forces(frame)`, read the orbitals
+of the parent even when you also request the ion energies.
+
+```python
+levels = method.last_orbital_energies()  # eV, lowest first
+occupations = method.last_occupations()  # electrons per spatial orbital
+print(levels, occupations, method.last_homo_lumo_gap())  # gap in eV
+```
+
+The arrays are independent copies and include all virtual levels. Each
+occupation adds the alpha and beta populations at 300 K. The gap uses the
+integer alpha electron count before thermal smearing. For the NH₂ doublet
+above, four alpha electrons give a gap of `levels[4] - levels[3]`.
+This spacing comes from one parent spectrum. The vertical IP and EA use
+differences between total free energies of separate charge states.
+
+Levels and gaps stay in eV for every Frame unit style. Before the first
+successful evaluation, after a failed call or after changing an SCC control,
+the arrays are empty and the gap is NaN. The gap is also NaN if every
+spatial orbital holds an alpha electron.
+
 ## Vertical gaps of methyl halides
 
 Use the same coordinates for the neutral molecule and both ions. The

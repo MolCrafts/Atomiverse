@@ -1,0 +1,6 @@
+cmake_minimum_required(VERSION 3.18)
+project(ExternalDftb3Example LANGUAGES CXX)
+find_package(Atomiverse CONFIG REQUIRED COMPONENTS SEMIEMPIRICAL)
+add_executable(dftb3-extension main.cpp)
+target_compile_features(dftb3-extension PRIVATE cxx_std_20)
+target_link_libraries(dftb3-extension PRIVATE Atomiverse::atomiverse)

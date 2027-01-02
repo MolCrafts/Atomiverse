@@ -17,7 +17,7 @@ void bind_dftb0(nb::module_& m)
         "Spin-unpolarized tight binding for H/C/N/O with mio-1-1 (default) or 3ob-3-1. "
         "For closed-shell molecular ions, pass charge in e. A lattice must be neutral. "
         "At 0 K it needs an even electron count and a global gap above 1e-8 Hartree. "
-        "Only mio-1-1 supports a positive electronic temperature in a lattice.");
+        "Both tables support Fermi-Dirac filling at positive temperature.");
     dftb0
         .def(nb::init<DftbBoundary, DftbSkSet, int, double>(), nb::arg("boundary") = DftbBoundary::cluster,
              nb::arg("sk_set") = DftbSkSet::MioSketch, nb::kw_only(), nb::arg("charge") = 0,

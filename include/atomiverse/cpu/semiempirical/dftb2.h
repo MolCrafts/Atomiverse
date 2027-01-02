@@ -291,7 +291,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// differentiate the Mermin free energy at fixed temperature and electron count.
     /// @param rows One row per species, or nullopt to disable. Each spin matrix is symmetric
     ///        with zero ss, one entry for H and four (ss, sp, ps, pp) otherwise [Ha].
-    /// @throws std::invalid_argument for invalid tables or outside restricted mio clusters
+    /// @throws std::invalid_argument for invalid tables, open shells above 0 K or outside mio clusters
     ///         with atomic SCC. Excludes LC, Hubbard U, periodic D3, stress and TD response.
     void set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>> rows);
     /// @brief Current on-site table.
@@ -553,6 +553,13 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Stress in Frame pressure units [eV/Å³ without units]; zero if
     ///         the last evaluation did not request it.
     std::array<double, 6> last_stress() const;
+
+    /// @brief Sample the electrostatic potential of the last converged cluster.
+    /// @param positions Nonempty Cartesian triples [Å] away from the nuclei.
+    /// @return Electron potential [Hartree/e] in point order, negative for a positive source and zero at infinity.
+    /// @throws std::logic_error without a converged cluster calculation.
+    /// @throws std::invalid_argument for an empty, nonfinite or singular query.
+    [[nodiscard]] std::vector<double> electrostatic_potential(std::span<const std::array<double, 3>> positions) const;
 
     /// @brief Molecular CM5 charges from the last successful cluster evaluation.
     /// @return Net charges [e] in owned Frame order, negative for electron excess.

@@ -58,6 +58,7 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
     const int n = points.size();
     if (!(box.volume() > 0) || !std::isfinite(box.volume()) || box.periodic() != std::array<bool, 3>{true, true, true})
         throw std::invalid_argument("DFTB3: lattice requires a fully periodic 3D cell");
+    diagonal_order = diagonal;
     for (auto& row : screening)
         std::ranges::fill(row, GammaScreening{});
     double max_bond = 0;
@@ -136,13 +137,13 @@ double Dftb3Lattice::refresh(const Box& box, const std::vector<int>& species, co
             }
             if (r <= screen)
             {
-                const DampedGamma g(r, u[a], u[b], damping, diagonal);
+                const DampedGamma g(r, u[a], u[b], damping, diagonal_order);
                 forward.gamma += g.value - 1 / r;
                 reverse.gamma = forward.gamma;
                 forward.directed += g.u * du[a];
                 if (a != b)
                 {
-                    const DampedGamma other(r, u[b], u[a], damping, diagonal);
+                    const DampedGamma other(r, u[b], u[a], damping, diagonal_order);
                     reverse.directed += other.u * du[b];
                     const double dir[] = {vx / r, vy / r, vz / r};
                     for (int d = 0; d < 3; ++d)
@@ -285,7 +286,7 @@ void Dftb3Lattice::add_strain(const std::vector<double>& q, const std::vector<in
                 if (r2 > cutoff * cutoff)
                     return;
                 const double r = std::sqrt(r2);
-                const DampedGamma g(r, u[a], u[b], damping);
+                const DampedGamma g(r, u[a], u[b], damping, diagonal_order);
                 const double weight = q[a] * q[b] * (.5 * (g.radial + 1 / r2) + q[a] * du[a] * g.ur / 3.) / r;
                 strain[0] += weight * x * x;
                 strain[1] += weight * y * y;

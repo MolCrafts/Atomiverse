@@ -28,7 +28,7 @@ void GFN2::Evaluation::predict(Channel& channel, int occupied)
     });
     if (width_eh > 0.)
     {
-        thermal_response();
+        thermal_response(channel);
         return;
     }
     // Apply each block to H using only unchanged columns of Cmat.
@@ -61,11 +61,14 @@ void GFN2::Evaluation::predict(Channel& channel, int occupied)
 /// In the orbital basis δP_ij = f[ε_i,ε_j] (δH_ij − δμ δ_ij), with the
 /// derivative replacing the divided difference at degeneracy. The trace
 /// constraint fixes δμ. Only a trial uses this density, never the gradient.
-void GFN2::Evaluation::thermal_response()
+void GFN2::Evaluation::thermal_response(Channel& channel)
 {
-    const auto& C = alpha_channel.orbitals;
-    const auto& eps = alpha_channel.energies;
-    auto& H = alpha_channel.fock;
+    const auto& C = channel.orbitals;
+    const auto& eps = channel.energies;
+    auto& H = channel.fock;
+    const auto& weights = channel.weights;
+    const std::size_t first = &channel == &beta_channel ? 1 : 0;
+    const std::size_t end = polarized() ? first + 1 : 2;
     double* lower = m.work_.data();
     const auto slope = [&](std::size_t spin, int i) {
         const double f = spin_occupations[spin][U(i)];
@@ -83,7 +86,7 @@ void GFN2::Evaluation::thermal_response()
         for (int k = j; k < j + count; ++k)
         {
             double* column = lower + U(k) * U(n_ao);
-            for (std::size_t spin = 0; spin < 2; ++spin)
+            for (std::size_t spin = first; spin < end; ++spin)
             {
                 const double df = slope(spin, k);
                 trace[spin] += df * column[k];
@@ -92,14 +95,23 @@ void GFN2::Evaluation::thermal_response()
             for (int i = k + 1; i < n_ao; ++i)
             {
                 const double gap = eps(i) - eps(k);
-                column[i] *= gap < 1e-6 * width_eh ? 0.5 * (slope(0, k) + slope(1, k) + slope(0, i) + slope(1, i))
-                                                   : (occupations[U(i)] - occupations[U(k)]) / gap;
+                if (gap < 1e-6 * width_eh)
+                {
+                    double derivative = 0.;
+                    for (std::size_t spin = first; spin < end; ++spin)
+                        derivative += 0.5 * (slope(spin, k) + slope(spin, i));
+                    column[i] *= derivative;
+                }
+                else
+                {
+                    column[i] *= (weights[U(i)] - weights[U(k)]) / gap;
+                }
             }
         }
     }
     // Each spin has its own chemical potential. A full or empty channel has zero response.
     std::array<double, 2> shifts{};
-    for (std::size_t spin = 0; spin < 2; ++spin)
+    for (std::size_t spin = first; spin < end; ++spin)
     {
         if (susceptibility[spin] != 0.)
             shifts[spin] = trace[spin] / susceptibility[spin];
@@ -108,7 +120,10 @@ void GFN2::Evaluation::thermal_response()
     for (int i = 0; i < n_ao; ++i)
     {
         double& diag = lower[U(i) * U(n_ao + 1)];
-        diag = 0.5 * (occupations[U(i)] + slope(0, i) * (diag - shifts[0]) + slope(1, i) * (diag - shifts[1]));
+        double response = weights[U(i)];
+        for (std::size_t spin = first; spin < end; ++spin)
+            response += slope(spin, i) * (diag - shifts[spin]);
+        diag = 0.5 * response;
     }
     std::copy_n(C.data(), C.size(), H.data());
     const double one = 1.;

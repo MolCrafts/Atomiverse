@@ -12,7 +12,7 @@ void bind_gfn0(nb::module_& m)
 
     nb::class_<GFN0, cpu::Component> gfn0(
         m, "GFN0",
-        "Non-SCC GFN0-xTB for isolated H/C/N/O/F/P/S/Cl molecules with restricted "
+        "Non-SCC GFN0-xTB for isolated H/B/C/N/O/F/Si/P/S/Cl/Br/I molecules with restricted "
         "orbitals. The energy is the electronic Helmholtz free energy. Every evaluation "
         "replaces the atom charges with Hamiltonian EEQ charges (e). "
         "On Evaluate or Hessian register a NeighborList covering 40 Bohr with "
@@ -26,4 +26,9 @@ void bind_gfn0(nb::module_& m)
     bind_entries(gfn0);
     bind_last_results(gfn0);
     bind_last_thermal(gfn0);
+    gfn0.def(
+            "last_orbital_energies", [](const GFN0& method) { return to_vector_array(method.last_orbital_energies()); },
+            "Copy of all spatial levels in ascending order [eV]. Empty before success or after failure.")
+        .def("last_homo_lumo_gap", &GFN0::last_homo_lumo_gap,
+             "Gap [eV] at the integer alpha count before smearing. NaN without a spectrum or frontier pair.");
 }

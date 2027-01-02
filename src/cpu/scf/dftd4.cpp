@@ -360,8 +360,24 @@ ReferenceCharge reference_charge(D4Reference model, int z, int ir)
         static_assert(std::ssize(states) == kD4NRef[17]);
         return states[ir - 1];
     }
+    case 35: {
+        static constexpr ReferenceCharge states[] = {
+            {0.0, 0.0},
+            {-0.26466311607527, 0.26466311607527},
+        };
+        static_assert(std::ssize(states) == kD4NRef[35]);
+        return states[ir - 1];
+    }
+    case 53: {
+        static constexpr ReferenceCharge states[] = {
+            {1e-14, 0.0},
+            {-0.18609272966361, 0.18609272966361},
+        };
+        static_assert(std::ssize(states) == kD4NRef[53]);
+        return states[ir - 1];
+    }
     default:
-        throw std::runtime_error("GFN2 D4 requires H/B/C/N/O/F/P/S/Cl reference systems");
+        throw std::runtime_error("GFN2 D4 requires H/B/C/N/O/F/P/S/Cl/Br/I reference systems");
     }
 }
 

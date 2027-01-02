@@ -36,13 +36,22 @@ std::array<double, 6> GFN2::last_quadrupole() const
     return molecular_quadrupole_;
 }
 
-double GFN2::last_homo_lumo_gap() const
+namespace
 {
-    const auto alpha = static_cast<std::size_t>(n_occ_);
-    if (alpha == 0 || alpha >= orbital_energies_.size())
+double frontier_gap(std::span<const double> levels, int occupied)
+{
+    const auto count = static_cast<std::size_t>(occupied);
+    if (count == 0 || count >= levels.size())
         return std::numeric_limits<double>::quiet_NaN();
-    return orbital_energies_[alpha] - orbital_energies_[alpha - 1];
+    return levels[count] - levels[count - 1];
 }
+} // namespace
+
+double GFN2::last_homo_lumo_gap() const { return last_alpha_homo_lumo_gap(); }
+
+double GFN2::last_alpha_homo_lumo_gap() const { return frontier_gap(last_alpha_orbital_energies(), n_occ_); }
+
+double GFN2::last_beta_homo_lumo_gap() const { return frontier_gap(last_beta_orbital_energies(), n_paired_); }
 
 double GFN2::last_electron_count() const { return std::accumulate(occupations_.begin(), occupations_.end(), 0.); }
 
@@ -52,6 +61,7 @@ void GFN2::clear_results_()
     gas_ev_ = screened_ev_ = std::numeric_limits<double>::quiet_NaN();
     mutable_scc_iterations_() = 0;
     orbital_energies_.clear();
+    beta_orbital_energies_.clear();
     occupations_.clear();
     alpha_occupations_.clear();
     beta_occupations_.clear();
@@ -118,11 +128,15 @@ void GFN2::evaluate_with_rows_(const LaunchContext& ctx, const LaunchContext& ro
     const auto out = evaluation_->run(ctx, rows);
     // The final diagonalization gives every level even when only occupied
     // vectors were back-transformed. Undo the parameter conversion for spectra.
-    const auto& levels = evaluation_->alpha_channel.energies;
-    orbital_energies_.resize(levels.size());
-    const double shift = evaluation_->field_shift;
-    std::ranges::transform(levels, orbital_energies_.begin(),
-                           [shift](double eh) { return (eh + shift) / kXtbEvInHartree; });
+    const auto publish = [shift = evaluation_->field_shift](const Evaluation::Channel& channel,
+                                                            std::vector<double>& levels) {
+        levels.resize(channel.energies.size());
+        std::ranges::transform(channel.energies, levels.begin(),
+                               [shift](double eh) { return (eh + shift) / kXtbEvInHartree; });
+    };
+    publish(evaluation_->alpha_channel, orbital_energies_);
+    if (evaluation_->polarized())
+        publish(evaluation_->beta_channel, beta_orbital_energies_);
     occupations_ = evaluation_->occupations;
     alpha_occupations_ = evaluation_->spin_occupations[0];
     beta_occupations_ = evaluation_->spin_occupations[1];

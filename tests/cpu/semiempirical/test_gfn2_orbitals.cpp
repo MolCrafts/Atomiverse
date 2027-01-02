@@ -1,6 +1,7 @@
 /// @file tests/cpu/semiempirical/test_gfn2_orbitals.cpp
 /// @brief GFN2 orbital energies, occupations and frontier gap.
 
+#include <algorithm>
 #include <array>
 #include <cmath>
 #include <cstddef>
@@ -39,6 +40,8 @@ TEST(GFN2, LastOrbitalEnergiesMatchNeutralWaterAndItsCation)
         method.build({ctx, frame});
         method.launch({ctx, frame, 0, 0, false});
         ASSERT_EQ(method.last_orbital_energies().size(), levels.size());
+        EXPECT_TRUE(std::ranges::equal(method.last_alpha_orbital_energies(), method.last_orbital_energies()));
+        EXPECT_TRUE(std::ranges::equal(method.last_beta_orbital_energies(), method.last_orbital_energies()));
         ASSERT_EQ(method.last_occupations().size(), occupations.size());
         for (std::size_t i = 0; i < levels.size(); ++i)
         {
@@ -46,6 +49,9 @@ TEST(GFN2, LastOrbitalEnergiesMatchNeutralWaterAndItsCation)
             EXPECT_NEAR(method.last_occupations()[i], occupations[i], 1e-5);
         }
         EXPECT_NEAR(method.last_homo_lumo_gap(), gap, 1e-4);
+        EXPECT_DOUBLE_EQ(method.last_alpha_homo_lumo_gap(), method.last_homo_lumo_gap());
+        const std::size_t beta = charge == 0 ? 4 : 3;
+        EXPECT_NEAR(method.last_beta_homo_lumo_gap(), levels[beta] - levels[beta - 1], 1e-4);
     };
     check(0, 10000., {-18.55221423, -15.41585016, -14.00788352, -12.17891769, 2.47655738, 6.70992630},
           {1.99999977, 1.99999111, 1.99995443, 1.99961951, 0.00043201, 0.00000318}, 14.65547506);

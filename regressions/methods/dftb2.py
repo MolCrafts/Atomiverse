@@ -11,6 +11,7 @@ from model import (
     _ISOLATED,
     _SQM,
     FORCE,
+    HARTREE,
     SIZE,
     STRESS,
     SYMMETRY,
@@ -153,6 +154,21 @@ def dftb2_onsite(temperature: float = 0):
     return method
 
 
+def dftb2_onsite_spin():
+    se = atv.semiempirical
+    method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster, multiplicity=3)
+    method.set_spin(se.kDftbSpinConstantsPbeHa, shell_resolved=True)
+    method.set_onsite_correction(
+        [
+            se.DftbOnsiteIntegral(1, [0], [0]),
+            se.DftbOnsiteIntegral(6, [0, 0.04973, 0.04973, -0.01203], [0, 0.10512, 0.10512, 0.02643]),
+        ]
+    )
+    method.set_convergence(1e-11)
+    method.set_max_iter(300)
+    return method
+
+
 def dftb2_3ob_kmesh(temperature=0.0):
     method = dftb2_3ob_periodic(temperature)
     method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
@@ -166,6 +182,14 @@ def dftb2_3ob_periodic(temperature=0.0):
     method.set_max_iter(200)
     method.set_ewald(12.0, 1e-12)
     return method
+
+
+def _dftb2_probe_energy(frame):
+    # Energy [eV] of a probe electron at the centroid, without polarizing the molecule.
+    method = dftb2("cluster")
+    method.calc_energy(frame)
+    centroid = [np.mean(frame["atoms"][axis]) for axis in "xyz"]
+    return HARTREE * method.electrostatic_potential([centroid])[0]
 
 
 def _dftb2_direct_gap(frame):
@@ -206,6 +230,7 @@ METHODS = [
     Method("dftb2-3ob-periodic-fermi", water_box, evaluator(lambda: dftb2_3ob_periodic(20000)), frozenset({FORCE, STRESS}), (_SQM,)),
     Method("dftb2-3ob-spin", _tilted_methylene, evaluator(dftb2_3ob_spin), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("td-dftb-kpoints", hydrogen_cell, energy_only(_td_dftb_mesh), frozenset({SYMMETRY}), (_SQM,)),
+    Method("dftb2-electrostatic-potential", water, energy_only(_dftb2_probe_energy), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-bands", hydrogen_cell, energy_only(_dftb2_direct_gap), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-fermi-periodic", hydrogen_cell, evaluator(_dftb2_fermi_periodic), frozenset({FORCE, STRESS}), (_SQM,)),
     Method("lc-dftb", water, energy_only(_lc_dftb), frozenset({SYMMETRY, SIZE}), (_SQM,)),
@@ -219,6 +244,7 @@ METHODS = [
     Method("dftb2-field", water_box, evaluator(_dftb2_field), frozenset({FORCE, STRESS}), (_SQM,), strain="axes"),
     Method("dftb2-spin-fermi", _tilted_methylene, evaluator(_dftb2_spin_fermi), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-onsite", water, evaluator(dftb2_onsite), _ISOLATED, (_SQM,)),
+    Method("dftb2-onsite-spin", _tilted_methylene, evaluator(dftb2_onsite_spin), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-onsite-fermi", water, evaluator(lambda: dftb2_onsite(20000)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-sk-import", water, evaluator(_dftb2_sk_import), _ISOLATED, (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),

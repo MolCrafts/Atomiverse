@@ -30,11 +30,14 @@ def AM1(
     last_result() reports empty orbital arrays, NaN gaps and NaN heat
     of formation. Earlier snapshots remain valid.
 
-    Use multiplicity=2 for a doublet or 3 for a triplet. Standalone run
-    and forces solve separate spin densities above multiplicity 1, with
-    the density tolerance capped at 1e-13. CUDA requires neutral, isolated CHNO in
-    FP64 and limits open shells to 32 orbitals. Forces use eV/Å in
-    electronic units. Reusing the method retains converged densities.
+    Use multiplicity=2 for a doublet or 3 for a triplet. AM1 solves for
+    both spin densities with the density tolerance capped at 1e-13.
+    Pass the method to set_evaluator() on Evaluate, MD or Minimize.
+    Each accepted step saves both densities for the next solve. Failed
+    solves and rejected trials keep the previous guess for the same
+    orbital layout. Forces use eV/Å in electronic units.
+    CUDA open shells require standalone calls on neutral, isolated CHNO
+    in FP64 with at most 32 orbitals.
 
     Set sto6g=True for STO-6G overlaps and legacy constants in local
     CPU calculations on H, C, N and O.

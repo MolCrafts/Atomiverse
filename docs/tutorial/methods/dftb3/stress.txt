@@ -23,3 +23,23 @@ It contracts the orbital, overlap, repulsive and short-range charge
 derivatives with the full bond vectors, including periodic translations.
 An atom's own images contribute even when their forces cancel. The
 long-range charge term includes both parts of the Ewald sum.
+
+### Diagonal third order
+
+At Γ or on a k-point mesh, `calc_stress` uses the same third-order
+approximation as the energy. To keep only the on-site cubic term, set
+the order before evaluating the cell.
+
+```python
+periodic.set_third_order(atv.semiempirical.DftbThirdOrder.diagonal)
+print(periodic.calc_stress(frame))
+periodic.set_k_points(atv.semiempirical.MonkhorstPack((2, 2, 2)))
+print(periodic.calc_stress(frame))
+periodic.set_third_order(atv.semiempirical.DftbThirdOrder.full)
+```
+
+At fixed charges the on-site cubic energy has no explicit strain
+derivative. The screened pair interaction still contributes to stress,
+including interactions with translated images of the same atom.
+The default full order also includes the strain derivative of the
+off-site cubic terms.

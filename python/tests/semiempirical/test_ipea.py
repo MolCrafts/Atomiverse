@@ -14,6 +14,29 @@ from _semiempirical import ch4_frame as ch4_frame
 
 
 class TestIPEA:
+    def test_parent_orbitals_are_independent_copies_in_ev(self):
+        method = atv.semiempirical.IPEA()
+        frame = _make_h2_frame(0.74)
+        method.calc_energy(frame)
+        levels = method.last_orbital_energies()
+        occupations = method.last_occupations()
+        assert levels.shape == occupations.shape == (4,)
+        assert levels.dtype == occupations.dtype == np.float64
+        assert method.last_homo_lumo_gap() == levels[1] - levels[0] > 0
+        for getter in (method.last_orbital_energies, method.last_occupations):
+            getter().fill(np.nan)
+            assert np.isfinite(getter()).all()
+
+        # The new Frame reports Hartree, while the spectrum stays in eV.
+        method.calc_forces(atv.units.convert(frame, "electron"))
+        np.testing.assert_allclose(method.last_orbital_energies(), levels, rtol=0, atol=1e-10)
+        np.testing.assert_array_equal(method.last_occupations(), occupations)
+        with pytest.raises(TypeError, match=r"molpy\.Frame"):
+            method.calc_energy(None)
+        assert method.last_orbital_energies().size == method.last_occupations().size == 0
+        assert np.isnan(method.last_homo_lumo_gap())
+        assert np.isfinite(levels).all() and np.isfinite(occupations).all()
+
     def test_calc_forces_phosphorus_sulfur(self):
         frame = _gfn_frame([15, 16, 1], np.array([[0.0, 0.0, 0.0], [0.1, 0.0, 1.94], [1.31, 0.03, -0.53]]))
         method = atv.semiempirical.IPEA()

@@ -30,13 +30,20 @@ def test_gfn2_thermal_results():
     assert method.calc_energy(frame).energy_ha * 27.211386245988 == pytest.approx(method.last_energy())
 
 
-def test_gfn2_spin_fermi():
-    method = atv.semiempirical.GFN2(charge=1, multiplicity=2, electronic_temperature=10000)
+@pytest.mark.parametrize("scale", [0.0, 1.0])
+def test_gfn2_spin_fermi(scale):
+    method = atv.semiempirical.GFN2(charge=1, multiplicity=2, electronic_temperature=10000, spin_scale=scale)
+    assert method.spin_scale == scale
     assert method.last_alpha_occupations().size == method.last_beta_occupations().size == 0
     assert method.calc_forces(_make_h2_frame(2.5)).shape == (2, 3)
     assert method.last_alpha_occupations().shape == method.last_beta_occupations().shape == (2,)
     with pytest.raises(ValueError, match="spin_scale"):
-        method.set_spin_polarization(1.0)
+        method.set_spin_polarization(float("nan"))
+    method.set_spin_polarization(1.0 - scale)
+    assert method.last_alpha_occupations().size == method.last_beta_occupations().size == 0
+    assert method.calc_forces(_make_h2_frame(2.5)).shape == (2, 3)
+    assert method.last_internal_energy() > method.last_energy()
+    assert method.last_entropy() > 0
     method.set_convergence(1e-9)
     assert method.last_alpha_occupations().size == method.last_beta_occupations().size == 0
 
@@ -118,9 +125,8 @@ def test_gfn2_hydrogen_fluoride():
 
 
 def test_gfn2_single_point_rejects_unsupported_element():
-    frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
-    frame["atoms"]["atomic_number"] = np.array([35, 1, 1], dtype=np.uint32)
-    with pytest.raises(RuntimeError, match="unsupported element Z=35"):
+    frame = _gfn_frame([35, 34], np.array([[0.0, 0.0, 0.0], [2.3, 0.0, 0.0]]))
+    with pytest.raises(RuntimeError, match="unsupported element Z=34"):
         atv.single_point(frame, atv.semiempirical.GFN2())
 
 
@@ -148,6 +154,21 @@ def test_gfn2_boron_chlorine_frame_results():
     forces = method.calc_forces(frame)
     assert forces.shape == (2, 3)
     np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+
+
+def test_gfn2_bromine_iodine_vacuum():
+    frame = _gfn_frame([35, 53], np.array([[0.0, 0.0, 0.0], [2.48, 0.08, -0.05]]))
+    method = atv.semiempirical.GFN2(electronic_temperature=300)
+    forces = method.calc_forces(frame)
+    assert method.electronic_temperature == 300
+    assert frame.meta["units_style"] == "electronic"
+    assert frame.meta["energy"] == method.last_energy()
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+    assert forces.shape == (2, 3)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    method.set_solvation(atv.semiempirical.ALPB("water"))
+    with pytest.raises(ValueError, match="no solvent parameters"):
+        method.calc_forces(frame)
 
 
 def test_gfn2_phosphorus_sulfur():

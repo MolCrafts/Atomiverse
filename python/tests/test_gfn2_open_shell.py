@@ -91,6 +91,29 @@ def test_gfn2_spin_scale():
     assert frame.meta["energy"] == pytest.approx(-215.3911930026614, abs=1e-4, rel=0)
 
 
+@pytest.mark.parametrize("scale", [0.0, 1.0])
+def test_gfn2_spin_spectra_are_independent_copies(scale):
+    method = atv.semiempirical.GFN2(multiplicity=3, spin_scale=scale)
+    frame = _frame([8, 8], [[0, 0, 0], [1.31, 0.19, 0.14]])
+    method.calc_energy(frame)
+    alpha = method.last_alpha_orbital_energies()
+    beta = method.last_beta_orbital_energies()
+    assert alpha.shape == beta.shape == (8,)
+    assert not np.shares_memory(alpha, beta)
+    assert method.last_alpha_homo_lumo_gap() == alpha[7] - alpha[6]
+    assert method.last_beta_homo_lumo_gap() == beta[5] - beta[4]
+    alpha[:] = np.nan
+    beta[:] = np.nan
+    assert np.isfinite(method.last_alpha_orbital_energies()).all()
+    assert np.isfinite(method.last_beta_orbital_energies()).all()
+
+    with pytest.raises(ValueError, match="multiplicity"):
+        method.calc_energy(_frame([1], [[0, 0, 0]]))
+    assert method.last_alpha_orbital_energies().size == method.last_beta_orbital_energies().size == 0
+    assert np.isnan(method.last_alpha_homo_lumo_gap())
+    assert np.isnan(method.last_beta_homo_lumo_gap())
+
+
 def test_gfn2_set_spin_polarization():
     method = atv.semiempirical.GFN2(multiplicity=2)
     method.set_spin_polarization(scale=1.0)

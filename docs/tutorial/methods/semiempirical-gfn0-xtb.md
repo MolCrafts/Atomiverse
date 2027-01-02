@@ -9,7 +9,7 @@ successor.
 
 ## Energy, charges and forces in Python
 
-Use `atv.semiempirical.GFN0(charge=0, multiplicity=1)` for isolated H/C/N/O/F/P/S/Cl
+Use `atv.semiempirical.GFN0(charge=0, multiplicity=1)` for isolated H/B/C/N/O/F/Si/P/S/Cl/Br/I
 molecules. Set the net molecular charge in elementary charges and the spin
 multiplicity \(M=2S+1\) at construction. The default singlet requires an even
 number of valence electrons. For a radical with one unpaired electron,
@@ -107,6 +107,28 @@ cancel the derivative of \(TS\) at fixed temperature and spin counts.
 The forces are therefore \(-\nabla F\) with the fractional occupations
 in both \(P\) and \(W\).
 
+### Orbital energies and HOMO-LUMO gap
+
+Read the spatial levels and their spin-summed occupations together after
+an energy or force evaluation. For the warm molecule above, use
+
+```python
+levels = warm.last_orbital_energies()  # eV
+occupations = warm.last_occupations()  # electrons per orbital
+gap = warm.last_homo_lumo_gap()  # eV
+```
+
+The levels are in ascending order and include all unoccupied orbitals.
+Both arrays are independent copies. Levels and gaps stay in eV for every
+Frame unit style.
+
+The integer alpha electron count \(a\) fixes the frontier even at finite
+temperature. The gap is `levels[a] - levels[a - 1]` in Python. For a
+doublet this measures the spacing from the singly occupied orbital to
+the next level at integer filling. If all levels contain an alpha electron
+at integer filling, the gap is NaN. Before the first calculation and after
+a failed evaluation, both arrays are empty and the gap is NaN.
+
 ### Phosphine sulfide
 
 Phosphorus contributes five valence electrons and sulfur contributes six.
@@ -167,6 +189,37 @@ print(frame["atoms"]["charge"].sum())  # +1 e
 print(forces)  # eV/Å, in the order C, Cl, F, H, H
 ```
 
+### Methyl bromide and methyl iodide
+
+For an isolated methyl halide, use atomic number 35 for Br or 53 for I.
+Both molecules have 14 valence electrons and 19 orbitals. You can reuse
+the evaluator at fixed geometry to compare the two substitutions.
+The coordinates below are in Å.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([6, 35, 1, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 0.08, 1.03, -0.50, -0.57]))
+atoms.insert("y", np.array([0.0, -0.06, 0.06, 0.91, -0.84]))
+atoms.insert("z", np.array([0.0, 1.83, -0.37, -0.33, -0.42]))
+frame["atoms"] = atoms
+
+method = atv.semiempirical.GFN0(electronic_temperature=300)  # K
+for z in (35, 53):
+    frame["atoms"]["atomic_number"] = np.array([6, z, 1, 1, 1], dtype=np.uint32)
+    forces = method.calc_forces(frame)
+    print("Z", z, "orbitals", len(method.last_occupations()))
+    print("Helmholtz free energy (eV)", frame.meta["energy"])
+    print("Hamiltonian EEQ charges (e)", frame["atoms"]["charge"])
+    print("Forces (eV/Å)", forces)
+```
+
 ## C++ entry points
 
 The concrete method is `cpu::semiempirical::GFN0{charge, multiplicity, electronic_temperature}`
@@ -201,7 +254,7 @@ E = E_{\mathrm{H0}} + E_{\mathrm{rep}} + E_{\mathrm{IES}} + E_{\mathrm{D4}} + E_
 
 Parameter path: static tables → erf coordination numbers → EEQ charges →
 shifted atomic levels \(\varepsilon_{A\ell}\) → \(H/S\) → generalized eigen →
-band energy + classical terms, with static H/C/N/O/F/P/S/Cl tables in
+band energy + classical terms, with static element tables in
 `basis_data/gfn0_tables.h`.
 Unsupported \(Z\) throws.
 
@@ -253,10 +306,18 @@ entries and stores one weight per atom. Energy-only calls omit it.
   - k_{q,\mathrm{atom}}\,q_A^2.
 \]
 
+### Boron
+
+Boron contributes three valence electrons in one 2s and three 2p orbitals.
+For example, neutral BH₃ has six electrons in ten orbitals. A B–F bond
+also activates the short-range correction because both atoms lie in the
+second period and have different atomic numbers.
+
 ### Real d orbitals
 
-P, S and Cl each have a 3s, 3p and 3d shell with four, three and four
-Gaussian primitives, respectively. They span nine orbitals per atom.
+Si, P, S and Cl use 3s, 3p and 3d shells. Br uses 4s, 4p and 4d, and I uses
+5s, 5p and 5d. Each s, p and d shell has four, three and four Gaussian
+primitives, respectively. They span nine orbitals per atom.
 The d shell enters the valence coupling even though its reference
 population is zero. Relative to a normalized Cartesian square, the
 five angular factors are
@@ -328,7 +389,7 @@ oracle_version: 6.7.1
 
 ## Limitations
 
-- **H/C/N/O/F/P/S/Cl tables only.** Other atomic numbers raise an error. See the
+- **H/B/C/N/O/F/Si/P/S/Cl/Br/I tables only.** Other atomic numbers raise an error. See the
   [roadmap](../../roadmap/semiempirical.md#3-extended-tight-binding-xtb) for backend coverage.
 - **Restricted orbitals.** Both spins see the same Hamiltonian.
 - **Water has no SRB**, so the forces and the Hessian below do not test it.
@@ -406,7 +467,7 @@ eval.run(frame);
 | Path | Role |
 | ---- | ---- |
 | `gfn0.h` | Public `GFN0` (`charge`, `multiplicity`, `electronic_temperature`) |
-| `basis_data/gfn0_tables.h` | Static H/C/N/O/F/P/S/Cl GFN0 rows + global scales |
+| `basis_data/gfn0_tables.h` | Static GFN0 element rows + global scales |
 | `src/cpu/semiempirical/gfn0.cpp` | EEQ + EHT + analytic \(\nabla E\) (HF+Pulay, CN/\(q\), rep, D4, SRB) |
 
 ### Validation (xtb)

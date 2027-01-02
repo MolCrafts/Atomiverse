@@ -1,0 +1,25 @@
+/// @brief DFTB3.
+/// @param sk_set Slater–Koster parameter set: ThreeOb as an isolated
+///        cluster, or MioSketch in its image sum. MioSketch with the 3ob
+///        \(U^{\mathrm d}\) mixes two sets and matches no published
+///        parameterization.
+/// @param charge Net molecular charge [e]. Positive removes electrons.
+/// @param multiplicity Spin multiplicity 2S+1, dimensionless.
+explicit DFTB3(DftbSkSet sk_set, int charge = 0, int multiplicity = 1);
+
+/// @brief Select a 3ob cluster or three-dimensional lattice with Ewald SCC.
+/// @param sk_set Slater–Koster set.
+/// @param boundary Spatial boundary. MioSketch only accepts lattice.
+/// @param charge Net charge [e]. A ThreeOb cluster must retain a positive
+///        electron count within the basis capacity. A lattice requires zero.
+/// @param multiplicity Spin multiplicity 2S+1, consistent with the electron count.
+///        A lattice requires a singlet.
+DFTB3(DftbSkSet sk_set, DftbBoundary boundary, int charge = 0, int multiplicity = 1);
+
+/// @return Net molecular charge [e].
+[[nodiscard]] int charge() const { return charge_; }
+
+/// @brief Use the published derivatives for a neutral restricted 3ob molecule.
+/// @param sk_set ThreeOb parameter set.
+/// @param electronic_temperature Fermi temperature [K], finite and nonnegative.
+DFTB3(DftbSkSet sk_set, double electronic_temperature);

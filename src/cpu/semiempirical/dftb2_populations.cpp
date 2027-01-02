@@ -18,6 +18,8 @@ void DFTB2::finish_charges(const Frame& f, bool lattice_bc)
     std::ranges::transform(last_dq_, mutable_charges_().begin(), std::negate{});
     if (!lattice_bc)
     {
+        // Keep the continuous molecular coordinates before OpenPositions restores the Frame.
+        w.copy_positions(f);
         w.cm5.resize(last_dq_.size());
         internal::dftb2::cm5_charges(f, w.spin_species, last_charges(), w.cm5);
     }

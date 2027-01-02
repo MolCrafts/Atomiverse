@@ -1,7 +1,7 @@
 ## Electronic temperature
 
-Use Fermi–Dirac occupations for a molecule with shared spatial
-orbitals (`spin_scale=0`). The temperature is in kelvin. The default is
+Use Fermi–Dirac occupations for an isolated molecule with shared
+or spin-polarized orbitals. The temperature is in kelvin. The default is
 0 K and occupations remain integers through 0.1 K. The molecular charge
 fixes the electron count. The multiplicity fixes the difference between
 the alpha and beta counts.
@@ -21,20 +21,22 @@ occupations. The forces are the negative gradient of \(A\) at fixed temperature.
 The change of occupations cancels the entropy derivative, so the same
 occupations weight the orbital energies in the overlap force.
 
-For the [methyl radical](#open-shell-molecules), set both arguments on
-the same method and use the methyl Frame from that example.
+For the [methyl radical](#open-shell-molecules), use the methyl Frame
+from that example. Set `spin_scale=1.0` to relax the two spin channels
+separately at the chosen temperature.
 
 ```python
-radical = atv.semiempirical.GFN2(multiplicity=2, electronic_temperature=10000)
+radical = atv.semiempirical.GFN2(multiplicity=2, electronic_temperature=10000, spin_scale=1.0)
 forces = radical.calc_forces(frame)
 alpha = radical.last_alpha_occupations()  # e per orbital
 beta = radical.last_beta_occupations()  # e per orbital
 print(alpha.sum(), beta.sum())  # 4 e and 3 e
 ```
 
-The two spins share the orbital energies but have separate chemical
-potentials. For \(N\) valence electrons and multiplicity \(M\), each SCC
+Each spin has its own orbital energies and chemical potential. Setting
+`spin_scale=0` restores shared orbital energies and retains separate
+chemical potentials. For \(N\) valence electrons and multiplicity \(M\), each SCC
 step fills \((N+M-1)/2\) alpha and \((N-M+1)/2\) beta electrons. Heating
 redistributes each population among the orbitals while preserving both
-counts. The sum of the two arrays is `last_occupations()`. Entropy uses
+counts. The sum by level index is `last_occupations()`. Entropy uses
 the individual probabilities for each spin.

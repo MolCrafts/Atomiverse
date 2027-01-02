@@ -31,6 +31,17 @@ inline void DFTB2::Workspace::prepare_basis(const Frame& frame)
     const auto* species = frame.span(kAtom_atomic_number).data();
     if (owner->multiplicity_ == 1 || !owner->shell_resolved_spin_)
         shells.reset();
+    if (owner->onsite_ || !owner->hubbard_correction_.empty())
+    {
+        if (!onsite)
+            onsite.emplace();
+        std::span<const DftbOnsiteIntegral> rows;
+        if (owner->onsite_)
+            rows = *owner->onsite_;
+        onsite->prepare({species, static_cast<std::size_t>(n)}, rows, owner->hubbard_correction_,
+                        owner->shell_resolved_scc_, owner->multiplicity_ > 1, owner->shell_resolved_spin_);
+        mixer.reset(onsite->packed_size(), owner->mix_beta());
+    }
     if (owner->multiplicity_ == 1)
     {
         if (owner->electronic_temperature_ > 0 && n > 0 && owner->sk_set_ == DftbSkSet::MioSketch)
@@ -40,17 +51,6 @@ inline void DFTB2::Workspace::prepare_basis(const Frame& frame)
         owner->occupations_.reserve((has_d_shell ? 9 : 4) * static_cast<std::size_t>(n));
         if (owner->range_separation_ && n > 0)
             prepare_lc(frame);
-        if (owner->onsite_ || !owner->hubbard_correction_.empty())
-        {
-            if (!onsite)
-                onsite.emplace();
-            std::span<const DftbOnsiteIntegral> rows;
-            if (owner->onsite_)
-                rows = *owner->onsite_;
-            onsite->prepare({species, static_cast<std::size_t>(n)}, rows, owner->hubbard_correction_,
-                            owner->shell_resolved_scc_);
-            mixer.reset(onsite->packed_size(), owner->mix_beta());
-        }
         atomic_w.assign(n, 0.0);
         return;
     }

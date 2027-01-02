@@ -5,8 +5,9 @@ from dataclasses import dataclass
 import atomiverse as atv
 import numpy as np
 from catalog import cases
+from methods.ipea import IpeaOrbitals
 from model import Case
-from systems import System
+from systems import System, water
 
 
 @dataclass(frozen=True)
@@ -54,3 +55,18 @@ def test_ions_preserve_neutral_results(row, check):
         check(f"{name}_charges", abs(charges - neutral_charges), 0, "e")
         for key, unit in (("charge", "e"), ("fx", "eV/A"), ("fy", "eV/A"), ("fz", "eV/A")):
             check(f"{name}_frame_{key}", abs(frame["atoms"][key] - reference["atoms"][key]), 0, unit)
+
+
+@cases("row", [IpeaOrbitals()])
+def test_ions_preserve_parent_orbitals(row, check):
+    parent = row.parent()
+    parent.calc_energy(water().frame())
+    for name, vip, vea in (("removal", True, False), ("attachment", False, True), ("both", True, True)):
+        method = row.parent()
+        method.set_compute_vip(vip)
+        method.set_compute_vea(vea)
+        method.calc_forces(water().frame())
+        # The same parent diagonalization and filling precede every daughter solve.
+        check(f"{name}_levels", abs(method.last_orbital_energies() - parent.last_orbital_energies()), 0, "eV")
+        check(f"{name}_occupations", abs(method.last_occupations() - parent.last_occupations()), 0, "e")
+        check(f"{name}_gap", abs(method.last_homo_lumo_gap() - parent.last_homo_lumo_gap()), 0, "eV")

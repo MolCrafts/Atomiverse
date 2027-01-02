@@ -131,6 +131,36 @@ TEST(OnsiteBlocks, AddShiftContractsBothEndpoints)
     EXPECT_DOUBLE_EQ(target(0, 0), -t / 8);
 }
 
+TEST(OnsiteBlocks, EnergyResolvesSpinAtFixedTotalDensity)
+{
+    NitrogenBlock atom;
+    const DftbOnsiteIntegral nitrogen{7, {0, 1, 1, 1}, {0, 1, 1, 2}};
+    atom.blocks.prepare(std::array{7}, std::span{&nitrogen, 1}, {}, false, true, true);
+    std::array<double, 3> sites{}; // excess, s spin, p spin
+    atom.blocks.seed(sites);
+    auto& alpha = atom.density;
+    for (int i = 0; i < 4; ++i)
+        alpha(i, i) *= 0.5;
+    auto beta = alpha;
+    alpha(1, 1) += 0.25;
+    beta(1, 1) -= 0.25;
+    alpha(2, 2) += 0.25;
+    beta(2, 2) -= 0.25;
+    // Total density is spherical. Spin changes by (1/2, 1/2, 0) e.
+    EXPECT_DOUBLE_EQ(atom.blocks.populations(alpha, atom.overlap, atom.offsets, &beta), 1.);
+    atom.blocks.update(sites, nullptr);
+    EXPECT_EQ(sites, (std::array<double, 3>{0., 0., 1.}));
+    // Projected spin (1/6, 1/6, -1/3) e with K_pp = -1 Ha.
+    EXPECT_NEAR(atom.blocks.energy(), -ATV::units::kHartreeInEv / 12, 1e-12);
+    for (bool down : {false, true})
+    {
+        auto shift = atom.overlap;
+        shift.fill(0.);
+        atom.blocks.add_shift(atom.overlap, atom.offsets, 0.5, shift, down);
+        EXPECT_NEAR(shift(3, 3), (down ? -1. : 1.) * ATV::units::kHartreeInEv / 3, 1e-12);
+    }
+}
+
 TEST(DFTB2, SetOnsiteCorrectionKeepsTableOnMove)
 {
     DFTB2 model{DftbSkSet::MioSketch, DftbBoundary::cluster};
@@ -176,7 +206,8 @@ TEST(DFTB2, SetOnsiteCorrectionRejectsIncompatibleReferences)
     DFTB2 threeob{DftbSkSet::ThreeOb, DftbBoundary::cluster};
     DFTB2 triplet{DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 3};
     DFTB2 hot_triplet{DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 3, 20000};
-    for (auto* method : {&periodic, &threeob, &triplet, &hot_triplet})
+    EXPECT_NO_THROW(triplet.set_onsite_correction(rows));
+    for (auto* method : {&periodic, &threeob, &hot_triplet})
         EXPECT_THROW(method->set_onsite_correction(rows), std::invalid_argument);
 }
 
@@ -213,6 +244,74 @@ TEST(DFTB2, SetOnsiteCorrectionRejectsRangeSeparationAndPeriodicDispersionInEith
 }
 
 using Vector = std::array<double, 3>;
+// DFTB+ 26.1, parser 12, neutral mio-1-1, N/O=p. Collinear spin,
+// W_N=-0.026 Ha, W_O=-0.028 Ha, Fermi 0 K, atomic SCC 1e-10 e,
+// OnSiteCorrection off then on with the PBE tables below. Coordinates
+// in angstrom times 1.8897261245650618 for Bohr. detailed.out gross charges
+// and up minus down populations [e], results.tag extrapolated0_energy [eV] and forces [eV/angstrom]
+// converted with 27.211386245988 eV/Ha.
+TEST(DFTB2, CalcForcesOnsiteDoubletAndTriplet)
+{
+    using namespace ATV;
+    const Integrals rows{{7, {0, .06816, .06816, -.00879}, {0, .12770, .12770, .03246}},
+                         {8, {0, .08672, .08672, -.00523}, {0, .14969, .14969, .03834}}};
+    struct Pin
+    {
+        double energy;
+        std::array<double, 2> charges, spins;
+        Vector force_first;
+    };
+    const auto check = [&](int z, int multiplicity, const Pin& off, const Pin& on) {
+        SCOPED_TRACE(multiplicity);
+        cpu::Frame frame(2);
+        frame.box = cpu::Box::cubic(20.);
+        frame.span(kAtom_atomic_number)[0] = z;
+        frame.span(kAtom_atomic_number)[1] = 8;
+        frame.span(kAtom_x)[1] = .4;
+        frame.span(kAtom_y)[1] = -.8;
+        frame.span(kAtom_z)[1] = .8;
+        DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster, 0, multiplicity};
+        method.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+        method.set_convergence(1e-10);
+        method.set_max_iter(300);
+        double baseline = 0;
+        for (const Pin* pin : {&off, &on})
+        {
+            SCOPED_TRACE(pin == &on);
+            if (pin == &on)
+                method.set_onsite_correction(rows);
+            method.calc_forces(frame);
+            EXPECT_NEAR(method.last_energy(), pin->energy, 1e-5);
+            if (pin == &off)
+            {
+                baseline = method.last_energy();
+            }
+            else
+            {
+                EXPECT_NEAR(method.last_energy() - baseline, on.energy - off.energy, 1e-5);
+            }
+            ASSERT_EQ(method.last_mulliken_spin().size(), 2U);
+            for (int i = 0; i < 2; ++i)
+            {
+                EXPECT_NEAR(frame.span(kAtom_charge)[i], pin->charges[i], 1e-5);
+                EXPECT_NEAR(method.last_mulliken_spin()[i], pin->spins[i], 1e-5);
+                int axis = 0;
+                for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                {
+                    const double sign = i == 0 ? 1. : -1.;
+                    EXPECT_NEAR(frame.span(key)[i], sign * pin->force_first[axis], 1e-4);
+                    ++axis;
+                }
+            }
+        }
+    };
+    check(7, 2,
+          {-152.8374071863, {.01289663, -.01289663}, {.68108323, .31891677}, {1.652042916, -3.304085954, 3.304085954}},
+          {-150.6475378837, {.01159456, -.01159456}, {.67611120, .32388880}, {.384395973, -.768791993, .768791996}});
+    check(8, 3, {-176.9958921912, {0., 0.}, {1., 1.}, {-.432162889, .864325687, -.864325687}},
+          {-174.9761852984, {0., 0.}, {1., 1.}, {-2.153347567, 4.306695049, -4.306695049}});
+}
+
 struct OnsiteResult
 {
     double energy;

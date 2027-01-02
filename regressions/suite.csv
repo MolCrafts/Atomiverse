@@ -98,8 +98,10 @@ semiempirical.am1-displacements,semiempirical/fd-hessian-via-vib-hessian
 semiempirical.am1-doublet-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
 semiempirical.am1-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
 semiempirical.am1-triplet-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
+semiempirical.am1-uhf,semiempirical/nddo-uhf
 semiempirical.dftb0,semiempirical/dftb0
 semiempirical.dftb2,semiempirical/dftb2-scc
+semiempirical.dftb2-electrostatic-potential,semiempirical/dftb2-molecular-electrostatic-potential
 semiempirical.dftb2-bands,semiempirical/dftb2-fixed-density-band-path
 semiempirical.dftb2-hubbard,semiempirical/dftb-u-γ-point-cell-stress
 semiempirical.dftb2-periodic,semiempirical/γ-point-periodic-dftb2
@@ -115,10 +117,14 @@ semiempirical.dftb3-d3-stress,semiempirical/dftb3-d3-bj-dispersion
 semiempirical.dftb3-displacements,semiempirical/dftb3-live-evaluators
 semiempirical.dftb3-charge,semiempirical/dftb3-charge
 semiempirical.dftb3-diagonal,semiempirical/dftb3-diagonal-third-order
+semiempirical.dftb3-diagonal-gamma-stress,semiempirical/dftb3-diagonal-third-order-stress
+semiempirical.dftb3-diagonal-k-stress,semiempirical/dftb3-diagonal-third-order-stress
 semiempirical.gfn0,semiempirical/gfn0
+semiempirical.gfn0-br-i,semiempirical/gfn0-bromine-and-iodine
 semiempirical.gfn0-f-cl,semiempirical/gfn0
 semiempirical.gfn0-images,semiempirical/gfn0
 semiempirical.gfn0-neighbors,semiempirical/gfn0
+semiempirical.gfn0-orbitals,semiempirical/gfn0-orbital-spectrum
 semiempirical.gfn1,semiempirical/gfn1
 semiempirical.gfn1-alpb,semiempirical/gfn1-alpb
 semiempirical.gfn1-br-i,semiempirical/gfn1-molecular-bromine-and-iodine
@@ -131,6 +137,7 @@ semiempirical.gfn2,semiempirical/gfn2
 semiempirical.gfn2-fermi,semiempirical/gfn2-molecular-fermi-filling
 semiempirical.gfn2-alpb,semiempirical/gfn2-alpb
 semiempirical.gfn2-b-cl,semiempirical/gfn2
+semiempirical.gfn2-br-i,semiempirical/gfn2-molecular-bromine-and-iodine
 semiempirical.gfn2-multipoles,semiempirical/gfn2-molecular-dipole-and-quadrupole
 semiempirical.gfn2-cpcmx,semiempirical/gfn2-cpcm-x-in-water
 semiempirical.gfn2-gbsa,semiempirical/gfn2-gbsa
@@ -138,8 +145,10 @@ semiempirical.gfn2-neighbors,semiempirical/gfn2
 semiempirical.gfn2-open-shell,semiempirical/gfn2
 semiempirical.gfn2-periodic,semiempirical/gfn2-periodic-energy-and-forces
 semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization
+semiempirical.gfn2-spinp-fermi,semiempirical/gfn2-spin-polarized-fermi-filling
 semiempirical.gfn2-spin-fermi,semiempirical/gfn2-spin-constrained-fermi-filling
 semiempirical.gfn2-spin-doublet,semiempirical/gfn2-spin-polarization
+semiempirical.gfn2-spin-spectra,semiempirical/gfn2-spin-resolved-orbital-spectra
 semiempirical.ipea,semiempirical/ipea-xtb
 semiempirical.mndo,semiempirical/mndo
 semiempirical.mndo-charge,semiempirical/mndo
@@ -154,6 +163,7 @@ semiempirical.rm1-dipole,semiempirical/nddo-molecular-dipole
 semiempirical.rm1-orbitals,semiempirical/nddo-orbital-energies-occupations-and-homo-lumo-gaps
 potentials.pair-table-spline,force-fields/cubic-spline-tabulated-pair-table-spline
 semiempirical.gfn0-fermi,semiempirical/gfn0-fractional-occupations
+semiempirical.gfn0-silylborane,semiempirical/gfn0-boron-and-silicon
 semiempirical.gfn0-spin,semiempirical/gfn0-integer-open-shells
 fem.enhanced-hex8,finite-elements/linear-hexahedron-8-nodes
 potentials.born-solvent-gbn,multiscale/gbn-generalized-born-with-ace
@@ -435,6 +445,7 @@ semiempirical.dftb2-gbsa,semiempirical/dftb2-molecular-gbsa
 semiempirical.dftb2-shell-scc,semiempirical/molecular-shell-resolved-scc
 semiempirical.dftb2-onsite,semiempirical/on-site-correction
 semiempirical.dftb2-onsite-fermi,semiempirical/on-site-correction
+semiempirical.dftb2-onsite-spin,semiempirical/spin-polarized-molecular-dftb2-on-site-correction
 semiempirical.lc-dftb,semiempirical/molecular-lc-dftb
 semiempirical.lc-dftb-forces,semiempirical/molecular-lc-dftb-forces
 potentials.angle-cosine-shift-exp,force-fields/exponentially-shifted-cosine-angle-cosine-shift-exp
@@ -452,6 +463,7 @@ potentials.bond-fene-nm,force-fields/generalized-fene-bond-fene-nm
 semiempirical.dftb0-fermi,semiempirical/dftb0-molecular-fermi-filling
 semiempirical.dftb0-3ob,semiempirical/dftb0
 semiempirical.dftb0-3ob-lattice,semiempirical/dftb0-periodic
+semiempirical.dftb0-3ob-periodic-fermi,semiempirical/dftb0-3ob-periodic-fermi-filling
 semiempirical.dftb0-charge,semiempirical/dftb0-charge
 scf.rt-tdhf-uhf,excited-states/real-time-tdhf-uhf
 potentials.martini3,force-fields/martini-ibi
@@ -465,6 +477,7 @@ semiempirical.ipea-f-cl,semiempirical/ipea-xtb-fluorine-and-chlorine
 semiempirical.ipea-f-cl-ch3cl,semiempirical/ipea-xtb-fluorine-and-chlorine
 semiempirical.ipea-f-cl-ch3f,semiempirical/ipea-xtb-fluorine-and-chlorine
 semiempirical.ipea-open-shell,semiempirical/ipea-xtb
+semiempirical.ipea-orbitals,semiempirical/ipea-xtb-parent-orbital-energies-occupations-and-homo-lumo-gap
 semiempirical.ipea-ps,semiempirical/ipea-xtb-phosphorus-and-sulfur
 potentials.angle-fourier-simple,force-fields/single-fourier-angle-with-real-order
 potentials.angle-dipole,force-fields/permanent-dipole-angle

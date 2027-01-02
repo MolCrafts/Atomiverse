@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
 
 namespace ATV::cpu::semiempirical
@@ -17,11 +18,20 @@ namespace
 constexpr int kDensityBlock = 128;
 } // namespace
 
+double GFN0::last_homo_lumo_gap() const
+{
+    if (n_alpha_ == 0 || n_alpha_ >= orbital_energies_.size())
+        return std::numeric_limits<double>::quiet_NaN();
+    return orbital_energies_[n_alpha_] - orbital_energies_[n_alpha_ - 1];
+}
+
 double GFN0::last_electron_count() const { return std::accumulate(occupations_.begin(), occupations_.end(), 0.); }
 
 void GFN0::clear_results_()
 {
     Semiempirical::clear_results_();
+    orbital_energies_.clear();
+    n_alpha_ = 0;
     occupations_.clear();
     entropy_ = 0;
 }
@@ -31,6 +41,7 @@ void GFN0::Basis::prepare_orbitals(GFN0& method, std::size_t n)
     const double temperature = method.electronic_temperature();
     width_ha = temperature > 0.1 ? temperature * internal::Gfn1Filling::reference_kb_eh : 0.;
     // Up to nine orbitals (s, p and d) per atom, even after a change of species.
+    method.orbital_energies_.reserve(9 * n);
     method.occupations_.reserve(9 * n);
     if (width_ha > 0.)
         method.scaled_.resize(9 * n * std::min<std::size_t>(9 * n, kDensityBlock));
@@ -46,9 +57,11 @@ double GFN0::Basis::band_energy(GFN0& method, internal::Gfn0Filling filling, boo
     solver.solve(H, S);
     const auto& eps = solver.eigenvalues();
     const auto& C = solver.eigenvectors();
+    method.orbital_energies_.assign(eps.data(), eps.data() + eps.size());
     auto& occ = method.occupations_;
     occ.resize(nao);
     int n_occ = filling.occupied();
+    method.n_alpha_ = n_occ;
     if (width_ha > 0)
     {
         // The eigensolver retains C. Borrow the first column of H for alpha.

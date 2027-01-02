@@ -86,6 +86,26 @@ TEST(GFN0, LaunchMatchesHalogenEnergiesChargesAndForces)
                                   {0.0056190686076317, 0.0069338496084232, -0.00092104988485296},
                                   {0.0015526691741324, -0.0018611513599664, -0.0055851192614772},
                                   {-0.0089985740457539, -0.0017251825676101, -0.0072648784622981}}};
+    // xtb 6.8.0 (103e542), same XYZ as CH3Cl with Br or I at atom 2, neutral singlets.
+    // --gfn 0 --grad --json --etemp 300 --norestart. Same output fields and units as above.
+    constexpr Reference ch3br = {14,
+                                 19,
+                                 -7.432636804897,
+                                 {-0.15187838, -0.23103601, 0.13032499, 0.12529426, 0.12729514},
+                                 {{5.0644897599889e-04, -5.0005234367228e-03, 3.6814638867869e-02},
+                                  {8.2392726415490e-04, 2.9257622622059e-03, -4.5607750966468e-02},
+                                  {4.9764909422962e-03, 6.3562941277660e-03, 6.8970781763291e-03},
+                                  {1.9880679394641e-03, -2.7925223988420e-03, 1.7094923903836e-03},
+                                  {-8.2949351219141e-03, -1.4890105544070e-03, 1.8654153188633e-04}}};
+    constexpr Reference ch3i = {14,
+                                19,
+                                -7.245884853125,
+                                {-0.23424155, -0.13742929, 0.12672539, 0.12176053, 0.12318491},
+                                {{7.3550320603040e-03, -9.4594298272358e-03, 1.8653172723876e-01},
+                                 {-6.6993981062527e-03, 9.1379982424233e-03, -2.2494959889123e-01},
+                                 {3.0815978570730e-03, 5.5599029550434e-03, 1.7220053904488e-02},
+                                 {3.0706430382605e-03, -4.9129826860029e-03, 1.1256771408337e-02},
+                                 {-6.8078748493848e-03, -3.2548868422796e-04, 9.9410463396483e-03}}};
     constexpr Reference ch2fcl = {20,
                                   21,
                                   -11.366358272167,
@@ -106,6 +126,7 @@ TEST(GFN0, LaunchMatchesHalogenEnergiesChargesAndForces)
                                    {-0.011816374654781, 0.0061013389093369, -2.2293355716034e-05}}};
 
     auto check = [](GFN0& method, cpu::Frame& frame, const Reference& ref, bool rebuild = true) {
+        SCOPED_TRACE(frame.span(kAtom_atomic_number)[1]);
         SCOPED_TRACE(ref.electrons);
         frame.box = {};
         cpu::FramePairs pairs(frame, 22., cpu::NeighborListMode::Full);
@@ -150,7 +171,6 @@ TEST(GFN0, LaunchMatchesHalogenEnergiesChargesAndForces)
     check(neutral, diatomic, hf);
 
     auto frame = qm::make_ch4();
-    frame.span(kAtom_atomic_number)[1] = 17;
     constexpr double xyz[][3] = {
         {0, 0, 0}, {0.08, -0.06, 1.83}, {1.03, 0.06, -0.37}, {-0.50, 0.91, -0.33}, {-0.57, -0.84, -0.42}};
     for (int i = 0; i < 5; ++i)
@@ -159,6 +179,14 @@ TEST(GFN0, LaunchMatchesHalogenEnergiesChargesAndForces)
         for (auto key : {kAtom_x, kAtom_y, kAtom_z})
             frame.span(key)[i] = static_cast<StorageReal>(xyz[i][axis++]);
     }
+    // Change only the element. The 19-orbital basis must refresh even though its size stays fixed.
+    GFN0 warm(0, 1, 300);
+    frame.span(kAtom_atomic_number)[1] = 35;
+    check(warm, frame, ch3br);
+    frame.span(kAtom_atomic_number)[1] = 53;
+    check(warm, frame, ch3i, false);
+
+    frame.span(kAtom_atomic_number)[1] = 17;
     check(neutral, frame, ch3cl);
 
     // Refresh the list but reuse the method after substituting F. The basis grows from 19 to 21 orbitals.

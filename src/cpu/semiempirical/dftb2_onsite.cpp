@@ -22,11 +22,11 @@ void DFTB2::set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>>
             throw std::invalid_argument("DFTB2: remove FLL before setting on-site integrals");
         if (shell_resolved_scc_)
             throw std::invalid_argument("DFTB2: on-site correction needs atomic SCC");
-        if (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster || multiplicity_ != 1 ||
-            has_hubbard_u() || (d3() && d3()->periodic))
+        if (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster ||
+            (multiplicity_ != 1 && electronic_temperature_ > 0) || has_hubbard_u() || (d3() && d3()->periodic))
         {
             throw std::invalid_argument(
-                "DFTB2: on-site correction needs a restricted mio cluster without u_eff or periodic D3");
+                "DFTB2: on-site correction needs a mio cluster without u_eff or periodic D3, and 0 K for open shells");
         }
         if (rows->empty())
             throw std::invalid_argument("DFTB2: provide on-site integrals for each species");
@@ -62,10 +62,15 @@ void DFTB2::set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>>
 namespace internal::dftb2
 {
 void OnsiteBlocks::prepare(std::span<const int> species, std::span<const DftbOnsiteIntegral> rows,
-                           const std::map<int, std::pair<std::string, double>>& blocks, bool shell_scc)
+                           const std::map<int, std::pair<std::string, double>>& blocks, bool shell_scc, bool polarized,
+                           bool shell_spin)
 {
     fll_ = !blocks.empty();
     shell_scc_ = shell_scc;
+    shell_spin_ = shell_spin;
+    spin_blocks_.clear();
+    if (polarized)
+        spin_blocks_.reserve(species.size());
     blocks_.clear();
     blocks_.reserve(species.size());
     std::size_t size = 0;
@@ -89,14 +94,23 @@ void OnsiteBlocks::prepare(std::span<const int> species, std::span<const DftbOns
             const auto row = std::ranges::find(rows, z, &DftbOnsiteIntegral::z);
             if (row == rows.end())
                 throw std::invalid_argument("DFTB2: missing on-site integrals for Z=" + std::to_string(z));
-            if (element.n_ao > 1)
-            {
-                const auto k = [&](int i) { return (row->uu_ha[i] + row->ud_ha[i]) * units::kHartreeInEv; };
-                b.sp = k(1);
-                b.pp = k(3);
-            }
+            // The spin sum and difference diagonalize the two-spin kernel.
+            const auto integrals = [&](Block& block, double sign) {
+                if (element.n_ao == 1)
+                    return;
+                block.sp = (row->uu_ha[1] + sign * row->ud_ha[1]) * units::kHartreeInEv;
+                block.pp = (row->uu_ha[3] + sign * row->ud_ha[3]) * units::kHartreeInEv;
+            };
+            integrals(b, 1.);
+            if (polarized)
+                integrals(spin_blocks_.emplace_back(Block{b.start, b.orbitals}), -1.);
         }
     }
+    // Mix the total and spin blocks together, in two consecutive halves.
+    for (auto& spin : spin_blocks_)
+        spin.start += size;
+    if (polarized)
+        size *= 2;
     input_.resize(size);
     output_.resize(size);
 }
@@ -122,16 +136,28 @@ void OnsiteBlocks::seed(std::span<const double> dq)
         if (fll_)
             fll_shift(b, v);
     }
+    for (auto& b : spin_blocks_)
+    {
+        b.t.fill(0.);
+        double* v = input_.data() + b.start;
+        if (b.orbitals == 1 || shell_spin_)
+            v[0] = dq[site++];
+        if (b.orbitals > 1)
+            v[2] = v[5] = v[9] = dq[site++] / 3;
+    }
 }
 
 double OnsiteBlocks::populations(const linalg::RealMatrix& density, const linalg::RealMatrix& overlap,
-                                 std::span<const int> ao0)
+                                 std::span<const int> ao0, const linalg::RealMatrix* beta)
 {
     // Dot contiguous columns of P and S. Only the local blocks of (PS + SP)/2 are needed.
     const int n = ao0.back();
-    const auto ps = [&](int i, int j) {
-        const double* p = &density(0, i);
+    const auto ps = [&](const auto& matrix, int i, int j) {
+        const double* p = &matrix(0, i);
         return std::inner_product(p, p + n, &overlap(0, j), 0.);
+    };
+    const auto entry = [&](const auto& matrix, int i, int j) {
+        return i == j ? ps(matrix, i, j) : 0.5 * (ps(matrix, i, j) + ps(matrix, j, i));
     };
     double residual = 0;
     std::size_t k = 0;
@@ -139,6 +165,7 @@ double OnsiteBlocks::populations(const linalg::RealMatrix& density, const linalg
     {
         const auto& b = blocks_[a];
         double trace_change = 0;
+        double spin_change = 0;
         const std::size_t first = k;
         for (int j = ao0[a]; j < ao0[a + 1]; ++j)
         {
@@ -151,7 +178,18 @@ double OnsiteBlocks::populations(const linalg::RealMatrix& density, const linalg
                     output_[k] = 0.;
                     continue;
                 }
-                output_[k] = i == j ? ps(i, j) : 0.5 * (ps(i, j) + ps(j, i));
+                output_[k] = entry(density, i, j);
+                if (beta)
+                {
+                    const double down = entry(*beta, i, j);
+                    const auto m = k + input_.size() / 2;
+                    output_[m] = output_[k] - down;
+                    output_[k] += down;
+                    const double delta = output_[m] - input_[m];
+                    residual = std::max(residual, std::abs(delta));
+                    if (i == j)
+                        spin_change += delta;
+                }
                 const double change = output_[k] - input_[k];
                 if (active || (shell_scc_ && s))
                     residual = std::max(residual, std::abs(change));
@@ -159,7 +197,12 @@ double OnsiteBlocks::populations(const linalg::RealMatrix& density, const linalg
                     trace_change += change;
             }
         }
-        residual = std::max(residual, std::abs(trace_change));
+        residual = std::max({residual, std::abs(trace_change), std::abs(spin_change)});
+        if (beta && shell_spin_)
+        {
+            const auto m = first + input_.size() / 2;
+            residual = std::max(residual, std::abs(spin_change - (output_[m] - input_[m])));
+        }
         if (shell_scc_)
             residual = std::max(residual, std::abs(trace_change - (output_[first] - input_[first])));
     }
@@ -187,14 +230,14 @@ void OnsiteBlocks::update(std::span<double> dq, ChargeMixer* mixer)
     }
     input_ = mixer ? mixer->next(input_, output_) : output_;
     std::size_t site = 0;
-    for (auto& b : blocks_)
-    {
+    const auto project = [&](Block& b, bool split) {
         const double* v = input_.data() + b.start;
         const double trace = b.orbitals == 1 ? 0. : v[2] + v[5] + v[9];
-        if (shell_scc_ && b.orbitals != 1)
+        if (split && b.orbitals != 1)
         {
-            dq[site++] = v[0] - 2;
-            dq[site++] = trace - (b.valence - 2);
+            const double s_ref = b.valence == 0 ? 0 : 2;
+            dq[site++] = v[0] - s_ref;
+            dq[site++] = trace - (b.valence - s_ref);
         }
         else
         {
@@ -203,10 +246,10 @@ void OnsiteBlocks::update(std::span<double> dq, ChargeMixer* mixer)
         if (fll_)
         {
             fll_shift(b, v);
-            continue;
+            return;
         }
         if (b.orbitals == 1)
-            continue;
+            return;
         // Remove the spherical p part. The neutral reference cancels under this projection.
         std::size_t k = 1;
         for (int j = 1; j < 4; ++j)
@@ -214,23 +257,30 @@ void OnsiteBlocks::update(std::span<double> dq, ChargeMixer* mixer)
             for (int i = 0; i <= j; ++i, ++k)
                 b.t[4 * i + j] = b.t[4 * j + i] = (i == 0 ? b.sp : b.pp) * (v[k] - (i == j ? trace / 3 : 0.));
         }
-    }
+    };
+    for (auto& b : blocks_)
+        project(b, shell_scc_);
+    for (auto& b : spin_blocks_)
+        project(b, shell_spin_);
 }
 
 double OnsiteBlocks::energy() const
 {
     double e = 0;
-    for (const auto& b : blocks_)
+    for (const auto* channel : {&blocks_, &spin_blocks_})
     {
-        std::size_t k = b.start;
-        for (int j = 0; j < b.orbitals; ++j)
+        for (const auto& b : *channel)
         {
-            for (int i = 0; i <= j; ++i, ++k)
+            std::size_t k = b.start;
+            for (int j = 0; j < b.orbitals; ++j)
             {
-                e += (i == j ? 0.5 : 1.) * b.t[4 * i + j] * input_[k];
-                // FLL has a linear term. Half the potential contraction misses U Tr(Q)/4.
-                if (fll_ && i == j)
-                    e += 0.25 * (i == 0 ? b.ss : b.pp) * input_[k];
+                for (int i = 0; i <= j; ++i, ++k)
+                {
+                    e += (i == j ? 0.5 : 1.) * b.t[4 * i + j] * input_[k];
+                    // FLL has a linear term. Half the potential contraction misses U Tr(Q)/4.
+                    if (fll_ && i == j)
+                        e += 0.25 * (i == 0 ? b.ss : b.pp) * input_[k];
+                }
             }
         }
     }
@@ -238,13 +288,19 @@ double OnsiteBlocks::energy() const
 }
 
 void OnsiteBlocks::add_shift(const linalg::RealMatrix& x, std::span<const int> ao0, double scale,
-                             linalg::RealMatrix& target) const
+                             linalg::RealMatrix& target, bool beta) const
 {
     // Each local column panel contributes XT and its transpose. Skip zero rows of the overlap.
     for (std::size_t a = 0; a < blocks_.size(); ++a)
     {
         const int first = ao0[a];
-        const auto& t = blocks_[a].t;
+        auto t = blocks_[a].t;
+        if (!spin_blocks_.empty())
+        {
+            const auto& m = spin_blocks_[a].t;
+            for (std::size_t i = 0; i < t.size(); ++i)
+                t[i] += beta ? -m[i] : m[i];
+        }
         if (ao0[a + 1] - first == 1)
         {
             if (t[0] != 0.)

@@ -387,6 +387,9 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/nddo_system.cpp
         src/cpu/semiempirical/nddo_two_electron.cpp
         src/cpu/semiempirical/nddo_solver.cpp
+        src/cpu/semiempirical/nddo_solver_history.cpp
+        src/cpu/semiempirical/nddo_solver_results.cpp
+        src/cpu/semiempirical/nddo_solver_setup.cpp
         src/cpu/semiempirical/nddo_method.cpp
         src/cpu/semiempirical/scc_method.cpp
         src/cpu/semiempirical/semiempirical.cpp
@@ -436,11 +439,15 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/gfn0_orbitals.cpp
         src/cpu/semiempirical/dftb_3ob_sk.cpp
         src/cpu/semiempirical/dftb3_3ob.cpp
+        src/cpu/semiempirical/dftb3_3ob_charge.cpp
         src/cpu/semiempirical/dftb3_3ob_density.cpp
         src/cpu/semiempirical/dftb3_3ob_geometry.cpp
+        src/cpu/semiempirical/dftb3_3ob_periodic.cpp
         src/cpu/semiempirical/dftb3_3ob_prepare.cpp
         src/cpu/semiempirical/dftb3_3ob_publish.cpp
         src/cpu/semiempirical/dftb3_3ob_settings.cpp
+        src/cpu/semiempirical/dftb3_3ob_spin.cpp
+        src/cpu/semiempirical/dftb3_3ob_third_order.cpp
         src/cpu/semiempirical/dftb3.cpp
         src/cpu/semiempirical/dftb3_dispersion.cpp
         src/cpu/semiempirical/dftb3_kmesh.cpp

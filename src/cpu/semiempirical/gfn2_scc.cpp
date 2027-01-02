@@ -119,6 +119,34 @@ double GFN2::Evaluation::residual_of_step() const
     return residual;
 }
 
+/// Keep the full orbital bases when the next step can use linear response.
+void GFN2::Evaluation::diagonalize_channels(bool reference)
+{
+    if (reference)
+    {
+        std::copy_n(alpha_channel.fock.data(), alpha_channel.fock.size(), alpha_channel.reference.data());
+        if (polarized())
+            std::copy_n(beta_channel.fock.data(), beta_channel.fock.size(), beta_channel.reference.data());
+    }
+    diagonalize(alpha_channel, reference ? n_ao : n_occ);
+    if (!polarized() || !n_paired)
+        return;
+
+    const int columns = reference ? n_ao : n_paired;
+    if (std::ranges::any_of(spin_shift, [](double x) { return x != 0.; }))
+    {
+        diagonalize(beta_channel, columns);
+        return;
+    }
+    // The initial Fock matrices coincide. Reuse the eigensolve, then fill
+    // the common spectrum at the beta count before copying its active columns.
+    std::copy_n(alpha_channel.energies.data(), n_ao, beta_channel.energies.data());
+    if (width_eh > 0.)
+        fill(beta_channel);
+    const int copied = std::max(columns, beta_channel.active);
+    std::copy_n(alpha_channel.orbitals.data(), U(copied) * U(n_ao), beta_channel.orbitals.data());
+}
+
 /// Density at the current SCC input, from the predictor or a diagonalization.
 void GFN2::Evaluation::solve_density()
 {
@@ -130,30 +158,11 @@ void GFN2::Evaluation::solve_density()
         {
             predict(alpha_channel, width_eh > 0. ? n_ao : n_occ);
             if (polarized() && n_paired)
-                predict(beta_channel, n_paired);
+                predict(beta_channel, width_eh > 0. ? n_ao : n_paired);
         }
         else
         {
-            if (reference)
-            {
-                std::copy_n(alpha_channel.fock.data(), alpha_channel.fock.size(), alpha_channel.reference.data());
-                if (polarized())
-                    std::copy_n(beta_channel.fock.data(), beta_channel.fock.size(), beta_channel.reference.data());
-            }
-            diagonalize(alpha_channel, reference ? n_ao : n_occ);
-            if (polarized() && n_paired)
-            {
-                const int columns = reference ? n_ao : n_paired;
-                if (std::ranges::all_of(spin_shift, [](double x) { return x == 0.; }))
-                {
-                    std::copy_n(alpha_channel.orbitals.data(), U(columns) * U(n_ao), beta_channel.orbitals.data());
-                    std::copy_n(alpha_channel.energies.data(), n_ao, beta_channel.energies.data());
-                }
-                else
-                {
-                    diagonalize(beta_channel, columns);
-                }
-            }
+            diagonalize_channels(reference);
         }
         update_density();
         const double residual = residual_of_step();

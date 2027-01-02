@@ -161,6 +161,14 @@ TEST(DFTB2, EvaluateFindsMolecularNeighborsAcrossCellFace)
     check("shell SCC", shell);
     check("shell SCC with Hubbard U", hubbard);
     check("3ob radical", radical);
+    check("mio radical with on-site correction", [] {
+        DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster, 1, 2};
+        method.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+        method.set_onsite_correction(
+            std::vector<DftbOnsiteIntegral>{{6, {0, .04973, .04973, -.01203}, {0, .10512, .10512, .02643}},
+                                            {8, {0, .08672, .08672, -.00523}, {0, .14969, .14969, .03834}}});
+        return method;
+    });
 }
 #endif
 

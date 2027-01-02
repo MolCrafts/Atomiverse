@@ -36,6 +36,15 @@ void bind_ipea(nb::module_& m)
         .def_prop_ro("vea_multiplicity", &IPEA::vea_multiplicity,
                      "Resolved daughter multiplicity or None when disabled.")
         .def_prop_ro("compute_vea", &IPEA::compute_vea, "Whether the electron affinity is computed.")
+        .def(
+            "last_orbital_energies", [](const IPEA& method) { return to_vector_array(method.last_orbital_energies()); },
+            "Copy of all parent spatial levels in ascending order [eV]. Empty before success, "
+            "after failure or after an SCC control change.")
+        .def(
+            "last_occupations", [](const IPEA& method) { return to_vector_array(method.last_occupations()); },
+            "Copy of the parent occupations [e], summed over both spins in energy order at 300 K.")
+        .def("last_homo_lumo_gap", &IPEA::last_homo_lumo_gap,
+             "Parent gap [eV] at the integer alpha count before smearing. NaN without a frontier pair.")
         .def("last_vip", &IPEA::last_vip,
              "Vertical ionization energy in the units of last_energy(); NaN "
              "without compute_vip.")

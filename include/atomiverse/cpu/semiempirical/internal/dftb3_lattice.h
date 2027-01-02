@@ -36,6 +36,7 @@ class Dftb3Lattice
   private:
     GammaLattice points;
     GammaScreening screening[17][17]{};
+    bool diagonal_order = false;
     struct Gradient
     {
         double radial[3], cubic[3];

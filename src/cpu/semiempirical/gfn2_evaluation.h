@@ -67,7 +67,6 @@ struct GFN2::Evaluation
     std::vector<double> occupations;
     std::array<std::vector<double>, 2> spin_occupations;
     double entropy = 0.;
-    int active = 0;
     std::vector<std::array<double, 3>> xyz; ///< Positions [Bohr].
     std::vector<Shell> shells;
     std::vector<int> ao_shell;
@@ -116,12 +115,18 @@ struct GFN2::Evaluation
     linalg::RealMatrix& H0 = m.core_;
     struct Channel
     {
-        explicit Channel(linalg::RealMatrix& coefficients) : orbitals(coefficients) {}
+        Channel(linalg::RealMatrix& coefficients, const std::vector<double>& filling)
+            : orbitals(coefficients), weights(filling)
+        {
+        }
         linalg::RealMatrix& orbitals;
+        const std::vector<double>& weights;
+        int active = 0;
         linalg::RealMatrix fock, reference;
         linalg::RealVector energies;
     };
-    Channel alpha_channel{m.alpha_}, beta_channel{m.beta_};
+    Channel alpha_channel{m.alpha_, polarized() ? spin_occupations[0] : occupations};
+    Channel beta_channel{m.beta_, spin_occupations[1]};
     linalg::RealMatrix difference;
     std::vector<double> spin_shift;
     [[nodiscard]] bool polarized() const { return m.spin_scale_ != 0.; }
@@ -213,11 +218,13 @@ struct GFN2::Evaluation
     void unpack();
     void build_fock();
     void factor_overlap();
+    void fill(Channel& channel);
     void diagonalize(Channel& channel, int columns);
+    void diagonalize_channels(bool reference);
     template <bool Reverse = false, class Contract>
     void tiles(Contract contract) const;
     void predict(Channel& channel, int occupied);
-    void thermal_response();
+    void thermal_response(Channel& channel);
     void shift(bool trial);
     void update_density();
     [[nodiscard]] double residual_of_step() const;

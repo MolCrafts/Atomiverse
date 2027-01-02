@@ -17,9 +17,9 @@ void bind_gfn2(nb::module_& m)
     using cpu::semiempirical::GFN2;
     nb::class_<GFN2, cpu::Component> gfn2(
         m, "GFN2",
-        "Open shells at finite temperature use separate alpha and beta chemical potentials at spin_scale=0. "
+        "Open shells at finite temperature use separate alpha and beta chemical potentials. "
         "Set electronic_temperature [K] for molecular Helmholtz free energy and forces. Default: "
-        "H/B/C/N/O/F/P/S/Cl GFN2-xTB at 0 K. B and Cl require an isolated molecule without solvation "
+        "H/B/C/N/O/F/P/S/Cl/Br/I GFN2-xTB at 0 K. B, Cl, Br and I require an isolated molecule without solvation "
         "or spin polarization. Set multiplicity to one plus the number of unpaired electrons. "
         "Standalone calls supply neighbors. On a driver, register a NeighborList whose cutoff in run units "
         "covers every unwrapped molecular distance at every step, excluding skin. "
@@ -34,8 +34,7 @@ void bind_gfn2(nb::module_& m)
         .def_prop_ro("electronic_temperature", &GFN2::electronic_temperature, "Electronic temperature [K].")
         .def("set_spin_polarization", &GFN2::set_spin_polarization, nb::arg("scale"),
              "Replace the dimensionless shell spin coupling at fixed multiplicity. "
-             "Use 1 for full molecular spin polarization or 0 to share spatial orbitals. "
-             "Fermi filling requires zero scale.")
+             "Use 1 for full molecular spin polarization or 0 to share spatial orbitals.")
         .def(
             "last_dipole", [](const GFN2& method) { return to_vector_array(method.last_dipole()); },
             "Converged cluster dipole about the input origin [e·Bohr], x, y, z.")
@@ -67,8 +66,20 @@ void bind_gfn2(nb::module_& m)
     gfn2.def(
             "last_orbital_energies", [](const GFN2& method) { return to_vector_array(method.last_orbital_energies()); },
             "Ascending levels [eV], alpha for separate spin channels. Owned copy, empty without a result.")
+        .def(
+            "last_alpha_orbital_energies",
+            [](const GFN2& method) { return to_vector_array(method.last_alpha_orbital_energies()); },
+            "Ascending alpha levels [eV]. Owned copy, empty without a result.")
+        .def(
+            "last_beta_orbital_energies",
+            [](const GFN2& method) { return to_vector_array(method.last_beta_orbital_energies()); },
+            "Ascending beta levels [eV], equal to alpha for shared orbitals. Owned copy, empty without a result.")
         .def("last_homo_lumo_gap", &GFN2::last_homo_lumo_gap,
-             "Gap [eV] at the integer alpha count before smearing. NaN without a spectrum or frontier pair.");
+             "Gap [eV] at the integer alpha count before smearing. NaN without a spectrum or frontier pair.")
+        .def("last_alpha_homo_lumo_gap", &GFN2::last_alpha_homo_lumo_gap,
+             "Alpha gap [eV] before smearing. NaN without both alpha frontier levels.")
+        .def("last_beta_homo_lumo_gap", &GFN2::last_beta_homo_lumo_gap,
+             "Beta gap [eV] before smearing. NaN without both beta frontier levels.");
     bind_last_thermal(gfn2);
     gfn2.def(
             "last_alpha_occupations",

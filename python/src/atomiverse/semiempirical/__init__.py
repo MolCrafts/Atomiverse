@@ -12,6 +12,9 @@ For isolated H/C/N/O/F/P/S/Cl molecules, ``IPEA()`` defaults to a neutral
 singlet at 300 K. Enable ``set_compute_vip(True)`` and ``set_compute_vea(True)``
 for vertical ionization and signed electron affinity at fixed geometry.
 The energy, charges, forces and SCC diagnostics still describe the parent.
+Its ``last_orbital_energies()`` and ``last_homo_lumo_gap()`` use eV in every
+Frame. ``last_occupations()`` gives electrons per spatial orbital, summed
+over both spins. Both arrays are independent copies.
 For vibrational modes, pass the method to
 ``Hessian.set_evaluator``. The driver returns the Cartesian Hessian in eV/Å² and projected modes in cm⁻¹.
 
@@ -25,7 +28,7 @@ the same call. It returns the total energy [Hartree], ``converged`` and ``iterat
 an ``EnergyResult``, which for the NDDO methods also has the terms of ``AM1Result``.
 ``calc_forces(frame)`` also writes the forces and returns them as an
 (N, 3) array. ``last_energy()``, ``last_charges()`` and the further ``last_*()``
-methods read the last evaluation back, energies in the units of its frame.
+methods read the last evaluation back, with total energy in Frame units.
 Mounted with ``set_evaluator`` on a driver, a method computes forces when the
 driver needs them: ``MD.set_evaluator`` gives semiempirical Born-Oppenheimer
 molecular dynamics (the electrons re-converged at every geometry the nuclei

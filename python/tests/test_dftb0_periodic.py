@@ -186,9 +186,9 @@ def _water(copies=1, wrapped=False):
     return f
 
 
-def _method(case, temperature=0.0):
+def _method(case, temperature=0.0, sk_set=s.DftbSkSet.mio):
     nx, center = MESHES[case]
-    method = s.DFTB0(boundary=s.DftbBoundary.lattice, electronic_temperature=temperature)
+    method = s.DFTB0(boundary=s.DftbBoundary.lattice, sk_set=sk_set, electronic_temperature=temperature)
     method.set_k_points(s.MonkhorstPack((nx, 1, 1), gamma_centered=center))
     return method
 
@@ -364,9 +364,12 @@ def test_launch_requires_list_coverage(cutoff):
         driver.run(frame)
 
 
-def test_thermal_mesh_units_and_reset():
+@pytest.mark.parametrize("table", [s.DftbSkSet.mio, s.DftbSkSet.threeob])
+def test_thermal_mesh_units_and_reset(table):
     frame = _water()
-    method = _method("fold3", 30000.0)
+    method = _method("fold3", 30000.0, table)
+    assert method.sk_set == table
+    assert method.electronic_temperature == 30000.0
     assert method.neighbor_cutoff == 0
     result = method.calc_energy(frame)
     assert result.converged

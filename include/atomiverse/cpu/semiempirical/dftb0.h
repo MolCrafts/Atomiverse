@@ -39,8 +39,7 @@ class DFTB0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::Ne
   public:
     /// @brief Construct a spin-unpolarized method.
     /// @param boundary Minimum-image molecule (default) or a three-dimensional lattice.
-    /// @param sk_set Slater–Koster parameters for either boundary. For a lattice,
-    ///        3ob-3-1 requires 0 K and mio-1-1 also supports thermal filling.
+    /// @param sk_set Slater–Koster parameters (mio-1-1 or 3ob-3-1) for either boundary.
     /// @param charge Molecular charge [e]. Positive removes electrons. A lattice must be neutral.
     /// @param electronic_temperature Electronic temperature [K]. At 0 K a lattice requires an even
     ///        electron count and a global gap above 1e-8 Hartree. At positive temperature

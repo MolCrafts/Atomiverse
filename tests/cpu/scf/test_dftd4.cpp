@@ -132,7 +132,7 @@ TEST(Dftd4, FixedChargeDispersionRespondsToBothAtomicCharges)
     std::vector<double> shift;
     // Positive charge contracts the reference polarizabilities. Each
     // positive shift weakens the attractive two-body dispersion energy.
-    for (const std::vector<int>& numbers : {std::vector{5, 17}, std::vector{15, 16}})
+    for (const std::vector<int>& numbers : {std::vector{5, 17}, std::vector{15, 16}, std::vector{35, 53}})
     {
         SCOPED_TRACE(testing::PrintToString(numbers));
         auto pair = [&](double first, double second) {
@@ -154,7 +154,7 @@ TEST(Dftd4, FixedChargeDispersionRejectsMissingGfn2References)
 {
     using namespace cpu::scf::internal;
     std::vector<double> shift;
-    for (int z : {10, 14, 35})
+    for (int z : {10, 14, 34, 52})
     {
         try
         {
@@ -164,7 +164,7 @@ TEST(Dftd4, FixedChargeDispersionRejectsMissingGfn2References)
         }
         catch (const std::runtime_error& e)
         {
-            EXPECT_NE(std::string(e.what()).find("GFN2 D4 requires H/B/C/N/O/F/P/S/Cl"), std::string::npos);
+            EXPECT_NE(std::string(e.what()).find("GFN2 D4 requires H/B/C/N/O/F/P/S/Cl/Br/I"), std::string::npos);
         }
     }
 }

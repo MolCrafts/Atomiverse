@@ -7,6 +7,8 @@ gfn2-xtb/neighbor-lists.md.inc
 
 gfn2-xtb/boron-and-chlorine.md.inc
 
+gfn2-xtb/bromine-and-iodine.md.inc
+
 gfn2-xtb/electronic-temperature.md.inc
 
 gfn2-xtb/orbital-spectrum.md.inc

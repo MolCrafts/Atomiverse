@@ -37,10 +37,10 @@ class CPCMX
     bool operator==(const CPCMX&) const = default;
 };
 
-/// @brief GFN2-xTB energy and analytic nuclear forces for H/B/C/N/O/F/P/S/Cl
+/// @brief GFN2-xTB energy and analytic nuclear forces for H/B/C/N/O/F/P/S/Cl/Br/I
 ///        (Bannwarth, Ehlert, Grimme, JCTC 2019).
 ///
-/// B and Cl require a cluster without a solvent fit or spin polarization.
+/// B, Cl, Br and I require a cluster without a solvent fit or spin polarization.
 /// Molecular Helmholtz free energy with Fermi occupations (integer at 0 K): STO-*n*G valence basis, CN'-shifted H⁰
 /// (double-exponential CN), shell-resolved isotropic SCC, on-site
 /// third-order, anisotropic electrostatics (charge–dipole, dipole–dipole,
@@ -77,7 +77,7 @@ class GFN2 : public cpu::Semiempirical,
     /// @param boundary Isolated cluster or neutral three-dimensional singlet lattice at Gamma.
     /// @param spin_scale Finite, dimensionless shell spin coupling. Zero shares spatial orbitals.
     /// @param electronic_temperature Electronic temperature [K]. Above 0.1 K, use
-    ///        Fermi filling at fixed alpha and beta counts on shared molecular orbitals.
+    ///        Fermi filling at fixed alpha and beta counts on shared or spin-polarized molecular orbitals.
     /// @throws std::invalid_argument for negative or nonfinite temperature, unsupported
     ///         thermal filling, invalid multiplicity or scale, or a lattice
     ///         with charge, unpaired electrons or nonzero spin coupling.
@@ -96,6 +96,25 @@ class GFN2 : public cpu::Semiempirical,
     /// @brief Level spacing at the integer alpha electron count before thermal smearing.
     /// @return Gap [eV], or NaN without a result or when either frontier level is absent.
     [[nodiscard]] double last_homo_lumo_gap() const;
+
+    /// @brief Converged alpha eigenvalues, including unoccupied levels.
+    /// @return Ascending levels [eV], empty without a result.
+    [[nodiscard]] std::span<const double> last_alpha_orbital_energies() const { return orbital_energies_; }
+
+    /// @brief Converged beta eigenvalues, equal to the alpha levels for shared orbitals.
+    /// @return Ascending levels [eV], empty without a result.
+    [[nodiscard]] std::span<const double> last_beta_orbital_energies() const
+    {
+        return spin_scale_ == 0. ? orbital_energies_ : beta_orbital_energies_;
+    }
+
+    /// @brief Level spacing at the integer alpha electron count before smearing.
+    /// @return Gap [eV], or NaN without both frontier levels.
+    [[nodiscard]] double last_alpha_homo_lumo_gap() const;
+
+    /// @brief Level spacing at the integer beta electron count before smearing.
+    /// @return Gap [eV], or NaN without both frontier levels.
+    [[nodiscard]] double last_beta_homo_lumo_gap() const;
 
     /// @brief Spin-summed occupations, by level index within each spin channel.
     /// @return Electrons per orbital [e], empty without a result.
@@ -124,7 +143,7 @@ class GFN2 : public cpu::Semiempirical,
     /// @brief Replace the collinear spin interaction without changing the multiplicity.
     /// @param scale Finite, dimensionless multiplier of the shell spin constants.
     ///        One gives the full interaction. Zero restores shared spatial orbitals.
-    /// @throws std::invalid_argument for a nonfinite scale or nonzero coupling on a lattice or with Fermi filling.
+    /// @throws std::invalid_argument for a nonfinite scale or nonzero coupling on a lattice.
     /// @throws std::logic_error if switching orbital layouts between build and destroy.
     void set_spin_polarization(double scale);
 

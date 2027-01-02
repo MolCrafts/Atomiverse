@@ -87,37 +87,10 @@ class DFTB3 : public cpu::Semiempirical,
               public ATV::semiempirical::SccControls
 {
   public:
-    /// @brief DFTB3.
-    /// @param sk_set Slater–Koster parameter set: ThreeOb as an isolated
-    ///        cluster, or MioSketch in its image sum. MioSketch with the 3ob
-    ///        \(U^{\mathrm d}\) mixes two sets and matches no published
-    ///        parameterization.
-    /// @param charge Net molecular charge [e]. Positive removes electrons.
-    /// @param multiplicity Spin multiplicity 2S+1, dimensionless.
-    explicit DFTB3(DftbSkSet sk_set, int charge = 0, int multiplicity = 1);
-
-    /// @brief Select a 3ob cluster or three-dimensional lattice with Ewald SCC.
-    /// @param sk_set Slater–Koster set.
-    /// @param boundary Spatial boundary. MioSketch only accepts lattice.
-    /// @param charge Net charge [e]. A ThreeOb cluster must retain a positive
-    ///        electron count within the basis capacity. A lattice requires zero.
-    /// @param multiplicity Spin multiplicity 2S+1, consistent with the electron count.
-    ///        A lattice requires a singlet.
-    DFTB3(DftbSkSet sk_set, DftbBoundary boundary, int charge = 0, int multiplicity = 1);
-
-    /// @return Net molecular charge [e].
-    [[nodiscard]] int charge() const { return charge_; }
-
-    /// @brief Use the published derivatives for a neutral restricted 3ob molecule.
-    /// @param sk_set ThreeOb parameter set.
-    /// @param electronic_temperature Fermi temperature [K], finite and nonnegative.
-    DFTB3(DftbSkSet sk_set, double electronic_temperature);
-
-    /// @brief Use Fermi occupations in every molecular SCC step.
-    /// @param sk_set ThreeOb parameter set.
-    /// @param boundary Must be cluster.
-    /// @param electronic_temperature Temperature [K]. At zero, degenerate frontier levels share electrons equally.
-    DFTB3(DftbSkSet sk_set, DftbBoundary boundary, double electronic_temperature);
+#include "dftb3/charge.inc"
+#include "dftb3/periodic.inc"
+#include "dftb3/spin.inc"
+#include "dftb3/third_order.inc"
 
     /// @return Electronic temperature [K], zero by default.
     [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
@@ -142,33 +115,6 @@ class DFTB3 : public cpu::Semiempirical,
     /// @brief Spatial boundary.
     /// @return Cluster or three-dimensional lattice.
     [[nodiscard]] DftbBoundary boundary() const;
-
-    /// @return Fixed spin multiplicity 2S+1.
-    [[nodiscard]] int multiplicity() const { return multiplicity_; }
-    /// @brief Set the on-site collinear spin interaction for a 3ob molecule.
-    /// @param w_ha Spin constants by element [Ha].
-    /// @param shell_resolved Use full shell matrices instead of the outer-shell diagonal.
-    void set_spin(std::vector<basis_data::DftbSpinConstant> w_ha, bool shell_resolved = false);
-    /// @return Supplied spin constants [Ha].
-    [[nodiscard]] const auto& spin_w_ha() const { return spin_w_ha_; }
-    /// @return Whether s and p spin populations are mixed separately.
-    [[nodiscard]] bool shell_resolved_spin() const { return shell_resolved_spin_; }
-    /// @return Atomic Mulliken alpha minus beta populations [e] in frame order.
-    [[nodiscard]] const std::vector<double>& last_mulliken_spin() const { return last_spin_; }
-
-    using Sampling = std::variant<ATV::electronic::MonkhorstPack, ATV::electronic::KPointList>;
-    /// @brief Set the Brillouin-zone quadrature for a periodic 3ob cell at zero temperature.
-    /// @param sampling Regular mesh or explicit fractional coordinates with nonnegative relative weights.
-    void set_k_points(Sampling sampling);
-    /// @return Configured sampling, defaulting to Γ alone.
-    [[nodiscard]] const Sampling& k_points() const;
-    /// @brief Select the cubic charge expansion independently of hydrogen damping.
-    /// @param order Full (default) or diagonal. For electron excess q, diagonal
-    ///        gives E3 = sum(U' q^3)/6 and a local potential U' q^2/2.
-    /// @throws std::invalid_argument for diagonal order with MioSketch.
-    void set_third_order(DftbThirdOrder order);
-    /// @return Selected cubic approximation.
-    [[nodiscard]] DftbThirdOrder third_order() const { return third_order_; }
 
     /// @brief Add geometry-only D3(BJ) energy, forces and lattice stress after 3ob charge convergence.
     /// @param d3 Damping and cutoff [Å] with the same boundary as the Hamiltonian,
@@ -240,15 +186,6 @@ class DFTB3 : public cpu::Semiempirical,
     /// @param frame Atomic numbers and positions in Frame units.
     void calc_forces(Frame& frame) override;
 
-    /// @brief Analytic mechanical stress of a periodic ThreeOb cell at fixed fractional k points.
-    /// @param frame Atomic numbers, positions and periodic cell in Frame units.
-    /// Replaces energy, gross charges and the extensive virial (stress times volume)
-    /// in Frame units. Leaves nuclear forces unchanged.
-    /// @return Minus the energy derivative with respect to strain per volume in
-    /// Frame pressure units (eV/Å³ for electronic), ordered xx, yy, zz, xy, xz, yz.
-    /// @throws std::invalid_argument for a cluster or MioSketch.
-    std::array<double, 6> calc_stress(Frame& frame);
-
     /// @brief Prepare 3ob matrices, force scratch and the nested SCC plan.
     /// @param ctx Driver frame and parent runtime.
     void build(const BuildContext& ctx) override;
@@ -299,6 +236,7 @@ class DFTB3 : public cpu::Semiempirical,
                    std::array<double, 6>* stress = nullptr);
     double molecular(Frame& frame, const std::array<double, 96>& derivatives, bool want_forces,
                      const LaunchContext* launch_ctx, std::array<double, 6>* stress = nullptr);
+    void set_temperature_(double kelvin);
     double electronic_temperature_ = 0;
     double internal_energy_ = 0;
     double entropy_ = 0;

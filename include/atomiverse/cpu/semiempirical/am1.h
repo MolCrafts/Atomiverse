@@ -31,7 +31,7 @@ class AM1 : public NddoMethod, public cpu::QmEvaluator
     /// @brief AM1 for one charge and spin state.
     /// @param charge Total molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1. Values above one select
-    /// standalone UHF with a density tolerance capped at 1e-13.
+    /// UHF both alone and in a driver, with a density tolerance capped at 1e-13.
     /// @param sto6g Select STO-6G conventions in place of analytic Slater
     /// overlaps.
     explicit AM1(int charge = 0, int multiplicity = 1, bool sto6g = false);
@@ -111,7 +111,6 @@ class AM1 : public NddoMethod, public cpu::QmEvaluator
     void publish(cpu::Frame& frame, bool forces_requested, bool accumulate) override;
 
   private:
-    void validate_nested_() const override;
     bool sto6g_;
 };
 

@@ -1,9 +1,10 @@
 /// @file tests/cpu/semiempirical/test_gfn0_orbitals.cpp
-/// @brief GFN0 spin counts, occupations and thermal results.
+/// @brief GFN0 orbital energies, spin counts, occupations and thermal results.
 
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <span>
 
 #include <gtest/gtest.h>
 
@@ -19,6 +20,40 @@ using namespace ATV;
 using namespace ATV::cpu::semiempirical;
 
 namespace qm = atv_test::semiempirical;
+
+namespace
+{
+// xtb 6.8.0 (103e542), xtbout.json orbital energies and HOMO-LUMO gap [eV].
+void expect_spectrum(const GFN0& method, std::span<const double> levels, double gap)
+{
+    const auto actual = method.last_orbital_energies();
+    ASSERT_EQ(actual.size(), levels.size());
+    ASSERT_EQ(actual.size(), method.last_occupations().size());
+    EXPECT_TRUE(std::ranges::is_sorted(actual));
+    for (std::size_t i = 0; i < levels.size(); ++i)
+        EXPECT_NEAR(actual[i], levels[i], 1e-4) << "orbital " << i;
+    EXPECT_NEAR(method.last_homo_lumo_gap(), gap, 1e-4);
+}
+} // namespace
+
+TEST(GFN0, LaunchGivesFiniteNegativeWaterEnergy)
+{
+    auto f = qm::make_water();
+    f.box = {};
+    cpu::FramePairs pairs(f, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
+    GFN0 gfn0;
+    gfn0.build({ctx, f});
+    gfn0.launch({ctx, f, 0, 0});
+    EXPECT_TRUE(std::isfinite(gfn0.last_energy()));
+    EXPECT_LT(gfn0.last_energy(), 0.0);
+    // xtb 6.8.0, qm::make_water() in Å, --gfn 0 --etemp 0 --grad --json --acc 1.
+    constexpr double levels[] = {-19.19663110, -15.28131995, -13.17697621, -11.69249741,
+                                 -5.56875024,  -2.55236365,  6.16933605,   8.22154192};
+    expect_spectrum(gfn0, levels, 6.12374717);
+    // xTB 6.8.0, h2o_gfn0_offeq_grad, xtbout.json partial charges.
+    EXPECT_NEAR(f.span(kAtom_charge)[0], -0.70179664, 1e-7);
+}
 
 TEST(GFN0, LaunchRejectsInvalidOccupation)
 {
@@ -84,11 +119,23 @@ TEST(GFN0, ConstructorValidatesElectronicTemperature)
         EXPECT_THROW(GFN0(0, 1, t), std::invalid_argument);
 }
 
+TEST(GFN0, LastHomoLumoGapIsUndefinedForAFullAlphaShell)
+{
+    // Four alpha electrons fill all four spatial levels of high-spin H2(2-).
+    auto hydrogen = qm::make_h2();
+    GFN0 method(-2, 5);
+    method.calc_energy(hydrogen);
+    ASSERT_EQ(method.last_orbital_energies().size(), 4u);
+    EXPECT_TRUE(std::isnan(method.last_homo_lumo_gap()));
+}
+
 TEST(GFN0, CalcEnergyKeepsSpinAndClearsThermalResultsAfterFailure)
 {
     auto hydrogen = qm::make_h2(3.);
     GFN0 ion(1, 2, 4000);
     ion.calc_energy(hydrogen);
+    ASSERT_EQ(ion.last_orbital_energies().size(), 4u);
+    ASSERT_TRUE(std::isfinite(ion.last_homo_lumo_gap()));
     ASSERT_EQ(ion.last_occupations().size(), 4u);
     EXPECT_NEAR(ion.last_electron_count(), 1., 1e-12);
     EXPECT_GT(ion.last_entropy(), 0);
@@ -100,6 +147,8 @@ TEST(GFN0, CalcEnergyKeepsSpinAndClearsThermalResultsAfterFailure)
     neon.span(kAtom_tag)[0] = 1;
     neon.span(kAtom_atomic_number)[0] = 10;
     qm::expect_throw_has<std::runtime_error>([&] { ion.calc_energy(neon); }, {"unsupported element Z=10"});
+    EXPECT_TRUE(ion.last_orbital_energies().empty());
+    EXPECT_TRUE(std::isnan(ion.last_homo_lumo_gap()));
     EXPECT_TRUE(ion.last_occupations().empty());
     EXPECT_TRUE(std::isnan(ion.last_internal_energy()));
     EXPECT_EQ(ion.last_entropy(), 0.);
@@ -115,6 +164,11 @@ TEST(GFN0, LaunchGivesFractionalOccupationsAndFreeEnergyGradient)
     // Eight decimals of f give < 1e-5 kB rounding uncertainty including the tails.
     constexpr double xyz[][3] = {{0.73, 0.71, 0.02}, {-0.73, 0.71, 0}, {-0.73, -0.71, 0}, {0.73, -0.71, 0},
                                  {1.51, 1.47, 0},    {-1.51, 1.47, 0}, {-1.51, -1.47, 0}, {1.51, -1.47, 0}};
+    // The same levels at both temperatures have different occupations.
+    constexpr double levels[] = {-17.47252743, -16.41562120, -16.32857799, -15.60903722, -15.47154147, -13.78903399,
+                                 -13.48004555, -13.19777979, -13.04486014, -9.95068652,  -9.58786701,  -5.33774456,
+                                 -3.56779622,  -3.26629948,  -3.24019896,  -2.44938777,  0.41861485,   1.34778761,
+                                 2.20597379,   3.59283608,   4.92874363,   9.43881616,   9.85416184,   21.47946640};
     constexpr double charge[] = {-0.08093649, -0.08090873, -0.08095835, -0.08090887,
                                  0.08092525,  0.08092434,  0.08093859,  0.08092427};
     struct Reference
@@ -171,6 +225,7 @@ TEST(GFN0, LaunchGivesFractionalOccupationsAndFreeEnergyGradient)
         for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
             std::fill_n(frame.span(key).data(), 8, 0.);
         method.launch({ctx, frame, 0, 0, true});
+        expect_spectrum(method, levels, 0.36281952);
         ASSERT_EQ(method.last_occupations().size(), 24u);
         for (int i = 0; i < 24; ++i)
             EXPECT_NEAR(method.last_occupations()[i], ref.occupations[i], 1e-5);
@@ -195,6 +250,11 @@ TEST(GFN0, LaunchGivesFractionalOccupationsAndFreeEnergyGradient)
     GFN0 cation(1, 2, 4000);
     cation.build({ctx, frame});
     cation.launch({ctx, frame, 0, 0, false});
+    constexpr double ion_levels[] = {-17.49984635, -16.45464842, -16.36817788, -15.65567404, -15.52406156, -13.82783120,
+                                     -13.51797280, -13.23866741, -13.08499431, -9.97867391,  -9.61483397,  -5.35276334,
+                                     -3.61635136,  -3.31339940,  -3.28723089,  -2.49267747,  0.41467913,   1.34264459,
+                                     2.20576447,   3.60166066,   4.94348071,   9.47201777,   9.88900594,   21.54468367};
+    expect_spectrum(cation, ion_levels, 0.36383994);
     ASSERT_EQ(cation.last_occupations().size(), 24u);
     EXPECT_NEAR(cation.last_occupations()[9], 0.64247839, 1e-5);
     EXPECT_NEAR(cation.last_occupations()[10], 0.37582777, 1e-5);

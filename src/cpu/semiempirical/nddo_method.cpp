@@ -146,7 +146,6 @@ double NddoMethod::last_scc_residual() const
 
 void NddoMethod::build_on(cpu::Runtime& rt)
 {
-    validate_nested_();
     cpu::Driver<ATV::nddo::Phase>::build_on(rt);
     host_runtime_ = &rt;
 }
@@ -168,7 +167,6 @@ BigInt NddoMethod::run_nested_erased(cpu::Context& ctx, cpu::Frame& frame, BigIn
 
 void NddoMethod::publish_in_context_(const cpu::LaunchContext& ctx, bool accumulate, int budget)
 {
-    validate_nested_();
     if (!workspace_)
         throw std::logic_error("NddoMethod: cannot solve with a moved-from method");
     cpu::Runtime* const host = ctx.runtime.exec.runtime;

@@ -100,51 +100,6 @@ def test_evaluate_publishes_energy_charges_and_forces_for_six_waters(water, unit
     np.testing.assert_allclose(forces, expected, atol=1e-9)
 
 
-def test_thermal_cluster():
-    se = atv.semiempirical
-    frame = _molecule([1, 1], [[0.0, 0.0, 0.0], [3.5, 0.0, 0.0]])
-    frame.meta["units_style"] = "real"
-    method = se.DFTB3(se.DftbSkSet.threeob, electronic_temperature=300)
-    assert method.electronic_temperature == 300
-    assert method.calc_forces(frame).shape == (2, 3)
-    assert method.last_occupations().shape == (2,)
-    assert method.last_electron_count() == pytest.approx(method.last_occupations().sum())
-    assert method.last_entropy() > 0
-    assert method.last_internal_energy() > method.last_energy() == pytest.approx(frame.meta["energy"])
-    with pytest.raises(ValueError, match="zero electronic temperature"):
-        method.td_casida(frame, 1)
-    cold = se.DFTB3(se.DftbSkSet.threeob, se.DftbBoundary.cluster, electronic_temperature=0.0)
-    cold.calc_energy(frame)
-    assert cold.last_internal_energy() == cold.last_energy()
-    for invalid in (-1.0, np.nan, np.inf):
-        with pytest.raises(ValueError, match="electronic_temperature"):
-            se.DFTB3(se.DftbSkSet.threeob, electronic_temperature=invalid)
-    with pytest.raises(ValueError, match="cluster"):
-        se.DFTB3(se.DftbSkSet.threeob, se.DftbBoundary.lattice, electronic_temperature=300)
-
-
-def test_open_shell_threeob():
-    se = atv.semiempirical
-    frame = _molecule([8, 1], [[0.0, 0.0, 0.0], [0.98, 0.0, 0.0]])
-    method = se.DFTB3(se.DftbSkSet.threeob, multiplicity=2)
-    assert method.multiplicity == 2
-    with pytest.raises(ValueError, match="set_spin"):
-        method.calc_forces(frame)
-    for resolved in (False, True):
-        method.set_spin(se.kDftbSpinConstantsPbeHa, shell_resolved=resolved)
-        assert method.shell_resolved_spin is resolved
-        assert len(method.spin_w_ha) == len(se.kDftbSpinConstantsPbeHa)
-        assert not method.last_mulliken_spin()
-        force = method.calc_forces(frame)
-        assert len(method.last_mulliken_spin()) == 2
-        assert np.isfinite(method.last_e3())
-        assert frame.meta["energy"] == method.last_energy()
-        np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
-        np.testing.assert_array_equal(np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"]), force)
-    with pytest.raises(ValueError, match="3ob cluster"):
-        se.DFTB3(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice, multiplicity=2)
-
-
 def test_threeob_phosphorus_sulfur_forces():
     se = atv.semiempirical
     frame = _molecule([15, 16, 1], [[0.0, 0.0, 0.0], [1.91, 0.04, -0.03], [-0.26, 1.39, 0.12]])

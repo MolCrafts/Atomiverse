@@ -33,7 +33,7 @@ const Gfn2ElementRow& element_row(int z, DftbBoundary boundary)
         return row;
     }
     throw std::runtime_error("GFN2: unsupported element Z=" + std::to_string(z) +
-                             " (static tables cover H/B/C/N/O/F/P/S/Cl)");
+                             " (static tables cover H/B/C/N/O/F/P/S/Cl/Br/I)");
 }
 
 int n_ao_of(const Gfn2ElementRow& e)
@@ -183,7 +183,8 @@ void GFN2::Evaluation::assign_basis()
         spin_occupations[1][U(i)] = i < n_paired ? 1. : 0.;
         occupations[U(i)] = spin_occupations[0][U(i)] + spin_occupations[1][U(i)];
     }
-    active = n_occ;
+    alpha_channel.active = n_occ;
+    beta_channel.active = n_paired;
 
     for (int a = 0; a < n_at; ++a)
     {
