@@ -431,6 +431,9 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb0.cpp
         src/cpu/semiempirical/dftb0_lattice.cpp
         src/cpu/semiempirical/gfn0.cpp
+        src/cpu/semiempirical/gfn0_elements.cpp
+        src/cpu/semiempirical/gfn0_neighbors.cpp
+        src/cpu/semiempirical/gfn0_orbitals.cpp
         src/cpu/semiempirical/dftb_3ob_sk.cpp
         src/cpu/semiempirical/dftb3_3ob.cpp
         src/cpu/semiempirical/dftb3_3ob_density.cpp

@@ -1,0 +1,202 @@
+/// @file tests/cpu/semiempirical/test_gfn0_orbitals.cpp
+/// @brief GFN0 spin counts, occupations and thermal results.
+
+#include <algorithm>
+#include <cmath>
+#include <limits>
+
+#include <gtest/gtest.h>
+
+#include "atomiverse/core/frame_schema.h"
+#include "atomiverse/core/unit_constants.h"
+#include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/semiempirical/gfn0.h"
+
+#include "cpu/semiempirical/qm_molecule_helpers.h"
+
+using namespace ATV;
+using namespace ATV::cpu::semiempirical;
+
+namespace qm = atv_test::semiempirical;
+
+TEST(GFN0, LaunchRejectsInvalidOccupation)
+{
+    auto f = qm::make_water();
+    f.box = {};
+    cpu::FramePairs pairs(f, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
+    for (int charge : {1, 8, -10})
+    {
+        GFN0 gfn0{charge};
+        gfn0.build({ctx, f});
+        qm::expect_throw_has<std::runtime_error>([&] { gfn0.launch({ctx, f, 0, 0}); },
+                                                 {charge == -10 ? "basis" : "electron count"});
+    }
+}
+
+TEST(GFN0, ConstructorValidatesMultiplicity)
+{
+    EXPECT_EQ(GFN0().multiplicity(), 1);
+    const GFN0 cation(1, 2);
+    EXPECT_EQ(cation.charge(), 1);
+    EXPECT_EQ(cation.multiplicity(), 2);
+    EXPECT_THROW(GFN0(0, 0), std::invalid_argument);
+    EXPECT_THROW(GFN0(0, std::numeric_limits<int>::min()), std::invalid_argument);
+}
+
+TEST(GFN0, LaunchRejectsIncompatibleSpinAndExtremeCharge)
+{
+    auto water = qm::make_water();
+    water.box = {};
+    cpu::FramePairs pairs(water, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
+    for (int multiplicity : {2, 11, std::numeric_limits<int>::max()})
+    {
+        GFN0 method(0, multiplicity);
+        method.build({ctx, water});
+        qm::expect_throw_has<std::runtime_error>([&] { method.launch({ctx, water, 0, 0}); }, {"electron count"});
+    }
+    GFN0 excess(std::numeric_limits<int>::min(), 3);
+    excess.build({ctx, water});
+    qm::expect_throw_has<std::runtime_error>([&] { excess.launch({ctx, water, 0, 0}); }, {"basis"});
+}
+
+TEST(GFN0, LaunchGivesOneElectronEnergyAndForce)
+{
+    // xTB 6.8.0, H2+ along x at 0.74 Å, --gfn 0 --uhf 1 --chrg 1 --etemp 0 --grad --acc 1.0.
+    // gradient: SCF energy [Eh] and first H x derivative [Eh/bohr]. No paired columns.
+    auto f = qm::make_h2();
+    f.box = {};
+    cpu::FramePairs pairs(f, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
+    GFN0 ion(1, 2);
+    ion.build({ctx, f});
+    ion.launch({ctx, f, 0, 0});
+    EXPECT_NEAR(ion.last_energy(), 1.01505561114 * 27.211386245988, 1e-4);
+    EXPECT_NEAR(f.span(kAtom_fx)[0], -0.15112284222461 * 27.211386245988 * 1.8897261245650618, 1e-3);
+}
+
+TEST(GFN0, ConstructorValidatesElectronicTemperature)
+{
+    EXPECT_EQ(GFN0().electronic_temperature(), 0.);
+    for (double t : {-1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
+        EXPECT_THROW(GFN0(0, 1, t), std::invalid_argument);
+}
+
+TEST(GFN0, CalcEnergyKeepsSpinAndClearsThermalResultsAfterFailure)
+{
+    auto hydrogen = qm::make_h2(3.);
+    GFN0 ion(1, 2, 4000);
+    ion.calc_energy(hydrogen);
+    ASSERT_EQ(ion.last_occupations().size(), 4u);
+    EXPECT_NEAR(ion.last_electron_count(), 1., 1e-12);
+    EXPECT_GT(ion.last_entropy(), 0);
+    EXPECT_LT(ion.last_occupations()[0], 1.);
+    EXPECT_GT(ion.last_occupations()[1], 0.);
+    EXPECT_LT(ion.last_energy(), ion.last_internal_energy());
+
+    cpu::Frame neon(1);
+    neon.span(kAtom_tag)[0] = 1;
+    neon.span(kAtom_atomic_number)[0] = 10;
+    qm::expect_throw_has<std::runtime_error>([&] { ion.calc_energy(neon); }, {"unsupported element Z=10"});
+    EXPECT_TRUE(ion.last_occupations().empty());
+    EXPECT_TRUE(std::isnan(ion.last_internal_energy()));
+    EXPECT_EQ(ion.last_entropy(), 0.);
+}
+
+TEST(GFN0, LaunchGivesFractionalOccupationsAndFreeEnergyGradient)
+{
+    // xtb 6.8.0 (103e542), distorted singlet cyclobutadiene in Å below, gap 0.36282 eV.
+    // --gfn 0 --etemp T --grad --json --acc 1.0. Total energy [Eh] from stdout,
+    // Cartesian derivatives [Eh/bohr] from gradient, charges and occupations [e] from xtbout.json.
+    // S/kB = -2 sum[p ln p + (1-p) ln(1-p)] for p = f/2 from each printed occupation f.
+    // U = F + TS, with the fitted kB = 3.166808578545117e-6 Eh/K.
+    // Eight decimals of f give < 1e-5 kB rounding uncertainty including the tails.
+    constexpr double xyz[][3] = {{0.73, 0.71, 0.02}, {-0.73, 0.71, 0}, {-0.73, -0.71, 0}, {0.73, -0.71, 0},
+                                 {1.51, 1.47, 0},    {-1.51, 1.47, 0}, {-1.51, -1.47, 0}, {1.51, -1.47, 0}};
+    constexpr double charge[] = {-0.08093649, -0.08090873, -0.08095835, -0.08090887,
+                                 0.08092525,  0.08092434,  0.08093859,  0.08092427};
+    struct Reference
+    {
+        double kelvin, energy, entropy, internal;
+        double occupations[24];
+        double gradient[8][3];
+    };
+    constexpr Reference cases[] = {
+        {1200,
+         -10.480553575874,
+         1.67342062,
+         -10.47419430,
+         {2, 2, 2, 2, 2, 2, 2, 2, 2, 1.70499180, 0.29500820},
+         {{-0.05290930028, 0.04465227855, 0.00221418040},
+          {0.05280836453, 0.04475178721, -0.00042769453},
+          {0.05283750863, -0.04471133571, 0.00053144648},
+          {-0.05280064661, -0.04475992069, -0.00177717761},
+          {0.00779819437, 0.00578156920, -0.00068661633},
+          {-0.00773709651, 0.00571906056, -0.00001227414},
+          {-0.00773596631, -0.00571715771, 0.00017284349},
+          {0.00773894218, -0.00571628141, -0.00001470777}}},
+        {4000,
+         -10.501653769274,
+         2.64215570,
+         -10.46818496,
+         {2, 1.99999999, 1.99999999, 1.99999991, 1.99999987, 1.99998277, 1.99995778, 1.99990425, 1.99985079, 1.25738622,
+          0.74291315, 0.00000522, 0.00000003, 0.00000001, 0.00000001},
+         {{-0.01509108232, 0.00344544792, 0.00206342559},
+          {0.01501844224, 0.00351520492, -0.00087760045},
+          {0.01501697466, -0.00350711647, 0.00053115901},
+          {-0.01500982595, -0.00351905463, -0.00118776343},
+          {0.00780067798, 0.00578113585, -0.00065488476},
+          {-0.00773671959, 0.00571938760, -0.00003122765},
+          {-0.00773760947, -0.00571800357, 0.00016196738},
+          {0.00773914244, -0.00571700162, -0.00000507569}}}};
+    cpu::Frame frame(8);
+    for (int i = 0; i < 8; ++i)
+    {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_atomic_number)[i] = i < 4 ? 6 : 1;
+        int axis = 0;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            frame.span(key)[i] = static_cast<StorageReal>(xyz[i][axis++]);
+    }
+    frame.box = {};
+    cpu::FramePairs pairs(frame, 22., cpu::NeighborListMode::Full);
+    auto& ctx = pairs.context().runtime;
+    for (const auto& ref : cases)
+    {
+        SCOPED_TRACE(ref.kelvin);
+        GFN0 method(0, 1, ref.kelvin);
+        method.build({ctx, frame});
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            std::fill_n(frame.span(key).data(), 8, 0.);
+        method.launch({ctx, frame, 0, 0, true});
+        ASSERT_EQ(method.last_occupations().size(), 24u);
+        for (int i = 0; i < 24; ++i)
+            EXPECT_NEAR(method.last_occupations()[i], ref.occupations[i], 1e-5);
+        EXPECT_NEAR(method.last_entropy(), ref.entropy, 1e-5);
+        EXPECT_NEAR(method.last_internal_energy(), ref.internal * units::kHartreeInEv, 1e-4);
+        EXPECT_NEAR(method.last_electron_count(), 20., 1e-12);
+        EXPECT_NEAR(method.last_energy(), ref.energy * units::kHartreeInEv, 1e-4);
+        for (int i = 0; i < 8; ++i)
+        {
+            EXPECT_NEAR(frame.span(kAtom_charge)[i], charge[i], 1e-4);
+            int axis = 0;
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            {
+                const double force = -ref.gradient[i][axis++] * units::kHartreePerBohrInEvPerAngstrom;
+                EXPECT_NEAR(frame.span(key)[i], force, 1e-3);
+            }
+        }
+    }
+
+    // Same geometry, xtb 6.8.0 --gfn 0 --chrg 1 --uhf 1 --etemp 4000 --acc 1 --grad --json.
+    // The two different Fermi levels in this doublet change both frontier occupations.
+    GFN0 cation(1, 2, 4000);
+    cation.build({ctx, frame});
+    cation.launch({ctx, frame, 0, 0, false});
+    ASSERT_EQ(cation.last_occupations().size(), 24u);
+    EXPECT_NEAR(cation.last_occupations()[9], 0.64247839, 1e-5);
+    EXPECT_NEAR(cation.last_occupations()[10], 0.37582777, 1e-5);
+    EXPECT_NEAR(cation.last_energy(), -8.764896919753 * units::kHartreeInEv, 1e-4);
+}
