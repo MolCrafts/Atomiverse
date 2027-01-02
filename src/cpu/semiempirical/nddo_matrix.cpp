@@ -83,6 +83,28 @@ void NDDODiagonalizer::build(int n)
 void NDDODiagonalizer::diagonalize_packed(const std::vector<double>& packed,
                                           std::vector<double>& coefficients_row_major)
 {
+    solve_packed_(packed, 'V', eigenvalues_);
+    publish_row_major_(coefficients_row_major);
+    has_orbitals_ = true;
+}
+
+double NDDODiagonalizer::spectrum_packed(const std::vector<double>& packed, int occupied, int electrons_per_level,
+                                         std::vector<double>& energies, std::vector<double>& occupations)
+{
+    if (occupied < 0 || occupied > n_ || (electrons_per_level != 1 && electrons_per_level != 2))
+        throw std::invalid_argument("NDDO invalid orbital filling");
+    // Orthogonal reduction preserves all roots of the physical Fock matrix.
+    // The values-only solve omits eigenvector back-transformation and transposition.
+    solve_packed_(packed, 'N', energies);
+    occupations.assign(energies.size(), 0.0);
+    std::fill_n(occupations.begin(), occupied, electrons_per_level);
+    if (occupied == 0 || occupied == n_)
+        return std::numeric_limits<double>::quiet_NaN();
+    return energies[occupied] - energies[occupied - 1];
+}
+
+void NDDODiagonalizer::solve_packed_(const std::vector<double>& packed, char job, std::vector<double>& energies)
+{
     if (n_ <= 0)
         throw std::runtime_error("NDDO diagonalizer used before build");
     validate_packed(n_, packed);
@@ -91,22 +113,22 @@ void NDDODiagonalizer::diagonalize_packed(const std::vector<double>& packed,
         if (!std::isfinite(value))
             throw std::runtime_error("NDDO non-finite Fock matrix");
     }
+    has_orbitals_ = false;
     NDDOMatrixBuilder{}.packed_to_dense(packed, n_, matrix_);
+    energies.resize(static_cast<std::size_t>(n_));
     const auto n = static_cast<xt::blas_index_t>(n_);
     // The algorithm, layout, triangle and queried workspace sizes of xt::linalg::eigh, without its
     // copies of the matrix and the workspace in every iteration.
-    const int info = cxxlapack::syevd<xt::blas_index_t>('V', 'L', n, matrix_.data(), n, eigenvalues_.data(),
-                                                        work_.data(), static_cast<xt::blas_index_t>(work_.size()),
-                                                        iwork_.data(), static_cast<xt::blas_index_t>(iwork_.size()));
+    const int info = cxxlapack::syevd<xt::blas_index_t>(job, 'L', n, matrix_.data(), n, energies.data(), work_.data(),
+                                                        static_cast<xt::blas_index_t>(work_.size()), iwork_.data(),
+                                                        static_cast<xt::blas_index_t>(iwork_.size()));
     if (info != 0)
         throw std::runtime_error("NDDO syevd failed, info=" + std::to_string(info));
-    for (double value : eigenvalues_)
+    for (double value : energies)
     {
         if (!std::isfinite(value))
             throw std::runtime_error("NDDO non-finite orbital energy");
     }
-    has_orbitals_ = true;
-    publish_row_major_(coefficients_row_major);
 }
 
 void NDDODiagonalizer::publish_row_major_(std::vector<double>& coefficients_row_major) const

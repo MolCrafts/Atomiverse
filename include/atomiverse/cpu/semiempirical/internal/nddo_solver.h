@@ -85,6 +85,11 @@ class NDDOSolver : public ATV::semiempirical::NddoControls
     /// published residuals. Throws for non-finite energy or missing parameters.
     void scf_check();
 
+    /// @brief Diagonalize the accepted F(P) after any force relaxation.
+    void compute_orbitals();
+    /// @brief Withdraw the current result without losing the accepted density.
+    void invalidate_result() noexcept;
+
     /// @brief Accept current converged density as the next normal solve's guess.
     /// Called only after the complete method operation succeeds; initial-force
     /// preparation and rejected or exploratory trials must not call this.

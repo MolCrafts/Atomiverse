@@ -176,7 +176,7 @@ semiempirical.gfn0-forces,cpu,768 atoms,,,,xtb,,2.83,,2026-12-27
 semiempirical.gfn1,cuda,528 atoms,,,,xtb,,2.13,,2026-12-28
 semiempirical.ipea-forces,cpu,768 atoms,,,,xtb 6.8.0,,7.12,,2026-12-27
 semiempirical.ipea-hessian,cpu,,1,,,xtb 6.8.0,,1.65,,2026-12-27
-semiempirical.nddo-forces-cold,cpu,384 atoms,,,,MOPAC,,3.09,,2026-12-28
+semiempirical.nddo-forces-cold,cpu,128 distorted waters (384 atoms) AM1,1,AMD EPYC 9965 192-Core Processor,1.86786,MOPAC 23.2.5,6.92764,3.71,314c61859,2027-01-02
 semiempirical.nddo-forces-cold,cuda,384 atoms,,,,MOPAC,,4.79,,2026-12-28
 semiempirical.xtb-bomd,cpu,,,,,xtb,,1.08,,2026-12-27
 vibration.hessian-lj,cuda,"1,000 atoms",,,,OpenMM,,54.83,,2026-12-27

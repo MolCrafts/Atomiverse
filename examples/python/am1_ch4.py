@@ -103,6 +103,12 @@ def main() -> int:
     # while the frame column is StorageReal and is single precision on an
     # ATV_REAL_STORAGE=float wheel.
     charges = method.last_charges()
+    result = method.last_result()
+    levels = result.orbital_energies_ev
+    occupations = result.occupations
+    print("Orbital energies [eV]", levels)
+    print("Occupations [e]", occupations)
+    print(f"HOMO-LUMO gap     {result.homo_lumo_gap_ev:14.6f} eV")
 
     print(f"converged        : in {method.last_scc_iterations()} iterations")
     print(f"total energy     : {energy_ev:14.6f} eV")
@@ -113,6 +119,8 @@ def main() -> int:
     print(f"  sum {charges.sum():+.3e}")
 
     failures: list[str] = []
+    if occupations.sum() != 8 or levels.shape != (8,) or not np.isfinite(result.homo_lumo_gap_ev):
+        failures.append("Expected eight valence electrons and a finite gap in the eight methane orbitals")
     if not np.isfinite(energy_ev):
         failures.append(f"total energy is not finite: {energy_ev!r} eV")
     if not abs(charges.sum()) < _TOL_NEUTRALITY:
