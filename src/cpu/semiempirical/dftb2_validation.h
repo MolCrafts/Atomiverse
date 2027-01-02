@@ -2,9 +2,6 @@
 /// @brief Coordinate and derivative checks before DFTB2 evaluation.
 #pragma once
 
-#include <algorithm>
-#include <array>
-#include <cmath>
 #include <stdexcept>
 
 #include "atomiverse/core/frame_schema.h"

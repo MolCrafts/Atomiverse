@@ -6,8 +6,7 @@
 #include <array>
 #include <cstddef>
 #include <numeric>
-
-#include "atomiverse/core/frame_schema.h"
+#include <vector>
 
 namespace ATV::cpu::semiempirical
 {

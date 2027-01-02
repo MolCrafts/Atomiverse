@@ -682,6 +682,10 @@ class DFTB2 : public cpu::Semiempirical,
     /// Solves @p frame, which is in the electronic unit profile. A cluster is made whole meanwhile.
     void compute(Frame& frame, bool forces, bool stress, bool history_step, const LaunchContext* mounted);
     class PredictorStep;
+    /// @p neighbors holds the molecular pairs and is null for a lattice.
+    void finish_charges(const Frame& frame, const PairList* neighbors);
+    void finish_filling(bool multi_k);
+    class PredictorStep;
     void finish_charges(const Frame& frame, bool lattice_bc);
     void finish_filling(bool multi_k);
     void publish(Frame& frame, bool forces, bool stress, bool accumulate);

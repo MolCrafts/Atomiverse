@@ -3,10 +3,8 @@
 #pragma once
 
 #include <optional>
-#include <stdexcept>
 
 #include "atomiverse/cpu/component/neighbor_protocol.h"
-#include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 
 namespace ATV::cpu::semiempirical::internal::dftb2

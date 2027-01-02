@@ -2,7 +2,6 @@
 /// @brief Invalidation and unit tracking for stored DFTB2 results.
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "dftb2_workspace.h"
-#include "result_units.h"
 
 namespace ATV::cpu::semiempirical
 {
