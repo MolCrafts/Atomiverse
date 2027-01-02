@@ -111,3 +111,14 @@ def test_constructor_rejects_invalid_input(args):
 def test_z_center_rejects_out_of_range(index):
     with pytest.raises(IndexError):
         SpeciesDensityProfile([7], 4, 2, 10).z_center(index)
+
+
+@pytest.mark.parametrize("z,z_max,message", [(np.nan, 10, "finite.*z"), (3.0, 1e308, "bin volume")])
+def test_run_rejects_invalid_planar_sample(sim, z, z_max, message):
+    profile = SpeciesDensityProfile([7], 1, 2, z_max)
+    sim.set_observer(profile)
+    with pytest.raises(ValueError, match=rf"SpeciesDensityProfile.*{message}"):
+        sim.run(slab(10, z), 1)
+    assert profile.n_samples == 0
+    assert profile.binned_counts == [0]
+    assert profile.density == profile.mean_density == [[0.0]]

@@ -68,6 +68,8 @@ class PotentialProfile : public Observer
                                         "width is finite and positive");
         }
         q_bin_.assign(static_cast<std::size_t>(n_bins_), 0.0);
+        next_field_.resize(q_bin_.size());
+        next_psi_.resize(q_bin_.size());
         rho_.assign(static_cast<std::size_t>(n_bins_), 0.0);
         field_.assign(static_cast<std::size_t>(n_bins_), 0.0);
         psi_.assign(static_cast<std::size_t>(n_bins_), 0.0);
@@ -85,7 +87,8 @@ class PotentialProfile : public Observer
 
     /// @brief Bin charges, integrate planar Poisson, publish profiles.
     /// @param ctx Launch context (frame + optional domain decomposition).
-    /// @throws std::invalid_argument if the box lacks a finite, positive xy area.
+    /// @throws std::invalid_argument for missing atoms.charge, a missing or tilted box,
+    ///         nonfinite z, or an unrepresentable bin volume, reciprocal or profile.
     void launch(const LaunchContext& ctx) override;
 
     /// @brief Number of bins.
@@ -137,7 +140,8 @@ class PotentialProfile : public Observer
     double dz_ = 0.0;
     double potential_drop_ = 0.0;
 
-    std::vector<double> q_bin_;
+    // Stage the entire sample before replacing the last finite profiles.
+    std::vector<double> q_bin_, next_field_, next_psi_;
     std::vector<double> rho_;
     std::vector<double> field_;
     std::vector<double> psi_;
