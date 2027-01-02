@@ -75,13 +75,22 @@ class TestAM1:
     @pytest.mark.parametrize(
         "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
     )
-    def test_dipole_snapshots_and_failed_solve(self, factory):
-        method = factory()
+    @pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaAM1") else ["cpu"])
+    def test_dipole_snapshots_and_failed_solve(self, factory, device):
+        method = factory(device=device)
         assert method.last_result().dipole_debye is None
         assert method.last_result().dipole_norm_debye is None
         method.set_convergence(1e-11, 1e-12)
         frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), _BOX_MOPAC)
+        if device == "cuda":
+            frame.box = None
+        if narrowed(device):
+            with pytest.raises(ValueError, match="FP64"):
+                method.calc_energy(frame)
+            assert method.last_result().dipole_debye is None
+            return
         energy = method.calc_energy(frame)
+        np.testing.assert_array_equal(method.last_result().dipole_debye, energy.dipole_debye)
         vector = energy.dipole_debye
         assert vector.shape == (3,) and vector.dtype == np.float64
         assert 1 < energy.dipole_norm_debye < 3  # water, in Debye
@@ -99,7 +108,9 @@ class TestAM1:
         assert not rejected.converged
         assert rejected.dipole_debye is None and rejected.dipole_norm_debye is None
         assert rejected.orbital_energies_ev.size == 0 and np.isnan(rejected.homo_lumo_gap_ev)
-        assert energy.converged and energy.orbital_energies_ev.size > 0
+        assert energy.converged
+        if device == "cpu":
+            assert energy.orbital_energies_ev.size > 0
         assert np.linalg.norm(energy.dipole_debye) > 1
 
         frame.meta["units_style"] = "real"
@@ -107,7 +118,8 @@ class TestAM1:
         forces = method.last_result()
         np.testing.assert_allclose(forces.dipole_debye, energy.dipole_debye, atol=1e-8, rtol=0)
         method.set_max_iter(1)
-        with pytest.raises(RuntimeError, match="did not converge"):
+        failure = "did not converge" if device == "cpu" else "exhausted"
+        with pytest.raises(RuntimeError, match=failure):
             method.calc_energy(frame)
         failed = method.last_result()
         assert not failed.converged and failed.dipole_debye is None and failed.dipole_norm_debye is None
@@ -127,11 +139,12 @@ class TestAM1:
             assert rejected.orbital_energies_ev.size == 0 and rejected.occupations.size == 0
             assert np.isnan(rejected.homo_lumo_gap_ev) and np.isnan(rejected.heat_of_formation_kcal_mol)
             assert saved.converged and saved.dipole_debye is not None
-            assert saved.orbital_energies_ev.size > 0
+            if device == "cpu":
+                assert saved.orbital_energies_ev.size > 0
 
-        nested = factory()
+        nested = factory(device=device)
         nested.set_convergence(1e-11, 1e-12)
-        atv.Evaluate(units="real").set_evaluator(nested).run(frame)
+        atv.Evaluate(device=device, units="real").set_evaluator(nested).run(frame)
         np.testing.assert_allclose(nested.last_result().dipole_debye, energy.dipole_debye, atol=1e-8, rtol=0)
 
     @pytest.mark.parametrize(

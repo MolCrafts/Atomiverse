@@ -22,6 +22,7 @@
 #include "atomiverse/cuda/device/event_ring.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
+#include "atomiverse/cuda/semiempirical/internal/nddo_dipole.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_forces.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_hcore.cuh"
 #include "atomiverse/cuda/semiempirical/internal/nddo_two_electron.cuh"
@@ -451,8 +452,9 @@ __global__ void energy_metrics(NddoMetrics* m)
     // This update changes no judgement: the first residual is infinity, as CPU.
     m->previous_energy = m->energy;
 }
-__global__ void publish_result(int count, const double* charges, const NddoMetrics* metrics, const double* forces,
-                               cuda::Frame frame, bool accumulate, unsigned long long* iterations, bool unrestricted)
+__global__ void publish_result(int count, int n, const NDDOAtom* atoms, const double* density, const double* charges,
+                               NddoMetrics* metrics, const double* forces, cuda::Frame frame, bool accumulate,
+                               unsigned long long* iterations, bool unrestricted)
 {
     if (unrestricted && (!metrics->converged || metrics->failed || metrics->pair_error))
         return;
@@ -465,6 +467,7 @@ __global__ void publish_result(int count, const double* charges, const NddoMetri
             raise_force_fault(frame.force_fault, ForceFault::kNddoForce, -1);
         return;
     }
+    nddo_dipole(count, n, atoms, density, charges, frame.atoms.x, frame.atoms.y, frame.atoms.z, metrics->dipole_debye);
     if (i < count)
     {
         frame.atoms.charge[i] = charges[i];
@@ -581,7 +584,7 @@ void NddoWorkspace::release(bool keep_observers) noexcept
     accepted = false;
     pending = false;
     results_on_host = forces_valid = false;
-    result.converged = false;
+    clear_result();
 }
 
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): checks, allocation and layout in the order they run
@@ -737,7 +740,7 @@ void NddoWorkspace::ensure(const cuda::Frame& frame, cudaStream_t stream, bool t
                 diagonalize(stream);
                 density(stream);
             }
-            result.mulliken_charges.resize(n_atoms);
+            result.mulliken_charges.reserve(n_atoms);
             result.forces_ev_a.reserve(3 * static_cast<std::size_t>(n_atoms));
             ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
         }
@@ -755,9 +758,8 @@ void NddoWorkspace::prepare(const cuda::Frame& frame, cudaStream_t stream, int c
 {
     if (!matrices)
         throw std::logic_error("NDDO workspace was not built");
-    result.converged = false;
+    clear_result();
     result.iterations = 0;
-    result.forces_ev_a.clear();
     results_on_host = forces_valid = false;
     hcore(n_atoms, n, atoms, reinterpret_cast<const double*>(frame.atoms.x),
           reinterpret_cast<const double*>(frame.atoms.y), reinterpret_cast<const double*>(frame.atoms.z), h,
@@ -1093,9 +1095,10 @@ void NddoWorkspace::compute_forces(const cuda::Frame& frame, cudaStream_t stream
 }
 void NddoWorkspace::publish(cuda::Frame& frame, cudaStream_t stream, bool accumulate, unsigned long long* iterations)
 {
-    atomic_charges(n_atoms, n, atoms, p, charges, stream);
-    publish_result<<<grid_size(n_atoms), kDefaultBlock, 0, stream>>>(
-        n_atoms, charges, metrics, forces_valid ? forces : nullptr, frame, accumulate, iterations, unpaired != 0);
+    atomic_charges(n_atoms, n, atoms, p, charges, stream, metrics->dipole_debye);
+    publish_result<<<grid_size(n_atoms, warp::kSubgroupSize), warp::kSubgroupSize, 0, stream>>>(
+        n_atoms, n, atoms, p, charges, metrics, forces_valid ? forces : nullptr, frame, accumulate, iterations,
+        unpaired != 0);
     ATV_CUDA_CHECK(cudaGetLastError());
     // Queue the pinned outputs ahead of the final criterion read. The
     // host only consumes these buffers after a successful verdict.
@@ -1110,9 +1113,9 @@ void NddoWorkspace::publish(cuda::Frame& frame, cudaStream_t stream, bool accumu
     // Nested evaluations share the parent's sticky fault and retrieval.
     if (accumulate)
         return;
-    // Standalone calls report failures before downloading the result.
-    if (forces_valid)
-        ATV_CUDA_CHECK(cudaMemcpyAsync(host_metrics, metrics, sizeof(NddoMetrics), cudaMemcpyDeviceToHost, stream));
+    // The restricted standalone verdict preceded publication. Retrieve the
+    // molecular moment with any force faults at the existing result boundary.
+    ATV_CUDA_CHECK(cudaMemcpyAsync(host_metrics, metrics, sizeof(NddoMetrics), cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     if (forces_valid && (host_metrics->pair_error || host_metrics->rotation_error))
     {
@@ -1124,6 +1127,8 @@ void NddoWorkspace::download(cudaStream_t stream)
 {
     if (!result.converged || results_on_host)
         return;
+    std::copy_n(host_metrics->dipole_debye, 3, result.dipole_debye.emplace().begin());
+    result.mulliken_charges.resize(n_atoms);
     if (forces_valid)
         result.forces_ev_a.resize(3 * static_cast<std::size_t>(n_atoms));
     if (unpaired)

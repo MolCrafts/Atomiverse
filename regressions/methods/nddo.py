@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 import atomiverse as atv
+from atomiverse._binding import _cpp
 from model import _ISOLATED, _SQM, FORCE, SYMMETRY, Case, Method, _tilted_methylene, classical, evaluator
 from systems import (
     methanoate,
@@ -24,6 +25,29 @@ METHODS = [
     Method("pm3-charge", methanoate, evaluator(lambda: atv.semiempirical.PM3(charge=-1)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
 ]
 # fmt: on
+
+
+@dataclass(frozen=True)
+class NddoDipole(Case):
+    method: str
+    needs = ("ATV_BUILD_SEMIEMPIRICAL",)
+
+    @property
+    def name(self):
+        return f"{self.method.lower()}-dipole"
+
+    devices = ("cpu", "cuda") if hasattr(_cpp, "_CudaAM1") and _cpp._cuda_precision == "double" else ("cpu",)
+
+    def solve(self, geometry, device):
+        method = getattr(atv.semiempirical, self.method)(device=device)
+        method.set_convergence(1e-11, 1e-12)
+        frame = geometry.frame()
+        if device == "cuda":
+            frame.box = None
+        return method.calc_energy(frame)
+
+
+NDDO_DIPOLES = [NddoDipole(name) for name in ("AM1", "RM1", "MNDO", "PM3")]
 
 
 @dataclass(frozen=True)

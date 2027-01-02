@@ -217,7 +217,8 @@ energy, Mulliken charges, heat of formation and analytic forces for **neutral
 closed-shell CHNO isolated molecules in FP64**. `calc_energy(frame)` writes energy and charges while
 preserving existing forces. `calc_energy(const Frame&)` updates only the method result.
 `calc_forces(frame)` overwrites energy, charges and forces. An explicit
-`last_result()` after a nested solve can download charges and requested forces.
+`last_result()` after a nested solve gives the molecular dipole in Debye,
+charges and any requested forces.
 Stress, non-CHNO species, nonzero charge and periodic cells are
 rejected. In a driver, trial evaluations stage the electronic history;
 only a successful complete parent step accepts it. Between chunks, changes to
@@ -373,6 +374,8 @@ method = atv.semiempirical.AM1(device="cuda")
 method.set_convergence(density_tol=1e-10, energy_tol=1e-12)
 method.set_max_iter(1000)
 force = method.calc_forces(frame)  # owned (N, 3) array; also writes E/q/F to frame
+snapshot = method.last_result()
+print("Dipole (D)", snapshot.dipole_debye, "Magnitude (D)", snapshot.dipole_norm_debye)
 result = method.calc_energy(frame)  # energy_ha, converged, iterations; overwrites E/q, preserves frame forces
 energy_ev = frame.meta["energy"]
 

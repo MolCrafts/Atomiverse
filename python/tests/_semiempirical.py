@@ -7,6 +7,7 @@ import math
 import molpy
 import numpy as np
 import pytest
+from atomiverse._binding import _cpp
 
 # ── Pinned CH4 oracle (MOPAC AM1 reference 23.2.5, `AM1 1SCF XYZ`) ──
 

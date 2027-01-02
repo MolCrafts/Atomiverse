@@ -11,33 +11,19 @@ from systems import water
 from symmetry import _rotation
 
 
-@dataclass(frozen=True)
-class NddoDipole(Case):
-    method: str
-    needs = ("ATV_BUILD_SEMIEMPIRICAL",)
-
-    @property
-    def name(self):
-        return f"{self.method.lower()}-dipole"
-
-
-@cases("row", [NddoDipole(name) for name in ("AM1", "RM1", "MNDO", "PM3")])
+@cases("row", NDDO_DIPOLES)
 def test_neutral_nddo_dipole_follows_rigid_motion(row, check):
-    def solve(geometry):
-        method = getattr(atv.semiempirical, row.method)()
-        method.set_convergence(1e-11, 1e-12)
-        return method.calc_energy(geometry.frame())
-
     system = water()
-    start = solve(system)
-    moved = solve(system.moved([0.37, -0.21, 0.53]))
     turn = _rotation()
-    rotated = solve(system.rotated(turn))
-    # Six AO populations and three s-p terms enter two solves. Allow 1e-8 D
-    # for a 1e-11 density residual amplified by lengths up to 2 Å and 4.81 D/(e Å).
-    check("translation", abs(moved.dipole_debye - start.dipole_debye), 1e-8, "D")
-    check("rotation", abs(rotated.dipole_debye - turn @ start.dipole_debye), 1e-8, "D")
-    check("norm", abs(rotated.dipole_norm_debye - start.dipole_norm_debye), 1e-8, "D")
+    for device in row.devices:
+        start = row.solve(system, device)
+        moved = row.solve(system.moved([0.37, -0.21, 0.53]), device)
+        rotated = row.solve(system.rotated(turn), device)
+        # Six AO populations and three s-p terms enter two solves. Allow 1e-8 D
+        # for a 1e-11 density residual amplified by lengths up to 2 Å and 4.81 D/(e Å).
+        check(f"{device}_translation", abs(moved.dipole_debye - start.dipole_debye), 1e-8, "D")
+        check(f"{device}_rotation", abs(rotated.dipole_debye - turn @ start.dipole_debye), 1e-8, "D")
+        check(f"{device}_norm", abs(rotated.dipole_norm_debye - start.dipole_norm_debye), 1e-8, "D")
 
 
 @cases("row", [Gfn1Dipole()])

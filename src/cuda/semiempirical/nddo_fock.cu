@@ -84,9 +84,12 @@ __global__ void fock_kernel(int n, const NDDOAtom* atoms, const double* hcore, c
     fock[offset + ij] = hcore[ij] + sum;
 }
 
-__global__ void charges_kernel(int n_atoms, int n, const NDDOAtom* atoms, const double* density, double* charges)
+__global__ void charges_kernel(int n_atoms, int n, const NDDOAtom* atoms, const double* density, double* charges,
+                               double* dipole)
 {
     const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    if (dipole && i < 3)
+        dipole[i] = 0;
     if (i >= n_atoms)
         return;
     const auto& a = atoms[i];
@@ -137,12 +140,12 @@ void one_center_fock(int n_atoms, int n, const NDDOAtom* atoms, const double* hc
 }
 
 void atomic_charges(int n_atoms, int n, const NDDOAtom* atoms, const double* density, double* charges,
-                    cudaStream_t stream)
+                    cudaStream_t stream, double* dipole)
 {
     (void)matrix_elements(n);
     if (n_atoms <= 0 || n_atoms > n || !atoms || !density || !charges)
         throw std::invalid_argument("NDDO populations require valid device storage");
-    charges_kernel<<<grid_size(n_atoms), kDefaultBlock, 0, stream>>>(n_atoms, n, atoms, density, charges);
+    charges_kernel<<<grid_size(n_atoms), kDefaultBlock, 0, stream>>>(n_atoms, n, atoms, density, charges, dipole);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

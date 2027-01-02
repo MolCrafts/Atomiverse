@@ -39,7 +39,10 @@ class NddoMethod : public cuda::Driver<ATV::nddo::Phase>,
     ATV::semiempirical::NDDOResult& calc_energy(const cpu::Frame& frame);
     /// Compute energy, charges and analytic forces; overwrite these Frame outputs.
     ATV::semiempirical::NDDOResult& calc_forces(cpu::Frame& frame);
-    /// Explicit result-read boundary; downloads charges and requested forces.
+    /// @brief Withdraw a rejected evaluation without dropping the accepted density.
+    void invalidate_results() noexcept;
+    /// @brief Read charges, molecular dipole [D] and any requested forces.
+    /// @return Borrowed result until the next evaluation. Copy to retain it.
     const ATV::semiempirical::NDDOResult& last_result() const;
     /// @brief Last total energy, equal to the value given to the Frame.
     /// @return Electrons plus core repulsion in the units of the last Frame

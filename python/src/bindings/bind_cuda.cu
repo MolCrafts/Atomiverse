@@ -216,6 +216,9 @@ struct CudaEvaluateHandle
     python::SoftTerms soft_terms;
 #endif
     cuda::Evaluate driver;
+#ifdef ATV_HAS_SEMIEMPIRICAL
+    std::vector<cuda::semiempirical::NddoMethod*> nddo;
+#endif
     bool charging_work = false;
     bool requires_charge = false;
     bool requires_type = false;
@@ -283,6 +286,11 @@ void bind_cuda_evaluator(nb::class_<Handle>& cls)
             else
             {
                 self.driver.set_evaluator_ref(method);
+#ifdef ATV_HAS_SEMIEMPIRICAL
+                // The setter's keep_alive policy also covers the borrowed result owners.
+                if constexpr (std::is_base_of_v<cuda::semiempirical::NddoMethod, Method>)
+                    self.nddo.push_back(&method);
+#endif
             }
             if constexpr (std::is_same_v<Handle, CudaMinimizeHandle>)
                 self.has_electronic = true;
@@ -296,6 +304,13 @@ void bind_cuda_evaluator(nb::class_<Handle>& cls)
 template <class Handle>
 void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls)
 {
+    // Python can reject the Frame before the native run starts.
+    cls.def("_invalidate_results", []([[maybe_unused]] Handle& self) {
+#ifdef ATV_HAS_SEMIEMPIRICAL
+        for (auto* method : self.nddo)
+            method->invalidate_results();
+#endif
+    });
 #ifdef ATV_HAS_HF
     bind_cuda_evaluator<Handle, python::CudaHfHandle<cuda::scf::RHF>>(cls);
     bind_cuda_evaluator<Handle, python::CudaHfHandle<cuda::scf::UHF>>(cls);
@@ -595,6 +610,9 @@ struct CudaMdHandle
     using Profile = cuda::md::internal::PotentialProfile;
     std::vector<std::unique_ptr<Profile>> profiles;
     cuda::md::MD driver;
+#ifdef ATV_HAS_SEMIEMPIRICAL
+    std::vector<cuda::semiempirical::NddoMethod*> nddo;
+#endif
     python::ElectrodeAttachments<cuda::ElectrodeChargeObserver> charges;
     bool charging_work = false;
     bool requires_charge = false;
@@ -835,6 +853,9 @@ void bind_cuda_nemd(nb::module_& m)
 struct CudaMinimizeHandle
 {
     cuda::minimizer::Minimize driver;
+#ifdef ATV_HAS_SEMIEMPIRICAL
+    std::vector<cuda::semiempirical::NddoMethod*> nddo;
+#endif
     enum class Plan
     {
         Unset,

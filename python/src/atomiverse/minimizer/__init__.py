@@ -408,9 +408,14 @@ class Minimize:
         configuration names a component the task payload cannot carry; the
         message names the components. See the module docstring.
         """
-        if not self._built:
-            self.build()
-        return self._cpp.run(frame, max_iter)
+        try:
+            if not self._built:
+                self.build()
+            return self._cpp.run(frame, max_iter)
+        except Exception:
+            if self.device == "cuda":
+                self._cpp._invalidate_results()
+            raise
 
     def __repr__(self) -> str:
         state = "built" if self._built else "not built"

@@ -1023,9 +1023,14 @@ class MD:
         velocity edit). With RDF, MSD or VACF attached, an edit or a
         different frame requires a fresh driver and new observers.
         """
-        if not self._built:
-            self.build()
-        self._cpp.run(frame, n_steps)
+        try:
+            if not self._built:
+                self.build()
+            self._cpp.run(frame, n_steps)
+        except Exception:
+            if self.device == "cuda":
+                self._cpp._invalidate_results()
+            raise
 
     def shutdown(self) -> None:
         """End a local CPU trajectory and finalize its streaming observers.

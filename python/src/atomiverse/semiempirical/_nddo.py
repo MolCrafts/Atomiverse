@@ -2,7 +2,7 @@
 
 AM1Result, RM1Result, MNDOResult, PM3Result and PDDGPM3Result share the same fields.
 Read dipole_debye (an owned x, y, z array) and dipole_norm_debye in Debye
-from calc_energy(frame) or the local CPU method's last_result() snapshot
+from calc_energy(frame) or the method's last_result() snapshot
 after calc_forces(frame) or a nested evaluation. Both are None when
 unavailable, including after a failed solve. The dipole of an ion depends
 on the unwrapped input origin.
@@ -21,7 +21,7 @@ def AM1(
     """Construct AM1 with spin multiplicity 2S+1.
 
     For AM1, RM1, MNDO and PM3, calc_energy(frame) returns a snapshot.
-    After calc_forces(frame), use last_result() on the local CPU method.
+    After calc_forces(frame), use last_result() to read the snapshot.
     Closed shells report ascending orbital_energies_ev, occupations [e]
     and homo_lumo_gap_ev. Energies stay in eV. Open-shell AM1 prefixes
     each name with alpha_ or beta_. Each array access returns a copy.

@@ -67,8 +67,9 @@ void one_center_fock(int n_atoms, int n_orbitals, const NDDOAtom* atoms, const d
                      bool both_spins = false);
 
 /// @brief Overwrite the atom charges with Zcore minus the diagonal population.
+/// @param dipole Optional three-component accumulator [D] to clear for publication.
 void atomic_charges(int n_atoms, int n_orbitals, const NDDOAtom* atoms, const double* density, double* charges,
-                    cudaStream_t stream);
+                    cudaStream_t stream, double* dipole = nullptr);
 
 /// @brief Required reusable scratch bytes for electronic_energy (no allocation).
 std::size_t electronic_energy_workspace_bytes(int n_orbitals);

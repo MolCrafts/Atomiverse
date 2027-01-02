@@ -297,16 +297,15 @@ class Evaluate:
         """
         try:
             self._prepare_frame(frame)
+            if self._qeq is not None:
+                self._qeq.run(frame, units=self.units_style)
+            elif self._gasteiger is not None:
+                self._gasteiger._evaluate(self._cpp, frame)
+            else:
+                self._cpp.run(frame)
         except Exception:
-            if self.device == "cpu":
-                self._cpp._invalidate_results()
+            self._cpp._invalidate_results()
             raise
-        if self._qeq is not None:
-            self._qeq.run(frame, units=self.units_style)
-        elif self._gasteiger is not None:
-            self._gasteiger._evaluate(self._cpp, frame)
-        else:
-            self._cpp.run(frame)
 
     def _prepare_frame(self, frame: object) -> None:
         import molpy

@@ -4,6 +4,7 @@ import numpy as np
 from catalog import claiming
 from methods.gpw import CENTER_SYMMETRY
 from methods.ipea import IpeaObservables
+from methods.nddo import NDDO_DIPOLES
 
 
 @claiming(CENTER_SYMMETRY)

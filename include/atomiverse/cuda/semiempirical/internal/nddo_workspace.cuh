@@ -10,6 +10,7 @@
 #include <condition_variable>
 #include <cstddef>
 #include <exception>
+#include <limits>
 #include <mutex>
 #include <utility>
 #include <vector>
@@ -33,6 +34,7 @@ struct NddoMetrics
     double energy = 0, previous_energy = 0, energy_delta = 0;
     double density_delta = 0, nuclear_energy = 0;
     // Independent primitive outputs. The criterion owns the convergence flag.
+    double dipole_debye[3]{};
     double trial_delta = 0, spectral_bound[2]{};
     int spin_info[2]{}, failed = 0, converged = 0;
     int pair_error = 0, eigen_info = 0, identity_changed = 0;
@@ -252,10 +254,19 @@ struct NddoWorkspace
         method.attached_ = &ctx;
     }
     void commit() noexcept;
+    void clear_result() noexcept
+    {
+        result.converged = false;
+        result.dipole_debye.reset();
+        result.forces_ev_a.clear();
+        result.mulliken_charges.clear();
+        result.heat_of_formation_kcal_mol = result.total_energy_ev = result.energy_ha =
+            std::numeric_limits<double>::quiet_NaN();
+    }
     void discard() noexcept
     {
-        pending = forces_valid = result.converged = false;
-        result.forces_ev_a.clear();
+        pending = forces_valid = false;
+        clear_result();
         awaiting_retrieval = false;
     }
     void publish(cuda::Frame& frame, cudaStream_t stream, bool accumulate, unsigned long long* iterations = nullptr);

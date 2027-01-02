@@ -101,6 +101,73 @@ class TestImpossibleGeometry:
         assert np.isfinite(method.last_energy())
 
 
+@pytest.mark.parametrize("device", ["cpu", "cuda"] if hasattr(_cpp, "_CudaAM1") else ["cpu"])
+def test_am1_doublet_dipole_snapshot(device):
+    frame = _gfn_frame([8, 1], np.array([[0.0, 0.0, 0.0], [0.97, 0.02, 0.01]]))
+    frame.box = None
+    if narrowed(device):
+        with pytest.raises(ValueError, match="FP64"):
+            atv.semiempirical.AM1(multiplicity=2, device=device)
+        return
+    method = atv.semiempirical.AM1(multiplicity=2, device=device)
+    result = method.calc_energy(frame)
+    assert result.dipole_norm_debye > 0
+    method.calc_forces(frame)
+    saved = method.last_result()
+    method.shutdown()
+    if device == "cuda":
+        assert method.last_result().dipole_debye is None
+    np.testing.assert_allclose(saved.dipole_debye, result.dipole_debye, atol=1e-10, rtol=1e-9)
+
+
+if hasattr(_cpp, "_CudaAM1") and not narrowed("cuda"):
+
+    @pytest.mark.parametrize("name", ["AM1", "RM1", "MNDO", "PM3"])
+    @pytest.mark.parametrize("failure, error", [("units", ValueError), ("atoms", RuntimeError), ("none", TypeError)])
+    def test_cuda_nested_nddo_rejected_frame_clears_dipole(name, failure, error):
+        method = getattr(atv.semiempirical, name)(device="cuda")
+        driver = atv.Evaluate(device="cuda", units="metal").set_evaluator(method)
+        frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), _BOX_MOPAC)
+        frame.box = None
+        frame.meta["units_style"] = "metal"
+        driver.run(frame)
+        saved = method.last_result()
+        vector = saved.dipole_debye
+        assert saved.converged and saved.dipole_norm_debye > 0
+
+        invalid = molpy.Frame() if failure == "atoms" else None
+        if failure == "units":
+            frame.meta["units_style"] = "invalid"
+            invalid = frame
+        with pytest.raises(error):
+            driver.run(invalid)
+        rejected = method.last_result()
+        frame.meta["units_style"] = "metal"
+        driver.run(frame)
+        assert method.last_result().dipole_debye is not None
+        np.testing.assert_array_equal(saved.dipole_debye, vector)
+        assert rejected.dipole_debye is None and rejected.dipole_norm_debye is None
+        assert not rejected.converged
+
+    @pytest.mark.parametrize("name", [n for n in ("MD", "Minimize") if hasattr(_cpp, "_Cuda" + n)])
+    def test_cuda_nddo_loop_rejection_withdraws_result(name):
+        method = atv.semiempirical.AM1(device="cuda")
+        frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), _BOX_MOPAC)
+        frame.box = None
+        saved = method.calc_energy(frame)
+        if name == "MD":
+            driver = atv.md.MD(device="cuda", dt=0.001)
+        else:
+            driver = atv.minimizer.Minimize(device="cuda").set_optimizer(atv.minimizer.SteepestDescent())
+        driver.set_evaluator(method)
+        driver.build()
+        assert method.last_result().dipole_debye is not None
+        with pytest.raises(TypeError):
+            driver.run(None, 1)
+        assert method.last_result().dipole_debye is None
+        assert method.has_density() and saved.dipole_norm_debye > 0
+
+
 class TestScfExhaustion:
     def test_message_reports_iterations_residuals_and_thresholds(self) -> None:
         method = atv.semiempirical.AM1()

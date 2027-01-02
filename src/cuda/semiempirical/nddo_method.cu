@@ -103,9 +103,19 @@ void NddoMethod::start_()
         throw std::logic_error("CUDA NDDO solve is already active");
     this->status_.reset();
     this->metrics_ = ConvergenceMetrics{};
-    workspace_->result.converged = false;
     workspace_->result.iterations = 0;
-    workspace_->result.forces_ev_a.clear();
+    invalidate_results();
+}
+void NddoMethod::invalidate_results() noexcept
+{
+    if (!workspace_)
+        return;
+    this->status_.converged = false;
+    // Retain iteration diagnostics on SCF failure. Frame rejection after a
+    // successful evaluation must also withdraw its iteration count.
+    if (workspace_->result.converged)
+        workspace_->result.iterations = 0;
+    workspace_->clear_result();
 }
 void NddoMethod::release_backend_()
 {
@@ -227,13 +237,13 @@ void NddoMethod::standalone_(const cpu::Frame& frame)
 }
 void NddoMethod::build(const cpu::Frame& frame)
 {
+    start_();
     if (ATV::units::needs_conversion(frame, "electronic"))
     {
         auto native = ATV::units::convert(frame, "electronic");
         build(native);
         return;
     }
-    start_();
     standalone_(frame);
 }
 
@@ -390,14 +400,6 @@ int NddoMethod::solve_(cuda::Context& ctx, cuda::Frame& frame, int budget, bool 
 }
 ATV::semiempirical::NDDOResult& NddoMethod::run_host_(const cpu::Frame& frame, bool force_request)
 {
-    if (ATV::units::needs_conversion(frame, "electronic"))
-    {
-        auto native = ATV::units::convert(frame, "electronic");
-        auto& result = run_host_(native, force_request);
-        energy_scale_ = internal::energy_per_ev(frame);
-        return result;
-    }
-    start_();
     standalone_(frame);
     auto& ctx = this->backend_->context();
     ctx.exec.forces_requested = force_request;
@@ -410,7 +412,7 @@ ATV::semiempirical::NDDOResult& NddoMethod::run_host_(const cpu::Frame& frame, b
                                            static_cast<cudaStream_t>(ctx.stream)));
         }
         solve_(ctx, this->backend_->frame(), -1, false);
-        workspace_->download(static_cast<cudaStream_t>(ctx.stream));
+        last_result();
         ctx.exec.evaluation_transaction->enlist(*this);
         workspace_->stage(static_cast<cudaStream_t>(ctx.stream));
         evaluation.accept();
@@ -425,9 +427,21 @@ ATV::semiempirical::NDDOResult& NddoMethod::run_host_(const cpu::Frame& frame, b
     energy_scale_ = internal::energy_per_ev(frame);
     return workspace_->result;
 }
-ATV::semiempirical::NDDOResult& NddoMethod::calc_energy(const cpu::Frame& frame) { return run_host_(frame, false); }
+ATV::semiempirical::NDDOResult& NddoMethod::calc_energy(const cpu::Frame& frame)
+{
+    start_();
+    if (ATV::units::needs_conversion(frame, "electronic"))
+    {
+        auto native = ATV::units::convert(frame, "electronic");
+        auto& result = run_host_(native, false);
+        energy_scale_ = internal::energy_per_ev(frame);
+        return result;
+    }
+    return run_host_(frame, false);
+}
 ATV::semiempirical::NDDOResult& NddoMethod::calc_energy(cpu::Frame& frame)
 {
+    start_();
     if (ATV::units::needs_conversion(frame, "electronic"))
     {
         auto& result =
@@ -437,7 +451,7 @@ ATV::semiempirical::NDDOResult& NddoMethod::calc_energy(cpu::Frame& frame)
         energy_scale_ = internal::energy_per_ev(frame);
         return result;
     }
-    auto& result = calc_energy(static_cast<const cpu::Frame&>(frame));
+    auto& result = run_host_(frame, false);
     frame.meta.get(kEnergy) = result.total_energy_ev;
     frame.meta.get(kEnergyElectronic) = result.total_energy_ev;
     auto q = frame.span(kAtom_charge);
@@ -447,6 +461,7 @@ ATV::semiempirical::NDDOResult& NddoMethod::calc_energy(cpu::Frame& frame)
 }
 ATV::semiempirical::NDDOResult& NddoMethod::calc_forces(cpu::Frame& frame)
 {
+    start_();
     if (ATV::units::needs_conversion(frame, "electronic"))
     {
         auto& result =
@@ -476,7 +491,15 @@ const ATV::semiempirical::NDDOResult& NddoMethod::last_result() const
 {
     if (!workspace_)
         throw std::logic_error("Moved-from CUDA NDDO");
-    workspace_->download(static_cast<cudaStream_t>(last_stream_));
+    try
+    {
+        workspace_->download(static_cast<cudaStream_t>(last_stream_));
+    }
+    catch (...)
+    {
+        workspace_->discard();
+        throw;
+    }
     return workspace_->result;
 }
 double NddoMethod::last_energy() const
@@ -540,6 +563,7 @@ void NddoMethod::build_on(cuda::Context& ctx, cuda::Frame& frame)
     }
     if (active_ || (attached_ && attached_ != &ctx))
         throw std::logic_error("CUDA NDDO is already attached");
+    start_();
     release_backend_();
     workspace_->attach(*this, ctx, frame);
 }

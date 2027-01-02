@@ -44,6 +44,7 @@
 ::: ATV::cuda::scf::UHF::delta_scf
 ::: ATV::cuda::scf::UHF::determinant
 ::: ATV::cuda::semiempirical::GasteigerCharges
+::: ATV::cuda::semiempirical::NddoMethod::invalidate_results
 ::: ATV::cuda::single_point
 ::: ATV::cuda::vib::Hessian::run_from_cartesian
 ::: ATV::cuda::Widom
