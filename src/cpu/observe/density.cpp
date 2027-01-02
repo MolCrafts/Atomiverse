@@ -119,8 +119,10 @@ DensityGrid eval_density_grid(const std::vector<int>& type_id, const std::vector
         if (!std::isfinite(bound * units::kAngstromInBohr))
             throw std::invalid_argument("eval_density_grid: padded bounds must be finite in Bohr");
     }
-    if (!std::isfinite(grid.lx) || !std::isfinite(grid.ly) || !std::isfinite(grid.lz))
-        throw std::invalid_argument("eval_density_grid: supply finite grid extents");
+    // A single sample can span two finite bounds whose separation overflows in Bohr.
+    if (!std::isfinite(grid.lx / nx * units::kAngstromInBohr) ||
+        !std::isfinite(grid.ly / ny * units::kAngstromInBohr) || !std::isfinite(grid.lz / nz * units::kAngstromInBohr))
+        throw std::invalid_argument("eval_density_grid: supply finite sample spacing in Bohr");
 
     const auto n = static_cast<size_t>(n_basis);
     if (n == 0 || n > grid.rho.max_size() / n)

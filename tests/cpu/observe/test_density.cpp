@@ -63,3 +63,10 @@ TEST(Density, EvalDensityGridRejectsNullDataAndNonfiniteInputs)
     EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {0}, &P, 1, 1, 1, 1, largest), std::invalid_argument);
     EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {0}, &nan, 1, 1, 1, 1, 0), std::invalid_argument);
 }
+
+TEST(Density, EvalDensityGridRejectsOverflowingBohrSpacing)
+{
+    const double P = 1;
+    // Each endpoint converts to a finite value. A single voxel spans twice the padding.
+    EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {0}, &P, 1, 1, 1, 1, 5e307), std::invalid_argument);
+}
