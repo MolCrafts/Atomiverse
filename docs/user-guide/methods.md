@@ -826,8 +826,7 @@ Mount an NDDO method directly in the parent phase; its SCF uses the parent's
 Runtime. Standalone `calc_energy(Frame&)` overwrites energy and charges and
 preserves forces; `calc_energy(const Frame&)` updates only the method result;
 `calc_forces(Frame&)` also overwrites the forces. Mounted evaluation adds energy
-and requested forces and writes charges. Failed solves and rejected trials do
-not replace the accepted electronic guess. The CPU methods treat isolated
+and requested forces and writes charges. The CPU methods treat isolated
 molecules without stress. Charged species are supported, and RM1's parameters
 cover H/C/N/O/P/S. `AM1` also solves open shells standalone: pass the
 multiplicity as its second argument.
@@ -856,9 +855,14 @@ array access returns an independent NumPy copy. If Frame import fails or
 the solve fails to converge, `method.last_result().converged` is false.
 Orbital arrays are empty, and the gaps and `heat_of_formation_kcal_mol`
 are NaN. An unfinished SCF can still report its trial energy and iteration
-count. A rejected Frame leaves the accepted density and earlier snapshots
-intact. In C++, copy the borrowed `NDDOResult` before
-calling the method again, rebuilding it or resetting its history.
+count. Earlier Python snapshots remain valid. In C++, copy the borrowed
+`NDDOResult` before calling the method again, rebuilding it or resetting
+its history.
+
+The method keeps the last accepted density as the next SCF guess if Frame
+import fails or a rejected trial leaves the orbital layout unchanged.
+Changing an atomic species or the number of atoms can trigger a rebuild
+that clears the density history before the solver rejects the Frame.
 
 The classes in `cuda::semiempirical` have the same standalone calls for neutral
 closed-shell CHNO molecules in FP64, including heat of formation and analytic
