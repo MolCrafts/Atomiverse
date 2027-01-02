@@ -270,6 +270,7 @@ struct ObcState
                 throw std::invalid_argument("OBC-II requires positive skin or "
                                             "a larger neighbor cutoff");
             }
+            list->hooks->require_cluster_pairs();
         }
         types = self.model_.types(ctx.runtime.units, name);
         k = ctx.runtime.units.coulomb_constant() * self.model_.dielectric_difference();

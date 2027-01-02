@@ -48,4 +48,31 @@ __host__ __device__ inline void mask_set_jbits(std::uint64_t* mask, int pair_idx
     rows[i_slot] = bits;
 }
 
+/// @brief Read one slot, in a single load where it has 16 bytes.
+__device__ __forceinline__ ClusterSite load_site(const ClusterSite* at)
+{
+    if constexpr (sizeof(ClusterSite) == sizeof(float4))
+    {
+        const float4 word = __ldg(reinterpret_cast<const float4*>(at));
+        return {word.x, word.y, word.z, __float_as_int(word.w)};
+    }
+    else
+    {
+        return *at;
+    }
+}
+
+__device__ __forceinline__ void store_site(ClusterSite* at, const ClusterSite& site)
+{
+    if constexpr (sizeof(ClusterSite) == sizeof(float4))
+    {
+        *reinterpret_cast<float4*>(at) = make_float4(static_cast<float>(site.x), static_cast<float>(site.y),
+                                                     static_cast<float>(site.z), __int_as_float(site.row));
+    }
+    else
+    {
+        *at = site;
+    }
+}
+
 } // namespace ATV::cuda::md::nlist

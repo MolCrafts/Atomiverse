@@ -12,6 +12,7 @@
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstdint>
 
+#include "atomiverse/cuda/device/two_float.cuh"
 #include "atomiverse/cuda/frame/force_codec.h"
 #include "atomiverse/cuda/frame/frame.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
@@ -22,13 +23,20 @@ namespace ATV::cuda
 // ── Coordinates ───────────────────────────────────────────────────────
 
 /// @brief Reconstruct a coordinate for integration.
+/// @tparam Real `mixed_t`, or `TwoFloat`, which holds a stored pair as it is.
 /// @param primary Stored coordinate column [Angstrom].
 /// @param correction Correction column, or null without correction.
 /// @param i Row.
 /// @return Coordinate [Angstrom] in integration precision.
-__host__ __device__ __forceinline__ mixed_t load_position(const pos_t* primary, const pos_t* correction, int i)
+template <class Real = mixed_t>
+__host__ __device__ __forceinline__ Real load_position(const pos_t* primary, const pos_t* correction, int i)
 {
-    if constexpr (kPositionCorrection)
+    if constexpr (std::is_same_v<Real, TwoFloat>)
+    {
+        static_assert(kPositionCorrection, "only split coordinates are two-float numbers");
+        return {primary[i], correction[i]};
+    }
+    else if constexpr (kPositionCorrection)
     {
         return static_cast<mixed_t>(primary[i]) + static_cast<mixed_t>(correction[i]);
     }
@@ -64,7 +72,49 @@ __host__ __device__ __forceinline__ void store_position(pos_t* primary, pos_t* c
         correction[i] = lo;
 }
 
+/// @brief Store a two-float coordinate, which is the stored pair.
+__host__ __device__ __forceinline__ void store_position(pos_t* primary, pos_t* correction, int i, TwoFloat value)
+{
+    primary[i] = value.hi;
+    correction[i] = value.lo;
+}
+
+/// @brief Call `body.operator()<Real>()` with the number type of an
+///        integration kernel: `TwoFloat` if `two_float` holds and coordinates
+///        are split, `mixed_t` otherwise.
+template <class Body>
+void with_integration_type(bool two_float, Body&& body)
+{
+    if constexpr (kPositionCorrection)
+    {
+        if (two_float)
+        {
+            body.template operator()<TwoFloat>();
+            return;
+        }
+    }
+    body.template operator()<mixed_t>();
+}
+
 // ── Fixed-point forces ────────────────────────────────────────────────
+
+/// @brief Encode a two-float contribution, its second part included.
+///
+/// The second part needs the slow 64-bit conversion only beyond 2^31 ticks.
+/// @param value Contribution [eV/Angstrom].
+/// @param encoded Receives the fixed-point representation on success.
+/// @return Whether the contribution fits, as for the builtin types.
+__device__ __forceinline__ bool encode_force(TwoFloat value, long long& encoded)
+{
+    const TwoFloat scaled = value * TwoFloat(kForceFixedScale);
+    constexpr auto limit = static_cast<float>(kFixedLimit);
+    if (!(scaled.hi < limit && scaled.hi > -limit))
+        return false;
+    encoded = static_cast<long long>(scaled.hi) + (fabsf(scaled.lo) < 0x1p31F
+                                                       ? static_cast<long long>(static_cast<int>(scaled.lo))
+                                                       : static_cast<long long>(scaled.lo));
+    return true;
+}
 
 /// @brief Record a fault; the first recorded row wins.
 /// @param fault Frame fault record (null: no record available).

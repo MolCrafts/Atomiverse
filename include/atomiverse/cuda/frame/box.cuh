@@ -91,11 +91,38 @@ struct BoxGeometry
     ///
     /// Orthorhombic path uses the `nearbyint` form (branch-free,
     /// identical across host/device); triclinic uses the inv_cell
-    /// roundtrip.
+    /// roundtrip. A two-float vector finds its lattice translation in FP32
+    /// and subtracts it only if there is one. The translation is a small
+    /// integer, so FP32 decides it differently only where the fraction is
+    /// one half to 2^-20 and rounding could choose either side.
     template <typename U>
     __host__ __device__ __forceinline__ void min_image(U& dx, U& dy, U& dz) const noexcept
     {
-        if (ortho)
+        if constexpr (requires { dx.hi; })
+        {
+            const auto shift = [&](int d) {
+                const int i = 3 * d;
+                return ortho ? nearbyint((d == 0   ? dx.hi
+                                          : d == 1 ? dy.hi
+                                                   : dz.hi) *
+                                         inv_l[d].hi)
+                             : nearbyint(inv_cell[i].hi * dx.hi + inv_cell[i + 1].hi * dy.hi +
+                                         inv_cell[i + 2].hi * dz.hi);
+            };
+            const float n[3] = {shift(0), shift(1), shift(2)};
+            if (n[0] == 0 && n[1] == 0 && n[2] == 0)
+                return;
+            dx -= cell[0] * n[0];
+            dy -= cell[4] * n[1];
+            dz -= cell[8] * n[2];
+            if (!ortho)
+            {
+                dx -= cell[1] * n[1] + cell[2] * n[2];
+                dy -= cell[3] * n[0] + cell[5] * n[2];
+                dz -= cell[6] * n[0] + cell[7] * n[1];
+            }
+        }
+        else if (ortho)
         {
             dx -= U(cell[0]) * nearbyint(dx * U(inv_l[0]));
             dy -= U(cell[4]) * nearbyint(dy * U(inv_l[1]));

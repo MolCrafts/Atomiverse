@@ -414,9 +414,8 @@ ATV_PERF_CASE(s, {"md.gaff-pme-cuda",
     if (has(term, "nonbonded"))
     {
         s.metric("rebuilds", md_neighbor.rebuild_count(), "count");
-        s.metric("candidate_tiles", md_neighbor.candidate_tiles(), "count");
-        s.metric("valid_tiles", md_pair.valid_tiles(), "count");
         s.metric("packed_tiles", md_pair.packed_tiles(), "count");
+        s.metric("listed_pairs", md_pair.listed_pairs(), "count");
     }
     s.check_invariant("nve_energy_change_per_atom", (e_end - e_start) / n, 1e-3, "eV",
                       "velocity Verlet at the input dt (0.25 fs default) conserves "

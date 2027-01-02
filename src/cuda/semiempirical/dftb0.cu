@@ -339,6 +339,7 @@ void DFTB0::build(const BuildContext& ctx)
     const auto* list = ctx.runtime.md.pair_list;
     if (!list || !(list->cutoff >= neighbor_cutoff()))
         throw std::invalid_argument("CUDA DFTB0: register a NeighborList covering the mio tables");
+    list->hooks->require_cluster_pairs();
     if (ctx.frame.row_counts || ctx.frame.n_local() != ctx.frame.n_atoms())
         throw std::invalid_argument("CUDA DFTB0 requires one device with all atoms");
     work_ = std::make_unique<Workspace>();

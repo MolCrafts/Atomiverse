@@ -88,6 +88,8 @@ class DistanceConstraints : public cuda::Constraint, public cuda::ConstraintProv
         return velocity_projection_ ? "rattle" : "shake";
     }
     [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] KineticAccess kinetic_access() const override { return KineticAccess::none; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override { return row_epoch_; }
 
     [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
@@ -144,6 +146,8 @@ class DistanceConstraints : public cuda::Constraint, public cuda::ConstraintProv
     int max_iter_;
     std::vector<Rule> bond_rules_;
     std::vector<Rule> angle_rules_;
+    [[nodiscard]] ProjectionRows projection_rows_() const override;
+    std::uint64_t row_epoch_ = 0; // Invalidate captures when the device tables are replaced.
     struct State;
     std::unique_ptr<State> state_;
 };

@@ -410,6 +410,13 @@ Boundary vocabulary: typed **blocks**, exact-dtype **meta**, **box**.
   coordinates (`precision.cuh`) and refuse a faulted force (`ForceFault`;
   `cuda::to_cpu` reports tag and step). Every per-atom move (sort, migration,
   snapshot, transfer) carries correction and velocity columns untruncated.
+  Where the device reports slow FP64, mixed mode solves rigid waters and stars of constraints
+  and the forces of periodic torsions in `TwoFloat` (`cuda/device/two_float.cuh`): a pair of
+  FP32 numbers with 48 bits, the digits of the stored coordinates. The input must fit the range
+  of FP32; otherwise, and for energies and virials, they compute in FP64. HIP does not report
+  the rate of FP64, so there all of this stays in FP64.
+  A star, or the velocities of a water, that `TwoFloat` does not resolve to the limit is solved
+  again in FP64, and only that solve raises a fault.
   Gaussian SCF CUDA tiers `real_t` / `work_t` / `prec_t` are FP64 in every mode.
 - Integer IDs by role: `LocalInt`, `TagInt`, `ImageInt` (one int32
   counter per image component, unpacked, on both backends), `BigInt`
@@ -474,6 +481,19 @@ The mechanism behind the rule that a CUDA loop stays on the device:
   iterations for GPW SCF, two of up to 32 moves for `Minimize`. A stream callback retires a
   finished chunk, and the host waits for it on a condition variable. The host may stop
   submitting on a published stop flag; it never evaluates the current move.
+- **Forces side by side.** A component declares with `force_access()` what its force-only
+  launch reads and writes. After the accumulators are zero, the step graph forks the declared
+  forces into parallel branches; only forces that read the pair list wait for it. Whoever does
+  not declare anything is a barrier. A third graph puts work ahead: the pair list, the forces
+  that declare `force_is_chain()` and the short pair kernels get a higher priority than the
+  tile kernel, and a component with `prepares_next_step()` computes a part of its next launch
+  beside the forces. That launch checks on the device whether the part belongs to its step and
+  atoms, and computes it itself otherwise. Short timed trials on the run itself choose between
+  the serial graph and the forked ones. A new force must add to `fx`/`fy`/`fz` atomically to
+  opt in.
+- **Kinetic energy on demand.** `KineticEnergy` runs on a step only if an operation can read
+  its result before `ZeroScalars` clears it, and on the last step of a run. A component reads
+  it unless `kinetic_access()` says otherwise.
 - **Line search.** The trial loop of CG and L-BFGS is a WHILE node of a CUDA graph: the
   device ends it, and the host launches the graph once per move.
 
@@ -487,8 +507,12 @@ energy path needs a fresh check of the forces; check virials with the flags that
 ## CUDA classical MD is a cluster/tile engine
 
 - Neighbor rebuild and nonbonded force are a **cluster/tile engine**:
-  spatial reorder → clusters (target 32) → AABB → cluster CSR + real
-  interaction masks → tile/shared-memory force for LJ and real-space Coulomb.
+  spatial reorder → clusters (target 32) → AABB → one search of the clusters
+  per pair style → tile/shared-memory force for LJ and real-space Coulomb.
+  The search also lists, pair by pair, the J atoms with few partners in a
+  cluster; an MD run times both kernels at its start to choose how few.
+  The cluster CSR with its interaction masks is built only for the consumers
+  that read it: they call `RebuildHooks::require_cluster_pairs` in `build()`.
   Forbidden: a `NonbondedStyle` dual architecture, per-atom Verlet as default force path,
   production `memset` all-ones masks.
 - PME (cuFFT) and Ewald stay in `longrange/` and follow a changing cell (mesh /
@@ -497,6 +521,25 @@ energy path needs a fresh check of the forces; check virials with the flags that
   Physics, spatial predicates, fused topology/force packing stay domain kernels.
   Reserve hot-path scratch in build, keep stream order, key noise by seed,
   global tag, step and component domain.
+
+### When the CUDA neighbor list is rebuilt and sorted
+
+The list holds each pair that is closer than the cutoff plus the buffers of its two atoms.
+It is rebuilt when one atom has moved by its buffer, less half the motion of the cell corners.
+
+- **Buffers.** In MD each class of masses (half an octave wide) gets a buffer in proportion to
+  the largest motion measured in the last lists. Light atoms get more than half the skin and
+  heavy atoms less. The mean search volume stays that of the cutoff plus the skin.
+  The list then has the same size and serves for more steps.
+- **Equal buffers** of half the skin are used where a reader needs one radius for all atoms:
+  the cluster-pair list (`RebuildHooks::Reads::cluster_pairs`), rebuilds on request, and every
+  loop other than MD.
+- **Order of the atoms.** A rebuild searches new pairs but may keep the clusters. The pair
+  kernels publish their expected time in `PairList::step_time`. The atoms are sorted again when
+  the time lost since the last sort reaches the measured time of a sort. A change of the
+  input or of the number of live atoms always sorts.
+- **Consequence for kernels:** the atoms of one cluster may lie on both sides of a cell edge.
+  Take positions relative to one atom of the cluster, or use the nearest image of each pair.
 
 ## Electronic structure on CUDA
 

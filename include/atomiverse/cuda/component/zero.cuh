@@ -20,6 +20,11 @@ class ZeroForces : public Component
     /// @return "zero_forces".
     [[nodiscard]] std::string name() const override { return "zero_forces"; }
     [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] ForceAccess force_access() const override
+    {
+        return typeid(*this) == typeid(ZeroForces) ? ForceAccess::clear : ForceAccess::barrier;
+    }
+    [[nodiscard]] KineticAccess kinetic_access() const override { return KineticAccess::none; }
 
     /// @brief Structural role — none. Zeroing an accumulator is not a
     ///        loop slot; the driver decides where it binds.
@@ -77,9 +82,9 @@ class ZeroStress : public Component
 };
 
 /// @brief Zeros every per-step system scalar (energies, kinetic energy,
-///        conserved quantity, virial and kinetic stress) in one
-///        cudaMemsetAsync; the persistent `thermostat_energy` (the last
-///        member) accumulates across steps and is kept.
+///        conserved quantity, virial and kinetic stress) in one kernel;
+///        the persistent `thermostat_energy` (the last member) accumulates
+///        across steps and is kept.
 ///
 /// MD binds it at pre_force (order -999): every accumulator a step fills is
 /// produced after it (forces at force, KE and kinetic stress at end_of_step),
@@ -92,6 +97,11 @@ class ZeroScalars : public Component
     [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     [[nodiscard]] std::string name() const override { return "zero_scalars"; }
     [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] ForceAccess force_access() const override
+    {
+        return typeid(*this) == typeid(ZeroScalars) ? ForceAccess::clear : ForceAccess::barrier;
+    }
+    [[nodiscard]] KineticAccess kinetic_access() const override { return KineticAccess::clears; }
     void launch(const LaunchContext& ctx) override;
     void initialize_forces(const LaunchContext& ctx) override { launch(ctx); }
 };

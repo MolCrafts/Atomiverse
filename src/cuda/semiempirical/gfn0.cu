@@ -181,9 +181,9 @@ struct GFN0::Workspace
         s.charge = charge;
         s.occupied = static_cast<int>(electrons / 2);
         list = ctx.runtime.md.pair_list;
-        if (!list || !list->cl_row_ptr || !list->cl_col_idx || !list->cl_orig_index || !list->cl_mask ||
-            list->num_clusters != (n + kNeighborClusterSize - 1) / kNeighborClusterSize)
+        if (!list || list->num_clusters != (n + kNeighborClusterSize - 1) / kNeighborClusterSize)
             throw std::invalid_argument("GFN0: register a NeighborList covering the molecule");
+        list->hooks->require_cluster_pairs();
         const auto& run = ctx.runtime.exec.inherited_units ? *ctx.runtime.exec.inherited_units : ctx.runtime.units;
         const double cutoff = units::convert(list->cutoff, run.physical().length(),
                                              units::PhysicalUnits::from_style("electronic").length()) *

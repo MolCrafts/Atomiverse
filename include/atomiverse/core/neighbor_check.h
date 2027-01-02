@@ -37,14 +37,19 @@ ATV_MD_HD inline double skin_trigger_sq(const double* ref, const double* now, do
 {
     double dh[9];
     bool triclinic = false;
+    bool changed = false;
     for (int k = 0; k < 9; ++k)
     {
         dh[k] = now[k] - ref[k];
+        changed |= dh[k] != 0.0;
         if (k != 0 && k != 4 && k != 8)
             triclinic |= now[k] != 0.0 || ref[k] != 0.0;
     }
     double delta1 = 0.0;
     double delta2 = 0.0;
+    // No corner moves with an unchanged cell.
+    if (!changed)
+        return 0.25 * skin * skin;
     if (!triclinic)
     {
         // bboxlo is the fixed origin; bboxhi moves by the edge changes.

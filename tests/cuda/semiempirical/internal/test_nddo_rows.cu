@@ -31,6 +31,8 @@ TEST(NddoRows, PackRejectsMissingRowsAndRecoversAfterMotion)
     EXPECT_THROW(rows.pack(ctx.md.pair_list, stream), std::invalid_argument);
     ATV::cuda::NeighborList provider(count, 0.);
     provider.build({ctx, frame});
+    rows.require(ctx.md.pair_list);
+    EXPECT_THROW(rows.pack(ctx.md.pair_list, stream), std::invalid_argument); // Built but never launched.
     auto check = [&](bool complete) {
         rows.pack(ctx.md.pair_list, stream);
         int invalid = -1;
@@ -53,7 +55,6 @@ TEST(NddoRows, PackRejectsMissingRowsAndRecoversAfterMotion)
         }
         EXPECT_EQ(distinct.size(), count * (count - 1) / 2);
     };
-    check(false); // Built but never launched.
     for (double position : {32., 33.5, 67., 31.5})
     {
         const auto x = static_cast<ATV::cuda::pos_t>(position);

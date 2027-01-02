@@ -96,30 +96,78 @@ bool launch_bake_csr_exclusions(const int* row_ptr, const int* col_idx, const in
 
 namespace
 {
+enum class Imaging
+{
+    Zero,
+    Shared,
+    Pairwise,
+    General
+};
+
+template <Imaging Mode, typename T>
+__device__ __forceinline__ std::uint32_t mask_row(T xi, T yi, T zi, T xj, T yj, T zj, T search_sq,
+                                                  const BoxGeometry<T>& box, int image)
+{
+    T sx = 0, sy = 0, sz = 0;
+    if constexpr (Mode == Imaging::Shared)
+    {
+        sx = box.cell[0] * T((image & 3) - 1);
+        sy = box.cell[4] * T(((image >> 2) & 3) - 1);
+        sz = box.cell[8] * T((image >> 4) - 1);
+    }
+    std::uint32_t bits = 0;
+    constexpr int kUnroll = Mode == Imaging::Zero || Mode == Imaging::Shared ? kClusterSize : 4;
+#pragma unroll kUnroll
+    for (int j = 0; j < kClusterSize; ++j)
+    {
+        T dx = warp::shuffle(xj, j) - xi;
+        T dy = warp::shuffle(yj, j) - yi;
+        T dz = warp::shuffle(zj, j) - zi;
+        if constexpr (Mode == Imaging::Shared)
+        {
+            // Subtract only after forming the displacement, just as in
+            // the per-pair path. Each shift is exactly 0 or +/- one edge.
+            dx -= sx;
+            dy -= sy;
+            dz -= sz;
+        }
+        else if constexpr (Mode == Imaging::Pairwise)
+        {
+            dx -= box.cell[0] * nearbyint(dx * box.inv_l[0]);
+            dy -= box.cell[4] * nearbyint(dy * box.inv_l[1]);
+            dz -= box.cell[8] * nearbyint(dz * box.inv_l[2]);
+        }
+        else if constexpr (Mode == Imaging::General)
+        {
+            box.min_image(dx, dy, dz);
+        }
+        const T r2 = dx * dx + dy * dy + dz * dz;
+        if (r2 < search_sq)
+            bits |= warp::lane_bit(j);
+    }
+    return bits;
+}
+
 // A warp owns one CSR tile. The live entry count is read on the device and the
 // grid strides over it, so a rebuild never reports its size to the host.
-template <bool Ortho, typename T>
+template <bool Ortho, bool ShareImages, typename T>
 __global__ __launch_bounds__(128) void compute_csr_masks_k(
     const pos_t* __restrict__ cluster_x, const pos_t* __restrict__ cluster_y, const pos_t* __restrict__ cluster_z,
-    const int* __restrict__ row_ptr, const int* __restrict__ col_idx, const int* __restrict__ original_index,
-    int num_clusters, T search_sq, cuda::Box box_arg, uint64_t* __restrict__ masks ATV_REBUILD_GATE_PARAM)
+    const int* __restrict__ row_ptr, const int* __restrict__ col_idx, const int* __restrict__ owner,
+    const int* __restrict__ original_index, const Control* image_control, int num_clusters, T search_sq,
+    cuda::Box box_arg, uint64_t* __restrict__ masks ATV_REBUILD_GATE_PARAM)
 {
     ATV_REBUILD_GATE_RETURN;
     const auto box = box_arg.current().as<T>();
     const int warps_per_block = blockDim.x / kClusterSize;
     const int lane = threadIdx.x % kClusterSize;
-    const int num_pairs = row_ptr[num_clusters];
+    const unsigned num_pairs = max(0, row_ptr[num_clusters]);
+    const auto* images = ShareImages ? image_control->mask_images : nullptr;
     // Uniform within the warp; no block collective follows.
-    for (int p = blockIdx.x * warps_per_block + threadIdx.x / kClusterSize; p < num_pairs;
+    for (unsigned p = blockIdx.x * warps_per_block + threadIdx.x / kClusterSize; p < num_pairs;
          p += gridDim.x * warps_per_block)
     {
-        int ci = 0;
-        if (lane == 0)
-        {
-            ci = static_cast<int>(thrust::upper_bound(thrust::seq, row_ptr + 1, row_ptr + num_clusters + 1, p) -
-                                  (row_ptr + 1));
-        }
-        ci = warp::shuffle(ci, 0);
+        const int ci = owner[p];
         const int cj = col_idx[p];
         const T xi = cluster_x[ci * kClusterSize + lane];
         const T yi = cluster_y[ci * kClusterSize + lane];
@@ -129,26 +177,21 @@ __global__ __launch_bounds__(128) void compute_csr_masks_k(
         const T xj = cluster_x[cj * kClusterSize + lane];
         const T yj = cluster_y[cj * kClusterSize + lane];
         const T zj = cluster_z[cj * kClusterSize + lane];
-        std::uint32_t bits = 0;
-#pragma unroll 4
-        for (int j = 0; j < kClusterSize; ++j)
+        std::uint32_t bits;
+        if constexpr (ShareImages)
         {
-            T dx = warp::shuffle(xj, j) - xi;
-            T dy = warp::shuffle(yj, j) - yi;
-            T dz = warp::shuffle(zj, j) - zi;
-            if constexpr (Ortho)
-            {
-                dx -= T(box.cell[0]) * nearbyint(dx * T(box.inv_l[0]));
-                dy -= T(box.cell[4]) * nearbyint(dy * T(box.inv_l[1]));
-                dz -= T(box.cell[8]) * nearbyint(dz * T(box.inv_l[2]));
-            }
+            const int image = images ? images[p] : kPairwiseImage;
+            if (image == kZeroImage)
+                bits = mask_row<Imaging::Zero>(xi, yi, zi, xj, yj, zj, search_sq, box, image);
+            else if (image != kPairwiseImage)
+                bits = mask_row<Imaging::Shared>(xi, yi, zi, xj, yj, zj, search_sq, box, image);
             else
-            {
-                box.min_image(dx, dy, dz);
-            }
-            const T r2 = dx * dx + dy * dy + dz * dz;
-            if (r2 < search_sq)
-                bits |= warp::lane_bit(j);
+                bits = mask_row<Imaging::Pairwise>(xi, yi, zi, xj, yj, zj, search_sq, box, image);
+        }
+        else
+        {
+            constexpr auto mode = Ortho ? Imaging::Pairwise : Imaging::General;
+            bits = mask_row<mode>(xi, yi, zi, xj, yj, zj, search_sq, box, 0);
         }
         // Coincident sites can interact. Reject padding by slot identity.
         bits &= warp::ballot(original_index[cj * kClusterSize + lane] >= 0);
@@ -163,35 +206,38 @@ __global__ __launch_bounds__(128) void compute_csr_masks_k(
 
 template <typename T>
 void launch_compute_csr_masks(const pos_t* cluster_x, const pos_t* cluster_y, const pos_t* cluster_z,
-                              const int* row_ptr, const int* col_idx, const int* original_index, int num_clusters,
-                              int pair_capacity, T search_sq, cuda::Box box, uint64_t* masks,
-                              cudaStream_t stream ATV_REBUILD_GATE_PARAM)
+                              const int* row_ptr, const int* col_idx, const int* owner, const int* original_index,
+                              const Control* image_control, int num_clusters, int tiles, T search_sq, cuda::Box box,
+                              uint64_t* masks, cudaStream_t stream ATV_REBUILD_GATE_PARAM)
 {
-    if (num_clusters <= 0 || pair_capacity <= 0)
+    if (num_clusters <= 0 || tiles <= 0)
         return;
     constexpr int threads = 128;
     constexpr int tiles_per_block = threads / kClusterSize;
-    // Half the reserve per pass: the default reserve is twice the measured
-    // count, so a typical rebuild is one stride and an outgrown one two.
-    const long long tiles = (static_cast<long long>(pair_capacity) + 1) / 2;
-    int grid = static_cast<int>(std::max(1LL, (tiles + tiles_per_block - 1) / tiles_per_block));
+    int grid = 1 + (tiles - 1) / tiles_per_block;
 #ifdef ATV_GPU_HIP
     // The mask kernel already strides over the live entries. Keep the
     // early-exit dispatch bounded independently of the pair reserve.
     if (rebuild_gate != nullptr)
         grid = std::min(grid, 4096);
 #endif
-    if (box.ortho)
+    if (box.ortho && image_control)
     {
-        compute_csr_masks_k<true, T><<<grid, threads, 0, stream>>>(cluster_x, cluster_y, cluster_z, row_ptr, col_idx,
-                                                                   original_index, num_clusters, search_sq, box,
-                                                                   masks ATV_REBUILD_GATE_ARG);
+        compute_csr_masks_k<true, true, T>
+            <<<grid, threads, 0, stream>>>(cluster_x, cluster_y, cluster_z, row_ptr, col_idx, owner, original_index,
+                                           image_control, num_clusters, search_sq, box, masks ATV_REBUILD_GATE_ARG);
+    }
+    else if (box.ortho)
+    {
+        compute_csr_masks_k<true, false, T>
+            <<<grid, threads, 0, stream>>>(cluster_x, cluster_y, cluster_z, row_ptr, col_idx, owner, original_index,
+                                           nullptr, num_clusters, search_sq, box, masks ATV_REBUILD_GATE_ARG);
     }
     else
     {
-        compute_csr_masks_k<false, T><<<grid, threads, 0, stream>>>(cluster_x, cluster_y, cluster_z, row_ptr, col_idx,
-                                                                    original_index, num_clusters, search_sq, box,
-                                                                    masks ATV_REBUILD_GATE_ARG);
+        compute_csr_masks_k<false, false, T>
+            <<<grid, threads, 0, stream>>>(cluster_x, cluster_y, cluster_z, row_ptr, col_idx, owner, original_index,
+                                           nullptr, num_clusters, search_sq, box, masks ATV_REBUILD_GATE_ARG);
     }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
@@ -229,11 +275,17 @@ __device__ __forceinline__ void publish_cluster_image(bool live, T x, T y, T z, 
     ClusterImage image{};
     if (box.ortho)
     {
-        const T position[3] = {x, y, z};
+        // Take every atom next to one of them: an atom that crossed the edge
+        // of the cell since the sort is still close to the others.
+        const warp::SubgroupMask lanes = warp::ballot(live);
+        const int lead = lanes ? warp::first_set(lanes) - 1 : 0;
+        T position[3] = {x, y, z};
         bool single = true;
 #pragma unroll
         for (int d = 0; d < 3; ++d)
         {
+            const T at = warp::shuffle(position[d], lead);
+            position[d] -= T(box.cell[4 * d]) * nearbyint((position[d] - at) * T(box.inv_l[d]));
             const T lo = warp::reduce(subgroup, live ? position[d] : inf, warp::Min<T>{});
             const T hi = warp::reduce(subgroup, live ? position[d] : -inf, warp::Max<T>{});
             const T length = T(box.cell[4 * d]);
@@ -249,44 +301,53 @@ __device__ __forceinline__ void publish_cluster_image(bool live, T x, T y, T z, 
     if (warp::lane() == 0)
         images[ci] = image;
 }
-} // namespace
+
+// Whether the coming rebuild sorts the atoms. Atoms that keep their places
+// while they diffuse make the clusters wider, and the pair kernels then take
+// longer than right after a sort. Sorting again costs least in total when
+// that loss has added up to the time of one sort.
+__device__ bool order_is_spent(Control& control, float sort_time, int num_rows, const int* live_atoms)
+{
+    if (control.sorted)
+    {
+        control.shortest_time = control.step_time;
+        control.lost_time = 0;
+        control.sorted = 0;
+    }
+    else
+    {
+        // The reference follows a list that became shorter for another
+        // reason, such as a cell that grows.
+        control.shortest_time = fminf(control.shortest_time, control.step_time);
+        control.lost_time += control.step_time - control.shortest_time;
+    }
+    const int rows = live_atoms != nullptr ? min(num_rows, *live_atoms) : num_rows;
+    return !(control.step_time > 0) || !(control.lost_time < sort_time) || rows != control.sorted_rows;
+}
 
 // One thread per cluster slot: read the slot's atom once, publish it as the
 // live cluster position and fold it into its cluster's image. With `Gate`
 // the same read drives the skin test against the slot-ordered reference of the
-// last rebuild — every block reduces "an atom moved more than the displacement
-// trigger (`core/neighbor_check.h`; a cell change that alone consumes the skin
-// rebuilds)" and the last block sets the conditional rebuild handle. The
-// trigger is computed once per block in FP64 from the FP64 cells; the motion
-// test runs on the primary coordinates against a cell narrowed once to the
-// scratch type.
-#ifdef ATV_GPU_HIP
-struct SkinGateHandle
-{
-};
-#else
-using SkinGateHandle = cudaGraphConditionalHandle;
-#endif
-
-namespace
-{
+// last rebuild — every block reduces "an atom moved more than its part of the
+// skin less half the motion of the cell (`core/neighbor_check.h`; a cell
+// change that alone consumes the skin rebuilds)" and the last block sets the
+// conditional rebuild handle. The motion of the cell is computed once per
+// block in FP64 from the FP64 cells; the motion test runs on the primary
+// coordinates against a cell narrowed once to the scratch type.
 template <typename T, bool Gate>
-__global__ void skin_gate_k(const int* __restrict__ orig_index, int num_slots, const pos_t* __restrict__ pos_x,
-                            const pos_t* __restrict__ pos_y, const pos_t* __restrict__ pos_z,
-                            const pos_t* __restrict__ ref_x, const pos_t* __restrict__ ref_y,
-                            const pos_t* __restrict__ ref_z, pos_t* __restrict__ cl_x, pos_t* __restrict__ cl_y,
-                            pos_t* __restrict__ cl_z, ClusterImage* __restrict__ images, T image_cut, double skin,
-                            Box box_arg, const Box* reference_box, Control* control, SkinGateHandle handle,
-                            RebuildCadence cadence, const int* enabled ATV_REBUILD_GATE_PARAM)
+__global__ void skin_gate_k(ClusterSlots slots, const pos_t* __restrict__ pos_x, const pos_t* __restrict__ pos_y,
+                            const pos_t* __restrict__ pos_z, double skin, Box box_arg, const Box* reference_box,
+                            Control* control, SkinGateHandle handle ATV_REBUILD_GATE_PARAM)
 {
     if constexpr (Gate)
     {
-        if (enabled && !*enabled)
+        if (slots.enabled && !*slots.enabled)
         {
             if (blockIdx.x == 0 && threadIdx.x == 0)
             {
 #ifdef ATV_GPU_HIP
                 control->rebuilt = 0;
+                control->sort = 0;
 #else
                 cudaGraphSetConditional(handle, 0u);
 #endif
@@ -302,18 +363,22 @@ __global__ void skin_gate_k(const int* __restrict__ orig_index, int num_slots, c
 #endif
     const Box geom = box_arg.current();
     const auto box = geom.as<T>();
-    __shared__ double trigger_sq;
+    if (slots.box && blockIdx.x == 0 && threadIdx.x == 0)
+        *slots.box = geom.as<force_t>();
+    __shared__ T cell_motion; // Taken from the buffer of each atom; negative: the cell alone rebuilds.
     if constexpr (Gate)
     {
         if (threadIdx.x == 0)
         {
-            trigger_sq =
+            const double trigger_sq =
                 reference_box ? ATV::md::skin_trigger_sq(reference_box->cell, geom.cell, skin) : 0.25 * skin * skin;
+            cell_motion = trigger_sq < 0 ? T(-1) : static_cast<T>(::fmax(0.0, 0.5 * skin - ::sqrt(trigger_sq)));
         }
         __syncthreads();
     }
+    const int num_slots = slots.num_slots;
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
-    const int a = k < num_slots ? orig_index[k] : -1;
+    const int a = k < num_slots ? slots.orig_index[k] : -1;
     T x = 0;
     T y = 0;
     T z = 0;
@@ -322,24 +387,27 @@ __global__ void skin_gate_k(const int* __restrict__ orig_index, int num_slots, c
         x = pos_x[a];
         y = pos_y[a];
         z = pos_z[a];
-        cl_x[k] = pos_t(x);
-        cl_y[k] = pos_t(y);
-        cl_z[k] = pos_t(z);
+        slots.cl_x[k] = pos_t(x);
+        slots.cl_y[k] = pos_t(y);
+        slots.cl_z[k] = pos_t(z);
     }
+    if (slots.site && k < num_slots)
+        store_site(slots.site + k, {pos_t(x), pos_t(y), pos_t(z), a});
     // Slots are whole clusters and blocks whole warps: a warp is either a
     // full cluster or entirely past the end.
     if (k - static_cast<int>(threadIdx.x % kClusterSize) < num_slots)
-        publish_cluster_image<T>(a >= 0, x, y, z, box, image_cut, images, k / kClusterSize);
+        publish_cluster_image<T>(a >= 0, x, y, z, box, T(slots.image_cut), slots.images, k / kClusterSize);
     if constexpr (Gate)
     {
-        bool moved = trigger_sq < 0.0;
+        bool moved = cell_motion < 0;
         if (a >= 0 && !moved)
         {
-            T dx = x - ref_x[k];
-            T dy = y - ref_y[k];
-            T dz = z - ref_z[k];
+            T dx = x - slots.ref_x[k];
+            T dy = y - slots.ref_y[k];
+            T dz = z - slots.ref_z[k];
             box.min_image(dx, dy, dz);
-            moved = dx * dx + dy * dy + dz * dz > T(trigger_sq);
+            const T rest = (slots.buffer ? T(slots.buffer[k]) : T(0.5 * skin)) - cell_motion;
+            moved = rest < 0 || dx * dx + dy * dy + dz * dz > rest * rest;
         }
         const int count = __syncthreads_count(moved);
         if (threadIdx.x != 0)
@@ -351,11 +419,14 @@ __global__ void skin_gate_k(const int* __restrict__ orig_index, int num_slots, c
         if (atomicInc(&control->done, gridDim.x - 1) != gridDim.x - 1)
             return;
         const int ago = ++control->ago;
-        const bool due = ago >= cadence.delay && ago % cadence.every == 0;
+        const bool due = ago >= slots.cadence.delay && ago % slots.cadence.every == 0;
         const bool motion = atomicExch(&control->motion, 0) != 0;
         const bool forced = atomicExch(&control->force, 0) != 0;
-        const bool rebuild = forced || (due && (motion || !cadence.check));
+        const bool rebuild = forced || (due && (motion || !slots.cadence.check));
+        const bool spent = order_is_spent(*control, slots.sort_time, slots.num_rows, slots.live_atoms);
         control->rebuilt = rebuild;
+        control->forced = forced;
+        control->sort = rebuild && (forced || spent);
         if (rebuild)
         {
             control->ago = 0;
@@ -376,9 +447,7 @@ void launch_hip_skin_gate(const ClusterSlots& slots, const pos_t* x, const pos_t
     constexpr int block = kDefaultBlock;
     const int grid = grid_size(slots.num_slots, block);
     skin_gate_k<force_t, true>
-        <<<grid, block, 0, stream>>>(slots.orig_index, slots.num_slots, x, y, z, slots.ref_x, slots.ref_y, slots.ref_z,
-                                     slots.cl_x, slots.cl_y, slots.cl_z, slots.images, force_t(slots.image_cut), skin,
-                                     box, reference_box, control, {}, slots.cadence, slots.enabled, nullptr);
+        <<<grid, block, 0, stream>>>(slots, x, y, z, skin, box, reference_box, control, {}, nullptr);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 #endif
@@ -390,10 +459,8 @@ void launch_skin_gate(const ClusterSlots& slots, const pos_t* pos_x, const pos_t
                       cudaGraphConditionalHandle handle, cudaStream_t stream)
 {
     const int grid = ATV::cuda::grid_size(std::max(slots.num_slots, 1), 256);
-    skin_gate_k<T, true><<<grid, 256, 0, stream>>>(slots.orig_index, slots.num_slots, pos_x, pos_y, pos_z, slots.ref_x,
-                                                   slots.ref_y, slots.ref_z, slots.cl_x, slots.cl_y, slots.cl_z,
-                                                   slots.images, T(slots.image_cut), skin, box, reference_box, control,
-                                                   handle, slots.cadence, slots.enabled ATV_REBUILD_GATE_ARG);
+    skin_gate_k<T, true>
+        <<<grid, 256, 0, stream>>>(slots, pos_x, pos_y, pos_z, skin, box, reference_box, control, handle);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 #endif
@@ -405,9 +472,8 @@ void launch_refresh_clusters(const ClusterSlots& slots, const pos_t* pos_x, cons
     if (slots.num_slots <= 0)
         return;
     const int grid = ATV::cuda::grid_size(slots.num_slots, 256);
-    skin_gate_k<T, false><<<grid, 256, 0, stream>>>(
-        slots.orig_index, slots.num_slots, pos_x, pos_y, pos_z, nullptr, nullptr, nullptr, slots.cl_x, slots.cl_y,
-        slots.cl_z, slots.images, T(slots.image_cut), 0.0, box, nullptr, nullptr, {}, {}, nullptr ATV_REBUILD_GATE_ARG);
+    skin_gate_k<T, false>
+        <<<grid, 256, 0, stream>>>(slots, pos_x, pos_y, pos_z, 0.0, box, nullptr, nullptr, {} ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

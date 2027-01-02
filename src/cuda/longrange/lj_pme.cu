@@ -94,7 +94,9 @@ __global__ void map_sites(Box cell, Mesh m, Frame::Atoms atoms, int n, Stencil* 
         }
         force_t deriv[7];
         force_t weight[7];
-        const int base = kernels::mesh_stencil<0, true>((s - floor(s)) * m.k[d], m.order, weight, deriv);
+        double fraction = 0;
+        const int base = kernels::mesh_stencil<true>((s - floor(s)) * m.k[d], m.order, fraction);
+        kernels::pme_bspline<0>(static_cast<force_t>(fraction), m.order, weight, deriv);
         for (int a = 0; a < m.order; ++a)
         {
             sites[i].offset[d][a] = kernels::wrap_idx(base + a, m.k[d]) * stride;

@@ -17,7 +17,9 @@
 #include "atomiverse/cuda/component/integrator.cuh"
 #include "atomiverse/cuda/component/timestep_protocol.cuh"
 
+#include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -42,6 +44,8 @@ namespace ATV::cuda::md
 /// velocities as they are.
 ///
 /// Noise is keyed by seed, atom tag and step in its own Philox counter window.
+/// So the normals of the next step can be drawn beside the forces of this one
+/// (`prepare_next_step`); they are the same numbers wherever they are drawn.
 class LangevinMiddle : public cuda::Integrator, public cuda::TimestepProvider
 {
   public:
@@ -51,6 +55,9 @@ class LangevinMiddle : public cuda::Integrator, public cuda::TimestepProvider
     /// @param seed Seed of the noise.
     /// @throws std::invalid_argument on a value outside these ranges.
     LangevinMiddle(double dt, double temperature, double damp, std::uint32_t seed);
+    ~LangevinMiddle() override;
+    LangevinMiddle(LangevinMiddle&&) noexcept;
+    LangevinMiddle& operator=(LangevinMiddle&&) noexcept;
 
     [[nodiscard]] const cuda::TimestepProvider* as_timestep_provider() const override { return this; }
     /// @return The constructor `dt` [run time units].
@@ -58,6 +65,7 @@ class LangevinMiddle : public cuda::Integrator, public cuda::TimestepProvider
     [[nodiscard]] std::string name() const override { return "langevin_middle"; }
     [[nodiscard]] Role role() const override { return 0; }
     [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] KineticAccess kinetic_access() const override { return KineticAccess::none; }
     [[nodiscard]] bool supports_input_changes(InputChange /*changes*/) const override { return true; }
     [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
@@ -68,13 +76,19 @@ class LangevinMiddle : public cuda::Integrator, public cuda::TimestepProvider
     /// @brief Refuse atoms without a usable mass before the upload.
     /// @throws std::invalid_argument naming the first offending atom.
     void check_frame(const cpu::Frame& frame, int massless_sites) const override;
+    void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
+    [[nodiscard]] bool prepares_next_step() const override { return prepared_ != nullptr; }
+    void prepare_next_step(const LaunchContext& ctx) override;
+    [[nodiscard]] std::size_t memory_bytes() const override;
 
   private:
+    struct Prepared;
     double dt_;
     double temperature_;
     double damp_;
     std::uint32_t seed_;
+    std::unique_ptr<Prepared> prepared_; ///< Normals of the next step; null before `build`.
 };
 
 } // namespace ATV::cuda::md

@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
+#include <numeric>
 #include <vector>
 
 #include "../../../src/cuda/neighbor/nlist_impl.cuh"
@@ -110,13 +111,94 @@ TEST(NlistImpl, LaunchComputeCsrMasksKeepsDistinctCoincidentSites)
     ATV::cuda::Box box{};
     box.ortho = true;
     launch_compute_csr_masks<ATV::cuda::force_t>(axis.data(), axis.data(), axis.data(), input.rows.data(),
-                                                 input.columns.data(), input.index.data(), 1, 1, 1, box,
-                                                 input.masks.data());
+                                                 input.columns.data(), input.rows.data(), input.index.data(), nullptr,
+                                                 1, 1, 1, box, input.masks.data());
     std::vector<std::uint32_t> actual(32);
     ASSERT_EQ(cudaSuccess,
               cudaMemcpy(actual.data(), input.masks.data(), 32 * sizeof(std::uint32_t), cudaMemcpyDeviceToHost));
     for (int i = 0; i < 32; ++i)
         EXPECT_EQ(actual[i], i < 4 ? input.initial[i] : 0u);
+}
+
+TEST(NlistImpl, LaunchComputeCsrMasksStridesAcrossSharedAndAmbiguousImages)
+{
+    using namespace ATV::cuda::md::nlist;
+    using ATV::cuda::force_t;
+    using ATV::cuda::pos_t;
+    constexpr int nc = 4;
+    constexpr int n = 3 * kClusterSize + 1;
+    constexpr int entries = nc * nc;
+    constexpr force_t search_sq = 8 * 8;
+    ATV::cuda::Box box{};
+    const ATV::cuda::geom_t cell[] = {16, 0, 0, 0, 16, 0, 0, 0, 16};
+    box.assign_cell(cell);
+
+    // Clusters 0 and 3 coincide modulo two cells. Cluster 1 is across
+    // three faces. Cluster 2 straddles the half-cell tie with 0 and 3.
+    std::vector<pos_t> x(n, 1), y(n, 15), z(n, 1);
+    std::fill_n(x.begin() + kClusterSize, kClusterSize, 15);
+    std::fill_n(y.begin() + kClusterSize, kClusterSize, 1);
+    std::fill_n(z.begin() + kClusterSize, kClusterSize, 15);
+    const int tie = 2 * kClusterSize;
+    std::fill_n(x.begin() + tie, kClusterSize, 10);
+    x[tie] = 9;
+    x[tie + 1] = 8;
+    x.back() = 33;
+    std::vector<int> order(n);
+    std::iota(order.begin(), order.end(), 0);
+    NListBuffers<force_t> b;
+    b.resize_cluster_csr(n, nc);
+    b.resize_pairs(entries);
+    ASSERT_EQ(b.pair_images.size(), entries);
+    auto upload = [](auto& device, const auto& host) {
+        ASSERT_EQ(cudaSuccess,
+                  cudaMemcpy(device.data(), host.data(), host.size() * sizeof(host[0]), cudaMemcpyHostToDevice));
+    };
+    upload(b.indices_sorted, order);
+    upload(b.ref_x, x);
+    upload(b.ref_y, y);
+    upload(b.ref_z, z);
+    launch_scatter_and_aabb<force_t>(b.indices_sorted.data(), b.ref_x.data(), b.ref_y.data(), b.ref_z.data(), n,
+                                     nullptr, nc, b.cluster_x.data(), b.cluster_y.data(), b.cluster_z.data(),
+                                     b.original_index.data(), b.atom_slot.data(), b.cluster_count.data(),
+                                     b.aabb_min_x.data(), b.aabb_min_y.data(), b.aabb_min_z.data(), b.aabb_max_x.data(),
+                                     b.aabb_max_y.data(), b.aabb_max_z.data());
+    ClusterBounds bounds{b.aabb_min_x.data(), b.aabb_min_y.data(), b.aabb_min_z.data(),
+                         b.aabb_max_x.data(), b.aabb_max_y.data(), b.aabb_max_z.data()};
+    launch_large_cluster_bounds(bounds, nc, b.large_bounds.data());
+    upload(b.row_ptr, std::vector<int>{0, 4, 8, 12, 16});
+    DeviceVector<Control> control(1);
+    Control host{};
+    host.mask_images = b.pair_images.data();
+    ASSERT_EQ(cudaSuccess, cudaMemcpy(control.data(), &host, sizeof(host), cudaMemcpyHostToDevice));
+    launch_fill_cluster_pairs(bounds, b.large_bounds.data(), nc, true, search_sq, box, b.row_ptr.data(),
+                              b.col_idx.data(), b.owner.data(), control.data(), &control.data()->overflow);
+    std::vector<std::uint8_t> images(entries);
+    ASSERT_EQ(cudaSuccess, cudaMemcpy(images.data(), b.pair_images.data(), entries, cudaMemcpyDeviceToHost));
+    EXPECT_EQ(images[0], kZeroImage);
+    EXPECT_NE(images[1], kZeroImage);
+    EXPECT_NE(images[1], kPairwiseImage);
+    EXPECT_EQ(images[2], kPairwiseImage);
+    EXPECT_EQ(images[3], kPairwiseImage);
+
+    // One four-warp block must visit all sixteen entries. Every distinct
+    // site is within 8 Angstrom except the ties, exactly at the cutoff.
+    launch_compute_csr_masks(b.cluster_x.data(), b.cluster_y.data(), b.cluster_z.data(), b.row_ptr.data(),
+                             b.col_idx.data(), b.owner.data(), b.original_index.data(), control.data(), nc, 4,
+                             search_sq, box, b.interaction_mask.data());
+    std::vector<std::uint64_t> masks(entries * kMaskWords);
+    ASSERT_EQ(cudaSuccess,
+              cudaMemcpy(masks.data(), b.interaction_mask.data(), b.interaction_mask.bytes(), cudaMemcpyDeviceToHost));
+    auto at_origin = [](int slot) { return slot < kClusterSize || slot == n - 1; };
+    for (int i = 0; i < nc * kClusterSize; ++i)
+        for (int j = 0; j < nc * kClusterSize; ++j)
+        {
+            const int p = (i / kClusterSize) * nc + j / kClusterSize;
+            const auto bits = mask_jbits(masks.data(), p, i % kClusterSize);
+            const bool boundary = (i == tie && at_origin(j)) || (j == tie && at_origin(i));
+            ASSERT_EQ(bool(bits & (1u << (j % kClusterSize))), i < n && j < n && i != j && !boundary)
+                << i << " -> " << j;
+        }
 }
 
 TEST(NlistImpl, LaunchLargeClusterBoundsIncludesPartialFinalGroup)
@@ -162,13 +244,13 @@ TEST(NlistImpl, LaunchFillClusterPairsMatchesExactOffsets)
     for (int i = 0; i < WideClusterBounds::count; ++i)
         rows[i + 1] = rows[i] + (i < 2 ? 2 : 1);
     DeviceVector<int> device_rows(rows.size());
-    DeviceVector<int> columns(rows.back());
+    DeviceVector<int> columns(rows.back()), owner(rows.back());
     cudaMemcpy(device_rows.data(), rows.data(), rows.size() * sizeof(int), cudaMemcpyHostToDevice);
     DeviceVector<int> overflow(1);
     ASSERT_EQ(cudaSuccess, cudaMemset(overflow.data(), 0, sizeof(int)));
     launch_fill_cluster_pairs<ATV::cuda::force_t>(input.bounds(), input.large.data(), WideClusterBounds::count, false,
                                                   static_cast<ATV::cuda::force_t>(1), input.box, device_rows.data(),
-                                                  columns.data(), overflow.data());
+                                                  columns.data(), owner.data(), nullptr, overflow.data());
     std::vector<int> actual(rows.back());
     ASSERT_EQ(cudaSuccess,
               cudaMemcpy(actual.data(), columns.data(), actual.size() * sizeof(int), cudaMemcpyDeviceToHost));
@@ -178,6 +260,11 @@ TEST(NlistImpl, LaunchFillClusterPairsMatchesExactOffsets)
     EXPECT_EQ(actual[3], 1);
     for (int i = 2; i < WideClusterBounds::count; ++i)
         EXPECT_EQ(actual[rows[i]], i) << "cluster " << i;
+    ASSERT_EQ(cudaSuccess,
+              cudaMemcpy(actual.data(), owner.data(), actual.size() * sizeof(int), cudaMemcpyDeviceToHost));
+    for (int i = 0; i < WideClusterBounds::count; ++i)
+        for (int p = rows[i]; p < rows[i + 1]; ++p)
+            EXPECT_EQ(actual[p], i);
 }
 
 TEST(NlistImpl, LaunchFillClusterPairsEmptiesCsrOnOverflow)
@@ -188,14 +275,14 @@ TEST(NlistImpl, LaunchFillClusterPairsEmptiesCsrOnOverflow)
     for (int i = 0; i < WideClusterBounds::count; ++i)
         rows[i + 1] = rows[i] + (i < 2 ? 2 : 1);
     DeviceVector<int> device_rows(rows.size());
-    DeviceVector<int> columns(rows.back());
+    DeviceVector<int> columns(rows.back()), owner(rows.back());
     cudaMemcpy(device_rows.data(), rows.data(), rows.size() * sizeof(int), cudaMemcpyHostToDevice);
     DeviceVector<int> overflow(1);
     // An outgrown reserve empties the CSR instead of writing past it.
     ASSERT_EQ(cudaSuccess, cudaMemset(overflow.data(), 1, sizeof(int)));
     launch_fill_cluster_pairs<ATV::cuda::force_t>(input.bounds(), input.large.data(), WideClusterBounds::count, false,
                                                   static_cast<ATV::cuda::force_t>(1), input.box, device_rows.data(),
-                                                  columns.data(), overflow.data());
+                                                  columns.data(), owner.data(), nullptr, overflow.data());
     std::vector<int> emptied(rows.size(), -1);
     ASSERT_EQ(cudaSuccess,
               cudaMemcpy(emptied.data(), device_rows.data(), emptied.size() * sizeof(int), cudaMemcpyDeviceToHost));

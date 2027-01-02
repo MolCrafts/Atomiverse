@@ -107,6 +107,23 @@ struct TypedPairCoeff
     force_t r4_a, r4_cutsq, r4_rc5inv, r4_e0;
 };
 
+// A zero well depth can still carry a positive cutoff. Disable the LJ
+// inverse powers in both tiles and listed pairs, leaving r^-4 independent.
+inline TypedPairCoeff typed_coeff(const LJPairCoeff& c)
+{
+    const auto cut2 = c.epsilon == 0 ? force_t{0} : static_cast<force_t>(c.cut_ljsq);
+    return {static_cast<force_t>(c.lj1),
+            static_cast<force_t>(c.lj2),
+            static_cast<force_t>(c.lj3),
+            static_cast<force_t>(c.lj4),
+            cut2,
+            static_cast<force_t>(c.offset),
+            static_cast<force_t>(c.r4_a),
+            static_cast<force_t>(c.r4_cutsq),
+            static_cast<force_t>(c.r4_rc5inv),
+            static_cast<force_t>(c.r4_e0)};
+}
+
 /// @brief The repulsive power of a typed LJ form over the r⁻⁶ factor: 12-6 is
 ///        r⁻⁶ again; `potentials::class2::Repulsion` gives the class2 9-6
 ///        (r⁻³).
@@ -211,6 +228,9 @@ struct LorentzBerthelotLJ
     }
     __device__ Contribution pair(force_t r2, Param a, Param b) const
     {
+        // Negative roots denote inert sites, even at a separation where sr6 overflows.
+        if (a.epsilon_root < 0 || b.epsilon_root < 0)
+            return {};
         const force_t sig = a.sigma_half + b.sigma_half;
         const force_t eps = a.epsilon_root * b.epsilon_root;
         const force_t inv = rsqrt(r2);

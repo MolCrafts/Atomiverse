@@ -122,6 +122,7 @@ struct DFTB2::Workspace
     {
         if (!ctx.runtime.md.pair_list)
             throw std::invalid_argument("DFTB2: register a NeighborList covering the molecule");
+        ctx.runtime.md.pair_list->hooks->require_cluster_pairs();
         stream = static_cast<cudaStream_t>(ctx.runtime.stream);
         native.configure(ctx.runtime, ctx.frame, true);
         basis(ctx, method);

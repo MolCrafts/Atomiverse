@@ -378,6 +378,7 @@ Gfn2Geometry::Gfn2Geometry(const BuildContext& ctx) : storage_(std::make_unique<
 {
     if (!ctx.runtime.md.pair_list)
         throw std::invalid_argument("GFN2 requires a registered NeighborList covering the molecule");
+    ctx.runtime.md.pair_list->hooks->require_cluster_pairs();
     const int n = ctx.frame.n_atoms();
     if (n <= 0 || n > std::numeric_limits<int>::max() / n || !ctx.frame.atoms.atomic_number || ctx.frame.n_ghost() ||
         ctx.frame.row_counts)

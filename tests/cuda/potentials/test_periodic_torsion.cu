@@ -99,6 +99,35 @@ TEST(DihedralCharmm, LaunchCombinesAngularAndWeightedForcesAndVirialLikeCpu)
                           {&kEnergyDihedral, &kEnergyPair});
 }
 
+TEST(DihedralFourier, LaunchInATriclinicCellMatchesCpu)
+{
+    using namespace atv_test::potentials;
+    auto frame = chains_frame(22);
+    auto cell = Mat3::diagonal(kBondedBox, kBondedBox, kBondedBox);
+    cell(0, 1) = 3.5;
+    cell(0, 2) = -2.25;
+    cell(1, 2) = 1.75;
+    frame.box = cpu::Box(cell);
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        for (auto axis : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            auto& coordinate = frame.span(axis)[i];
+            coordinate = std::round(coordinate * 1024) / 1024;
+        }
+        // Every fourth atom is given by its image along the tilted axis c.
+        if (i % 4 == 0)
+        {
+            frame.span(kAtom_x)[i] += cell(0, 2);
+            frame.span(kAtom_y)[i] += cell(1, 2);
+            frame.span(kAtom_z)[i] += cell(2, 2);
+        }
+    }
+    const std::vector<std::vector<TorsionTerm>> terms = {{{0.5, 1, 0.0}, {0.25, 2, 3.14159265358979}, {0.1, 3, 0.3}},
+                                                         {{0.4, 4, 1.1}, {0.2, 6, -0.4}, {0.3, 5, 0.0}}};
+    expect_torsion_parity(frame, cpu::DihedralFourier(terms), cuda::DihedralFourier(terms), {&kEnergyDihedral});
+}
+
 TEST(DihedralCharmm, LaunchReportsWeightedEndpointsInPairTermLikeCpu)
 {
     const std::vector<LJTypeCoeff> rows = {{0, 0, 0.5, 1}, {1, 1, 0.25, 1.2}};

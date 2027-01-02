@@ -331,6 +331,7 @@ void PimInducedDipole::build(const BuildContext& ctx)
         throw std::invalid_argument("PimInducedDipole: supply atoms.type, atoms.charge and atoms.tag");
     if (!ctx.runtime.md.pair_list)
         throw std::invalid_argument("PimInducedDipole: install a cluster neighbor list");
+    ctx.runtime.md.pair_list->hooks->require_cluster_pairs();
     state_ = std::make_unique<State>();
     auto& s = *state_;
     s.k = ctx.runtime.units.coulomb_constant();

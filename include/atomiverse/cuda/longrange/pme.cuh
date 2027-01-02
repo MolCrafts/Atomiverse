@@ -78,6 +78,12 @@ class KSpacePME : public KSpace
 
     [[nodiscard]] std::string name() const override { return "pme"; }
     [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] ForceAccess force_access() const override
+    {
+        return typeid(*this) == typeid(KSpacePME) ? ForceAccess::force : ForceAccess::barrier;
+    }
+    /// Spread, transform, influence, transform back, interpolate.
+    [[nodiscard]] bool force_is_chain() const override { return true; }
     [[nodiscard]] LongRangeContract long_range_contract() const override
     {
         return {LongRangeRole::ReciprocalSpace, static_cast<AccReal>(alpha_), static_cast<AccReal>(0),
@@ -121,15 +127,17 @@ class KSpacePME : public KSpace
     int ntot_ = 0;
     int nhalf_ = 0;
 
-    void* d_tables_ = nullptr;      ///< Coefficient-table revision (PmeTables).
-    double* d_moduli_ = nullptr;    ///< B-spline moduli, K0 + K1 + K2 entries.
-    double* d_gf_b_ = nullptr;      ///< PPPM denominator coefficients, `order`.
-    void* d_potential_ = nullptr;   ///< PPPM V̂ half-spectrum, nhalf.
-    double* d_influence_ = nullptr; ///< Conjugate-averaged influence, nhalf.
-    double* d_virial_ = nullptr;    ///< Six virial coefficient planes, 6·nhalf.
-    double* d_ik_ = nullptr;        ///< PPPM folded ik planes (pppm_half_mode), 3·nhalf.
-    void* d_grid_ = nullptr;        ///< Real mesh. SPME: ntot. PPPM: 3·ntot, batched.
-    void* d_spectrum_ = nullptr;    ///< Half-spectrum. SPME: nhalf. PPPM: 3·nhalf, batched.
+    void* d_tables_ = nullptr;         ///< Coefficient-table revision (PmeTables).
+    double* d_moduli_ = nullptr;       ///< B-spline moduli, K0 + K1 + K2 entries.
+    double* d_gf_b_ = nullptr;         ///< PPPM denominator coefficients, `order`.
+    void* d_potential_ = nullptr;      ///< PPPM V̂ half-spectrum, nhalf.
+    double* d_influence_ = nullptr;    ///< Conjugate-averaged influence, nhalf.
+    void* d_influence_pair_ = nullptr; ///< SPME influence as hi + lo of force_t, nhalf.
+    void* d_sites_ = nullptr;          ///< First stencil index and fraction of each atom.
+    double* d_virial_ = nullptr;       ///< Six virial coefficient planes, 6·nhalf.
+    double* d_ik_ = nullptr;           ///< PPPM folded ik planes (pppm_half_mode), 3·nhalf.
+    void* d_grid_ = nullptr;           ///< Real mesh. SPME: ntot. PPPM: 3·ntot, batched.
+    void* d_spectrum_ = nullptr;       ///< Half-spectrum. SPME: nhalf. PPPM: 3·nhalf, batched.
 #ifdef ATV_GPU_HIP
     using FftPlan = cufftHandle;
     static constexpr FftPlan kInvalidPlan = nullptr;
@@ -184,6 +192,10 @@ class KSpacePPPM : public KSpacePME
     }
 
     [[nodiscard]] std::string name() const override { return "pppm"; }
+    [[nodiscard]] ForceAccess force_access() const override
+    {
+        return typeid(*this) == typeid(KSpacePPPM) ? ForceAccess::force : ForceAccess::barrier;
+    }
 };
 
 } // namespace ATV::cuda

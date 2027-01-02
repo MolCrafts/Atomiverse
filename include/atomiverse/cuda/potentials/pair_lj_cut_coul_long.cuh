@@ -54,6 +54,10 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
 
     [[nodiscard]] std::string name() const override { return "lj/cut/coul/long"; }
     [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] ForceAccess force_access() const override
+    {
+        return typeid(*this) == typeid(PairLJCutCoulLong) ? ForceAccess::listed_force : ForceAccess::barrier;
+    }
     [[nodiscard]] const LongRangeParticipant* as_long_range_participant() const override { return this; }
     [[nodiscard]] LongRangeContract long_range_contract() const override
     {
@@ -128,11 +132,13 @@ class PairLJCutCoulLong : public Pair, public LongRangeParticipant
     ///        Reads the device count; call outside a run (it synchronizes).
     /// @return Tile count [dimensionless]; 0 before the first force call.
     [[nodiscard]] int packed_tiles() const;
-    /// @brief Cluster-pair CSR entries with at least one interacting pair in
-    ///        the upper triangle at the latest rebuild (diagnostics). Reads
-    ///        the device count; call outside a run (it synchronizes).
-    /// @return Entry count [dimensionless]; 0 before the first force call.
-    [[nodiscard]] int valid_tiles() const;
+    /// @brief Atom pairs of the latest neighbor rebuild that are evaluated one
+    ///        by one instead of in tiles (diagnostics). An MD run lists the
+    ///        pairs of atoms with few partners in a cluster if it measured
+    ///        that this is faster. Reads the device count; call outside a run
+    ///        (it synchronizes).
+    /// @return Pair count [dimensionless]; 0 before the first force call.
+    [[nodiscard]] int listed_pairs() const;
     /// @brief Whether the last build selected the typed (device table) tile
     ///        kernel rather than the per-atom Lorentz–Berthelot one
     ///        (diagnostics; kept after destroy).

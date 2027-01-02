@@ -1,7 +1,9 @@
 /// @file cuda/device/launch.cuh
-/// @brief Launch geometry and component-wise reduction operator for CUB.
+/// @brief Launch geometry, device timing for setup and component-wise reduction operator for CUB.
 #pragma once
 
+#include "atomiverse/core/internal/scope_exit.h"
+#include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/warp.cuh"
 #include <atomiverse/cuda/device/compat/cub/block/block_reduce.cuh>
 #include <atomiverse/cuda/device/compat/cuda/functional.h>
@@ -20,12 +22,66 @@ namespace ATV::cuda
 /// constant rescales every kernel in the codebase.
 inline constexpr int kDefaultBlock = 256;
 
+/// @brief Threads per block of a kernel whose threads do not cooperate: one
+///        hardware warp.
+///
+/// The device hands out whole blocks, and the FP64 units belong to the
+/// processor that got the block. The smallest blocks therefore share the
+/// work evenly, also where there are few blocks for many processors.
+#ifdef ATV_GPU_HIP
+inline constexpr int kIndependentBlock = 64;
+#else
+inline constexpr int kIndependentBlock = 32;
+#endif
+
 /// @brief Compute 1D grid dimension for @p n_elements.
 /// @return At least 1 block, even when @p n_elements is 0.
 inline int grid_size(int n_elements, int block = kDefaultBlock)
 {
     int g = (n_elements + block - 1) / block;
     return g < 1 ? 1 : g;
+}
+
+/// @brief Blocks of a kernel that the current device holds at once, at least 1.
+/// @param kernel Kernel whose registers and shared memory decide.
+/// @param block Threads per block.
+template <class Kernel>
+int resident_blocks(Kernel* kernel, int block)
+{
+    int device = 0;
+    int processors = 0;
+    int blocks = 0;
+    ATV_CUDA_CHECK(cudaGetDevice(&device));
+    ATV_CUDA_CHECK(cudaDeviceGetAttribute(&processors, cudaDevAttrMultiProcessorCount, device));
+    ATV_CUDA_CHECK(cudaOccupancyMaxActiveBlocksPerMultiprocessor(&blocks, kernel, block, 0));
+    return processors * blocks > 1 ? processors * blocks : 1;
+}
+
+/// @brief Device time of the work that `body` enqueues on `stream` [ms], the
+///        mean over `repeats` runs after one that warms the caches. For
+///        setup: it waits for the device.
+template <class Body>
+float measure_milliseconds(cudaStream_t stream, int repeats, Body&& body)
+{
+    cudaEvent_t start = nullptr;
+    cudaEvent_t stop = nullptr;
+    const ATV::detail::ScopeExit release([&] {
+        if (start)
+            cudaEventDestroy(start);
+        if (stop)
+            cudaEventDestroy(stop);
+    });
+    ATV_CUDA_CHECK(cudaEventCreate(&start));
+    ATV_CUDA_CHECK(cudaEventCreate(&stop));
+    body();
+    ATV_CUDA_CHECK(cudaEventRecord(start, stream));
+    for (int i = 0; i < repeats; ++i)
+        body();
+    ATV_CUDA_CHECK(cudaEventRecord(stop, stream));
+    ATV_CUDA_CHECK(cudaEventSynchronize(stop));
+    float elapsed = 0;
+    ATV_CUDA_CHECK(cudaEventElapsedTime(&elapsed, start, stop));
+    return elapsed / static_cast<float>(repeats);
 }
 
 /// @brief Component-wise sum for CUB reductions of energy/stress or moments.

@@ -25,6 +25,10 @@ class BondHarmonic : public Bond
 
     [[nodiscard]] std::string name() const override { return "harmonic_bond"; }
     [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] ForceAccess force_access() const override
+    {
+        return typeid(*this) == typeid(BondHarmonic) ? ForceAccess::force : ForceAccess::barrier;
+    }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

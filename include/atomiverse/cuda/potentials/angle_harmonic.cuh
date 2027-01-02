@@ -25,6 +25,10 @@ class AngleHarmonic : public Angle
 
     [[nodiscard]] std::string name() const override { return "harmonic_angle"; }
     [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] ForceAccess force_access() const override
+    {
+        return typeid(*this) == typeid(AngleHarmonic) ? ForceAccess::force : ForceAccess::barrier;
+    }
 
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;

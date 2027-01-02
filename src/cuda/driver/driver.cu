@@ -232,6 +232,28 @@ __global__ void finish_step_k(ForceFault* fault, const std::int64_t* tag, long l
         ++*step;
 }
 
+// Reuse the resident cache and its device revision. The host copy
+// provides the geometry for dispatch and launch estimates between runs.
+bool update_host_box(Box& box, const cpu::Frame& frame, bool general_cell)
+{
+    geom_t cell[9];
+    bool changed = false;
+    for (int i = 0; i < 3; ++i)
+    {
+        for (int j = 0; j < 3; ++j)
+        {
+            const int k = 3 * i + j;
+            cell[k] = frame.box.cell()(i, j);
+            changed |= cell[k] != box.cell[k];
+        }
+    }
+    const bool was_ortho = box.ortho;
+    box.assign_cell(cell);
+    if (general_cell)
+        box.ortho = false; // see Component::tilts_box
+    return changed || was_ortho != box.ortho;
+}
+
 __global__ void publish_cell(const geom_t* cell, Box seed, Box* cache)
 {
     const Box previous = *cache;
@@ -313,15 +335,7 @@ void Backend::materialize(const cpu::Frame& frame)
     publish_dof_(frame);
 
     auto& box = context_.host_box;
-    geom_t cell[9];
-    for (int i = 0; i < 3; ++i)
-    {
-        for (int j = 0; j < 3; ++j)
-            cell[3 * i + j] = frame.box.cell()(i, j);
-    }
-    box.assign_cell(cell);
-    if (general_cell_)
-        box.ortho = false; // see Component::tilts_box
+    update_host_box(box, frame, general_cell_);
     Box* resident = nullptr;
     ATV_CUDA_CHECK(ATV::cuda::device_malloc(&resident, sizeof(Box)));
     // Zeroed cache: the first publish is a cell change (revision 1).
@@ -399,6 +413,71 @@ void Backend::load(const Plan<Component>& plan)
             virial_demanded_ |= d.virial;
         }
     }
+    find_kinetic_readers_(plan);
+}
+
+// The kinetic energy lives from its producer at end_of_step to the clear in
+// the pre_force phase of the next step. Only operations between the two can
+// read it; a criterion is polled after every step. Any other arrangement
+// keeps the producer on every step.
+void Backend::find_kinetic_readers_(const Plan<Component>& plan)
+{
+    using P = ATV::md::Phase;
+    using Access = Component::KineticAccess;
+    kinetic_producer_ = nullptr;
+    kinetic_readers_.clear();
+    next_kinetic_readers_.clear();
+    if (plan.kind != PhaseKind::MD || std::ranges::any_of(plan.lifecycle_only, [](const Component* c) {
+            return c->kinetic_access() != Access::none;
+        }))
+        return;
+    bool cleared = false;
+    const Component* producer = nullptr;
+    for (const auto& slot : plan.slots)
+    {
+        for (const auto& op : slot.ops)
+        {
+            switch (op.component->kinetic_access())
+            {
+            case Access::none:
+                break;
+            case Access::clears:
+                if (slot.phase != slot_of(P::pre_force) || op.frequency > 0)
+                    return;
+                cleared = true;
+                break;
+            case Access::accumulates:
+                if (slot.phase != slot_of(P::end_of_step) || producer || op.frequency > 0)
+                    return;
+                producer = op.component;
+                break;
+            case Access::reads:
+                if (producer)
+                    kinetic_readers_.push_back(op);
+                else if (!cleared)
+                    next_kinetic_readers_.push_back(op);
+                break;
+            }
+        }
+    }
+    if (cleared)
+        kinetic_producer_ = producer;
+}
+
+bool Backend::due_(const Operation<Component>& op, BigInt step) const
+{
+    return op.frequency <= 0 || step % op.frequency == op.frequency_phase ||
+           (step == report_step_ && op.component->samples_final_step());
+}
+
+// Without a report step nobody has said which state is the last one: any
+// step may be.
+bool Backend::kinetic_read_(BigInt step) const
+{
+    return report_step_ < 0 || step == report_step_ ||
+           std::ranges::any_of(
+               kinetic_readers_, [&](const auto& op) { return due_(op, step); }) ||
+           std::ranges::any_of(next_kinetic_readers_, [&](const auto& op) { return due_(op, step + 1); });
 }
 
 // A quantity is evaluated on a step when some consumer's cadence falls on it;
@@ -874,14 +953,15 @@ void Backend::launch_eager_(const Operation<Component>& op, LaunchContext& ctx, 
     profile_.add(site, Metric::launches, 1);
 }
 
-void Backend::launch_captured_(Component& component, LaunchContext& ctx, SiteId site, cudaStream_t stream)
+void Backend::launch_captured_(Component& component, LaunchContext& ctx, SiteId site, cudaStream_t stream,
+                               void (Component::*work)(const LaunchContext&))
 {
     const ActiveSite active(profile_, ring_, site, stream, 0);
     // Pushed at capture time, so a node-level graph trace can attribute the
     // captured nodes to the site.
     const nvtx::Range range(ring_.name(profile_, site), profile_.category(site), ctx.step);
     const EventRing::Ticket ticket = ring_.begin(stream, site, 0);
-    component.launch(ctx);
+    (component.*work)(ctx);
     ring_.end(ticket, stream);
 }
 
@@ -905,8 +985,7 @@ void Backend::walk_slot_(const Plan<Component>& plan, int phase, int level, int 
             if (op_level >= 0 && op_level != level)
                 continue;
         }
-        if (op.frequency > 0 && step_idx % op.frequency != op.frequency_phase &&
-            !(step_idx == report_step_ && op.component->samples_final_step()))
+        if (!due_(op, step_idx) || (op.component == kinetic_producer_ && !kinetic_read_(step_idx)))
             continue;
         context_.md.respa_level = level;
         context_.md.respa_loop = iloop;
@@ -954,11 +1033,102 @@ void Backend::walk_end_(BigInt step_idx)
     ++device_step_next_;
 }
 
+void Backend::Replay::launch(EventRing& events, cudaStream_t stream)
+{
+    const int next = ring.next();
+    events.arm(brackets[static_cast<std::size_t>(next)], ring.exec(next));
+    ATV_CUDA_CHECK(ring.launch(stream));
+}
+
+Backend::ScheduleTrial::Sample::~Sample()
+{
+    if (start)
+        cudaEventDestroy(start);
+    if (stop)
+        cudaEventDestroy(stop);
+}
+
+Backend::ScheduleTrial::ScheduleTrial(std::size_t schedules, bool carries_over)
+    : samples(schedules * pairs), alternatives(schedules - 1), carries_over(carries_over)
+{
+    for (auto& sample : samples)
+    {
+        ATV_CUDA_CHECK(cudaEventCreate(&sample.start));
+        ATV_CUDA_CHECK(cudaEventCreate(&sample.stop));
+    }
+}
+
+// Time complete replays on successive real steps. Reverse each round
+// to balance order, keeping the original schedule while events are in
+// flight. The median limits the effect of occasional neighbor rebuilds.
+bool Backend::ScheduleTrial::launch(Replay& selected, EventRing& events, cudaStream_t stream)
+{
+    const std::size_t count = alternatives.size() + 1;
+    auto order = [count](std::size_t round, std::size_t i) { return round % 2 ? count - 1 - i : i; };
+    if (launched < samples.size())
+    {
+        auto& sample = samples[launched];
+        const auto choice = order(launched / count, launched % count);
+        auto& schedule = choice ? alternatives[choice - 1] : selected;
+        if (carries_over && !settled)
+        {
+            schedule.launch(events, stream);
+            settled = true;
+            return false;
+        }
+        settled = false;
+        ATV_CUDA_CHECK(cudaEventRecord(sample.start, stream));
+        schedule.launch(events, stream);
+        ATV_CUDA_CHECK(cudaEventRecord(sample.stop, stream));
+        ++launched;
+        return false;
+    }
+    const auto state = cudaEventQuery(samples.back().stop);
+    if (state == cudaErrorNotReady)
+    {
+        selected.launch(events, stream);
+        return false;
+    }
+    ATV_CUDA_CHECK(state);
+    // Compare the original schedules first. An alternative must beat
+    // the current winner both in paired wins and in median step time.
+    std::size_t winner = 0;
+    std::array<float, pairs> best{};
+    float median = 0;
+    for (std::size_t choice = 0; choice < count; ++choice)
+    {
+        std::array<float, pairs> times{};
+        int wins = 0;
+        for (std::size_t i = 0; i < pairs; ++i)
+        {
+            const auto& sample = samples[i * count + order(i, choice)];
+            ATV_CUDA_CHECK(cudaEventElapsedTime(&times[i], sample.start, sample.stop));
+            wins += times[i] < best[i];
+        }
+        auto sorted = times;
+        std::sort(sorted.begin(), sorted.end());
+        if (choice == 0 || (wins >= 40 && sorted[pairs / 2] < median))
+        {
+            best = times;
+            median = sorted[pairs / 2];
+            winner = choice;
+        }
+    }
+    if (winner)
+        selected = std::move(alternatives[winner - 1]);
+    selected.launch(events, stream);
+    return true;
+}
+
 void Backend::launch_step_graph_(StepGraph& graph, cudaStream_t stream)
 {
-    const int next = graph.ring.next();
-    ring_.arm(graph.brackets[static_cast<std::size_t>(next)], graph.ring.exec(next));
-    ATV_CUDA_CHECK(graph.ring.launch(stream));
+    if (graph.trial)
+    {
+        if (graph.trial->launch(graph.selected, ring_, stream))
+            graph.trial.reset();
+        return;
+    }
+    graph.selected.launch(ring_, stream);
 }
 
 void Backend::flush_segment_(BigInt step_idx)
@@ -989,13 +1159,82 @@ void Backend::flush_segment_(BigInt step_idx)
     if (found == step_graphs_.end())
     {
         StepGraph built;
+#ifndef ATV_GPU_HIP
+        using Access = Component::ForceAccess;
+        auto access = [](const SegmentEntry& e) {
+            // The declarations cover force-only steps outside rRESPA.
+            if (!e.component || e.level >= 0 || e.box || !e.forces || e.energy || e.stress)
+                return Access::barrier;
+            return e.component->force_access();
+        };
+        // A maximal range of declared operations: the pair list and the
+        // accumulator clears, then forces. The clears commute with the
+        // list, and a force depends on the list only if it says so. So
+        // every other force can start as soon as the accumulators are zero.
+        struct ForceRange
+        {
+            std::vector<SegmentEntry>::iterator begin, end;
+            int branches = 0;
+        };
+        std::vector<ForceRange> force_ranges;
+        std::vector<decltype(segment_.begin())> projections;
+        if (plan_->kind == PhaseKind::MD)
+        {
+            // Both masks live as long as their device row tables. A
+            // rebuild or rematerialization invalidates these graphs.
+            for (auto it = segment_.begin(); segment_.end() - it >= 2; ++it)
+            {
+                const auto& next = *(it + 1);
+                if (!it->component || !next.component || it->box || next.box || it->level >= 0 || next.level >= 0 ||
+                    it->phase != next.phase)
+                    continue;
+                if (it->phase != slot_of(ATV::md::Phase::initial_integrate) &&
+                    it->phase != slot_of(ATV::md::Phase::post_integrate) &&
+                    it->phase != slot_of(ATV::md::Phase::final_integrate))
+                    continue;
+                if (it->component->independent_projection(*next.component))
+                {
+                    projections.push_back(it);
+                    ++it;
+                }
+            }
+            for (auto it = segment_.begin(); it != segment_.end();)
+            {
+                ForceRange range{it, it};
+                bool lists = false;
+                bool listed = false;
+                for (; range.end != segment_.end(); ++range.end)
+                {
+                    const auto a = access(*range.end);
+                    const bool prepares = a == Access::clear || a == Access::neighbor_list;
+                    if (a == Access::barrier || (prepares && (range.branches || (lists && a != Access::clear))))
+                        break;
+                    lists |= a == Access::neighbor_list;
+                    range.branches += a == Access::force || (a == Access::listed_force && !listed);
+                    listed |= a == Access::listed_force;
+                }
+                it = range.end == it ? it + 1 : range.end;
+                if (range.branches > 1)
+                    force_ranges.push_back(range);
+            }
+        }
+#endif
+        LaunchContext::PairGridTrial pair_grid;
+        [[maybe_unused]] bool overlap = false;
+        // Part of an overlapped schedule: the pair list and chains of short
+        // force kernels go ahead of the others, and work of the next step
+        // fills the gaps.
+        [[maybe_unused]] bool ahead = false;
+        [[maybe_unused]] int priority = 0;
+        [[maybe_unused]] std::vector<SegmentEntry> preparing;
+        [[maybe_unused]] bool overlap_projections = false;
         // One capture per ring slot: a spliced conditional node (the
         // neighbor rebuild) allows a single instantiation per graph. While
         // profiling, each capture carries its own event-record nodes.
-        auto capture = [&](int slot) -> cudaGraph_t {
+        auto capture = [&](Replay& replay, int slot) -> cudaGraph_t {
             cudaGraph_t graph = nullptr;
             ATV_CUDA_CHECK(cudaStreamBeginCapture(stream, cudaStreamCaptureModeThreadLocal));
-            ring_.begin_capture(built.brackets[static_cast<std::size_t>(slot)]);
+            ring_.begin_capture(replay.brackets[static_cast<std::size_t>(slot)]);
             const ATV::detail::ScopeExit restore(
                 [&md = context_.md, old_level = context_.md.respa_level, old_loop = context_.md.respa_loop] {
                     md.respa_level = old_level;
@@ -1003,12 +1242,13 @@ void Backend::flush_segment_(BigInt step_idx)
                 });
             try
             {
-                for (const auto& e : segment_)
-                {
+                auto launch = [&](const SegmentEntry& e, bool concurrent_force = false,
+                                  bool concurrent_projection = false,
+                                  void(Component::* work)(const LaunchContext&) = & Component::launch) {
                     if (!e.component)
                     {
                         run_builtin_(e.builtin, e.level, stream);
-                        continue;
+                        return;
                     }
                     context_.md.respa_level = e.level;
                     context_.md.respa_loop = e.iloop;
@@ -1016,9 +1256,69 @@ void Backend::flush_segment_(BigInt step_idx)
                     ctx.forces_requested = e.forces;
                     ctx.energy_requested = e.energy;
                     ctx.stress_requested = e.stress;
-                    launch_captured_(*e.component, ctx, e.site, stream);
+                    ctx.concurrent_force = concurrent_force;
+                    ctx.precedence = ahead ? priority : 0;
+                    ctx.pair_grid = &pair_grid;
+                    ctx.concurrent_projection = concurrent_projection;
+                    launch_captured_(*e.component, ctx, e.site, stream, work);
                     if (e.box)
                         publish_box_();
+                };
+#ifndef ATV_GPU_HIP
+                auto projection = projections.begin();
+                auto range = force_ranges.begin();
+#endif
+                for (auto it = segment_.begin(); it != segment_.end(); ++it)
+                {
+#ifndef ATV_GPU_HIP
+                    if (overlap_projections && projection != projections.end() && it == *projection)
+                    {
+                        graph_capture::Fork fork(stream);
+                        launch(*it, false, true);
+                        ++it;
+                        fork.join([&] { launch(*it, false, true); });
+                        ++projection;
+                        continue;
+                    }
+                    if (overlap && range != force_ranges.end() && it == range->begin)
+                    {
+                        const std::vector<SegmentEntry> entries(range->begin, range->end);
+                        for (const auto& e : entries)
+                        {
+                            if (access(e) == Access::clear)
+                                launch(e, true);
+                        }
+                        // The pair list and its forces come last: the tile
+                        // kernel occupies the device as soon as it starts.
+                        graph_capture::Fork fork(stream);
+                        auto launch_force = [&](const SegmentEntry& e, bool first) {
+                            graph_capture::prioritize(stream, first && ahead ? priority : 0, [&] { launch(e, true); });
+                        };
+                        for (const auto& e : entries)
+                        {
+                            if (access(e) != Access::force)
+                                continue;
+                            fork.join([&] { launch_force(e, e.component->force_is_chain()); });
+                        }
+                        if (ahead && range + 1 == force_ranges.end())
+                        {
+                            for (const auto& e : preparing)
+                                fork.join([&] { launch(e, false, false, &Component::prepare_next_step); });
+                        }
+                        fork.join([&] {
+                            for (const auto& e : entries)
+                            {
+                                // Every listed force waits for the list.
+                                if (access(e) == Access::neighbor_list || access(e) == Access::listed_force)
+                                    launch_force(e, access(e) == Access::neighbor_list);
+                            }
+                        });
+                        it = range->end - 1;
+                        ++range;
+                        continue;
+                    }
+#endif
+                    launch(*it);
                 }
             }
             catch (...)
@@ -1033,7 +1333,60 @@ void Backend::flush_segment_(BigInt step_idx)
             ring_.end_capture(graph);
             return graph;
         };
-        built.ring.build(capture);
+        auto build = [&](Replay& replay) {
+            unsigned flags = 0;
+#ifndef ATV_GPU_HIP
+            if (ahead && priority)
+                flags = cudaGraphInstantiateFlagUseNodePriority;
+#endif
+            replay.ring.build([&](int slot) { return capture(replay, slot); }, flags);
+        };
+        build(built.selected);
+        // Overlap can change the cost of dispatching idle blocks. Try the
+        // serial and the forked forces, and those with work put ahead, for
+        // each distinct pair grid.
+        std::size_t branch_schedules = 1;
+#ifndef ATV_GPU_HIP
+        if (!force_ranges.empty())
+        {
+            branch_schedules = 2;
+            const bool first = std::ranges::any_of(force_ranges, [&](const ForceRange& range) {
+                return std::any_of(range.begin, range.end, [&](const SegmentEntry& e) {
+                    return access(e) == Access::neighbor_list ||
+                           (access(e) == Access::force && e.component->force_is_chain());
+                });
+            });
+            if (first)
+                priority = graph_capture::highest_priority();
+            // A launch before the forces has read what the last step prepared.
+            for (auto it = segment_.begin(); it != force_ranges.back().begin; ++it)
+            {
+                if (it->component && it->level < 0 && !it->box && it->component->prepares_next_step() &&
+                    std::ranges::none_of(preparing, [&](const auto& e) { return e.component == it->component; }))
+                    preparing.push_back(*it);
+            }
+            if (priority || !preparing.empty())
+                branch_schedules = 3;
+        }
+#endif
+        const auto force_schedules = branch_schedules * (pair_grid.available ? 2 : 1);
+        auto schedules = force_schedules;
+#ifndef ATV_GPU_HIP
+        if (!projections.empty())
+            schedules *= 2;
+#endif
+        if (schedules > 1)
+        {
+            built.trial = std::make_unique<ScheduleTrial>(schedules, !preparing.empty());
+            for (std::size_t i = 1; i < schedules; ++i)
+            {
+                overlap = i % branch_schedules != 0;
+                ahead = i % branch_schedules == 2;
+                pair_grid.use_estimate = i % force_schedules >= branch_schedules;
+                overlap_projections = i >= force_schedules;
+                build(built.trial->alternatives[i - 1]);
+            }
+        }
         found = step_graphs_.emplace(key, std::move(built)).first;
     }
     memo.key = key;
@@ -1244,6 +1597,11 @@ void Backend::retrieve(cpu::Frame& frame, bool copy_forces)
     ring_.collect_counters(static_cast<cudaStream_t>(context_.stream));
     close_profiled_loop_();
     cuda::to_cpu(frame_, frame, copy_forces);
+    // A device cell writer can change the next run's launch geometry
+    // without a caller edit. Refresh it from the existing download before
+    // checkpointing and retire segments that baked the old dimensions.
+    if (update_host_box(context_.host_box, frame, general_cell_))
+        forget_graphs_();
     // Charges a component assigned are a result, also where the caller's
     // Frame had none (`cpu::Column::unset`).
     if (plan_ && frame_.atoms.charge &&
@@ -1346,16 +1704,7 @@ void Backend::refresh_inputs(const cpu::Frame& frame)
             upload |= InputChange::Geometry | InputChange::Velocity | InputChange::Charge | InputChange::Cell;
         cuda::update_inputs(frame, frame_, upload);
     }
-    auto& box = context_.host_box;
-    geom_t cell[9];
-    for (int i = 0; i < 3; ++i)
-    {
-        for (int j = 0; j < 3; ++j)
-            cell[3 * i + j] = frame.box.cell()(i, j);
-    }
-    box.assign_cell(cell);
-    if (general_cell_)
-        box.ortho = false; // see Component::tilts_box
+    update_host_box(context_.host_box, frame, general_cell_);
     publish_box_();
     publish_dof_(frame);
     // A reported scientific force fault belongs to the discarded evaluation.

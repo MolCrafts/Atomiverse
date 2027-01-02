@@ -100,6 +100,7 @@ class StopOnNaN : public Criterion
     /// @brief Identifier reported as the stop reason.
     /// @return `"stop_on_nan"`.
     [[nodiscard]] std::string name() const override { return "stop_on_nan"; }
+    [[nodiscard]] KineticAccess kinetic_access() const override { return KineticAccess::none; }
 
     /// @brief Bind the nonfinite energy guard.
     /// @return The stream-ordered policy for this criterion.

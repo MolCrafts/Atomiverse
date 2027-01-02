@@ -6,7 +6,8 @@
 /// Auto-binds to end_of_step (order -100, before user observers).
 /// Accumulates into `frame.scalars->kinetic` AND
 /// `frame.scalars->stress_kinetic[6]` (the Σ m·vα·vβ·mvv2e kinetic
-/// stress tensor), every step, as `cpu::md::KineticEnergy` does. Reduction
+/// stress tensor) on the steps where an operation can read them and on the
+/// last step of a run (`Component::kinetic_access`). Reduction
 /// is a CUB BlockReduce over the seven independent components.
 ///
 /// Requires ZeroScalars (MD pre_force, order -999) to clear the
@@ -45,6 +46,7 @@ class KineticEnergy : public Component
     /// @return "kinetic_energy".
     [[nodiscard]] std::string name() const override { return "kinetic_energy"; }
     [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] KineticAccess kinetic_access() const override { return KineticAccess::accumulates; }
     [[nodiscard]] Role role() const override { return RoleFlag::FrameImmutable | RoleFlag::Deferred; }
 
     /// @brief Default bindings: end_of_step at order -100.

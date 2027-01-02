@@ -36,7 +36,7 @@ struct RattleBond
 // Each row measures along r and updates along direction. Solve small coupled
 // blocks together (three sites, with or without the angle constraint). The
 // position Jacobian need not be symmetric after drift.
-template <class Equation, class Apply, class SharedMass>
+template <bool SequentialFallback = true, class Equation, class Apply, class SharedMass>
 ATV_RATTLE_HD inline double rattle_sweep(int begin, int end, bool coupled, double tol, Equation equation, Apply apply,
                                          SharedMass shared_mass)
 {
@@ -111,6 +111,12 @@ ATV_RATTLE_HD inline double rattle_sweep(int begin, int end, bool coupled, doubl
             apply(t, c.direction, (aa * v - ab * w + a.rhs * d2) / det);
             return worst;
         }
+    }
+    // A register-local trial can instead restart from untouched endpoints.
+    if constexpr (!SequentialFallback)
+    {
+        if (end - begin > 1)
+            return failure;
     }
     // General Gauss-Seidel sweep, also used for a nearly singular block.
     double worst = 0;

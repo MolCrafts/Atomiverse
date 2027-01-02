@@ -41,7 +41,7 @@ __global__ void compute_spatial_keys(const pos_t* __restrict__ pos_x, const pos_
     {
         // The largest 30-bit key: the stable sort keeps it after every live
         // row (all of which have smaller indices).
-        spatial_keys[i] = (1u << 30) - 1u;
+        spatial_keys[i] = (1u << kSpatialKeyBits) - 1u;
         atom_indices[i] = i;
         return;
     }
@@ -174,7 +174,7 @@ __global__ void merge_spatial_tiles(const uint32_t* keys, const int* values, uin
 #endif
 
 void launch_radix_sort(uint32_t* keys_in, uint32_t* keys_out, int* values_in, int* values_out, int num_items,
-                       DeviceVector<char>& temp, cudaStream_t stream ATV_REBUILD_GATE_PARAM)
+                       int key_bits, DeviceVector<char>& temp, cudaStream_t stream ATV_REBUILD_GATE_PARAM)
 {
 #ifdef ATV_GPU_HIP
     if (rebuild_gate != nullptr)
@@ -208,15 +208,15 @@ void launch_radix_sort(uint32_t* keys_in, uint32_t* keys_out, int* values_in, in
 #endif
     // Query required temp size
     size_t needed = 0;
-    cub::DeviceRadixSort::SortPairs(nullptr, needed, keys_in, keys_out, values_in, values_out, num_items, 0, 30,
-                                    stream);
+    cub::DeviceRadixSort::SortPairs(nullptr, needed, keys_in, keys_out, values_in, values_out, num_items,
+                                    kSpatialKeyBits - key_bits, kSpatialKeyBits, stream);
     if (needed > temp.capacity())
     {
         throw std::runtime_error("NeighborList: CUB sort scratch exceeds build-time capacity");
     }
     size_t avail = temp.capacity();
-    cub::DeviceRadixSort::SortPairs(temp.data(), avail, keys_in, keys_out, values_in, values_out, num_items, 0, 30,
-                                    stream);
+    cub::DeviceRadixSort::SortPairs(temp.data(), avail, keys_in, keys_out, values_in, values_out, num_items,
+                                    kSpatialKeyBits - key_bits, kSpatialKeyBits, stream);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -234,7 +234,7 @@ CubTempBytes query_cub_temp_bytes(int num_atoms, int num_clusters)
         uint32_t* dummy_keys = nullptr;
         int* dummy_values = nullptr;
         cub::DeviceRadixSort::SortPairs(nullptr, out.sort_bytes, dummy_keys, dummy_keys, dummy_values, dummy_values,
-                                        num_atoms, 0, 30, cudaStream_t{nullptr});
+                                        num_atoms, 0, kSpatialKeyBits, cudaStream_t{nullptr});
         // Exclusive sum over `num_atoms` ints (largest scan path).
         int* dummy_in = nullptr;
         int* dummy_out = nullptr;
@@ -265,8 +265,8 @@ __global__ void scatter_and_aabb(const int* __restrict__ sorted_indices, const p
                                  pos_t* __restrict__ dst_y, pos_t* __restrict__ dst_z, int* __restrict__ original_index,
                                  int* __restrict__ atom_slot, int* __restrict__ cluster_count,
                                  force_t* __restrict__ min_x, force_t* __restrict__ min_y, force_t* __restrict__ min_z,
-                                 force_t* __restrict__ max_x, force_t* __restrict__ max_y,
-                                 force_t* __restrict__ max_z ATV_REBUILD_GATE_PARAM)
+                                 force_t* __restrict__ max_x, force_t* __restrict__ max_y, force_t* __restrict__ max_z,
+                                 SearchLayout search ATV_REBUILD_GATE_PARAM)
 {
     ATV_REBUILD_GATE_RETURN;
 
@@ -298,6 +298,8 @@ __global__ void scatter_and_aabb(const int* __restrict__ sorted_indices, const p
         dst_z[i] = vz;
         original_index[i] = old_idx;
         atom_slot[old_idx] = i;
+        if (search.buffer)
+            search.buffer[i] = search.sizes[search.mass ? mass_class(search.mass[old_idx]) : 0];
     }
     else
     {
@@ -319,6 +321,25 @@ __global__ void scatter_and_aabb(const int* __restrict__ sorted_indices, const p
         cluster_count[ci] = (last > first) ? (last - first) : 0;
     }
 
+    // An atom that crossed the edge of the cell since the sort must not
+    // stretch the box of its cluster over the whole cell. Live rows come
+    // first, so lane 0 has an atom if any lane does.
+    const auto box = search.box.current().as<T>();
+    if (search.nearest)
+    {
+        const T at[3] = {warp::shuffle(vx, 0), warp::shuffle(vy, 0), warp::shuffle(vz, 0)};
+        if (valid)
+        {
+            T dx = vx - at[0];
+            T dy = vy - at[1];
+            T dz = vz - at[2];
+            box.min_image(dx, dy, dz);
+            vx = at[0] + dx;
+            vy = at[1] + dy;
+            vz = at[2] + dz;
+        }
+    }
+
     // AABB via Cooperative Groups warp reductions.
     T lo_x = valid ? vx : huge;
     T lo_y = valid ? vy : huge;
@@ -337,6 +358,17 @@ __global__ void scatter_and_aabb(const int* __restrict__ sorted_indices, const p
 
     if (lane == 0)
     {
+        if (search.nearest && valid)
+        {
+            const auto widen = [&box](int d, T& lo, T& hi) {
+                const T slack = coordinate_slack(lo, hi, box, d);
+                lo -= slack;
+                hi += slack;
+            };
+            widen(0, lo_x, hi_x);
+            widen(1, lo_y, hi_y);
+            widen(2, lo_z, hi_z);
+        }
         min_x[ci] = lo_x;
         min_y[ci] = lo_y;
         min_z[ci] = lo_z;
@@ -352,7 +384,8 @@ void launch_scatter_and_aabb(const int* sorted_indices, const pos_t* pos_x, cons
                              int num_atoms, const int* live_atoms, int num_clusters, pos_t* cluster_x, pos_t* cluster_y,
                              pos_t* cluster_z, int* original_index, int* atom_slot, int* cluster_count,
                              force_t* aabb_min_x, force_t* aabb_min_y, force_t* aabb_min_z, force_t* aabb_max_x,
-                             force_t* aabb_max_y, force_t* aabb_max_z, cudaStream_t stream ATV_REBUILD_GATE_PARAM)
+                             force_t* aabb_max_y, force_t* aabb_max_z, cudaStream_t stream,
+                             const SearchLayout& search ATV_REBUILD_GATE_PARAM)
 {
     if (num_clusters == 0)
         return;
@@ -362,7 +395,7 @@ void launch_scatter_and_aabb(const int* sorted_indices, const pos_t* pos_x, cons
     scatter_and_aabb<T><<<grid, block, 0, stream>>>(sorted_indices, pos_x, pos_y, pos_z, num_atoms, live_atoms,
                                                     num_clusters, cluster_x, cluster_y, cluster_z, original_index,
                                                     atom_slot, cluster_count, aabb_min_x, aabb_min_y, aabb_min_z,
-                                                    aabb_max_x, aabb_max_y, aabb_max_z ATV_REBUILD_GATE_ARG);
+                                                    aabb_max_x, aabb_max_y, aabb_max_z, search ATV_REBUILD_GATE_ARG);
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 

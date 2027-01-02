@@ -253,7 +253,7 @@ void Ewald2D::invalidate_inputs(InputChange changes, const BuildContext& ctx)
 
 void Ewald2D::compute(const LaunchContext& ctx)
 {
-    const auto& s = *state_;
+    auto& s = *state_;
     auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     auto& frame = ctx.frame;
     if (frame.n_local() != s.n)
@@ -261,7 +261,7 @@ void Ewald2D::compute(const LaunchContext& ctx)
     auto a = frame.atoms;
     unwrap_z<<<grid_size(s.n), kDefaultBlock, 0, stream>>>(a, s.n, ctx.runtime.host_box.cell[8], s.open_z);
     a.z = s.open_z;
-    const auto& tiles = s.tiles;
+    auto& tiles = s.tiles;
     const double self = ATV::longrange::self_energy_prefactor(alpha_, ctx.runtime.units.coulomb_constant());
     auto run = [&]<bool E, bool V> {
         tiles.tiles<E, V>(ctx, static_cast<force_t>(pair_cutoff() * pair_cutoff()), nullptr, s.open_z);

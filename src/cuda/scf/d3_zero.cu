@@ -289,6 +289,7 @@ void Workspace<Pair>::build(const BuildContext& ctx, double cutoff, double a, do
         throw std::invalid_argument("Molecular D3: set NeighborList covering both "
                                     "cutoffs with positive skin");
     }
+    list->hooks->require_cluster_pairs();
     const auto& box = ctx.runtime.host_box;
     for (int axis = 0; axis < 3; ++axis)
     {

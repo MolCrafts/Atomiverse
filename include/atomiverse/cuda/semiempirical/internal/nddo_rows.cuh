@@ -34,7 +34,9 @@ class NddoRows
 
     void reserve(int atoms);
     void release() noexcept;
+    /// Call once while the method is built: the list then keeps its cluster pairs.
     void require(const PairList* list) const;
+    /// Reads the cluster pairs, so the list must have been launched.
     void pack(const PairList* list, cudaStream_t stream) const;
     [[nodiscard]] int atoms() const { return atoms_; }
     [[nodiscard]] int size() const { return size_; }

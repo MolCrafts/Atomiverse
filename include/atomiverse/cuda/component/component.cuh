@@ -20,6 +20,7 @@
 #include <cstddef>
 #include <optional>
 #include <string>
+#include <typeinfo>
 #include <vector>
 
 #include "atomiverse/core/binding.h"
@@ -101,6 +102,23 @@ struct LaunchContext
     /// Virial wanted this step, same rule.
     bool stress_requested = runtime.exec.stress_requested;
     bool trial_evaluation = runtime.exec.trial_evaluation;
+    // Set only on the alternate graph branches of a force-only step: other
+    // writers add forces at the same time, and the launch may itself fork
+    // independent work on its stream.
+    bool concurrent_force = false;
+    // A force tile launch can offer a smaller grid during graph capture.
+    // Only the alternate captures use it.
+    struct PairGridTrial
+    {
+        bool available = false;
+        bool use_estimate = false;
+    };
+    PairGridTrial* pair_grid = nullptr;
+    // Priority for the part of a concurrent force launch that should start
+    // before the rest, zero for none (`graph_capture::prioritize`).
+    int precedence = 0;
+    // Only the alternate graph branches for independent projections.
+    bool concurrent_projection = false;
 
     /// @brief Is the component running in `phase` right now? @see cpu::LaunchContext::at
     /// @tparam PhaseEnum The workflow Phase enum the component is bound in.
@@ -304,6 +322,78 @@ class Component
     /// into one graph per step signature. Default false: launched directly.
     [[nodiscard]] virtual bool graph_capturable() const { return false; }
 
+    /// @brief What a launch of this component touches during a force-only
+    ///        step. The backend runs force work side by side only as far as
+    ///        these declarations show it to be independent.
+    enum class ForceAccess
+    {
+        /// Anything else, and every component that does not say. Nothing
+        /// moves across it.
+        barrier,
+        /// Overwrites the force columns or the system scalars, reads nothing.
+        clear,
+        /// Reads positions and cell, writes only its own pair list and the
+        /// private storage of its rebuild hooks.
+        neighbor_list,
+        /// Reads positions, charges and cell, adds to forces atomically.
+        force,
+        /// As `force`, and reads the pair list.
+        listed_force,
+    };
+    [[nodiscard]] virtual ForceAccess force_access() const { return ForceAccess::barrier; }
+
+    /// @brief Whether the force of this component is a chain of short kernels,
+    ///        each waiting for the one before. Beside one long kernel such a
+    ///        chain waits for processors at every link and ends last, so the
+    ///        backend may let its kernels go first.
+    [[nodiscard]] virtual bool force_is_chain() const { return false; }
+
+    /// @brief Whether `prepare_next_step` has work.
+    [[nodiscard]] virtual bool prepares_next_step() const { return false; }
+    /// @brief Compute a part of the next step's launch beside the forces of
+    ///        this step.
+    ///
+    /// It may read the step counter, the atom tags and private state, and
+    /// write private state only. The backend calls it where that saves time,
+    /// or not at all: `launch` checks on the device that what it finds
+    /// belongs to its step and its atoms, and computes it itself otherwise.
+    virtual void prepare_next_step(const LaunchContext& /*ctx*/) {}
+
+    /// @brief What a launch of this component does with the kinetic energy
+    ///        and the kinetic stress in the system scalars. An MD step
+    ///        computes them only where an operation can read them before
+    ///        they are cleared, so only a component that never reads them
+    ///        may say so.
+    enum class KineticAccess
+    {
+        /// Reads them, and every component that does not say.
+        reads,
+        /// Never touches them.
+        none,
+        /// Adds them up from the velocities.
+        accumulates,
+        /// Overwrites them, reads nothing.
+        clears,
+    };
+    [[nodiscard]] virtual KineticAccess kinetic_access() const { return KineticAccess::reads; }
+
+    // Only built projection kernels that access their own rows and
+    // private scratch can opt in. Compare the rows baked into the kernels,
+    // never the tags or rules pending the next build.
+    [[nodiscard]] bool independent_projection(const Component& other) const
+    {
+        const auto a = projection_rows_();
+        if (!a.rows)
+            return false;
+        const auto b = other.projection_rows_();
+        if (!b.rows || a.solver == b.solver || a.rows->size() != b.rows->size())
+            return false;
+        for (std::size_t i = 0; i < a.rows->size(); ++i)
+            if ((*a.rows)[i] && (*b.rows)[i])
+                return false;
+        return true;
+    }
+
     /// @brief The force-field term this component computes, which places it
     ///        on that term's rRESPA level (`ATV::md::respa_op_levels`);
     ///        none for anything else.
@@ -423,6 +513,21 @@ class Component
     ///        so both backends report the same set. Default 0 for stateless
     ///        components.
     [[nodiscard]] virtual std::size_t memory_bytes() const { return 0; }
+
+  protected:
+    struct ProjectionRows
+    {
+        enum class Solver
+        {
+            rattle,
+            settle
+        };
+        Solver solver{};
+        const std::vector<bool>* rows = nullptr;
+    };
+
+  private:
+    [[nodiscard]] virtual ProjectionRows projection_rows_() const { return {}; }
 };
 
 } // namespace cuda

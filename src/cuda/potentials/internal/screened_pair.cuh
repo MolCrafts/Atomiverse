@@ -19,6 +19,7 @@
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/device/error.cuh"
+#include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/energy_term.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
@@ -338,7 +339,7 @@ inline std::vector<double> type_counts(const std::vector<int>& types, int n_type
 /// @brief Device table, exception pass and tile engine of one typed screened
 ///        pair. `Term` is the tile term; the exceptions evaluate the table
 ///        with `tile::typed_lj<Repulsion>`.
-template <class Term, class Repulsion>
+template <class Term, class Repulsion, bool EstimateGrid = false>
 class ScreenedTiles
 {
   public:
@@ -357,14 +358,7 @@ class ScreenedTiles
     {
         std::vector<tile::TypedPairCoeff> host(table.pairs().size());
         for (std::size_t k = 0; k < host.size(); ++k)
-        {
-            const LJPairCoeff& c = table.pairs()[k];
-            host[k] = tile::TypedPairCoeff{static_cast<force_t>(c.lj1),       static_cast<force_t>(c.lj2),
-                                           static_cast<force_t>(c.lj3),       static_cast<force_t>(c.lj4),
-                                           static_cast<force_t>(c.cut_ljsq),  static_cast<force_t>(c.offset),
-                                           static_cast<force_t>(c.r4_a),      static_cast<force_t>(c.r4_cutsq),
-                                           static_cast<force_t>(c.r4_rc5inv), static_cast<force_t>(c.r4_e0)};
-        }
+            host[k] = tile::typed_coeff(table.pairs()[k]);
         upload_rows(table_, host);
         // Exceptions: the nearest bond-graph shell (1, 2, 3) of a pair
         // decides its weights; a force switch also distinguishes
@@ -386,8 +380,22 @@ class ScreenedTiles
         auto run = [&](auto e, auto v) {
             constexpr bool E = decltype(e)::value;
             constexpr bool V = decltype(v)::value;
-            tiles_.template tiles<E, V>(ctx, cut2);
-            exceptions_.template launch<E, V, Repulsion>(ctx, tiles_, table_, alpha, coul_cut2);
+            const auto exceptions = [&] {
+                exceptions_.template launch<E, V, Repulsion>(ctx, tiles_, table_, alpha, coul_cut2);
+            };
+#ifndef ATV_GPU_HIP
+            // Both passes only add forces, so the sparse one need not wait.
+            auto* const stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+            if (!E && !V && ctx.concurrent_force && graph_capture::active(stream))
+            {
+                graph_capture::Fork fork(stream);
+                graph_capture::prioritize(stream, ctx.precedence, exceptions);
+                fork.join([&] { tiles_.template tiles<E, V, EstimateGrid>(ctx, cut2); });
+                return;
+            }
+#endif
+            tiles_.template tiles<E, V, EstimateGrid>(ctx, cut2);
+            exceptions();
             tiles_.template reduce<E, V>(ctx, energy_term(f.scalars, EnergyKind::Pair, E),
                                          V ? f.scalars->stress : nullptr);
         };
@@ -417,7 +425,7 @@ class ScreenedTiles
     void retract(const DestroyContext& ctx) const { exceptions_.retract(ctx); }
 
     [[nodiscard]] int packed_tiles() const { return tiles_.packed_tiles(); }
-    [[nodiscard]] int valid_tiles() const { return tiles_.valid_tiles(); }
+    [[nodiscard]] int listed_pairs() const { return tiles_.listed_pairs(); }
 
   private:
     tile::TypedPairCoeff* table_ = nullptr;
@@ -432,7 +440,7 @@ inline bool screened_pair_ready(const LaunchContext& ctx, const std::string& who
     const PairList* p = ctx.runtime.md.pair_list;
     if (!p || p->num_clusters == 0)
         return false;
-    if (p->cl_row_ptr == nullptr || p->generation == nullptr)
+    if (p->generation == nullptr)
     {
         throw std::runtime_error(who + ": run NeighborList before force "
                                        "evaluation");

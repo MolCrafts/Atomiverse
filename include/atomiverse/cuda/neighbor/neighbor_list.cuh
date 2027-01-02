@@ -14,6 +14,7 @@
 #pragma once
 #include "atomiverse/core/role.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <memory>
@@ -24,10 +25,16 @@
 
 #include "atomiverse/cuda/component/component.cuh"
 #include "atomiverse/cuda/component/neighbor_protocol.cuh"
+#include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
 
 namespace ATV::cuda
 {
+
+namespace md::nlist
+{
+struct TileSource;
+}
 
 /// @brief Cluster tile width (atoms per cluster). Must match
 ///        `md::nlist::kClusterSize` in the neighbor implementation.
@@ -44,20 +51,6 @@ __host__ __device__ inline std::uint32_t cluster_mask_jbits(const std::uint64_t*
     return rows[i_slot];
 }
 
-/// @brief Neighbor pair list -- all arrays on device.
-///
-/// Not part of `cuda::Frame`. Owned by `NeighborList` -- allocated in
-/// `build()`, populated in `launch()`, freed in `destroy()` -- and published
-/// to consumers as a non-owning `const PairList*` on `cuda::Context`,
-/// mirroring `cpu::NeighborList` / `cpu::Context::pair_list`.
-///
-/// @brief Rebuild-time work a consumer attaches to its neighbor list.
-///
-/// Each hook enqueues on the given stream (a `cudaStream_t`) inside the
-/// rebuild, after the CSR masks are final, so a consumer that keeps derived
-/// per-rebuild state (packed tiles) runs exactly when the list changes,
-/// without a separate device decision or launch. Owners remove their hook
-/// before they are destroyed.
 /// @brief Single periodic copy of one cluster for the step, from its live
 ///        coordinates.
 ///
@@ -71,8 +64,37 @@ struct ClusterImage
     int single;
 };
 
+/// @brief One cluster slot as a force kernel reads it: the live position and
+///        the atom row, negative for a pad slot. In FP32 one 16-byte load.
+struct alignas(4 * sizeof(pos_t)) ClusterSite
+{
+    pos_t x, y, z;
+    int row;
+};
+
+/// @brief Work of the pair consumers that runs with every list rebuild.
+///
+/// Each hook enqueues on the given stream (a `cudaStream_t`) inside the
+/// rebuild, after the list is final, so a consumer that keeps derived
+/// per-rebuild state (packed tiles) runs exactly when the list changes,
+/// without a separate device decision or launch. A hook reads the new list,
+/// positions and cell, and writes only storage of its owner: forces that do
+/// not read the list run at the same time. Owners remove their hook before
+/// they are destroyed.
+///
+/// The cluster-pair CSR and its masks take most of the time of a rebuild. A
+/// list whose every consumer searches the sorted clusters itself leaves them
+/// out. All others keep them: a consumer that reads them calls
+/// `require_cluster_pairs()` in its `build()`, or attaches a hook, which
+/// counts as a reader unless it says otherwise.
 struct RebuildHooks
 {
+    /// What a hook reads of the list.
+    enum class Reads
+    {
+        cluster_pairs, ///< The CSR and the masks.
+        clusters,      ///< Only the sorted clusters (`PairList::source`).
+    };
 #ifdef ATV_GPU_HIP
     using Enqueue = std::function<void(void*, const int*)>;
 #else
@@ -82,13 +104,28 @@ struct RebuildHooks
     {
         const void* owner;
         Enqueue enqueue;
+        Reads reads;
     };
     std::vector<Hook> list;
     std::uint64_t version = 0; ///< Bumped on every change (recapture).
-    void add(const void* owner, Enqueue enqueue)
+    bool required = false;     ///< A consumer without a hook reads the CSR.
+    void add(const void* owner, Enqueue enqueue, Reads reads = Reads::cluster_pairs)
     {
-        list.push_back({owner, std::move(enqueue)});
+        list.push_back({owner, std::move(enqueue), reads});
         ++version;
+    }
+    /// @brief Keep the cluster-pair CSR and its masks until the list is destroyed.
+    void require_cluster_pairs()
+    {
+        required = true;
+        ++version;
+    }
+    /// @return Whether a rebuild must write the CSR and the masks. True
+    ///         without any consumer, who could not be asked.
+    [[nodiscard]] bool cluster_pairs() const
+    {
+        return required || list.empty() ||
+               std::ranges::any_of(list, [](const Hook& h) { return h.reads == Reads::cluster_pairs; });
     }
     void remove(const void* owner)
     {
@@ -97,22 +134,29 @@ struct RebuildHooks
     }
 };
 
+/// @brief Neighbor pair list -- all arrays on device.
+///
+/// Not part of `cuda::Frame`. Owned by `NeighborList` -- allocated in
+/// `build()`, populated in `launch()`, freed in `destroy()` -- and published
+/// to consumers as a non-owning `const PairList*` on `cuda::Context`,
+/// mirroring `cpu::NeighborList` / `cpu::Context::pair_list`.
 /// The cluster coordinate copies keep the stored coordinate type `pos_t`.
 struct PairList
 {
     double cutoff = 0; ///< Physical interaction radius in run length units.
     double skin = 0;   ///< Resolved additional search radius in run length units.
-    // ── Cluster neighbor CSR (CUDA MD force source of truth) ────── FULL
-    // neighbor: every neighboring cluster in both directions. Force kernels
-    // (tile / cluster) consume these only — not vl_*. Addresses are stable
-    // across the run; rebuilt in place on each skin-gated rebuild. orig_index
-    // maps (cluster * kClusterSize + slot) → atom index; pad slots hold a
-    // negative sentinel. Null until the first rebuild publishes them.
+    // ── Cluster neighbor CSR ────── FULL neighbor: every neighboring
+    // cluster in both directions. Addresses are stable across the run;
+    // rebuilt in place on each skin-gated rebuild. orig_index maps (cluster *
+    // kClusterSize + slot) → atom index; pad slots hold a negative sentinel.
+    // cl_row_ptr, cl_col_idx and cl_mask are null before the first launch and
+    // in a run where no consumer reads them
+    // (`RebuildHooks::require_cluster_pairs`).
     const int* cl_row_ptr = nullptr;    ///< [num_clusters+1] CSR row offsets.
     const int* cl_col_idx = nullptr;    ///< neighbor cluster indices (full).
     const int* cl_orig_index = nullptr; ///< cluster slot -> global atom index.
     /// Per-CSR-entry multi-word interaction mask: `kClusterMaskWords` uint64s
-    /// per entry (32×32 bitflags). See `cluster_mask_jbits`. Null until rebuild.
+    /// per entry (32×32 bitflags). See `cluster_mask_jbits`.
     const uint64_t* cl_mask = nullptr;
     /// Live cluster-slot positions (Å, the primary coordinate), length
     /// `num_clusters * kNeighborClusterSize`. Every `launch()` refreshes them:
@@ -125,14 +169,27 @@ struct PairList
     /// Per-cluster single-copy image of the step (`ClusterImage`), refreshed
     /// with `cl_x`; meaningful in orthorhombic cells.
     const ClusterImage* cl_image = nullptr;
+    /// The same slots as single words (`ClusterSite`), refreshed with `cl_x`.
+    const ClusterSite* cl_site = nullptr;
+    /// The cell of `cl_x` in force precision, refreshed with it.
+    const BoxGeometry<force_t>* box = nullptr;
     int num_clusters = 0;          ///< cluster count (host scalar).
     int cluster_pair_capacity = 0; ///< Build-time directed CSR reserve.
-    /// Device word: nonzero when the current step rebuilt the CSR. The live
+    /// The sorted clusters of the last rebuild for a consumer that searches
+    /// them itself; valid inside its hook and until the next rebuild.
+    const md::nlist::TileSource* source = nullptr;
+    /// Device word: nonzero when the current step rebuilt the list. The live
     /// directed entry count is `cl_row_ptr[num_clusters]` on the device.
     const int* rebuilt = nullptr;
-    /// Device word: unique id of the published masks; zero before the first
+    /// Device word: unique id of the published list; zero before the first
     /// rebuild. Survives provider replacement and address reuse.
     const unsigned long long* generation = nullptr;
+    /// Device word: the time of one step's pair kernels for the current list
+    /// [ms]. Zero at the start of a rebuild; a consumer that has measured its
+    /// kernels adds its part in its hook. The list keeps the order of its
+    /// atoms until the growth of this time has cost as much as a new sort;
+    /// while it is zero, every rebuild sorts.
+    float* step_time = nullptr;
     /// Rebuild-time consumer work, run inside every rebuild (owned by the
     /// NeighborList).
     RebuildHooks* hooks = nullptr;
@@ -140,8 +197,16 @@ struct PairList
 
 /// @brief Cluster-based neighbor list builder.
 ///
-/// Builds the cluster pair list: Hilbert sort, hierarchical AABB rejection,
-/// exact directed cluster CSR and geometric interaction masks.
+/// Sorts the atoms along a Hilbert curve into clusters and bounds them. Tile
+/// consumers search these clusters in their rebuild hook. For all others it
+/// also writes the exact directed cluster CSR (hierarchical AABB rejection)
+/// with geometric interaction masks.
+///
+/// In an MD run without such a CSR, each atom has its own part of the skin.
+/// A pair is listed up to cutoff + b_i + b_j, and the list serves until an
+/// atom has moved by its b. Light atoms move farther, so the b of a mass class
+/// is proportional to the motion measured for it, at the same number of
+/// listed pairs as with b = skin / 2 for all.
 ///
 /// @see PairList for the output data structure
 class NeighborList : public Component, public NeighborProvider
@@ -158,8 +223,8 @@ class NeighborList : public Component, public NeighborProvider
     ///        rebuild (default 1). Other loops check on every launch.
     /// @param delay An MD run does not rebuild for this many steps after a
     ///        rebuild (default 0).
-    /// @param check Rebuild only when an atom moved more than half the skin
-    ///        (default). `false` rebuilds on every `every`/`delay`-eligible
+    /// @param check Rebuild only when an atom moved more than its part of the
+    ///        skin (default). `false` rebuilds on every `every`/`delay`-eligible
     ///        step.
     /// @throws std::invalid_argument for a nonpositive cutoff or `every`, a
     ///         negative skin or `delay`, or a value that is not finite.
@@ -203,10 +268,14 @@ class NeighborList : public Component, public NeighborProvider
     ///        Verlet-skin rebuild check — decided on the device.
     ///
     /// One graph launch per step: the skin gate checks current minimum-image
-    /// motion against skin/2 (and any cell change) and selects a conditional
-    /// rebuild body: Hilbert sort, scatter+AABB, 32-cluster group bounds,
+    /// motion against each atom's part of the skin (and any cell change) and
+    /// selects a conditional rebuild body: Hilbert sort (if the old order has
+    /// become too costly, see `PairList::step_time`), scatter+AABB,
+    /// 32-cluster group bounds and a snapshot of the reference positions,
+    /// then the consumer hooks. If a
+    /// consumer reads the cluster pairs (`RebuildHooks::cluster_pairs`), also
     /// exact count, prefix scan, capacity verdict, CSR fill, geometric masks
-    /// and optional exclusion baking, then snapshot reference positions. The
+    /// and optional exclusion baking, before the hooks. The
     /// first launch forces a rebuild; in an MD run the device step count since
     /// the last rebuild applies `every` and `delay`. An outgrown reserve empties the CSR and
     /// raises `ForceFault::kCapacity`, freezing the run at that step. The
@@ -271,14 +340,23 @@ class NeighborList : public Component, public NeighborProvider
     /// @brief Candidate cluster pairs (directed CSR entries) of the latest
     ///        rebuild, before exact masks (diagnostics). Reads the device
     ///        CSR; call outside a run (it synchronizes).
-    /// @return Entry count [dimensionless].
+    /// @return Entry count [dimensionless]; 0 when no consumer reads the
+    ///         cluster pairs.
     [[nodiscard]] int candidate_tiles() const;
 
     /// Captured into the step graph after the forced first rebuild.
     [[nodiscard]] bool graph_capturable() const override;
     [[nodiscard]] std::uint64_t graph_epoch() const override;
+    [[nodiscard]] ForceAccess force_access() const override
+    {
+        return typeid(*this) == typeid(NeighborList) ? ForceAccess::neighbor_list : ForceAccess::barrier;
+    }
+    [[nodiscard]] KineticAccess kinetic_access() const override { return KineticAccess::none; }
 
   private:
+    void publish_cluster_pairs_();
+    [[nodiscard]] bool sizes_buffers_(const Context& ctx) const;
+
     double cutoff_;                   ///< Interaction cutoff [Angstrom].
     double skin_;                     ///< Verlet skin width [length].
     bool skin_explicit_;              ///< Constructed with a skin.

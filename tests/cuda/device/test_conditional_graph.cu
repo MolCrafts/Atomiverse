@@ -80,6 +80,30 @@ class ConditionalGraph : public ::testing::Test
     cudaGraphExec_t exec{};
 };
 
+#ifndef ATV_GPU_HIP
+__global__ void combine(int* data) { data[2] = data[0] + data[1]; }
+
+TEST_F(ConditionalGraph, ForkJoinsBothBranchesBeforeSharedWrites)
+{
+    begin(graph);
+    add<<<1, 1, 0, stream>>>(data, 1);
+    ATV::cuda::graph_capture::Fork branch(stream);
+    add<<<1, 1, 0, stream>>>(data, 2);
+    branch.join([&] { add<<<1, 1, 0, stream>>>(data + 1, 4); });
+
+    cudaStreamCaptureStatus status{};
+    const cudaGraphNode_t* tails = nullptr;
+    std::size_t count = 0;
+    ATV_CUDA_CHECK(cudaStreamGetCaptureInfo(stream, &status, nullptr, nullptr, &tails, nullptr, &count));
+    EXPECT_EQ(count, 2u);
+    combine<<<1, 1, 0, stream>>>(data);
+    end();
+    ATV_CUDA_CHECK(cudaGraphInstantiate(&exec, graph, 0));
+    ATV_CUDA_CHECK(cudaGraphLaunch(exec, stream));
+    expect(3, 4, 7);
+}
+#endif
+
 TEST_F(ConditionalGraph, GraphLaunchRunsLoopWithNestedBranchBetweenPlainWork)
 {
     cudaGraphConditionalHandle again = 0;

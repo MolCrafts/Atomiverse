@@ -42,12 +42,12 @@ TEST(SortAndCluster, LaunchRadixSortPreservesTieOrderAcrossTiles)
     ATV_CUDA_CHECK(cudaMemcpy(values_in.data(), values.data(), count * sizeof(int), cudaMemcpyHostToDevice));
     ATV_CUDA_CHECK(cudaMemset(values_out.data(), 0xff, count * sizeof(int)));
     ATV_CUDA_CHECK(cudaMemset(gate.data(), 0, sizeof(int)));
-    launch_radix_sort(keys_in.data(), keys_out.data(), values_in.data(), values_out.data(), count, library_temp,
-                      nullptr, gate.data());
+    launch_radix_sort(keys_in.data(), keys_out.data(), values_in.data(), values_out.data(), count, kSpatialKeyBits,
+                      library_temp, nullptr, gate.data());
     EXPECT_EQ(read_device(values_out.data(), count), std::vector<int>(count, -1));
     ATV_CUDA_CHECK(cudaMemset(gate.data(), 1, sizeof(int)));
-    launch_radix_sort(keys_in.data(), keys_out.data(), values_in.data(), values_out.data(), count, library_temp,
-                      nullptr, gate.data());
+    launch_radix_sort(keys_in.data(), keys_out.data(), values_in.data(), values_out.data(), count, kSpatialKeyBits,
+                      library_temp, nullptr, gate.data());
     EXPECT_EQ(read_device(values_out.data(), count), expected);
 }
 

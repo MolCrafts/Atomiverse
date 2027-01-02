@@ -53,6 +53,7 @@ class VirtualSites
         void count_constraints_by_type(const cpu::Frame& frame, std::vector<BigInt>& by_type) const override;
 
         [[nodiscard]] std::string name() const override { return "virtual_sites_place"; }
+        [[nodiscard]] KineticAccess kinetic_access() const override { return KineticAccess::none; }
         [[nodiscard]] bool graph_capturable() const override { return true; }
         [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
         {

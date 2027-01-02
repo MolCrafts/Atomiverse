@@ -55,7 +55,7 @@ void CoulLong::destroy(const DestroyContext& /*ctx*/)
 void CoulLong::compute(const LaunchContext& ctx)
 {
     std::visit(
-        [&](const auto& tiles) {
+        [&](auto& tiles) {
             tiles.compute(ctx, static_cast<force_t>(pair_cutoff()) * static_cast<force_t>(pair_cutoff()));
         },
         state_->tiles);

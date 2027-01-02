@@ -27,6 +27,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <stdexcept>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -587,6 +588,107 @@ TEST(NeighborList, LaunchCountsDeviceRebuildsIntoProfileSite)
     nl.destroy(dctx);
     backend.shutdown();
 }
+
+#ifndef ATV_GPU_HIP
+namespace
+{
+__global__ void widen_cell(cuda::geom_t* cell) { cell[0] = 40; }
+
+class WidenCell final : public cuda::Component
+{
+  public:
+    [[nodiscard]] std::string name() const override { return "widen_cell"; }
+    [[nodiscard]] bool changes_box(int) const override { return true; }
+    [[nodiscard]] bool graph_capturable() const override { return true; }
+    void launch(const cuda::LaunchContext& ctx) override
+    {
+        widen_cell<<<1, 1, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(ctx.frame.box);
+        ASSERT_EQ(cudaSuccess, cudaGetLastError());
+    }
+};
+} // namespace
+
+TEST(NeighborList, LaunchResizesCapturedMaskGridWhenCellChangesInPlace)
+{
+    // For 250 clusters and a 4 Angstrom search, the estimated maximum
+    // separation exceeds half the short edge at 32 Angstrom but fits at 40.
+    auto frame = make_frozen_lattice(20, 1.5);
+    frame.box = cpu::Box::orthorhombic(32, 40, 40);
+    cuda::NeighborList nl{3.0, 1.0};
+    constexpr int clusters = 20 * 20 * 20 / cuda::kNeighborClusterSize;
+    nl.set_cluster_pair_capacity(clusters * clusters);
+    WidenCell widen;
+    cuda::Backend backend;
+    backend.init();
+    PlanBuilder<cuda::Component> builder;
+    builder.add({slot_of(md::Phase::neighbor), 0, &nl});
+    builder.add({slot_of(md::Phase::end_of_step), 0, &widen});
+    auto plan = builder.build(ATV::slot_count<md::Phase>());
+    plan.kind = PhaseKind::MD;
+    backend.load(plan);
+    backend.materialize(frame);
+    backend.build_components();
+
+    // A dense reserve makes the grid for masks (one warp per tile)
+    // larger than every grid for atoms or clusters in this rebuild.
+    unsigned blocks = 0;
+    nl.pairs().hooks->add(&blocks, [&](void* stream) {
+        cudaStreamCaptureStatus status{};
+        cudaGraph_t graph = nullptr;
+        ASSERT_EQ(cudaSuccess, cudaStreamGetCaptureInfo(static_cast<cudaStream_t>(stream), &status, nullptr, &graph));
+        ASSERT_NE(graph, nullptr);
+        std::size_t count = 0;
+        ASSERT_EQ(cudaSuccess, cudaGraphGetNodes(graph, nullptr, &count));
+        std::vector<cudaGraphNode_t> nodes(count);
+        ASSERT_EQ(cudaSuccess, cudaGraphGetNodes(graph, nodes.data(), &count));
+        blocks = 0;
+        for (auto node : nodes)
+        {
+            cudaGraphNodeType type{};
+            ASSERT_EQ(cudaSuccess, cudaGraphNodeGetType(node, &type));
+            if (type != cudaGraphNodeTypeKernel)
+                continue;
+            cudaKernelNodeParams params{};
+            ASSERT_EQ(cudaSuccess, cudaGraphKernelNodeGetParams(node, &params));
+            blocks = std::max(blocks, params.gridDim.x);
+        }
+    });
+    auto launch = [&] {
+        nl.launch({backend.context(), backend.frame(), 0, 0});
+        backend.sync();
+        return blocks;
+    };
+    const auto narrow = launch();
+    frame.box = cpu::Box::cubic(40);
+    backend.refresh_inputs(frame);
+    const auto wide = launch();
+    EXPECT_GT(wide, 0u);
+    EXPECT_LT(wide, narrow);
+    frame.box = cpu::Box::orthorhombic(32, 40, 40);
+    backend.refresh_inputs(frame);
+    EXPECT_EQ(launch(), narrow);
+
+    // Replay the narrow graph after the device writer has expanded
+    // the cell. Retrieval checkpoints the result, so the continuation
+    // has no caller edit that would invalidate a stale step graph.
+    const auto* resident = backend.context().host_box.resident;
+    backend.step(0);
+    backend.step(1);
+    backend.retrieve(frame);
+    EXPECT_EQ(blocks, narrow);
+    EXPECT_EQ(backend.context().host_box.resident, resident);
+    EXPECT_EQ(backend.context().host_box.length(0), 40);
+    backend.load(plan);
+    ASSERT_EQ(backend.validate_inputs(frame), InputChange::None);
+    backend.refresh_inputs(frame);
+    backend.step(2);
+    backend.sync();
+    EXPECT_EQ(blocks, wide);
+    EXPECT_EQ(launch(), wide);
+    nl.pairs().hooks->remove(&blocks);
+    backend.shutdown();
+}
+#endif
 
 TEST(NeighborList, LaunchIgnoresSubSkinCellStrain)
 {

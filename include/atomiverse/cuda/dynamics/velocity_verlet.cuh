@@ -56,6 +56,7 @@ class VelocityVerlet : public cuda::Integrator, public cuda::TimestepProvider
     ///        level also drifts.
     [[nodiscard]] bool supports_respa() const override { return true; }
     [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] KineticAccess kinetic_access() const override { return KineticAccess::none; }
     [[nodiscard]] Role role() const override { return 0; }
 
     /// @brief Structural role — the time-step integrator.

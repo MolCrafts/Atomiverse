@@ -4,6 +4,7 @@
 #include "atomiverse/cuda/frame/frame.cuh"
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <cstddef>
+#include <cstdint>
 namespace ATV::cuda
 {
 namespace
@@ -15,12 +16,15 @@ __global__ void clear_forces(fixed_t* forces, std::size_t rows, const int* enabl
         forces[i] = fixed_t{};
 }
 
-__global__ void clear_scalars(unsigned char* base, std::size_t bytes, const int* enabled)
+static_assert(sizeof(SystemScalars) % sizeof(std::uint32_t) == 0);
+
+/// @param enabled Device switch, or null for always.
+__global__ void clear_scalars(std::uint32_t* words, std::size_t bytes, const int* enabled)
 {
-    if (*enabled)
+    if (!enabled || *enabled)
     {
-        for (std::size_t i = threadIdx.x; i < bytes; i += blockDim.x)
-            base[i] = 0;
+        for (std::size_t i = threadIdx.x; i < bytes / sizeof(*words); i += blockDim.x)
+            words[i] = 0;
     }
 }
 } // namespace
@@ -54,7 +58,7 @@ void ZeroEnergy::launch(const LaunchContext& ctx)
     if (const int* enabled = ctx.runtime.opt.enabled)
     {
         clear_scalars<<<1, kDefaultBlock, 0, stream>>>(
-            reinterpret_cast<unsigned char*>(&frame.scalars->energy),
+            reinterpret_cast<std::uint32_t*>(&frame.scalars->energy),
             offsetof(SystemScalars, kinetic) - offsetof(SystemScalars, energy), enabled);
         return;
     }
@@ -71,7 +75,7 @@ void ZeroStress::launch(const LaunchContext& ctx)
     // pressure.
     if (const int* enabled = ctx.runtime.opt.enabled)
     {
-        clear_scalars<<<1, kDefaultBlock, 0, stream>>>(reinterpret_cast<unsigned char*>(&frame.scalars->stress[0]),
+        clear_scalars<<<1, kDefaultBlock, 0, stream>>>(reinterpret_cast<std::uint32_t*>(&frame.scalars->stress[0]),
                                                        6 * sizeof(double), enabled);
         return;
     }
@@ -83,7 +87,11 @@ void ZeroScalars::launch(const LaunchContext& ctx)
     auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     // Every per-step scalar; the persistent thermostat bath energy is the
     // last member and is kept (it accumulates over the whole trajectory).
-    ATV_CUDA_CHECK(cudaMemsetAsync(ctx.frame.scalars, 0, offsetof(SystemScalars, thermostat_energy), stream));
+    // A kernel, because this runs on every step and every force waits for it:
+    // a small memset costs more than an empty kernel.
+    clear_scalars<<<1, kDefaultBlock, 0, stream>>>(reinterpret_cast<std::uint32_t*>(ctx.frame.scalars),
+                                                   offsetof(SystemScalars, thermostat_energy), nullptr);
+    ATV_CUDA_CHECK(cudaGetLastError());
 }
 
 } // namespace ATV::cuda

@@ -290,6 +290,7 @@ namespace cuda
 
 struct PairLJCut::State
 {
+    force_t tile_cut2 = 0;
     internal::ClusterTileEngine<tile::LJ> single;
     internal::ClusterTileEngine<tile::TypedLJ> typed;
 };
@@ -384,6 +385,9 @@ void PairLJCut::build(const BuildContext& ctx)
         throw std::invalid_argument("cuda::PairLJCut: fractional special-bond weights and the tail "
                                     "correction need a single GPU (no ghost rows)");
     }
+    // A pending change to the r^-4 rows must not truncate the built table.
+    const auto cutoff = !table_ && epsilon_ == 0 ? force_t{0} : static_cast<force_t>(pair_cutoff());
+    state_->tile_cut2 = cutoff * cutoff;
     const double v_shift = !table_ && energy_shift_ ? kernels::lj_shift(epsilon_, sigma_, pair_cutoff()) : 0.0;
     std::vector<int> types;
     if (table_)
@@ -394,14 +398,7 @@ void PairLJCut::build(const BuildContext& ctx)
         n_types_ = table_->n_types();
         std::vector<tile::TypedPairCoeff> host(table_->pairs().size());
         for (std::size_t k = 0; k < host.size(); ++k)
-        {
-            const LJPairCoeff& c = table_->pairs()[k];
-            host[k] = tile::TypedPairCoeff{static_cast<force_t>(c.lj1),       static_cast<force_t>(c.lj2),
-                                           static_cast<force_t>(c.lj3),       static_cast<force_t>(c.lj4),
-                                           static_cast<force_t>(c.cut_ljsq),  static_cast<force_t>(c.offset),
-                                           static_cast<force_t>(c.r4_a),      static_cast<force_t>(c.r4_cutsq),
-                                           static_cast<force_t>(c.r4_rc5inv), static_cast<force_t>(c.r4_e0)};
-        }
+            host[k] = tile::typed_coeff(table_->pairs()[k]);
         cudaFree(d_table_);
         d_table_ = nullptr;
         ATV_CUDA_CHECK(ATV::cuda::device_malloc(&d_table_, host.size() * sizeof(tile::TypedPairCoeff)));
@@ -499,7 +496,8 @@ void PairLJCut::build(const BuildContext& ctx)
                                            static_cast<force_t>(24.0 * epsilon_ * s6),
                                            static_cast<force_t>(4.0 * epsilon_ * s6 * s6),
                                            static_cast<force_t>(4.0 * epsilon_ * s6),
-                                           static_cast<force_t>(pair_cutoff() * pair_cutoff()),
+                                           epsilon_ == 0 ? force_t{0}
+                                                         : static_cast<force_t>(pair_cutoff() * pair_cutoff()),
                                            static_cast<force_t>(v_shift),
                                            static_cast<force_t>(0),
                                            static_cast<force_t>(0),
@@ -585,7 +583,6 @@ void PairLJCut::compute(const LaunchContext& ctx)
         throw std::runtime_error("cuda::PairLJCut: NeighborList must bake the special-bond masks "
                                  "before force evaluation");
     }
-    const force_t cutoff_sq = static_cast<force_t>(pair_cutoff()) * static_cast<force_t>(pair_cutoff());
     cuda::Box box = ctx.runtime.host_box;
     // Per-step energy and virial requests; set_compute_stress(false) vetoes the
     // virial.
@@ -597,7 +594,7 @@ void PairLJCut::compute(const LaunchContext& ctx)
     auto tiles = [&](auto& engine, auto energy_t, auto vir_t) {
         constexpr bool E = decltype(energy_t)::value;
         constexpr bool V = decltype(vir_t)::value;
-        engine.template tiles<E, V>(ctx, cutoff_sq);
+        engine.template tiles<E, V>(ctx, state_->tile_cut2);
         engine.template reduce<E, V>(ctx, energy_term(frame.scalars, EnergyKind::Pair, E), stress_ptr);
     };
     auto by_flags = [&](auto& engine) {

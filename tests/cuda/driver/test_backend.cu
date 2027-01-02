@@ -345,6 +345,33 @@ class DemandProbe : public cuda::Observer
     std::shared_ptr<std::vector<Seen>> seen_;
 };
 
+/// Records the kinetic energy of every step it runs on, and says whether it
+/// reads it.
+class KineticProbe : public cuda::Observer
+{
+  public:
+    KineticProbe(KineticAccess access, int every, std::shared_ptr<std::vector<double>> seen)
+        : access_(access), every_(every), seen_(std::move(seen))
+    {
+    }
+    [[nodiscard]] std::string name() const override { return "kinetic_probe"; }
+    [[nodiscard]] KineticAccess kinetic_access() const override { return access_; }
+    [[nodiscard]] int frequency() const override { return every_; }
+    void launch(const cuda::LaunchContext& ctx) override
+    {
+        double value = 0;
+        ATV_CUDA_CHECK(cudaMemcpyAsync(&value, &ctx.frame.scalars->kinetic, sizeof(value), cudaMemcpyDeviceToHost,
+                                       static_cast<cudaStream_t>(ctx.runtime.stream)));
+        ATV_CUDA_CHECK(cudaStreamSynchronize(static_cast<cudaStream_t>(ctx.runtime.stream)));
+        seen_->push_back(value);
+    }
+
+  private:
+    KineticAccess access_;
+    int every_;
+    std::shared_ptr<std::vector<double>> seen_;
+};
+
 cpu::Frame make_lattice()
 {
     const int side = 6;
@@ -585,6 +612,77 @@ TEST(Backend, StepRecordsComponentSitesOfGraphedSteps)
     backend.shutdown();
 }
 
+#ifndef ATV_GPU_HIP
+TEST(Backend, StepProfilesBothForceSchedulesAndTheSelectedReplay)
+{
+    class RealForce final : public CapturedAddOne
+    {
+      public:
+        [[nodiscard]] ForceAccess force_access() const override { return ForceAccess::listed_force; }
+    };
+    class Mesh final : public CapturedAddOne
+    {
+      public:
+        [[nodiscard]] ForceAccess force_access() const override { return ForceAccess::force; }
+        [[nodiscard]] std::string name() const override { return "mesh"; }
+        void launch(const cuda::LaunchContext& ctx) override
+        {
+            forks += ctx.concurrent_force;
+            ATV_PROFILE_SCOPE(ctx, "interpolation");
+            CapturedAddOne::launch(ctx);
+        }
+        int forks = 0;
+    };
+
+    for (const auto level : {ProfileLevel::components, ProfileLevel::scopes, ProfileLevel::trace})
+    {
+        cpu::Frame frame(1);
+        frame.span(kAtom_mass)[0] = 1;
+        frame.box = cpu::Box::cubic(10.0);
+        RealForce real;
+        Mesh mesh;
+        PlanBuilder<cuda::Component> builder;
+        builder.add({ATV::slot_of(md::Phase::force), 0, &real});
+        builder.add({ATV::slot_of(md::Phase::force), 1, &mesh});
+        auto plan = builder.build(ATV::slot_count<md::Phase>());
+        plan.kind = PhaseKind::MD;
+        cuda::Backend backend;
+        backend.enable_profiling(level);
+        backend.init();
+        backend.materialize(frame);
+        backend.load(plan);
+        // Finish all paired samples, then replay every slot of the winner.
+        constexpr int kTrials = 2 * 64;
+        constexpr int kSteps = kTrials + cuda::GraphRing::kDepth;
+        for (int s = 0; s < kTrials; ++s)
+            backend.step(s);
+        backend.sync();
+        for (int s = kTrials; s < kSteps; ++s)
+            backend.step(s);
+        backend.retrieve(frame);
+        EXPECT_EQ(mesh.forks, cuda::GraphRing::kDepth);
+        EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 2 * (kSteps + 1) * unit_force());
+        const Profile& profile = backend.profile();
+        auto calls = [&](const char* name, const char* scope) {
+            std::uint64_t total = 0;
+            for (std::size_t i = 0; i < profile.size(); ++i)
+            {
+                const auto id = static_cast<SiteId>(i);
+                const auto key = profile.key(id);
+                if (key.component == name && key.scope == scope)
+                    total += profile.stat(id).calls;
+            }
+            return total;
+        };
+        EXPECT_EQ(calls("captured_add_one", ""), kSteps);
+        EXPECT_EQ(calls("mesh", ""), kSteps);
+        EXPECT_EQ(calls("mesh", "interpolation"), level >= ProfileLevel::scopes ? kSteps : 0);
+        EXPECT_EQ(profile.dropped_samples(), 0u);
+        backend.shutdown();
+    }
+}
+#endif
+
 TEST(Backend, LoadKeepsStepGraphsOfUnchangedBindings)
 {
     const GraphReplay replay;
@@ -811,6 +909,52 @@ TEST(Backend, StepRequestsEnergyAndVirialOnConsumerCadenceAndReportStep)
         // The report step also evaluates the virial: someone demands it.
         EXPECT_EQ(s.virial, s.step % 4 == 0 || s.step == 9) << s.step;
     }
+}
+
+TEST(Backend, StepComputesKineticEnergyWhereAnOperationCanReadIt)
+{
+    using Access = cuda::Component::KineticAccess;
+    using Values = std::vector<double>;
+    auto run = [](bool readers, const std::shared_ptr<Values>& all, const std::shared_ptr<Values>& same_step,
+                  const std::shared_ptr<Values>& next_step) {
+        auto frame = make_lattice();
+        cuda::md::MD sim;
+        sim.set_neighbor(cuda::NeighborList{kCutoff});
+        sim.set_evaluator(cuda::PairLJCut{kEps, kSigma, kCutoff});
+        sim.set_integrator(cuda::md::VelocityVerlet{1.0});
+        sim.on(md::Phase::end_of_step).add(KineticProbe{readers ? Access::none : Access::reads, 0, all}, 50);
+        if (readers)
+        {
+            sim.on(md::Phase::end_of_step).add(KineticProbe{Access::reads, 4, same_step}, 51);
+            sim.on(md::Phase::initial_integrate).add(KineticProbe{Access::reads, 5, next_step}, 0);
+        }
+        sim.build();
+        sim.run(frame, 12);
+        return frame.meta.get(kKinetic);
+    };
+    auto every = std::make_shared<Values>();
+    const double reference = run(false, every, nullptr, nullptr);
+    auto sparse = std::make_shared<Values>();
+    auto same_step = std::make_shared<Values>();
+    auto next_step = std::make_shared<Values>();
+    const double reported = run(true, sparse, same_step, next_step);
+
+    // Read at the end of steps 0, 4 and 8 and at the start of steps 5 and
+    // 10; step 11 is the reported one.
+    ASSERT_EQ(every->size(), 12u);
+    ASSERT_EQ(sparse->size(), 12u);
+    for (const int step : {0, 4, 8, 9, 11})
+    {
+        EXPECT_GT((*every)[step], 0) << step;
+        EXPECT_NEAR((*sparse)[step], (*every)[step], 1e-6 * (*every)[step]) << step;
+    }
+    for (const int step : {1, 2, 3, 5, 6, 7, 10})
+        EXPECT_EQ((*sparse)[step], 0) << step;
+    EXPECT_EQ(*same_step, (Values{(*sparse)[0], (*sparse)[4], (*sparse)[8]}));
+    ASSERT_EQ(next_step->size(), 3u);
+    EXPECT_EQ((*next_step)[1], (*sparse)[4]);
+    EXPECT_EQ((*next_step)[2], (*sparse)[9]);
+    EXPECT_NEAR(reported, reference, 1e-6 * reference);
 }
 
 TEST(Backend, StepEvaluatesEnergyOfFinalStateOnReportStep)

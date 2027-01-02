@@ -836,6 +836,7 @@ void QEq::build(const BuildContext& ctx)
         if (std::ranges::none_of(s.params, [&](Param p) { return p.type == type; }))
             throw std::runtime_error("QEq: missing set_type for type " + std::to_string(type));
     }
+    md.pair_list->hooks->require_cluster_pairs();
     s.release();
     auto& w = s.w;
     w.n = n;

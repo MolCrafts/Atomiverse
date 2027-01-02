@@ -21,17 +21,18 @@ namespace ATV::internal
 /// continuous at both ends. One formula for both backends.
 ///
 /// @param r Separation [Å], above r₁.
+/// @param inverse_r 1/r [1/Å]. Every caller already has it or a cheaper form of it.
 /// @param inner r₁ [Å].
 /// @param inverse_width 1/(r_c − r₁) [1/Å].
 /// @param energy LJ energy without an offset [eV]; switched on return.
 /// @param fpair −(dU/dr)/r [eV/Å²]; switched on return.
 template <typename T>
-ATV_LJ_SWITCH_HD inline void switch_lj_potential(T r, T inner, T inverse_width, T& energy, T& fpair)
+ATV_LJ_SWITCH_HD inline void switch_lj_potential(T r, T inverse_r, T inner, T inverse_width, T& energy, T& fpair)
 {
     const T x = (r - inner) * inverse_width;
     const T s = T(1) + x * x * x * (T(-10) + x * (T(15) - T(6) * x));
     const T ds = T(-30) * x * x * (T(1) - x) * (T(1) - x) * inverse_width;
-    fpair = s * fpair - energy * ds / r;
+    fpair = s * fpair - energy * ds * inverse_r;
     energy *= s;
 }
 

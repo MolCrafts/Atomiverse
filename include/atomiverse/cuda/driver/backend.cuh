@@ -213,6 +213,9 @@ class Backend
     std::vector<BigInt> constraints_by_type_;
     void observe_fault_(BigInt step_idx);
     void apply_demand_(LaunchContext& ctx, BigInt step) const;
+    [[nodiscard]] bool due_(const Operation<Component>& op, BigInt step) const;
+    void find_kinetic_readers_(const Plan<Component>& plan);
+    [[nodiscard]] bool kinetic_read_(BigInt step) const;
     void execute_step_graphed_(BigInt step_idx);
 
     // ── One MD step walked into graph segments or launched eagerly ──
@@ -236,7 +239,8 @@ class Backend
     /// One eager launch, bracketed in the ring and an NVTX range of `site`.
     void launch_eager_(const Operation<Component>& op, LaunchContext& ctx, SiteId site);
     /// One captured launch of a segment entry (event nodes + NVTX range).
-    void launch_captured_(Component& component, LaunchContext& ctx, SiteId site, cudaStream_t stream);
+    void launch_captured_(Component& component, LaunchContext& ctx, SiteId site, cudaStream_t stream,
+                          void (Component::*work)(const LaunchContext&) = &Component::launch);
     bool walk_graphed_ = false;
     std::size_t walk_ordinal_ = 0;
 
@@ -260,12 +264,39 @@ class Backend
     void forget_graphs_() noexcept;
     long long* device_step_ = nullptr; ///< context_.device_step storage.
     BigInt device_step_next_ = -1;     ///< Value the device copy holds next.
-    /// The instances of one segment and, while profiling, the event-record
-    /// nodes each instance carries.
-    struct StepGraph
+    // Event nodes belong to one captured graph. Keep them with their
+    // executable instances through schedule selection and later replay.
+    struct Replay
     {
         GraphRing ring;
         std::array<GraphBrackets, GraphRing::kDepth> brackets;
+        void launch(EventRing& events, cudaStream_t stream);
+    };
+    struct ScheduleTrial
+    {
+        // Bound the nominal standard error of the win fraction by 1/16:
+        // sqrt(p(1-p)/64) <= 1/16. For 64 independent pairs a one-sided
+        // sign test needs 40 wins at the 5% level.
+        static constexpr std::size_t pairs = 64;
+        struct Sample
+        {
+            cudaEvent_t start = nullptr, stop = nullptr;
+            ~Sample();
+        };
+        std::vector<Sample> samples;
+        std::size_t launched = 0;
+        std::vector<Replay> alternatives;
+        /// A schedule leaves work of the next step done or undone: replay it
+        /// once untimed, so that the sample starts from its own state.
+        bool carries_over = false;
+        bool settled = false;
+        ScheduleTrial(std::size_t schedules, bool carries_over);
+        bool launch(Replay& selected, EventRing& events, cudaStream_t stream);
+    };
+    struct StepGraph
+    {
+        Replay selected;
+        std::unique_ptr<ScheduleTrial> trial;
     };
     /// Step graphs keyed by the ordered (component, epoch, phase, flags)
     /// segment.
@@ -300,6 +331,12 @@ class Backend
     bool hip_md_graphs_ = false;
 #endif
     bool virial_demanded_ = false;
+    /// The kinetic-energy producer whose launch follows its readers, or null
+    /// when it runs every step.
+    const Component* kinetic_producer_ = nullptr;
+    /// Operations that can read its result later in the same step, and those
+    /// that can before the next step clears it.
+    std::vector<Operation<Component>> kinetic_readers_, next_kinetic_readers_;
     /// A loaded component `tilts_box()`: kernels must take the general-cell
     /// specialization even while the published cell is still orthorhombic,
     /// because the host never re-reads the cell the device shears.

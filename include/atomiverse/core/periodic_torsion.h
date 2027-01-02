@@ -63,13 +63,17 @@ std::vector<std::vector<TorsionTerm>> cvff_torsion_terms(const std::vector<doubl
                                                          const std::vector<int>& n);
 
 /// @brief cos(nφ), sin(nφ) from (cos φ, sin φ) by recurrence — no atan2.
-ATV_TORSION_HD inline void multiple_angle(int n, double c, double s, double& cn, double& sn)
+/// @tparam Real `double`, or a device number type with the same operators.
+template <class Real>
+ATV_TORSION_HD inline void multiple_angle(int n, Real c, Real s, Real& cn, Real& sn)
 {
+    const Real one(1.0F);
+    const Real three(3.0F);
     switch (n)
     {
     case 0:
-        cn = 1.0;
-        sn = 0.0;
+        cn = one;
+        sn = Real(0.0F);
         return;
     case 1:
         cn = c;
@@ -77,18 +81,18 @@ ATV_TORSION_HD inline void multiple_angle(int n, double c, double s, double& cn,
         return;
     case 2:
         cn = c * c - s * s;
-        sn = 2.0 * s * c;
+        sn = 2.0F * s * c;
         return;
     case 3:
-        cn = (4.0 * c * c - 3.0) * c;
-        sn = (3.0 - 4.0 * s * s) * s;
+        cn = (4.0F * c * c - three) * c;
+        sn = (three - 4.0F * s * s) * s;
         return;
     default:
-        cn = 1.0;
-        sn = 0.0;
+        cn = one;
+        sn = Real(0.0F);
         for (int k = 0; k < n; ++k)
         {
-            const double cn1 = cn * c - sn * s;
+            const Real cn1 = cn * c - sn * s;
             sn = sn * c + cn * s;
             cn = cn1;
         }

@@ -240,6 +240,24 @@ void check_stage_scopes()
     EXPECT_EQ(profile.dropped_samples(), 0u);
 }
 
+// A cell read as three lengths and three angles has cos(90 deg) = 6e-17 off
+// its diagonal. Such round-off must not change the force (test_pme_stencil.cu:
+// nor the arithmetic that computes it).
+void check_round_off_of_cell()
+{
+    constexpr double kRight = 6.123233995736766e-17; // cos(90 deg) in FP64
+    const std::array<double, 9> right_angled = {
+        kOrtho[0], kOrtho[4] * kRight, kOrtho[8] * kRight, 0, kOrtho[4], kOrtho[8] * kRight, 0, 0, kOrtho[8]};
+    const auto exact = evaluate(cuda::KSpacePME{kEwaldAlpha, kEwaldSpacing, 6}, kOrtho, true);
+    const auto rounded = evaluate(cuda::KSpacePME{kEwaldAlpha, kEwaldSpacing, 6}, right_angled, true);
+    double largest = 0;
+    for (const double f : exact.force)
+        largest = std::max(largest, std::abs(f));
+    ASSERT_GT(largest, 1e-2);
+    for (std::size_t i = 0; i < exact.force.size(); ++i)
+        EXPECT_NEAR(rounded.force[i], exact.force[i], atv_test::tolerance<cuda::force_t>(1e-10, 64) * largest) << i;
+}
+
 // ── KSpacePPPM against the LAMMPS reference ────────────────────────────────
 
 constexpr int kStencilAtoms = 10;
@@ -455,6 +473,8 @@ TEST(KSpacePME, LaunchRefreshesTablesWhenCellChanges) { lr::check_changed_cell<c
 TEST(KSpacePME, InvalidateInputsRenewsBackgroundOfChangedCharges) { lr::check_changed_charges<cuda::KSpacePME>(); }
 
 TEST(KSpacePME, LaunchRecordsStageScopesWithoutChangingResult) { check_stage_scopes(); }
+
+TEST(KSpacePME, LaunchIgnoresRoundOffOfCellGivenByAngles) { check_round_off_of_cell(); }
 
 // ── KSpacePPPM ─────────────────────────────────────────────────────────────
 

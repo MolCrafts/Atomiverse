@@ -79,6 +79,44 @@ TEST(LangevinMiddle, LaunchKicksAFullStepAtFinalIntegrate)
     EXPECT_EQ(f.span(kAtom_x)[0], 5);
 }
 
+TEST(LangevinMiddle, PrepareNextStepLeavesEveryTrajectoryUnchanged)
+{
+    constexpr int n = 97;
+    const auto host = atoms(n, 2, 1);
+    const auto drawn = launch(host, {kDt, 300, kDamp, 7}, md::Phase::initial_integrate, 5);
+    // Prepared for the step itself, for another step, and for other atoms.
+    for (const int preparing : {4, 2})
+    {
+        for (const int shift : {0, 1})
+        {
+            StreamDeviceInput input(host);
+            cuda::md::LangevinMiddle middle(kDt, 300, kDamp, 7);
+            EXPECT_FALSE(middle.prepares_next_step());
+            middle.build({input.context, input.frame});
+            ASSERT_TRUE(middle.prepares_next_step());
+            auto* tag = input.frame.atoms.tag;
+            std::vector<std::int64_t> tags(n);
+            for (int i = 0; i < n; ++i)
+                tags[i] = host.span(kAtom_tag)[i] + shift;
+            ATV_CUDA_CHECK(cudaMemcpy(tag, tags.data(), n * sizeof(tags[0]), cudaMemcpyHostToDevice));
+            middle.prepare_next_step({input.context, input.frame, slot_of(md::Phase::force), preparing});
+            ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+            for (int i = 0; i < n; ++i)
+                tags[i] = host.span(kAtom_tag)[i];
+            ATV_CUDA_CHECK(cudaMemcpy(tag, tags.data(), n * sizeof(tags[0]), cudaMemcpyHostToDevice));
+            middle.launch({input.context, input.frame, slot_of(md::Phase::initial_integrate), 5});
+            ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+            cpu::Frame result(host);
+            cuda::to_cpu(input.frame, result);
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z, kAtom_vx, kAtom_vy, kAtom_vz})
+            {
+                for (int i = 0; i < n; ++i)
+                    ASSERT_EQ(result.span(key)[i], drawn.span(key)[i]) << preparing << ' ' << shift << ' ' << i;
+            }
+        }
+    }
+}
+
 TEST(LangevinMiddle, LaunchNoiseHasTheVarianceOfTheBathAndChangesWithStepAndSeed)
 {
     constexpr int n = 8195;

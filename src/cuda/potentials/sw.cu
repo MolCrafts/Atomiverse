@@ -304,6 +304,7 @@ void StillingerWeber::build(const BuildContext& ctx)
         throw std::invalid_argument("StillingerWeber: install a single-device cluster list");
     if (table_ == &sw_gan && !f.atoms.atomic_number)
         throw std::invalid_argument("StillingerWeber: set kAtom_atomic_number to 31 or 7");
+    list->hooks->require_cluster_pairs();
     state_ = std::make_unique<State>();
     auto& s = *state_;
     s.n = f.n_local();

@@ -11,6 +11,7 @@
 ///        `core/typed_lj_cases.h`.
 #include <cmath>
 #include <gtest/gtest.h>
+#include <numbers>
 #include <stdexcept>
 #include <string>
 #include <type_traits>
@@ -23,6 +24,7 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/longrange/ewald.h"
 #include "atomiverse/cpu/potentials/pair_lj_cut_coul_long.h"
+#include "atomiverse/cuda/driver/backend.cuh"
 #include "atomiverse/cuda/potentials/pair_lj_cut_coul_long.cuh"
 #include "core/typed_lj_cases.h"
 #include "cuda/dynamics/md_parity_helpers.h"
@@ -250,6 +252,29 @@ TEST(PairLJCutCoulLong, SetTypeCoeffOverridesRowAndExtendsCutoff)
     EXPECT_NEAR(wide.long_range_contract().real_cutoff, kCutoff, kTypedTol);
 }
 
+TEST(PairLJCutCoulLong, SetTypeCoeffKeepsBuiltSwitchCutoffAcrossRuns)
+{
+    auto frame = dimer(0, 0, 11);
+    cuda::PairLJCutCoulLong pair{{{0, 0, 1, 3}}, kTypedAlpha, 10};
+    pair.set_potential_switch(8);
+    cuda::md::MD sim;
+    sim.set_neighbor(cuda::NeighborList{12});
+    sim.set_integrator(cuda::md::VelocityVerlet{0.0});
+    sim.set_evaluator_ref(pair);
+    sim.set_evaluator(cuda::KSpaceEwald{kTypedAlpha, 1e-6});
+    sim.build();
+    sim.run(frame, 0);
+
+    // Capture the first step after extending the advertised cutoff. The
+    // neutral dimer is still outside its built 8-10 Angstrom switch.
+    pair.set_type_coeff({1, 1, 1, 3, 12});
+    EXPECT_DOUBLE_EQ(pair.pair_cutoff(), 12);
+    sim.run(frame, 1);
+    EXPECT_DOUBLE_EQ(frame.meta.get(kEnergy), 0);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[0], 0);
+    EXPECT_DOUBLE_EQ(frame.span(kAtom_fx)[1], 0);
+}
+
 TEST(PairLJCutCoulLong, SetTypeCoeffRejectsNegativeEpsilon)
 {
     cuda::PairLJCutCoulLong wide{diagonal_rows(), kTypedAlpha, kCutoff};
@@ -367,10 +392,209 @@ TEST(PairLJCutCoulLong, SetPotentialSwitchMatchesCpuOnOrdinaryAndListedPairs)
     }
 }
 
+namespace
+{
+int launch_estimated_grid(cpu::Frame& frame, cuda::PairLJCutCoulLong& pair)
+{
+    cuda::Backend backend;
+    backend.init();
+    backend.materialize(frame);
+    auto& runtime = backend.context();
+    auto& device = backend.frame();
+    cuda::NeighborList list{pair.pair_cutoff(), 1};
+    list.build({runtime, device});
+    pair.build({runtime, device});
+    cuda::LaunchContext ctx{runtime, device, 0, 0};
+    ctx.energy_requested = false;
+    ctx.stress_requested = false;
+    list.launch(ctx);
+    cuda::LaunchContext::PairGridTrial grid;
+    grid.use_estimate = true;
+    ctx.pair_grid = &grid;
+    pair.launch(ctx);
+    backend.retrieve(frame);
+    EXPECT_TRUE(grid.available);
+    const int count = pair.packed_tiles();
+    pair.destroy({runtime, device});
+    list.destroy({runtime, device});
+    backend.shutdown();
+    return count;
+}
+} // namespace
+
+TEST(PairLJCutCoulLong, LaunchStridesPastEstimatedGridInSparseCell)
+{
+    // Five full clusters in a small region of the cell. All 15 upper
+    // triangle tiles are live, but the mean density predicts two blocks
+    // (eight tiles). Alternating gaps keep interior forces nonzero.
+    constexpr int n = 160;
+    std::vector<double> x(n);
+    for (int i = 0; i < n; ++i)
+        x[i] = 1 + 5 * (i / 2) + 2 * (i % 2);
+    auto frame = line(std::vector<int>(n, 0), x, false, 8192);
+    cuda::PairLJCutCoulLong pair{{{0, 0, 1, 1}}, kTypedAlpha, 410};
+    pair.set_potential_switch(400);
+    EXPECT_EQ(launch_estimated_grid(frame, pair), 15);
+
+    // All separations lie below the switch. Bound rounding by the sum
+    // of the absolute pair forces before cancellation.
+    for (int i = 0; i < n; ++i)
+    {
+        double force = 0;
+        double magnitude = 0;
+        for (int j = 0; j < n; ++j)
+        {
+            if (i == j)
+                continue;
+            const double f = lj_force(1, 1, 410, std::abs(x[i] - x[j]));
+            force += i > j ? f : -f;
+            magnitude += std::abs(f);
+        }
+        EXPECT_NEAR(frame.span(kAtom_fx)[i], force, pair_tolerance(magnitude)) << i;
+    }
+}
+
+TEST(PairLJCutCoulLong, LaunchRotatesExclusionsInPartialChargedTiles)
+{
+    // A partial last cluster and gaps of 1 and 2 A. The first three
+    // bond shells leave the tiles and return at unit weight in the
+    // exception pass. Every other pair inside the cutoff stays in the tiles.
+    constexpr int n = 101;
+    std::vector<double> x(n);
+    for (int i = 0; i < n; ++i)
+        x[i] = 1 + 3 * (i / 2) + i % 2;
+    auto frame = line(std::vector<int>(n, 0), x, true, 512);
+    for (int i = 0; i < n; ++i)
+        frame.span(kAtom_charge)[i] = i % 2 ? -1 : 1;
+    // The build fits a polynomial to the screening and keeps it only where
+    // it is as accurate as the direct formula: products of alpha and cutoff
+    // on both sides of that choice.
+    for (const double screening : {2.7, 6.})
+    {
+        SCOPED_TRACE(screening);
+        const double alpha = screening / kCutoff;
+        cuda::PairLJCutCoulLong pair{{{0, 0, 0, 1}}, alpha, kCutoff};
+        pair.set_potential_switch(7);
+        pair.set_special_bonds(1, 1, 1, 1, 1, 1);
+        EXPECT_GT(launch_estimated_grid(frame, pair), 0);
+
+        // In reduced units the radial force is -d(q_i q_j erfc(alpha r)/r)/dr.
+        for (int i = 0; i < n; ++i)
+        {
+            double force = 0;
+            double magnitude = 0;
+            for (int j = 0; j < n; ++j)
+            {
+                const double r = std::abs(x[i] - x[j]);
+                if (r == 0 || r >= kCutoff)
+                    continue;
+                const double ar = alpha * r;
+                const double qq = (i + j) % 2 ? -1 : 1;
+                const double f =
+                    qq * (std::erfc(ar) + 2 * ar * std::exp(-ar * ar) / std::sqrt(std::numbers::pi)) / (r * r);
+                force += i > j ? f : -f;
+                magnitude += std::abs(f);
+            }
+            EXPECT_NEAR(frame.span(kAtom_fx)[i], force, pair_tolerance(magnitude)) << i;
+        }
+    }
+}
+
+TEST(PairLJCutCoulLong, SetPotentialSwitchKeepsCrossOverrideAcrossInertType)
+{
+    // Exercise both a cross-only interaction and a complete active square.
+    for (double e : {0.0, 2.0})
+    {
+        const std::vector<LJTypeCoeff> rows{{0, 0, e, 1}, {1, 1, 0, 1}, {2, 2, e, 1}, {0, 2, 1, 3}};
+        constexpr double r = 4;
+        for (bool bonded : {false, true})
+        {
+            cpu::PairLJCutCoulLong host{rows, kAlpha, kCut};
+            host.set_special_bonds(1, 1, 1, 1, 1, 1);
+            host.set_potential_switch(3);
+            const auto c = run_cpu(dimer(0, 2, r, bonded), std::move(host), cpu::KSpaceEwald(kAlpha, 1e-6));
+            cuda::PairLJCutCoulLong device{rows, kAlpha, kCut};
+            device.set_special_bonds(1, 1, 1, 1, 1, 1);
+            device.set_potential_switch(3);
+            const auto g = run_cuda(dimer(0, 2, r, bonded), std::move(device), cuda::KSpaceEwald(kAlpha, 1e-6));
+            expect_pair({g.meta.get(kEnergy), g.span(kAtom_fx)[0], g.span(kAtom_fx)[1], g.meta.get(kStress)[0]},
+                        c.meta.get(kEnergy), c.span(kAtom_fx)[1], r);
+        }
+    }
+}
+
+TEST(PairLJCutCoulLong, LaunchSkipsInertLorentzBerthelotSiteBeforeOverflow)
+{
+    constexpr double r = 1e-7;
+    auto f = dimer(0, 1, r);
+    f.span(kAtom_x)[0] = 0;
+    f.span(kAtom_x)[1] = r;
+    const auto result = coul_long(f, {{{0, 0, 0, 1}, {1, 1, 1, 1}}, kTypedAlpha, kCutoff});
+    EXPECT_FALSE(result.typed);
+    expect_pair(result, 0, 0, r);
+}
+
+TEST(PairLJCutCoulLong, SetPotentialSwitchSkipsMissingPairBetweenActiveTypes)
+{
+    // The cross term makes row 0 active, but (0, 0) has no LJ site.
+    // At these separations r^-8 and then r^-6 overflow in single precision.
+    for (double r : {1e-5, 1e-7})
+    {
+        auto f = dimer(0, 0, r);
+        f.span(kAtom_x)[0] = 0;
+        f.span(kAtom_x)[1] = r;
+        cuda::PairLJCutCoulLong pair{{{0, 2, 1, 3}}, kTypedAlpha, kCutoff};
+        pair.set_potential_switch(3);
+        expect_pair(coul_long(std::move(f), std::move(pair)), 0, 0, r);
+    }
+}
+
+TEST(PairLJCutCoulLong, SetPotentialSwitchSkipsZeroCrossOverrideBetweenActiveTypes)
+{
+    // Unlike a missing row, this override has a positive cutoff.
+    constexpr double r = 1e-7;
+    for (bool bonded : {false, true})
+    {
+        auto f = dimer(0, 1, r, bonded);
+        f.span(kAtom_x)[0] = 0;
+        f.span(kAtom_x)[1] = r;
+        cuda::PairLJCutCoulLong pair{{{0, 0, 1, 3}, {1, 1, 2, 3}, {0, 1, 0, 3}}, kTypedAlpha, kCutoff};
+        pair.set_special_bonds(1, 1, 1, 1, 1, 1);
+        pair.set_potential_switch(3);
+        expect_pair(coul_long(std::move(f), std::move(pair)), 0, 0, r);
+    }
+}
+
+TEST(PairLJCutCoulLong, SetPotentialSwitchKeepsCoulombWithZeroLJ)
+{
+    const std::vector<LJTypeCoeff> rows{{0, 0, 0, 1}, {1, 1, 0, 1}};
+    const auto c = run_cpu(dimer(0, 1, 4, false, 1, -1), cpu::PairLJCutCoulLong{rows, kAlpha, kCut},
+                           cpu::KSpaceEwald(kAlpha, 1e-6));
+    cuda::PairLJCutCoulLong device{rows, kAlpha, kCut};
+    device.set_potential_switch(3);
+    const auto g = run_cuda(dimer(0, 1, 4, false, 1, -1), std::move(device), cuda::KSpaceEwald(kAlpha, 1e-6));
+    EXPECT_NEAR(g.meta.get(kEnergy), c.meta.get(kEnergy), pair_tolerance(c.meta.get(kEnergy)));
+    EXPECT_NEAR(g.span(kAtom_fx)[0], c.span(kAtom_fx)[0], pair_tolerance(c.span(kAtom_fx)[0]));
+    EXPECT_NEAR(g.meta.get(kStress)[0], c.meta.get(kStress)[0], pair_tolerance(c.meta.get(kStress)[0]));
+}
+
+TEST(PairLJCutCoulLong, SetPotentialSwitchKeepsR4WithZeroLJ)
+{
+    cuda::PairLJCutCoulLong pair{{{0, 0, 0, 1}, {1, 1, 0, 1}}, kTypedAlpha, kCutoff};
+    pair.set_r4_attraction({{0, 1, kS, kSigR4, kCutoff}});
+    pair.set_potential_switch(3);
+    constexpr double r = 4;
+    expect_pair(coul_long(dimer(0, 1, r), std::move(pair)), r4(kS, kSigR4, kCutoff, r),
+                r4_force(kS, kSigR4, kCutoff, r), r);
+}
+
 TEST(PairLJCutCoulLong, SetPotentialSwitchRejectsBadRadiusTailAndForceSwitch)
 {
     cuda::PairLJCutCoulLong pair{diagonal_rows(), kTypedAlpha, kCutoff};
     EXPECT_THROW(pair.set_potential_switch(-1), std::invalid_argument);
+    cuda::PairLJCutCoulLong cross{{{0, 1, 1, 3}}, kTypedAlpha, kCutoff};
+    cross.set_potential_switch(kCutoff);
+    EXPECT_THROW(coul_long(dimer(0, 1, 4), std::move(cross)), std::invalid_argument);
     pair.set_potential_switch(1);
     pair.set_force_switch(1);
     EXPECT_THROW(coul_long(dimer(0, 1, 7), std::move(pair)), std::invalid_argument);

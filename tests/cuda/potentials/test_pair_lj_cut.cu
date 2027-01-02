@@ -207,6 +207,16 @@ TEST(PairLJCut, LaunchMatchesShiftedLJAtWellMinimum)
     EXPECT_NEAR(e, e_ref, 1e-3) << "e=" << e << " e_ref=" << e_ref;
 }
 
+TEST(PairLJCut, LaunchSkipsZeroDepthBeforeInversePowersOverflow)
+{
+    constexpr double r = 1e-7;
+    auto f = dimer(0, 0, r);
+    f.span(kAtom_x)[0] = 0;
+    f.span(kAtom_x)[1] = r;
+    expect_pair(lj_cut(f, {0, 1, kCutoff}), 0, 0, r);
+    expect_pair(lj_cut(f, {{{0, 0, 0, 1}}, kCutoff}), 0, 0, r);
+}
+
 TEST(PairLJCut, LaunchMatchesMixedPairInsideMixedCutoff)
 {
     const double r = 7.0;
@@ -272,6 +282,28 @@ TEST(PairLJCut, SetR4AttractionAddsToLJ)
     expect_pair(lj_cut(dimer(0, 1, r), std::move(with_r4)),
                 lj_shifted(kEps01, kSig01, kCut01, r) + r4(kS, kSigR4, kCutR4, r),
                 lj_force(kEps01, kSig01, kCut01, r) + r4_force(kS, kSigR4, kCutR4, r), r);
+}
+
+TEST(PairLJCut, SetR4AttractionKeepsBuiltRangeAcrossRuns)
+{
+    constexpr double r = 10, rc = 12;
+    auto frame = dimer(0, 0, r);
+    cuda::PairLJCut pair{{{0, 0, 0, 1}}, kCutoff};
+    pair.set_r4_attraction({{0, 0, 1, 6, rc}});
+    cuda::md::MD sim;
+    sim.set_neighbor(cuda::NeighborList{rc});
+    sim.set_integrator(cuda::md::VelocityVerlet{0.0});
+    sim.set_evaluator_ref(pair);
+    sim.build();
+    sim.run(frame, 0);
+
+    pair.set_r4_attraction({});
+    EXPECT_DOUBLE_EQ(pair.pair_cutoff(), kCutoff);
+    sim.run(frame, 1);
+    const double energy = r4(1, 6, rc, r);
+    const double force = r4_force(1, 6, rc, r);
+    EXPECT_NEAR(frame.meta.get(kEnergy), energy, pair_tolerance(energy));
+    EXPECT_NEAR(frame.span(kAtom_fx)[1], force, pair_tolerance(force));
 }
 
 TEST(PairLJCut, SetR4AttractionIsContinuousAtR4Cutoff)

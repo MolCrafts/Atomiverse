@@ -7,8 +7,9 @@
 /// launch(): one graph launch per step. A skin-gate kernel decides on the
 ///            device whether the current positions and cell (reduced by the
 ///            box-corner motion) need a rebuild and sets a conditional node
-///            whose body is the full Hilbert → CSR → mask pipeline. No host
-///            readback.
+///            whose body is the Hilbert → cluster pipeline, the CSR and its
+///            masks if a consumer reads them, and the consumer hooks. No
+///            host readback.
 /// destroy(): frees PairList, graph and buffers.
 
 #include "atomiverse/cuda/neighbor/neighbor_list.cuh"
@@ -16,12 +17,16 @@
 #include "rebuild_scan.cuh"
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <numbers>
 #include <stdexcept>
 #include <string>
+#include <utility>
+#include <vector>
 
+#include "atomiverse/core/neighbor_check.h"
 #include "atomiverse/cuda/component/context.cuh"
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/event_ring.cuh"
@@ -36,16 +41,256 @@ namespace ATV::cuda
 
 namespace
 {
-// Reference cell for the next skin gate and the narrowed inverse cell for the
-// Hilbert keys, in one launch at the head of every rebuild.
-__global__ void begin_rebuild_k(Box box, Box* reference, const geom_t* cell, force_t* inverse ATV_REBUILD_GATE_PARAM)
+// Model a cluster as a sphere of radius h occupying V/nc. Searching
+// for centres within 2h + r then visits nc * (2 + r/h)^3 entries.
+// Keep the ordinary schedule if it already launches fewer warps or if
+// typical interacting clusters could span a half-cell boundary (their
+// most distant atoms are another 2h beyond the centre separation).
+__host__ __device__ int shared_image_tiles(int nc, int capacity, force_t search_sq, const Box& box)
+{
+    if (!box.ortho || nc <= 0 || !(box.volume() > 0))
+        return 0;
+    const double radius = ::sqrt(static_cast<double>(search_sq));
+    const double h = ::cbrt(3 * box.volume() / (4 * std::numbers::pi * nc));
+    if (radius + 4 * h >= 0.5 * ::fmin(box.length(0), ::fmin(box.length(1), box.length(2))))
+        return 0;
+    const double reach = 2 + radius / h;
+    const double tiles = ::ceil(nc * reach * reach * reach);
+    return tiles < (capacity / 2 + capacity % 2) ? static_cast<int>(tiles) : 0;
+}
+
+// Leading bits of the Hilbert key that the sort must look at. A digit more
+// costs a whole pass and only refines the order, so stop at the first digit
+// that gives every atom a key cell of its own with one level of the curve
+// (three bits) to spare. The atoms may fill only part of the cell: the
+// median cluster box measures how much. Nothing but the compactness of the
+// clusters depends on this.
+int sufficient_key_bits(const ClusterBounds& bounds, int clusters, int atoms, double volume)
+{
+    std::vector<double> size(static_cast<std::size_t>(clusters), 1.0);
+    std::vector<force_t> lo(size.size());
+    std::vector<force_t> hi(size.size());
+    const std::array<std::pair<const force_t*, const force_t*>, 3> axes{
+        {{bounds.min_x, bounds.max_x}, {bounds.min_y, bounds.max_y}, {bounds.min_z, bounds.max_z}}};
+    for (const auto& [min, max] : axes)
+    {
+        ATV_CUDA_CHECK(cudaMemcpy(lo.data(), min, lo.size() * sizeof(force_t), cudaMemcpyDeviceToHost));
+        ATV_CUDA_CHECK(cudaMemcpy(hi.data(), max, hi.size() * sizeof(force_t), cudaMemcpyDeviceToHost));
+        for (std::size_t c = 0; c < size.size(); ++c)
+            size[c] *= static_cast<double>(hi[c]) - static_cast<double>(lo[c]);
+    }
+    const auto middle = size.begin() + clusters / 2;
+    std::ranges::nth_element(size, middle);
+    const double filled = std::min(1.0, *middle * clusters / volume);
+    const double bits = std::log2(atoms / filled) + 3;
+    if (!(bits < kSpatialKeyBits))
+        return kSpatialKeyBits;
+    const int digits = std::max(1, static_cast<int>(std::ceil(bits / kRadixDigitBits)));
+    return std::min(digits * kRadixDigitBits, kSpatialKeyBits);
+}
+
+// Lists that the mean motion of a class remembers. The largest displacement
+// in one list scatters by some ten percent, its mean over 16 by a few.
+constexpr int kMotionMemory = 16;
+
+// Each atom's part of the skin. A list serves until the first atom has used
+// up its buffer, so at a given list size it serves longest when all classes
+// get there at the same time: each buffer is proportional to the motion
+// measured for its class. `largest` bounds cutoff + 2 b. One warp, one class
+// per lane; without `measured` every class gets half the skin.
+__device__ void size_buffers(MotionBuffers& m, bool measured, float cutoff, float skin, float largest)
+{
+    static_assert(kMassClasses == warp::kSubgroupSize);
+    const int c = warp::lane();
+    auto group = warp::subgroup();
+    const auto sum = [&group](float value) { return warp::reduce(group, value, warp::Plus<float>{}); };
+    float share = 0;
+    float part = 0;
+    if (measured)
+    {
+        share = m.share[c];
+        const auto here = static_cast<float>(m.atoms[c]);
+        const float all = sum(here);
+        part = all > 0 ? here / all : 0.F;
+        const float mean = sum(part * m.moved[c]);
+        if (mean > 0 && mean < ::cuda::std::numeric_limits<float>::infinity())
+        {
+            const int lists = min(m.lists + 1, kMotionMemory);
+            const float sample = m.moved[c] / mean;
+            share = share > 0 ? share + (sample - share) / static_cast<float>(lists) : sample;
+            warp::sync();
+            m.share[c] = share;
+            if (c == 0)
+                m.lists = lists;
+        }
+    }
+    else
+    {
+        m.share[c] = 0;
+        if (c == 0)
+            m.lists = 0;
+    }
+    m.moved[c] = 0;
+    m.atoms[c] = 0;
+
+    const float w1 = sum(part * share);
+    float size = 0.5F * skin;
+    if (w1 > 0)
+    {
+        // With b = s share, the mean of (cutoff + b_i + b_j)^3 over all pairs
+        // of atoms is a cubic in s. It shall be (cutoff + skin)^3, the size
+        // of the list with equal buffers. The cubic is convex and the s that
+        // only keeps the mean buffer is not below its root, so Newton's
+        // method falls to the root.
+        const float w2 = sum(part * share * share);
+        const float w3 = sum(part * share * share * share);
+        const float widest = warp::reduce(group, part > 0 ? share : 0.F, warp::Max<float>{});
+        const float h = 0.5F * cutoff;
+        const float radius = cutoff + skin;
+        float s = size / w1;
+#pragma unroll
+        for (int pass = 0; pass < 4; ++pass)
+        {
+            const float m1 = h + s * w1;
+            const float m2 = h * h + s * (2 * h * w1 + s * w2);
+            const float m3 = h * h * h + s * (3 * h * h * w1 + s * (3 * h * w2 + s * w3));
+            const float d2 = 2 * (h * w1 + s * w2);
+            const float d3 = 3 * (h * h * w1 + s * (2 * h * w2 + s * w3));
+            s -= (2 * m3 + 6 * m1 * m2 - radius * radius * radius) / (2 * d3 + 6 * (w1 * m2 + m1 * d2));
+        }
+        size = fminf(fmaxf(s, 0.F), largest / widest) * share;
+    }
+    m.size[c] = static_cast<force_t>(size);
+    const float most = warp::reduce(group, size, warp::Max<float>{});
+    if (c == 0)
+        m.largest = static_cast<force_t>(most);
+}
+
+// The largest buffer that a class may get. Twice the volume of the plain
+// search sphere leaves half of the reserve of cluster pairs, which was counted
+// with that sphere, for changes of the density. In a skew cell the rounded
+// image is the nearest one only inside half of every plane spacing.
+__device__ float buffer_bound(const Box& box, double cutoff, double skin)
+{
+    double reach = 1.259921 * (cutoff + skin);
+    if (!box.ortho)
+    {
+        for (int k = 0; k < 3; ++k)
+        {
+            const double* b = box.inv_cell + 3 * k;
+            reach = ::fmin(reach, 0.5 / ::sqrt(b[0] * b[0] + b[1] * b[1] + b[2] * b[2]));
+        }
+    }
+    return static_cast<float>(0.5 * (::fmax(reach, cutoff + skin) - cutoff));
+}
+
+// What the head of a rebuild reads and writes.
+struct RebuildStart
+{
+    Box box;
+    Box* reference;
+    const geom_t* cell;
+    force_t* inverse;
+    int nc, capacity;
+    force_t search_sq;
+    Control* control;
+    std::uint8_t* images;
+    ClusterSlots slots;  ///< Of the list that ends here.
+    const mixed_t* mass; ///< Null: every atom gets half the skin.
+    double cutoff, skin;
+    bool keeps_order; ///< `Control::sort` decides, else every rebuild sorts.
+};
+
+// The head of every rebuild: the motion of each mass class in the life of the
+// old list and the buffers for the new one, the reference cell for the next
+// skin gate and the narrowed inverse cell for the Hilbert keys. It also sets
+// the handle of the sort, if there is one.
+__global__ void begin_rebuild_k(RebuildStart start, SkinGateHandle handle ATV_REBUILD_GATE_PARAM)
 {
     ATV_REBUILD_GATE_RETURN;
-    *reference = box.current();
+    auto* const control = start.control;
+    auto& motion = control->motion_buffers;
+    const Box current = start.box.current();
+    // An edit of the input moved the atoms of a forced rebuild.
+    const bool measures = start.mass != nullptr && !control->forced;
+    const int t = threadIdx.x;
+    __shared__ float moved[kMassClasses];
+    __shared__ int atoms[kMassClasses];
+    __shared__ float cell_motion;
+    __shared__ bool last;
+    if (measures)
+    {
+        if (t < kMassClasses)
+        {
+            moved[t] = 0;
+            atoms[t] = 0;
+        }
+        if (t == 0)
+        {
+            const double trigger = ATV::md::skin_trigger_sq(start.reference->cell, current.cell, start.skin);
+            cell_motion = static_cast<float>(0.5 * start.skin - (trigger > 0 ? ::sqrt(trigger) : 0.0));
+        }
+        __syncthreads();
+        const auto& slots = start.slots;
+        const int k = blockIdx.x * blockDim.x + t;
+        const int row = k < slots.num_slots ? slots.orig_index[k] : -1;
+        if (row >= 0)
+        {
+            const auto box = current.as<force_t>();
+            force_t dx = slots.cl_x[k] - slots.ref_x[k];
+            force_t dy = slots.cl_y[k] - slots.ref_y[k];
+            force_t dz = slots.cl_z[k] - slots.ref_z[k];
+            box.min_image(dx, dy, dz);
+            const int c = mass_class(start.mass[row]);
+            atomic_max_nonneg(moved + c, static_cast<float>(sqrt(dx * dx + dy * dy + dz * dz)) + cell_motion);
+            atomicAdd(atoms + c, 1);
+        }
+        __syncthreads();
+        if (t < kMassClasses && atoms[t] > 0)
+        {
+            atomic_max_nonneg(motion.moved + t, moved[t]);
+            atomicAdd(motion.atoms + t, atoms[t]);
+        }
+    }
+    __syncthreads();
+    if (t == 0)
+    {
+        __threadfence();
+        // atomicInc wraps to zero on the last ticket, for the next gate.
+        last = atomicInc(&control->done, gridDim.x - 1) == gridDim.x - 1;
+    }
+    __syncthreads();
+    if (!last)
+        return;
+    if (t < kMassClasses)
+    {
+        size_buffers(motion, measures, static_cast<float>(start.cutoff), static_cast<float>(start.skin),
+                     buffer_bound(current, start.cutoff, start.skin));
+    }
+    if (t != 0)
+        return;
+    *start.reference = current;
+    const bool sort = !start.keeps_order || control->sort;
+    if (sort)
+    {
+        control->sorted = 1;
+        const int* live = start.slots.live_atoms;
+        control->sorted_rows = live != nullptr ? min(start.slots.num_rows, *live) : start.slots.num_rows;
+    }
+    control->step_time = 0;
+#ifndef ATV_GPU_HIP
+    if (handle != 0)
+        cudaGraphSetConditional(handle, sort ? 1u : 0u);
+#endif
+    // Graph launch dimensions are fixed until recapture. A device cell
+    // writer can cross the image-sharing threshold on any replay, so both
+    // CSR kernels use the decision from this rebuild's resident geometry.
+    control->mask_images =
+        start.images && shared_image_tiles(start.nc, start.capacity, start.search_sq, current) ? start.images : nullptr;
     geom_t inv[9];
-    invert_3x3(cell, inv);
+    invert_3x3(start.cell, inv);
     for (int i = 0; i < 9; ++i)
-        inverse[i] = static_cast<force_t>(inv[i]);
+        start.inverse[i] = static_cast<force_t>(inv[i]);
 }
 
 // Everything a captured graph bakes into its kernel arguments. A change in
@@ -61,6 +306,7 @@ struct GraphKey
     ForceFault* fault = nullptr;
     const Box* resident = nullptr;
     bool ortho = false;
+    int shared_tiles = 0; // The same resident cell pointer can acquire a different mask grid.
     const int* excl_offsets = nullptr;
     const int* excl_partners = nullptr;
     double s_excl = 1.0;
@@ -68,6 +314,7 @@ struct GraphKey
     unsigned long long* rebuilds = nullptr; ///< profile counter (or null)
     const int* enabled = nullptr;
     RebuildCadence cadence;
+    bool sizes_buffers = false;
     bool operator==(const GraphKey&) const = default;
 };
 
@@ -111,10 +358,15 @@ struct NeighborList::State
     force_t cutoff_sq = static_cast<force_t>(0);
 
     bool first_launch = true;
+    bool cluster_pairs = false; // the current list carries the CSR
+    int key_bits = kSpatialKeyBits;
+    float sort_time = 0; // One sort [ms], measured for an MD run.
+    TileSource source;
     std::uint64_t epoch = 0; // bumps when the active set changes
 
     // Step graph: skin gate → IF(rebuild). Captured on a private stream.
     cudaStream_t capture_stream = nullptr;
+    cudaStream_t sort_stream = nullptr; // Records the sort inside the rebuild.
     GraphRing step_graph;
     GraphKey key;
     bool exclusions_baked = false;
@@ -133,6 +385,8 @@ struct NeighborList::State
         release_graph();
         if (capture_stream)
             cudaStreamDestroy(capture_stream);
+        if (sort_stream)
+            cudaStreamDestroy(sort_stream);
         if (h_cluster_pair_count)
             cudaFreeHost(h_cluster_pair_count);
     }
@@ -154,6 +408,7 @@ void NeighborList::build(const BuildContext& ctx)
     ATV_CUDA_CHECK(cudaMallocHost(&s.h_cluster_pair_count, sizeof(int)));
 #ifndef ATV_GPU_HIP
     ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&s.capture_stream, cudaStreamNonBlocking));
+    ATV_CUDA_CHECK(cudaStreamCreateWithFlags(&s.sort_stream, cudaStreamNonBlocking));
 #endif
     ATV_CUDA_CHECK(cudaMemset(s.control.data(), 0, sizeof(Control)));
     ATV_CUDA_CHECK(cudaMemset(s.reference_box.data(), 0, sizeof(Box)));
@@ -220,26 +475,37 @@ void NeighborList::build(const BuildContext& ctx)
         throw std::invalid_argument("NeighborList: active owned+ghost count exceeds build reservation");
     const int initial_clusters = (initial_atoms + kClusterSize - 1) / kClusterSize;
 
-    // Measure the initial hierarchy after all count/sort scratch is allocated.
-    // Wide Hilbert clusters can overlap more groups than a homogeneous-density
-    // estimate predicts. Reserve twice this exact count during build, while
-    // keeping every subsequent rebuild allocation-free and overflow-checked.
+    const ClusterBounds bounds{s.buf.aabb_min_x.data(), s.buf.aabb_min_y.data(), s.buf.aabb_min_z.data(),
+                               s.buf.aabb_max_x.data(), s.buf.aabb_max_y.data(), s.buf.aabb_max_z.data()};
+    // Build the initial clusters after all count/sort scratch is allocated.
     // Build-time synchronization is allowed; the run loop never reads back.
-    if (cluster_pair_capacity_ == 0 && initial_clusters > 0)
+    if (initial_clusters > 0)
     {
-        launch_compute_spatial_keys<force_t>(frame.atoms.x, frame.atoms.y, frame.atoms.z, initial_atoms, nullptr,
-                                             s.d_inv_cell.data(), s.periodic, s.buf.spatial_keys.data(),
-                                             s.buf.atom_indices.data(), stream);
-        launch_radix_sort(s.buf.spatial_keys.data(), s.buf.spatial_sorted.data(), s.buf.atom_indices.data(),
-                          s.buf.indices_sorted.data(), initial_atoms, s.buf.sort_temp, stream);
+        const auto sort = [&] {
+            launch_compute_spatial_keys<force_t>(frame.atoms.x, frame.atoms.y, frame.atoms.z, initial_atoms, nullptr,
+                                                 s.d_inv_cell.data(), s.periodic, s.buf.spatial_keys.data(),
+                                                 s.buf.atom_indices.data(), stream);
+            launch_radix_sort(s.buf.spatial_keys.data(), s.buf.spatial_sorted.data(), s.buf.atom_indices.data(),
+                              s.buf.indices_sorted.data(), initial_atoms, s.key_bits, s.buf.sort_temp, stream);
+        };
+        sort();
         launch_scatter_and_aabb<force_t>(s.buf.indices_sorted.data(), frame.atoms.x, frame.atoms.y, frame.atoms.z,
                                          initial_atoms, nullptr, initial_clusters, s.buf.cluster_x.data(),
                                          s.buf.cluster_y.data(), s.buf.cluster_z.data(), s.buf.original_index.data(),
                                          s.buf.atom_slot.data(), s.buf.cluster_count.data(), s.buf.aabb_min_x.data(),
                                          s.buf.aabb_min_y.data(), s.buf.aabb_min_z.data(), s.buf.aabb_max_x.data(),
                                          s.buf.aabb_max_y.data(), s.buf.aabb_max_z.data(), stream);
-        ClusterBounds bounds{s.buf.aabb_min_x.data(), s.buf.aabb_min_y.data(), s.buf.aabb_min_z.data(),
-                             s.buf.aabb_max_x.data(), s.buf.aabb_max_y.data(), s.buf.aabb_max_z.data()};
+        ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
+        s.key_bits = sufficient_key_bits(bounds, initial_clusters, initial_atoms, box_vol);
+        // Only an MD run rebuilds often enough to keep an order.
+        if (ctx.runtime.md.md_cadence)
+            s.sort_time = measure_milliseconds(stream, 4, sort);
+    }
+    // Wide Hilbert clusters can overlap more groups than a homogeneous-density
+    // estimate predicts. Reserve twice the exact initial count, while keeping
+    // every subsequent rebuild allocation-free and overflow-checked.
+    if (cluster_pair_capacity_ == 0 && initial_clusters > 0)
+    {
         launch_large_cluster_bounds(bounds, initial_clusters, s.buf.large_bounds.data(), stream);
         launch_count_cluster_pairs<force_t>(bounds, s.buf.large_bounds.data(), initial_clusters, s.periodic,
                                             s.cut_skin_sq, ctx.runtime.host_box, s.buf.pair_counts.data(), stream);
@@ -258,25 +524,26 @@ void NeighborList::build(const BuildContext& ctx)
             static_cast<int>(std::min({dense_limit, static_cast<long long>(std::numeric_limits<int>::max()),
                                        std::max(cluster_cap_ll, measured_reserve)}));
     }
-    s.buf.resize_pairs(std::max(s.pair_capacity, 1));
 
-    // Publish the cluster CSR (force source of truth). Contents filled on first
-    // rebuild in launch(); addresses stable for the run.
+    // Publish the clusters. Contents filled on first rebuild in launch();
+    // addresses stable for the run. The CSR follows once every consumer has
+    // said whether it reads it.
     pairs_.cutoff = cutoff_;
     pairs_.skin = skin_;
-    pairs_.cl_row_ptr = s.buf.row_ptr.data();
-    pairs_.cl_col_idx = s.buf.col_idx.data();
     pairs_.cl_orig_index = s.buf.original_index.data();
-    pairs_.cl_mask = s.buf.interaction_mask.data();
     pairs_.cl_x = s.buf.cluster_x.data();
     pairs_.cl_y = s.buf.cluster_y.data();
     pairs_.cl_z = s.buf.cluster_z.data();
     pairs_.cl_image = s.buf.images.data();
+    pairs_.cl_site = s.buf.site.data();
+    pairs_.box = &s.control.data()->box;
+    pairs_.step_time = &s.control.data()->step_time;
     pairs_.num_clusters = nc;
     pairs_.cluster_pair_capacity = s.pair_capacity;
     pairs_.rebuilt = &s.control.data()->rebuilt;
     pairs_.generation = &s.control.data()->generation;
     pairs_.hooks = &hooks_;
+    pairs_.source = &s.source;
     ++s.epoch;
 
     // Publish the pair list to the execution context for downstream pair
@@ -333,6 +600,20 @@ struct RebuildArgs
     bool periodic;
     force_t cut_skin_sq;
     double cutoff;
+    double skin;
+    int shared_tiles;
+    bool cluster_pairs;
+    int key_bits;
+    /// Time of one sort if a rebuild may keep the old order, else zero.
+    float sort_time;
+    /// Size the buffers by the motion of each mass.
+    bool sizes_buffers;
+    cudaStream_t sort_stream;
+    TileSource* source;
+
+    // Even with zero search radius, 4h must fit below half the
+    // shortest edge, bounded above by half the cube root of V.
+    bool can_share(const Box& box) const { return box.ortho && nc > 3 * 8 * 8 * 8 / (4 * std::numbers::pi); }
 };
 
 // The device count of the live rows when a driver decides it on the device
@@ -340,12 +621,9 @@ struct RebuildArgs
 const int* live_rows(const Frame& frame) { return frame.row_counts != nullptr ? frame.row_counts + 1 : nullptr; }
 
 // The slot-ordered live state the gate reads and publishes.
-ClusterSlots cluster_slots(NListBuffers<force_t>& b, int nc, double cutoff, const int* enabled = nullptr,
-                           RebuildCadence cadence = {})
+ClusterSlots cluster_slots(NListBuffers<force_t>& b, Control* control, int nc, double cutoff)
 {
     ClusterSlots slots;
-    slots.enabled = enabled;
-    slots.cadence = cadence;
     slots.orig_index = b.original_index.data();
     slots.num_slots = nc * kClusterSize;
     slots.ref_x = b.ref_x.data();
@@ -356,6 +634,21 @@ ClusterSlots cluster_slots(NListBuffers<force_t>& b, int nc, double cutoff, cons
     slots.cl_z = b.cluster_z.data();
     slots.images = b.images.data();
     slots.image_cut = cutoff;
+    slots.site = b.site.data();
+    slots.box = &control->box;
+    slots.buffer = b.buffer.data();
+    return slots;
+}
+
+// The same for the gate of a step, which also decides about the sort.
+ClusterSlots gate_slots(const RebuildArgs& a, const int* enabled, RebuildCadence cadence)
+{
+    ClusterSlots slots = cluster_slots(*a.buf, a.control, a.nc, a.cutoff);
+    slots.enabled = enabled;
+    slots.cadence = cadence;
+    slots.sort_time = a.sort_time;
+    slots.num_rows = a.n;
+    slots.live_atoms = a.live;
     return slots;
 }
 
@@ -363,25 +656,77 @@ void enqueue_hierarchy(const RebuildArgs& a, const LaunchContext& ctx, cudaStrea
 {
     auto& b = *a.buf;
     auto& frame = ctx.frame;
-    begin_rebuild_k<<<1, 1, 0, stream>>>(ctx.runtime.host_box, a.reference_box, frame.box,
-                                         a.inv_cell ATV_REBUILD_GATE_ARG);
-    ATV_CUDA_CHECK(cudaGetLastError());
-    launch_compute_spatial_keys<force_t>(frame.atoms.x, frame.atoms.y, frame.atoms.z, a.n, a.live, a.inv_cell,
-                                         a.periodic, b.spatial_keys.data(), b.atom_indices.data(),
-                                         stream ATV_REBUILD_GATE_ARG);
-    launch_radix_sort(b.spatial_keys.data(), b.spatial_sorted.data(), b.atom_indices.data(), b.indices_sorted.data(),
-                      a.n, b.sort_temp, stream ATV_REBUILD_GATE_ARG);
+    auto& motion = a.control->motion_buffers;
+    RebuildStart start{ctx.runtime.host_box,
+                       a.reference_box,
+                       frame.box,
+                       a.inv_cell,
+                       a.nc,
+                       a.capacity,
+                       a.cut_skin_sq,
+                       a.control,
+                       a.can_share(ctx.runtime.host_box) ? b.pair_images.data() : nullptr,
+                       cluster_slots(b, a.control, a.nc, a.cutoff),
+                       a.sizes_buffers ? frame.atoms.mass : nullptr,
+                       a.cutoff,
+                       a.skin,
+                       a.sort_time > 0};
+    start.slots.num_rows = a.n;
+    start.slots.live_atoms = a.live;
+    const auto begin = [&](SkinGateHandle handle) {
+        const int grid = start.mass != nullptr ? grid_size(start.slots.num_slots) : 1;
+        begin_rebuild_k<<<grid, kDefaultBlock, 0, stream>>>(start, handle ATV_REBUILD_GATE_ARG);
+        ATV_CUDA_CHECK(cudaGetLastError());
+    };
+    const auto sort = [&](cudaStream_t on ATV_REBUILD_GATE_PARAM) {
+        launch_compute_spatial_keys<force_t>(frame.atoms.x, frame.atoms.y, frame.atoms.z, a.n, a.live, a.inv_cell,
+                                             a.periodic, b.spatial_keys.data(), b.atom_indices.data(),
+                                             on ATV_REBUILD_GATE_ARG);
+        launch_radix_sort(b.spatial_keys.data(), b.spatial_sorted.data(), b.atom_indices.data(),
+                          b.indices_sorted.data(), a.n, a.key_bits, b.sort_temp, on ATV_REBUILD_GATE_ARG);
+    };
+#ifdef ATV_GPU_HIP
+    begin({});
+    // The gate clears both flags in a step without a rebuild.
+    sort(stream, rebuild_gate != nullptr && start.keeps_order ? &a.control->sort : rebuild_gate);
+#else
+    if (start.keeps_order && graph_capture::active(stream))
+    {
+        graph_capture::splice_conditional(stream, a.sort_stream, cudaGraphCondTypeIf, begin,
+                                          [&](cudaStream_t body, cudaGraphConditionalHandle) { sort(body); });
+    }
+    else
+    {
+        start.keeps_order = false;
+        begin({});
+        sort(stream);
+    }
+#endif
+    // The cluster-pair CSR tells images by the boxes of the stored positions.
+    const bool nearest = !a.cluster_pairs;
+    const SearchLayout search{start.mass, motion.size, b.buffer.data(), nearest, ctx.runtime.host_box};
     launch_scatter_and_aabb<force_t>(b.indices_sorted.data(), frame.atoms.x, frame.atoms.y, frame.atoms.z, a.n, a.live,
                                      a.nc, b.cluster_x.data(), b.cluster_y.data(), b.cluster_z.data(),
                                      b.original_index.data(), b.atom_slot.data(), b.cluster_count.data(),
                                      b.aabb_min_x.data(), b.aabb_min_y.data(), b.aabb_min_z.data(), b.aabb_max_x.data(),
-                                     b.aabb_max_y.data(), b.aabb_max_z.data(), stream ATV_REBUILD_GATE_ARG);
+                                     b.aabb_max_y.data(), b.aabb_max_z.data(), stream, search ATV_REBUILD_GATE_ARG);
     // The new layout's cluster images (the gate computed the old one's).
-    launch_refresh_clusters<force_t>(cluster_slots(b, a.nc, a.cutoff), frame.atoms.x, frame.atoms.y, frame.atoms.z,
-                                     ctx.runtime.host_box, stream ATV_REBUILD_GATE_ARG);
+    launch_refresh_clusters<force_t>(cluster_slots(b, a.control, a.nc, a.cutoff), frame.atoms.x, frame.atoms.y,
+                                     frame.atoms.z, ctx.runtime.host_box, stream ATV_REBUILD_GATE_ARG);
     ClusterBounds bounds{b.aabb_min_x.data(), b.aabb_min_y.data(), b.aabb_min_z.data(),
                          b.aabb_max_x.data(), b.aabb_max_y.data(), b.aabb_max_z.data()};
-    launch_large_cluster_bounds(bounds, a.nc, b.large_bounds.data(), stream ATV_REBUILD_GATE_ARG);
+    launch_large_cluster_bounds(bounds, a.nc, b.large_bounds.data(), stream,
+                                nearest ? &ctx.runtime.host_box : nullptr ATV_REBUILD_GATE_ARG);
+    launch_snapshot_ref_slots(b.cluster_x.data(), b.cluster_y.data(), b.cluster_z.data(), b.ref_x.data(),
+                              b.ref_y.data(), b.ref_z.data(), a.nc * kClusterSize, stream ATV_REBUILD_GATE_ARG);
+}
+
+void enqueue_csr(const RebuildArgs& a, const LaunchContext& ctx, cudaStream_t stream ATV_REBUILD_GATE_DEFAULT)
+{
+    auto& b = *a.buf;
+    auto& frame = ctx.frame;
+    ClusterBounds bounds{b.aabb_min_x.data(), b.aabb_min_y.data(), b.aabb_min_z.data(),
+                         b.aabb_max_x.data(), b.aabb_max_y.data(), b.aabb_max_z.data()};
     launch_count_cluster_pairs<force_t>(bounds, b.large_bounds.data(), a.nc, a.periodic, a.cut_skin_sq,
                                         ctx.runtime.host_box, b.pair_counts.data(), stream ATV_REBUILD_GATE_ARG);
 #ifdef ATV_GPU_HIP
@@ -400,32 +745,54 @@ void enqueue_hierarchy(const RebuildArgs& a, const LaunchContext& ctx, cudaStrea
 #endif
     launch_close_csr(b.row_ptr.data(), b.pair_counts.data(), a.nc, a.capacity, &a.control->overflow, frame.force_fault,
                      stream ATV_REBUILD_GATE_ARG);
-}
-
-bool enqueue_csr(const RebuildArgs& a, const LaunchContext& ctx, cudaStream_t stream ATV_REBUILD_GATE_DEFAULT)
-{
-    auto& b = *a.buf;
-    ClusterBounds bounds{b.aabb_min_x.data(), b.aabb_min_y.data(), b.aabb_min_z.data(),
-                         b.aabb_max_x.data(), b.aabb_max_y.data(), b.aabb_max_z.data()};
+    // The estimate only sizes the first pass. The device strides over
+    // the actual CSR even if density, active rows or the box change.
+    const int ordinary_tiles = a.capacity / 2 + a.capacity % 2;
+    const auto* image_control = a.can_share(ctx.runtime.host_box) ? a.control : nullptr;
     launch_fill_cluster_pairs<force_t>(bounds, b.large_bounds.data(), a.nc, a.periodic, a.cut_skin_sq,
-                                       ctx.runtime.host_box, b.row_ptr.data(), b.col_idx.data(), &a.control->overflow,
-                                       stream ATV_REBUILD_GATE_ARG);
+                                       ctx.runtime.host_box, b.row_ptr.data(), b.col_idx.data(), b.owner.data(),
+                                       image_control, &a.control->overflow, stream ATV_REBUILD_GATE_ARG);
     launch_compute_csr_masks<force_t>(b.cluster_x.data(), b.cluster_y.data(), b.cluster_z.data(), b.row_ptr.data(),
-                                      b.col_idx.data(), b.original_index.data(), a.nc, a.capacity, a.cut_skin_sq,
+                                      b.col_idx.data(), b.owner.data(), b.original_index.data(), image_control, a.nc,
+                                      a.shared_tiles ? a.shared_tiles : ordinary_tiles, a.cut_skin_sq,
                                       ctx.runtime.host_box, b.interaction_mask.data(), stream ATV_REBUILD_GATE_ARG);
-    const bool baked =
-        launch_bake_csr_exclusions(b.row_ptr.data(), b.col_idx.data(), b.original_index.data(), b.atom_slot.data(), a.n,
-                                   a.live, a.nc, ctx.runtime.md.excl_offsets, ctx.runtime.md.excl_partners,
-                                   ctx.runtime.md.s_excl, b.interaction_mask.data(), stream ATV_REBUILD_GATE_ARG);
-    launch_snapshot_ref_slots(b.cluster_x.data(), b.cluster_y.data(), b.cluster_z.data(), b.ref_x.data(),
-                              b.ref_y.data(), b.ref_z.data(), a.nc * kClusterSize, stream ATV_REBUILD_GATE_ARG);
-    return baked;
+    launch_bake_csr_exclusions(b.row_ptr.data(), b.col_idx.data(), b.original_index.data(), b.atom_slot.data(), a.n,
+                               a.live, a.nc, ctx.runtime.md.excl_offsets, ctx.runtime.md.excl_partners,
+                               ctx.runtime.md.s_excl, b.interaction_mask.data(), stream ATV_REBUILD_GATE_ARG);
 }
 
-void run_hooks(const RebuildHooks& hooks, cudaStream_t stream ATV_REBUILD_GATE_DEFAULT)
+// The whole rebuild. Returns whether the list leaves out excluded pairs.
+bool enqueue_rebuild(const RebuildArgs& a, const LaunchContext& ctx, const RebuildHooks& hooks,
+                     cudaStream_t stream ATV_REBUILD_GATE_DEFAULT)
 {
+    const auto& md = ctx.runtime.md;
+    const bool excludes = md.excl_offsets != nullptr && md.s_excl == 0.0;
+    enqueue_hierarchy(a, ctx, stream ATV_REBUILD_GATE_ARG);
+    if (a.cluster_pairs)
+        enqueue_csr(a, ctx, stream ATV_REBUILD_GATE_ARG);
+    auto& b = *a.buf;
+    auto& source = *a.source;
+    source.x = b.ref_x.data();
+    source.y = b.ref_y.data();
+    source.z = b.ref_z.data();
+    source.orig_index = b.original_index.data();
+    source.atom_slot = b.atom_slot.data();
+    source.bounds = {b.aabb_min_x.data(), b.aabb_min_y.data(), b.aabb_min_z.data(),
+                     b.aabb_max_x.data(), b.aabb_max_y.data(), b.aabb_max_z.data()};
+    source.large_bounds = b.large_bounds.data();
+    source.num_clusters = a.nc;
+    source.num_rows = a.n;
+    source.live_atoms = a.live;
+    source.periodic = a.periodic;
+    source.cutoff = static_cast<force_t>(a.cutoff);
+    source.buffer = b.buffer.data();
+    source.largest_buffer = &a.control->motion_buffers.largest;
+    source.box = ctx.runtime.host_box;
+    source.excl_offsets = excludes ? md.excl_offsets : nullptr;
+    source.excl_partners = excludes ? md.excl_partners : nullptr;
     for (const auto& hook : hooks.list)
         hook.enqueue(stream ATV_REBUILD_GATE_ARG);
+    return excludes;
 }
 
 void check_graph(cudaError_t e, const char* what)
@@ -438,6 +805,34 @@ void check_graph(cudaError_t e, const char* what)
 // ============================================================================
 // launch() — one graph launch: device skin gate + conditional rebuild
 // ============================================================================
+
+// Consumers declare what they read while they are built, so the first
+// launch is the first to know. A demand that arrives later rebuilds a list
+// without the CSR.
+void NeighborList::publish_cluster_pairs_()
+{
+    auto& s = *state_;
+    const bool wanted = hooks_.cluster_pairs();
+    if (wanted && !s.cluster_pairs)
+    {
+        // The consumers are built after the list, so the first launch, before
+        // the loop, is where their answer is known.
+        s.buf.resize_pairs(std::max(s.pair_capacity, 1));
+        s.first_launch = true;
+    }
+    s.cluster_pairs = wanted;
+    pairs_.cl_row_ptr = wanted ? s.buf.row_ptr.data() : nullptr;
+    pairs_.cl_col_idx = wanted ? s.buf.col_idx.data() : nullptr;
+    pairs_.cl_mask = wanted ? s.buf.interaction_mask.data() : nullptr;
+}
+
+// Each mass class gets its own buffer where a step moves atoms by less than the
+// skin, as in MD, and where no reader needs one radius for all. An explicit
+// reserve was counted for that radius.
+bool NeighborList::sizes_buffers_(const Context& ctx) const
+{
+    return ctx.md.md_cadence && !rebuild_on_request_ && !state_->cluster_pairs && cluster_pair_capacity_ == 0;
+}
 
 void NeighborList::launch(const LaunchContext& ctx)
 {
@@ -454,14 +849,15 @@ void NeighborList::launch(const LaunchContext& ctx)
     pairs_.num_clusters = nc;
     if (n > s.max_atoms)
         throw std::runtime_error("NeighborList: active atoms exceed build capacity");
+    publish_cluster_pairs_();
 
     // rRESPA level 0 (ghosts refreshed after each innermost drift): republish
     // the slot positions; the skin decision is the outermost level's, once per
     // step.
     if (ctx.runtime.md.respa_level >= 0)
     {
-        launch_refresh_clusters<force_t>(cluster_slots(s.buf, nc, cutoff_), frame.atoms.x, frame.atoms.y, frame.atoms.z,
-                                         ctx.runtime.host_box, stream);
+        launch_refresh_clusters<force_t>(cluster_slots(s.buf, s.control.data(), nc, cutoff_), frame.atoms.x,
+                                         frame.atoms.y, frame.atoms.z, ctx.runtime.host_box, stream);
         return;
     }
 
@@ -476,15 +872,31 @@ void NeighborList::launch(const LaunchContext& ctx)
         }
         else
         {
-            launch_refresh_clusters<force_t>(cluster_slots(s.buf, nc, cutoff_), frame.atoms.x, frame.atoms.y,
-                                             frame.atoms.z, ctx.runtime.host_box, stream);
+            launch_refresh_clusters<force_t>(cluster_slots(s.buf, s.control.data(), nc, cutoff_), frame.atoms.x,
+                                             frame.atoms.y, frame.atoms.z, ctx.runtime.host_box, stream);
         }
         return;
     }
 
-    const RebuildArgs args{
-        &s.buf, s.d_inv_cell.data(), s.control.data(), s.reference_box.data(), n,      live_rows(ctx.frame),
-        nc,     s.pair_capacity,     s.periodic,       s.cut_skin_sq,          cutoff_};
+    const RebuildArgs args{&s.buf,
+                           s.d_inv_cell.data(),
+                           s.control.data(),
+                           s.reference_box.data(),
+                           n,
+                           live_rows(ctx.frame),
+                           nc,
+                           s.pair_capacity,
+                           s.periodic,
+                           s.cut_skin_sq,
+                           cutoff_,
+                           skin_,
+                           shared_image_tiles(nc, s.pair_capacity, s.cut_skin_sq, ctx.runtime.host_box),
+                           s.cluster_pairs,
+                           s.key_bits,
+                           s.cluster_pairs ? 0.F : s.sort_time,
+                           sizes_buffers_(ctx.runtime),
+                           s.sort_stream,
+                           &s.source};
     // Only MD drifts by less than the skin per step. Every other loop moves
     // atoms freely and checks on each launch.
     const RebuildCadence cadence =
@@ -495,13 +907,10 @@ void NeighborList::launch(const LaunchContext& ctx)
 #ifdef ATV_GPU_HIP
     if (s.first_launch)
         ATV_CUDA_CHECK(cudaMemsetAsync(&s.control.data()->force, 1, sizeof(int), stream));
-    launch_hip_skin_gate(cluster_slots(s.buf, nc, cutoff_, ctx.runtime.opt.enabled, cadence), frame.atoms.x,
-                         frame.atoms.y, frame.atoms.z, skin_, ctx.runtime.host_box, s.reference_box.data(),
-                         s.control.data(), stream);
+    launch_hip_skin_gate(gate_slots(args, ctx.runtime.opt.enabled, cadence), frame.atoms.x, frame.atoms.y,
+                         frame.atoms.z, skin_, ctx.runtime.host_box, s.reference_box.data(), s.control.data(), stream);
     const int* rebuild_gate = &s.control.data()->rebuilt;
-    enqueue_hierarchy(args, ctx, stream, rebuild_gate);
-    s.exclusions_baked = enqueue_csr(args, ctx, stream, rebuild_gate);
-    run_hooks(hooks_, stream, rebuild_gate);
+    s.exclusions_baked = enqueue_rebuild(args, ctx, hooks_, stream, rebuild_gate);
     count_rebuild(rebuilds, stream, rebuild_gate);
     s.first_launch = false;
     ctx.runtime.md.exclusions_baked = s.exclusions_baked;
@@ -516,14 +925,12 @@ void NeighborList::launch(const LaunchContext& ctx)
         graph_capture::splice_conditional(
             stream, s.capture_stream, cudaGraphCondTypeIf,
             [&](cudaGraphConditionalHandle handle) {
-                launch_skin_gate<force_t>(cluster_slots(s.buf, nc, cutoff_, ctx.runtime.opt.enabled, cadence),
-                                          frame.atoms.x, frame.atoms.y, frame.atoms.z, skin_, ctx.runtime.host_box,
+                launch_skin_gate<force_t>(gate_slots(args, ctx.runtime.opt.enabled, cadence), frame.atoms.x,
+                                          frame.atoms.y, frame.atoms.z, skin_, ctx.runtime.host_box,
                                           s.reference_box.data(), s.control.data(), handle, stream);
             },
             [&](cudaStream_t body, cudaGraphConditionalHandle) {
-                enqueue_hierarchy(args, ctx, body);
-                s.exclusions_baked = enqueue_csr(args, ctx, body);
-                run_hooks(hooks_, body);
+                s.exclusions_baked = enqueue_rebuild(args, ctx, hooks_, body);
                 count_rebuild(rebuilds, body);
             });
         ctx.runtime.md.exclusions_baked = s.exclusions_baked;
@@ -539,13 +946,15 @@ void NeighborList::launch(const LaunchContext& ctx)
                        frame.force_fault,
                        ctx.runtime.host_box.resident,
                        ctx.runtime.host_box.ortho,
+                       args.shared_tiles,
                        ctx.runtime.md.excl_offsets,
                        ctx.runtime.md.excl_partners,
                        ctx.runtime.md.s_excl,
                        hooks_.version,
                        rebuilds,
                        ctx.runtime.opt.enabled,
-                       cadence};
+                       cadence,
+                       args.sizes_buffers};
     if (!s.step_graph.ready() || !(s.key == key))
     {
         s.release_graph();
@@ -565,8 +974,8 @@ void NeighborList::launch(const LaunchContext& ctx)
                 check_graph(cudaStreamBeginCaptureToGraph(cs, graph, nullptr, nullptr, 0, mode), "capture gate");
                 try
                 {
-                    launch_skin_gate<force_t>(cluster_slots(s.buf, nc, cutoff_, ctx.runtime.opt.enabled, cadence),
-                                              frame.atoms.x, frame.atoms.y, frame.atoms.z, skin_, ctx.runtime.host_box,
+                    launch_skin_gate<force_t>(gate_slots(args, ctx.runtime.opt.enabled, cadence), frame.atoms.x,
+                                              frame.atoms.y, frame.atoms.z, skin_, ctx.runtime.host_box,
                                               s.reference_box.data(), s.control.data(), handle, cs);
                 }
                 catch (...)
@@ -583,7 +992,7 @@ void NeighborList::launch(const LaunchContext& ctx)
                 if (roots != 1)
                     throw std::logic_error("NeighborList: skin gate must be one kernel node");
 
-                // IF(rebuild): the whole hierarchy → CSR → mask pipeline.
+                // IF(rebuild): the whole pipeline.
                 cudaGraphNodeParams params{};
                 params.type = cudaGraphNodeTypeConditional;
                 params.conditional.handle = handle;
@@ -595,9 +1004,7 @@ void NeighborList::launch(const LaunchContext& ctx)
                 check_graph(cudaStreamBeginCaptureToGraph(cs, body, nullptr, nullptr, 0, mode), "capture rebuild");
                 try
                 {
-                    enqueue_hierarchy(args, ctx, cs);
-                    s.exclusions_baked = enqueue_csr(args, ctx, cs);
-                    run_hooks(hooks_, cs);
+                    s.exclusions_baked = enqueue_rebuild(args, ctx, hooks_, cs);
                     count_rebuild(rebuilds, cs);
                 }
                 catch (...)
@@ -653,12 +1060,27 @@ void NeighborList::rebuild_issue(const LaunchContext& ctx)
     const int n = s.num_atoms;
     const int nc = s.num_clusters;
     pairs_.num_clusters = nc;
-    const RebuildArgs args{
-        &s.buf, s.d_inv_cell.data(), s.control.data(), s.reference_box.data(), n,      live_rows(ctx.frame),
-        nc,     s.pair_capacity,     s.periodic,       s.cut_skin_sq,          cutoff_};
-    enqueue_hierarchy(args, ctx, stream);
-    ctx.runtime.md.exclusions_baked = enqueue_csr(args, ctx, stream);
-    run_hooks(hooks_, stream);
+    publish_cluster_pairs_();
+    const RebuildArgs args{&s.buf,
+                           s.d_inv_cell.data(),
+                           s.control.data(),
+                           s.reference_box.data(),
+                           n,
+                           live_rows(ctx.frame),
+                           nc,
+                           s.pair_capacity,
+                           s.periodic,
+                           s.cut_skin_sq,
+                           cutoff_,
+                           skin_,
+                           shared_image_tiles(nc, s.pair_capacity, s.cut_skin_sq, ctx.runtime.host_box),
+                           s.cluster_pairs,
+                           s.key_bits,
+                           0.F,
+                           false,
+                           s.sort_stream,
+                           &s.source};
+    ctx.runtime.md.exclusions_baked = enqueue_rebuild(args, ctx, hooks_, stream);
     launch_publish_generation(s.control.data(), stream);
     s.first_launch = false;
 }
@@ -670,6 +1092,7 @@ void NeighborList::rebuild_issue(const LaunchContext& ctx)
 void NeighborList::destroy(const DestroyContext& ctx)
 {
     pairs_ = {};
+    hooks_.required = false;
     ctx.runtime.md.pair_list = nullptr;
     ctx.runtime.md.neighbor_cutoff = 0;
     ctx.runtime.md.exclusions_baked = false;
@@ -703,7 +1126,11 @@ NeighborList::~NeighborList() = default;
 NeighborList::NeighborList(NeighborList&&) noexcept = default;
 NeighborList& NeighborList::operator=(NeighborList&&) noexcept = default;
 
-bool NeighborList::graph_capturable() const { return state_ && !rebuild_on_request_ && !state_->first_launch; }
+bool NeighborList::graph_capturable() const
+{
+    return state_ && !rebuild_on_request_ && !state_->first_launch &&
+           (state_->cluster_pairs || !hooks_.cluster_pairs());
+}
 
 std::uint64_t NeighborList::graph_epoch() const { return state_ ? (state_->epoch << 32) ^ hooks_.version : 0; }
 
@@ -718,7 +1145,7 @@ int NeighborList::rebuild_count() const
 
 int NeighborList::candidate_tiles() const
 {
-    if (!state_)
+    if (!state_ || !state_->cluster_pairs)
         return 0;
     int count = 0;
     ATV_CUDA_CHECK(

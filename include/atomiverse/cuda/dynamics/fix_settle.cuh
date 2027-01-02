@@ -59,6 +59,8 @@ class FixSettle : public cuda::Constraint, public cuda::ConstraintProvider, publ
 
     [[nodiscard]] std::string name() const override { return "settle"; }
     [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] KineticAccess kinetic_access() const override { return KineticAccess::none; }
+    [[nodiscard]] std::uint64_t graph_epoch() const override { return row_epoch_; }
 
     [[nodiscard]] std::vector<DefaultBinding> default_bindings() const override
     {
@@ -92,6 +94,8 @@ class FixSettle : public cuda::Constraint, public cuda::ConstraintProvider, publ
     double dt_ = 0;
     double d_oh_, d_hh_;
     std::vector<Water> waters_;
+    [[nodiscard]] ProjectionRows projection_rows_() const override;
+    std::uint64_t row_epoch_ = 0; // Invalidate captures when the device tables are replaced.
     struct State;
     std::unique_ptr<State> state_;
 };

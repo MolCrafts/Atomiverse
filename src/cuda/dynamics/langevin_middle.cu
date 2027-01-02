@@ -9,12 +9,16 @@
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
 #include "atomiverse/cuda/frame/types.cuh"
+#include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
 #include <atomiverse/cuda/device/compat/curand_kernel.h>
+#include <atomiverse/cuda/device/compat/thrust/device_vector.h>
 #include <cmath>
 #include <cstdint>
+#include <memory>
 #include <stdexcept>
 #include <type_traits>
+#include <utility>
 
 namespace ATV::cuda::md
 {
@@ -47,13 +51,47 @@ __device__ __forceinline__ void unit_normals(std::uint64_t seed, std::int64_t ta
     }
 }
 
+/// Normals of one row, with the tag they were drawn for.
+struct RowNormals
+{
+    mixed_t g[3];
+    std::int64_t tag;
+};
+
+/// The step and the number of rows that all `RowNormals` belong to. The seed
+/// is fixed for the integrator that owns them.
+struct NormalsStamp
+{
+    long long step = -1;
+    int rows = 0;
+};
+
+/// @brief Draw the normals of the next step.
+__global__ void draw_normals(RowNormals* __restrict__ normals, NormalsStamp* __restrict__ stamp,
+                             const std::int64_t* __restrict__ tag, const long long* step_ptr, long long host_step,
+                             std::uint64_t seed, int n)
+{
+    const int i = blockIdx.x * blockDim.x + threadIdx.x;
+    const long long next = current_step(step_ptr, host_step) + 1;
+    // The drift runs after this kernel, never beside it.
+    if (i == 0)
+        *stamp = {next, n};
+    if (i >= n)
+        return;
+    RowNormals row;
+    row.tag = tag[i];
+    unit_normals(seed, row.tag, next, row.g);
+    normals[i] = row;
+}
+
 __global__ void drift_and_thermalize(pos_t* __restrict__ x, pos_t* __restrict__ y, pos_t* __restrict__ z,
                                      pos_t* __restrict__ xc, pos_t* __restrict__ yc, pos_t* __restrict__ zc,
                                      mixed_t* __restrict__ vx, mixed_t* __restrict__ vy, mixed_t* __restrict__ vz,
                                      const mixed_t* __restrict__ mass, ImageInt* __restrict__ image, ForceFault* fault,
                                      const std::int64_t* __restrict__ tag, const long long* step_ptr,
                                      long long host_step, cuda::Box box, mixed_t half_dt, mixed_t decay, mixed_t noise,
-                                     std::uint64_t seed, int n)
+                                     std::uint64_t seed, const RowNormals* __restrict__ normals,
+                                     const NormalsStamp* __restrict__ stamp, int n)
 {
     if (!forces_consumable(fault, tag, step_ptr, host_step))
         return;
@@ -62,8 +100,20 @@ __global__ void drift_and_thermalize(pos_t* __restrict__ x, pos_t* __restrict__ 
     // Zero mass: a virtual site, placed from its parents (`check_frame`).
     if (i >= n || mass[i] == 0)
         return;
-    mixed_t g[3];
-    unit_normals(seed, tag[i], current_step(step_ptr, host_step), g);
+    const long long step = current_step(step_ptr, host_step);
+    RowNormals row;
+    row.tag = tag[i];
+    // Normals depend on seed, tag and step alone, so equal stamps prove that
+    // the prepared ones are those this row would draw.
+    if (normals && stamp->step == step && i < stamp->rows && normals[i].tag == row.tag)
+    {
+        row = normals[i];
+    }
+    else
+    {
+        unit_normals(seed, row.tag, step, row.g);
+    }
+    const auto& g = row.g;
     const mixed_t amplitude = noise * rsqrt(mass[i]);
     const mixed_t ux = decay * vx[i] + amplitude * g[0];
     const mixed_t uy = decay * vy[i] + amplitude * g[1];
@@ -98,6 +148,16 @@ __global__ void kick(mixed_t* __restrict__ vx, mixed_t* __restrict__ vy, mixed_t
 
 } // namespace
 
+struct LangevinMiddle::Prepared
+{
+    thrust::device_vector<RowNormals> normals;
+    thrust::device_vector<NormalsStamp> stamp;
+};
+
+LangevinMiddle::~LangevinMiddle() = default;
+LangevinMiddle::LangevinMiddle(LangevinMiddle&&) noexcept = default;
+LangevinMiddle& LangevinMiddle::operator=(LangevinMiddle&&) noexcept = default;
+
 LangevinMiddle::LangevinMiddle(double dt, double temperature, double damp, std::uint32_t seed)
     : dt_(dt), temperature_(temperature), damp_(damp), seed_(seed)
 {
@@ -114,6 +174,29 @@ void LangevinMiddle::check_frame(const cpu::Frame& frame, int massless_sites) co
     cpu::md::internal::require_masses(frame, massless_sites, "LangevinMiddle");
 }
 
+void LangevinMiddle::build(const BuildContext& ctx)
+{
+    auto prepared = std::make_unique<Prepared>();
+    prepared->normals.resize(static_cast<std::size_t>(ctx.frame.capacity()));
+    prepared->stamp.assign(1, NormalsStamp{});
+    prepared_ = std::move(prepared);
+}
+
+std::size_t LangevinMiddle::memory_bytes() const
+{
+    return prepared_ ? prepared_->normals.size() * sizeof(RowNormals) + sizeof(NormalsStamp) : 0;
+}
+
+void LangevinMiddle::prepare_next_step(const LaunchContext& ctx)
+{
+    const int n = std::min(ctx.frame.n_atoms(), static_cast<int>(prepared_->normals.size()));
+    const int block = cuda::kIndependentBlock;
+    draw_normals<<<cuda::grid_size(n, block), block, 0, static_cast<cudaStream_t>(ctx.runtime.stream)>>>(
+        prepared_->normals.data().get(), prepared_->stamp.data().get(), ctx.frame.atoms.tag, ctx.runtime.device_step,
+        static_cast<long long>(ctx.step), seed_, n);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+
 void LangevinMiddle::launch(const LaunchContext& ctx)
 {
     auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
@@ -121,8 +204,8 @@ void LangevinMiddle::launch(const LaunchContext& ctx)
     const auto& a = frame.atoms;
     const auto& units = ctx.runtime.units;
     const int n = frame.n_atoms();
-    const int block = cuda::kDefaultBlock;
-    const int grid = cuda::grid_size(n);
+    const int block = cuda::kIndependentBlock;
+    const int grid = cuda::grid_size(n, block);
     if (ctx.at(ATV::md::Phase::initial_integrate))
     {
         const double decay = std::exp(-dt_ / damp_);
@@ -132,7 +215,9 @@ void LangevinMiddle::launch(const LaunchContext& ctx)
         drift_and_thermalize<<<grid, block, 0, stream>>>(
             a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr, a.vx, a.vy, a.vz, a.mass, a.image, frame.force_fault, a.tag,
             ctx.runtime.device_step, static_cast<long long>(ctx.step), ctx.runtime.host_box,
-            static_cast<mixed_t>(0.5 * dt_), static_cast<mixed_t>(decay), static_cast<mixed_t>(noise), seed_, n);
+            static_cast<mixed_t>(0.5 * dt_), static_cast<mixed_t>(decay), static_cast<mixed_t>(noise), seed_,
+            prepared_ ? prepared_->normals.data().get() : nullptr, prepared_ ? prepared_->stamp.data().get() : nullptr,
+            n);
     }
     else
     {

@@ -6,6 +6,7 @@
 #include "atomiverse/core/internal/rattle_sweep.h"
 #include "atomiverse/cuda/device/allocation.cuh"
 #include "atomiverse/cuda/dynamics/distance_constraints.cuh"
+#include "atomiverse/cuda/dynamics/fix_rattle.cuh"
 
 #include "atomiverse/cuda/device/compat/cooperative_groups.h"
 #include <algorithm>
@@ -15,8 +16,10 @@
 #include <limits>
 #include <map>
 #include <numeric>
+#include <span>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <unordered_map>
 
 #include "atomiverse/core/frame_schema.h"
@@ -24,9 +27,12 @@
 #include "atomiverse/cuda/device/error.cuh"
 #include "atomiverse/cuda/device/graph_ring.cuh"
 #include "atomiverse/cuda/device/launch.cuh"
+#include "atomiverse/cuda/device/warp.cuh"
 #include "atomiverse/cuda/frame/box.cuh"
 #include "atomiverse/cuda/frame/frame.cuh"
 #include "atomiverse/cuda/frame/precision.cuh"
+
+#include "projection_fault.cuh"
 
 namespace ATV::cuda::md
 {
@@ -102,6 +108,14 @@ struct DistanceConstraints::State
     std::vector<bool> endpoints;
     Lincs lincs;
     Colors colors;
+    /// Threads of a projection, grouped by solver: clusters, each with one
+    /// thread, then the arms of stars in `StarArm`, each with one lane.
+    Segment* stars = nullptr;
+    int star_threads = 0;
+    void* arms = nullptr;
+    int arm_threads = 0;
+    std::size_t arm_bytes = 0;
+    int star_block = 0;
     cudaStream_t side = nullptr;
     void project(const LaunchContext& /*ctx*/, Projection /*stage*/, int /*order*/, int /*limit*/, mixed_t /*tol*/,
                  double /*scale*/) const;
@@ -115,7 +129,14 @@ struct DistanceConstraints::State
     mixed_t* imj = nullptr; ///< 1/m_j.
     mixed_t* lambda = nullptr;
     mixed_t* acceleration = nullptr;
-    mixed_t* ref = nullptr; ///< 3 per constraint: reference r_i − r_j [Å].
+    void* ref = nullptr; ///< 3 per constraint: reference r_i − r_j [Å], `TwoFloat` or `mixed_t`.
+    /// Stars, their snapshot and every reader of `ref` compute in `TwoFloat`.
+    bool two_float = false;
+    template <class Real = mixed_t>
+    [[nodiscard]] Real* reference() const
+    {
+        return static_cast<Real*>(ref);
+    }
 };
 
 namespace
@@ -126,22 +147,45 @@ struct Positions
     pos_t *x, *y, *z, *xc, *yc, *zc;
 };
 
-__global__ void rattle_snapshot(Positions p, const int2* __restrict__ pair, mixed_t* __restrict__ ref, mixed_t* lambda,
+template <class Real>
+__device__ __forceinline__ Vector3<Real> load_site(const Positions& p, int i)
+{
+    return {load_position<Real>(p.x, p.xc, i), load_position<Real>(p.y, p.yc, i), load_position<Real>(p.z, p.zc, i)};
+}
+
+__device__ __forceinline__ Vector3<mixed_t> separation(const Vector3<mixed_t>& a, const Vector3<mixed_t>& b)
+{
+    return {a.x - b.x, a.y - b.y, a.z - b.z};
+}
+
+__device__ __forceinline__ Vector3<TwoFloat> separation(const Vector3<TwoFloat>& a, const Vector3<TwoFloat>& b)
+{
+    return {two_float::difference(a.x, b.x), two_float::difference(a.y, b.y), two_float::difference(a.z, b.z)};
+}
+
+/// The three components of reference vector k.
+template <class Real>
+__device__ __forceinline__ Direction reference_vector(const Real* ref, int k)
+{
+    return {static_cast<mixed_t>(ref[3 * k]), static_cast<mixed_t>(ref[3 * k + 1]),
+            static_cast<mixed_t>(ref[3 * k + 2])};
+}
+
+template <class Real>
+__global__ void rattle_snapshot(Positions p, const int2* __restrict__ pair, Real* __restrict__ ref, mixed_t* lambda,
                                 int n, cuda::Box box, const ForceFault* fault)
 {
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= n || state_frozen(fault))
         return;
-    box = box.current();
+    const auto cell = box.current().as<Real>();
     lambda[k] = 0;
     const int2 ij = pair[k];
-    mixed_t sx = load_position(p.x, p.xc, ij.x) - load_position(p.x, p.xc, ij.y);
-    mixed_t sy = load_position(p.y, p.yc, ij.x) - load_position(p.y, p.yc, ij.y);
-    mixed_t sz = load_position(p.z, p.zc, ij.x) - load_position(p.z, p.zc, ij.y);
-    box.min_image(sx, sy, sz);
-    ref[3 * k + 0] = sx;
-    ref[3 * k + 1] = sy;
-    ref[3 * k + 2] = sz;
+    auto s = separation(load_site<Real>(p, ij.x), load_site<Real>(p, ij.y));
+    cell.min_image(s.x, s.y, s.z);
+    ref[3 * k + 0] = s.x;
+    ref[3 * k + 1] = s.y;
+    ref[3 * k + 2] = s.z;
 }
 
 __device__ __forceinline__ void add_position(pos_t* primary, pos_t* correction, int i, mixed_t delta)
@@ -570,9 +614,9 @@ struct ProjectionRow
     __device__ double coefficient(const ProjectionRow& other) const { return r.dot(other.direction); }
 };
 
-template <bool Position>
+template <bool Position, class Real>
 __device__ double project_rows(Positions p, mixed_t* vx, mixed_t* vy, mixed_t* vz, const int2* pair, const mixed_t* d2,
-                               const mixed_t* imi, const mixed_t* imj, const mixed_t* ref, mixed_t inv_dt, mixed_t tol,
+                               const mixed_t* imi, const mixed_t* imj, const Real* ref, mixed_t inv_dt, mixed_t tol,
                                const cuda::Box& box, mixed_t* lambda, int k0, int k1)
 {
     const auto bond = [&](int k) { return ATV::md::internal::RattleBond{pair[k].x, pair[k].y}; };
@@ -583,8 +627,7 @@ __device__ double project_rows(Positions p, mixed_t* vx, mixed_t* vy, mixed_t* v
         if constexpr (Position)
         {
             const mixed_t sigma = r.dot(r) - d2[k];
-            return ProjectionRow{
-                r, {ref[3 * k], ref[3 * k + 1], ref[3 * k + 2]}, -0.5 * sigma, fabs(sigma) / d2[k], 5e-13};
+            return ProjectionRow{r, reference_vector(ref, k), -0.5 * sigma, fabs(sigma) / d2[k], 5e-13};
         }
         else
         {
@@ -620,20 +663,431 @@ __device__ double project_rows(Positions p, mixed_t* vx, mixed_t* vy, mixed_t* v
     return ATV::md::internal::rattle_sweep(k0, k1, !star, tol, equation, apply, shared_mass);
 }
 
-template <bool Position>
+// Does Box::min_image select another lattice translation than zero? Compare
+// the translation itself, since a wrapped coordinate can jump by a whole
+// lattice vector without changing the distance residual.
+__device__ bool leaves_image(const Vector3<mixed_t>& r, const cuda::BoxGeometry<mixed_t>& box)
+{
+    const auto shifts = [&](int d, mixed_t component) {
+        const int i = 3 * d;
+        const auto fraction = box.ortho ? component * box.inv_l[d]
+                                        : box.inv_cell[i] * r.x + box.inv_cell[i + 1] * r.y + box.inv_cell[i + 2] * r.z;
+        return nearbyint(fraction) != 0;
+    };
+    return shifts(0, r.x) || shifts(1, r.y) || shifts(2, r.z);
+}
+
+// In FP32, and a little early: the three products are below one and round
+// by less than 2^-22 together. A bond within that distance of the limit only
+// goes to the FP64 sweeps.
+__device__ bool leaves_image(const Vector3<TwoFloat>& r, const cuda::BoxGeometry<TwoFloat>& cell)
+{
+    const auto shifts = [&](const TwoFloat* row) {
+        return fabsf(row[0].hi * r.x.hi + row[1].hi * r.y.hi + row[2].hi * r.z.hi) >= 0.5F - 0x1p-20F;
+    };
+    return shifts(cell.inv_cell) || shifts(cell.inv_cell + 3) || shifts(cell.inv_cell + 6);
+}
+
+// Cramer's rule for the Jacobian of a star. A singular matrix gives a
+// non-finite solution, which the caller rejects with the next residual.
+template <int N>
+__device__ __forceinline__ void solve_small(const float (&a)[N][N], const float (&b)[N], float (&x)[N])
+{
+    if constexpr (N == 1)
+    {
+        x[0] = b[0] / a[0][0];
+    }
+    else if constexpr (N == 2)
+    {
+        const float inv = 1.f / (a[0][0] * a[1][1] - a[0][1] * a[1][0]);
+        x[0] = inv * (b[0] * a[1][1] - a[0][1] * b[1]);
+        x[1] = inv * (a[0][0] * b[1] - b[0] * a[1][0]);
+    }
+    else
+    {
+        const auto minor = [&](int r0, int r1, int c0, int c1) {
+            return a[r0][c0] * a[r1][c1] - a[r0][c1] * a[r1][c0];
+        };
+        const float c[3] = {minor(1, 2, 1, 2), minor(1, 2, 2, 0), minor(1, 2, 0, 1)};
+        const float inv = 1.f / (a[0][0] * c[0] + a[0][1] * c[1] + a[0][2] * c[2]);
+        x[0] = inv * (c[0] * b[0] + minor(0, 2, 2, 1) * b[1] + minor(0, 1, 1, 2) * b[2]);
+        x[1] = inv * (c[1] * b[0] + minor(0, 2, 0, 2) * b[1] + minor(0, 1, 2, 0) * b[2]);
+        x[2] = inv * (c[2] * b[0] + minor(0, 2, 1, 0) * b[1] + minor(0, 1, 0, 1) * b[2]);
+    }
+}
+
+/// One arm of a star, for the lane that solves it.
+template <class Real>
+struct StarArm
+{
+    int center = -1; ///< Shared atom, or -1 for an idle lane.
+    int leaf = 0;
+    int row = 0;     ///< Constraint.
+    int arm = 0;     ///< Place in the star; its lanes and its rows are consecutive.
+    int arms = 1;    ///< Number of arms, the same for all lanes of a warp.
+    float limit = 0; ///< Largest residual of a solved arm.
+    float sign = 1;  ///< -1 where the row points from the center to the leaf.
+    Real center_inverse{}, inverse{}, target{};
+};
+
+// SHAKE (Ryckaert, Ciccotti and Berendsen, 1977) and RATTLE (Andersen,
+// 1983) for a star in bond space. Orient every arm from the leaf to the
+// center. With the multipliers g_a along the reference arms s_a a bond is
+//   r_a = r0_a + sum_b g_b s_b / m_c + g_a s_a / m_a,
+// so the multipliers are the only unknowns and the endpoints move once, at
+// the end. Newton steps solve r_a . r_a = d_a^2, or s_a . r_a = 0 when r is
+// the relative velocity. The residual is in `Real`: `mixed_t`, or `TwoFloat`
+// where that is faster and resolves the tolerance. The Jacobian only sets
+// the speed of convergence, so FP32 is enough for it.
+// Each lane holds one arm and gets g_b s_b and the Jacobian rows of the
+// others by exchange. So all lanes of a warp run until its last star ends.
+// Nothing is written before convergence: after `false` the caller starts
+// again from untouched endpoints.
+template <int Arms, bool Position, class Real>
+__device__ __forceinline__ bool newton_star(Positions p, mixed_t* vx, mixed_t* vy, mixed_t* vz,
+                                            const StarArm<Real>& arm, const Real* ref, mixed_t inv_dt,
+                                            const cuda::Box& box, mixed_t* lambda, int max_iter)
+{
+    using Vector = Vector3<Real>;
+    const bool live = arm.center >= 0;
+    const int first = warp::lane() - arm.arm;
+    const warp::SubgroupMask star = ((1U << Arms) - 1U) << first;
+    // The value of the arm `next` places further round the star.
+    const auto exchange = [&](auto value, int next) {
+        const int lane = first + (arm.arm + next) % Arms;
+        if constexpr (std::is_same_v<decltype(value), TwoFloat>)
+            return TwoFloat(warp::shuffle(value.hi, lane), warp::shuffle(value.lo, lane));
+        else
+            return warp::shuffle(value, lane);
+    };
+    const auto cell = box.as<Real>();
+
+    // A star moves along with its center: only the relative coordinates and
+    // velocities enter the solve.
+    Vector origin{}, leaf{}, start{}, axis{};
+    Vector3<mixed_t> center_velocity{}, leaf_velocity{};
+    if (live)
+    {
+        origin = load_site<Real>(p, arm.center);
+        leaf = load_site<Real>(p, arm.leaf);
+        center_velocity = {vx[arm.center], vy[arm.center], vz[arm.center]};
+        leaf_velocity = {vx[arm.leaf], vy[arm.leaf], vz[arm.leaf]};
+        Vector bond = separation(origin, leaf);
+        cell.min_image(bond.x, bond.y, bond.z);
+        if constexpr (Position)
+        {
+            start = bond;
+            const Real* s = ref + 3 * arm.row;
+            axis = {s[0] * arm.sign, s[1] * arm.sign, s[2] * arm.sign};
+        }
+        else
+        {
+            axis = bond;
+            start = {static_cast<Real>(center_velocity.x - leaf_velocity.x),
+                     static_cast<Real>(center_velocity.y - leaf_velocity.y),
+                     static_cast<Real>(center_velocity.z - leaf_velocity.z)};
+        }
+    }
+    float slope[Arms][3] = {{static_cast<float>(axis.x), static_cast<float>(axis.y), static_cast<float>(axis.z)}};
+#pragma unroll
+    for (int b = 1; b < Arms; ++b)
+    {
+        for (int d = 0; d < 3; ++d)
+            slope[b][d] = exchange(slope[0][d], b);
+    }
+    const auto center_step = static_cast<float>(arm.center_inverse);
+    const float leaf_step = static_cast<float>(arm.inverse);
+
+    Real impulse{};
+    Vector total{}, bond{};
+    bool active = live;
+    bool solved = false;
+    bool moved = false;
+    for (int iter = 0; iter < max_iter; ++iter)
+    {
+        const Vector own{impulse * axis.x, impulse * axis.y, impulse * axis.z};
+        total = own;
+#pragma unroll
+        for (int b = 1; b < Arms; ++b)
+            total = {total.x + exchange(own.x, b), total.y + exchange(own.y, b), total.z + exchange(own.z, b)};
+        bond = {fma(arm.center_inverse, total.x, fma(arm.inverse, own.x, start.x)),
+                fma(arm.center_inverse, total.y, fma(arm.inverse, own.y, start.y)),
+                fma(arm.center_inverse, total.z, fma(arm.inverse, own.z, start.z))};
+        float residual;
+        float row[3] = {slope[0][0], slope[0][1], slope[0][2]};
+        if constexpr (Position)
+        {
+            residual = static_cast<float>(dot(bond, bond) - arm.target);
+            row[0] = 2 * static_cast<float>(bond.x);
+            row[1] = 2 * static_cast<float>(bond.y);
+            row[2] = 2 * static_cast<float>(bond.z);
+        }
+        else
+        {
+            residual = static_cast<float>(dot(axis, bond));
+        }
+        if (warp::ballot(active && !isfinite(residual)) & star)
+            active = false;
+        const auto open = warp::ballot(active && !(fabsf(residual) <= arm.limit));
+        if (active && !(open & star))
+        {
+            solved = true;
+            moved = iter != 0;
+            active = false;
+        }
+        if (open == 0)
+            break;
+
+        // Row b of the system belongs to the arm b places further round,
+        // which numbers the columns from itself.
+        float jacobian[Arms][Arms], rhs[Arms] = {-residual}, step[Arms];
+#pragma unroll
+        for (int b = 0; b < Arms; ++b)
+        {
+            jacobian[0][b] = (b == 0 ? center_step + leaf_step : center_step) *
+                             (row[0] * slope[b][0] + row[1] * slope[b][1] + row[2] * slope[b][2]);
+        }
+#pragma unroll
+        for (int b = 1; b < Arms; ++b)
+        {
+            rhs[b] = exchange(rhs[0], b);
+#pragma unroll
+            for (int column = 0; column < Arms; ++column)
+                jacobian[b][(b + column) % Arms] = exchange(jacobian[0][column], b);
+        }
+        solve_small(jacobian, rhs, step);
+        if (active)
+            impulse += static_cast<Real>(step[0]);
+    }
+    if constexpr (Position)
+    {
+        // The solve kept the image of the start. In a cell of a few bond
+        // lengths the solved bond can have a nearer image, whose length
+        // nobody tested.
+        if (warp::ballot(solved && moved && leaves_image(bond, cell)) & star)
+            return false;
+    }
+    if (!solved || !moved)
+        return solved || !live;
+    const auto move = [&](int i, const Vector& from, const Vector& along, Real g, const Vector3<mixed_t>& velocity) {
+        Real kick = g;
+        if constexpr (Position)
+        {
+            store_position(p.x, p.xc, i, fma(g, along.x, from.x));
+            store_position(p.y, p.yc, i, fma(g, along.y, from.y));
+            store_position(p.z, p.zc, i, fma(g, along.z, from.z));
+            kick = g * static_cast<Real>(inv_dt);
+        }
+        if constexpr (std::is_same_v<Real, mixed_t>)
+        {
+            vx[i] = fma(kick, along.x, velocity.x);
+            vy[i] = fma(kick, along.y, velocity.y);
+            vz[i] = fma(kick, along.z, velocity.z);
+        }
+        else
+        {
+            vx[i] = velocity.x + static_cast<mixed_t>(kick * along.x);
+            vy[i] = velocity.y + static_cast<mixed_t>(kick * along.y);
+            vz[i] = velocity.z + static_cast<mixed_t>(kick * along.z);
+        }
+    };
+    move(arm.leaf, leaf, axis, -arm.inverse * impulse, leaf_velocity);
+    if (arm.arm == 0)
+        move(arm.center, origin, total, arm.center_inverse, center_velocity);
+    if constexpr (Position)
+        lambda[arm.row] += static_cast<mixed_t>(impulse);
+    return true;
+}
+
+// SHAKE (Ryckaert, Ciccotti and Berendsen, 1977) and RATTLE (Andersen,
+// 1983). Orient every arm from the leaf to the center. The off-diagonal
+// Jacobian entry is then r_i dot ref_j / m_center, even after rotation.
+// Keep trials private so a failed block can restart the original sweeps.
+// This is the solver of the builds in which integration and forces read the
+// same coordinates. There different stopping points within the tolerance can
+// spoil host parity for stiff forces, so it keeps the host sweep order.
+template <int Arms, bool Position>
+__device__ __forceinline__ bool project_star(Positions p, mixed_t* vx, mixed_t* vy, mixed_t* vz, const int2* pair,
+                                             const mixed_t* d2, const mixed_t* imi, const mixed_t* imj,
+                                             const mixed_t* ref, mixed_t inv_dt, mixed_t tol, const cuda::Box& box,
+                                             mixed_t* lambda, Segment star, int max_iter)
+{
+    const int center = star.owner;
+    const int first = star.begin;
+    const mixed_t center_inverse = pair[first].x == center ? imi[first] : imj[first];
+    const auto position = [&](int i) {
+        return Direction{load_position(p.x, p.xc, i), load_position(p.y, p.yc, i), load_position(p.z, p.zc, i)};
+    };
+    const auto value = [&](int i) {
+        if constexpr (Position)
+            return position(i);
+        else
+            return Direction{vx[i], vy[i], vz[i]};
+    };
+    Direction origin = value(center);
+    Direction leaf[Arms], axis[Arms];
+    mixed_t inverse[Arms], target[Arms], impulse[Arms]{};
+    int index[Arms];
+#pragma unroll
+    for (int a = 0; a < Arms; ++a)
+    {
+        const int k = first + a;
+        const int2 ij = pair[k];
+        const bool forward = ij.x == center;
+        index[a] = forward ? ij.y : ij.x;
+        inverse[a] = forward ? imj[k] : imi[k];
+        target[a] = d2[k];
+        leaf[a] = value(index[a]);
+        if constexpr (Position)
+        {
+            const mixed_t sign = forward ? 1 : -1;
+            axis[a] = {sign * ref[3 * k], sign * ref[3 * k + 1], sign * ref[3 * k + 2]};
+        }
+        else
+            axis[a] = bond_vector(p, {center, index[a]}, box);
+    }
+
+    const auto equation = [&](int a) {
+        Direction r{origin.x - leaf[a].x, origin.y - leaf[a].y, origin.z - leaf[a].z};
+        if constexpr (Position)
+        {
+            box.min_image(r.x, r.y, r.z);
+            const mixed_t sigma = r.dot(r) - target[a];
+            return ProjectionRow{r, axis[a], -0.5 * sigma, fabs(sigma) / target[a], 5e-13};
+        }
+        else
+        {
+            const mixed_t rv = axis[a].dot(r);
+            return ProjectionRow{axis[a], axis[a], -rv, fabs(rv) / target[a], 0.};
+        }
+    };
+    const auto apply = [&](int a, Direction s, mixed_t g) {
+        if constexpr (Position)
+            impulse[a] += g;
+        const mixed_t gi = g * center_inverse, gj = g * inverse[a];
+        origin = {origin.x + gi * s.x, origin.y + gi * s.y, origin.z + gi * s.z};
+        auto& b = leaf[a];
+        b = {b.x - gj * s.x, b.y - gj * s.y, b.z - gj * s.z};
+    };
+    const auto shared = [&](int a, int b) { return a == b ? center_inverse + inverse[a] : center_inverse; };
+    for (int iter = 0; iter < max_iter; ++iter)
+    {
+        constexpr bool sequential = Position && Arms == 3;
+        const double worst =
+            ATV::md::internal::rattle_sweep<sequential>(0, Arms, !sequential, tol, equation, apply, shared);
+        if (!isfinite(worst))
+            return false;
+        if (worst > tol)
+            continue;
+        if (!iter)
+            return true;
+        const auto write = [&](int i, Direction r) {
+            if constexpr (Position)
+            {
+                store_position(p.x, p.xc, i, r.x);
+                store_position(p.y, p.yc, i, r.y);
+                store_position(p.z, p.zc, i, r.z);
+            }
+            else
+            {
+                vx[i] = r.x;
+                vy[i] = r.y;
+                vz[i] = r.z;
+            }
+        };
+        write(center, origin);
+        Direction dv{};
+#pragma unroll
+        for (int a = 0; a < Arms; ++a)
+        {
+            const int j = index[a];
+            write(j, leaf[a]);
+            if constexpr (Position)
+            {
+                lambda[first + a] += impulse[a];
+                const auto kick = [&](int i, mixed_t g) {
+                    vx[i] += g * axis[a].x * inv_dt;
+                    vy[i] += g * axis[a].y * inv_dt;
+                    vz[i] += g * axis[a].z * inv_dt;
+                };
+                const mixed_t g = center_inverse * impulse[a];
+                dv.x += g * axis[a].x;
+                dv.y += g * axis[a].y;
+                dv.z += g * axis[a].z;
+                kick(j, -inverse[a] * impulse[a]);
+            }
+        }
+        if constexpr (Position)
+        {
+            vx[center] += dv.x * inv_dt;
+            vy[center] += dv.y * inv_dt;
+            vz[center] += dv.z * inv_dt;
+        }
+        return true;
+    }
+    return false;
+}
+
+// Threads below `n_clusters` take a cluster each, the others an arm of a
+// star. Each warp holds only one kind, and only stars of one size.
+template <bool Position, class Real, class Plan>
 __global__ void rattle_project(Positions p, mixed_t* __restrict__ vx, mixed_t* __restrict__ vy,
-                               mixed_t* __restrict__ vz, const int* __restrict__ offset, const int2* __restrict__ pair,
+                               mixed_t* __restrict__ vz, const Plan* __restrict__ plan, int n_clusters,
+                               const StarArm<Real>* __restrict__ arms, int n_arms, const int2* __restrict__ pair,
                                const mixed_t* __restrict__ d2, const mixed_t* __restrict__ imi,
-                               const mixed_t* __restrict__ imj, const mixed_t* __restrict__ ref, int n_clusters,
-                               mixed_t inv_dt, mixed_t tol, int max_iter, cuda::Box box, ForceFault* fault,
-                               mixed_t* lambda)
+                               const mixed_t* __restrict__ imj, const Real* __restrict__ ref, mixed_t inv_dt,
+                               mixed_t tol, int max_iter, cuda::Box box, ForceFault* fault, mixed_t* lambda)
 {
     const int c = blockIdx.x * blockDim.x + threadIdx.x;
-    if (c >= n_clusters || state_frozen(fault))
+    if (c >= n_clusters + n_arms || projection_frozen(fault))
         return;
     box = box.current();
-    const int k0 = offset[c];
-    const int k1 = offset[c + 1];
+    Segment group{-1, 0, 0};
+    if (c >= n_clusters)
+    {
+        // Only with split coordinates: the force path then reads the rounded
+        // primary, so the order of the iterations does not reach it.
+        if constexpr (kPositionCorrection)
+        {
+            const StarArm<Real> arm = arms[c - n_clusters];
+            const auto solve = [&]<int Arms>() {
+                return newton_star<Arms, Position, Real>(p, vx, vy, vz, arm, ref, inv_dt, box, lambda, max_iter);
+            };
+            const bool solved = arm.arms == 1   ? solve.template operator()<1>()
+                                : arm.arms == 2 ? solve.template operator()<2>()
+                                                : solve.template operator()<3>();
+            // One lane repeats a failed star with the sweeps.
+            if (solved || arm.arm != 0)
+                return;
+            group = {-1, arm.row, arm.row + arm.arms};
+        }
+    }
+    else if constexpr (std::is_same_v<Plan, Segment>)
+    {
+        group = plan[c];
+        if (group.begin == group.end)
+            return;
+    }
+    else
+    {
+        group = {-1, plan[c], plan[c + 1]};
+    }
+    const int k0 = group.begin;
+    const int k1 = group.end;
+    if constexpr (!kPositionCorrection)
+    {
+        if (group.owner >= 0)
+        {
+            const auto solve = [&]<int Arms>() {
+                return project_star<Arms, Position>(p, vx, vy, vz, pair, d2, imi, imj, ref, inv_dt, tol, box, lambda,
+                                                    group, max_iter);
+            };
+            if (k1 - k0 == 1   ? solve.template operator()<1>()
+                : k1 - k0 == 2 ? solve.template operator()<2>()
+                               : solve.template operator()<3>())
+                return;
+        }
+    }
 
     if (k1 - k0 > molecular_limit)
         return;
@@ -645,16 +1099,18 @@ __global__ void rattle_project(Positions p, mixed_t* __restrict__ vx, mixed_t* _
     raise_force_fault(fault, ForceFault::kConstraint, pair[k0].x);
 }
 
-__global__ void constraint_virial(const mixed_t* lambda, const mixed_t* ref, int n, double scale, acc_t* stress,
+template <class Real>
+__global__ void constraint_virial(const mixed_t* lambda, const Real* ref, int n, double scale, acc_t* stress,
                                   const ForceFault* fault)
 {
     const int k = blockIdx.x * blockDim.x + threadIdx.x;
     if (k >= n || state_frozen(fault))
         return;
     const double l = static_cast<double>(lambda[k]) * scale;
-    const double x = ref[3 * k];
-    const double y = ref[3 * k + 1];
-    const double z = ref[3 * k + 2];
+    const Direction r = reference_vector(ref, k);
+    const double x = r.x;
+    const double y = r.y;
+    const double z = r.z;
     const double w[6] = {x * x, y * y, z * z, x * y, x * z, y * z};
     for (int d = 0; d < 6; ++d)
         atomicAdd(stress + d, l * w[d]);
@@ -806,7 +1262,8 @@ __device__ void initialize_row(int k, const int2* pair, const mixed_t* imi, cons
     acceleration[3 * j + 2] = decode_force<mixed_t>(fz[j]) * imj[k];
 }
 
-__device__ double reaction_row(int k, const int2* pair, const mixed_t* imi, const mixed_t* imj, const mixed_t* ref,
+template <class Real>
+__device__ double reaction_row(int k, const int2* pair, const mixed_t* imi, const mixed_t* imj, const Real* ref,
                                mixed_t* lambda, mixed_t* acceleration, const mixed_t* vx, const mixed_t* vy,
                                const mixed_t* vz, double ftm2v, ForceFault* fault)
 {
@@ -819,7 +1276,7 @@ __device__ double reaction_row(int k, const int2* pair, const mixed_t* imi, cons
     double r2 = 0;
     for (int d = 0; d < 3; ++d)
     {
-        const double r = ref[3 * k + d];
+        const auto r = static_cast<double>(ref[3 * k + d]);
         rv2 += dv[d] * dv[d];
         r2 += r * r;
         ra += r * static_cast<double>(acceleration[3 * i + d] - acceleration[3 * j + d]);
@@ -905,8 +1362,9 @@ __global__ void colored_project(GridProjection g, Colors colors)
         raise_force_fault(g.fault, ForceFault::kConstraint, g.pair[colors.rows[0]].x);
 }
 
+template <class Real>
 __global__ void initial_reactions(const int* offset, const int2* pair, const mixed_t* imi, const mixed_t* imj,
-                                  const mixed_t* ref, mixed_t* lambda, mixed_t* acceleration, const fixed_t* fx,
+                                  const Real* ref, mixed_t* lambda, mixed_t* acceleration, const fixed_t* fx,
                                   const fixed_t* fy, const fixed_t* fz, const mixed_t* vx, const mixed_t* vy,
                                   const mixed_t* vz, int clusters, double ftm2v, double tolerance, int max_iter,
                                   ForceFault* fault)
@@ -1061,6 +1519,76 @@ std::vector<int> cluster_rows(const std::vector<Row>& table, int n_atoms, std::v
         ++offset[static_cast<std::size_t>(c) + 1];
     std::partial_sum(offset.begin(), offset.end(), offset.begin());
     return cluster_of;
+}
+
+// A star has a common endpoint and distinct leaves. Duplicate rows,
+// triangles and chains stay on the general path.
+int star_center(const std::vector<int2>& pair, int begin, int end)
+{
+    if (end - begin > 3)
+        return -1;
+    for (int center : {pair[begin].x, pair[begin].y})
+    {
+        int k = begin;
+        for (; k < end; ++k)
+        {
+            const auto ij = pair[k];
+            if (ij.x != center && ij.y != center)
+                break;
+            const int leaf = ij.x == center ? ij.y : ij.x;
+            if (std::any_of(pair.begin() + begin, pair.begin() + k,
+                            [&](int2 other) { return other.x == leaf || other.y == leaf; }))
+                break;
+        }
+        if (k == end)
+            return center;
+    }
+    return -1;
+}
+
+std::size_t round_up(std::size_t count, std::size_t multiple) { return (count + multiple - 1) / multiple * multiple; }
+
+/// The lanes of all stars. A star stays within a subgroup, and the sizes of
+/// stars change only between blocks of `block` threads.
+/// @param groups Stars with one, two and three arms.
+template <class Real>
+std::vector<StarArm<Real>> star_arms(std::span<const std::vector<Segment>> groups, const std::vector<int2>& pair,
+                                     const std::vector<mixed_t>& d2, const std::vector<mixed_t>& imi,
+                                     const std::vector<mixed_t>& imj, double tol, int block)
+{
+    std::vector<StarArm<Real>> lanes;
+    for (std::size_t g = 0; g < groups.size(); ++g)
+    {
+        if (groups[g].empty())
+            continue;
+        const int arms = static_cast<int>(g) + 1;
+        StarArm<Real> idle;
+        idle.arms = arms;
+        for (const Segment& star : groups[g])
+        {
+            if (lanes.size() % warp::kSubgroupSize + arms > warp::kSubgroupSize)
+                lanes.resize(round_up(lanes.size(), warp::kSubgroupSize), idle);
+            for (int a = 0; a < arms; ++a)
+            {
+                const int k = star.begin + a;
+                const bool forward = pair[k].x == star.owner;
+                StarArm<Real> lane = idle;
+                lane.center = star.owner;
+                lane.leaf = forward ? pair[k].y : pair[k].x;
+                lane.row = k;
+                lane.arm = a;
+                lane.sign = forward ? 1.F : -1.F;
+                lane.center_inverse = static_cast<Real>(forward ? imi[k] : imj[k]);
+                lane.inverse = static_cast<Real>(forward ? imj[k] : imi[k]);
+                lane.target = static_cast<Real>(d2[k]);
+                // Rounded down, so the FP32 comparison is never the weaker one.
+                lane.limit = static_cast<float>(tol * d2[k]) * (1.F - 0x1p-22F);
+                lanes.push_back(lane);
+            }
+        }
+        lanes.resize(round_up(lanes.size(), block), idle);
+    }
+    return lanes;
 }
 
 /// Greedy colours of the clusters that exceed a warp: no two constraints of a
@@ -1429,7 +1957,64 @@ void DistanceConstraints::build(const BuildContext& ctx)
     {
         if (velocity_projection_)
         {
+            // Group threads by arm count without changing row order for
+            // snapshot, virial, initial reactions or fallback sweeps. Stars
+            // of one size share warps, so no warp runs two solvers in turn.
+            std::vector<Segment> groups[4];
+            for (int c = 0; c < n_clusters; ++c)
+            {
+                const int first = offset[c], end = offset[c + 1];
+                const int center = star_center(pair, first, end);
+                groups[center < 0 ? 0 : end - first].push_back({center, first, end});
+            }
+            if (groups[0].size() != static_cast<std::size_t>(n_clusters))
+            {
+                // Assign one hardware warp per block so the longest solves
+                // spread over the device.
+                int device = 0;
+                ATV_CUDA_CHECK(cudaGetDevice(&device));
+                cudaDeviceProp properties{};
+                ATV_CUDA_CHECK(cudaGetDeviceProperties(&properties, device));
+                state_->star_block = properties.warpSize;
+                const int width = state_->star_block;
+                auto& plan = groups[0];
+                plan.reserve(n_clusters);
+                for (int arms = 1; arms <= 3 && !kPositionCorrection; ++arms)
+                {
+                    if (groups[arms].empty())
+                        continue;
+                    plan.resize(round_up(plan.size(), width));
+                    plan.insert(plan.end(), groups[arms].begin(), groups[arms].end());
+                }
+                if constexpr (kPositionCorrection)
+                    plan.resize(round_up(plan.size(), width));
+                state_->star_threads = static_cast<int>(plan.size());
+                state_->stars = upload(plan);
+            }
             const auto batches = color_rows(pair, offset, n_atoms);
+            if constexpr (kPositionCorrection)
+            {
+                // The residual of a star sums about a dozen terms with an
+                // error of 2^-48 each. A tolerance 16 times larger than that
+                // leaves room for the last Newton step.
+                const bool resolved = tol_ >= 0x1p-40;
+                state_->two_float = state_->stars && batches.empty() && resolved && two_float::is_faster();
+                for (const auto& r : table)
+                {
+                    for (const double scale :
+                         {static_cast<double>(mass[r.i]), static_cast<double>(mass[r.j]), r.distance, r.distance / dt_})
+                        state_->two_float &= two_float::fits(scale);
+                }
+                with_integration_type(state_->two_float, [&]<class Real>() {
+                    const auto arms =
+                        star_arms<Real>(std::span(groups).subspan(1), pair, d2, imi, imj, tol_, state_->star_block);
+                    if (arms.empty())
+                        return;
+                    state_->arms = upload(arms);
+                    state_->arm_threads = static_cast<int>(arms.size());
+                    state_->arm_bytes = arms.size() * sizeof(arms[0]);
+                });
+            }
             if (!batches.empty())
             {
                 std::vector<int> start{0};
@@ -1502,7 +2087,7 @@ void DistanceConstraints::State::project(const LaunchContext& ctx, Projection st
                         d2,
                         imi,
                         imj,
-                        ref,
+                        reference(),
                         lambda,
                         acceleration,
                         a.fx,
@@ -1542,6 +2127,16 @@ void DistanceConstraints::State::project(const LaunchContext& ctx, Projection st
     enqueue(stream, {}, false, true);
 }
 
+Component::ProjectionRows DistanceConstraints::projection_rows_() const
+{
+    // A cooperative solve needs a uniform grid-wide fault gate. Keep it
+    // ordered, along with SHAKE, LINCS and any custom launch override.
+    if (typeid(*this) != typeid(FixRattle) || !velocity_projection_ || expansion_order_ || !state_->n_clusters ||
+        state_->colors.blocks || state_->endpoints.empty())
+        return {};
+    return {ProjectionRows::Solver::rattle, &state_->endpoints};
+}
+
 void DistanceConstraints::launch(const LaunchContext& ctx)
 {
     if (!velocity_projection_)
@@ -1569,6 +2164,17 @@ void DistanceConstraints::project_(const LaunchContext& ctx, double inv_dt)
     const auto& a = f.atoms;
     const Positions pos{a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr};
     const int block = cuda::kDefaultBlock;
+    const auto project_clusters = [&]<bool Position>(const auto* plan) {
+        const int clusters = s.stars ? s.star_threads : s.n_clusters;
+        const int width = s.stars ? s.star_block : block;
+        with_integration_type(s.two_float, [&]<class Real>() {
+            rattle_project<Position, Real><<<cuda::grid_size(clusters + s.arm_threads, width), width, 0, stream>>>(
+                pos, a.vx, a.vy, a.vz, plan, clusters, static_cast<const StarArm<Real>*>(s.arms), s.arm_threads, s.pair,
+                s.d2, s.imi, s.imj, Position ? s.reference<Real>() : nullptr,
+                static_cast<mixed_t>(Position ? inv_dt : 1.), static_cast<mixed_t>(tol_), max_iter_,
+                ctx.runtime.host_box, f.force_fault, Position ? s.lambda : nullptr);
+        });
+    };
     if (s.colors.blocks)
     {
         if (ctx.at(ATV::md::Phase::post_integrate))
@@ -1582,8 +2188,10 @@ void DistanceConstraints::project_(const LaunchContext& ctx, double inv_dt)
     }
     if (ctx.at(ATV::md::Phase::initial_integrate))
     {
-        rattle_snapshot<<<cuda::grid_size(s.n_constraints, block), block, 0, stream>>>(
-            pos, s.pair, s.ref, s.lambda, s.n_constraints, ctx.runtime.host_box, f.force_fault);
+        with_integration_type(s.two_float, [&]<class Real>() {
+            rattle_snapshot<<<cuda::grid_size(s.n_constraints, block), block, 0, stream>>>(
+                pos, s.pair, s.reference<Real>(), s.lambda, s.n_constraints, ctx.runtime.host_box, f.force_fault);
+        });
     }
     else if (s.lincs.blocks && ctx.at(ATV::md::Phase::post_integrate))
     {
@@ -1596,35 +2204,38 @@ void DistanceConstraints::project_(const LaunchContext& ctx, double inv_dt)
     else if (expansion_order_ && ctx.at(ATV::md::Phase::post_integrate))
     {
         lincs_project<true><<<cuda::grid_size(s.n_clusters, block), block, 0, stream>>>(
-            pos, a.vx, a.vy, a.vz, s.offset, s.pair, s.d2, s.imi, s.imj, s.ref, s.lambda, s.n_clusters, s.lincs,
+            pos, a.vx, a.vy, a.vz, s.offset, s.pair, s.d2, s.imi, s.imj, s.reference(), s.lambda, s.n_clusters, s.lincs,
             expansion_order_, static_cast<mixed_t>(1.0 / dt_), static_cast<mixed_t>(tol_), max_iter_,
             ctx.runtime.host_box, f.force_fault);
     }
     else if (expansion_order_ && ctx.at(ATV::md::Phase::final_integrate))
     {
         lincs_project<false><<<cuda::grid_size(s.n_clusters, block), block, 0, stream>>>(
-            pos, a.vx, a.vy, a.vz, s.offset, s.pair, s.d2, s.imi, s.imj, s.ref, s.lambda, s.n_clusters, s.lincs,
+            pos, a.vx, a.vy, a.vz, s.offset, s.pair, s.d2, s.imi, s.imj, s.reference(), s.lambda, s.n_clusters, s.lincs,
             expansion_order_, static_cast<mixed_t>(1), static_cast<mixed_t>(tol_), max_iter_, ctx.runtime.host_box,
             f.force_fault);
     }
     else if (ctx.at(ATV::md::Phase::post_integrate))
     {
-        rattle_project<true><<<cuda::grid_size(s.n_clusters, block), block, 0, stream>>>(
-            pos, a.vx, a.vy, a.vz, s.offset, s.pair, s.d2, s.imi, s.imj, s.ref, s.n_clusters,
-            static_cast<mixed_t>(inv_dt), static_cast<mixed_t>(tol_), max_iter_, ctx.runtime.host_box, f.force_fault,
-            s.lambda);
+        if (s.stars)
+            project_clusters.template operator()<true>(s.stars);
+        else
+            project_clusters.template operator()<true>(s.offset);
     }
     else if (ctx.at(ATV::md::Phase::post_force) && ctx.stress_requested)
     {
-        constraint_virial<<<cuda::grid_size(s.n_constraints, block), block, 0, stream>>>(
-            s.lambda, s.ref, s.n_constraints, 2.0 / (dt_ * dt_ * ctx.runtime.units.velocity_impulse.scale()),
-            f.scalars->stress, f.force_fault);
+        with_integration_type(s.two_float, [&]<class Real>() {
+            constraint_virial<<<cuda::grid_size(s.n_constraints, block), block, 0, stream>>>(
+                s.lambda, s.reference<Real>(), s.n_constraints,
+                2.0 / (dt_ * dt_ * ctx.runtime.units.velocity_impulse.scale()), f.scalars->stress, f.force_fault);
+        });
     }
     else if (ctx.at(ATV::md::Phase::final_integrate))
     {
-        rattle_project<false><<<cuda::grid_size(s.n_clusters, block), block, 0, stream>>>(
-            pos, a.vx, a.vy, a.vz, s.offset, s.pair, s.d2, s.imi, s.imj, nullptr, s.n_clusters, static_cast<mixed_t>(1),
-            static_cast<mixed_t>(tol_), max_iter_, ctx.runtime.host_box, f.force_fault, nullptr);
+        if (s.stars)
+            project_clusters.template operator()<false>(s.stars);
+        else
+            project_clusters.template operator()<false>(s.offset);
     }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
@@ -1643,11 +2254,11 @@ void DistanceConstraints::solve_shake_(const LaunchContext& ctx, const Predictio
     const double dtfsq =
         (velocity && *velocity == Velocity::Half ? 1.0 : 0.5) * dt_ * dt_ * ctx.runtime.units.velocity_impulse.scale();
     rattle_snapshot<<<cuda::grid_size(s.n_constraints, block), block, 0, stream>>>(
-        pos, s.pair, s.ref, s.lambda, s.n_constraints, ctx.runtime.host_box, f.force_fault);
+        pos, s.pair, s.reference(), s.lambda, s.n_constraints, ctx.runtime.host_box, f.force_fault);
     const bool drift = ctx.at(ATV::md::Phase::initial_integrate);
     shake_predict_forces<<<cuda::grid_size(s.n_clusters, block), block, 0, stream>>>(
-        pos, s.offset, s.pair, s.d2, s.imi, s.imj, s.ref, s.lambda, s.acceleration, a.fx, a.fy, a.fz, a.vx, a.vy, a.vz,
-        drift, s.n_clusters, dt_, dtfsq, tol_, max_iter_, ctx.runtime.host_box, f.force_fault,
+        pos, s.offset, s.pair, s.d2, s.imi, s.imj, s.reference(), s.lambda, s.acceleration, a.fx, a.fy, a.fz, a.vx,
+        a.vy, a.vz, drift, s.n_clusters, dt_, dtfsq, tol_, max_iter_, ctx.runtime.host_box, f.force_fault,
         velocity ? nullptr : std::get<const internal::NhDrift*>(prediction));
     if (drift)
     {
@@ -1655,11 +2266,11 @@ void DistanceConstraints::solve_shake_(const LaunchContext& ctx, const Predictio
         return;
     }
     add_shake_forces<<<cuda::grid_size(s.n_constraints, block), block, 0, stream>>>(
-        s.pair, s.ref, s.lambda, s.n_constraints, dtfsq, a.fx, a.fy, a.fz, f.force_fault);
+        s.pair, s.reference(), s.lambda, s.n_constraints, dtfsq, a.fx, a.fy, a.fz, f.force_fault);
     if (ctx.stress_requested)
     {
         constraint_virial<<<cuda::grid_size(s.n_constraints, block), block, 0, stream>>>(
-            s.lambda, s.ref, s.n_constraints, 1.0 / dtfsq, f.scalars->stress, f.force_fault);
+            s.lambda, s.reference(), s.n_constraints, 1.0 / dtfsq, f.scalars->stress, f.force_fault);
     }
     ATV_CUDA_CHECK(cudaGetLastError());
 }
@@ -1683,21 +2294,25 @@ void DistanceConstraints::initialize_forces(const LaunchContext& ctx)
     auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const int block = cuda::kDefaultBlock;
     const Positions pos{a.x, a.y, a.z, a.x_corr, a.y_corr, a.z_corr};
-    rattle_snapshot<<<cuda::grid_size(s.n_constraints, block), block, 0, stream>>>(
-        pos, s.pair, s.ref, s.lambda, s.n_constraints, ctx.runtime.host_box, f.force_fault);
+    with_integration_type(s.two_float, [&]<class Real>() {
+        rattle_snapshot<<<cuda::grid_size(s.n_constraints, block), block, 0, stream>>>(
+            pos, s.pair, s.reference<Real>(), s.lambda, s.n_constraints, ctx.runtime.host_box, f.force_fault);
+    });
     if (s.lincs.blocks || s.colors.blocks)
     {
         s.project(ctx, Projection::Reaction, expansion_order_, max_iter_, tol_,
                   ctx.runtime.units.velocity_impulse.scale());
     }
-    if (!s.lincs.blocks)
-    {
-        initial_reactions<<<cuda::grid_size(s.n_clusters, block), block, 0, stream>>>(
-            s.offset, s.pair, s.imi, s.imj, s.ref, s.lambda, s.acceleration, a.fx, a.fy, a.fz, a.vx, a.vy, a.vz,
-            s.n_clusters, ctx.runtime.units.velocity_impulse.scale(), tol_, max_iter_, f.force_fault);
-    }
-    constraint_virial<<<cuda::grid_size(s.n_constraints, block), block, 0, stream>>>(
-        s.lambda, s.ref, s.n_constraints, 1.0, f.scalars->stress, f.force_fault);
+    with_integration_type(s.two_float, [&]<class Real>() {
+        if (!s.lincs.blocks)
+        {
+            initial_reactions<<<cuda::grid_size(s.n_clusters, block), block, 0, stream>>>(
+                s.offset, s.pair, s.imi, s.imj, s.reference<Real>(), s.lambda, s.acceleration, a.fx, a.fy, a.fz, a.vx,
+                a.vy, a.vz, s.n_clusters, ctx.runtime.units.velocity_impulse.scale(), tol_, max_iter_, f.force_fault);
+        }
+        constraint_virial<<<cuda::grid_size(s.n_constraints, block), block, 0, stream>>>(
+            s.lambda, s.reference<Real>(), s.n_constraints, 1.0, f.scalars->stress, f.force_fault);
+    });
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
@@ -1708,6 +2323,8 @@ void DistanceConstraints::destroy(const DestroyContext& ctx)
     cudaFree(state_->colors.start);
     cudaFree(state_->colors.rows);
     cudaFree(state_->colors.changed);
+    cudaFree(state_->stars);
+    cudaFree(state_->arms);
     cudaFree(state_->offset);
     cudaFree(state_->pair);
     cudaFree(state_->d2);
@@ -1738,6 +2355,7 @@ void DistanceConstraints::destroy(const DestroyContext& ctx)
     cudaFree(l.direction);
     cudaFree(l.rhs);
     *state_ = {};
+    ++row_epoch_;
 }
 
 std::size_t DistanceConstraints::memory_bytes() const
@@ -1748,7 +2366,8 @@ std::size_t DistanceConstraints::memory_bytes() const
                                           n * (sizeof(Direction) + 4 * sizeof(mixed_t))
                                     : 0;
     const auto& colors = state_->colors;
-    return extra + (colors.blocks ? (static_cast<std::size_t>(colors.size) + colors.count + 2) * sizeof(int) : 0) +
+    return extra + state_->star_threads * sizeof(Segment) + state_->arm_bytes +
+           (colors.blocks ? (static_cast<std::size_t>(colors.size) + colors.count + 2) * sizeof(int) : 0) +
            (l.blocks ? (3 * n + 2 * l.count + state_->n_clusters + 3 + l.edges + l.nwide_rows) * sizeof(int) +
                            (l.ncomponents + l.nwide_atoms) * sizeof(Segment) + n * sizeof(mixed_t) +
                            (l.impulse ? l.count * sizeof(Direction) : 0)

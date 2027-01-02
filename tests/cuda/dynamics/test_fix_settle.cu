@@ -2,16 +2,20 @@
 /// @brief Unit tests of `cuda::md::FixSettle` (cuda/dynamics/fix_settle.cuh): one MD step
 ///        of rigid TIP3P water against the CPU class (alone and under
 ///        Nose-Hoover), and the constraint fault of an oxygen thrown out of
-///        its molecular plane where the CPU twin throws.
+///        its molecular plane where the CPU twin throws. Also the velocity
+///        solve alone on slow pairs and on corrupted velocities.
+#include <array>
 #include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
+#include <random>
 #include <stdexcept>
 #include <string>
 
 #include "atomiverse/cpu/dynamics/fix_settle.h"
 #include "atomiverse/cuda/dynamics/fix_settle.cuh"
 #include "cuda/dynamics/md_parity_helpers.h"
+#include "cuda/dynamics/noise_helpers.h"
 
 using namespace ATV;
 namespace parity = atv_test::dynamics;
@@ -58,6 +62,115 @@ TEST(FixSettle, LaunchRaisesConstraintFaultWhereCpuThrowsOnOutOfPlaneOxygen)
 
 namespace
 {
+constexpr double kOH = 0.9572;
+constexpr double kHH = 1.5139;
+
+/// Rigid waters in many orientations that turn about one of their bonds, so
+/// the relative velocity of that pair is only `speed` [A/ps], plus velocities
+/// of up to 20 A/ps along the bonds, as one step of the forces gives, which
+/// the projection has to remove.
+cpu::Frame slow_pairs(int waters, double speed)
+{
+    cpu::Frame f(3 * waters);
+    f.box = cpu::Box::cubic(24);
+    std::mt19937 engine(7);
+    std::uniform_real_distribution<double> uniform(-1, 1);
+    for (int w = 0; w < waters; ++w)
+    {
+        auto vector = [&] {
+            std::array<double, 3> v{};
+            for (auto& x : v)
+                x = uniform(engine);
+            return v;
+        };
+        auto cross = [](const auto& a, const auto& b) {
+            return std::array<double, 3>{a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2],
+                                         a[0] * b[1] - a[1] * b[0]};
+        };
+        auto unit = [](auto v) {
+            const double n = std::sqrt(v[0] * v[0] + v[1] * v[1] + v[2] * v[2]);
+            for (auto& x : v)
+                x /= n;
+            return v;
+        };
+        const auto ex = unit(vector());
+        const auto ez = unit(cross(ex, vector()));
+        const auto ey = cross(ez, ex);
+        const auto origin = vector();
+        const auto drift = vector();
+        const double height = std::sqrt(kOH * kOH - kHH * kHH / 4);
+        std::array<double, 3> r[3]{};
+        for (int d = 0; d < 3; ++d)
+        {
+            r[1][d] = -kHH / 2 * ex[d] + height * ey[d];
+            r[2][d] = kHH / 2 * ex[d] + height * ey[d];
+        }
+        constexpr int pairs[3][2] = {{0, 1}, {0, 2}, {1, 2}};
+        std::array<double, 3> bond[3];
+        for (int c = 0; c < 3; ++c)
+        {
+            for (int d = 0; d < 3; ++d)
+                bond[c][d] = r[pairs[c][1]][d] - r[pairs[c][0]][d];
+            bond[c] = unit(bond[c]);
+        }
+        const auto& axis = bond[w % 3];
+        const auto across = unit(cross(axis, ez));
+        std::array<double, 3> turn{};
+        for (int d = 0; d < 3; ++d)
+            turn[d] = 5 * axis[d] + speed / (w % 3 == 2 ? kHH : kOH) * across[d];
+        constexpr double mass[] = {15.9994, 1.008, 1.008};
+        std::array<double, 3> v[3];
+        for (int a = 0; a < 3; ++a)
+        {
+            v[a] = cross(turn, r[a]);
+            for (int d = 0; d < 3; ++d)
+                v[a][d] += 5 * drift[d];
+        }
+        for (int c = 0; c < 3; ++c)
+        {
+            const double impulse = 15 * uniform(engine);
+            for (int d = 0; d < 3; ++d)
+            {
+                v[pairs[c][0]][d] += impulse / mass[pairs[c][0]] * bond[c][d];
+                v[pairs[c][1]][d] -= impulse / mass[pairs[c][1]] * bond[c][d];
+            }
+        }
+        for (int a = 0; a < 3; ++a)
+        {
+            const int i = 3 * w + a;
+            f.span(kAtom_tag)[i] = i + 1;
+            f.span(kAtom_mass)[i] = mass[a];
+            int d = 0;
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+            {
+                f.span(key)[i] = 12 + 8 * origin[d] + r[a][d];
+                ++d;
+            }
+            d = 0;
+            for (auto key : {kAtom_vx, kAtom_vy, kAtom_vz})
+                f.span(key)[i] = v[a][d++];
+        }
+    }
+    f.rebuild_tag_index(0, 3 * waters);
+    return f;
+}
+
+/// One launch of the velocity solve on the waters of `f`.
+void project_velocities(cpu::Frame& f)
+{
+    atv_test::dynamics::StreamDeviceInput input(f);
+    const cuda::geom_t cell[9] = {24, 0, 0, 0, 24, 0, 0, 0, 24};
+    input.context.host_box.assign_cell(cell);
+    cuda::md::FixSettle fix(.002, kOH, kHH);
+    for (int w = 0; 3 * w < f.nlocal(); ++w)
+        fix.add_water(3 * w + 1, 3 * w + 2, 3 * w + 3);
+    fix.build({input.context, input.frame});
+    fix.launch({input.context, input.frame, slot_of(md::Phase::final_integrate), 0});
+    ATV_CUDA_CHECK(cudaStreamSynchronize(input.stream));
+    fix.destroy({input.context, input.frame});
+    cuda::to_cpu(input.frame, f);
+}
+
 void check_coincident_pair(double hh, int moving, double speed)
 {
     cpu::Frame f(3);
@@ -111,6 +224,48 @@ void check_coincident_pair(double hh, int moving, double speed)
     }
 }
 } // namespace
+
+#ifndef ATV_CUDA_PRECISION_SINGLE
+TEST(FixSettle, LaunchAcceptsPairsThatHardlyMoveAfterALargeImpulse)
+{
+    // The velocity limit is 1e-8 of the relative speed, 4e-14 A/ps here. A
+    // solve with 48 bits leaves about 1e-13 A/ps of the 20 A/ps it removes,
+    // the FP64 solve less than 1e-14.
+    constexpr int waters = 600;
+    constexpr double speed = 4e-6;
+    auto f = slow_pairs(waters, speed);
+    ASSERT_NO_THROW(project_velocities(f));
+    constexpr int pairs[3][2] = {{0, 1}, {0, 2}, {1, 2}};
+    for (int w = 0; w < waters; ++w)
+    {
+        for (int c = 0; c < 3; ++c)
+        {
+            const int i = 3 * w + pairs[c][0];
+            const int j = 3 * w + pairs[c][1];
+            const double r[3] = {f.span(kAtom_x)[i] - f.span(kAtom_x)[j], f.span(kAtom_y)[i] - f.span(kAtom_y)[j],
+                                 f.span(kAtom_z)[i] - f.span(kAtom_z)[j]};
+            const double u[3] = {f.span(kAtom_vx)[i] - f.span(kAtom_vx)[j], f.span(kAtom_vy)[i] - f.span(kAtom_vy)[j],
+                                 f.span(kAtom_vz)[i] - f.span(kAtom_vz)[j]};
+            const double along = (r[0] * u[0] + r[1] * u[1] + r[2] * u[2]) / std::hypot(r[0], r[1], r[2]);
+            const double left = std::hypot(u[0], u[1], u[2]);
+            EXPECT_LT(std::abs(along), 1e-8 * left) << w << ' ' << c;
+            // The impulses leave the rotation as it was.
+            if (c == w % 3)
+                EXPECT_NEAR(left, speed, 1e-6 * speed) << w;
+        }
+    }
+}
+
+TEST(FixSettle, LaunchRaisesConstraintFaultOnCorruptedVelocity)
+{
+    for (const double bad : {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+    {
+        auto f = slow_pairs(40, 1);
+        f.span(kAtom_vy)[61] = bad;
+        EXPECT_THROW(project_velocities(f), std::runtime_error) << bad;
+    }
+}
+#endif
 
 TEST(FixSettle, LaunchPreservesCommonVelocityUnderTranslation) { check_coincident_pair(1.5139006545273224, 0, 0); }
 

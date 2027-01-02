@@ -108,6 +108,10 @@ class DihedralFourier : public Potential
     [[nodiscard]] std::string name() const override { return "fourier_dihedral"; }
     [[nodiscard]] Role role() const override { return 0; }
     [[nodiscard]] bool graph_capturable() const override { return true; }
+    [[nodiscard]] ForceAccess force_access() const override
+    {
+        return typeid(*this) == typeid(DihedralFourier) ? ForceAccess::force : ForceAccess::barrier;
+    }
     void build(const BuildContext& ctx) override { set_.build(ctx); }
     void launch(const LaunchContext& ctx) override { set_.compute(ctx); }
     void destroy(const DestroyContext& /*ctx*/) override { set_.destroy(); }

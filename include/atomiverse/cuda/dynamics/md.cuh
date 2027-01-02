@@ -13,7 +13,9 @@
 /// - ZeroScalars at pre_force (order -999) -- zeros every per-step system
 ///   scalar (energies, kinetic energy and stress, virial) in one memset;
 ///   the persistent thermostat bath energy is kept.
-/// - KineticEnergy at end_of_step (order -100) -- accumulates KE.
+/// - KineticEnergy at end_of_step (order -100) -- accumulates the kinetic
+///   energy and stress on the steps where an operation can read them, and on
+///   the last step of a run.
 ///
 /// ## Execution model (shared with the CPU backend)
 ///
@@ -299,8 +301,8 @@ class MD : public cuda::Driver<ATV::md::Phase>
     }
 
     /// @brief Add a barostat. Plural. Its `requires_system_stress()` demands
-    /// the virial every step; `KineticEnergy` writes the kinetic stress every
-    /// step regardless.
+    /// the virial every step; `KineticEnergy` writes the kinetic stress on
+    /// every step that a component can read it.
     template <typename Bs>
     void set_barostat(Bs&& b)
     {
@@ -373,8 +375,8 @@ class MD : public cuda::Driver<ATV::md::Phase>
     /// any pending component is a `NeighborConsumer` without any pending
     /// component being a `NeighborProvider`, throw naming the first
     /// offender. The stress needs no component: force kernels add the
-    /// virial on demand and `KineticEnergy` the kinetic stress every step,
-    /// into scalars `ZeroScalars` clears at pre_force.
+    /// virial on demand and `KineticEnergy` the kinetic stress where it can
+    /// be read, into scalars `ZeroScalars` clears at pre_force.
     ///
     /// **No default handler.** A time budget is not a policy — MD stops when the steps
     /// run out, and anything else the user wants is a `Criterion` they attach.

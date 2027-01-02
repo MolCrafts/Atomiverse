@@ -89,14 +89,17 @@ void NddoRows::release() noexcept
 
 void NddoRows::require(const PairList* list) const
 {
-    if (!flags_ || !list || !list->cl_row_ptr || !list->cl_col_idx || !list->cl_orig_index || !list->cl_mask ||
-        !list->generation || list->num_clusters != (atoms_ + width - 1) / width)
+    if (!flags_ || !list || !list->cl_orig_index || !list->generation ||
+        list->num_clusters != (atoms_ + width - 1) / width)
         throw std::invalid_argument("CUDA NDDO needs a registered NeighborList covering the whole molecule");
+    list->hooks->require_cluster_pairs();
 }
 
 void NddoRows::pack(const PairList* list, cudaStream_t stream) const
 {
-    require(list);
+    if (!flags_ || !list || !list->cl_row_ptr || !list->generation ||
+        list->num_clusters != (atoms_ + width - 1) / width)
+        throw std::invalid_argument("CUDA NDDO needs a launched NeighborList covering the whole molecule");
     ATV_CUDA_CHECK(cudaMemsetAsync(flags_, 0, (atoms_ + 1) * sizeof(int), stream));
     const int nc = list->num_clusters;
     pack_rows<<<grid_size(nc * nc * width), kDefaultBlock, 0, stream>>>(*list, atoms_, entries_, flags_);

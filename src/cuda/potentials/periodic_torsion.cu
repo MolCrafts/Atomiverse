@@ -17,8 +17,10 @@
 
 #include <algorithm>
 #include <atomiverse/cuda/device/compat/cuda_runtime.h>
+#include <cmath>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <utility>
 
 namespace ATV::cuda
@@ -178,6 +180,97 @@ __global__ __launch_bounds__(kTorsionBlock,
     adds.check(fault);
 }
 
+/// The term table of `PeriodicView` in the number type of the kernel below.
+template <class Real>
+struct TorsionTerms
+{
+    const int* offset;
+    const Real* K;
+    const int* n;
+    const Real *cos_delta, *sin_delta;
+    const char* active;
+};
+
+/// The forces of `torsion_k` for the periodic law with `Real` = `TwoFloat`.
+///
+/// The coordinates it starts from are FP32, so 48 bits lie as far below
+/// their rounding as FP64 does below that of an FP64 coordinate. Geometry and
+/// projection are those of `dihedral_geom::fill` and `forces_from_dE_dphi`.
+template <class Real>
+__global__ __launch_bounds__(kTorsionBlock, 4) void torsion_forces_k(
+    const pos_t* __restrict__ x, const pos_t* __restrict__ y, const pos_t* __restrict__ z, fixed_t* __restrict__ fx,
+    fixed_t* __restrict__ fy, fixed_t* __restrict__ fz, ForceFault* fault, TupleView tuples, TorsionTerms<Real> table,
+    cuda::Box box_arg, int n_tuples, const int* __restrict__ live, const int* enabled)
+{
+    if (enabled && !*enabled)
+        return;
+    using Vector = Vector3<Real>;
+    const int q = blockIdx.x * blockDim.x + threadIdx.x;
+    if (q >= n_tuples || q >= *live || !table.active[tuples.type[q]])
+        return;
+    const auto cell = box_arg.current().as<Real>();
+    const int atom[4] = {tuples.i[q], tuples.j[q], tuples.k[q], tuples.l[q]};
+    const auto bond = [&](int a, int b) {
+        Vector r{two_float::exact_sum(x[b], -x[a]), two_float::exact_sum(y[b], -y[a]),
+                 two_float::exact_sum(z[b], -z[a])};
+        cell.min_image(r.x, r.y, r.z);
+        return r;
+    };
+    const Vector b1 = bond(atom[0], atom[1]);
+    const Vector b2 = bond(atom[1], atom[2]);
+    const Vector b3 = bond(atom[2], atom[3]);
+    const Vector n1 = cross(b1, b2);
+    const Vector n2 = cross(b2, b3);
+    const Real n1_square = dot(n1, n1);
+    const Real n2_square = dot(n2, n2);
+    const Real b2_square = dot(b2, b2);
+    // Collinear bonds have no plane, as in `dihedral_geom::fill`.
+    const Real smallest(1e-20);
+    if (n1_square < smallest || n2_square < smallest || b2_square < smallest)
+        return;
+    const Real n1_inverse = two_float::inverse_sqrt(n1_square);
+    const Real n2_inverse = two_float::inverse_sqrt(n2_square);
+    const Real b2_inverse = two_float::inverse_sqrt(b2_square);
+    const auto clamp = [](Real v) {
+        if (v > Real(1.F))
+            return Real(1.F);
+        return v < Real(-1.F) ? Real(-1.F) : v;
+    };
+    const Real normals = n1_inverse * n2_inverse;
+    const Real cosine = clamp(dot(n1, n2) * normals);
+    const Real sine = clamp(dot(cross(n1, n2), b2) * (normals * b2_inverse));
+    Real slope(0.F);
+    const int type = tuples.type[q];
+    for (int k = table.offset[type]; k < table.offset[type + 1]; ++k)
+    {
+        Real cn;
+        Real sn;
+        multiple_angle(table.n[k], cosine, sine, cn, sn);
+        const Real phase = two_float::difference_of_products(sn, table.cos_delta[k], cn, table.sin_delta[k]);
+        slope -= table.K[k] * static_cast<float>(table.n[k]) * phase;
+    }
+    const Real torque = slope * (b2_square * b2_inverse);
+    const Real a = torque * (n1_inverse * n1_inverse);
+    const Real b = -(torque * (n2_inverse * n2_inverse));
+    const Real inverse = b2_inverse * b2_inverse;
+    const Real p = dot(b1, b2) * inverse;
+    const Real w = dot(b3, b2) * inverse;
+    DeferredForceAdds<12> adds;
+    const auto project = [&](int d, fixed_t* f, Real u, Real v) {
+        const Real f1 = a * u;
+        const Real f4 = b * v;
+        const Real middle = two_float::difference_of_products(w, f4, p, f1);
+        adds.add(d, f, atom[0], f1, fault);
+        adds.add(3 + d, f, atom[1], middle - f1, fault);
+        adds.add(6 + d, f, atom[2], -middle - f4, fault);
+        adds.add(9 + d, f, atom[3], f4, fault);
+    };
+    project(0, fx, n1.x, n2.x);
+    project(1, fy, n1.y, n2.y);
+    project(2, fz, n1.z, n2.z);
+    adds.check(fault);
+}
+
 template <class T>
 using DevicePtr = std::unique_ptr<T, decltype(&cudaFree)>;
 
@@ -215,6 +308,22 @@ void launch_torsion(const LaunchContext& ctx, bool improper, Law table, Endpoint
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
+template <class Real>
+void launch_torsion_forces(const LaunchContext& ctx, TorsionTerms<Real> table)
+{
+    auto& f = ctx.frame;
+    const auto& d = f.dihedrals;
+    const int count = f.n_dihedrals();
+    if (count == 0)
+        return;
+    const TupleView tuples{d.atomi, d.atomj, d.atomk, d.atoml, d.type};
+    auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
+    torsion_forces_k<Real><<<grid_size(count, kTorsionBlock), kTorsionBlock, 0, stream>>>(
+        f.atoms.x, f.atoms.y, f.atoms.z, f.atoms.fx, f.atoms.fy, f.atoms.fz, f.force_fault, tuples, table,
+        ctx.runtime.host_box, count, d.n_dihedrals, ctx.runtime.opt.enabled);
+    ATV_CUDA_CHECK(cudaGetLastError());
+}
+
 } // namespace
 
 struct PeriodicTorsionSet::State
@@ -227,6 +336,9 @@ struct PeriodicTorsionSet::State
 
     DevicePtr<double> weights{nullptr, cudaFree};
     DevicePtr<ATV::internal::LJ14> pairs{nullptr, cudaFree};
+    // The table again as `TwoFloat`, null where `torsion_k` is used for all.
+    DevicePtr<TwoFloat> two_float_K{nullptr, cudaFree}, two_float_cos{nullptr, cudaFree},
+        two_float_sin{nullptr, cudaFree};
     explicit State(const TorsionTable& table)
         : offset(upload(table.offset)), K(upload(table.K)), n(upload(table.n)), cos_delta(upload(table.cos_delta)),
           sin_delta(upload(table.sin_delta)), active(upload(table.active))
@@ -251,6 +363,37 @@ void PeriodicTorsionSet::build(const BuildContext& ctx)
     internal::require_topology_types(style_, improper ? f.impropers.type : f.dihedrals.type,
                                      improper ? f.n_impropers() : f.n_dihedrals(), table_.n_types());
     state_ = std::make_unique<State>(table_);
+    if constexpr (kPositionCorrection)
+    {
+        // Every other law and every step with energy or virial stays with
+        // `torsion_k`, and so does input outside the range of `TwoFloat`.
+        bool two_float = !improper && endpoint_.weight.empty() && two_float::is_faster();
+        // The amplitudes enter as one sum of products. The largest decides:
+        // what a much smaller one loses is below the last bit of the force,
+        // for example the round-off in converted parameters.
+        double largest = 0;
+        for (const double amplitude : table_.K)
+        {
+            largest = std::max(largest, std::fabs(amplitude));
+            two_float &= std::isfinite(amplitude);
+        }
+        two_float &= largest == 0 || two_float::fits(largest);
+        for (int d = 0; d < 3; ++d)
+            two_float &= two_float::fits(ctx.runtime.host_box.length(d));
+        if (two_float)
+        {
+            const auto narrow = [](const std::vector<double>& values) {
+                std::vector<TwoFloat> split;
+                split.reserve(values.size());
+                for (const double value : values)
+                    split.emplace_back(value);
+                return upload(split);
+            };
+            state_->two_float_K = narrow(table_.K);
+            state_->two_float_cos = narrow(table_.cos_delta);
+            state_->two_float_sin = narrow(table_.sin_delta);
+        }
+    }
     if (!endpoint_.weight.empty())
     {
         state_->weights = upload(endpoint_.weight);
@@ -273,6 +416,17 @@ void PeriodicTorsionSet::compute(const LaunchContext& ctx)
         launch_torsion<true>(ctx, false, table,
                              {state_->weights.get(), state_->pairs.get(), endpoint_.stride, ctx.frame.atoms.type,
                               ctx.frame.atoms.charge, ctx.runtime.units.coulomb_constant()});
+    }
+    else if (state_->two_float_K && ctx.forces_requested && !ctx.energy_requested && !ctx.stress_requested)
+    {
+        with_integration_type(true, [&]<class Real>() {
+            if constexpr (std::is_same_v<Real, TwoFloat>)
+            {
+                launch_torsion_forces<Real>(ctx,
+                                            {table.offset, state_->two_float_K.get(), table.n,
+                                             state_->two_float_cos.get(), state_->two_float_sin.get(), table.active});
+            }
+        });
     }
     else
     {

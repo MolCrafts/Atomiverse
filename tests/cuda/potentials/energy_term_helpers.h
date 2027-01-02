@@ -130,14 +130,16 @@ inline ATV::cpu::Frame chains_frame(int copies = 1)
     return f;
 }
 
-/// Device copy of `chains_frame()` plus a Context carrying its cubic cell.
+/// Device copy of `chains_frame()` plus a Context carrying its cell.
 struct ChainsDeviceInput
 {
     ATV::cuda::Frame frame;
     ATV::cuda::Context context;
     explicit ChainsDeviceInput(const ATV::cpu::Frame& source) : frame(ATV::cpu::to_cuda(source))
     {
-        ATV::cuda::geom_t cell[9] = {kBondedBox, 0, 0, 0, kBondedBox, 0, 0, 0, kBondedBox};
+        ATV::cuda::geom_t cell[9];
+        for (int k = 0; k < 9; ++k)
+            cell[k] = source.box.cell()(k / 3, k % 3);
         context.host_box.assign_cell(cell);
     }
     ~ChainsDeviceInput() { ATV::cuda::destroy(frame); }
@@ -168,7 +170,8 @@ void expect_bonded_term(CpuStyle cpu_style, CudaStyle cuda_style, const ATV::Met
     expect_only_term(host, cpu_frame, term, kParity);
 }
 
-/// Compare a single launch on chains with exactly representable coordinates.
+/// Compare a single launch on chains with exactly representable coordinates,
+/// with energy and virial, and the forces of a launch for forces alone.
 template <class CpuStyle, class CudaStyle>
 void expect_torsion_parity(ATV::cpu::Frame& frame, CpuStyle ref, CudaStyle style,
                            std::initializer_list<const ATV::MetaKey<double>*> terms)
@@ -184,6 +187,15 @@ void expect_torsion_parity(ATV::cpu::Frame& frame, CpuStyle ref, CudaStyle style
     ATV_CUDA_CHECK(cudaDeviceSynchronize());
     cpu::Frame result(frame.nlocal());
     cuda::to_cpu(input.frame, result);
+    ChainsDeviceInput forces_input(frame);
+    cuda::LaunchContext forces_only{forces_input.context, forces_input.frame, 0, 0};
+    forces_only.energy_requested = forces_only.stress_requested = false;
+    ATV_CUDA_CHECK(cudaMemset(forces_input.frame.atoms.fx, 0,
+                              3 * static_cast<std::size_t>(forces_input.frame.capacity()) * sizeof(cuda::fixed_t)));
+    style.launch(forces_only);
+    ATV_CUDA_CHECK(cudaDeviceSynchronize());
+    cpu::Frame forces(frame.nlocal());
+    cuda::to_cpu(forces_input.frame, forces);
     style.destroy({input.context, input.frame});
     for (const auto* term : terms)
     {
@@ -197,11 +209,14 @@ void expect_torsion_parity(ATV::cpu::Frame& frame, CpuStyle ref, CudaStyle style
     for (auto axis : {kAtom_fx, kAtom_fy, kAtom_fz})
     {
         const auto cpu_force = frame.span(axis);
-        const auto gpu_force = result.span(axis);
-        for (int i = 0; i < frame.nlocal(); ++i)
+        for (const auto* gpu : {&result, &forces})
         {
-            EXPECT_NEAR(gpu_force[i], cpu_force[i], std::max(1e-9 * std::abs(cpu_force[i]), force_floor))
-                << "atom " << i;
+            const auto gpu_force = gpu->span(axis);
+            for (int i = 0; i < frame.nlocal(); ++i)
+            {
+                EXPECT_NEAR(gpu_force[i], cpu_force[i], std::max(1e-9 * std::abs(cpu_force[i]), force_floor))
+                    << "atom " << i << (gpu == &forces ? ", forces alone" : "");
+            }
         }
     }
     for (int i = 0; i < 6; ++i)

@@ -86,8 +86,9 @@ struct LJCoulLongKernel
                 double e_lj = sl * (cf.lj3 * rep * r6inv - cf.lj4 * r6inv - cf.offset);
                 if (potential_switch > 0 && r2 > potential_switch * potential_switch && (!tier || tier[entry] == 0))
                 {
-                    ATV::internal::switch_lj_potential(std::sqrt(r2), potential_switch,
-                                                       1 / (cf.cut_lj - potential_switch), e_lj, f_lj);
+                    const double r = std::sqrt(r2);
+                    ATV::internal::switch_lj_potential(r, 1 / r, potential_switch, 1 / (cf.cut_lj - potential_switch),
+                                                       e_lj, f_lj);
                 }
                 fpair += f_lj;
                 epair += e_lj;
