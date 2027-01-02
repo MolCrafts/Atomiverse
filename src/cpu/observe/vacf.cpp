@@ -11,19 +11,8 @@
 namespace ATV
 {
 
-namespace
-{
-double require_positive_dt(double dt)
-{
-    if (!(dt > 0.0))
-        throw std::invalid_argument("VACF: dt (time between captured frames) must be > 0");
-    return dt;
-}
-} // namespace
-
 VACF::VACF(double dt, int resolution, int freq)
-    : dt_(require_positive_dt(dt)), resolution_(resolution), freq_(freq),
-      acc_(cpu::compute::VACF{resolution}.accumulator())
+    : clock_(dt, freq), resolution_(resolution), acc_(cpu::compute::VACF{resolution}.accumulator())
 {
 }
 
@@ -34,14 +23,15 @@ void VACF::on_snapshot(const cpu::FrameSnapshot& snap)
 
     // Snapshot velocity fields are double (widened from StorageReal at capture).
 
-    input_.pack(scratch_, snap.tag, snap.vx, snap.vy, snap.vz, n, snap.step, freq_ > 0 ? freq_ : 1);
-    acc_.push(scratch_, dt_);
+    input_.pack(scratch_, snap.tag, snap.vx, snap.vy, snap.vz, n, snap.step, clock_.stride());
+    acc_.push(scratch_, clock_.interval());
     ++n_frames_;
 }
 
 void VACF::finalize()
 {
     outcome_.evaluate("vacf", [this] {
+        input_.require_uniform_spacing();
         if (n_frames_ <= resolution_)
         {
             throw std::runtime_error(

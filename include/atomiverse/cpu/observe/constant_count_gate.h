@@ -87,6 +87,13 @@ class Outcome
 class CorrelationInput
 {
   public:
+    /// @brief A gap must also invalidate the curve when the driver finalizes a partial series.
+    void require_uniform_spacing() const
+    {
+        if (!uniform_)
+            throw std::runtime_error("correlator snapshots are not equally spaced");
+    }
+
     void pack(std::vector<double>& out, std::span<const std::int64_t> tags, std::span<const double> a,
               std::span<const double> b, std::span<const double> c, int n, BigInt step, int stride)
     {
@@ -94,7 +101,8 @@ class CorrelationInput
         if (tags.size() < count || a.size() < count || b.size() < count || c.size() < count)
             throw std::runtime_error("correlator snapshot lacks tags or captured fields");
         if (ready_ && static_cast<std::int64_t>(step) - last_step_ != stride)
-            throw std::runtime_error("correlator snapshots are not equally spaced");
+            uniform_ = false;
+        require_uniform_spacing();
         order_.resize(count);
         std::iota(order_.begin(), order_.end(), 0);
         std::ranges::sort(order_, [&](int i, int j) { return tags[i] < tags[j]; });
@@ -129,6 +137,7 @@ class CorrelationInput
     std::vector<std::int64_t> tags_;
     std::int64_t last_step_ = 0;
     bool ready_ = false;
+    bool uniform_ = true;
 };
 
 /// @brief A snapshot's cell matrix H as molpy takes it: row-major, widened to

@@ -9,6 +9,7 @@
 #include "atomiverse/cpu/observe/vacf.h"
 
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -50,4 +51,31 @@ TEST(VACF, ConstructorRejectsNonPositiveDtOrMaxLag)
 {
     EXPECT_THROW((ATV::VACF{0.0, 4, 0}), std::invalid_argument);
     EXPECT_THROW((ATV::VACF{1.0, 0, 0}), std::invalid_argument);
+}
+
+TEST(VACF, ConstructorRejectsNonfiniteInterval)
+{
+    EXPECT_THROW(ATV::VACF{std::numeric_limits<double>::infinity()}, std::invalid_argument);
+    EXPECT_THROW(ATV::VACF{std::numeric_limits<double>::quiet_NaN()}, std::invalid_argument);
+}
+
+TEST(VACF, FinalizeRejectsGapAfterEnoughFramesForCurve)
+{
+    ATV::VACF vacf{0.5, 1};
+    const std::vector<std::int64_t> tag{1};
+    const std::vector<double> v{1.0};
+    ATV::cpu::FrameSnapshot snap;
+    snap.n_owned = 1;
+    snap.tag = tag;
+    snap.vx = v;
+    snap.vy = v;
+    snap.vz = v;
+    vacf.on_snapshot(snap);
+    snap.step = 1;
+    vacf.on_snapshot(snap);
+    snap.step = 3;
+    EXPECT_THROW(vacf.on_snapshot(snap), std::runtime_error);
+    vacf.finalize();
+    EXPECT_THROW((void)vacf.curve(), std::runtime_error);
+    EXPECT_THROW((void)vacf.lag_times(), std::runtime_error);
 }
