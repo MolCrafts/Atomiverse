@@ -30,3 +30,14 @@ TEST(CorrelationClock, SetTimestepRejectsNonfiniteProduct)
     EXPECT_THROW(clock.set_timestep(std::numeric_limits<double>::max()), std::invalid_argument);
     EXPECT_THROW(clock.set_timestep(std::numeric_limits<double>::quiet_NaN()), std::invalid_argument);
 }
+
+TEST(CorrelationClock, SetTimestepRejectsAccumulatedRoundingDrift)
+{
+    constexpr double eps = std::numeric_limits<double>::epsilon();
+    CorrelationClock clock{1, 1};
+    clock.set_timestep(1 + 2 * eps);
+    EXPECT_THROW(clock.set_timestep(1 + 4 * eps), std::invalid_argument);
+    EXPECT_EQ(clock.interval(), 1 + 2 * eps);
+    clock.set_timestep(1 - eps);
+    EXPECT_EQ(clock.interval(), 1 - eps);
+}
