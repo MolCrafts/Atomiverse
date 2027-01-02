@@ -16,8 +16,9 @@ namespace ATV::cpu::semiempirical
 using PM3Result = ATV::semiempirical::NDDOResult;
 
 /// @brief PM3 molecular CHNO semiempirical method.
-/// Current envelope: neutral closed-shell molecules, analytic energy/charges/forces.
-/// Unsupported elements, charge, and multiplicity are rejected before solving.
+/// Closed-shell molecules and ions with a positive, even number of valence
+/// electrons and at most two per orbital. Ions use STO-6G overlaps and
+/// rounded electrostatic constants. Neutral molecules use analytic Slater overlaps.
 ///
 /// Same public shape as `AM1`: `calc_energy` / `calc_forces` on a Frame, and `cpu::QmEvaluator` for multiscale couplings (no embedding path).
 /// The self-consistency loop is `NddoMethod`.
@@ -25,8 +26,8 @@ class PM3 : public NddoMethod, public cpu::QmEvaluator
 {
   public:
     /// @brief PM3 for one charge and spin state.
-    /// @param charge Total molecular charge [e].
-    /// @param multiplicity Spin multiplicity 2S+1 (dimensionless).
+    /// @param charge Total molecular charge [e]. Positive removes electrons, negative adds them.
+    /// @param multiplicity Spin multiplicity 2S+1, which must be 1 (singlet).
     explicit PM3(int charge = 0, int multiplicity = 1);
     ~PM3() override;
     PM3(PM3&& other) noexcept(false);

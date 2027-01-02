@@ -13,6 +13,8 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_solver.h"
 
+#include "cpu/semiempirical/qm_molecule_helpers.h"
+
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
 
@@ -34,7 +36,7 @@ cpu::Frame make_h2_frame()
 
 } // namespace
 
-TEST(NDDOSolver, BuildRejectsUnvalidatedChargeAndMultiplicityForMndoPm3)
+TEST(NDDOSolver, BuildChecksSingletOccupationsForMndoPm3)
 {
     cpu::Frame frame = make_h2_frame();
     frame.span(kAtom_x)[1] = .8;
@@ -45,11 +47,68 @@ TEST(NDDOSolver, BuildRejectsUnvalidatedChargeAndMultiplicityForMndoPm3)
         EXPECT_NO_THROW(supported.build(frame));
         EXPECT_EQ(supported.result().method, method);
         EXPECT_FALSE(supported.result().converged);
+        // CH has five valence electrons before applying the signed charge.
+        auto ch = frame;
+        ch.span(kAtom_atomic_number)[0] = 6;
+        for (int charge : {-1, 1})
+        {
+            NDDOSolver ion{method, charge};
+            ASSERT_NO_THROW(ion.build(ch));
+            EXPECT_EQ(ion.system().n_alpha, (5 - charge) / 2);
+            EXPECT_EQ(ion.system().n_beta, ion.system().n_alpha);
+        }
+        NDDOSolver full{method, -2};
+        ASSERT_NO_THROW(full.build(frame));
+        EXPECT_EQ(full.system().n_alpha, 2);
+        EXPECT_EQ(full.system().n_beta, 2);
         NDDOSolver charged{method, /*charge=*/1};
-        EXPECT_THROW(charged.build(frame), std::invalid_argument);
+        atv_test::semiempirical::expect_throw_has<std::invalid_argument>([&] { charged.build(frame); }, {"even"});
+        for (int charge : {2, -4, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()})
+        {
+            SCOPED_TRACE(charge);
+            NDDOSolver invalid{method, charge};
+            atv_test::semiempirical::expect_throw_has<std::invalid_argument>([&] { invalid.build(frame); },
+                                                                             {"capacity"});
+        }
         NDDOSolver triplet{method, 0, /*multiplicity=*/3};
         EXPECT_THROW(triplet.build(frame), std::invalid_argument);
     }
+}
+
+// AmberTools 26.0 SQM 19, sqm -O -i sqm.in -o sqm.out. Singlet, qm_theory
+// and qmcharge below, coordinates in Angstrom, maxcyc=0, tight_p_conv=1,
+// scfconv=1.d-10, itrmax=1000, verbosity=4, printcharges=1. The "QM core -
+// QM core energy" is independent of the density and printed to 1e-8 eV.
+TEST(NDDOSolver, BuildMatchesSqmCoreRepulsionForAmmoniumAndMethanoate)
+{
+    using Method = ATV::semiempirical::SemiEmpiricalMethod;
+    struct Site
+    {
+        int number;
+        StorageReal x, y, z;
+    };
+    const std::vector<Site> ammonium{
+        {7, 0, 0, 0}, {1, .62, .60, .56}, {1, -.59, -.61, .63}, {1, -.62, .54, -.59}, {1, .55, -.58, -.61}};
+    const std::vector<Site> methanoate{{6, 0, 0, 0}, {8, 1.22, .08, .03}, {8, -.61, 1.12, -.04}, {1, -.58, -.94, .08}};
+    const auto check = [](Method method, int charge, const std::vector<Site>& sites, double core_ev) {
+        SCOPED_TRACE(testing::Message() << ATV::semiempirical::nddo_method_name(method) << " charge " << charge);
+        cpu::Frame frame(static_cast<LocalInt>(sites.size()));
+        for (std::size_t i = 0; i < sites.size(); ++i)
+        {
+            frame.span(kAtom_atomic_number)[i] = sites[i].number;
+            frame.span(kAtom_x)[i] = sites[i].x;
+            frame.span(kAtom_y)[i] = sites[i].y;
+            frame.span(kAtom_z)[i] = sites[i].z;
+        }
+        NDDOSolver solver{method, charge};
+        solver.build(frame);
+        EXPECT_EQ(solver.result().iterations, 0);
+        EXPECT_NEAR(solver.state().nuclear_repulsion_ev, core_ev, 1e-8);
+    };
+    check(Method::MNDO, +1, ammonium, 261.15875798);
+    check(Method::MNDO, -1, methanoate, 789.83832006);
+    check(Method::PM3, +1, ammonium, 256.89865135);
+    check(Method::PM3, -1, methanoate, 781.87110478);
 }
 
 TEST(NDDOSolver, ScfPrepareRejectsUnvalidatedElementForMndoPm3)

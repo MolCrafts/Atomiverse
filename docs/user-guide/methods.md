@@ -754,7 +754,10 @@ PM3, DFTB0, GFN0 and GFN1.
 - **NDDO** — `AM1`, `RM1`, `MNDO` and `PM3`, with analytic nuclear forces from
   three-direction Cartesian derivatives of the pair integrals, contracted with
   the converged density. Convergence requires both the density and the energy
-  tolerance.
+  tolerance. For [MNDO and PM3 ions](../tutorial/ch17-semiempirical-am1.md#mndo-and-pm3-ions),
+  set the molecular charge in units of the elementary charge. For example,
+  use `MNDO(charge=1)` for ammonium or `PM3(charge=-1)` for methanoate.
+  Both require a closed-shell singlet. See the [backend limits](../roadmap/semiempirical.md).
 - **DFTB** — `DFTB0` (non-SCC), `DFTB2` (SCC) and `DFTB3` (third order) on the
   shipped Slater-Koster tables for H/C/N/O. [Molecular DFTB0](../tutorial/methods/semiempirical-dftb0.md)
   accepts mio-1-1 (default) and 3ob-3-1 for closed-shell molecules and ions. For insulating cells, see
