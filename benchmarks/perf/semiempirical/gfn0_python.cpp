@@ -7,11 +7,11 @@ namespace
 {
 using namespace atv_perf;
 
-// --size 4: 64 formamides (384 atoms), one CPU thread, 0 K. Warm each
-// driver once, then alternate xtb 6.8.0 --gfn 0 --grad --etemp 0 --acc 1
-// --norestart --json, CPU and CUDA twice. Best wall times on AMD EPYC
-// 9655 were 1.058 s for xtb and 0.337 s for Python Evaluate.run. With
-// GeForce RTX 5090, Evaluate.run took 0.109 s including Frame exchange.
+// --size 4: 64 formamides (384 atoms), one CPU thread, 0 K. xtb 6.8.0
+// --gfn 0 --grad --etemp 0 --acc 1 --norestart --json took 1.058 s (best
+// of two) on an AMD EPYC 9655. Median of five calls after one warm-up:
+// Evaluate.run took 0.242 s on the host of a GeForce RTX 5090 and 0.098 s
+// on that card, including Frame exchange.
 // Compare energy, each EEQ charge and every signed force after each call.
 void formamides(Session& s, const char* device)
 {
