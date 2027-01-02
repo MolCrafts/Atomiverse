@@ -1,5 +1,7 @@
 /// @file src/cpu/semiempirical/dftb2_space_gamma.cpp
 /// @brief Real orbitals of a molecule or of a cell at Gamma.
+#include "dftb2_forces_restricted.h"
+#include "dftb2_forces_spin.h"
 #include "dftb2_workspace.h"
 #include "dftb2_workspace_scf.h"
 
@@ -146,24 +148,16 @@ double DFTB2::Workspace::GammaSpace::band_energy() const
 void DFTB2::Workspace::GammaSpace::prepare_gradient(const ScfPotential& v, ScfTerms terms)
 {
     const int n = w_.basis.orbitals();
-    // H0 and S have no reader left. They hold M and the second spin.
+    // Reuse H0 for dE/dS and S for the beta energy-weighted density.
     auto& m = w_.H0;
     if (occupancy_.unrestricted)
     {
-        auto& wb = w_.S;
-        weighted_density(w_.H, w_.eps, n, active_[0], 1., m, w_.scaled);
-        weighted_density(w_.Hb, w_.eps_beta, n, active_[1], 1., wb, w_.scaled);
-        for (int j = 0; j < n; ++j)
-        {
-            for (int i = 0; i < n; ++i)
-            {
-                m(i, j) = 0.5 * (w_.P(i, j) * (v.alpha[i] + v.alpha[j]) + w_.Pb(i, j) * (v.beta[i] + v.beta[j])) -
-                          m(i, j) - wb(i, j);
-                w_.P(i, j) += w_.Pb(i, j);
-            }
-        }
+        weighted_density(w_.H, w_.eps, n, active_[0], -1., m, w_.scaled);
+        weighted_density(w_.Hb, w_.eps_beta, n, active_[1], 1., w_.S, w_.scaled);
+        internal::dftb2::spin_force_densities(v, terms, w_.P, w_.Pb, m, w_.S);
         return;
     }
+
     double unit = 1.;
     if (w_.filling)
     {
@@ -174,13 +168,7 @@ void DFTB2::Workspace::GammaSpace::prepare_gradient(const ScfPotential& v, ScfTe
     {
         weighted_density(w_.H, w_.eps, n, active_[0], 2., m, w_.scaled);
     }
-    for (int j = 0; j < n; ++j)
-    {
-        for (int i = 0; i < n; ++i)
-            m(i, j) = 0.5 * w_.P(i, j) * (v.alpha[i] + v.alpha[j]) - unit * m(i, j);
-    }
-    for (const auto* term : terms)
-        term->add_overlap_gradient(w_.P, m);
+    internal::dftb2::restricted_overlap_gradient(v, terms, w_.P, m, unit);
 }
 
 void DFTB2::Workspace::GammaSpace::project(const std::array<int, 3>& /*image*/, int ia, int ib, int na, int nb,

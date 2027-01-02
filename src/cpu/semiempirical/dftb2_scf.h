@@ -72,6 +72,11 @@ class ScfTerm
     virtual void add_hamiltonian(const linalg::RealMatrix& /*overlap*/, linalg::RealMatrix& /*h*/) const {}
     /// Its dE/dS at the density @p p.
     virtual void add_overlap_gradient(const linalg::RealMatrix& /*p*/, linalg::RealMatrix& /*m*/) const {}
+    /// For two spins, add both contributions to dE/dS before the densities are combined.
+    virtual void add_spin_overlap_gradient(const linalg::RealMatrix& /*alpha*/, const linalg::RealMatrix& /*beta*/,
+                                           linalg::RealMatrix& /*m*/) const
+    {
+    }
     [[nodiscard]] virtual double energy(const ScfPopulations& in) = 0;
     virtual void add_gradient(const ScfPopulations& /*in*/, const ScfGradient& /*out*/) const {}
 };

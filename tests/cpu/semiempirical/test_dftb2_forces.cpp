@@ -1,6 +1,9 @@
 /// @file tests/cpu/semiempirical/test_dftb2_forces.cpp
 /// @brief Unit tests of the analytic gradient and stress of DFTB2 (src/cpu/semiempirical/dftb2_pairs.h).
 
+#include "../../../src/cpu/semiempirical/dftb2_forces_restricted.h"
+#include "../../../src/cpu/semiempirical/dftb2_forces_spin.h"
+
 #include <array>
 #include <cmath>
 #include <optional>
@@ -18,6 +21,57 @@ using namespace ATV;
 using namespace ATV::cpu::semiempirical;
 
 namespace qm = atv_test::semiempirical;
+
+namespace
+{
+using cpu::linalg::RealMatrix;
+using namespace ATV::cpu::semiempirical::internal::dftb2;
+
+// A single overlap element coupled to total density for a singlet
+// and to magnetization for a spin calculation.
+class OverlapTerm final : public ScfTerm
+{
+  public:
+    [[nodiscard]] double energy(const ScfPopulations& /*in*/) override { return 0.; }
+
+    void add_overlap_gradient(const RealMatrix& p, RealMatrix& m) const override { m(0, 1) += p(0, 1); }
+
+    void add_spin_overlap_gradient(const RealMatrix& alpha, const RealMatrix& beta, RealMatrix& m) const override
+    {
+        m(0, 1) += alpha(0, 1) - beta(0, 1);
+    }
+};
+
+TEST(Dftb2Forces, RestrictedOverlapGradientAddsTermAfterEnergyConversion)
+{
+    OverlapTerm term;
+    std::array<ScfTerm*, 1> terms{&term};
+    std::array shift{1., 3.};
+    const RealMatrix p{{1., .5}, {.5, 1.}};
+    RealMatrix m{{0., .25}, {.25, 0.}};
+    restricted_overlap_gradient({shift, {}}, terms, p, m, 8.);
+    // The site shift contributes 1 eV, Pulay -2 eV and the term 0.5 eV.
+    EXPECT_DOUBLE_EQ(m(0, 1), -0.5);
+    EXPECT_DOUBLE_EQ(m(1, 0), -1.);
+}
+
+TEST(Dftb2Forces, SpinForceDensitiesApplyTermsBeforeCombiningSpins)
+{
+    OverlapTerm term;
+    std::array<ScfTerm*, 1> terms{&term};
+    std::array va{1., 3.};
+    std::array vb{-1., -5.};
+    RealMatrix alpha{{1., .5}, {.5, 1.}};
+    const RealMatrix beta{{1., .25}, {.25, 1.}};
+    RealMatrix m{{0., -2.}, {-2., 0.}};
+    const RealMatrix wb{{0., 1.}, {1., 0.}};
+    spin_force_densities({va, vb}, terms, alpha, beta, m, wb);
+    // The shifts contribute 1 - 0.75 eV, Pulay -3 eV and the term 0.25 eV.
+    EXPECT_DOUBLE_EQ(m(0, 1), -2.5);
+    EXPECT_DOUBLE_EQ(m(1, 0), -2.75);
+    EXPECT_DOUBLE_EQ(alpha(0, 1), .75);
+}
+} // namespace
 
 TEST(DFTB2, ForcesUsesOnlyCentralPairsForClusters)
 {
