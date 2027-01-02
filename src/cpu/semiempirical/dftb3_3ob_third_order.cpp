@@ -14,6 +14,7 @@ void DFTB3::set_third_order(DftbThirdOrder order)
     {
         third_order_ = order;
         workspace_.reset();
+        clear_results_();
     }
 }
 } // namespace ATV::cpu::semiempirical

@@ -70,7 +70,8 @@ inline constexpr StewartRow kStewart[] = {
      2,
      {0.9185846715, 0.2920461109, 0.1187568890, 0.05286755896},
      {0.05799057705, 0.3045581349, 0.5601358038, 0.2432423313}},
-    // Pietro et al. STO-6G fits for 4sp and 5sp (1980, 1981), Stewart STO-4G for d.
+    // Pietro et al., Inorg. Chem. 19, 2225 (1980) and 20, 3650 (1981) give the STO-6G fits.
+    // The 4s/4p and 5s/5p pairs share exponents at unit zeta. The d shells use Stewart fits.
     {4,
      4,
      0,

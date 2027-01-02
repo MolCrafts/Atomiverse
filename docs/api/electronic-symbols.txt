@@ -231,6 +231,7 @@
 ::: ATV::cpu::semiempirical::DFTB0
 ::: ATV::cpu::semiempirical::DFTB2
 ::: ATV::cpu::semiempirical::DFTB2::bands
+::: ATV::cpu::semiempirical::DFTB2::charge_derivatives
 ::: ATV::cpu::semiempirical::DFTB2::last_cm5_charges
 ::: ATV::cpu::semiempirical::DFTB2::last_shell_populations
 ::: ATV::cpu::semiempirical::DFTB2::electric_field
@@ -248,7 +249,10 @@
 ::: ATV::cpu::semiempirical::DFTB3::set_dispersion
 ::: ATV::cpu::semiempirical::DFTB3::calc_stress
 ::: ATV::cpu::semiempirical::DFTB3::set_third_order
+::: ATV::cpu::semiempirical::DFTB3::last_homo_lumo_gap
 ::: ATV::cpu::semiempirical::DFTB3::last_mulliken_spin
+::: ATV::cpu::semiempirical::DFTB3::last_occupations
+::: ATV::cpu::semiempirical::DFTB3::last_orbital_energies
 ::: ATV::cpu::semiempirical::DFTB3::multiplicity
 ::: ATV::cpu::semiempirical::DFTB3::set_spin
 ::: ATV::cpu::semiempirical::DFTB3::shell_resolved_spin

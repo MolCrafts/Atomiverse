@@ -241,6 +241,48 @@ inline constexpr Gfn1Element kGfn1Elements[] = {
      7,
      9,
      0.321944 * 0.1},
+    // B: 2s + 2p.
+    {5,
+     2,
+     {0, 1},
+     {2, 2},
+     {6, 6},
+     {-12.497913 * kXtbEvInHartree, -7.604923 * kXtbEvInHartree},
+     {1.667617, 1.495078},
+     {-0.07088823, 0.00655877},
+     {2, 1},
+     {1, 1.0165643},
+     {true, true},
+     0.340530,
+     0.13,
+     4.458376,
+     1.093544,
+     2.04,
+     0.84,
+     3,
+     4,
+     0.0,
+     {0, 0}}, // B has no coordination shift on either level.
+    // Si: 3s + 3p + 3d. The empty 3d shell uses valence scaling.
+    {14,
+     3,
+     {0, 1, 2},
+     {3, 3, 3},
+     {6, 6, 4},
+     {-14.506128 * kXtbEvInHartree, -7.557337 * kXtbEvInHartree, -2.508113 * kXtbEvInHartree},
+     {1.521960, 1.609138, 1.168971},
+     {-0.14201582, -0.03893343, 0.25499221},
+     {2, 2, 0},
+     {1, 0.4074166, 1},
+     {true, true, true},
+     0.438331,
+     0.15,
+     16.898359,
+     0.948165,
+     1.90,
+     1.14,
+     4,
+     9},
 };
 
 /// @brief Global GFN1 Hamiltonian / D3 / repulsion numbers.
@@ -250,8 +292,19 @@ inline constexpr double kGfn1Kd = 2.00;
 inline constexpr double kGfn1Ksp = 2.08;
 inline constexpr double kGfn1Kdiff = 2.85;      ///< Polarization-shell k.
 inline constexpr double kGfn1KEn = -7.0e-3;     ///< Electronegativity scale.
-inline constexpr double kGfn1KHH = 0.96;        ///< H–H pair k.
-inline constexpr double kGfn1KNH = 1.04;        ///< N–H pair k.
+/// @brief Non-unit valence pair factors, indexed by increasing atomic number.
+struct Gfn1Pair
+{
+    int first, second;
+    double scale;
+};
+inline constexpr Gfn1Pair kGfn1Pairs[] = {
+    {1, 1, 0.96},
+    {1, 5, 0.95},
+    {1, 7, 1.04},
+    {5, 15, 0.97},
+    {7, 14, 1.01},
+};
 inline constexpr double kGfn1GExp = 2.0;        ///< Klopman–Ohno exponent.
 inline constexpr double kGfn1RepKExp = 1.5;     ///< Repulsion R^kexp.
 inline constexpr double kGfn1D3s6 = 1.0;

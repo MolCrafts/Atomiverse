@@ -20,6 +20,26 @@ import atomiverse as atv
 from _semiempirical import _assert_gfn1_empty, _gfn_frame, _make_ch4_frame, _make_h2_frame, _make_water_frame
 
 
+@pytest.mark.parametrize("z, charge", [(5, 0), (14, 1)], ids=["BH", "SiH+"])
+def test_gfn1_boron_silicon_frame(z, charge):
+    frame = _gfn_frame([z, 1], np.array([[0.0, 0.0, 0.0], [1.32, 0.06, -0.03]]))
+    method = atv.semiempirical.GFN1(charge=charge, electronic_temperature=300)
+    forces = method.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    assert frame.meta["energy"] == method.last_energy()
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+    assert frame["atoms"]["charge"].sum() == pytest.approx(charge, abs=1e-9, rel=0)
+    for model in (atv.semiempirical.ALPB, atv.semiempirical.GBSA):
+        method.set_solvation(model("water"))
+        with pytest.raises(ValueError, match="no solvent parameters for this element"):
+            method.calc_energy(frame)
+        _assert_gfn1_empty(method)
+
+    lattice = atv.semiempirical.GFN1(boundary=atv.semiempirical.DftbBoundary.lattice)
+    with pytest.raises(ValueError, match="cluster boundary"):
+        lattice.calc_energy(frame)
+
+
 def test_gfn1_molecular_dipole():
     method = atv.semiempirical.GFN1()
     lattice = atv.semiempirical.GFN1(boundary=atv.semiempirical.DftbBoundary.lattice)

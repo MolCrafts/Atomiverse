@@ -14,6 +14,45 @@ using namespace atv_test::semiempirical::dftb3;
 
 namespace qm = atv_test::semiempirical;
 
+// DFTB+ 26.1 results.tag, isolated 3ob-3-1 H(s) O(sp), 0 K, SCC 1e-10 e,
+// ThirdOrderFull, DampXH 4, H/O derivatives -0.1857/-0.1575 Ha. One shift
+// with the negative of gross_atomic_charges [e]. Compare eigenvalues
+// (27.211386245988 eV/Ha) and filling [e] for both eight-electron molecules.
+// Coordinates in Å times 1.8897261245650618 for Bohr input.
+TEST(Dftb3Density, CopyOrbitalEnergiesIncludesVirtualLevelsOfWaterAndHydroxide)
+{
+    auto check = [](cpu::Frame& frame, int charge, const std::vector<double>& excess,
+                    const std::vector<double>& reference_ev) {
+        SCOPED_TRACE(charge);
+        const DFTB3 method(DftbSkSet::ThreeOb, charge);
+        cpu::semiempirical::internal::Dftb3Density density(frame, method, false);
+        density.prepare_geometry(frame, method, basis_data::k3obHubbardDerivsHa);
+        density.shift(excess);
+        density.diagonalize();
+        std::vector<double> levels;
+        const auto gap = density.copy_orbital_energies(levels);
+        const auto filling = density.occupations();
+        ASSERT_EQ(levels.size(), reference_ev.size());
+        ASSERT_EQ(filling.size(), levels.size());
+        for (std::size_t i = 0; i < levels.size(); ++i)
+        {
+            EXPECT_NEAR(levels[i], reference_ev[i], 1e-5) << "orbital " << i;
+            EXPECT_NEAR(filling[i], i < 4 ? 2. : 0., 1e-6) << "orbital " << i;
+        }
+        ASSERT_TRUE(gap);
+        EXPECT_NEAR(*gap, reference_ev[4] - reference_ev[3], 1e-5);
+    };
+    // O at the origin, H at (.96, 0, 0) and (-.24, .93, 0) Å.
+    auto water = qm::make_water();
+    check(water, 0, {.708592705569579, -.354333528923179, -.354259176646397},
+          {-23.71511947932277, -11.566215176119101, -9.346752110359377, -7.973224647418237, 10.574903596670557,
+           16.04263381024633});
+    auto hydroxide = qm::make_h2(.97);
+    hydroxide.span(kAtom_atomic_number)[0] = 8;
+    check(hydroxide, -1, {1.38404103894618, -.384041038946176},
+          {-13.671433614258664, -.4996378688688927, 1.712403012003875, 1.7124030120038776, 22.44642271859464});
+}
+
 // DFTB+ 26.1 results.tag, isolated 3ob-3-1 H(s) O(sp), ThirdOrderFull,
 // DampXH 4, H/O derivatives -0.1857/-0.1575 Ha, SCC 1e-10 e, Fermi k_B T in Ha.
 // One density update from the reference gross charges. Units as for the mesh pins.

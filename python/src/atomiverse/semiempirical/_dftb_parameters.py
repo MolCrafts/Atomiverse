@@ -40,8 +40,8 @@ KPointList = _cpp.KPointList
 DftbSpinConstant = _cpp.DftbSpinConstant
 
 #: Published PBE collinear spin-constant table [Ha] (Köhler).
-#: Give it to ``DFTB2.set_spin`` for an open-shell solve; never applied
-#: silently.
+#: Give it to ``DFTB2.set_spin`` or ``DFTB3.set_spin`` for open shells or
+#: triplet response. The table is used only when supplied.
 kDftbSpinConstantsPbeHa = _cpp.kDftbSpinConstantsPbeHa
 
 #: LDA-functional collinear spin constants [Ha]. Not a default.

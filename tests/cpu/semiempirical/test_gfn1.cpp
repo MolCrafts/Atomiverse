@@ -347,7 +347,7 @@ TEST(GFN1, LaunchRejectsUnsupportedElement)
     cpu::Context ctx;
     g.build({ctx, frame});
     qm::expect_throw_has<std::runtime_error>([&] { g.launch({ctx, frame, 0, 0}); },
-                                             {"unsupported element Z=36", "H/C/N/O/F/P/S/Cl/Br/I"});
+                                             {"unsupported element Z=36", "H/B/C/N/O/F/Si/P/S/Cl/Br/I"});
 }
 
 TEST(GFN1, LaunchRejectsHalogensOnLattice)

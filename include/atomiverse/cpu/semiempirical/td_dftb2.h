@@ -25,10 +25,8 @@ namespace ATV::cpu::semiempirical
 /// - `triplet`: magnetization channel, on-site kernel
 ///   \(K^{T}_{ia,jb}=\sum_{A}q^{ia}_A W_A q^{jb}_A\). \(W_A\) [eV] is the
 ///   highest-occupied atomic orbital (HOAO) diagonal of
-///   `DFTB2::spin_w_ha` (H \(W_{ss}\), C/N/O \(W_{pp}\)) converted Ha→eV;
-///   `spin_w_ha` itself is [Ha] (atomic units — NOT eV) and must be set or
-///   `DFTB2::td_casida` throws. Same collapse as collinear ground-state
-///   `launch()`.
+///   the spin constants (H \(W_{ss}\), C/N/O \(W_{pp}\)) converted Ha→eV.
+///   Supply them in Ha with `DFTB2::set_spin` or `DFTB3::set_spin`.
 enum class TdDftbChannel
 {
     singlet,

@@ -1,9 +1,10 @@
 # Linear-response TD-DFTB (Casida)
 
 Use `DFTB2.td_casida` to compute vertical excitations of a closed-shell
-molecule or a periodic insulator. Use `DFTB3.td_casida` for singlets of an
-isolated 3ob molecule. Each call converges a fresh restricted SCC ground state and leaves
-the input Frame unchanged. Set `frame.meta["units_style"]` to `"electronic"`
+molecule or a periodic insulator. Use `DFTB3.td_casida` for singlets and
+triplets of an isolated 3ob molecule. Each call converges a fresh
+restricted SCC ground state and leaves the input Frame unchanged.
+Set `frame.meta["units_style"]` to `"electronic"`
 for positions and box lengths in Å or `"electron"` for bohr. If the field is
 absent, lengths default to Å. Excitation energies are always in eV.
 See the [roadmap](../../roadmap/semiempirical.md)
@@ -66,7 +67,7 @@ The defaults use all orbitals and full coupling (λ = 1). Use positive window
 sizes to retain the highest occupied and lowest virtual orbitals. The last
 call above isolates the HOMO–LUMO pair and switches off coupling (λ = 0).
 
-## Third-order singlets
+## Third-order singlets and triplets {#third-order-singlets}
 
 Use the water Frame above with the published 3ob-3-1 Hubbard derivatives.
 The cluster must have a neutral, closed-shell, gapped H/C/N/O reference.
@@ -80,7 +81,17 @@ third.set_convergence(1e-12)
 third.set_max_iter(300)
 states = third.td_casida(frame, 3)
 print(states.energy_ev, states.oscillator_strength)
+third.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa)
+triplets = third.td_casida(frame, 3, channel=atv.semiempirical.TdDftbChannel.triplet)
+print(triplets.energy_ev, triplets.oscillator_strength)
 ```
+
+Keep the ground-state multiplicity at one. The default channel is
+`TdDftbChannel.singlet`. For triplets, supply spin constants in Hartree
+for every element. The atomic kernel uses the outer-shell diagonal
+(H s, C/N/O p) of the table. Shell-resolved spin is for open-shell
+ground states. Triplet dipoles and oscillator strengths vanish because
+an electric dipole cannot change spin.
 
 All occupied–virtual pairs contribute by default. Use `n_occ_window` and
 `n_virt_window` to stay within 512 pairs. Truncating the orbital space
@@ -105,6 +116,12 @@ pass over the SCC pairs. With orbital gaps \(D\) and
 \(\Omega=D^2+4XFX^\mathsf{T}\) because \(A-B=D\) and
 \(A+B=D+4QFQ^\mathsf{T}\). Setting all derivatives to zero recovers
 \(F=\gamma\) with the selected [damping](semiempirical-dftb3.md).
+
+The triplet matrix uses the same third-order orbitals, gaps and
+transition charges. In place of \(F\), use the diagonal matrix of
+atomic spin constants \(W_A\) in eV. The cubic energy depends only
+on total charge, which stays fixed under opposite changes to the
+two spin populations.
 
 ## Vertical excitations in a periodic chain
 
@@ -274,11 +291,21 @@ an analytic check of the coupling. Stretching the bond lowers the singlet
 excitation. These comparisons test the minimal basis model. It cannot
 describe Rydberg states accurately.
 
+For water and formaldehyde, the three lowest 3ob triplets agree with
+DFTB+ 26.1 within 0.0001 eV. That release rejects `ThirdOrderFull` and
+`Casida` together. At the converged 3ob charges, subtract the second-order
+Hamiltonian from the third-order one. Apply the diagonal differences as
+fixed atomic potentials in the second-order Casida calculation. This
+restores the third-order orbitals without changing the spin kernel.
+The orbital energies agree within 2e-14 Ha and the gross charges within
+2e-13 e. The same procedure would miss the cubic charge curvature for
+singlets.
+
 ### Limitations
 
 - Both methods require a closed shell at zero electronic temperature.
   DFTB2 uses `MioSketch`. Mesh response requires an insulating lattice
-  without a Hubbard correction. DFTB3 covers singlets of neutral 3ob molecules.
+  without a Hubbard correction. DFTB3 requires a neutral 3ob molecule.
 - Each requested Casida eigenvalue \(\omega^2\) must be strictly positive.
   A zero mode or an imaginary excitation raises `RuntimeError` in both
   methods, including DFTB2 at Γ. At zero energy the singlet transition

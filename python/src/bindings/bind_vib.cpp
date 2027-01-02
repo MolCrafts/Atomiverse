@@ -492,7 +492,7 @@ void bind_vib(nb::module_& m)
                 "five SCF settings: the object you pass keeps its own state, "
                 "so its last_result() is NOT populated by this run.");
     hessian.def("set_evaluator", &VibHandle::set_evaluator_ipea, nb::arg("comp"),
-                "Differentiate analytic IPEA forces for open- or closed-shell H/C/N/O/F/P/S/Cl "
+                "Differentiate analytic IPEA forces for open- or closed-shell H/B/C/N/O/F/Si/P/S/Cl/Br/I "
                 "molecules. Copies charge, multiplicity and SCC controls into "
                 "a fresh evaluator with forces enabled and VIP/VEA disabled. "
                 "Leaves the supplied method and its results unchanged.");

@@ -119,6 +119,16 @@ choose the solvent before the driver builds the method and register a full
 neighbor list spanning the molecule. See the GFN1 ALPB row in the
 [backend roadmap](../../roadmap/semiempirical.md#3-extended-tight-binding-xtb).
 
+## Boron and silicon in vacuum
+
+Use atomic numbers 5 for B and 14 for Si in the Frame. Keep the default
+cluster boundary and vacuum. A neutral B atom contributes three electrons
+in 2s and 2p with populations \((2,1)\). A neutral Si atom contributes four
+electrons in 3s, 3p and 3d with populations \((2,2,0)\). The five empty
+3d orbitals allow polarization and use the same scaling as those of P and S.
+At 300 K, call `atv.semiempirical.GFN1(electronic_temperature=300)` and
+use `calc_forces(frame)` for both the energy and forces.
+
 ## Fluorine and chlorine in vacuum
 
 Each F or Cl atom contributes seven valence electrons. F has four spatial
@@ -192,7 +202,7 @@ In a driver, register a full list spanning the molecule.
 ## Electronic temperature
 
 Use `cpu::semiempirical::GFN1{charge, multiplicity, electronic_temperature}`
-for an isolated H/C/N/O/F/P/S/Cl/Br/I molecule in vacuum. The defaults are 0, 1 and
+for an isolated molecule in vacuum. The defaults are 0, 1 and
 0 K. The temperature must be finite and nonnegative. At or below 0.1 K the
 occupations are integers. Above that threshold the chemical
 potential adjusts at every SCC iteration to conserve electron count.
@@ -391,7 +401,7 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}} + E_{
 1. **Basis / overlap.** Per-element STO-\(n\)G primitives
    (Stewart and Pietro coefficients). H: 1s (4G, valence) + 2s (3G,
    polarization, Gram–Schmidt against 1s), i.e. hydrogen is double-ζ.
-   C/N/O/F use 2s and 2p (6G). P/S/Cl use 3s and 3p (6G) and 3d (4G).
+   B/C/N/O/F use 2s and 2p (6G). Si/P/S/Cl use 3s and 3p (6G) and 3d (4G).
    Br and I use the same contraction sizes for shells 4 and 5, respectively.
    For a Gaussian pair with exponents \(a,b\), let \(v=1/[2(a+b)]\).
    The angular average of two solid harmonics at the product centre is
@@ -403,6 +413,7 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}} + E_{
    overlap gradient with the same primitive screening.
 2. **EHT \(H^0\).** On-site \(h_l - k_{\mathrm{CN},l}\,\mathrm{CN}_A\) with D3
    exponential coordination numbers (Pyykkö \(r_{\mathrm{cov}}\), \(k_1=16\)).
+   Both B levels have zero coordination shift.
    Off-site
    \[
    H^0_{\mu\nu}
@@ -412,9 +423,10 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}} + E_{
        S_{\mu\nu},
    \]
    \(k_{\mu\nu}\) from \(k_s=1.85\), \(k_p=2.25\), \(k_d=2.00\), \(k_{sp}=2.08\),
-   \(k_{\mathrm{diff}}=2.85\) (polarization), pair scales \(k_{\mathrm{HH}}=0.96\),
-   \(k_{\mathrm{NH}}=1.04\), and \(k_{\mathrm{EN}}=-7\times10^{-3}\) on
-   \((\Delta\chi)^2\). Mixed pairs with d use the arithmetic mean of
+   \(k_{\mathrm{diff}}=2.85\) (polarization) and \(k_{\mathrm{EN}}=-7\times10^{-3}\) on
+   \((\Delta\chi)^2\). The valence pair factors are 0.96 for H-H,
+   0.95 for B-H, 1.04 for N-H, 0.97 for B-P and 1.01 for Si-N.
+   Mixed pairs with d use the arithmetic mean of
    the shell factors, including \(k_{\mathrm{diff}}\) for hydrogen 2s.
 3. **SCC.** Shell charges \(q_i = n_i^0 - n_i\) (Mulliken). Klopman–Ohno
    \(\gamma_{ij}\) with \(g_{\exp}=2\) and harmonic-mean shell hardness.
@@ -436,13 +448,13 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}} + E_{
 
 Parameter path: static tables → D3 exponential CN → shifted atomic levels
 \(\varepsilon_{A\ell}\) → \(H/S\) → generalized eigen → Mulliken shell \(q\) →
-Anderson SCC → repulsion/D3 → \(E/F\), with static H/C/N/O/F/P/S/Cl/Br/I tables in
+Anderson SCC → repulsion/D3 → \(E/F\), with static parameters in
 `basis_data/gfn1_tables.h`. Unsupported \(Z\) throws.
 
 | Path | Role |
 | ---- | ---- |
 | `gfn1.h` | Public `GFN1` |
-| `basis_data/gfn1_tables.h` | Static GFN1 H/C/N/O/F/P/S/Cl/Br/I rows + global scales |
+| `basis_data/gfn1_tables.h` | GFN1 element rows, pair factors and global scales |
 | `src/cpu/semiempirical/gfn1.cpp`, `gfn1_build.cpp` | Model selection and workspace setup |
 | `src/cpu/semiempirical/gfn1_scc.cpp`, `gfn1_geometry.cpp` | Shell shifts, energy and analytic forces |
 | `basis_data/gfn1_gbsa.h`, `src/cpu/semiempirical/gfn_born.cpp` | GBSA fits, Born radii and solvent-accessible surfaces |
@@ -481,8 +493,8 @@ Build with `ATV_BUILD_SEMIEMPIRICAL`, and `ATV_BUILD_EVALUATE` for
 
 ## Limitations
 
-- Vacuum clusters accept H, C, N, O, F, P, S, Cl, Br and I. Lattice and solvent
-  calculations accept H, C, N, O, P and S.
+- Vacuum clusters accept H, B, C, N, O, F, Si, P, S, Cl, Br and I.
+  Lattice and solvent calculations accept H, C, N, O, P and S.
 - CUDA requires a singlet.
 - Only Br and I have fitted halogen-bond donor terms in this set.
 - No CPCM-X/ddCOSMO, spin polarization or sTDA. GFN-FF is

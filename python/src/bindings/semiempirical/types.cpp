@@ -41,6 +41,11 @@ void bind_semiempirical_types(nb::module_& m)
 
     bind_energy_result(m);
 
+    using cpu::semiempirical::TdDftbChannel;
+    nb::enum_<TdDftbChannel>(m, "TdDftbChannel", "Closed-shell TD-DFTB spin symmetry.")
+        .value("singlet", TdDftbChannel::singlet)
+        .value("triplet", TdDftbChannel::triplet);
+
     nb::enum_<DftbBoundary>(m, "DftbBoundary",
                             "Cluster or lattice Hamiltonian — an isolated molecule or a "
                             "supercell. These are DIFFERENT Hamiltonians, not an approximation of "
@@ -87,7 +92,7 @@ void bind_semiempirical_types(nb::module_& m)
     nb::class_<DftbSpinConstant>(m, "DftbSpinConstant",
                                  "One element's shell-resolved collinear spin constants W^A_ll' "
                                  "[Hartree], in the order (w_ss, w_sp, w_ps, w_pp). Give a table of "
-                                 "these to DFTB2.set_spin; the published PBE set is "
+                                 "these to DFTB2.set_spin or DFTB3.set_spin. The published PBE set is "
                                  "kDftbSpinConstantsPbeHa.")
         .def(
             "__init__",

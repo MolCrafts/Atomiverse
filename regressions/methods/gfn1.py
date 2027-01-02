@@ -3,14 +3,34 @@
 from __future__ import annotations
 
 import atomiverse as atv
+import numpy as np
 from model import _ISOLATED, _SQM, FORCE, STRESS, SYMMETRY, Case, Method, energy_only, evaluator
 from systems import (
+    System,
     bromoiodomethane_water,
     chlorofluoromethane_gfn1,
     phosphine_sulfide,
     water,
     water_box,
 )
+
+
+def _silylborane():
+    """Distorted H2B-SiH3 in Angstrom."""
+    return System(
+        np.array([5, 14, 1, 1, 1, 1, 1]),
+        np.array(
+            [
+                [0.0, 0.0, 0.0],
+                [0.03, -0.04, 2.01],
+                [1.05, 0.03, -0.58],
+                [-1.0, -0.04, -0.64],
+                [0.07, 1.41, 2.52],
+                [1.23, -0.71, 2.49],
+                [-1.19, -0.69, 2.46],
+            ]
+        ),
+    )
 
 
 class Gfn1Dipole(Case):
@@ -55,6 +75,7 @@ def _gfn1_gap(frame):
 METHODS = [
     Method("gfn1", water, evaluator(lambda: atv.semiempirical.GFN1()), _ISOLATED, (_SQM,)),
     Method("gfn1-alpb", water, evaluator(_gfn1_alpb), frozenset({FORCE}), (_SQM,)),
+    Method("gfn1-b-si", _silylborane, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn1-br-i", bromoiodomethane_water, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn1-f-cl", chlorofluoromethane_gfn1, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn1-field", water, evaluator(gfn1_field), frozenset({FORCE}), (_SQM,)),

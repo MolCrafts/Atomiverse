@@ -108,6 +108,7 @@ semiempirical.dftb2,semiempirical/dftb2-scc
 semiempirical.dftb2-electrostatic-potential,semiempirical/dftb2-molecular-electrostatic-potential
 semiempirical.dftb2-bands,semiempirical/dftb2-fixed-density-band-path
 semiempirical.dftb2-fll-fermi,semiempirical/fermi-filling-with-molecular-orbital-dftb-u
+semiempirical.dftb2-charge-derivatives,semiempirical/dftb2-molecular-gross-charge-derivatives
 semiempirical.dftb2-hubbard,semiempirical/dftb-u-γ-point-cell-stress
 semiempirical.dftb2-periodic,semiempirical/γ-point-periodic-dftb2
 semiempirical.dftb2-sk-import,semiempirical/dftb2-molecular-skf-import
@@ -134,6 +135,7 @@ semiempirical.gfn1,semiempirical/gfn1
 semiempirical.gfn1-alpb,semiempirical/gfn1-alpb
 semiempirical.gfn1-br-i,semiempirical/gfn1-molecular-bromine-and-iodine
 semiempirical.gfn1-dipole,semiempirical/gfn1-molecular-dipole
+semiempirical.gfn1-b-si,semiempirical/gfn1-molecular-boron-and-silicon
 semiempirical.gfn1-f-cl,semiempirical/gfn1
 semiempirical.gfn1-gbsa,semiempirical/gfn1-gbsa
 semiempirical.gfn1-periodic,semiempirical/gfn1-periodic
@@ -187,7 +189,9 @@ minimizer.polak-ribiere,optimization/polak-ribière-cg
 scf.g0w0-linearized-gap,excited-states/g0w0-spectral
 semiempirical.dftb3-fermi,semiempirical/dftb3-molecular-fermi-filling
 semiempirical.dftb3-fractional,semiempirical/dftb3-γ-h-dampxh
+semiempirical.dftb3-ion-fermi,semiempirical/dftb3-fermi-filling-of-molecular-ions
 semiempirical.dftb3-k-stress,semiempirical/dftb3-k-point-stress
+semiempirical.dftb3-reuse,semiempirical/dftb3-result-invalidation
 semiempirical.dftb3-stress,semiempirical/dftb3-gamma-stress
 semiempirical.dftb3-undamped,semiempirical/dftb3-γ-h-dampxh
 scf.open-casscf,post-hf/casscf
@@ -302,6 +306,7 @@ scf.hubbard-dmet,multiscale/fde-dmet-pbe-embedding
 md.continuum-contact,multiscale/static-coupling-heat-exchange-moving-contact
 potentials.continuum-contact,multiscale/static-coupling-heat-exchange-moving-contact
 semiempirical.td-dftb3,semiempirical/td-dftb
+semiempirical.td-dftb3-triplet,semiempirical/td-dftb
 scf.wb97m,dft/ωb97m-v-ωb97m-no-vv10
 scf.wb97m-cation,dft/ωb97m-v-ωb97m-no-vv10
 scf.wb97m-triplet,dft/ωb97m-v-ωb97m-no-vv10
@@ -456,8 +461,8 @@ semiempirical.dftb2-gbsa,semiempirical/dftb2-molecular-gbsa
 semiempirical.dftb2-shell-scc,semiempirical/molecular-shell-resolved-scc
 semiempirical.dftb2-onsite,semiempirical/on-site-correction
 semiempirical.dftb2-onsite-fermi,semiempirical/on-site-correction
-semiempirical.dftb2-onsite-spin,semiempirical/spin-polarized-molecular-dftb2-on-site-correction
 semiempirical.dftb2-onsite-gamma,semiempirical/dftb2-on-site-correction-at-gamma
+semiempirical.dftb2-onsite-spin,semiempirical/spin-polarized-molecular-dftb2-on-site-correction
 semiempirical.lc-dftb,semiempirical/molecular-lc-dftb
 semiempirical.lc-dftb-forces,semiempirical/molecular-lc-dftb-forces
 potentials.angle-cosine-shift-exp,force-fields/exponentially-shifted-cosine-angle-cosine-shift-exp
@@ -486,6 +491,9 @@ potentials.improper-squared-distance-harmonic,force-fields/squared-distance-harm
 md.qeq-shielded,force-fields/shielded-qeq-for-neutral-reaxff-charges
 potentials.dihedral-spherical,force-fields/spherical-coupled-torsions
 semiempirical.ipea-b-si,semiempirical/ipea-xtb-boron-and-silicon
+semiempirical.ipea-br-i,semiempirical/ipea-xtb-bromine-and-iodine
+semiempirical.ipea-br-i-ch3br,semiempirical/ipea-xtb-bromine-and-iodine
+semiempirical.ipea-br-i-ch3i,semiempirical/ipea-xtb-bromine-and-iodine
 semiempirical.ipea-f-cl,semiempirical/ipea-xtb-fluorine-and-chlorine
 semiempirical.ipea-f-cl-ch3cl,semiempirical/ipea-xtb-fluorine-and-chlorine
 semiempirical.ipea-f-cl-ch3f,semiempirical/ipea-xtb-fluorine-and-chlorine
@@ -523,6 +531,7 @@ potentials.bond-harmonic-shift,force-fields/shifted-harmonic-bonds-with-optional
 potentials.bond-harmonic-shift-cut,force-fields/shifted-harmonic-bonds-with-optional-truncation
 semiempirical.dftb3-kmesh,semiempirical/multi-k-periodic-dftb3
 semiempirical.dftb3-periodic-fermi,semiempirical/dftb3-periodic-fermi-filling
+semiempirical.dftb3-molecular-orbitals,semiempirical/dftb3-molecular-orbitals
 semiempirical.dftb3-spin,semiempirical/molecular-3ob-spin-dftb3
 potentials.improper-inversion-harmonic,force-fields/harmonic-inversion-improper
 scf.ccsd-t-gradient,post-hf/ccsd-t-gradient-ccsd-hessian

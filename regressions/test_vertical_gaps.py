@@ -18,7 +18,12 @@ class MethylHalide(Case):
     needs = ("ATV_BUILD_SEMIEMPIRICAL",)
 
 
-ROWS = [MethylHalide("ipea-f-cl-ch3f", 9, 1.39), MethylHalide("ipea-f-cl-ch3cl", 17, 1.83)]
+ROWS = [
+    MethylHalide("ipea-f-cl-ch3f", 9, 1.39),
+    MethylHalide("ipea-f-cl-ch3cl", 17, 1.83),
+    MethylHalide("ipea-br-i-ch3br", 35, 1.94),
+    MethylHalide("ipea-br-i-ch3i", 53, 2.14),
+]
 
 
 @cases("row", ROWS)

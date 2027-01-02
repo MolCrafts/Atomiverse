@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/ipea.h
-/// @brief IPEA-xTB energy, analytic nuclear forces, FD Hessian, and ΔSCC VIP/VEA (H/B/C/N/O/F/Si/P/S/Cl).
+/// @brief IPEA-xTB energy, analytic nuclear forces, FD Hessian, and ΔSCC VIP/VEA (H/B/C/N/O/F/Si/P/S/Cl/Br/I).
 #pragma once
 
 #include <limits>
@@ -18,15 +18,16 @@ namespace ATV::cpu::semiempirical
 {
 
 /// @brief IPEA-xTB total energy, analytic nuclear forces, FD Hessian, and
-///        vertical IP/EA for H/B/C/N/O/F/Si/P/S/Cl.
+///        vertical IP/EA for H/B/C/N/O/F/Si/P/S/Cl/Br/I.
 ///
 /// Special-purpose GFN1 reparameterization for ionization potentials and
 /// electron affinities (Ásgeirsson, Bauer, Grimme, *Chem. Sci.* **8**, 4879
 /// (2017), DOI 10.1039/c7sc00601b): EHT + Klopman–Ohno SCC with
 /// \(g_{\exp}=1\), atomic third-order \(-\Gamma X^3/3\) in excess population
-/// \(X\), extra \((n+1)s\) functions on B/C/N/O/F, five real 3d functions on Si/P/S/Cl,
+/// \(X\), extra \((n+1)s\) functions on B/C/N/O/F, five real d functions on Si/P/S/Cl/Br/I,
 /// exponential pair repulsion and D3(BJ) with the GFN1 damping set. Tables in
 /// `basis_data/ipea_tables.h` give the parameters for each element.
+/// The separate halogen-bond correction for Br or I with N, O, P or S is omitted.
 ///
 /// Closed-form \(F=-\nabla E\) (Hellmann–Feynman + Pulay, CN/shell-poly
 /// chains, \(\partial\gamma/\partial R\), pair repulsion, D3). The nuclear

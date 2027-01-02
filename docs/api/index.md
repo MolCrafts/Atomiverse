@@ -88,9 +88,11 @@ Start with these CPU headers:
 - [`cpu::semiempirical::GFN1`](electronic.md) (also `GFN0`, `GFN2`, `IPEA`) — extended tight binding with analytic forces.
   See the [GFN1 roadmap row](../roadmap/semiempirical.md#3-extended-tight-binding-xtb) for elements by backend
   and the [CH₂FCl vacuum cluster example](../tutorial/methods/semiempirical-gfn1-xtb.md#fluorine-and-chlorine-in-vacuum) for boundary and solvent restrictions.
-  On CPU, isolated GFN0, GFN1, GFN2 and [IPEA](../tutorial/methods/semiempirical-ipea-xtb.md#vertical-gaps-of-methyl-halides) molecules can contain F and Cl.
+  Isolated GFN0, GFN1 and GFN2 molecules can contain F and Cl.
+  See the GFN0 example for [methyl bromide and methyl iodide](../tutorial/methods/semiempirical-gfn0-xtb.md#methyl-bromide-and-methyl-iodide).
   Molecular GFN2 also covers [boron](../tutorial/methods/semiempirical-gfn2-xtb.md#boron-and-chlorine)
   and [bromine and iodine](../tutorial/methods/semiempirical-gfn2-xtb.md#bromine-and-iodine).
+  The [IPEA methyl halide example](../tutorial/methods/semiempirical-ipea-xtb.md#vertical-gaps-of-methyl-halides) covers F, Cl, Br and I.
 
 Gaussian `calc_energy(frame)` requests energy and preserves unrequested forces;
 `calc_forces(frame)` explicitly requests the analytic nuclear forces.

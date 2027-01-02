@@ -9,11 +9,9 @@
 
 namespace ATV::cpu::semiempirical
 {
-DFTB3::DFTB3(DftbSkSet sk_set, DftbBoundary boundary, double electronic_temperature) : DFTB3(sk_set, boundary)
+DFTB3::DFTB3(DftbSkSet sk_set, DftbBoundary boundary, double electronic_temperature)
+    : DFTB3(sk_set, boundary, 0, electronic_temperature)
 {
-    if (sk_set_ != DftbSkSet::ThreeOb)
-        throw std::invalid_argument("DFTB3: Fermi filling requires ThreeOb");
-    set_temperature_(electronic_temperature);
 }
 
 void DFTB3::set_k_points(Sampling sampling)

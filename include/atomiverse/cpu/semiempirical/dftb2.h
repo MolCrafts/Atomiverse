@@ -242,6 +242,16 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return Accuracy (dimensionless).
     [[nodiscard]] double ewald_accuracy() const { return ewald_accuracy_; }
 
+    /// @brief Differentiate accepted molecular Mulliken charges (negative for electron excess).
+    /// For gapped closed shells with atomic SCC at 0 K. Includes fixed fields and sampled
+    /// potentials with gradients. Excludes orbital corrections, range separation and solvation.
+    /// @param atoms Distinct zero-based Frame rows to displace, or nullopt for all rows.
+    /// @return Flat row-major [selected atom, Cartesian axis, charge atom] tensor [e/Å].
+    /// @throws std::invalid_argument for an empty, repeated or out-of-range selection or unsupported settings.
+    /// @throws std::logic_error without a converged molecular reference.
+    [[nodiscard]] std::vector<double> charge_derivatives(
+        std::optional<std::span<const int>> atoms = std::nullopt) const;
+
     /// @brief Eigenvalues at fixed density after a standalone periodic evaluation.
     /// @param path Nonempty list of finite triples in fractional reciprocal coordinates.
     /// @return Flat array in Frame energy units (default eV), point first, then spin

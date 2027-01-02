@@ -786,7 +786,9 @@ PM3, DFTB0, GFN0 and GFN1.
   select `DftbSkSet.threeob` and supply `k3obHubbardDerivsHa` for neutral
   closed-shell energy, gross charges and nuclear forces. For an isolated
   molecule, call [`method.td_casida(frame, n_states)`](../tutorial/methods/semiempirical-td-dftb.md#third-order-singlets)
-  for vertical singlets with the full charge Hessian. Cluster and periodic
+  for vertical singlets with the full charge Hessian. For triplets, supply
+  `kDftbSpinConstantsPbeHa` with `method.set_spin` and pass
+  `channel=atv.semiempirical.TdDftbChannel.triplet`. Cluster and periodic
   3ob calculations damp short-range H–X and H–H screening with exponent 4.0
   by default. Call `method.set_hydrogen_damping(3.5)` to change it or
   `method.set_hydrogen_damping(None)` to keep full third order without
@@ -807,7 +809,7 @@ PM3, DFTB0, GFN0 and GFN1.
   For a radical with one
   unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
   [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
-  IPEA accepts isolated H/B/C/N/O/F/Si/P/S/Cl molecules. For the
+  IPEA accepts isolated H/B/C/N/O/F/Si/P/S/Cl/Br/I molecules. For the
   [methyl halide singlets](../tutorial/methods/semiempirical-ipea-xtb.md#vertical-gaps-of-methyl-halides),
   both ions are doublets at 300 K. The gaps use the parent geometry and the
   affinity retains its sign. Energy, charges, forces and SCC diagnostics

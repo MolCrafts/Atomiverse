@@ -17,8 +17,8 @@ TEST(Gfn1Tables, ElementsKeepSolventOrderAndPublishedValues)
     EXPECT_NEAR(kGfn1Elements[0].zeff, 1.116244, 1e-8);
     EXPECT_NEAR(kGfn1Elements[1].zeff, 4.428763, 1e-8);
     EXPECT_NEAR(kGfn1Elements[1].alpha, 1.281954, 1e-8);
-    // Grimme et al., JCTC 2017, GFN1 parameter set, Z=9,15,16,17,35,53.
-    constexpr int species[] = {1, 6, 7, 8, 15, 16, 9, 17, 35, 53};
+    // Grimme et al., JCTC 2017, GFN1 parameter set.
+    constexpr int species[] = {1, 6, 7, 8, 15, 16, 9, 17, 35, 53, 5, 14};
     ASSERT_EQ(std::size(kGfn1Elements), std::size(species));
     for (std::size_t i = 0; i < std::size(species); ++i)
     {

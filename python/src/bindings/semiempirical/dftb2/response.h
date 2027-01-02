@@ -10,9 +10,6 @@ inline void bind_td_dftb_types(nb::module_& m)
     using ATV::cpu::semiempirical::TdDftbChannel;
     using ATV::cpu::semiempirical::TdDftbResult;
 
-    nb::enum_<TdDftbChannel>(m, "TdDftbChannel", "Closed-shell TD-DFTB spin symmetry.")
-        .value("singlet", TdDftbChannel::singlet)
-        .value("triplet", TdDftbChannel::triplet);
     nb::class_<TdDftbResult>(m, "TdDftbResult", "Vertical excitations in eV. Matrices are flat row-major lists.")
         .def_ro("energy_ev", &TdDftbResult::energy_ev)
         .def_ro("oscillator_strength", &TdDftbResult::oscillator_strength)

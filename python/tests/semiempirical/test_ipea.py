@@ -170,7 +170,10 @@ class TestIPEA:
             method.calc_energy(h)
         assert np.isnan(method.last_vip())
 
-    @pytest.mark.parametrize("numbers,distance", [([1, 5], 1.23), ([1, 9], 0.93), ([14, 8], 1.51), ([1, 17], 1.28)])
+    @pytest.mark.parametrize(
+        "numbers,distance",
+        [([1, 5], 1.23), ([1, 9], 0.93), ([14, 8], 1.51), ([1, 17], 1.28), ([1, 35], 1.42), ([1, 53], 1.61)],
+    )
     def test_diatomic_vertical_gaps(self, numbers, distance):
         frame = _gfn_frame(numbers, np.array([[0.0, 0.0, 0.0], [distance, 0.0, 0.0]]))
         method = atv.semiempirical.IPEA()
@@ -186,5 +189,5 @@ class TestIPEA:
 
     def test_single_point_rejects_unsupported_species(self):
         frame = _gfn_frame([10], np.zeros((1, 3)))
-        with pytest.raises(RuntimeError, match=r"unsupported element Z=10.*Use H/B/C/N/O/F/Si/P/S/Cl"):
+        with pytest.raises(RuntimeError, match=r"unsupported element Z=10.*Use H/B/C/N/O/F/Si/P/S/Cl/Br/I"):
             atv.single_point(frame, atv.semiempirical.IPEA())

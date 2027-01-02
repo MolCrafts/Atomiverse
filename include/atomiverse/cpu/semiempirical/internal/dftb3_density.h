@@ -17,6 +17,7 @@
 namespace ATV::cpu::semiempirical
 {
 class DFTB3;
+struct TdDftbResult;
 
 namespace internal
 {
@@ -39,12 +40,21 @@ class Dftb3Density
     void initialize(std::vector<double>& q, int charge) const;
     void shift(const std::vector<double>& q);
     void diagonalize();
+
+    // Select the virtual columns before the charge iteration, then evaluate
+    // the response on its final orbitals and electron excesses [e].
+    void prepare_casida(TdDftbResult& out, int n_states, int n_occ_window, int n_virt_window);
+    void solve_casida(TdDftbResult& out, int n_states, const Frame& whole, const std::vector<double>& q,
+                      const DFTB3& method) const;
+
     double populations(const std::vector<double>& q, std::vector<double>& next);
     struct Energy
     {
         double total, second, third, internal, entropy;
     };
     [[nodiscard]] Energy energy_ev(const std::vector<double>& q, double repulsion_ha) const;
+    // Copy restricted molecular levels in Frame units and return their frontier gap.
+    [[nodiscard]] std::optional<double> copy_orbital_energies(std::vector<double>& levels) const;
     [[nodiscard]] std::span<const double> occupations() const
     {
         if (thermal)

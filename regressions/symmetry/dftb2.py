@@ -4,7 +4,7 @@ import atomiverse as atv
 import numpy as np
 from catalog import cases, needs
 from catalog import method as lookup_method
-from methods.dftb2 import _dftb2_d4, dftb2_3ob_charge, dftb2_3ob_spin, dftb2_gbsa, dftb2_shell_scc
+from methods.dftb2 import _dftb2_d4, dftb2, dftb2_3ob_charge, dftb2_3ob_spin, dftb2_gbsa, dftb2_shell_scc
 from methods.gfn1 import Gfn1Dipole
 from systems import System
 
@@ -28,6 +28,19 @@ def _check_molecular_translation(check, name, result, reference):
     check(f"{name}_energy", abs(energy - reference[0]), 1e-9, "eV")
     check(f"{name}_charges", abs(charges - reference[1]), 1e-9, "e")
     check(f"{name}_forces", abs(forces - reference[2]), 1e-8, "eV/A")
+
+
+@cases("row", [lookup_method("dftb2-charge-derivatives")])
+def test_dftb2_charge_derivatives_follow_rigid_motion(row, check):
+    method = dftb2("cluster")
+    system = row.system()
+    method.calc_energy(system.frame())
+    response = method.charge_derivatives()
+    check("fixed_total_charge", abs(response.sum(axis=2)), 1e-6, "e/A")
+    check("translation", abs(response.sum(axis=0)), 1e-6, "e/A")
+    turn = _rotation()
+    method.calc_forces(system.rotated(turn).frame())
+    check("rotation", abs(method.charge_derivatives() - turn @ response), 1e-6, "e/A")
 
 
 @cases("row", [lookup_method("dftb2-cm5")])

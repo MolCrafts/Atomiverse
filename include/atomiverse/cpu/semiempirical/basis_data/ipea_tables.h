@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/basis_data/ipea_tables.h
-/// @brief Static IPEA-xTB (H/B/C/N/O/F/Si/P/S/Cl) parameters.
+/// @brief Static IPEA-xTB (H/B/C/N/O/F/Si/P/S/Cl/Br/I) parameters.
 ///
 /// Ásgeirsson, Bauer, Grimme, Chem. Sci. 2017, DOI 10.1039/c7sc00601b. No
 /// runtime parser.
@@ -245,6 +245,45 @@ inline constexpr IpeaElement kIpeaElements[] = {
      1.404155,
      3.16,
      1.00,
+     7,
+     9},
+    // Br and I: occupied ns and np shells and an empty nd shell.
+    {35,
+     3,
+     {0, 1, 2},
+     {4, 4, 4},
+     {6, 6, 4},
+     {-19.875752 * kXtbEvInHartree, -12.818655 * kXtbEvInHartree, -3.348113 * kXtbEvInHartree},
+     {2.886237, 2.190987, 1.789395},
+     {-0.17815502, -0.14058044, 0.05468245},
+     {2, 5, 0},
+     {1, 0.8559980, 0.90},
+     {true, true, true},
+     0.732530,
+     -0.0500000,
+     35.000000,
+     1.153580,
+     2.96,
+     1.17,
+     7,
+     9},
+    {53,
+     3,
+     {0, 1, 2},
+     {5, 5, 5},
+     {6, 6, 4},
+     {-23.832631 * kXtbEvInHartree, -11.604442 * kXtbEvInHartree, -2.025327 * kXtbEvInHartree},
+     {3.117622, 2.248195, 1.831809},
+     {-0.21954071, -0.10823970, 0.12522287},
+     {2, 5, 0},
+     {1, 0.9612013, 0.85},
+     {true, true, true},
+     0.520472,
+     -0.0500000,
+     53.000000,
+     0.949181,
+     2.66,
+     1.36,
      7,
      9},
 };

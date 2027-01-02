@@ -31,6 +31,29 @@ def test_thermal_cluster():
             se.DFTB3(se.DftbSkSet.threeob, electronic_temperature=invalid)
 
 
+def test_thermal_ion():
+    se = atv.semiempirical
+    sk = se.DftbSkSet.threeob
+    frame = _molecule([1, 1, 1], [[-2.8, 0.0, 0.0], [0.0, 0.0, 0.0], [2.8, 0.0, 0.0]])
+    method = se.DFTB3(sk, charge=1, electronic_temperature=300)
+    assert method.charge == 1 and method.electronic_temperature == 300
+    # The stretched hydrogen ion has a small gap and a large charge response.
+    method.set_mixing(0.01)
+    method.set_max_iter(200)
+    assert method.calc_forces(frame).shape == (3, 3)
+    assert method.last_entropy() > 0
+    assert method.last_internal_energy() > method.last_energy() == pytest.approx(frame.meta["energy"])
+    assert method.last_electron_count() == pytest.approx(method.last_occupations().sum())
+    anion = se.DFTB3(sk, se.DftbBoundary.cluster, charge=-1, electronic_temperature=0)
+    assert anion.charge == -1 and anion.electronic_temperature == 0
+    with pytest.raises(ValueError, match="electronic_temperature"):
+        se.DFTB3(sk, charge=1, electronic_temperature=-1)
+    with pytest.raises(ValueError, match="even"):
+        se.DFTB3(sk, charge=2, electronic_temperature=300).calc_energy(frame)
+    with pytest.raises(ValueError, match="cluster"):
+        se.DFTB3(sk, se.DftbBoundary.lattice, charge=1, electronic_temperature=300)
+
+
 @pytest.mark.parametrize("explicit_boundary", [False, True])
 def test_temperature_is_keyword_only_and_distinct_from_charge(explicit_boundary):
     se = atv.semiempirical

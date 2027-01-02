@@ -107,6 +107,7 @@ void DFTB3::prepare_neighbor_cell(const Frame& frame) const
 
 void DFTB3::prepare_(Frame& frame, Runtime* host)
 {
+    const cpu::internal::FrameEvaluation evaluation(*this);
     if (sk_set_ != DftbSkSet::ThreeOb)
         return;
     const auto* derivatives = boundary_ == DftbBoundary::lattice ? &require_derivatives_(frame) : nullptr;
@@ -114,6 +115,8 @@ void DFTB3::prepare_(Frame& frame, Runtime* host)
     last_spin_.reserve(frame.nlocal());
     workspace_ = std::make_shared<Molecular>(frame, host, *this, true);
     const auto& density = workspace_->density;
+    if (boundary_ == DftbBoundary::cluster && multiplicity_ == 1)
+        orbital_energies_.reserve(density.m);
     occupations_.reserve(density.mesh ? density.mesh->occupation_count() : density.m);
     if (derivatives && !needs_scc_images_())
         workspace_->density.prepare_geometry(frame, *this, *derivatives);
@@ -183,6 +186,14 @@ double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, boo
     const double magnetic_ev = w.density.spin_energy(w.q, last_spin_);
     const auto& charge = w.density.spin ? w.density.spin->charge : w.q;
     const auto energy = w.density.energy_ev(charge, rep);
+    internal_energy_ = energy.internal + magnetic_ev;
+    entropy_ = energy.entropy;
+    e2_ = energy.second;
+    e3_ = energy.third;
+    set_energy_ev_(energy.total + magnetic_ev);
+    mutable_charges_().resize(charge.size());
+    std::ranges::transform(charge, mutable_charges_().begin(), std::negate{});
+    w.density.publish(f, charge, want_forces, launch_ctx != nullptr, images, stress, molecule);
     if (w.density.mesh && !w.density.thermal)
     {
         electron_count_ = w.density.mesh->store_occupations(occupations_);
@@ -194,14 +205,7 @@ double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, boo
         electron_count_ = w.density.thermal ? w.density.thermal->electron_count()
                                             : std::accumulate(occupations.begin(), occupations.end(), 0.);
     }
-    internal_energy_ = energy.internal + magnetic_ev;
-    entropy_ = energy.entropy;
-    e2_ = energy.second;
-    e3_ = energy.third;
-    set_energy_ev_(energy.total + magnetic_ev);
-    mutable_charges_().resize(charge.size());
-    std::ranges::transform(charge, mutable_charges_().begin(), std::negate{});
-    w.density.publish(f, charge, want_forces, launch_ctx != nullptr, images, stress, molecule);
+    homo_lumo_gap_ = w.density.copy_orbital_energies(orbital_energies_);
     return w.density.frame_energy(energy_ev_());
 }
 } // namespace ATV::cpu::semiempirical

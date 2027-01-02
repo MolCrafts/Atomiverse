@@ -57,6 +57,8 @@ inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
     prepare_basis(frame);
     if (owner->boundary_ == DftbBoundary::cluster)
     {
+        if (!molecular_frame || molecular_frame->nlocal() != frame.nlocal())
+            molecular_frame.emplace(frame.nlocal());
         cm5.reserve(frame.nlocal());
         for (auto& axis : probe_positions)
             axis.reserve(frame.nlocal());

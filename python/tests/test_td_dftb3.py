@@ -1,4 +1,4 @@
-"""Full restricted singlet response of neutral 3ob molecules."""
+"""Restricted singlet and triplet response of neutral 3ob molecules."""
 
 from pathlib import Path
 
@@ -78,6 +78,33 @@ def test_td_casida_projected_spectrum(method, row, exponent):
     assert np.max(residual / (2 * energies * 27.211386245988)) < 1e-9
 
 
+def test_td_casida_triplet_needs_atomic_spin(method):
+    se = atv.semiempirical
+    frame = _frame("OHH")
+    with pytest.raises(ValueError, match="set_spin"):
+        method.td_casida(frame, 1, channel=se.TdDftbChannel.triplet)
+    with pytest.raises(ValueError, match="atomic spin"):
+        method.set_spin(se.kDftbSpinConstantsPbeHa, shell_resolved=True)
+    method.set_spin([row for row in se.kDftbSpinConstantsPbeHa if row.z != 8])
+    with pytest.raises(ValueError, match="Z=8"):
+        method.td_casida(frame, 1, channel=se.TdDftbChannel.triplet)
+
+
+@pytest.mark.parametrize(
+    "kwargs,message",
+    [
+        ({"multiplicity": 3}, "closed shell"),
+        ({"charge": 1}, "neutral"),
+        ({"electronic_temperature": 300}, "zero electronic"),
+    ],
+)
+def test_td_casida_triplet_rejects_incompatible_reference(kwargs, message):
+    se = atv.semiempirical
+    method = se.DFTB3(se.DftbSkSet.threeob, **kwargs)
+    with pytest.raises(ValueError, match=message):
+        method.td_casida(_frame("OHH"), 1, channel=se.TdDftbChannel.triplet)
+
+
 def test_td_casida_preserves_frame_and_last_results(method):
     method.calc_energy(_frame("COHH"))
     previous = method.last_energy(), method.last_e2(), method.last_e3(), method.last_scc_iterations()
@@ -89,6 +116,12 @@ def test_td_casida_preserves_frame_and_last_results(method):
     # With the same 26.1 orbitals, probes about g=0 omit the cubic curvature
     # and give 21.1180245756 eV for this coupled third root.
     assert result.energy_ev[2] == pytest.approx(20.5943972849, abs=1e-4, rel=0)
+    se = atv.semiempirical
+    method.set_spin(se.kDftbSpinConstantsPbeHa)
+    triplet = method.td_casida(frame, 2, n_occ_window=2, n_virt_window=1, channel=se.TdDftbChannel.triplet)
+    assert triplet.channel == se.TdDftbChannel.triplet
+    assert len(triplet.energy_ev) == len(triplet.oscillator_strength) == triplet.n_pair == 2
+    assert method.td_casida(frame, 3, channel=se.TdDftbChannel.singlet).energy_ev == result.energy_ev
     assert previous == (method.last_energy(), method.last_e2(), method.last_e3(), method.last_scc_iterations())
     np.testing.assert_array_equal(method.last_charges(), charges)
     assert frame.meta["energy"] == 42.0

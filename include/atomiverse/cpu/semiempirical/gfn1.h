@@ -23,7 +23,7 @@
 namespace ATV::cpu::semiempirical
 {
 
-/// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O/F/P/S/Cl/Br/I.
+/// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces.
 ///
 /// First-generation Grimme extended tight-binding (Grimme, Bannwarth,
 /// Shushkov, *J. Chem. Theory Comput.* **13**, 1989 (2017), DOI
@@ -31,10 +31,11 @@ namespace ATV::cpu::semiempirical
 /// shell-resolved Klopman–Ohno SCC, on-site third-order \(\Gamma q^3\),
 /// exponential pair repulsion, and D3(BJ) dispersion with the GFN1 damping
 /// set. Hydrogen is double-ζ (1s+2s, 2s orthogonalized). Static tables in
-/// `basis_data/gfn1_tables.h` cover Z = 1, 6, 7, 8, 9, 15, 16, 17, 35, 53.
-/// F, Cl, Br and I require an isolated molecule in vacuum. F contributes four orbitals (2s, 2p).
-/// P, S and Cl each contribute nine orbitals (3s, 3p and five real 3d).
+/// `basis_data/gfn1_tables.h` cover H, B, C, N, O, F, Si, P, S, Cl, Br and I.
+/// B and F each contribute four orbitals (2s, 2p).
+/// Si, P, S and Cl each contribute nine orbitals (3s, 3p and five real 3d).
 /// Br and I have the same shell order with principal numbers 4 and 5.
+/// B, F, Si, Cl, Br and I require an isolated molecule in vacuum.
 /// In a driver with Br or I and an N/O/P/S acceptor, register a full
 /// NeighborList spanning the molecule for the halogen-bond correction.
 ///

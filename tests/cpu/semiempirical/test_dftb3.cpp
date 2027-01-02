@@ -12,6 +12,7 @@
 #include <optional>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -223,12 +224,53 @@ TEST(DFTB3, BuildRejectsInvalidChargedOccupations)
         SCOPED_TRACE(charge);
         DFTB3 method{DftbSkSet::ThreeOb, charge};
         EXPECT_THROW(method.build({ctx, frame}), std::invalid_argument);
+        DFTB3 thermal{DftbSkSet::ThreeOb, charge, 300.};
+        EXPECT_THROW(thermal.build({ctx, frame}), std::invalid_argument);
     }
     EXPECT_THROW(DFTB3(DftbSkSet::ThreeOb, DftbBoundary::lattice, 1), std::invalid_argument);
     EXPECT_THROW(DFTB3(DftbSkSet::MioSketch, -1), std::invalid_argument);
     DFTB3 filled{DftbSkSet::ThreeOb, -2};
     EXPECT_NO_THROW(filled.build({ctx, frame}));
     EXPECT_THROW((void)filled.td_casida(frame, 1), std::invalid_argument);
+}
+
+TEST(DFTB3, ConstructorDistinguishesIntegralMultiplicityFromTemperature)
+{
+    const auto check = []<class T, class... Args>(T multiplicity, Args... args) {
+        // Report an ambiguous overload as a test failure without breaking the whole test executable.
+        EXPECT_TRUE((std::is_constructible_v<DFTB3, Args..., T>)) << sizeof...(args) + 1 << " arguments";
+        if constexpr (std::is_constructible_v<DFTB3, Args..., T>)
+        {
+            const DFTB3 spin(args..., multiplicity);
+            EXPECT_EQ(spin.multiplicity(), 2);
+            EXPECT_EQ(spin.electronic_temperature(), 0.);
+            EXPECT_THROW(DFTB3(args..., T{0}), std::invalid_argument);
+        }
+    };
+    const auto both = [&](auto multiplicity, const char* type) {
+        SCOPED_TRACE(type);
+        check(multiplicity, DftbSkSet::ThreeOb, 1);
+        check(multiplicity, DftbSkSet::ThreeOb, DftbBoundary::cluster, -1);
+    };
+    both(2, "int");
+    both(2U, "unsigned");
+    both(2L, "long");
+    both(2UL, "unsigned long");
+    both(2LL, "long long");
+    both(2ULL, "unsigned long long");
+
+    const DFTB3 thermal(DftbSkSet::ThreeOb, 1, 2.);
+    EXPECT_EQ(thermal.multiplicity(), 1);
+    EXPECT_EQ(thermal.electronic_temperature(), 2.);
+    EXPECT_NO_THROW(DFTB3(DftbSkSet::ThreeOb, DftbBoundary::cluster, -1, 0.));
+}
+
+TEST(DFTB3, ConstructorRejectsInvalidIonicTemperatures)
+{
+    for (double bad : {-1., std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
+    {
+        EXPECT_THROW(DFTB3(DftbSkSet::ThreeOb, -1, bad), std::invalid_argument);
+    }
 }
 
 TEST(DFTB3, CalcForcesFillsTheOnlyOrbitalOfHydride)
@@ -240,6 +282,8 @@ TEST(DFTB3, CalcForcesFillsTheOnlyOrbitalOfHydride)
     // The initial population is exact on one site. No partner can exert a force.
     method.set_max_iter(1);
     method.calc_forces(frame);
+    EXPECT_EQ(method.last_orbital_energies().size(), 1u);
+    EXPECT_FALSE(method.last_homo_lumo_gap());
     EXPECT_NEAR(frame.span(kAtom_charge)[0], -1., 1e-12);
     for (const auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         EXPECT_EQ(frame.span(key)[0], 0.);
@@ -269,8 +313,19 @@ TEST(DFTB3, CalcForcesUsesFermiOccupationsAcrossASmallGap)
         method.calc_forces(frame);
         const auto occ = method.last_occupations();
         ASSERT_EQ(occ.size(), 2u);
-        EXPECT_NEAR(occ[0], pin.bonding, 1e-5);
-        EXPECT_NEAR(occ[1], pin.antibonding, 1e-5);
+        EXPECT_NEAR(occ[0], pin.bonding, 1e-6);
+        EXPECT_NEAR(occ[1], pin.antibonding, 1e-6);
+        // results.tag eigenvalues at 300 K (27.211386245988 eV/Ha).
+        // Symmetry keeps the charge shift zero at all three temperatures.
+        constexpr double bonding_ev = -6.518777864666051;
+        constexpr double antibonding_ev = -6.466468154609345;
+        const auto levels = method.last_orbital_energies();
+        ASSERT_EQ(levels.size(), 2u);
+        EXPECT_NEAR(levels[0], bonding_ev, 1e-5);
+        EXPECT_NEAR(levels[1], antibonding_ev, 1e-5);
+        const auto gap = method.last_homo_lumo_gap();
+        ASSERT_TRUE(gap);
+        EXPECT_NEAR(*gap, antibonding_ev - bonding_ev, 1e-5);
         EXPECT_NEAR(method.last_electron_count(), 2., 1e-12);
         EXPECT_NEAR(method.last_internal_energy(), pin.internal, 1e-5);
         EXPECT_NEAR(method.last_energy(), pin.free_energy, 1e-5);
@@ -283,6 +338,21 @@ TEST(DFTB3, CalcForcesUsesFermiOccupationsAcrossASmallGap)
             EXPECT_NEAR(frame.span(kAtom_fz)[a], 0., 1e-4);
         }
     }
+}
+
+TEST(DFTB3, CalcStressClearsMolecularOrbitalsWhenRejectingACluster)
+{
+    auto frame = qm::make_h2(3.5);
+    DFTB3 method(DftbSkSet::ThreeOb, 300.);
+    method.set_max_iter(1);
+    method.calc_energy(frame);
+    ASSERT_TRUE(method.last_homo_lumo_gap());
+    EXPECT_THROW(method.calc_stress(frame), std::invalid_argument);
+    EXPECT_TRUE(method.last_orbital_energies().empty());
+    EXPECT_TRUE(method.last_occupations().empty());
+    EXPECT_FALSE(method.last_homo_lumo_gap());
+    method.calc_forces(frame);
+    EXPECT_TRUE(method.last_homo_lumo_gap());
 }
 
 TEST(DFTB3, LaunchRefreshesActiveThermalOrbitalsAndClearsFailedResults)
@@ -299,10 +369,15 @@ TEST(DFTB3, LaunchRefreshesActiveThermalOrbitalsAndClearsFailedResults)
         ASSERT_EQ(method.last_occupations().size(), 2u);
         EXPECT_EQ(method.last_occupations()[1] > 0., r == 3.5);
         EXPECT_EQ(method.last_entropy() > 0., r == 3.5);
+        const auto levels = method.last_orbital_energies();
+        ASSERT_EQ(levels.size(), 2u);
+        EXPECT_EQ(method.last_homo_lumo_gap(), levels[1] - levels[0]);
     }
     frame.span(kAtom_x)[1] = 0.;
     EXPECT_THROW(method.launch({ctx, frame}), std::invalid_argument);
     EXPECT_TRUE(method.last_occupations().empty());
+    EXPECT_TRUE(method.last_orbital_energies().empty());
+    EXPECT_FALSE(method.last_homo_lumo_gap());
     EXPECT_TRUE(std::isnan(method.last_internal_energy()));
     method.destroy({ctx, frame});
 }

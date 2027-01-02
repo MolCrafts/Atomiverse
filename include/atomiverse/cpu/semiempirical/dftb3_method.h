@@ -3,6 +3,7 @@
 #pragma once
 
 #include <array>
+#include <concepts>
 #include <memory>
 #include <optional>
 #include <span>
@@ -13,6 +14,7 @@
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/frame_evaluation.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_hubbard_derivs.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/semiempirical/scc_controls.h"
@@ -94,8 +96,17 @@ class DFTB3 : public cpu::Semiempirical,
 
     /// @return Electronic temperature [K], zero by default.
     [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
-    /// @return Spin-summed occupations [e], in ascending energy order within each sampled k point.
-    /// These exclude the quadrature weights. Empty for open shells and MioSketch.
+    /// @brief Ordered eigenvalues of the last accepted restricted 3ob molecule.
+    /// @return Frame energies (eV for electronic), including virtual levels, valid until
+    ///         the next evaluation. Empty without such a result.
+    [[nodiscard]] std::span<const double> last_orbital_energies() const { return orbital_energies_; }
+    /// @brief HOMO-LUMO separation at the zero-temperature electron count.
+    /// @return For N electrons, level N/2 + 1 minus level N/2 (one-based) in Frame energy
+    ///         units, even for thermal filling. Empty without a spectrum or a virtual level.
+    [[nodiscard]] std::optional<double> last_homo_lumo_gap() const { return homo_lumo_gap_; }
+    /// @return Spin-summed occupations [e] in the order of last_orbital_energies() for molecules.
+    ///         Lattice occupations are in ascending energy order within each sampled k point
+    ///         and exclude quadrature weights. Empty for open shells and MioSketch.
     [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
     /// @return Weighted electron count [e], zero when occupations are unavailable.
     [[nodiscard]] double last_electron_count() const { return electron_count_; }
@@ -161,16 +172,18 @@ class DFTB3 : public cpu::Semiempirical,
     /// @return The supplied table [Ha], including explicit zeros, or std::nullopt before it is set.
     [[nodiscard]] const std::optional<std::array<double, 96>>& hubbard_du_ha() const;
 
-    /// @brief Vertical singlets of a neutral closed-shell ThreeOb cluster at 0 K, with the full SCC charge Hessian.
+    /// @brief Vertical excitations of a neutral closed-shell ThreeOb cluster at 0 K.
     /// @param frame Atomic numbers and positions in Frame units. Frame and last results are preserved.
     /// @param n_states Number of lowest roots, at least one.
     /// @param n_occ_window Highest occupied orbitals to retain (zero selects all).
     /// @param n_virt_window Lowest virtual orbitals to retain (zero selects all).
+    /// @param channel Singlets use the SCC charge Hessian. Triplets require set_spin() with atomic
+    ///        constants [Ha] and have zero electric dipole strength.
     /// @return Energies [eV], transition dipoles [e·Å], oscillator strengths and dense response (up to 512 pairs).
     /// @throws std::invalid_argument if the Hubbard derivative table is missing or incomplete.
     /// @throws std::runtime_error if an orbital gap or a requested Casida eigenvalue ω² is zero or negative.
-    [[nodiscard]] TdDftbResult td_casida(const Frame& frame, int n_states, int n_occ_window = 0,
-                                         int n_virt_window = 0) const;
+    [[nodiscard]] TdDftbResult td_casida(const Frame& frame, int n_states, int n_occ_window = 0, int n_virt_window = 0,
+                                         TdDftbChannel channel = TdDftbChannel::singlet) const;
 
     /// @brief Component name token `"dftb3"` (dimensionless).
     [[nodiscard]] inline std::string name() const override;
@@ -239,6 +252,8 @@ class DFTB3 : public cpu::Semiempirical,
     double internal_energy_ = 0;
     double entropy_ = 0;
     double electron_count_ = 0;
+    std::vector<double> orbital_energies_;
+    std::optional<double> homo_lumo_gap_;
     std::vector<double> occupations_;
     double e2_ = 0;
     double e3_ = 0;
@@ -251,7 +266,9 @@ class DFTB3 : public cpu::Semiempirical,
     bool shell_resolved_spin_ = false;
     std::vector<basis_data::DftbSpinConstant> spin_w_ha_;
     std::vector<double> last_spin_;
-    void clear_results_() override;
+    friend class cpu::internal::FrameEvaluation<DFTB3>;
+    void invalidate_results() noexcept override { clear_results_(); }
+    void clear_results_() noexcept override;
     std::optional<double> hydrogen_damping_;
     std::optional<std::array<double, 96>> hubbard_du_ha_;
 };

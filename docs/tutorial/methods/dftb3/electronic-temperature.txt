@@ -21,5 +21,22 @@ Each spatial orbital can hold up to two electrons. The resulting density
 determines the charges and internal energy \(E\). The Frame and
 `last_energy()` report the Mermin free energy \(F=E-TS\).
 Forces are the negative gradient of \(F\) at fixed temperature and electron count.
-For molecules, the temperature argument requires a neutral closed shell.
-For `td_casida`, use zero temperature.
+The temperature argument requires a closed shell for molecules.
+For lattices, keep the cell neutral and spin unpolarized.
+
+For a closed-shell [molecular ion](#molecular-ions), pass both the signed
+integer charge in e and the electronic temperature in K. For example,
+with a frame of ammonium, the following call fills eight valence electrons.
+
+```python
+ion = atv.semiempirical.DFTB3(threeob, charge=1, electronic_temperature=300)
+forces = ion.calc_forces(ammonium)
+```
+
+A negative charge adds electrons. The count must be positive, even and
+at most twice the number of spatial orbitals. Setting the temperature
+to 0 K gives the same result as specifying the charge alone.
+If the charges oscillate in a small-gap ion, reduce the mixing fraction.
+For example, stretched linear H₃⁺ at 300 K with 2.8 Å between neighbors
+converges with `method.set_mixing(0.01)` and `method.set_max_iter(200)`.
+For `td_casida`, use a neutral closed shell at zero temperature.

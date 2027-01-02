@@ -636,6 +636,7 @@ void DFTB3::set_hydrogen_damping(std::optional<double> exponent)
     if (exponent && (!std::isfinite(*exponent) || *exponent <= 0))
         throw std::invalid_argument("DFTB3: hydrogen damping exponent must be finite and positive");
     hydrogen_damping_ = exponent;
+    clear_results_();
 }
 
 void DFTB3::set_hubbard_derivatives(const std::array<double, 96>& derivatives_ha)
@@ -643,6 +644,7 @@ void DFTB3::set_hubbard_derivatives(const std::array<double, 96>& derivatives_ha
     if (!std::ranges::all_of(derivatives_ha, [](double value) { return std::isfinite(value); }))
         throw std::invalid_argument("DFTB3: Hubbard derivatives must be finite");
     hubbard_du_ha_ = derivatives_ha;
+    clear_results_();
 }
 
 void DFTB3::launch(const LaunchContext& ctx) { evaluate_(ctx.frame, ctx.forces_requested, &ctx); }
@@ -657,8 +659,6 @@ void DFTB3::calc_forces(Frame& frame) { evaluate_(frame, true, nullptr); }
 
 std::array<double, 6> DFTB3::calc_stress(Frame& frame)
 {
-    if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice)
-        throw std::invalid_argument("DFTB3: stress requires a ThreeOb lattice");
     std::array<double, 6> stress{};
     evaluate_(frame, false, nullptr, &stress);
     return stress;
@@ -693,6 +693,9 @@ const std::array<double, 96>& DFTB3::require_derivatives_(const Frame& f) const
 
 void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ctx, std::array<double, 6>* stress)
 {
+    clear_results_();
+    if (stress && (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice))
+        throw std::invalid_argument("DFTB3: stress requires a ThreeOb lattice");
     const bool accumulate = launch_ctx != nullptr;
     auto* host = launch_ctx ? launch_ctx->runtime.exec.runtime : nullptr;
     if (sk_set_ != DftbSkSet::ThreeOb && units::needs_conversion(f, "electronic"))
@@ -710,7 +713,6 @@ void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ct
     std::optional<cpu::internal::OpenPositions> open;
     if (boundary_ == DftbBoundary::cluster)
         open.emplace(f);
-    clear_results_();
     const auto& derivatives = require_derivatives_(f);
     auto publish_energy = [&](double value) {
         auto& energy = f.meta.get(kEnergy);

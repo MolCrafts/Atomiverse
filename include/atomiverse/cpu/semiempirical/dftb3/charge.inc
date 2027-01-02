@@ -23,3 +23,10 @@ DFTB3(DftbSkSet sk_set, DftbBoundary boundary, int charge = 0, int multiplicity 
 /// @param sk_set ThreeOb parameter set.
 /// @param electronic_temperature Fermi temperature [K], finite and nonnegative.
 DFTB3(DftbSkSet sk_set, double electronic_temperature);
+
+/// @brief Fill a restricted 3ob molecule at fixed net charge.
+/// @param sk_set ThreeOb parameter set.
+/// @param charge Net charge [e]. Positive removes electrons. The count must remain positive and even.
+/// @param electronic_temperature Finite, nonnegative temperature [K]. Use a floating-point
+///        value to distinguish temperature from integer spin multiplicity.
+DFTB3(DftbSkSet sk_set, int charge, std::floating_point auto electronic_temperature);

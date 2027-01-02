@@ -8,7 +8,7 @@ differential overlap* — and AM1, *Austin Model 1*, is one parameterization of
 it. The result costs far less than a Gaussian-basis Hartree-Fock solve and far
 more than a classical force field, and it is only as good as its fit.
 
-For isolated H/B/C/N/O/F/Si/P/S/Cl molecules, ``IPEA()`` defaults to a neutral
+For isolated H/B/C/N/O/F/Si/P/S/Cl/Br/I molecules, ``IPEA()`` defaults to a neutral
 singlet at 300 K. Enable ``set_compute_vip(True)`` and ``set_compute_vea(True)``
 for vertical ionization and signed electron affinity at fixed geometry.
 The energy, charges, forces and SCC diagnostics still describe the parent.

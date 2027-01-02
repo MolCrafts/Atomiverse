@@ -30,6 +30,7 @@ void DFTB3::set_dispersion(std::optional<DftbD3> d3)
     }
     dispersion_ = d3;
     workspace_.reset();
+    clear_results_();
 }
 
 namespace internal

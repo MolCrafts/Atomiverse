@@ -33,7 +33,7 @@ TEST(IPEA, BuildRejectsUnsupportedElement)
     f.span(kAtom_atomic_number)[0] = 10;
     cpu::Context ctx;
     qm::expect_throw_has<std::runtime_error>([&] { ipea.build({ctx, f}); },
-                                             {"unsupported element Z=10", "Use H/B/C/N/O/F/Si/P/S/Cl"});
+                                             {"unsupported element Z=10", "Use H/B/C/N/O/F/Si/P/S/Cl/Br/I"});
 }
 
 TEST(IPEA, ConstructorRejectsNonpositiveMultiplicity) { EXPECT_THROW(IPEA(0, 0), std::invalid_argument); }
@@ -388,7 +388,7 @@ void check_methyl_halides(int charge, auto check)
     // xtb 6.8.0, xtb_loadGFN1xTB with param_ipea-xtb.txt (SHA-256
     // 08a39b7854b915501d8ba87b7d3330f28932f293479a0dc52b502f039c19f122).
     // Independent xtb_singlepoint calls at 300 K, accuracy 0.01, maxiter 250,
-    // (charge, uhf) = (0,0), (+1,1), (-1,1). For CH3F then CH3Cl, each row
+    // (charge, uhf) = (0,0), (+1,1), (-1,1). For CH3F, CH3Cl, CH3Br and CH3I, each row
     // holds energy [eV], five charges [e] and atom-major -gradient [eV/Å]
     // using 27.211386245988 eV/Eh and 1.8897261245650618 Bohr/Å.
     // VIP and VEA follow the three rows, each shifted by -4.84550412446845 eV.
@@ -399,13 +399,21 @@ void check_methyl_halides(int charge, auto check)
         [[nodiscard]] const auto& state(int charge) const { return states[charge == -1 ? 2 : charge]; }
         void read(atv_test::Reference& in) { in(states, vip, vea); }
     };
-    const auto pins = atv_test::Reference::load<std::array<Reference, 2>>("ipea_f_cl");
-    for (std::size_t molecule = 0; molecule < pins.size(); ++molecule)
+    using Pair = std::array<Reference, 2>;
+    const auto light = atv_test::Reference::load<Pair>("ipea_f_cl");
+    const auto heavy = atv_test::Reference::load<Pair>("ipea_br_i");
+    struct Halide
     {
-        const int z = molecule == 0 ? 9 : 17;
+        int z;
+        double height; // Angstrom
+        const Reference& reference;
+    };
+    const Halide halides[] = {{9, 1.39, light[0]}, {17, 1.83, light[1]}, {35, 1.94, heavy[0]}, {53, 2.14, heavy[1]}};
+    for (const auto& [z, height, reference] : halides)
+    {
         SCOPED_TRACE(z);
         const double xyz[][3] = {
-            {0, 0, 0}, {.08, -.06, z == 9 ? 1.39 : 1.83}, {1.03, .06, -.37}, {-.50, .91, -.33}, {-.57, -.84, -.42}};
+            {0, 0, 0}, {.08, -.06, height}, {1.03, .06, -.37}, {-.50, .91, -.33}, {-.57, -.84, -.42}};
         auto geometry = qm::make_ch4();
         units::annotate(geometry, "electronic");
         geometry.span(kAtom_atomic_number)[1] = z;
@@ -417,7 +425,7 @@ void check_methyl_halides(int charge, auto check)
         }
         IPEA method(charge, charge == 0 ? 1 : 2);
         method.set_convergence(2e-7);
-        check(method, geometry, pins[molecule]);
+        check(method, geometry, reference);
     }
 }
 

@@ -50,6 +50,14 @@ forces in eV/Å. A positive charge denotes electron loss. Both calls
 replace energy and charges. Only `calc_forces` replaces the three force columns
 and returns an array of shape `(N, 3)`. A driver launch adds energy and
 requested forces to the other contributions.
+
+Changing third order, hydrogen damping, Hubbard derivatives, dispersion,
+spin constants or k points clears the method's last results together.
+Until you calculate again, energies and the SCC residual read as NaN.
+Charges, spin populations and occupations are empty. The iteration count,
+electron count and entropy are zero. A rejected setting leaves the last
+results intact. The setter leaves the values on the Frame alone.
+
 For a single evaluation through the driver, use the same geometry in Å
 and the `metal` run style. Read the results from the Frame.
 
@@ -67,3 +75,25 @@ history and distributes the total charge equally among the atoms.
 The stopping criterion is the maximum change in charge or spin population in e.
 The defaults are `tol = 1e-8`, `max_iter = 50` and `mix_beta = 0.65`
 for 3ob. Exhausting the budget raises an error.
+
+### Molecular orbital energies
+
+After a restricted 3ob calculation, read the eigenvalues and spin-summed
+occupations from the same converged density. The arrays are independent
+copies in ascending energy order and include every virtual orbital.
+
+```python
+print(method.last_orbital_energies(), "eV")
+print(method.last_occupations(), "electrons")
+print(method.last_homo_lumo_gap(), "eV")
+```
+
+The levels and gap use the Frame energy unit (eV for `electronic` or
+`metal`). For N electrons, set `i = N // 2`. The gap is
+`levels[i] - levels[i - 1]` in Python. The same indices apply at finite
+temperature, when both levels may have fractional occupations. Degenerate
+levels can give a zero gap. A completely filled basis has no LUMO and gives
+`None` for the gap.
+
+Before a successful evaluation, after a failed evaluation, and for open
+shells or lattices, the molecular spectrum is empty and the gap is `None`.

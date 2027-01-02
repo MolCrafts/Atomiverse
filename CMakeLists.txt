@@ -404,6 +404,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/dftb2_3ob_assembly.cpp
         src/cpu/semiempirical/dftb2_3ob_lattice.cpp
         src/cpu/semiempirical/dftb2_3ob_prepare.cpp
+        src/cpu/semiempirical/dftb2_charge_derivatives.cpp
         src/cpu/semiempirical/dftb2_compute.cpp
         src/cpu/semiempirical/dftb2_dispersion.cpp
         src/cpu/semiempirical/dftb2_electric_field.cpp

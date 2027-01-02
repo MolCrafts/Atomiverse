@@ -11,8 +11,9 @@ void bind_ipea(nb::module_& m)
     using cpu::semiempirical::IPEA;
     nb::class_<IPEA, cpu::Component> ipea(
         m, "IPEA",
-        "Restricted IPEA-xTB free energy at 300 K for H/B/C/N/O/F/Si/P/S/Cl, including open shells. "
-        "F has a diffuse 3s orbital and Cl has five valence-scaled 3d orbitals. "
+        "Restricted IPEA-xTB free energy at 300 K for H/B/C/N/O/F/Si/P/S/Cl/Br/I, including open shells. "
+        "F has a diffuse 3s orbital. Cl, Br and I each have five valence-scaled d orbitals. "
+        "The separate halogen-bond correction for Br or I with N, O, P or S is omitted. "
         "SCC failure raises RuntimeError. Call "
         "set_compute_vip or set_compute_vea for the vertical ionization energy or "
         "signed electron affinity at fixed geometry. Energy, charges, forces and SCC diagnostics describe the parent. "

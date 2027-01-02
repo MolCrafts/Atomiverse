@@ -7,6 +7,7 @@ using namespace ATV;
 void bind_dftb3(nb::module_& m)
 {
     using cpu::semiempirical::DFTB3;
+    using cpu::semiempirical::TdDftbChannel;
     m.attr("k3obHubbardDerivsHa") = nb::cast(cpu::semiempirical::basis_data::k3obHubbardDerivsHa);
     nb::class_<DFTB3> dftb3(m, "DFTB3",
                             "Threeob frames containing P or S use s, p and d orbitals on those atoms "
@@ -15,8 +16,9 @@ void bind_dftb3(nb::module_& m)
                             "For CHNO choose threeob for a cluster (default) or lattice Ewald "
                             "(Gamma by default). For ions pass charge in e (positive removes electrons). "
                             "Use multiplicity > 1 and set_spin for open-shell threeob molecules at 0 K. "
-                            "For a neutral closed shell pass electronic_temperature [K] to obtain Mermin "
-                            "free energy and its derivatives. Ions, open shells and systems with an explicit "
+                            "For closed-shell molecules and ions or neutral lattices, pass "
+                            "electronic_temperature [K] to obtain Mermin free energy and its derivatives. "
+                            "Ions, open shells and systems with an explicit "
                             "temperature use the published Hubbard derivatives. Otherwise call "
                             "set_hubbard_derivatives. "
                             "For a lattice, calc_stress uses the sampling set by set_k_points. "
@@ -24,7 +26,9 @@ void bind_dftb3(nb::module_& m)
                             "MD, Minimize, MC and Hessian borrow the method via set_evaluator. "
                             "Give NEB one method per image. "
                             "Call set_hydrogen_damping(3.5) or set_hydrogen_damping(None). Pass the "
-                            "method to Evaluate.set_evaluator for a driver run.");
+                            "method to Evaluate.set_evaluator for a driver run. "
+                            "Changing the Hamiltonian or k points clears all last_* results until the next "
+                            "calculation. Rejected settings preserve them.");
     bind_dftb3_charge(dftb3);
     bind_dftb3_periodic(dftb3);
     bind_dftb3_spin(dftb3);
@@ -46,17 +50,28 @@ void bind_dftb3(nb::module_& m)
                      "Hubbard derivatives by atomic number [Ha], or None until a table is set.")
         .def(
             "td_casida",
-            [](const DFTB3& self, nb::object frame_obj, int n_states, int n_occ_window, int n_virt_window) {
+            [](const DFTB3& self, nb::object frame_obj, int n_states, int n_occ_window, int n_virt_window,
+               TdDftbChannel channel) {
                 require_no_launcher();
                 auto fref = borrow_molpy_frame(std::move(frame_obj));
                 auto work = cpu::from_molpy(*fref);
                 nb::gil_scoped_release release;
-                return self.td_casida(work, n_states, n_occ_window, n_virt_window);
+                return self.td_casida(work, n_states, n_occ_window, n_virt_window, channel);
             },
             nb::arg("frame"), nb::arg("n_states"), nb::arg("n_occ_window") = 0, nb::arg("n_virt_window") = 0,
-            "Return the lowest neutral closed-shell threeob singlets [eV] at 0 K with the full SCC charge Hessian. "
+            nb::arg("channel") = TdDftbChannel::singlet,
+            "Return the lowest excitations [eV] of a neutral closed-shell threeob molecule at 0 K. "
+            "Singlets use the SCC charge Hessian. Triplets require set_spin and have zero dipole strength. "
             "Uses Frame lengths and preserves the Frame and last results. Windows count frontier orbitals "
             "(0 means all, 512 pairs maximum). A zero or negative squared excitation energy raises RuntimeError.")
+        .def(
+            "last_orbital_energies",
+            [](const DFTB3& method) { return to_vector_array(method.last_orbital_energies()); },
+            "Copy ordered restricted 3ob molecular levels in Frame energy units (electronic: eV). "
+            "Empty without an accepted spectrum. last_occupations() gives matching populations [e].")
+        .def("last_homo_lumo_gap", &DFTB3::last_homo_lumo_gap,
+             "For N electrons, level N/2 + 1 minus level N/2 (one-based) in Frame energy units (electronic: eV). "
+             "Uses the same indices for thermal filling. None without a spectrum or a virtual level.")
         .def("last_e2", &DFTB3::last_e2, "Quadratic SCC energy in the units of last_energy().")
         .def("last_e3", &DFTB3::last_e3, "Cubic SCC energy in the units of last_energy().");
     bind_scc_controls(dftb3);

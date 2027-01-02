@@ -4,6 +4,7 @@
 #include <cmath>
 #include <cstddef>
 #include <numeric>
+#include <optional>
 #include <span>
 #include <stdexcept>
 #include <vector>
@@ -96,6 +97,19 @@ void Dftb3Density::diagonalize()
         eigen->backtransform(spin->h, beta);
         build_density(spin->h, m, beta, 1., spin->p);
     }
+}
+
+std::optional<double> Dftb3Density::copy_orbital_energies(std::vector<double>& levels) const
+{
+    levels.resize(lattice || spin ? 0 : eps.size());
+    for (std::size_t i = 0; i < levels.size(); ++i)
+        levels[i] = frame_energy(eps(i) * units::kHartreeInEv);
+
+    // The number of electron pairs fixes the frontier even when all levels have Fermi tails.
+    const auto lumo = static_cast<std::size_t>(occ);
+    if (lumo == 0 || lumo >= levels.size())
+        return std::nullopt;
+    return levels[lumo] - levels[lumo - 1];
 }
 
 double Dftb3Density::populations(const std::vector<double>& q, std::vector<double>& next)

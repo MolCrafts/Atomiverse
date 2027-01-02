@@ -13,7 +13,7 @@ GFN1, not GFN2, not DFTB3.
 The concrete method is `cpu::semiempirical::IPEA{charge, multiplicity}`
 (defaults 0 and 1) with the setters `set_convergence` (1e-8), `set_max_iter` (250),
 `set_mixing` (0.4), `set_compute_vip` and `set_compute_vea`, and the results
-`last_vip()` / `last_vea()` (Frame energy unit). It has static tables for H/B/C/N/O/F/Si/P/S/Cl.
+`last_vip()` / `last_vea()` (Frame energy unit). It has static tables for H/B/C/N/O/F/Si/P/S/Cl/Br/I.
 `IPEA` is mounted on `cpu::Evaluate` at `evaluate::Phase::evaluate` (energy on
 `kEnergy` [eV], forces on `kAtom_f*` [eV/Å], ΔSCC IP/EA on the result
 accessors) and on `cpu::vib::Hessian` at
@@ -25,7 +25,8 @@ forces, vertical IP/EA, and the FD Hessian on methane. See also
 ## Python single point
 
 This example uses an isolated NH₂ radical with seven valence electrons.
-Supply coordinates in Å and atomic numbers for H, B, C, N, O, F, Si, P, S or Cl. `calc_energy(frame)` gives energy and charges; `calc_forces(frame)`
+Supply coordinates in Å and atomic numbers for H, B, C, N, O, F, Si, P, S, Cl, Br or I.
+`calc_energy(frame)` gives energy and charges. `calc_forces(frame)`
 also gives the signed analytic forces.
 
 ```python
@@ -142,7 +143,7 @@ import atomiverse as atv
 import molpy
 import numpy as np
 
-for halogen, height in [(9, 1.39), (17, 1.83)]:
+for halogen, height in [(9, 1.39), (17, 1.83), (35, 1.94), (53, 2.14)]:
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
     frame.box = molpy.Box.cube(20.0)
@@ -170,6 +171,8 @@ reference gaps from xtb 6.8.0 are as follows.
 | --- | ---: | ---: |
 | CH₃F | 12.54745 | −1.29275 |
 | CH₃Cl | 11.16878 | −1.18142 |
+| CH₃Br | 11.16846 | −1.69925 |
+| CH₃I | 10.29443 | −1.69807 |
 
 The Frame and the SCC residual and iteration count describe the neutral
 molecule after either or both ion calculations. To get the anion forces,
@@ -178,7 +181,7 @@ on the same geometry.
 
 ## Isolated Born–Oppenheimer dynamics
 
-For a neutral, closed-shell molecule containing only H, B, C, N, O, F, Si, P, S and Cl, attach
+For a neutral, closed-shell molecule containing only H, B, C, N, O, F, Si, P, S, Cl, Br and I, attach
 IPEA to the MD force slot.
 Leave both ion calculations off. This water example runs four NVE steps
 of 0.1 fs each. The box keeps the molecule away from boundaries and the
@@ -264,14 +267,18 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
    against valence s). Cartesian overlap \(S_{\mu\nu}\) from Gaussian product
    integrals. CH₄: **13 AO**, 11 shells, 8 electrons (C contributes 5 AO vs
    GFN1’s 4).
-   Si, P, S and Cl each contribute nine orbitals. The 3s and 3p shells use six Gaussians
-   and the five real 3d functions use four. The empty 3d shell has valence
-   scaling. The s–d and p–d interactions use the mean of the two shell factors.
+   Si, P, S and Cl use 3s, 3p and 3d shells. Br uses 4s, 4p and 4d, and I uses
+   5s, 5p and 5d. Each contributes nine orbitals. The s and p functions use
+   six Gaussians each. For Br and I their exponents coincide at unit Slater
+   exponent, following Pietro et al. ([4sp](https://doi.org/10.1021/ic50210a005),
+   [5sp](https://doi.org/10.1021/ic50225a013)). The five real d functions
+   use four Gaussians each. The empty d shell has valence scaling.
+   The s–d and p–d interactions use the mean of the two shell factors.
    The overlap and its analytic derivative use the same real solid harmonics.
    B supplies three valence electrons with shell occupations (2, 1, 0).
    Its three levels have zero coordination shift.
    Si supplies four with occupations (2, 2, 0).
-   F and Cl each supply seven valence electrons with reference occupations
+   F, Cl, Br and I each supply seven valence electrons with reference occupations
    (2, 5, 0). The diffuse 3s on F is orthogonal to its 2s orbital.
 2. **EHT \(H^0\).** On-site \(h_l - k_{\mathrm{CN},l}\,\mathrm{CN}_A\) with D3
    exponential coordination numbers (Pyykkö \(r_{\mathrm{cov}}\), \(k_1=16\)).
@@ -330,7 +337,7 @@ Anderson SCC → repulsion/D3 → \(E/F\), with tables in
 | Path | Role |
 | ---- | ---- |
 | `ipea.h` | Public `IPEA` |
-| `basis_data/ipea_tables.h` | Static IPEA H/B/C/N/O/F/Si/P/S/Cl rows + global scales + `kIpeaShiftEv` / `kIpeaEtempK` |
+| `basis_data/ipea_tables.h` | Static IPEA H/B/C/N/O/F/Si/P/S/Cl/Br/I rows + global scales + `kIpeaShiftEv` / `kIpeaEtempK` |
 | `src/cpu/semiempirical/ipea.cpp` | Stewart overlap / extra 3s / EHT+SCC / rep / D3 / analytic \(\nabla E\); ΔSCC and thermal spin occupations |
 | `tests/cpu/semiempirical/test_ipea.cpp` | Rejected elements and spins, SCC on water, borane, silane and methyl halide ions and gaps, geometry refresh |
 
@@ -415,10 +422,14 @@ polynomial uses the xtb atomic radius of 0.64 Å. Coordination uses 0.63 Å.
 
 ## Limitations
 
-- **H/B/C/N/O/F/Si/P/S/Cl tables only.** Unsupported \(Z\) throws.
+- **H/B/C/N/O/F/Si/P/S/Cl/Br/I tables only.** Unsupported \(Z\) throws.
 - **Restricted spin treatment.** Both spins use one Hamiltonian with no
   spin-polarization term. The parent and each requested ion must fit the basis.
-- **Halogen bonding.** Neither F nor Cl has a CXB coefficient in the IPEA parameter set. There is no separate halogen-bond correction.
+- **Halogen bonding.** Neither F nor Cl has a CXB coefficient in the IPEA
+  parameter set. The separate halogen-bond correction for Br or I with
+  N, O, P or S acceptors is omitted. This geometry term cancels from vertical
+  gaps at fixed coordinates but can affect absolute energies and forces for
+  such contacts. None of the methyl halides above has an acceptor.
 - No ALPB/GBSA, CPCM-X/ddCOSMO, PBC, sTDA or electronic temperature
   setting. GFN-FF is classical and outside this method.
 
@@ -640,7 +651,7 @@ component. With `--uhf 1 --vipea` and the IPEA parameters, xtb 6.8.0 prints
 
 ### Summary
 
-Choose a consistent charge and multiplicity for an isolated H/B/C/N/O/F/Si/P/S/Cl molecule.
+Choose a consistent charge and multiplicity for an isolated H/B/C/N/O/F/Si/P/S/Cl/Br/I molecule.
 For a physical spectrum, optimize the geometry first. The example uses
 the fixed methane geometry from the xtb comparison.
 
