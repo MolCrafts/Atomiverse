@@ -1,0 +1,119 @@
+"""NDDO input validation and SCF failure diagnostics."""
+
+from __future__ import annotations
+
+import math
+import re
+
+import molpy
+import numpy as np
+import pytest
+from _domains import skip_module_unless
+
+skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
+
+import atomiverse as atv
+from _semiempirical import _make_ch4_frame
+
+# ── Fail-loud boundary: unsupported element ─────────────────────────
+
+
+class TestUnsupportedElement:
+    def test_z99_raises_runtime_error(self) -> None:
+        """Z=99 has no AM1 parameters — single_point raises RuntimeError
+        across the binding boundary (no fallback, no crash)."""
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        atoms = molpy.Block()
+        atoms.insert("x", np.array([0.0], dtype=np.float64))
+        atoms.insert("y", np.array([0.0], dtype=np.float64))
+        atoms.insert("z", np.array([0.0], dtype=np.float64))
+        atoms.insert("mass", np.array([252.0], dtype=np.float64))
+        atoms.insert("atomic_number", np.array([99], dtype=np.uint32))
+        frame["atoms"] = atoms
+        frame.box = molpy.Box.cube(20.0)
+
+        with pytest.raises(RuntimeError):
+            atv.single_point(frame, atv.semiempirical.AM1())
+
+
+# ── Fail-loud boundary: overlapping nuclei and an exhausted SCF ──────
+
+#: A carbon 0.64 Å from methane's carbon — the C13–C101 fault (0.643 Å) of
+#: the 205-atom assembly that made AM1 iterate to "did not converge". The
+#: NDDO limit is 0.6 × (r_C + r_C) = 0.912 Å (Cordero covalent radii).
+_STRAY_C_Z = 0.64  # [Å]
+
+
+def _ch4_with_stray_carbon() -> molpy.Frame:
+    frame = _make_ch4_frame()
+    atoms = frame["atoms"]
+    grown = molpy.Block()
+    for key, extra in (("x", 0.0), ("y", 0.0), ("z", _STRAY_C_Z), ("mass", 12.011)):
+        grown.insert(key, np.append(np.asarray(atoms[key], dtype=np.float64), extra))
+    grown.insert("atomic_number", np.append(np.asarray(atoms["atomic_number"], dtype=np.uint32), np.uint32(6)))
+    frame["atoms"] = grown
+    return frame
+
+
+class TestImpossibleGeometry:
+    @pytest.mark.parametrize(
+        "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
+    )
+    def test_overlap_refused_before_scf_with_pair_named(self, factory) -> None:
+        method = factory()
+        assert method.calc_energy(_make_ch4_frame()).dipole_debye is not None
+        with pytest.raises(ValueError, match="before the SCF") as excinfo:
+            atv.single_point(_ch4_with_stray_carbon(), method)
+        message = str(excinfo.value)
+        assert "before the SCF" in message
+        assert "1 atom pair" in message
+        assert "C0-C5 0.640 A (limit 0.912 A)" in message
+        assert np.isnan(method.last_energy())
+        assert not method.last_result().converged
+        assert method.last_result().dipole_debye is None
+
+    def test_am1bcc_refuses_the_same_geometry(self) -> None:
+        mol = molpy.Atomistic()
+        frame = _ch4_with_stray_carbon()
+        atoms = frame["atoms"]
+        added = [
+            mol.add_atom(atomic_number=int(z), x=float(x), y=float(y), z=float(w))
+            for z, x, y, w in zip(atoms["atomic_number"], atoms["x"], atoms["y"], atoms["z"], strict=True)
+        ]
+        for i in (1, 2, 3, 4, 5):
+            mol.add_bond(added[0], added[i], bond_type=1, bond_number=1)
+        model = atv.semiempirical.AM1BCCCharges(method=atv.semiempirical.AM1(charge=0), correction="bcc")
+        with pytest.raises(ValueError, match=r"C0-C5 0\.640 A .*before the SCF|before the SCF.*C0-C5 0\.640 A"):
+            model.assign(mol)
+
+    def test_h2_bond_length_is_legal(self) -> None:
+        frame = molpy.Frame()
+        frame.meta["units_style"] = "electronic"
+        atoms = molpy.Block()
+        atoms.insert("x", np.array([0.0, 0.74]))
+        atoms.insert("y", np.zeros(2))
+        atoms.insert("z", np.zeros(2))
+        atoms.insert("atomic_number", np.array([1, 1], dtype=np.uint32))
+        frame["atoms"] = atoms
+        method = atv.semiempirical.AM1()
+        atv.single_point(frame, method)
+        assert np.isfinite(method.last_energy())
+
+
+class TestScfExhaustion:
+    def test_message_reports_iterations_residuals_and_thresholds(self) -> None:
+        method = atv.semiempirical.AM1()
+        method.set_max_iter(2)
+        with pytest.raises(RuntimeError) as excinfo:
+            atv.single_point(_make_ch4_frame(), method)
+        message = str(excinfo.value)
+        assert "AM1 SCF did not converge in 2 iteration(s)" in message
+        assert "density_tol 1.000e-08" in message
+        assert "energy_tol 1.000e-10 eV" in message
+        match = re.search(r"max\|dP\| = (\S+) .*\|dE\| = (\S+) eV", message)
+        assert match, message
+        # Two iterations of a cold start are far from both thresholds.
+        assert float(match.group(1)) > 1e-8
+        assert math.isfinite(float(match.group(2)))
+        assert np.isnan(method.last_energy())

@@ -19,7 +19,7 @@ skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
 import atomiverse as atv
 
-#: CH4 H offset per axis [Å], the geometry test_semiempirical.py pins.
+#: CH4 H offset per axis [Å], the geometry test_am1.py pins.
 _H = 0.629118
 
 

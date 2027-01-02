@@ -448,7 +448,7 @@ opt.run(frame, 50);
 ## Validation and performance
 
 `regressions/test_force.py` checks that the AM1 and RM1 forces are the derivative of
-the energy, and `test_semiempirical.py` compares energies and charges with
+the energy, and `test_nddo_sqm.py` compares energies and charges with
 reference programs. The [linked record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/am1/REFERENCE.md)
 compares energy, heat of formation, charges and all force components with OpenMOPAC.
 Do not mix an experimental heat of formation with a model total energy.
