@@ -9,14 +9,16 @@ using namespace ATV;
 void bind_ipea(nb::module_& m)
 {
     using cpu::semiempirical::IPEA;
-    nb::class_<IPEA, cpu::Component> ipea(m, "IPEA",
-                                          "Restricted H/C/N/O IPEA-xTB free energy at 300 K, including open shells. "
-                                          "P and S are also supported, with all five 3d orbitals. "
-                                          "SCC failure raises RuntimeError. Call "
-                                          "set_compute_vip or set_compute_vea for the vertical ionization energy or "
-                                          "electron affinity. For isolated NVE dynamics pass the method to "
-                                          "MD.set_evaluator, for vibrations to Hessian.set_evaluator, which "
-                                          "copies the ground-state settings.");
+    nb::class_<IPEA, cpu::Component> ipea(
+        m, "IPEA",
+        "Restricted IPEA-xTB free energy at 300 K for H/C/N/O/F/P/S/Cl, including open shells. "
+        "F has a diffuse 3s orbital and Cl has five valence-scaled 3d orbitals. "
+        "SCC failure raises RuntimeError. Call "
+        "set_compute_vip or set_compute_vea for the vertical ionization energy or "
+        "signed electron affinity at fixed geometry. Energy, charges, forces and SCC diagnostics describe the parent. "
+        "For isolated NVE dynamics pass the method to "
+        "MD.set_evaluator, for vibrations to Hessian.set_evaluator, which "
+        "copies the ground-state settings.");
     ipea.def(nb::init<int, int>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
         .def_prop_ro("charge", &IPEA::charge, "Net molecular charge [e].")
         .def_prop_ro("multiplicity", &IPEA::multiplicity, "Parent spin multiplicity 2S+1.")

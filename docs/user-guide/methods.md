@@ -797,6 +797,11 @@ PM3, DFTB0, GFN0 and GFN1.
   For a radical with one
   unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
   [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
+  IPEA accepts isolated H/C/N/O/F/P/S/Cl molecules. For the
+  [methyl halide singlets](../tutorial/methods/semiempirical-ipea-xtb.md#vertical-gaps-of-methyl-halides),
+  both ions are doublets at 300 K. The gaps use the parent geometry and the
+  affinity retains its sign. Energy, charges, forces and SCC diagnostics
+  describe the parent.
   For vertical gaps of a neutral doublet, use `atv.semiempirical.IPEA(multiplicity=2)`.
   Enable removal and addition independently with `set_compute_vip(True)` and
   `set_compute_vea(True)`. Both default to singlet ions. Pass

@@ -15,14 +15,25 @@ using namespace ATV::cpu::semiempirical::basis_data;
 TEST(IpeaTables, ElementsCoverDiffuseAndValenceShells)
 {
     // Ásgeirsson et al., Chem. Sci. 2017, IPEA-xTB main-group shells.
-    constexpr int species[] = {1, 6, 7, 8, 15, 16};
+    constexpr int species[] = {1, 6, 7, 8, 9, 15, 16, 17};
     ASSERT_EQ(std::size(kIpeaElements), std::size(species));
     for (std::size_t i = 0; i < std::size(species); ++i)
     {
         const auto& row = kIpeaElements[i];
         EXPECT_EQ(row.z, species[i]);
         ASSERT_EQ(row.n_shell, row.z == 1 ? 2 : 3);
-        if (row.z == 15 || row.z == 16)
+        if (row.z == 9 || row.z == 17)
+        {
+            EXPECT_EQ(row.n_val, 7);
+            EXPECT_EQ(row.refocc[0], 2);
+            EXPECT_EQ(row.refocc[1], 5);
+            EXPECT_EQ(row.refocc[2], 0);
+            EXPECT_EQ(row.pqn[2], 3);
+            EXPECT_DOUBLE_EQ(row.gam, row.z == 9 ? 0.574104 : 0.559471);
+            EXPECT_DOUBLE_EQ(row.lgam[1], row.z == 9 ? 1.0808738 : 0.6005102);
+            EXPECT_DOUBLE_EQ(row.rad, row.z == 9 ? 0.60 : 1.00);
+        }
+        if (row.z >= 15)
         {
             EXPECT_EQ(row.ang[2], 2);
             EXPECT_EQ(row.nprim[2], 4);
@@ -31,6 +42,8 @@ TEST(IpeaTables, ElementsCoverDiffuseAndValenceShells)
         }
         else
         {
+            EXPECT_EQ(row.n_ao, row.z == 1 ? 2 : 5);
+            EXPECT_EQ(row.nprim[row.n_shell - 1], 3);
             EXPECT_FALSE(row.valence[row.n_shell - 1]);
             EXPECT_EQ(row.ang[row.n_shell - 1], 0);
         }

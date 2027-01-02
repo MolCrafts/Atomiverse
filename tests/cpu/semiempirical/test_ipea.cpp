@@ -16,6 +16,7 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/ipea.h"
+#include "atomiverse/cpu/units/frame.h"
 
 #include "cpu/semiempirical/qm_molecule_helpers.h"
 #include "support/reference.h"
@@ -28,19 +29,11 @@ namespace qm = atv_test::semiempirical;
 TEST(IPEA, BuildRejectsUnsupportedElement)
 {
     IPEA ipea;
-    auto f = qm::make_fluorine_atom();
+    cpu::Frame f(1);
+    f.span(kAtom_atomic_number)[0] = 10;
     cpu::Context ctx;
-    try
-    {
-        ipea.build({ctx, f});
-        FAIL() << "expected throw for unsupported Z";
-    }
-    catch (const std::runtime_error& e)
-    {
-        const std::string message(e.what());
-        EXPECT_NE(message.find("unsupported element"), std::string::npos);
-        EXPECT_NE(message.find("H/C/N/O/P/S"), std::string::npos);
-    }
+    qm::expect_throw_has<std::runtime_error>([&] { ipea.build({ctx, f}); },
+                                             {"unsupported element Z=10", "Use H/C/N/O/F/P/S/Cl"});
 }
 
 TEST(IPEA, ConstructorRejectsNonpositiveMultiplicity) { EXPECT_THROW(IPEA(0, 0), std::invalid_argument); }
@@ -56,6 +49,9 @@ TEST(IPEA, BuildChecksValenceParityAndCapacityBeforeNarrowing)
 
 TEST(IPEA, SetComputeVipValidatesOneElectronSpinChanges)
 {
+    IPEA singlet;
+    EXPECT_THROW(singlet.set_compute_vip(true, 1), std::invalid_argument);
+    EXPECT_THROW(singlet.set_compute_vea(true, 3), std::invalid_argument);
     IPEA method(0, 2);
     method.set_compute_vip(true);
     EXPECT_EQ(method.vip_multiplicity(), 1);
@@ -209,6 +205,124 @@ TEST(IPEA, CalcForcesMatchesAllylSpinStatesAndVerticalGaps)
             EXPECT_NEAR(method.last_vea(), 0.5470179887161635, 1e-4);
         }
     }
+}
+
+namespace
+{
+void check_methyl_halides(int charge, auto check)
+{
+    // xtb 6.8.0, xtb_loadGFN1xTB with param_ipea-xtb.txt (SHA-256
+    // 08a39b7854b915501d8ba87b7d3330f28932f293479a0dc52b502f039c19f122).
+    // Independent xtb_singlepoint calls at 300 K, accuracy 0.01, maxiter 250,
+    // (charge, uhf) = (0,0), (+1,1), (-1,1). For CH3F then CH3Cl, each row
+    // holds energy [eV], five charges [e] and atom-major -gradient [eV/Å]
+    // using 27.211386245988 eV/Eh and 1.8897261245650618 Bohr/Å.
+    // VIP and VEA follow the three rows, each shifted by -4.84550412446845 eV.
+    struct Reference
+    {
+        std::array<std::array<double, 21>, 3> states;
+        double vip, vea;
+        [[nodiscard]] const auto& state(int charge) const { return states[charge == -1 ? 2 : charge]; }
+        void read(atv_test::Reference& in) { in(states, vip, vea); }
+    };
+    const auto pins = atv_test::Reference::load<std::array<Reference, 2>>("ipea_f_cl");
+    for (std::size_t molecule = 0; molecule < pins.size(); ++molecule)
+    {
+        const int z = molecule == 0 ? 9 : 17;
+        SCOPED_TRACE(z);
+        const double xyz[][3] = {
+            {0, 0, 0}, {.08, -.06, z == 9 ? 1.39 : 1.83}, {1.03, .06, -.37}, {-.50, .91, -.33}, {-.57, -.84, -.42}};
+        auto geometry = qm::make_ch4();
+        units::annotate(geometry, "electronic");
+        geometry.span(kAtom_atomic_number)[1] = z;
+        for (int i = 0; i < geometry.nlocal(); ++i)
+        {
+            int axis = 0;
+            for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+                geometry.span(key)[i] = static_cast<StorageReal>(xyz[i][axis++]);
+        }
+        IPEA method(charge, charge == 0 ? 1 : 2);
+        method.set_convergence(2e-7);
+        check(method, geometry, pins[molecule]);
+    }
+}
+
+void check_methyl_halide_energy(int charge)
+{
+    check_methyl_halides(charge, [](IPEA& method, cpu::Frame& frame, const auto& ref) {
+        const auto& pin = ref.state(method.charge());
+        method.calc_energy(frame);
+        EXPECT_NEAR(method.last_energy(), pin[0], 1e-4);
+        EXPECT_EQ(frame.meta.get(kEnergy), method.last_energy());
+    });
+}
+
+void check_methyl_halide_forces(int charge)
+{
+    check_methyl_halides(charge, [](IPEA& method, cpu::Frame& frame, const auto& ref) {
+        const auto& pin = ref.state(method.charge());
+        method.calc_forces(frame);
+        EXPECT_LT(method.last_scc_residual(), method.tol());
+        EXPECT_NEAR(method.last_energy(), pin[0], 1e-4);
+        EXPECT_EQ(frame.meta.get(kEnergy), method.last_energy());
+        EXPECT_TRUE(std::isnan(method.last_vip()));
+        EXPECT_TRUE(std::isnan(method.last_vea()));
+        ASSERT_EQ(method.last_charges().size(), 5U);
+        double total = 0;
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            SCOPED_TRACE(i);
+            total += method.last_charges()[i];
+            EXPECT_NEAR(method.last_charges()[i], pin[1 + i], 1e-4);
+            EXPECT_NEAR(frame.span(kAtom_charge)[i], pin[1 + i], 1e-4);
+            int axis = 0;
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                EXPECT_NEAR(frame.span(key)[i], pin[6 + 3 * i + axis++], 1e-3);
+        }
+        EXPECT_NEAR(total, method.charge(), 1e-6);
+    });
+}
+} // namespace
+
+TEST(IPEA, CalcEnergyMatchesNeutralMethylHalides) { check_methyl_halide_energy(0); }
+TEST(IPEA, CalcEnergyMatchesMethylHalideCations) { check_methyl_halide_energy(1); }
+TEST(IPEA, CalcEnergyMatchesMethylHalideAnions) { check_methyl_halide_energy(-1); }
+
+TEST(IPEA, CalcForcesMatchesNeutralMethylHalides) { check_methyl_halide_forces(0); }
+TEST(IPEA, CalcForcesMatchesMethylHalideCations) { check_methyl_halide_forces(1); }
+TEST(IPEA, CalcForcesMatchesMethylHalideAnions) { check_methyl_halide_forces(-1); }
+
+TEST(IPEA, CalcForcesMatchesMethylHalideIonization)
+{
+    check_methyl_halides(0, [](IPEA& method, cpu::Frame& frame, const auto& ref) {
+        method.set_compute_vip(true);
+        method.set_compute_vea(false);
+        method.calc_forces(frame);
+        EXPECT_NEAR(method.last_vip(), ref.vip, 1e-4);
+        EXPECT_TRUE(std::isnan(method.last_vea()));
+    });
+}
+
+TEST(IPEA, CalcForcesMatchesMethylHalideAttachment)
+{
+    check_methyl_halides(0, [](IPEA& method, cpu::Frame& frame, const auto& ref) {
+        method.set_compute_vip(false);
+        method.set_compute_vea(true);
+        method.calc_forces(frame);
+        EXPECT_TRUE(std::isnan(method.last_vip()));
+        EXPECT_NEAR(method.last_vea(), ref.vea, 1e-4);
+    });
+}
+
+TEST(IPEA, CalcForcesMatchesBothMethylHalideGaps)
+{
+    check_methyl_halides(0, [](IPEA& method, cpu::Frame& frame, const auto& ref) {
+        method.set_compute_vip(true, 2);
+        method.set_compute_vea(true, 2);
+        method.calc_forces(frame);
+        EXPECT_NEAR(method.last_vip(), ref.vip, 1e-4);
+        EXPECT_NEAR(method.last_vea(), ref.vea, 1e-4);
+    });
 }
 
 TEST(IPEA, LaunchConvergesSccOnWater)
