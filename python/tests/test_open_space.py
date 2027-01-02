@@ -137,7 +137,9 @@ def _cuda_rks(frame):
         pytest.param(lambda f: _run(atv.semiempirical.IPEA(), f, "cpu", cutoff=2.0), id="IPEA-cpu", marks=_SQM),
         pytest.param(lambda f: _run(atv.semiempirical.GFN2(), f, "cpu", cutoff=2.0), id="GFN2-cpu", marks=_SQM),
         pytest.param(lambda f: _run(_dftb("DFTB2", "mio", "lattice"), f, "cpu"), id="DFTB2-cpu", marks=_SQM),
-        pytest.param(lambda f: _run(_dftb("DFTB2", "mio", "cluster"), f, "cpu"), id="DFTB2-cluster-cpu", marks=_SQM),
+        pytest.param(
+            lambda f: _run(_dftb("DFTB2", "mio", "cluster"), f, "cpu", cutoff=2.0), id="DFTB2-cluster-cpu", marks=_SQM
+        ),
         pytest.param(lambda f: _run(_dftb("DFTB3", "threeob", "cluster"), f, "cpu"), id="DFTB3-cpu", marks=_SQM),
         pytest.param(lambda f: _run(_cuda_gb("GbObc1"), f, "cuda"), id="GbObc1-cuda", marks=_cuda("_CudaGbObc1")),
         pytest.param(lambda f: _run(_cuda_gb("GbObc2"), f, "cuda"), id="GbObc2-cuda", marks=_cuda("_CudaGbObc2")),
