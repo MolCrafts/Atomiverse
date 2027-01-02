@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/dftb0_lattice.h
-/// @brief Geometry and one-k scratch for non-self-consistent Bloch sums.
+/// @brief Geometry and orbital storage for non-self-consistent Bloch sums.
 #pragma once
 
 #include <algorithm>
@@ -7,12 +7,14 @@
 #include <cmath>
 #include <complex>
 #include <memory>
+#include <optional>
 #include <type_traits>
 #include <vector>
 
 #include "atomiverse/cpu/component/component.h"
 #include "atomiverse/cpu/electronic/k_points.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2_filling.h"
 #include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
 
 namespace ATV::cpu::semiempirical::internal
@@ -25,8 +27,8 @@ class Dftb0Lattice
     using Vector = std::array<double, 3>;
     using Tensor = std::array<double, 6>;
     using Row = basis_data::DftbElementRow;
-    Dftb0Lattice(const std::vector<const Row*>& elements, const std::vector<int>& offsets, int occupied,
-                 const ATV::electronic::MonkhorstPack& mesh);
+    Dftb0Lattice(const std::vector<const Row*>& elements, const std::vector<int>& offsets, int electrons,
+                 const ATV::electronic::MonkhorstPack& mesh, double width_ev);
     void reserve(const Frame& frame, double reach);
     static double cutoff();
     static bool representative(int a, int b, const Image& n);
@@ -46,6 +48,7 @@ class Dftb0Lattice
     static void add_virial(Tensor& virial, const Vector& g, const Vector& d);
     double solve(const LaunchContext& ctx, double length, bool derivatives, std::vector<double>& charges,
                  std::vector<double>& fx, std::vector<double>& fy, std::vector<double>& fz);
+    [[nodiscard]] const auto& filling() const { return filling_; }
     [[nodiscard]] const auto& bands() const { return bands_; }
     [[nodiscard]] const auto& virial() const { return virial_; }
 
@@ -67,28 +70,32 @@ class Dftb0Lattice
     };
     struct RealSolve
     {
-        explicit RealSolve(std::size_t n);
+        RealSolve(std::size_t n, std::size_t slots);
         FactoredOrbitals solver;
         linalg::RealVector eps;
-        linalg::RealMatrix h, s, p;
+        std::vector<linalg::RealMatrix> h;
+        linalg::RealMatrix s, p;
     };
     struct ComplexSolve
     {
-        explicit ComplexSolve(std::size_t n);
-        std::vector<Complex> h, s, p, work;
+        ComplexSolve(std::size_t n, std::size_t slots);
+        std::vector<std::vector<Complex>> h;
+        std::vector<Complex> s, p, work;
         std::vector<double> rwork;
         std::vector<int> iwork;
-        void diagonalize(int n, int occupied, double* eps);
+        void diagonalize(Complex* matrix, int n, int columns, double* eps);
     };
     double assemble(const LaunchContext& ctx, double length);
+    void set_phases(std::size_t ik);
     template <class T>
-    void unpack(std::size_t ik, T* h, T* s);
+    void unpack(T* h, T* s);
     template <class T>
     void project(std::size_t ik, T* h, T* s, T* p, bool derivatives, std::vector<double>& charges);
     void differentiate(std::vector<double>& fx, std::vector<double>& fy, std::vector<double>& fz);
     const std::vector<const Row*>& el_;
     const std::vector<int>& offsets_;
-    int occupied_;
+    int electrons_;
+    std::optional<Dftb2Filling> filling_;
     std::vector<cpu::electronic::KPoint> points_;
     std::vector<std::vector<double>> bands_;
     std::unique_ptr<RealSolve> real_;

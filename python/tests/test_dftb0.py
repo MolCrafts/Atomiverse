@@ -98,5 +98,9 @@ def test_invalid_electronic_temperature():
     for temperature in (-1.0, np.inf, np.nan):
         with pytest.raises(ValueError, match="electronic_temperature"):
             se.DFTB0(electronic_temperature=temperature)
+    lattice = se.DftbBoundary.lattice
+    assert se.DFTB0(lattice, electronic_temperature=300.0).electronic_temperature == 300.0
     with pytest.raises(ValueError, match="boundary=cluster"):
-        se.DFTB0(boundary=se.DftbBoundary.lattice, electronic_temperature=300.0)
+        se.DFTB0(lattice, charge=1, electronic_temperature=300.0)
+    with pytest.raises(ValueError, match="boundary=cluster"):
+        se.DFTB0(lattice, se.DftbSkSet.threeob, electronic_temperature=300.0)
