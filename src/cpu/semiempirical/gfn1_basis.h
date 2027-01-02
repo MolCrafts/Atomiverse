@@ -13,7 +13,7 @@ inline const Gfn1Element& element_row(int z)
             return kGfn1Element;
     }
     throw std::runtime_error("GFN1: unsupported element Z=" + std::to_string(z) +
-                             " (tables cover H/C/N/O/F/P/S/Cl only; add a row to "
+                             " (tables cover H/C/N/O/F/P/S/Cl/Br/I only; add a row to "
                              "basis_data/gfn1_tables.h)");
 }
 

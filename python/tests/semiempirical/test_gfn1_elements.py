@@ -87,6 +87,6 @@ def test_gfn1_fluorine_chlorine(pin):
 
 
 def test_gfn1_unsupported_species():
-    frame = _gfn_frame([15, 16, 35], np.arange(9, dtype=float).reshape(-1, 3))
-    with pytest.raises(RuntimeError, match="unsupported element Z=35"):
+    frame = _gfn_frame([15, 16, 36], np.arange(9, dtype=float).reshape(-1, 3))
+    with pytest.raises(RuntimeError, match="unsupported element Z=36"):
         atv.semiempirical.GFN1().calc_energy(frame)

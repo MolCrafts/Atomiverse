@@ -5,6 +5,7 @@
 #include "atomiverse/cpu/frame/internal/open_positions.h"
 #include "atomiverse/cpu/units/frame.h"
 #include "atomiverse/electronic/internal/gfn1_range.h"
+#include "gfn1_halogen.h"
 #include "gfn1_workspace.h"
 
 #include <algorithm>
@@ -30,6 +31,11 @@ double cell_reach(const Frame& frame)
 }
 } // namespace
 
+const NeighborConsumer* GFN1::as_neighbor_consumer() const
+{
+    return solvation_ || boundary_ == DftbBoundary::lattice || (work_ && work_->halogen_bonds) ? this : nullptr;
+}
+
 void GFN1::prepare_neighbor_cell(const Frame& frame) const
 {
     if (boundary_ != DftbBoundary::lattice)
@@ -52,7 +58,10 @@ std::optional<double> GFN1::native_neighbor_cutoff_(Frame& frame) const
         }
         return std::max(kPairRangeBohr / units::kAngstromInBohr, reach);
     }
-    if (!solvation_ || frame.nlocal() < 1)
+    if (frame.nlocal() < 1)
+        return std::nullopt;
+    const auto numbers = std::span(frame.span(kAtom_atomic_number).data(), frame.nlocal());
+    if (!solvation_ && !internal::has_halogen_bonds(numbers))
         return std::nullopt;
     const cpu::internal::OpenPositions open(frame);
     return molecular_cutoff_(frame, "GFN1");

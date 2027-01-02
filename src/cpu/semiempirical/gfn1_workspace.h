@@ -72,6 +72,7 @@ struct GFN1::Workspace
     std::vector<std::array<double, 3>> forces, grad_ha_bohr;
     std::optional<Runtime> local;
     std::optional<Runtime::ScopedFrame> binding;
+    bool halogen_bonds = false;
     std::exception_ptr invalid_basis;
     double length = 1, energy = 1, force = 1, charge = 1;
 

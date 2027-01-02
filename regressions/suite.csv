@@ -120,6 +120,7 @@ semiempirical.gfn0-images,semiempirical/gfn0
 semiempirical.gfn0-neighbors,semiempirical/gfn0
 semiempirical.gfn1,semiempirical/gfn1
 semiempirical.gfn1-alpb,semiempirical/gfn1-alpb
+semiempirical.gfn1-br-i,semiempirical/gfn1-molecular-bromine-and-iodine
 semiempirical.gfn1-f-cl,semiempirical/gfn1
 semiempirical.gfn1-gbsa,semiempirical/gfn1-gbsa
 semiempirical.gfn1-periodic,semiempirical/gfn1-periodic

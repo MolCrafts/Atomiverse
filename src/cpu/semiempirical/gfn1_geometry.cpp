@@ -5,6 +5,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_tables.h"
 #include "atomiverse/electronic/internal/gfn1_range.h"
+#include "gfn1_halogen.h"
 #include "gfn1_symmetry.h"
 #include "gfn1_workspace.h"
 
@@ -123,6 +124,14 @@ double GFN1::Workspace::evaluate(const LaunchContext& ctx, const GFN1& method, b
         nuclear_gradient(sys, out.P, out.W, out.V, out.q, type, kPairTerms, hscale_pair, grad_ha_bohr, field);
         if (thermal.solvent)
             thermal.solvent->add_gradient(sys.xyz, grad_ha_bohr);
+    }
+    if (halogen_bonds)
+    {
+        pair_energy =
+            internal::halogen_bonds(ctx, sys, std::span(grad_ha_bohr).first(want_grad ? grad_ha_bohr.size() : 0));
+    }
+    if (want_grad)
+    {
         internal::Gfn1Symmetry symmetry{};
         for (int k = 0; k < 3; ++k)
         {
@@ -150,7 +159,7 @@ double GFN1::Workspace::evaluate(const LaunchContext& ctx, const GFN1& method, b
         for (int a = 0; a < n_at; ++a)
             symmetry.project(group, sys.xyz[a].data(), grad_ha_bohr[a].data());
     }
-    return (thermal.out.energy_eh + e_rep + e_disp) * units::kHartreeInEv;
+    return (thermal.out.energy_eh + e_rep + e_disp + pair_energy) * units::kHartreeInEv;
 }
 
 } // namespace ATV::cpu::semiempirical

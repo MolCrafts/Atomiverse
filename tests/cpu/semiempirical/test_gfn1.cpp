@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
 #include <numbers>
 #include <stdexcept>
@@ -189,6 +190,112 @@ TEST(GFN1, LastBondOrdersIncludesTripletSpinDensity)
     }
 }
 
+namespace
+{
+// xtb 6.8.0 (103e542), neutral singlets, XYZ in Angstrom below.
+// --gfn 1 --grad --etemp 300 --json --acc 0.0001 --iterations 500 --norestart.
+// TOTAL ENERGY [Eh], charges [e] and gradient [Eh/Bohr]. Convert the
+// negative gradient to signed forces before applying the absolute limits.
+struct HalideSite
+{
+    int z;
+    std::array<double, 3> xyz;
+    double charge;
+    std::array<double, 3> gradient;
+};
+
+void check_halide(int electrons, double energy, std::initializer_list<HalideSite> sites)
+{
+    cpu::Frame frame(static_cast<int>(sites.size()));
+    frame.box = cpu::Box::cubic(30.);
+    int i = 0;
+    for (const auto& site : sites)
+    {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_atomic_number)[i] = site.z;
+        frame.span(kAtom_x)[i] = site.xyz[0];
+        frame.span(kAtom_y)[i] = site.xyz[1];
+        frame.span(kAtom_z)[i] = site.xyz[2];
+        ++i;
+    }
+    GFN1 method(0, 1, 300);
+    method.set_convergence(2e-9);
+    method.set_max_iter(500);
+    method.calc_forces(frame);
+    EXPECT_NEAR(method.last_energy(), energy * units::kHartreeInEv, 1e-4);
+    EXPECT_NEAR(method.last_electron_count(), electrons, 1e-9);
+    ASSERT_EQ(method.last_charges().size(), sites.size());
+    i = 0;
+    for (const auto& site : sites)
+    {
+        SCOPED_TRACE(i);
+        EXPECT_NEAR(method.last_charges()[i], site.charge, 1e-4);
+        int k = 0;
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+        {
+            EXPECT_NEAR(frame.span(key)[i], -site.gradient[k] * units::kHartreePerBohrInEvPerAngstrom, 1e-3);
+            ++k;
+        }
+        ++i;
+    }
+}
+} // namespace
+
+TEST(GFN1, CalcForcesMatchesMethylBromide)
+{
+    check_halide(
+        14, -7.603279902913,
+        {
+            {6, {0, 0, 0}, -0.01050683, {-6.6189335061855E-03, -3.7654979978990E-03, 3.7497533335272E-04}},
+            {35, {0.07, -0.05, 1.96}, -0.08767628, {2.3633726226645E-03, 6.1333532605733E-04, 5.8266697840369E-03}},
+            {1, {1.03, 0.02, -0.36}, 0.03188602, {3.2611293082624E-03, -8.7613067754782E-04, -3.5814902050243E-04}},
+            {1, {-0.52, 0.9, -0.33}, 0.03282158, {-1.1189514548077E-03, 2.8811518167364E-03, -2.6606025422717E-03}},
+            {1, {-0.49, -0.88, -0.4}, 0.03347551, {2.1133830300663E-03, 1.1471415326532E-03, -3.1828935546155E-03}},
+        });
+}
+
+TEST(GFN1, CalcForcesMatchesMethylIodide)
+{
+    check_halide(
+        14, -7.668846705078,
+        {
+            {6, {0, 0, 0}, -0.05498896, {-5.8103913283310E-03, -3.8349041130657E-03, 3.8031178361210E-03}},
+            {53, {0.07, -0.05, 2.15}, -0.03153788, {1.5975383444895E-03, 8.1853784192488E-04, -2.6590029729390E-03}},
+            {1, {1.03, 0.02, -0.36}, 0.02803381, {4.3018856919106E-03, -9.1057074755701E-04, 9.2695583543225E-04}},
+            {1, {-0.52, 0.9, -0.33}, 0.02886864, {-1.6866140362796E-03, 3.7624681550742E-03, -6.7065825140521E-04}},
+            {1, {-0.49, -0.88, -0.4}, 0.02962439, {1.5975813282104E-03, 1.6446886362371E-04, -1.4004124472091E-03}},
+        });
+}
+
+TEST(GFN1, CalcForcesMatchesBromoiodomethane)
+{
+    check_halide(
+        20, -11.000022331010,
+        {
+            {6, {0, 0, 0}, 0.04654049, {-2.1915578627094E-04, -3.0663361132094E-03, -1.6406301806609E-03}},
+            {53, {0.07, -0.05, 2.15}, -0.01866283, {5.2717390891742E-03, 7.5718184385228E-04, -3.1051091109817E-03}},
+            {35, {1.83, 0.02, -0.66}, -0.08663238, {-2.3480301959149E-03, -1.1255676263380E-03, 7.0087506903706E-03}},
+            {1, {-0.52, 0.9, -0.33}, 0.02911772, {-3.3051939920697E-03, 4.1328791364001E-03, -5.6216411309073E-04}},
+            {1, {-0.49, -0.88, -0.4}, 0.02963700, {6.0064088508141E-04, -6.9815724070496E-04, -1.7008472856374E-03}},
+        });
+}
+
+TEST(GFN1, CalcForcesMatchesMethylIodideWater)
+{
+    check_halide(
+        22, -13.438821188172,
+        {
+            {6, {0, 0, 0}, -0.06927674, {-5.7914366660597E-03, -3.8891508336272E-03, 3.3466901021290E-03}},
+            {53, {0.07, -0.05, 2.15}, -0.03654869, {1.7189305411031E-03, 6.5161894502264E-04, -2.8560094361165E-03}},
+            {8, {0.2, -0.12, 5.14}, -0.63561453, {-1.7138310025709E-03, -2.7282942627201E-02, -1.5475024111090E-02}},
+            {1, {0.91, 0.51, 5.34}, 0.33547985, {-6.9984716333011E-03, 1.4021396864048E-02, 8.2030782262266E-03}},
+            {1, {-0.5, 0.45, 5.49}, 0.33624596, {8.5772178335970E-03, 1.3603768908665E-02, 6.3243287099218E-03}},
+            {1, {1.03, 0.02, -0.36}, 0.02243745, {4.2465606620080E-03, -9.3032659408783E-04, 1.4403645951685E-03}},
+            {1, {-0.52, 0.9, -0.33}, 0.02192313, {-1.6438125430318E-03, 3.6778282299369E-03, -7.6307630395918E-05}},
+            {1, {-0.49, -0.88, -0.4}, 0.02535358, {1.6048428082554E-03, 1.4780710724367E-04, -9.0712045584397E-04}},
+        });
+}
+
 TEST(GFN1, BuildRejectsSolventWithoutNeighborList)
 {
     auto frame = qm::make_h2();
@@ -198,20 +305,56 @@ TEST(GFN1, BuildRejectsSolventWithoutNeighborList)
     EXPECT_THROW(method.build({context, frame}), std::invalid_argument);
 }
 
+TEST(GFN1, BuildRejectsHalogenBondsWithoutNeighborList)
+{
+    auto frame = qm::make_water();
+    frame.span(kAtom_atomic_number)[1] = 35;
+    cpu::Context context;
+    GFN1 method;
+    qm::expect_throw_has<std::invalid_argument>([&] { method.build({context, frame}); }, {"halogen", "NeighborList"});
+}
+
+TEST(Gfn1, PrepareBasisOrdersBromineAndIodineShells)
+{
+    // Grimme et al., JCTC 2017, GFN1 Br 4s4p4d and I 5s5p5d.
+    namespace detail = cpu::semiempirical::internal;
+    detail::Gfn1System sys;
+    const int z[] = {35, 53};
+    detail::prepare_basis(sys, z, 2, 0, 1);
+    ASSERT_EQ(sys.n_sh, 6);
+    EXPECT_EQ(sys.n_ao, 18);
+    EXPECT_EQ(sys.n_occ, 7);
+    constexpr std::array offsets{0, 1, 4};
+    constexpr std::array electrons{2., 5., 0.};
+    for (int atom : {0, 1})
+    {
+        for (int l : {0, 1, 2})
+        {
+            const auto& shell = sys.sh[3 * atom + l];
+            EXPECT_EQ(shell.atom, atom);
+            EXPECT_EQ(shell.l, l);
+            EXPECT_EQ(sys.el[atom]->pqn[l], 4 + atom);
+            EXPECT_EQ(shell.ao0, 9 * atom + offsets[l]);
+            EXPECT_EQ(shell.n0, electrons[l]);
+            EXPECT_TRUE(shell.valence);
+        }
+    }
+}
+
 TEST(GFN1, LaunchRejectsUnsupportedElement)
 {
     GFN1 g;
     auto frame = qm::make_h2();
-    frame.span(kAtom_atomic_number)[1] = 35;
+    frame.span(kAtom_atomic_number)[1] = 36;
     cpu::Context ctx;
     g.build({ctx, frame});
     qm::expect_throw_has<std::runtime_error>([&] { g.launch({ctx, frame, 0, 0}); },
-                                             {"unsupported element Z=35", "H/C/N/O/F/P/S/Cl"});
+                                             {"unsupported element Z=36", "H/C/N/O/F/P/S/Cl/Br/I"});
 }
 
-TEST(GFN1, LaunchRejectsFluorineAndChlorineOnLattice)
+TEST(GFN1, LaunchRejectsHalogensOnLattice)
 {
-    for (int z : {9, 17})
+    for (int z : {9, 17, 35, 53})
     {
         auto frame = qm::make_h2();
         frame.span(kAtom_atomic_number)[1] = z;

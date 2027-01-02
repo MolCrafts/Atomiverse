@@ -219,8 +219,8 @@ def test_gfn1_orbital_retry():
     saved = method.last_orbital_energies()
     energy = frame.meta["energy"]
     columns = {name: frame["atoms"][name].copy() for name in ("charge", "fx", "fy", "fz")}
-    frame["atoms"]["atomic_number"] = np.array([35, 1, 1, 1, 1], dtype=np.uint32)
-    with pytest.raises(RuntimeError, match="unsupported element Z=35"):
+    frame["atoms"]["atomic_number"] = np.array([36, 1, 1, 1, 1], dtype=np.uint32)
+    with pytest.raises(RuntimeError, match="unsupported element Z=36"):
         method.calc_forces(frame)
     _assert_gfn1_empty(method)
     assert frame.meta["energy"] == energy

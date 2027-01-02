@@ -4,6 +4,7 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/dynamics/atom_sort.h"
 #include "atomiverse/cpu/units/frame.h"
+#include "gfn1_halogen.h"
 #include "gfn1_workspace.h"
 
 #include <algorithm>
@@ -28,8 +29,9 @@ void GFN1::build(const BuildContext& ctx)
     try
     {
         auto& sys = w.thermal.sys;
-        if (boundary_ == DftbBoundary::lattice && std::any_of(type, type + n, [](int z) { return z == 9 || z == 17; }))
-            throw std::invalid_argument("GFN1 lattice: F and Cl require the cluster boundary");
+        if (boundary_ == DftbBoundary::lattice &&
+            std::any_of(type, type + n, [](int z) { return z == 9 || z == 17 || z == 35 || z == 53; }))
+            throw std::invalid_argument("GFN1 lattice: F, Cl, Br and I require the cluster boundary");
         prepare_basis(sys, type, n, charge_, multiplicity_);
         w.thermal.filling =
             std::make_unique<internal::Gfn1Filling>(sys.n_ao, sys.n_occ, electronic_temperature_, sys.unpaired);
@@ -53,6 +55,9 @@ void GFN1::build(const BuildContext& ctx)
         w.charge = units::convert(1., to.charge(), from.charge());
         w.force = units::convert(1., to.force(), from.force());
     }
+    w.halogen_bonds = internal::has_halogen_bonds({type, static_cast<std::size_t>(n)});
+    if (w.halogen_bonds && !ctx.runtime.exec.runtime && !ctx.runtime.md.full_pair_list)
+        throw std::invalid_argument("GFN1 halogen bonds require a registered full NeighborList");
     if (as_neighbor_consumer())
     {
         // The orbital basis and its shell offsets belong to the build order.

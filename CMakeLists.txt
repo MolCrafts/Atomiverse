@@ -467,6 +467,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/gfn1_bond_orders.cpp
         src/cpu/semiempirical/gfn1_build.cpp
         src/cpu/semiempirical/gfn1_geometry.cpp
+        src/cpu/semiempirical/gfn1_halogen.cpp
         src/cpu/semiempirical/gfn1_lattice.cpp
         src/cpu/semiempirical/gfn1_neighbors.cpp
         src/cpu/semiempirical/gfn1_results.cpp

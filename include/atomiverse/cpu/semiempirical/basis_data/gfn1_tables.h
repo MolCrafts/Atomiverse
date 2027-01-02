@@ -35,6 +35,7 @@ struct Gfn1Element {
     double rad = 0;     ///< Hamiltonian radius [Å]; converted to Bohr in Π.
     int n_val = 0;      ///< Valence electron count (refocc sum).
     int n_ao = 0;       ///< AO count (s=1, p=3, d=5 per shell).
+    double cxb = 0; ///< Halogen-bond donor strength [Hartree].
     // CN shift subtracted from the level [Hartree]. H has two s shells.
     double kcn[3] = {-0.006 * level[0], (ang[1] == 0 ? -0.006 : 0.003) * level[1], 0.005 * level[2]};
 };
@@ -199,6 +200,47 @@ inline constexpr Gfn1Element kGfn1Elements[] = {
      1.00,
      7,
      9},
+    // Br and I: the unoccupied nd orbitals use the same scaling as Cl 3d.
+    {35,
+     3,
+     {0, 1, 2},
+     {4, 4, 4},
+     {6, 6, 4},
+     {-19.875752 * kXtbEvInHartree, -12.818655 * kXtbEvInHartree, -3.348113 * kXtbEvInHartree},
+     {2.886237, 2.190987, 1.789395},
+     {-0.17815502, -0.14058044, 0.05468245},
+     {2, 5, 0},
+     {1, 0.855998, 0.9},
+     {true, true, true},
+     0.732530,
+     -0.05,
+     35.,
+     1.153580,
+     2.96,
+     1.17,
+     7,
+     9,
+     0.381742 * 0.1},
+    {53,
+     3,
+     {0, 1, 2},
+     {5, 5, 5},
+     {6, 6, 4},
+     {-23.832631 * kXtbEvInHartree, -11.604442 * kXtbEvInHartree, -2.025327 * kXtbEvInHartree},
+     {3.117622, 2.248195, 1.831809},
+     {-0.21954071, -0.10823970, 0.12522287},
+     {2, 5, 0},
+     {1, 0.9612013, 0.85},
+     {true, true, true},
+     0.520472,
+     -0.05,
+     53.,
+     0.949181,
+     2.66,
+     1.36,
+     7,
+     9,
+     0.321944 * 0.1},
 };
 
 /// @brief Global GFN1 Hamiltonian / D3 / repulsion numbers.

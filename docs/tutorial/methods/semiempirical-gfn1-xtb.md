@@ -141,15 +141,39 @@ print(gfn.last_energy(), gfn.last_charges())  # eV, e
 print(gfn.last_orbital_energies())  # eV
 ```
 
-Keep the default cluster boundary and vacuum for F and Cl. Selecting a
+Keep the default cluster boundary and vacuum for all halogens. Selecting a
 lattice, ALPB or GBSA for these atoms raises `ValueError` on evaluation.
 See the [GFN1 roadmap](../../roadmap/semiempirical.md#3-extended-tight-binding-xtb)
 for backend coverage.
 
+## Bromine and iodine in vacuum
+
+Br (atomic number 35) and I (53) each contribute seven valence electrons
+and nine spatial orbitals. The shells are 4s, 4p, 4d for Br and 5s, 5p,
+5d for I. Both have neutral populations \((2,5,0)\). For example, replace
+Cl and F in the preceding example to calculate bromoiodomethane, CH₂BrI.
+
+```python
+sites["atomic_number"] = np.array([6, 53, 35, 1, 1], dtype=np.uint32)
+positions[1:3] = [[0.07, -0.05, 2.15], [1.83, 0.02, -0.66]]  # Å
+for axis, values in zip("xyz", positions.T, strict=True):
+    sites[axis] = values.copy()
+molecule["atoms"] = sites
+method = atv.semiempirical.GFN1(electronic_temperature=300)
+forces = method.calc_forces(molecule)  # eV/Å
+print(method.last_energy(), method.last_charges())  # eV, e
+```
+
+The default cluster boundary and vacuum are required. With an N, O, P or S
+acceptor, the nearest atom to Br or I defines the halogen-bond direction.
+The energy and forces include the directional correction for acceptors
+within 20 Bohr. Standalone calls register the required neighbor list.
+In a driver, register a full list spanning the molecule.
+
 ## Electronic temperature
 
 Use `cpu::semiempirical::GFN1{charge, multiplicity, electronic_temperature}`
-for an isolated H/C/N/O/F/P/S/Cl molecule in vacuum. The defaults are 0, 1 and
+for an isolated H/C/N/O/F/P/S/Cl/Br/I molecule in vacuum. The defaults are 0, 1 and
 0 K. The temperature must be finite and nonnegative. At or below 0.1 K the
 occupations are integers. Above that threshold the chemical
 potential adjusts at every SCC iteration to conserve electron count.
@@ -328,12 +352,12 @@ and occupation spans before running the method again.
 Internal energy on the public surface (internals in Hartree / Bohr):
 
 \[
-E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
+E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}} + E_{\mathrm{XB}}
   = \mathrm{Tr}(P H_0)
   + \tfrac12 q\,\gamma\,q
   + \tfrac13 \Gamma q^3
   + E_{\mathrm{rep}}
-  + E_{\mathrm{D3}}.
+  + E_{\mathrm{D3}} + E_{\mathrm{XB}}.
 \]
 
 | Term | Role |
@@ -343,11 +367,13 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
 | \(E_\Gamma=\tfrac13\sum_A\Gamma_A q_A^3\) | On-site third-order; frozen-\(q\) \(\partial E_\Gamma/\partial R=0\) |
 | \(E_{\mathrm{rep}}\) | Classical pair \(Z^{\mathrm{eff}}_A Z^{\mathrm{eff}}_B\,e^{-\sqrt{\alpha_A\alpha_B}\,r^{1.5}}/r\) |
 | \(E_{\mathrm{D3}}\) | Molecular D3(BJ); GFN1 set \(s_6=1\), \(s_8=2.4\), \(a_1=0.63\), \(a_2=5.0\) (xtb \(s_9=0\)) |
+| \(E_{\mathrm{XB}}\) | Directional halogen-bond correction for Br and I donors |
 
-1. **Basis / overlap.** Per-element Stewart STO-\(n\)G primitives
-   (Stewart's coefficients). H: 1s (4G, valence) + 2s (3G,
+1. **Basis / overlap.** Per-element STO-\(n\)G primitives
+   (Stewart and Pietro coefficients). H: 1s (4G, valence) + 2s (3G,
    polarization, Gram–Schmidt against 1s), i.e. hydrogen is double-ζ.
    C/N/O/F use 2s and 2p (6G). P/S/Cl use 3s and 3p (6G) and 3d (4G).
+   Br and I use the same contraction sizes for shells 4 and 5, respectively.
    For a Gaussian pair with exponents \(a,b\), let \(v=1/[2(a+b)]\).
    The angular average of two solid harmonics at the product centre is
    \(fg+v\nabla f\cdot\nabla g+(v^2/2)\nabla^2 f:\nabla^2 g\),
@@ -391,13 +417,13 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
 
 Parameter path: static tables → D3 exponential CN → shifted atomic levels
 \(\varepsilon_{A\ell}\) → \(H/S\) → generalized eigen → Mulliken shell \(q\) →
-Anderson SCC → repulsion/D3 → \(E/F\), with static H/C/N/O/F/P/S/Cl tables in
+Anderson SCC → repulsion/D3 → \(E/F\), with static H/C/N/O/F/P/S/Cl/Br/I tables in
 `basis_data/gfn1_tables.h`. Unsupported \(Z\) throws.
 
 | Path | Role |
 | ---- | ---- |
 | `gfn1.h` | Public `GFN1` |
-| `basis_data/gfn1_tables.h` | Static GFN1 H/C/N/O/F/P/S/Cl rows + global scales |
+| `basis_data/gfn1_tables.h` | Static GFN1 H/C/N/O/F/P/S/Cl/Br/I rows + global scales |
 | `src/cpu/semiempirical/gfn1.cpp`, `gfn1_build.cpp` | Model selection and workspace setup |
 | `src/cpu/semiempirical/gfn1_scc.cpp`, `gfn1_geometry.cpp` | Shell shifts, energy and analytic forces |
 | `basis_data/gfn1_gbsa.h`, `src/cpu/semiempirical/gfn_born.cpp` | GBSA fits, Born radii and solvent-accessible surfaces |
@@ -418,6 +444,9 @@ at accuracy 0.0001. Absolute error limits are 0.0001 eV for the molecular
 free energy and each spatial level, 0.0001 e for each Mulliken charge and
 0.001 eV/Å for each force component.
 
+CH₃Br, CH₃I, CH₂BrI and CH₃I with water use the same 300 K settings and
+limits for free energies, Mulliken charges and signed force components.
+
 The sections below use **xtb 6.7.1** (`OMP_NUM_THREADS=1`, `--acc 0.01`, SCF
 \(10^{-8}\) Eh). Energies convert with
 \(E[\mathrm{eV}] = E[\mathrm{Ha}] \times 27.211386245988\)
@@ -433,11 +462,10 @@ Build with `ATV_BUILD_SEMIEMPIRICAL`, and `ATV_BUILD_EVALUATE` for
 
 ## Limitations
 
-- Vacuum clusters accept H, C, N, O, F, P, S and Cl. Lattice and solvent
+- Vacuum clusters accept H, C, N, O, F, P, S, Cl, Br and I. Lattice and solvent
   calculations accept H, C, N, O, P and S.
 - CUDA requires a singlet.
-- The GFN1 halogen-bond correction is zero for these elements. Neither F
-  nor Cl has a fitted donor term.
+- Only Br and I have fitted halogen-bond donor terms in this set.
 - No CPCM-X/ddCOSMO, spin polarization or sTDA. GFN-FF is
   classical and outside this method.
 

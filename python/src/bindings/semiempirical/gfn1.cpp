@@ -17,7 +17,7 @@ void bind_method(nb::module_& m, const char* name, const char* device)
 {
     nb::class_<Method, Base...> cls(
         m, name,
-        "GFN1-xTB electronic Helmholtz free energy. F and Cl require the cluster boundary "
+        "GFN1-xTB electronic Helmholtz free energy. F, Cl, Br and I require the cluster boundary "
         "and vacuum (no GBSA or ALPB). For elements by backend, see the [GFN1 roadmap row]"
         "(https://molcrafts.github.io/Atomiverse/roadmap/semiempirical/#3-extended-tight-binding-xtb)");
     cls.def_prop_ro("device", [device](const Method&) { return device; })

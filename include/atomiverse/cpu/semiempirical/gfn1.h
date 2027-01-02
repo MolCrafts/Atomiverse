@@ -22,7 +22,7 @@
 namespace ATV::cpu::semiempirical
 {
 
-/// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O/F/P/S/Cl.
+/// @brief GFN1-xTB Helmholtz free energy and analytic nuclear forces for H/C/N/O/F/P/S/Cl/Br/I.
 ///
 /// First-generation Grimme extended tight-binding (Grimme, Bannwarth,
 /// Shushkov, *J. Chem. Theory Comput.* **13**, 1989 (2017), DOI
@@ -30,9 +30,12 @@ namespace ATV::cpu::semiempirical
 /// shell-resolved Klopman–Ohno SCC, on-site third-order \(\Gamma q^3\),
 /// exponential pair repulsion, and D3(BJ) dispersion with the GFN1 damping
 /// set. Hydrogen is double-ζ (1s+2s, 2s orthogonalized). Static tables in
-/// `basis_data/gfn1_tables.h` cover Z = 1, 6, 7, 8, 9, 15, 16, 17.
-/// F and Cl require an isolated molecule in vacuum. F contributes four orbitals (2s, 2p).
+/// `basis_data/gfn1_tables.h` cover Z = 1, 6, 7, 8, 9, 15, 16, 17, 35, 53.
+/// F, Cl, Br and I require an isolated molecule in vacuum. F contributes four orbitals (2s, 2p).
 /// P, S and Cl each contribute nine orbitals (3s, 3p and five real 3d).
+/// Br and I have the same shell order with principal numbers 4 and 5.
+/// In a driver with Br or I and an N/O/P/S acceptor, register a full
+/// NeighborList spanning the molecule for the halogen-bond correction.
 ///
 /// Closed-form \(F=-\nabla A\) (Hellmann–Feynman + Pulay, CN/shell-poly
 /// chains, \(\partial\gamma/\partial R\), pair repulsion, D3). Shared orbitals
@@ -68,10 +71,7 @@ class GFN1 : public cpu::Semiempirical,
     /// @return Cluster or lattice.
     [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
 
-    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
-    {
-        return solvation_ || boundary_ == DftbBoundary::lattice ? this : nullptr;
-    }
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override;
     void prepare_neighbor_cell(const Frame& frame) const override;
     [[nodiscard]] AccReal neighbor_cutoff() const override { return lattice_reach_; }
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }

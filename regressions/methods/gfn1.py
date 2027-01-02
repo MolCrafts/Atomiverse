@@ -5,6 +5,7 @@ from __future__ import annotations
 import atomiverse as atv
 from model import _ISOLATED, _SQM, FORCE, STRESS, SYMMETRY, Method, energy_only, evaluator
 from systems import (
+    bromoiodomethane_water,
     chlorofluoromethane_gfn1,
     phosphine_sulfide,
     water,
@@ -41,6 +42,7 @@ def _gfn1_gap(frame):
 METHODS = [
     Method("gfn1", water, evaluator(lambda: atv.semiempirical.GFN1()), _ISOLATED, (_SQM,)),
     Method("gfn1-alpb", water, evaluator(_gfn1_alpb), frozenset({FORCE}), (_SQM,)),
+    Method("gfn1-br-i", bromoiodomethane_water, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn1-f-cl", chlorofluoromethane_gfn1, evaluator(lambda: atv.semiempirical.GFN1(electronic_temperature=300)), _ISOLATED, (_SQM,)),
     Method("gfn1-field", water, evaluator(gfn1_field), frozenset({FORCE}), (_SQM,)),
     Method("gfn1-gbsa", water, evaluator(_gfn1_gbsa), frozenset({FORCE}), (_SQM,)),

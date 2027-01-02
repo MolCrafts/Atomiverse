@@ -14,7 +14,22 @@ import atomiverse as atv
 from _semiempirical import _BOX_FORCE, _GFN2_WATER, _assert_gfn1_empty, _gfn_frame, _make_h2_frame, _make_water_frame
 
 
-@pytest.mark.parametrize("z, distance", [(9, 0.96), (17, 1.28)], ids=["HF", "HCl"])
+def test_gfn1_bromine_iodine():
+    frame = _gfn_frame([35, 53], np.array([[0.0, 0.0, 0.0], [2.45, 0.08, -0.06]]))
+    method = atv.semiempirical.GFN1(electronic_temperature=300)
+    forces = method.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    assert np.isfinite(forces).all()
+    assert frame.meta["units_style"] == "electronic"
+    assert frame.meta["energy"] == method.last_energy()
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    lattice = atv.semiempirical.GFN1(boundary=atv.semiempirical.DftbBoundary.lattice)
+    with pytest.raises(ValueError, match="cluster boundary"):
+        lattice.calc_forces(frame)
+
+
+@pytest.mark.parametrize("z, distance", [(9, 0.96), (17, 1.28), (35, 1.41), (53, 1.61)], ids=["HF", "HCl", "HBr", "HI"])
 @pytest.mark.parametrize("model", [atv.semiempirical.ALPB, atv.semiempirical.GBSA])
 def test_gfn1_halogen_solvent_retry(z, distance, model):
     frame = _gfn_frame([1, z], np.array([[0, 0, 0], [distance, 0, 0]]))

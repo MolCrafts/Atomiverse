@@ -38,9 +38,12 @@ def GFN1(
     subtract the vacuum total energy at the same geometry from the solution total.
     A driver must register a full neighbor list spanning the entire molecule.
 
-    F and Cl require an isolated molecule in vacuum. Each adds
+    F, Cl, Br and I require an isolated molecule in vacuum. Each adds
     seven valence electrons. F contributes four orbitals (2s, 2p).
     P, S and Cl each contribute nine orbitals (3s, 3p, 3d).
+    Br and I use the same shell order with principal numbers 4 and 5.
+    With Br or I and an N, O, P or S acceptor, a driver must register a
+    full neighbor list spanning the molecule for halogen bonds.
     Lattice calculations and both solvent fits are limited to H/C/N/O/P/S.
 
     Set multiplicity to one plus the unpaired count. Above 0.1 K CPU
