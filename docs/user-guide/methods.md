@@ -765,8 +765,10 @@ PM3, DFTB0, GFN0 and GFN1.
   use the cluster boundary and an integer `charge` that leaves an even electron
   count. Positive values remove electrons. At positive electronic temperature
   the forces follow the free energy. Periodic 3ob requires a neutral closed
-  shell and Γ at 0 K for energy, charges, analytic forces and cell stress. Use mio for open
-  shells or a k mesh. Additional capabilities include two-body D3 dispersion,
+  shell. At Γ or on a k mesh, set `electronic_temperature` in kelvin for
+  [Fermi occupations](../tutorial/methods/semiempirical-dftb2.md#electronic-temperature),
+  free energy, charges, analytic forces and cell stress. Use mio for open-shell
+  lattices at 0 K. Additional capabilities include two-body D3 dispersion,
   DFTB+U (forces by finite differences and cell stress at Γ), and
   [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
   through `DFTB2.td_casida(frame, n_states)`. For a closed-shell mio insulator,

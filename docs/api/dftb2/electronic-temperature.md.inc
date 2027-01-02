@@ -37,8 +37,9 @@ print(d.last_internal_energy() - d.last_e_rep() - d.last_e_disp())
 
 The default electronic temperature is 0 K. Above 0 K, mio clusters
 can use separate alpha and beta occupations at fixed multiplicity.
-Mio lattices and threeob clusters, including [molecular ions](#ionic-3ob),
-require a singlet for thermal filling.
+Mio and 3ob lattices and 3ob clusters, including [molecular ions](#ionic-3ob),
+require a singlet for thermal filling. [Periodic 3ob](#periodic-3ob)
+also requires a neutral cell.
 The [molecular on-site correction](#molecular-on-site-correction) also
 supports thermal filling for restricted mio clusters with atomic SCC.
 Periodic dispersion, +U and TD-DFTB are incompatible with thermal filling.
@@ -87,7 +88,7 @@ weights, so the example retains −1/3 and Γ with weights 2/3 and 1/3.
 With `time_reversal=False`, all three points have weight 1/3.
 Only the weighted count \(N=\sum_k w_k\sum_i n_{ki}\) is fixed.
 
-For a thermal mesh beyond Γ, Anderson mixing screens trial charge
+For a thermal mio mesh beyond Γ, Anderson mixing screens trial charge
 updates with an estimate of the static response from the first spectrum.
 This estimate uses atomic projectors in the Cholesky basis and a common
 chemical potential. The convergence test still uses the largest unscreened

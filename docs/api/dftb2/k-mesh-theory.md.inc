@@ -37,4 +37,8 @@ closed-shell densities. The default mesh `{1,1,1}` keeps the real Γ solver.
 For this example Γ carries weight 1/3 and the folded pair at ±1/3
 carries 2/3. The DFTB+ 26.1 reference uses all three points explicitly.
 Multi-k mio also accepts collinear spin with spin constants.
-[Periodic 3ob](#periodic-3ob) uses closed shells at 0 K. DFTB2+U requires Γ.
+[Periodic 3ob](#periodic-3ob) requires a neutral closed shell.
+At positive temperature, \(P^k=C^k\operatorname{diag}(n_{ki})C^{k\dagger}\)
+uses unweighted occupations between 0 and 2 electrons. The energy above
+is the internal energy. Subtract the electronic entropy term to obtain the
+[Mermin free energy](#electronic-temperature). DFTB2+U requires Γ.
