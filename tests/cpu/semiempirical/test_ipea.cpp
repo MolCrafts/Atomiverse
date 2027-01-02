@@ -222,7 +222,7 @@ void check_methyl_halides(int charge, auto check)
     {
         std::array<std::array<double, 21>, 3> states;
         double vip, vea;
-        const auto& state(int charge) const { return states[charge == -1 ? 2 : charge]; }
+        [[nodiscard]] const auto& state(int charge) const { return states[charge == -1 ? 2 : charge]; }
         void read(atv_test::Reference& in) { in(states, vip, vea); }
     };
     const auto pins = atv_test::Reference::load<std::array<Reference, 2>>("ipea_f_cl");
