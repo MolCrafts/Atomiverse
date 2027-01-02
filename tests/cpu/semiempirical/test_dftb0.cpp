@@ -681,7 +681,9 @@ TEST(DFTB0, CalcForcesFillsPeriodicBandsAtOneChemicalPotential)
             folded = method.last_energy();
         }
         if (weights.size() == 3)
+        {
             EXPECT_NEAR(method.last_energy(), folded, 1e-12);
+        }
 
         method.calc_forces(frame);
         EXPECT_NEAR(method.last_energy(), free, 1e-5);
