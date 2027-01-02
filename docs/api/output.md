@@ -55,3 +55,38 @@ same periodic orthorhombic cell. Typed estimators require standalone snapshots.
 batch in site order. Copy these values before sampling again or calling
 `reset()`. See the [mixture example](../tutorial/sampling.md#insert-one-probe-species-into-a-mixture)
 for the overlap convention and running statistics.
+
+## Molecular electron density and cube files
+
+Use the same molpy Frame as the converged STO-3G calculation. It must
+declare `units_style` and contain `atomic_number`, `x`, `y` and `z`.
+This example uses the two hydrogen atoms in the
+[Hirshfeld example](../tutorial/ch20-hf-properties-environment.md#hirshfeld-charges-from-a-density-grid).
+
+```python
+import atomiverse as atv
+
+method = atv.scf.RHF("STO-3G")
+method.calc_energy(frame)
+grid = method.density_grid(frame, shape=(96, 80, 80), padding=4.0)
+grid.write_cube("h2.cube")
+charges = atv.scf.hirshfeld_charge(frame, grid.rho, grid.origin, grid.lengths, beta=[0, 1])
+```
+
+`density_grid(frame, shape, padding)` samples the latest converged determinant
+after `calc_energy` or `calc_forces`. It accepts molecular RHF, UHF, ROHF, real GHF,
+RKS, UKS and ROKS results. Supply three positive counts and a nonnegative margin
+in Å on each side of the molecular bounds. With zero padding, an axis of zero
+width has a minimum extent of 0.000001 Å.
+
+The returned `atv.scf.DensityGrid` owns its samples and nuclear geometry.
+`origin` and `lengths` are triples in Å, regardless of the Frame units.
+`rho` returns a fresh C-order `float64` array of spin-summed density in e/Bohr³
+with shape `(nx, ny, nz)` and z fastest. Each axis starts at its origin and
+advances by its length divided by its count. The upper boundary is excluded.
+
+`grid.write_cube(path)` writes the stored samples in that order, with coordinates
+and steps in Bohr. Editing a returned array, moving the Frame or running another
+solve leaves the snapshot unchanged. A missing or unconverged result raises
+`RuntimeError`. A different basis, mismatched geometry or invalid dimensions
+raise `ValueError`. File errors raise `RuntimeError`.

@@ -45,6 +45,7 @@
 #include "basis_names.h"
 #include "bind_adiabatic_propagation.h"
 #include "bind_amplitude_iteration.h"
+#include "bind_density_grid.h"
 #include "bind_dhf.h"
 #include "bind_gks.h"
 #include "bind_kpoint_hf.h"
@@ -205,6 +206,21 @@ class MethodHandle : public ATV::cpu::DriverNode
     // stays valid until the method and any native copies are destroyed.
     void clear() {}
 
+    [[nodiscard]] ATV::python::MolecularDensity density_grid(const nb::object& frame, const std::vector<int>& shape,
+                                                             double padding) const
+    {
+        if (!completed || !method.has_result() || !method.converged() || !std::isfinite(method.energy()))
+            throw std::runtime_error("density_grid requires a converged solve: call calc_energy(frame) first");
+        if (method.basis() != ATV::cpu::scf::BasisSet::STO3G)
+            throw std::invalid_argument("density_grid requires an STO-3G calculation");
+        if constexpr (std::is_same_v<Method, ATV::cpu::scf::RHF>)
+        {
+            if (method.periodic())
+                throw std::invalid_argument("density_grid requires molecular RHF");
+        }
+        return ATV::python::sample_density(frame, method.result_handle(), shape, padding);
+    }
+
     /// @brief Return owned cold-start arrays, optionally including the AO metric.
     [[nodiscard]] nb::object initial_density(const nb::object& frame, bool with_overlap) const
     {
@@ -362,6 +378,10 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
             "lacks a required column (atoms.x/y/z/atomic_number) and, for "
             "open shells, ValueError when n_alpha + n_beta does not equal the "
             "electron count N_e = sum(Z - N_core) - charge.")
+        .def("density_grid", &Handle::density_grid, nb::arg("frame"), nb::arg("shape"), nb::arg("padding"),
+             "Sample the latest converged molecular STO-3G determinant on the same Frame geometry. "
+             "Supply (nx, ny, nz) and padding in Å. Returns a DensityGrid with z fastest, "
+             "including the lower corner and excluding the upper corner.")
         .def("calc_forces", &Handle::forces, nb::arg("frame"),
              "Run one SCF and return the analytic nuclear forces "
              "F = -dE/dR — the negative gradient of the total energy with "
@@ -888,6 +908,7 @@ void bind_scf(nb::module_& m)
 
 #ifdef ATV_HAS_HF
     bind_energy_result(m);
+    ATV::python::bind_density_grid(m);
     bind_gks(m);
     bind_dhf(m);
     bind_kpoint_hf(m);
@@ -1087,16 +1108,8 @@ void bind_scf(nb::module_& m)
            const std::array<double, 3>& origin, const std::array<double, 3>& lengths, const std::vector<double>& beta) {
             auto ref = borrow_molpy_frame(frame);
             const auto work = ATV::cpu::from_molpy(*ref);
-            std::array<int, 3> dims{};
-            std::size_t count = 1;
-            for (std::size_t d = 0; d < dims.size(); ++d)
-            {
-                const auto extent = rho.shape(d);
-                if (extent == 0 || !std::in_range<int>(extent) || count > std::vector<double>().max_size() / extent)
-                    throw std::invalid_argument("hirshfeld: invalid density dimensions");
-                dims[d] = static_cast<int>(extent);
-                count *= extent;
-            }
+            const auto dims = ATV::python::density_dimensions(std::array{rho.shape(0), rho.shape(1), rho.shape(2)});
+            const auto count = rho.size();
             const ATV::cpu::DensityGrid grid{
                 dims[0],   dims[1],    dims[2],    origin[0],  origin[1],
                 origin[2], lengths[0], lengths[1], lengths[2], {rho.data(), rho.data() + count}};
