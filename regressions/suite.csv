@@ -149,6 +149,7 @@ semiempirical.gfn2-br-i,semiempirical/gfn2-molecular-bromine-and-iodine
 semiempirical.gfn2-multipoles,semiempirical/gfn2-molecular-dipole-and-quadrupole
 semiempirical.gfn2-cpcmx,semiempirical/gfn2-cpcm-x-in-water
 semiempirical.gfn2-gbsa,semiempirical/gfn2-gbsa
+semiempirical.gfn2-molecular-pairs,semiempirical/gfn2-molecular-pairs
 semiempirical.gfn2-neighbors,semiempirical/gfn2
 semiempirical.gfn2-open-shell,semiempirical/gfn2
 semiempirical.gfn2-periodic,semiempirical/gfn2-periodic-energy-and-forces
@@ -533,6 +534,7 @@ semiempirical.dftb3-kmesh,semiempirical/multi-k-periodic-dftb3
 semiempirical.dftb3-periodic-fermi,semiempirical/dftb3-periodic-fermi-filling
 semiempirical.dftb3-molecular-orbitals,semiempirical/dftb3-molecular-orbitals
 semiempirical.dftb3-spin,semiempirical/molecular-3ob-spin-dftb3
+semiempirical.dftb3-spin-fermi,semiempirical/fixed-spin-molecular-dftb3-fermi-filling
 potentials.improper-inversion-harmonic,force-fields/harmonic-inversion-improper
 scf.ccsd-t-gradient,post-hf/ccsd-t-gradient-ccsd-hessian
 potentials.angle-cosine-squared-restricted,force-fields/restricted-squared-cosine-bend
@@ -542,6 +544,7 @@ potentials.improper-cosine-squared,force-fields/cosine-squared-improper
 potentials.hybrid-bonded,force-fields/hybrid-bonded-styles
 scf.gks-multicollinear-pbe,dft/molecular-dft-u-δscf-dft-gks
 semiempirical.dftb2-electron-count,semiempirical/dftb2-valence-electron-count
+semiempirical.dftb3-electron-count,semiempirical/dftb3-valence-electron-count
 semiempirical.dftb2-external-potential,semiempirical/dftb2-atom-resolved-external-potential
 semiempirical.dftb2-fermi-periodic,semiempirical/multi-k-periodic-dftb2
 semiempirical.dftb2-field,semiempirical/dftb2-molecular-electric-field

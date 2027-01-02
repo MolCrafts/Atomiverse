@@ -47,7 +47,9 @@ struct DispersionImage
 class LatticeDispersion
 {
   public:
-    LatticeDispersion(const std::vector<int>& numbers, const D4Parameters& damping);
+    /// Reserve GFN2 reference states for allowed substitutions as well as the initial atoms.
+    LatticeDispersion(const std::vector<int>& numbers, const D4Parameters& damping,
+                      std::vector<int> substitutions = {});
     ~LatticeDispersion();
     void reset(std::span<const int> species);
     void count(int i, const DispersionImage& image);

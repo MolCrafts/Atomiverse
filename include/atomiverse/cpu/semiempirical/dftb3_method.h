@@ -4,6 +4,7 @@
 
 #include <array>
 #include <concepts>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <span>
@@ -64,7 +65,7 @@ enum class DftbThirdOrder
 /// image-summed orbitals and repulsion, and configurable DampXH. Both boundaries
 /// publish gross Mulliken charges. A lattice requires neutrality and no spin polarization.
 /// Odd electron counts in a cell require positive temperature.
-/// A cluster accepts a net charge and uses collinear spin at 0 K for multiplicity
+/// A cluster accepts a net charge and uses collinear spin for multiplicity
 /// above one. Supply spin constants with set_spin(). A mounted open shell needs
 /// a full NeighborList spanning all atoms for the Coulomb tail.
 /// Mounted P/S or positive-temperature lattices need full image rows even at Gamma.
@@ -104,11 +105,13 @@ class DFTB3 : public cpu::Semiempirical,
     /// @return For N electrons, level N/2 + 1 minus level N/2 (one-based) in Frame energy
     ///         units, even for thermal filling. Empty without a spectrum or a virtual level.
     [[nodiscard]] std::optional<double> last_homo_lumo_gap() const { return homo_lumo_gap_; }
-    /// @return Spin-summed occupations [e] in the order of last_orbital_energies() for molecules.
-    ///         Lattice occupations are in ascending energy order within each sampled k point
-    ///         and exclude quadrature weights. Empty for open shells and MioSketch.
+    /// @return Occupations [e] in ascending energy order within each spin channel or k point.
+    ///         Restricted molecules sum both spins in the order of last_orbital_energies().
+    ///         Open shells list all alpha levels followed by all beta levels.
+    ///         Lattice occupations sum both spins and exclude k-point weights. Empty for MioSketch.
     [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
-    /// @return Weighted electron count [e], zero when occupations are unavailable.
+    /// @brief Count both spins in the accepted density, using normalized k-point weights.
+    /// @return Valence electrons [e] per molecule or cell, zero without an accepted result.
     [[nodiscard]] double last_electron_count() const { return electron_count_; }
     /// @return Electronic entropy in units of the Boltzmann constant.
     [[nodiscard]] double last_entropy() const { return entropy_; }
@@ -249,7 +252,7 @@ class DFTB3 : public cpu::Semiempirical,
                      const LaunchContext* launch_ctx, std::array<double, 6>* stress = nullptr);
     void set_temperature_(double kelvin);
     double electronic_temperature_ = 0;
-    double internal_energy_ = 0;
+    double internal_energy_ = std::numeric_limits<double>::quiet_NaN();
     double entropy_ = 0;
     double electron_count_ = 0;
     std::vector<double> orbital_energies_;

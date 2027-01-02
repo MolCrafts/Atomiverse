@@ -22,15 +22,16 @@ void Dftb3Density::prepare_force_densities()
     {
         mesh->weight_density();
     }
-    else if (filling)
+    else
     {
         // At fixed electron count the occupation response cancels against T dS.
         filling->density(h, force->W, true);
-    }
-    else
-    {
-        spin_force_densities_3ob(*force, h, spin->h, eps, spin->eps, occ, occ - unpaired, spin->magnetic, p, spin->p,
-                                 h0);
+        if (spin)
+        {
+            // Band energy has consumed H0. Reuse it for the beta Pulay matrix.
+            spin->filling.density(spin->h, h0, true);
+            spin_force_densities_3ob(force->W, h0, spin->magnetic, p, spin->p);
+        }
     }
 }
 

@@ -53,7 +53,6 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
             solvent.emplace(*gbsa.solvent, n_at);
         }
     }
-    xyz.resize(nat);
     shells.resize(nsh);
     ao_shell.resize(nbf);
     ao_atom.resize(nbf);
@@ -91,13 +90,21 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
         charge_scale = units::convert(1., native.charge(), run.charge());
         force_scale = units::convert(1., native.force(), run.force());
     }
+    scf::internal::D4Parameters damping;
+    damping.set_damping(kGfn2D4S6, kGfn2D4S8, kGfn2D4A1, kGfn2D4A2);
+    damping.set_three_body(kGfn2D4S9);
+    // Molecular launches can replace elements while preserving the basis dimensions.
+    // Prepare every supported reference here so a substitution needs no allocation.
+    std::vector<int> substitutions;
+    if (!m.provides_system_stress())
+    {
+        for (const auto& element : basis_data::kGfn2Elements)
+            substitutions.push_back(element.z);
+    }
+    dispersion = std::make_unique<scf::internal::LatticeDispersion>(Z, damping, std::move(substitutions));
     if (m.provides_system_stress())
     {
         lattice = std::make_unique<internal::Gfn2Lattice>(ctx.frame.box, n_at, angstrom);
-        scf::internal::D4Parameters damping;
-        damping.set_damping(kGfn2D4S6, kGfn2D4S8, kGfn2D4A1, kGfn2D4A2);
-        damping.set_three_body(kGfn2D4S9);
-        dispersion = std::make_unique<scf::internal::LatticeDispersion>(Z, damping);
         tensors.resize(nat * nat);
         phases.resize(nat);
     }
@@ -105,8 +112,8 @@ void GFN2::Evaluation::prepare(const BuildContext& ctx, std::size_t nsh, std::si
     {
         positions.resize(nat);
         wraps.reserve(nat);
-        partners.resize(nat * (nat - 1));
         seen.resize(nat);
+        dispersion_row.reserve(nat - 1);
     }
     using ATV::scc::Phase;
     using internal::SccStep;
@@ -249,7 +256,7 @@ double GFN2::Evaluation::coordination_numbers(const LaunchContext& rows, const F
         }
     }
 
-    internal::Gfn2Pairs{xyz, el, partners}.coordination(rows, seen, positions, *box, scale, position_scale, cn);
+    molecule.coordination(rows, seen, positions, *box, scale, position_scale, cn);
     return row_angstrom;
 }
 
@@ -287,7 +294,7 @@ GFN2::SolveOut GFN2::Evaluation::run(const LaunchContext& ctx, const LaunchConte
     }
     else
     {
-        coulomb_matrix();
+        molecular_geometry();
     }
     factor_overlap();
 

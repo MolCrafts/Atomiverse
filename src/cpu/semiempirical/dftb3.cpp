@@ -693,6 +693,7 @@ const std::array<double, 96>& DFTB3::require_derivatives_(const Frame& f) const
 
 void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ctx, std::array<double, 6>* stress)
 {
+    const cpu::internal::FrameEvaluation evaluation(*this);
     clear_results_();
     if (stress && (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice))
         throw std::invalid_argument("DFTB3: stress requires a ThreeOb lattice");
@@ -780,9 +781,12 @@ void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ct
     auto& charges = mutable_charges_();
     charges.resize(static_cast<std::size_t>(n_at));
     auto charge = f.span(kAtom_charge);
+    double electrons = 0.;
     for (int a = 0; a < n_at; ++a)
+    {
         charge[a] = charges[a] = -sol.dq[a];
-    accept_results_(f);
+        electrons += el[a]->n_val - charges[a];
+    }
     if (want_forces && !accumulate)
     {
         for (auto* col : {fx, fy, fz})
@@ -791,6 +795,8 @@ void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ct
 
     if (want_forces)
         analytic_forces(n_at, n_ao, el, hubbard_du_ev, ao0, type.data(), x, y, z, f.box, sol, fx, fy, fz);
+    accept_results_(f);
+    electron_count_ = electrons;
 }
 
 } // namespace ATV::cpu::semiempirical

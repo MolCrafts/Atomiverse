@@ -355,6 +355,71 @@ TEST(GFN2, LaunchRefreshesMolecularRowsAndSpecies)
     }
 }
 
+TEST(GFN2, LaunchRefreshesMolecularDispersionAtFixedBasisSize)
+{
+    // xtb 6.8.0 (103e542), neutral singlets along x from 0 to 1.12 or 2.04 Å.
+    // --gfn 2 --grad --etemp 0 --acc 0.0005 --iterations 250 --norestart --parallel 1 --json
+    // Energy [eV], first charge [e] and first signed force [eV/Å] from energy,
+    // xtbout.json and gradient (27.211386245988 eV/Eh, 1.8897261245650618 Bohr/Å).
+    for (const int initial : {7, 15})
+    {
+        auto frame = qm::make_h2(initial == 7 ? 1.12 : 2.04);
+        frame.box = cpu::Box{};
+        auto numbers = frame.span(kAtom_atomic_number);
+        numbers[0] = numbers[1] = initial;
+        cpu::FramePairs pairs(frame, 2.5, cpu::NeighborListMode::Full);
+        auto& context = pairs.context().runtime;
+        GFN2 method;
+        method.set_max_iter(250);
+        method.build({context, frame});
+        const auto check = [&](int a, int b, double energy, double charge, double force) {
+            SCOPED_TRACE(a);
+            numbers[0] = a;
+            numbers[1] = b;
+            frame.meta.get(kEnergy) = 0.;
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+                std::fill_n(frame.span(key).data(), 2, 0.);
+            ASSERT_NO_THROW(method.launch({context, frame}));
+            EXPECT_NEAR(frame.meta.get(kEnergy), energy, 1e-4);
+            for (int i = 0; i < 2; ++i)
+            {
+                EXPECT_NEAR(frame.span(kAtom_charge)[i], i == 0 ? charge : -charge, 1e-4);
+                EXPECT_NEAR(frame.span(kAtom_fx)[i], i == 0 ? force : -force, 1e-3);
+                EXPECT_NEAR(frame.span(kAtom_fy)[i], 0., 1e-3);
+                EXPECT_NEAR(frame.span(kAtom_fz)[i], 0., 1e-3);
+            }
+        };
+        const auto original = [&] {
+            if (initial == 7)
+            {
+                check(7, 7, -156.81029545975, 0., 3.07190529);
+            }
+            else
+            {
+                check(15, 15, -135.96411092420, 0., 3.84729960);
+            }
+        };
+        original();
+        if (initial == 7)
+        {
+            check(6, 8, -166.58063350364, .04754587, -.936442903);
+            check(5, 9, -159.79080271854, .13179884, -13.3428437);
+        }
+        else
+        {
+            check(17, 17, -247.05677310219, 0., .372147908);
+        }
+        // A changed basis still requires a rebuild. An unsupported atom must
+        // still fail, and neither error may prevent a return to the initial pair.
+        numbers[0] = 1;
+        EXPECT_THROW(method.launch({context, frame}), std::logic_error);
+        numbers[0] = 10;
+        EXPECT_THROW(method.launch({context, frame}), std::runtime_error);
+        EXPECT_TRUE(method.last_charges().empty());
+        original();
+    }
+}
+
 TEST(GFN2, EvaluateUsesPrivateRowsAsMoleculeExpands)
 {
     auto parent = qm::make_h2();

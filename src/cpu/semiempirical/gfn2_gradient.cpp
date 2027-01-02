@@ -57,12 +57,13 @@ void GFN2::Evaluation::gradient()
     add_multipole_gradient();
     if (solvent)
         solvent->add_gradient(xyz, g);
-    internal::Gfn2Pairs{xyz, el, partners}.add_gradient(dEdcn, g);
+    molecule.add_gradient(dEdcn, g);
+    dispersion->gradient(g, strain);
 
     for (int a = 0; a < n_at; ++a)
     {
         for (int k = 0; k < 3; ++k)
-            g[U(a)][U(k)] -= d4.forces[U(a)][U(k)] + mom.q[U(a)] * m.electric_field_[U(k)];
+            g[U(a)][U(k)] -= mom.q[U(a)] * m.electric_field_[U(k)];
     }
 }
 } // namespace ATV::cpu::semiempirical

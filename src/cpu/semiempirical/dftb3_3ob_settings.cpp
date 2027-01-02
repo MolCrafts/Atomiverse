@@ -23,8 +23,8 @@ void DFTB3::clear_results_() noexcept
     orbital_energies_.clear();
     homo_lumo_gap_.reset();
     occupations_.clear();
-    entropy_ = electron_count_ = internal_energy_ = 0.;
+    entropy_ = electron_count_ = 0.;
     mutable_scc_iterations_() = 0;
-    e2_ = e3_ = scc_residual_ = std::numeric_limits<double>::quiet_NaN();
+    internal_energy_ = e2_ = e3_ = scc_residual_ = std::numeric_limits<double>::quiet_NaN();
 }
 } // namespace ATV::cpu::semiempirical

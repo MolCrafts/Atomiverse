@@ -21,6 +21,12 @@ ATV_PERF_CASE(s, {"semiempirical.gfn2-cpu",
     // calc_forces at 1e-8 e took 21.1617 s.
     // xtb mol.xyz --gfn 2 --grad --chrg 0 --uhf 0 --etemp 0 --acc 0.0005
     // --iterations 250 --norestart --parallel 1 --json took 30.7691 s with xtb 6.8.0.
+    // Molecular neighbor check at size 9 (48 atoms), one AMD EPYC 9965 thread,
+    // 0 K, same thresholds and iteration cap. After one warm-up, two alternating
+    // rounds took 0.123 and 0.132 s for Python calc_forces, 0.455 and 0.943 s
+    // for the xtb 6.8.0 command above (including startup), and 0.184 and 0.183 s
+    // for tblite 0.8.0 Calculator construction and singlepoint at accuracy 0.0005.
+    // Differences from xtb 6.8.0 stayed below 3.7e-9 eV, 1.7e-8 e and 8.4e-8 eV/Å.
     // HO–[P(=S)(OH)–O]n–H, 5n+3 atoms and 27n+6 orbitals.
     // Adjacent units are related by a half turn about the chain axis.
     const int n = s.size(90);

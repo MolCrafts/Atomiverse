@@ -9,6 +9,7 @@ from model import (
     FORCE,
     STRESS,
     SYMMETRY,
+    Case,
     Method,
     _skew_water,
     _tilted_methylene,
@@ -88,9 +89,9 @@ def molecular_gap(frame):
     return method.last_homo_lumo_gap()
 
 
-def dftb3_spin():
+def dftb3_spin(temperature=0):
     se = atv.semiempirical
-    method = se.DFTB3(se.DftbSkSet.threeob, multiplicity=3)
+    method = se.DFTB3(se.DftbSkSet.threeob, multiplicity=3, electronic_temperature=temperature)
     method.set_spin(se.kDftbSpinConstantsPbeHa, shell_resolved=True)
     method.set_convergence(1e-10)
     method.set_max_iter(300)
@@ -109,6 +110,22 @@ def dftb3_triplet(frame):
     method = dftb3()
     method.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa)
     return method.td_casida(frame, 3, channel=atv.semiempirical.TdDftbChannel.triplet).energy_ev[2]
+
+
+class Dftb3ElectronCount(Case):
+    name = "dftb3-electron-count"
+    needs = (_SQM,)
+
+    def counts(self):
+        frame = _skew_water().frame()
+        cluster = dftb3()
+        cluster.calc_energy(frame)
+        lattice = dftb3_stress()
+        lattice.calc_energy(frame)
+        gamma = lattice.last_electron_count()
+        lattice.set_k_points(atv.semiempirical.KPointList([[0, 0, 0], [0.25, 0, 0]], [1, 3]))
+        lattice.calc_energy(frame)
+        return cluster.last_occupations().sum(), gamma, lattice.last_electron_count()
 
 
 # fmt: off
@@ -134,6 +151,7 @@ METHODS = [
     Method("dftb3-periodic-fermi", _skew_water, evaluator(dftb3_periodic_fermi), frozenset({FORCE, STRESS}), (_SQM,)),
     Method("dftb3-reuse", water, dftb3_reuse, frozenset({FORCE}), (_SQM,)),
     Method("dftb3-spin", _tilted_methylene, evaluator(dftb3_spin), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("dftb3-spin-fermi", _tilted_methylene, evaluator(lambda: dftb3_spin(10000)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb3-stress", _skew_water, evaluator(dftb3_stress), frozenset({STRESS}), (_SQM,)),
     Method("dftb3-undamped", water, evaluator(lambda: dftb3(None)), _ISOLATED, (_SQM,)),
 ]

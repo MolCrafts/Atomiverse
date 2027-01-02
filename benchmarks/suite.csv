@@ -462,6 +462,7 @@ semiempirical.dftb3-ion-fermi,semiempirical/dftb3-fermi-filling-of-molecular-ion
 semiempirical.dftb3-k-stress,semiempirical/dftb3-k-point-stress,DFTB+,--size 4 --threads 1
 semiempirical.dftb3-periodic-fermi,semiempirical/dftb3-periodic-fermi-filling,DFTB+,--size 3 --threads 1
 semiempirical.dftb3-spin,semiempirical/molecular-3ob-spin-dftb3,DFTB+,--size 112 --threads 1
+semiempirical.dftb3-spin-fermi,semiempirical/fixed-spin-molecular-dftb3-fermi-filling,DFTB+,--size 10 --threads 1
 semiempirical.dftb3-kmesh,semiempirical/multi-k-periodic-dftb3,DFTB+,--size 4 --threads 1
 semiempirical.dftb3-stress,semiempirical/dftb3-gamma-stress,DFTB+,--size 7 --threads 1
 semiempirical.td-dftb3-triplets,semiempirical/td-dftb,DFTB+,--threads 1

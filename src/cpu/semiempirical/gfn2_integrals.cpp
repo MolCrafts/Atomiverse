@@ -117,27 +117,22 @@ void GFN2::Evaluation::integrals()
     std::ranges::fill(quad, std::array<double, 6>{});
     for (int a = 0; a < n_at; ++a)
     {
-        const auto* ai = xyz[a].data();
-        for (int i = sh0[a]; i < sh0[a + 1]; ++i)
-        {
-            for (int j = lattice ? sh0[a] : 0; j <= i; ++j)
+        const auto block = [&](int b, const Grad3& ai, const Grad3& aj, bool onsite) {
+            for (int i = sh0[a]; i < sh0[a + 1]; ++i)
             {
-                integral_pair(i, j, ai, xyz[shells[j].atom].data(), shells[j].atom == a);
+                for (int j = sh0[b]; j < std::min(i + 1, sh0[b + 1]); ++j)
+                    integral_pair(i, j, ai.data(), aj.data(), onsite);
             }
-        }
+        };
+        block(a, xyz[a], xyz[a], true);
         if (lattice)
         {
-            lattice->row(a, 30., [&](const internal::Image& image) {
-                const int b = image.atom;
-                const Grad3 zero{};
-                for (int i = sh0[a]; i < sh0[a + 1]; ++i)
-                {
-                    for (int j = sh0[b]; j < std::min(i + 1, sh0[b + 1]); ++j)
-                    {
-                        integral_pair(i, j, image.r.data(), zero.data(), false);
-                    }
-                }
-            });
+            lattice->row(a, 30., [&](const internal::Image& image) { block(image.atom, image.r, {}, false); });
+        }
+        else
+        {
+            for (const int b : molecule.lower(a))
+                block(b, xyz[a], xyz[b], false);
         }
     }
 }

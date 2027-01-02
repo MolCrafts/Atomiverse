@@ -793,6 +793,7 @@ struct ReferenceStates
     std::vector<internal::D4Basis::Reference> references;
     std::vector<double> coefficients;
     int stride = 0;
+    int max_refs = 0;
 
     ReferenceStates(const std::vector<int>& Z, double ga, double gc, D4Reference model = D4Reference::EEQ)
     {
@@ -813,6 +814,7 @@ struct ReferenceStates
             }
             offset[z] = stride;
             stride += nref_of(z);
+            max_refs = std::max(max_refs, nref_of(z));
         }
         std::vector<std::array<double, kD4NFreq>> states(stride);
         for (int z = 1; z <= kD4MaxElem; ++z)
@@ -1275,12 +1277,9 @@ ReferenceWeights::ReferenceWeights(const ReferenceStates& refs, const std::vecto
                                    const std::vector<double>& cn_d, const std::vector<double>& q, double ga, double gc,
                                    double wf)
 {
-    const int n = static_cast<int>(Z.size());
-    int mref = 0;
-    for (int zi : Z)
-        mref = std::max(mref, nref_of(zi));
+    // On reuse an atom can need more reference weights than its initial element.
     for (auto* rows : {&gw, &gwk, &charge_scale, &dgwk_dcn, &dscale_dq})
-        rows->assign(static_cast<std::size_t>(n), std::vector<double>(static_cast<std::size_t>(mref) + 1, 0.0));
+        rows->assign(Z.size(), std::vector<double>(static_cast<std::size_t>(refs.max_refs) + 1, 0.0));
 
     update(refs, Z, cn_d, q, ga, gc, wf);
 }
@@ -1848,8 +1847,8 @@ struct LatticeDispersion::Data
     ReferenceWeights weights;
     Rows c6, dgw;
 
-    Data(const std::vector<int>& numbers, const D4Parameters& parameters)
-        : damping(parameters), z(numbers), refs(z, 3, 2, D4Reference::GFN2), cn(z.size()), adj(z.size()),
+    Data(const std::vector<int>& numbers, const D4Parameters& parameters, const std::vector<int>& species)
+        : damping(parameters), z(numbers), refs(species, 3, 2, D4Reference::GFN2), cn(z.size()), adj(z.size()),
           gradients(z.size()), pairs(z.size() * z.size()), weights(refs, z, cn, adj, 3, 2, 6),
           c6(z.size(), std::vector<double>(z.size())), dgw(weights.gw)
     {
@@ -1871,9 +1870,16 @@ struct LatticeDispersion::Data
     }
 };
 
-LatticeDispersion::LatticeDispersion(const std::vector<int>& numbers, const D4Parameters& damping)
-    : data_(std::make_unique<Data>(numbers, damping))
+LatticeDispersion::LatticeDispersion(const std::vector<int>& numbers, const D4Parameters& damping,
+                                     std::vector<int> substitutions)
 {
+    if (!substitutions.empty())
+    {
+        for (int z : substitutions)
+            require_z(z);
+        substitutions.insert(substitutions.end(), numbers.begin(), numbers.end());
+    }
+    data_ = std::make_unique<Data>(numbers, damping, substitutions.empty() ? numbers : substitutions);
 }
 LatticeDispersion::~LatticeDispersion() = default;
 

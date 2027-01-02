@@ -44,6 +44,12 @@ print(method.calc_forces(frame))
 print(method.last_scc_iterations(), method.last_scc_residual())
 ```
 
+`method.last_electron_count()` reports the valence electrons in the last
+accepted density, including both spin channels. For a periodic system it
+counts electrons per cell using normalized k-point weights. The count is
+available even when `last_occupations()` is empty. It returns zero before
+the first evaluation and after a failed evaluation.
+
 Frame values follow the run unit style, and so do `last_energy()`,
 `last_e2()` and `last_e3()`. In this example energy is in eV, gross Mulliken charges in elementary charges and
 forces in eV/Å. A positive charge denotes electron loss. Both calls

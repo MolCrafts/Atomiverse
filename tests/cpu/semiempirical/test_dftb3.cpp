@@ -136,6 +136,7 @@ TEST(DFTB3, LaunchWarnsOnceForMioSketchAndReturnsEnergy)
 
     d3.build({ctx, f});
     d3.launch({ctx, f, 0, 0});
+    EXPECT_NEAR(d3.last_electron_count(), 2., 1e-9); // Neutral H2, one valence electron per H.
     const double e1 = d3.last_energy();
     EXPECT_TRUE(std::isfinite(e1));
     d3.launch({ctx, f, 0, 0});
@@ -215,6 +216,44 @@ TEST(DFTB3, SetKPointsRequiresPeriodicThreeObAndNonnegativeWeights)
     EXPECT_EQ(method.as_neighbor_consumer(), nullptr);
 }
 
+TEST(DFTB3, LastElectronCountPerCellUsesNormalizedWeights)
+{
+    // Neutral H2, 3ob-3-1, 0 K. One valence electron per H, independent of
+    // the k quadrature. Symmetry makes the initial charges stationary.
+    auto frame = qm::make_h2();
+    frame.box = cpu::Box::cubic(4.);
+    DFTB3 method{DftbSkSet::ThreeOb, DftbBoundary::lattice};
+    method.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
+    method.set_max_iter(1);
+    EXPECT_EQ(method.last_electron_count(), 0.);
+    method.calc_energy(frame);
+    EXPECT_NEAR(method.last_electron_count(), 2., 1e-9);
+    method.set_k_points(electronic::KPointList{{{0, 0, 0}, {.25, 0, 0}}, {1, 3}});
+    method.calc_stress(frame);
+    EXPECT_NEAR(method.last_electron_count(), 2., 1e-9);
+    frame.span(kAtom_atomic_number)[0] = 8;
+    EXPECT_THROW(method.calc_energy(frame), std::invalid_argument);
+    EXPECT_EQ(method.last_electron_count(), 0.);
+}
+
+TEST(DFTB3, LastElectronCountSurvivesPreparationUntilFailure)
+{
+    // H2+ has one alpha electron and an empty beta channel. By symmetry
+    // the initial charge of +0.5 e on each H is already stationary.
+    auto frame = qm::make_h2(1.06);
+    DFTB3 ion{DftbSkSet::ThreeOb, 1, 2};
+    ion.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+    ion.set_max_iter(1);
+    ion.calc_energy(frame);
+    cpu::Context ctx;
+    ion.build({ctx, frame});
+    EXPECT_NEAR(ion.last_electron_count(), 1., 1e-9);
+    ion.destroy({ctx, frame});
+    frame.span(kAtom_atomic_number)[0] = 8;
+    EXPECT_THROW(ion.build({ctx, frame}), std::runtime_error);
+    EXPECT_EQ(ion.last_electron_count(), 0.);
+}
+
 TEST(DFTB3, BuildRejectsInvalidChargedOccupations)
 {
     auto frame = qm::make_h2();
@@ -284,6 +323,7 @@ TEST(DFTB3, CalcForcesFillsTheOnlyOrbitalOfHydride)
     method.calc_forces(frame);
     EXPECT_EQ(method.last_orbital_energies().size(), 1u);
     EXPECT_FALSE(method.last_homo_lumo_gap());
+    EXPECT_NEAR(method.last_electron_count(), 2., 1e-9); // H minus its charge of -1 e.
     EXPECT_NEAR(frame.span(kAtom_charge)[0], -1., 1e-12);
     for (const auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
         EXPECT_EQ(frame.span(key)[0], 0.);
@@ -375,6 +415,7 @@ TEST(DFTB3, LaunchRefreshesActiveThermalOrbitalsAndClearsFailedResults)
     }
     frame.span(kAtom_x)[1] = 0.;
     EXPECT_THROW(method.launch({ctx, frame}), std::invalid_argument);
+    EXPECT_EQ(method.last_electron_count(), 0.);
     EXPECT_TRUE(method.last_occupations().empty());
     EXPECT_TRUE(method.last_orbital_energies().empty());
     EXPECT_FALSE(method.last_homo_lumo_gap());
@@ -436,6 +477,8 @@ TEST(DFTB3, CalcForcesMatchesCollinearRadicals)
         method.set_max_iter(300);
         method.calc_forces(f);
         EXPECT_LE(method.last_scc_residual(), 1e-10);
+        // Neutral NH2 and CH2 have 5 + 2 and 4 + 2 valence electrons, respectively.
+        EXPECT_NEAR(method.last_electron_count(), pin.z == 7 ? 7. : 6., 1e-9);
         EXPECT_NEAR(method.last_energy(), pin.energy * units::kHartreeInEv, 1e-5);
         EXPECT_NEAR(method.last_e3(), pin.cubic * units::kHartreeInEv, 1e-5);
         ASSERT_EQ(method.last_mulliken_spin().size(), 3U);
@@ -472,6 +515,7 @@ TEST(DFTB3, CalcEnergyRejectsIncompatibleSpinAndMissingConstants)
         EXPECT_NEAR(moment, 1., 1e-10);
     f.span(kAtom_atomic_number)[0] = 8;
     EXPECT_THROW(triplet.calc_energy(f), std::runtime_error);
+    EXPECT_EQ(triplet.last_electron_count(), 0.);
     EXPECT_TRUE(triplet.last_mulliken_spin().empty());
     f.span(kAtom_atomic_number)[0] = 1;
     f.span(kAtom_atomic_number)[1] = 8;
@@ -495,4 +539,33 @@ TEST(DFTB3, LaunchRequiresCompleteMolecularSpinList)
     ctx.md.full_pair_list = complete.context().runtime.md.full_pair_list;
     EXPECT_NO_THROW(method.launch({ctx, f, 0, 0}));
     method.destroy({ctx, f});
+}
+
+// Symmetric H2+ has one alpha electron, shared equally by the two H sites.
+// This is the initial charge and spin, so one density update suffices.
+TEST(DFTB3, LaunchKeepsAnEmptyBetaChannelWhenTheGapCloses)
+{
+    auto frame = qm::make_h2();
+    DFTB3 method{DftbSkSet::ThreeOb, DftbBoundary::cluster, 1, 2, 300.};
+    method.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+    method.set_max_iter(1);
+    cpu::Context ctx;
+    method.build({ctx, frame});
+    EXPECT_THROW(method.launch({ctx, frame}), std::runtime_error);
+    for (double r : {.74, 3.5, .74})
+    {
+        frame.span(kAtom_x)[1] = r;
+        cpu::FramePairs complete(frame, 4., cpu::NeighborListMode::Full);
+        ctx.md.full_pair_list = complete.context().runtime.md.full_pair_list;
+        method.launch({ctx, frame});
+        const auto occ = method.last_occupations();
+        ASSERT_EQ(occ.size(), 4u);
+        EXPECT_NEAR(occ[0] + occ[1], 1., 1e-12);
+        EXPECT_EQ(occ[1] > 0., r == 3.5);
+        EXPECT_EQ(occ[2], 0.);
+        EXPECT_EQ(occ[3], 0.);
+        EXPECT_EQ(method.last_entropy() > 0., r == 3.5);
+        EXPECT_NEAR(method.last_mulliken_spin()[0], .5, 1e-10);
+    }
+    method.destroy({ctx, frame});
 }

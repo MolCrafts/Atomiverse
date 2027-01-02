@@ -277,7 +277,7 @@ void GFN2::Evaluation::add_band_gradient()
         }
         else
         {
-            for (int b = 0; b < a; ++b)
+            for (const int b : molecule.lower(a))
             {
                 band_pair(a, b, xyz[a].data(), xyz[b].data(), 1.);
             }

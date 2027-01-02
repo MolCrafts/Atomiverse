@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstddef>
 #include <functional>
 #include <memory>
 #include <numeric>
@@ -117,7 +118,8 @@ void DFTB3::prepare_(Frame& frame, Runtime* host)
     const auto& density = workspace_->density;
     if (boundary_ == DftbBoundary::cluster && multiplicity_ == 1)
         orbital_energies_.reserve(density.m);
-    occupations_.reserve(density.mesh ? density.mesh->occupation_count() : density.m);
+    const auto levels = static_cast<std::size_t>(density.m) * (density.spin ? 2 : 1);
+    occupations_.reserve(density.mesh ? density.mesh->occupation_count() : levels);
     if (derivatives && !needs_scc_images_())
         workspace_->density.prepare_geometry(frame, *this, *derivatives);
 }
@@ -181,8 +183,6 @@ double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, boo
     w.require_convergence();
     if (dispersion_)
         w.density.apply_dispersion(*neighbors, want_forces || stress != nullptr);
-    if (w.density.spin)
-        internal::Dftb3Density::update_spin(*w.density.spin, w.q);
     const double magnetic_ev = w.density.spin_energy(w.q, last_spin_);
     const auto& charge = w.density.spin ? w.density.spin->charge : w.q;
     const auto energy = w.density.energy_ev(charge, rep);
@@ -194,17 +194,33 @@ double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, boo
     mutable_charges_().resize(charge.size());
     std::ranges::transform(charge, mutable_charges_().begin(), std::negate{});
     w.density.publish(f, charge, want_forces, launch_ctx != nullptr, images, stress, molecule);
+    double electrons = 0.;
     if (w.density.mesh && !w.density.thermal)
     {
-        electron_count_ = w.density.mesh->store_occupations(occupations_);
+        electrons = w.density.mesh->store_occupations(occupations_);
     }
     else
     {
         const auto occupations = w.density.occupations();
         occupations_.assign(occupations.begin(), occupations.end());
-        electron_count_ = w.density.thermal ? w.density.thermal->electron_count()
-                                            : std::accumulate(occupations.begin(), occupations.end(), 0.);
+        if (w.density.spin)
+        {
+            const auto beta = w.density.beta_occupations();
+            occupations_.insert(occupations_.end(), beta.begin(), beta.end());
+            // Open shells report both spins through the accepted excess populations.
+            for (std::size_t a = 0; a < charge.size(); ++a)
+                electrons += w.density.el[a]->n_val + charge[a];
+        }
+        else if (w.density.thermal)
+        {
+            electrons = w.density.thermal->electron_count();
+        }
+        else
+        {
+            electrons = std::accumulate(occupations.begin(), occupations.end(), 0.);
+        }
     }
+    electron_count_ = electrons;
     homo_lumo_gap_ = w.density.copy_orbital_energies(orbital_energies_);
     return w.density.frame_energy(energy_ev_());
 }

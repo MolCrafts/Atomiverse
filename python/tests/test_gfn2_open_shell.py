@@ -214,3 +214,32 @@ def test_gfn2_converted_cutoff_accepts_both_orientations_at_equality(source, run
             with pytest.raises(RuntimeError, match="unwrapped molecule"):
                 driver.run(frame)
             assert method.last_scc_iterations() == 0
+
+
+def test_gfn2_molecular_pairs_reuse_after_incomplete_list():
+    frame = _frame([1, 1], [[19.5, 0, 0], [0.5, 0, 0]])
+    for key, values in {"ix": [0, 1], "iy": [0, 0], "iz": [0, 0], "tag": [7, 2]}.items():
+        frame["atoms"].insert(key, np.array(values, dtype=np.int32))
+    method = atv.semiempirical.GFN2()
+    forces = method.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    missing = atv.Evaluate(units="metal")
+    missing.set_evaluator(method)
+    with pytest.raises(RuntimeError, match="no neighbor list was registered"):
+        missing.run(frame)
+
+    driver = atv.Evaluate(units="metal")
+    driver.set_neighbor(atv.neighbor.NeighborList(1.1, 0.3))
+    driver.set_evaluator(method)
+    driver.run(frame)
+    assert method.last_energy() == frame.meta["energy"]
+    np.testing.assert_allclose(np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")]), forces)
+    frame["atoms"].insert("x", np.array([19.5, 1.0]))
+    with pytest.raises(RuntimeError, match="NeighborList"):
+        driver.run(frame)
+    assert np.isnan(method.last_energy())
+    assert len(method.last_charges()) == 0
+    frame["atoms"].insert("x", np.array([19.5, 0.4]))
+    driver.run(frame)
+    assert method.last_scc_iterations() > 0
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())

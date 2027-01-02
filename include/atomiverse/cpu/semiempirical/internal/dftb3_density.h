@@ -52,6 +52,8 @@ class Dftb3Density
     {
         double total, second, third, internal, entropy;
     };
+    // Contract the converged shell moments and retain their shifts for forces.
+    double spin_energy(const std::vector<double>& q, std::vector<double>& moments);
     [[nodiscard]] Energy energy_ev(const std::vector<double>& q, double repulsion_ha) const;
     // Copy restricted molecular levels in Frame units and return their frontier gap.
     [[nodiscard]] std::optional<double> copy_orbital_energies(std::vector<double>& levels) const;
@@ -63,6 +65,12 @@ class Dftb3Density
             return {};
         return filling->occupations();
     }
+    [[nodiscard]] std::span<const double> beta_occupations() const
+    {
+        if (!spin)
+            return {};
+        return spin->filling.occupations();
+    }
     void publish(Frame& frame, const std::vector<double>& q, bool want_forces, bool accumulate,
                  const DftbImages* images, std::array<double, 6>* stress = nullptr, const PairList* molecule = nullptr);
 
@@ -72,6 +80,8 @@ class Dftb3Density
     /// @endcond
     struct Spin
     {
+        Spin(int orbitals, int beta, Gfn1Filling::HartreeWidth width) : filling(orbitals, 0, width, beta) {}
+        Gfn1Filling filling;
         ShellSpin layout;
         std::vector<double> charge, magnetic, diag;
         linalg::RealMatrix h, p;
@@ -82,7 +92,6 @@ class Dftb3Density
     double bind_atoms(Frame& frame, const DFTB3& method);
     void bind_spin(ShellSpin& layout, const DFTB3& method) const;
     static void update_spin(Spin& channel, const std::vector<double>& populations);
-    double spin_energy(const std::vector<double>& q, std::vector<double>& moments) const;
     void prepare_force_densities();
     int n, m;
     std::vector<int> species, offset;

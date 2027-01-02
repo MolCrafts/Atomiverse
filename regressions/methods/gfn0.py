@@ -8,7 +8,7 @@ from systems import (
     bromoiodomethane,
     chlorofluoromethane,
     phosphine_sulfide,
-    silylborane,
+    tilted_silylborane,
     water,
     water_pair,
 )
@@ -29,7 +29,7 @@ METHODS = [
     Method("gfn0-neighbors", water_pair, classical(22., lambda: atv.semiempirical.GFN0()), frozenset({FORCE, SYMMETRY}), (_SQM, *_PAIRS)),
     Method("gfn0-orbitals", water, energy_only(_gfn0_gap), frozenset({SYMMETRY}), (_SQM,)),
     Method("gfn0-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.GFN0()), frozenset({FORCE, SYMMETRY}), (_SQM,)),
-    Method("gfn0-silylborane", silylborane, evaluator(lambda: atv.semiempirical.GFN0()), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("gfn0-silylborane", tilted_silylborane, evaluator(lambda: atv.semiempirical.GFN0()), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("gfn0-spin", water, evaluator(lambda: atv.semiempirical.GFN0(charge=1, multiplicity=2)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
 ]
 # fmt: on

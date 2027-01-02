@@ -3,7 +3,7 @@
 For a radical, choose the multiplicity \(2S+1\) at construction. A doublet
 has one more alpha than beta electron. A triplet has two more.
 Open shells start with the published 3ob Hubbard derivatives. For example,
-evaluate the amidogen radical at 0 K with positions in angstrom.
+evaluate the amidogen radical at 300 K with positions in angstrom.
 
 ```python
 se = atv.semiempirical
@@ -18,11 +18,21 @@ radical = molpy.Frame(
     }
 )
 radical.meta["units_style"] = "electronic"
-model = se.DFTB3(se.DftbSkSet.threeob, multiplicity=2)
+model = se.DFTB3(se.DftbSkSet.threeob, multiplicity=2, electronic_temperature=300)
 model.set_spin(se.kDftbSpinConstantsPbeHa, shell_resolved=True)
 forces = model.calc_forces(radical)
-print(model.last_energy(), model.last_e3(), model.last_mulliken_spin())
+alpha, beta = np.split(model.last_occupations(), 2)
+print(alpha.sum(), beta.sum())  # 4 and 3 electrons
+print(model.last_energy(), model.last_internal_energy())  # eV
+print(model.last_entropy(), model.last_mulliken_spin())  # k_B and e
 ```
+
+Above 0 K, each spin has its own Fermi level. Both electron counts stay
+fixed during the charge iteration. The occupations are in energy order
+within each spin, with all alpha levels first. The electronic entropy is
+the sum over both spins. Forces differentiate the Mermin free energy at
+fixed temperature and multiplicity. At 0 K the open shell uses integer
+occupations.
 
 The spin constants are in Hartree. By default each atom uses the diagonal
 entry for its outer shell. With `shell_resolved=True` the full matrix couples

@@ -105,6 +105,7 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
         FramePairs snapshot(positions, neighbor);
         kernel.bind_cluster(NearestPairs(snapshot.context(), NeighborListMode::Full, reach, "DFTB3").list());
     }
+    const double width = method.electronic_temperature() * units::kB_ev_per_k;
     if (lattice && (method.as_neighbor_consumer() || uses_spd_3ob(f)))
     {
         const Box box(f.box.cell() * (to_angstrom * units::kAngstromInBohr), f.box.periodic());
@@ -117,7 +118,6 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
         // Its Bloch matrices and eigensolver remain real.
         if (method.electronic_temperature() > 0.)
         {
-            const double width = method.electronic_temperature() * units::kB_ev_per_k;
             const auto& quadrature =
                 std::visit([&](const auto& sampling) -> Dftb2Filling& { return thermal.emplace(sampling, m, width); },
                            method.k_points());
@@ -130,19 +130,20 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
                 mesh.emplace(m, occupied, points, box, reach);
         }
     }
+    const Gfn1Filling::HartreeWidth width_ha{width * units::kEvInHartree};
     if (!mesh)
     {
-        if (!unpaired)
-        {
-            const double width = method.electronic_temperature() * units::kB_ev_per_k * units::kEvInHartree;
-            filling.emplace(m, occ, Gfn1Filling::HartreeWidth{width});
-        }
+        // In an open shell each spin spectrum holds one electron per level.
+        if (unpaired)
+            filling.emplace(m, 0, width_ha, occ);
+        else
+            filling.emplace(m, occ, width_ha);
         eigen = std::make_unique<FactoredOrbitals>(m);
         eps.resize({static_cast<std::size_t>(m)});
     }
     if (need_forces)
     {
-        force = std::make_unique<ForceScratch3ob>(mesh ? 0 : m, unpaired ? occ : 0);
+        force = std::make_unique<ForceScratch3ob>(mesh ? 0 : m, 0);
         for (auto& axis : forces)
             axis.resize(n);
     }
@@ -155,7 +156,7 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
     {
         if (method.spin_w_ha().empty())
             throw std::invalid_argument("DFTB3: supply spin constants with set_spin before evaluating an open shell");
-        auto& channel = spin.emplace();
+        auto& channel = spin.emplace(m, occ - unpaired, width_ha);
         bind_spin(channel.layout, method);
         channel.charge.resize(n);
         channel.diag.resize(m);

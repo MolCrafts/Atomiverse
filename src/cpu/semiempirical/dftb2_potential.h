@@ -17,8 +17,7 @@ namespace ATV::cpu::semiempirical::internal::dftb2
 // Each observation samples the whole molecular charge distribution.
 // These points are external to the Frame and have no atom neighbor rows.
 template <class Axis>
-inline std::vector<double> electrostatic_potential(const std::array<Axis, 3>& coordinates,
-                                                   std::span<const double> charges,
+inline std::vector<double> electrostatic_potential(const std::array<Axis, 3>& xyz, std::span<const double> charges,
                                                    std::span<const std::array<double, 3>> positions)
 {
     if (positions.empty())
@@ -31,9 +30,9 @@ inline std::vector<double> electrostatic_potential(const std::array<Axis, 3>& co
         double sum = 0.;
         for (std::size_t i = 0; i < charges.size(); ++i)
         {
-            const double dx = point[0] - coordinates[0][i];
-            const double dy = point[1] - coordinates[1][i];
-            const double dz = point[2] - coordinates[2][i];
+            const double dx = point[0] - xyz[0][i];
+            const double dy = point[1] - xyz[1][i];
+            const double dz = point[2] - xyz[2][i];
             const double r2 = dx * dx + dy * dy + dz * dz;
             if (r2 == 0. || !std::isfinite(r2))
                 throw std::invalid_argument("DFTB2: supply finite points away from nuclei [Å]");

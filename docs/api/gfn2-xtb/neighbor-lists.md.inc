@@ -12,6 +12,13 @@ driver.run(frame)
 print(frame.meta["energy"])
 ```
 
+For a molecule, GFN2 counts each pair of distinct atoms once, even if
+several periodic copies appear in the list. Coordination, repulsion,
+Coulomb and multipole interactions, orbital integrals, D4 dispersion and
+their force contributions use the same pairs. GFN2 refreshes the pairs
+on every evaluation, including after atoms move or change order.
+The lattice boundary retains separate periodic images.
+
 The molecular coordination function has a positive tail at every distance.
 Use one rank and choose a cutoff in the driver's length unit that covers
 the largest distance between atoms in the **unwrapped** molecule. Allow for

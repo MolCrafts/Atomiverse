@@ -881,7 +881,7 @@ O, H, H order has six rows starting with the four oxygen orbitals.
 The matrix is symmetric. In this orthogonal basis each diagonal entry is
 the population of one atomic orbital in electrons.
 
-Standalone unrestricted AM1 also gives `result.alpha_density_matrix` and
+Unrestricted AM1 also gives `result.alpha_density_matrix` and
 `result.beta_density_matrix`. Their sum is `density_matrix`. An empty spin
 such as beta in a hydrogen doublet gives a full matrix of zeros. Unavailable
 matrices, including the separate spins in a restricted calculation and

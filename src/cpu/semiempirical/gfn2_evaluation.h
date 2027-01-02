@@ -68,12 +68,15 @@ struct GFN2::Evaluation
     std::vector<double> occupations;
     std::array<std::vector<double>, 2> spin_occupations;
     double entropy = 0.;
-    std::vector<std::array<double, 3>> xyz; ///< Positions [Bohr].
+    std::vector<Grad3> xyz = std::vector<Grad3>(nat); ///< Positions [Bohr].
     std::vector<Shell> shells;
     std::vector<int> ao_shell;
     std::vector<int>& ao_atom = m.ao_atom_;
     std::vector<double> cn;
-    std::vector<int> partners, seen;
+    std::vector<int> partners = std::vector<int>(m.provides_system_stress() ? 0 : nat * (nat - 1));
+    std::vector<int> seen;
+    internal::Gfn2Pairs molecule{xyz, el, partners};
+    std::vector<internal::Image> dispersion_row;
     std::vector<internal::Gfn2Position> positions;
     struct Wrap
     {
@@ -156,7 +159,6 @@ struct GFN2::Evaluation
     std::optional<internal::GfnBorn> solvent;
     std::unique_ptr<internal::Conductor> conductor;
     bool screening = false;
-    scf::D4Result d4;
     std::vector<Grad3> g;
     std::vector<double> dEdcn;
 
@@ -203,16 +205,20 @@ struct GFN2::Evaluation
     double coordination_numbers(const LaunchContext& rows, const Frame& frame);
     void shell_parameters();
     void integrals();
-    void coulomb_matrix();
-    [[nodiscard]] double repulsion() const;
+    [[nodiscard]] internal::Image molecular_image(int a, int b) const
+    {
+        Grad3 delta{};
+        for (int d = 0; d < 3; ++d)
+            delta[d] = xyz[a][d] - xyz[b][d];
+        return {b, delta, internal::gfn2::dot3(delta.data(), delta.data())};
+    }
+    void molecular_geometry();
     /// E_AES + E_AXC and its partial derivatives in the multipoles.
     double aes_eval(const Moments& q);
     double add_field(const Moments& q);
     /// Shell populations Δn and multipoles of the density.
     void moments_of_density();
     void molecular_moments() const;
-    /// Self-consistent D4: C6 scaled by the SCC charges q_A.
-    scf::D4Result d4_of(const Moments& q, bool final);
     /// Shell potential ∂E/∂Δn_l of the isotropic terms.
     void shell_potential(const std::vector<double>& populations);
     void pack();

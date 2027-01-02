@@ -317,7 +317,7 @@ def phosphine_sulfide() -> System:
     )
 
 
-def silylborane() -> System:
+def tilted_silylborane() -> System:
     """Distorted H2B-SiH3 with a tilted B-Si bond."""
     return System(
         np.array([5, 14, 1, 1, 1, 1, 1]),

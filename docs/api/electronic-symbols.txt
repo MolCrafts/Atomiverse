@@ -250,6 +250,7 @@
 ::: ATV::cpu::semiempirical::DFTB3::calc_stress
 ::: ATV::cpu::semiempirical::DFTB3::set_third_order
 ::: ATV::cpu::semiempirical::DFTB3::last_homo_lumo_gap
+::: ATV::cpu::semiempirical::DFTB3::last_electron_count
 ::: ATV::cpu::semiempirical::DFTB3::last_mulliken_spin
 ::: ATV::cpu::semiempirical::DFTB3::last_occupations
 ::: ATV::cpu::semiempirical::DFTB3::last_orbital_energies

@@ -4,87 +4,66 @@
 #include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
 #include "atomiverse/cpu/semiempirical/internal/gfn2_spin.h"
 #include "gfn2_evaluation.h"
-#include "xtb_system.h"
+#include <algorithm>
 #include <cmath>
 
 namespace ATV::cpu::semiempirical
 {
-using basis_data::kGfn2D4A1;
-using basis_data::kGfn2D4A2;
-using basis_data::kGfn2D4S6;
-using basis_data::kGfn2D4S8;
-using basis_data::kGfn2D4S9;
 using basis_data::kGfn2Gexp;
 using basis_data::kGfn2Kexp;
 using basis_data::kGfn2KexpLight;
 using basis_data::kGfn2Rexp;
 
-void GFN2::Evaluation::coulomb_matrix()
+void GFN2::Evaluation::molecular_geometry()
 {
-    gamma.assign(static_cast<std::size_t>(n_sh) * n_sh, 0.0);
-    for (int ish = 0; ish < n_sh; ++ish)
-    {
-        const int a = shells[static_cast<std::size_t>(ish)].atom;
-        for (int jsh = 0; jsh < n_sh; ++jsh)
+    const auto coulomb = [&](int a, int b, double r) {
+        for (int i = sh0[a]; i < sh0[a + 1]; ++i)
         {
-            const int b = shells[static_cast<std::size_t>(jsh)].atom;
-            const double gi = hardness[static_cast<std::size_t>(ish)];
-            const double gj = hardness[static_cast<std::size_t>(jsh)];
-            const double gam = 0.5 * (gi + gj);
-            double r = 0;
-            if (a != b)
+            for (int j = sh0[b]; j < std::min(i + 1, sh0[b + 1]); ++j)
             {
-                double dv[3]{};
-                r = internal::distance(xyz[a], xyz[b], dv);
+                const double gam = 0.5 * (hardness[i] + hardness[j]);
+                const double gij =
+                    r < 1e-12 ? gam : 1. / std::pow(std::pow(r, kGfn2Gexp) + std::pow(gam, -kGfn2Gexp), 1. / kGfn2Gexp);
+                gamma[U(i) * n_sh + j] = gamma[U(j) * n_sh + i] = gij;
             }
-            const double gexp = kGfn2Gexp;
-            double gij = 0.0;
-            if (r < 1e-12)
-            {
-                gij = gam;
-            }
-            else
-            {
-                gij = 1.0 / std::pow(std::pow(r, gexp) + std::pow(gam, -gexp), 1.0 / gexp);
-            }
-            gamma[static_cast<std::size_t>(ish) * n_sh + static_cast<std::size_t>(jsh)] = gij;
         }
-    }
-}
-
-double GFN2::Evaluation::repulsion() const
-{
-    double e = 0;
+    };
+    // One unwrapped displacement per owner pair. Only D4 has finite
+    // ranges here (50 Bohr for pairs, 25 Bohr for each edge of a triple).
+    dispersion->reset(Z);
+    rep = 0.;
+    strain.fill(0.);
     for (int a = 0; a < n_at; ++a)
     {
-        const auto& ea = *el[static_cast<std::size_t>(a)];
-        for (int b = a + 1; b < n_at; ++b)
+        coulomb(a, a, 0.);
+        const auto& ea = *el[a];
+        for (const int b : molecule.lower(a))
         {
-            const auto& eb = *el[static_cast<std::size_t>(b)];
-            double dv[3]{};
-            const double r = internal::distance(xyz[a], xyz[b], dv);
+            const auto& eb = *el[b];
+            const auto image = molecular_image(a, b);
+            const double r = std::sqrt(image.squared);
+            coulomb(a, b, r);
             if (r < 1e-12)
                 continue;
-            // kexp unless *both* partners have Z≤2 (then kexplight).
             const double kexp = (ea.z > 2 || eb.z > 2) ? kGfn2Kexp : kGfn2KexpLight;
             const double al = std::sqrt(ea.alpha_rep * eb.alpha_rep);
-            const double zf = ea.zeff * eb.zeff;
-            e += zf * std::exp(-al * std::pow(r, kexp)) / std::pow(r, kGfn2Rexp);
+            rep += ea.zeff * eb.zeff * std::exp(-al * std::pow(r, kexp)) / std::pow(r, kGfn2Rexp);
+            if (image.squared <= 50. * 50.)
+                dispersion->count(a, image);
         }
     }
-    return e;
-}
-
-scf::D4Result GFN2::Evaluation::d4_of(const Moments& q, bool final)
-{
-    if (dispersion)
+    dispersion->prepare();
+    for (int a = 0; a < n_at; ++a)
     {
-        scf::D4Result result;
-        result.energy = dispersion->contract(q.q, dEdq_d4, final);
-        return result;
+        dispersion_row.clear();
+        for (const int b : molecule.lower(a))
+        {
+            const auto image = molecular_image(a, b);
+            if (image.squared <= 25. * 25. && image.squared >= 1.e-24)
+                dispersion_row.push_back(image);
+        }
+        dispersion->accumulate(a, dispersion_row);
     }
-    return scf::internal::fixed_charge_dispersion(scf::internal::D4Reference::GFN2, Z, xyz, q.q, kGfn2D4S6, kGfn2D4S8,
-                                                  kGfn2D4A1, kGfn2D4A2, final ? kGfn2D4S9 : 0., dEdq_d4);
 }
 
 void GFN2::Evaluation::shell_potential(const std::vector<double>& populations)
@@ -126,7 +105,7 @@ double GFN2::Evaluation::energy()
     const double e_field = add_field(mom);
     const double solvation = solvent ? solvent->add_potential(mom.q, vq) : 0.;
     m.solvation_ev_ = solvation * units::kHartreeInEv;
-    d4 = d4_of(mom, true);
+    const double e_d4 = dispersion->contract(mom.q, dEdq_d4, true);
     for (int a = 0; a < n_at; ++a)
         vq[U(a)] += dEdq_d4[U(a)];
     shell_potential(dn);
@@ -145,9 +124,7 @@ double GFN2::Evaluation::energy()
             e_ies += 0.5 * dn[U(ish)] * gamma[U(ish) * U(n_sh) + U(jsh)] * dn[U(jsh)];
         e3 -= dn[U(ish)] * dn[U(ish)] * dn[U(ish)] * gam3[U(ish)] / 3.0;
     }
-    const double e_rep = lattice ? rep : repulsion();
 
-    return e_h0 + e_ies + e3 + e_rep + d4.energy + e_aes + e_field + solvation +
-           (polarized() ? spin_energy(m.packed_) : 0.);
+    return e_h0 + e_ies + e3 + rep + e_d4 + e_aes + e_field + solvation + (polarized() ? spin_energy(m.packed_) : 0.);
 }
 } // namespace ATV::cpu::semiempirical

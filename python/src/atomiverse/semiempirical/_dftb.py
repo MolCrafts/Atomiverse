@@ -37,7 +37,10 @@ DFTB2 = _cpp.DFTB2
 TdDftbChannel = _cpp.TdDftbChannel
 TdDftbResult = _cpp.TdDftbResult
 
-#: Closed-shell DFTB3. A nonzero molecular charge [e] or an explicit
+#: Molecular open shells use multiplicity > 1 and set_spin. At positive
+#: temperature each spin keeps its electron count. last_occupations()
+#: lists the alpha levels followed by the beta levels in electrons.
+#: An open shell, a nonzero molecular charge [e] or an explicit
 #: electronic_temperature [K] selects the published 3ob derivative table.
 #: ThreeOb also selects that table for frames containing P or S. Both
 #: elements use nine orbitals (s, p and d). Explicit derivatives take priority.

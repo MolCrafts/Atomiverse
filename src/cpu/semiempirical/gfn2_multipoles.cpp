@@ -57,10 +57,11 @@ double GFN2::Evaluation::aes_eval(const Moments& q)
         return e + periodic_aes(q);
     for (int a = 0; a < n_at; ++a)
     {
-        for (int b = 0; b < a; ++b)
+        for (const int b : molecule.lower(a))
         {
-            const double R[3] = {xyz[U(a)][0] - xyz[U(b)][0], xyz[U(a)][1] - xyz[U(b)][1], xyz[U(a)][2] - xyz[U(b)][2]};
-            const double r2 = dot3(R, R);
+            const auto image = molecular_image(a, b);
+            const double* R = image.r.data();
+            const double r2 = image.squared;
             const double r = std::sqrt(r2);
             const double rr0 = 0.5 * (r0[U(a)] + r0[U(b)]);
             double f3 = 0;
@@ -196,10 +197,11 @@ void GFN2::Evaluation::add_multipole_gradient()
 {
     for (int a = 0; a < n_at; ++a)
     {
-        for (int b = 0; b < a; ++b)
+        for (const int b : molecule.lower(a))
         {
-            const double R[3] = {xyz[U(a)][0] - xyz[U(b)][0], xyz[U(a)][1] - xyz[U(b)][1], xyz[U(a)][2] - xyz[U(b)][2]};
-            const double r2 = dot3(R, R);
+            const auto image = molecular_image(a, b);
+            const double* R = image.r.data();
+            const double r2 = image.squared;
             const double r = std::sqrt(r2);
             const double rr0 = 0.5 * (r0[U(a)] + r0[U(b)]);
             double f3 = 0;

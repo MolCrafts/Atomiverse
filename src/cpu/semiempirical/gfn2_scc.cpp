@@ -95,7 +95,7 @@ void GFN2::Evaluation::shift(bool trial)
     }
     if (!trial || previous <= update_dispersion)
     {
-        d4_of(mom_in, false); // neutral ATM has zero charge derivative
+        dispersion->contract(mom_in.q, dEdq_d4, false); // neutral ATM has zero charge derivative
         update_dispersion = 0.1 * previous;
     }
     for (int a = 0; a < n_at; ++a)

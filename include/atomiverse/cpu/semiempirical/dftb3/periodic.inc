@@ -11,6 +11,14 @@ DFTB3(DftbSkSet sk_set, DftbBoundary boundary, double electronic_temperature);
 /// @param electronic_temperature Finite, nonnegative temperature [K].
 DFTB3(DftbSkSet sk_set, DftbBoundary boundary, int charge, std::floating_point auto electronic_temperature);
 
+/// @brief Fill each spin spectrum with its own chemical potential for open shells.
+/// @param sk_set ThreeOb parameter set.
+/// @param boundary Cluster or neutral, spin-unpolarized lattice.
+/// @param charge Net charge [e], zero for a lattice.
+/// @param multiplicity Spin multiplicity 2S+1, one for a lattice.
+/// @param electronic_temperature Temperature [K], finite and nonnegative.
+DFTB3(DftbSkSet sk_set, DftbBoundary boundary, int charge, int multiplicity, double electronic_temperature);
+
 using Sampling = std::variant<ATV::electronic::MonkhorstPack, ATV::electronic::KPointList>;
 /// @brief Set the Brillouin-zone quadrature for a periodic 3ob cell.
 /// @param sampling Regular mesh or explicit fractional coordinates with nonnegative relative weights.

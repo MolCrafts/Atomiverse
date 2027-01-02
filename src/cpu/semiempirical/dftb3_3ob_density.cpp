@@ -73,30 +73,20 @@ void Dftb3Density::diagonalize()
         mesh->solve(ao_shift, thermal ? &*thermal : nullptr);
         return;
     }
-    // Each shift rebuilds h. Reuse it for occupied and requested virtual orbitals.
-    int columns = requested_columns;
-    eigen->diagonalize(h, eps, [this, &columns](const auto& levels) {
-        if (filling)
-        {
-            // Match the zero-temperature energy resolution of the 3ob mesh.
-            filling->fill(levels, 1., 1e-12);
-            columns = std::max(columns, filling->active_columns());
-        }
-        return columns;
-    });
-    eigen->backtransform(h, columns);
-    if (filling)
-    {
-        filling->density(h, p, false);
-    }
-    else
-    {
-        build_density(h, m, occ, 1., p);
-        const int beta = occ - unpaired;
-        eigen->diagonalize(spin->h, spin->eps, [beta](const auto&) { return beta; });
-        eigen->backtransform(spin->h, beta);
-        build_density(spin->h, m, beta, 1., spin->p);
-    }
+    // Each shift rebuilds the Hamiltonian. Transform only contributing
+    // orbitals and any virtual columns requested by the response calculation.
+    auto solve = [this](auto& orbitals, auto& levels, auto& density, Gfn1Filling& channel, int columns) {
+        eigen->diagonalize(orbitals, levels, [&](const auto& spectrum) {
+            channel.fill(spectrum, 1., 1e-12);
+            columns = std::max(columns, channel.active_columns());
+            return columns;
+        });
+        eigen->backtransform(orbitals, columns);
+        channel.density(orbitals, density, false);
+    };
+    solve(h, eps, p, *filling, requested_columns);
+    if (spin)
+        solve(spin->h, spin->eps, spin->p, spin->filling, 0);
 }
 
 std::optional<double> Dftb3Density::copy_orbital_energies(std::vector<double>& levels) const
@@ -145,11 +135,12 @@ double Dftb3Density::populations(const std::vector<double>& q, std::vector<doubl
 }
 
 // E_spin = m^T W m / 2 in eV. Retain Wm in Hartree for the Pulay term.
-double Dftb3Density::spin_energy(const std::vector<double>& q, std::vector<double>& moments) const
+double Dftb3Density::spin_energy(const std::vector<double>& q, std::vector<double>& moments)
 {
     moments.assign(n, 0.);
     if (!spin)
         return 0.;
+    update_spin(*spin, q);
     const auto& layout = spin->layout;
     const auto first = q.begin() + n;
     for (int a = 0; a < n; ++a)
@@ -168,7 +159,8 @@ Dftb3Density::Energy Dftb3Density::energy_ev(const std::vector<double>& q, doubl
     const double internal = (band + repulsion_ha) * units::kHartreeInEv + second + third + d3;
     if (thermal)
         return {internal - thermal->width() * thermal->entropy(), second, third, internal, thermal->entropy()};
-    const double ts = filling ? filling->ts_eh() * units::kHartreeInEv : 0.;
-    return {internal - ts, second, third, internal, filling ? filling->entropy() : 0.};
+    const double ts = (filling ? filling->ts_eh() : 0.) + (spin ? spin->filling.ts_eh() : 0.);
+    const double entropy = (filling ? filling->entropy() : 0.) + (spin ? spin->filling.entropy() : 0.);
+    return {internal - ts * units::kHartreeInEv, second, third, internal, entropy};
 }
 } // namespace ATV::cpu::semiempirical::internal

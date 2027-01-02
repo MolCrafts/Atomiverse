@@ -3,7 +3,7 @@
 For a small orbital gap, set a finite electronic temperature in K. A 3ob
 cluster or lattice then uses the published Hubbard derivatives. You can override them
 with `set_hubbard_derivatives`. Passing `electronic_temperature=0.0` selects
-the same table at zero temperature. Levels below a gap are doubly occupied.
+the same table at zero temperature. In a closed shell, levels below a gap are doubly occupied.
 If the frontier is degenerate within 1e-12 Ha, its orbitals share the remaining
 electrons equally.
 
@@ -16,12 +16,12 @@ print(warm.last_internal_energy(), warm.last_energy())  # Frame energy units
 print(warm.last_entropy())  # units of k_B
 ```
 
-At each SCC step the chemical potential fixes the total electron count.
+For this closed shell, at each SCC step the chemical potential fixes the total electron count.
 Each spatial orbital can hold up to two electrons. The resulting density
 determines the charges and internal energy \(E\). The Frame and
 `last_energy()` report the Mermin free energy \(F=E-TS\).
 Forces are the negative gradient of \(F\) at fixed temperature and electron count.
-The temperature argument requires a closed shell for molecules.
+For radicals see [Molecular collinear spin](#molecular-collinear-spin).
 For lattices, keep the cell neutral and spin unpolarized.
 
 For a closed-shell [molecular ion](#molecular-ions), pass both the signed
@@ -33,7 +33,7 @@ ion = atv.semiempirical.DFTB3(threeob, charge=1, electronic_temperature=300)
 forces = ion.calc_forces(ammonium)
 ```
 
-A negative charge adds electrons. The count must be positive, even and
+A negative charge adds electrons. In a closed shell the count must be positive, even and
 at most twice the number of spatial orbitals. Setting the temperature
 to 0 K gives the same result as specifying the charge alone.
 If the charges oscillate in a small-gap ion, reduce the mixing fraction.

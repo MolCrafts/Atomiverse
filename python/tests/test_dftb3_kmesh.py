@@ -44,11 +44,15 @@ def test_mio_lattice_rejects_electronic_temperature():
 def test_calc_forces_at_weighted_k_points(method, water):
     method.set_k_points(se.KPointList([[0, 0, 0], [0.25, 0, 0]], [1, 3]))
     forces = method.calc_forces(water)
+    assert method.last_electron_count() > 0
     assert water.meta["units_style"] == "electronic"
     assert water.meta["energy"] == pytest.approx(-110.77799091, abs=1e-5, rel=0)
     assert water["atoms"]["charge"].shape == (3,)
     assert forces.shape == (3, 3)
     np.testing.assert_array_equal(forces, np.column_stack([water["atoms"]["f" + axis] for axis in "xyz"]))
+    with pytest.raises(TypeError):
+        method.calc_energy(None)
+    assert method.last_electron_count() == 0
 
 
 def test_set_k_points_preserves_explicit_list_on_error(method):

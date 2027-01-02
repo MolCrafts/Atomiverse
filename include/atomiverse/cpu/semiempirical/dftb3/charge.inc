@@ -30,3 +30,10 @@ DFTB3(DftbSkSet sk_set, double electronic_temperature);
 /// @param electronic_temperature Finite, nonnegative temperature [K]. Use a floating-point
 ///        value to distinguish temperature from integer spin multiplicity.
 DFTB3(DftbSkSet sk_set, int charge, std::floating_point auto electronic_temperature);
+
+/// @brief Fill molecular orbitals at fixed charge and multiplicity.
+/// @param sk_set ThreeOb parameter set.
+/// @param charge Net charge [e].
+/// @param multiplicity Spin multiplicity 2S+1.
+/// @param electronic_temperature Temperature [K]. Open shells keep integer occupations at 0 K.
+DFTB3(DftbSkSet sk_set, int charge, int multiplicity, double electronic_temperature);

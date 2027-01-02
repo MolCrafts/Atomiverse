@@ -1,6 +1,8 @@
 /// @file tests/cpu/semiempirical/internal/test_dftb3_density_filling.cpp
 /// @brief Molecular 3ob Fermi occupations at zero and finite temperatures.
 
+#include <array>
+#include <numeric>
 #include <optional>
 #include <vector>
 
@@ -141,4 +143,114 @@ TEST(Dftb3Density, DiagonalizeSharesOnlyTheDegenerateFrontierAtZeroTemperature)
     check(h4, {2., 1., 1., 0.}, -28.755446546099, -2.783496135387, -2.783496135387);
     h4.span(kAtom_y)[1] = h4.span(kAtom_y)[3] = 1.01;
     check(h4, {2., 2., 0., 0.}, -28.952940017667, 4.432254352338, -9.706102471322);
+}
+
+// DFTB+ 26.1, 3ob-3-1, neutral NH2 doublet and CH2 triplet. One charge
+// and spin update from the external fixed point (charges.dat shell spins).
+// Positions below in angstrom times 1.8897261245650618 for Bohr input.
+// ThirdOrderFull, DampXH 4, HubbardDerivs H/C/N = -.1857/-.1492/-.1535 Ha,
+// Collinear spin, RelaxTotalSpin=No, PBE W(H) = -.072 Ha, atomic N Wpp = -.026 Ha,
+// shell C (ss,sp,ps,pp) = (-.031,-.025,-.025,-.023) Ha. SCC 1e-10 e.
+// Fermi width k_B T in Ha. results.tag filling, gross_atomic_charges and
+// gross_atomic_spins [e], forces [Ha/Bohr], mermin_energy [Ha] and
+// E = 2 extrapolated0_energy - mermin_energy [Ha], S/k_B = (E-F)/(k_B T).
+TEST(Dftb3Density, DiagonalizeConservesBothSpinCountsAtFiniteTemperature)
+{
+    struct Radical
+    {
+        int z, multiplicity;
+        double free_ha, internal_ha, entropy;
+        std::array<double, 6> alpha, beta;
+        std::array<double, 3> charges, moments;
+        std::vector<double> shell_spin;
+        std::array<std::array<double, 3>, 3> forces;
+    };
+    const Radical pins[]{{7,
+                          2,
+                          -3.07487156627707,
+                          -3.03270842595597,
+                          1.33140666807127,
+                          {.999999999869107, .999997700406061, .999957659661580, .999850332869798, .188855409471368e-3,
+                           .545178398203847e-5},
+                          {.999998777765952, .986716209404505, .684367705349173, .328917265765902, .403522208187790e-7,
+                           .136224778354424e-8},
+                          {-.497498894382339, .251768994276827, .245729900105511},
+                          {1.05844554802138, -.0280478514600144, -.0303976965613642},
+                          {1.05844554802138, -.0280478514600144, -.0303976965613642},
+                          {{{.00274932567111789, .0455590283024839, .00639374016502509},
+                            {-.0306657371682326, .000874592317634405, .000324759562671115},
+                            {.0279164114971147, -.0464336206201183, -.00671849972769621}}}},
+                         {6,
+                          3,
+                          -2.30350676478169,
+                          -2.27590154814429,
+                          .871703796839662,
+                          {.999999998516083, .999998203304594, .999971822281280, .999896550346878, .129244016648379e-3,
+                           .418153451643593e-5},
+                          {.999665534826423, .862956802279725, .113591003045932, .237866583097358e-1,
+                           .148161957301170e-8, .565642506732204e-10},
+                          {-.390256247217985, .197979210214575, .192277037003408},
+                          {2.00853546674884, -.00458289158234481, -.00395257516649877},
+                          {.13817056405339434, 1.8703649026955651, -.004582891582245452, -.003952575166715322},
+                          {{{-.0149015285684103, .0187095557989410, .00273111806336676},
+                            {.0157904822244851, -.00624301573754946, -.000982466309525344},
+                            {-.000888953656074873, -.0124665400613915, -.00174865175384142}}}}};
+    for (const auto& pin : pins)
+    {
+        SCOPED_TRACE(pin.z);
+        auto frame = qm::make_water();
+        frame.box = cpu::Box{};
+        frame.span(kAtom_atomic_number)[0] = pin.z;
+        frame.span(kAtom_x)[1] = 1.07;
+        frame.span(kAtom_y)[1] = .05;
+        frame.span(kAtom_x)[2] = -.53;
+        frame.span(kAtom_y)[2] = .97;
+        frame.span(kAtom_z)[2] = .14;
+        DFTB3 method{DftbSkSet::ThreeOb, 0, pin.multiplicity, 10000.};
+        method.set_spin(basis_data::kDftbSpinConstantsPbeHa, pin.z == 6);
+        cpu::semiempirical::internal::Dftb3Density density(frame, method, true);
+        cpu::FramePairs pairs(frame, 3., cpu::NeighborListMode::Full);
+        const auto* list = pairs.context().runtime.md.full_pair_list;
+        const double rep = density.prepare_geometry(frame, method, basis_data::k3obHubbardDerivsHa, nullptr, list);
+        std::vector<double> input;
+        input.reserve(density.population_count());
+        for (double q : pin.charges)
+            input.push_back(-q);
+        input.insert(input.end(), pin.shell_spin.begin(), pin.shell_spin.end());
+        ASSERT_EQ(input.size(), density.population_count());
+        density.shift(input);
+        density.diagonalize();
+        const auto alpha = density.occupations();
+        const auto beta = density.beta_occupations();
+        ASSERT_EQ(alpha.size(), pin.alpha.size());
+        ASSERT_EQ(beta.size(), pin.beta.size());
+        EXPECT_NEAR(std::accumulate(alpha.begin(), alpha.end(), 0.), 4., 1e-12);
+        EXPECT_NEAR(std::accumulate(beta.begin(), beta.end(), 0.), 5. - pin.multiplicity, 1e-12);
+        for (std::size_t i = 0; i < alpha.size(); ++i)
+        {
+            EXPECT_NEAR(alpha[i], pin.alpha[i], 1e-5) << i;
+            EXPECT_NEAR(beta[i], pin.beta[i], 1e-5) << i;
+        }
+        std::vector<double> next(input.size());
+        std::vector<double> moments;
+        EXPECT_LT(density.populations(input, next), 1e-4);
+        const double magnetic = density.spin_energy(next, moments);
+        next.resize(pin.charges.size());
+        const auto energy = density.energy_ev(next, rep);
+        EXPECT_NEAR(energy.total + magnetic, pin.free_ha * units::kHartreeInEv, 1e-4);
+        EXPECT_NEAR(energy.internal + magnetic, pin.internal_ha * units::kHartreeInEv, 1e-4);
+        EXPECT_NEAR(energy.entropy, pin.entropy, 1e-5);
+        density.publish(frame, next, true, false, nullptr, nullptr, list);
+        for (std::size_t i = 0; i < pin.charges.size(); ++i)
+        {
+            EXPECT_NEAR(frame.span(kAtom_charge)[i], pin.charges[i], 1e-4);
+            EXPECT_NEAR(moments[i], pin.moments[i], 1e-4);
+            std::size_t axis = 0;
+            for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            {
+                EXPECT_NEAR(frame.span(key)[i], pin.forces[i][axis] * units::kHartreePerBohrInEvPerAngstrom, 1e-3);
+                ++axis;
+            }
+        }
+    }
 }

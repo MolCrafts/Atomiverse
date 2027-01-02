@@ -14,6 +14,12 @@ DFTB3::DFTB3(DftbSkSet sk_set, DftbBoundary boundary, double electronic_temperat
 {
 }
 
+DFTB3::DFTB3(DftbSkSet sk_set, DftbBoundary boundary, int charge, int multiplicity, double electronic_temperature)
+    : DFTB3(sk_set, boundary, charge, multiplicity)
+{
+    set_temperature_(electronic_temperature);
+}
+
 void DFTB3::set_k_points(Sampling sampling)
 {
     if (const auto* list = std::get_if<ATV::electronic::KPointList>(&sampling);

@@ -16,6 +16,7 @@ import molpy
 import numpy as np
 from catalog import ROTATIONS, SLLOD_CONTINUATIONS, AdiabaticPath, HeatFlux, UnrestrictedImpulse, cases
 from methods.dftb2 import dftb2
+from methods.dftb3 import Dftb3ElectronCount
 from methods.nddo import DENSITIES, Am1Spin, NddoElectronCount
 from model import Case
 from systems import System, argon, hydrogen_cell, rigid_waters, three_atoms, water
@@ -144,6 +145,7 @@ class DrivenNph(Case):
 ROWS = [
     AdiabaticPath(),
     Dftb2ElectronCount(),
+    Dftb3ElectronCount(),
     LowdinEcp(),
     NddoElectronCount("am1-orbitals", "AM1"),
     NddoElectronCount("am1-doublet-orbitals", "AM1", 1, 2),
@@ -219,6 +221,13 @@ def test_lowdin_conserves_charge_and_spin_with_replaced_core(row, check):
     check("valence_electrons", abs(method.electron_count - 20), 0, "electrons")
     check("net_charge", abs(method.lowdin_charge(frame).sum()), 1e-10, "e")
     check("restricted_spin", abs(method.lowdin_spin(frame)), 0, "electrons")
+
+
+@cases("row", (row for row in ROWS if isinstance(row, Dftb3ElectronCount)))
+def test_dftb3_boundary_preserves_valence_electrons(row, check):
+    cluster, gamma, weighted = row.counts()
+    check("gamma", abs(gamma - cluster), 1e-9, "e")
+    check("weighted_mesh", abs(weighted - cluster), 1e-9, "e")
 
 
 @cases("row", DENSITIES)

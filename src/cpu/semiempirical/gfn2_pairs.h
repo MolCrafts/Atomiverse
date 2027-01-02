@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/gfn2_pairs.h
-/// @brief Molecular GFN2 coordination and its contraction with the energy slopes.
+/// @brief Distinct molecular GFN2 neighbors and coordination response.
 #pragma once
 
 #include <algorithm>
@@ -119,6 +119,12 @@ class Gfn2Pairs
     std::span<const Element* const> elements_;
     std::span<int> partners_;
 
+    [[nodiscard]] std::span<int> row(std::size_t i) const
+    {
+        const auto width = xyz_.size() - 1;
+        return partners_.subspan(i * width, width);
+    }
+
     // Molecular CN' has no finite cutoff. Visit each distinct pair once in
     // both passes, using the same owner rows even after the nested SCC solve.
     template <class Visit>
@@ -127,11 +133,8 @@ class Gfn2Pairs
         const auto nat = xyz_.size();
         for (int i = 0; i < static_cast<int>(nat); ++i)
         {
-            const auto row = partners_.subspan(static_cast<std::size_t>(i) * (nat - 1), nat - 1);
-            for (const int j : row)
+            for (const int j : lower(i))
             {
-                if (j >= i)
-                    continue;
                 Grad3 delta{};
                 const double r = internal::distance(xyz_[i], xyz_[j], delta.data());
                 visit(i, j, delta, r,
@@ -146,10 +149,16 @@ class Gfn2Pairs
     {
     }
 
+    // Full coverage guarantees exactly i lower owners. Keep them in provider
+    // order at the front of each row for all subsequent energy and force passes.
+    [[nodiscard]] std::span<const int> lower(std::size_t i) const { return row(i).first(i); }
+
     void coordination(const LaunchContext& rows, std::span<int> seen, std::span<const Gfn2Position> positions,
                       const Box& box, double cutoff_scale, double position_scale, std::span<double> cn) const
     {
         dftb2::molecular_partners(rows, partners_, seen, "GFN2");
+        for (std::size_t i = 0; i < xyz_.size(); ++i)
+            std::ranges::remove_if(row(i), [i](int j) { return static_cast<std::size_t>(j) > i; });
         const double cutoff = rows.runtime.md.full_pair_list->cutoff;
         if (!std::isfinite(cutoff) || cutoff <= 0.)
             throw std::runtime_error("GFN2 requires a finite positive NeighborList cutoff");
