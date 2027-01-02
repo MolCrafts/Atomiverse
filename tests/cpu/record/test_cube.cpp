@@ -12,6 +12,7 @@
 #include <stdexcept>
 #include <string>
 #include <system_error>
+#include <vector>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/units.h"
@@ -142,4 +143,75 @@ TEST(Cube, WriteCubeThrowsWhenTheFileCannotBeOpened)
     const auto grid = density_grid();
     const auto path = std::filesystem::temp_directory_path() / "atv_test_cube_missing_dir" / "out.cube";
     EXPECT_THROW(cpu::recorder::write_cube(path.string(), "d", "s", frame, grid), std::runtime_error);
+}
+
+TEST(CubeGrid, NPointsRejectsInvalidDimensionsAndUnrepresentableCounts)
+{
+    constexpr int large = std::numeric_limits<int>::max();
+    cpu::recorder::CubeGrid grid{{}, {-1, -1, 1}, {1, 1, 1}};
+    EXPECT_THROW((void)grid.n_points(), std::invalid_argument);
+    grid.dims = {large, large, 1}; // Fits a 64-bit long, but not a vector of doubles.
+    EXPECT_THROW((void)grid.n_points(), std::invalid_argument);
+    grid.dims = {1 << 30, 1 << 30, 16}; // Wraps to zero in 64-bit arithmetic.
+    EXPECT_THROW((void)grid.n_points(), std::invalid_argument);
+}
+
+TEST(Cube, BoundingBoxGridRejectsInvalidBoundsBeforeRounding)
+{
+    using cpu::recorder::bounding_box_grid;
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    std::vector<cpu::scf::native::Shell> shells(2);
+    for (double spacing : {0.0, -1.0, nan, inf, 1e-12, 1e-6})
+        EXPECT_THROW(bounding_box_grid(shells, 1.0, spacing), std::invalid_argument) << spacing;
+    EXPECT_THROW(bounding_box_grid(shells, inf), std::invalid_argument);
+    EXPECT_THROW(bounding_box_grid(shells, std::numeric_limits<int>::max() / 2.0, 1), std::invalid_argument);
+    shells.back().center[1] = nan;
+    EXPECT_THROW(bounding_box_grid(shells), std::invalid_argument);
+    shells.back().center[1] = inf;
+    EXPECT_THROW(bounding_box_grid(shells), std::invalid_argument);
+}
+
+TEST(Cube, WriteCubeRejectsInvalidInputsWithoutTruncatingFile)
+{
+    using cpu::recorder::write_cube;
+    auto frame = hydrogen();
+    CubeFile output("atv_test_cube_preserve");
+    const auto path = output.path.string();
+    std::ofstream(path) << "keep";
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    constexpr double largest = std::numeric_limits<double>::max();
+    cpu::recorder::CubeGrid grid{{}, {1, 1, 2}, {1, 1, 1}};
+    EXPECT_THROW(write_cube(path, "d", "s", frame, grid, {0, nan}), std::invalid_argument);
+    EXPECT_THROW(write_cube(path, "d", "s", frame, grid, {0}), std::invalid_argument);
+    for (double spacing : {0.0, -1.0, nan, inf})
+    {
+        grid.spacing[2] = spacing;
+        EXPECT_THROW(write_cube(path, "d", "s", frame, grid, {0, 1}), std::invalid_argument);
+    }
+    grid.spacing[2] = largest;
+    grid.origin[2] = largest;
+    EXPECT_THROW(write_cube(path, "d", "s", frame, grid, {0, 1}), std::invalid_argument);
+    grid.origin[2] = nan;
+    EXPECT_THROW(write_cube(path, "d", "s", frame, grid, {0, 1}), std::invalid_argument);
+    grid.dims[2] = 0;
+    grid.origin[2] = 0;
+    EXPECT_THROW(write_cube(path, "d", "s", frame, grid, {}), std::invalid_argument);
+
+    auto density = density_grid();
+    density.ox = largest; // Angstrom -> Bohr overflows.
+    EXPECT_THROW(write_cube(path, "d", "s", frame, density), std::invalid_argument);
+    density = density_grid();
+    density.lz = std::numeric_limits<double>::denorm_min(); // extent / nz rounds to zero.
+    EXPECT_THROW(write_cube(path, "d", "s", frame, density), std::invalid_argument);
+    density = density_grid();
+    density.rho.back() = inf;
+    EXPECT_THROW(write_cube(path, "d", "s", frame, density), std::invalid_argument);
+    frame.span(kAtom_y)[0] = nan;
+    EXPECT_THROW(write_cube(path, "d", "s", frame, density_grid()), std::invalid_argument);
+    std::ifstream input(path);
+    std::string contents;
+    std::getline(input, contents, '\0');
+    EXPECT_EQ(contents, "keep");
 }

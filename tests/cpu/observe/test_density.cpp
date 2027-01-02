@@ -5,6 +5,7 @@
 #include <gtest/gtest.h>
 
 #include <cmath>
+#include <limits>
 #include <stdexcept>
 #include <vector>
 
@@ -39,4 +40,26 @@ TEST(Density, EvalDensityGridRejectsMismatchedSizes)
     EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {0}, P.data(), 2, 2, 2, 2, 1), std::invalid_argument);
     EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {}, P.data(), 1, 2, 2, 2, 1), std::invalid_argument);
     EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {0}, P.data(), 1, 0, 2, 2, 1), std::invalid_argument);
+}
+
+TEST(Density, EvalDensityGridRejectsUnrepresentableSampleCounts)
+{
+    const double P = 1;
+    constexpr int large = std::numeric_limits<int>::max();
+    EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {0}, &P, 1, 1 << 30, 1 << 30, 16, 0), std::invalid_argument);
+    EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {0}, &P, 1, large, large, 1, 0), std::invalid_argument);
+}
+
+TEST(Density, EvalDensityGridRejectsNullDataAndNonfiniteInputs)
+{
+    constexpr double nan = std::numeric_limits<double>::quiet_NaN();
+    constexpr double inf = std::numeric_limits<double>::infinity();
+    constexpr double largest = std::numeric_limits<double>::max();
+    const double P = 1;
+    EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {0}, nullptr, 1, 1, 1, 1, 0), std::invalid_argument);
+    EXPECT_THROW(eval_density_grid({1}, {0}, {nan}, {0}, &P, 1, 1, 1, 1, 0), std::invalid_argument);
+    EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {largest}, &P, 1, 1, 1, 1, 0), std::invalid_argument);
+    EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {0}, &P, 1, 1, 1, 1, inf), std::invalid_argument);
+    EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {0}, &P, 1, 1, 1, 1, largest), std::invalid_argument);
+    EXPECT_THROW(eval_density_grid({1}, {0}, {0}, {0}, &nan, 1, 1, 1, 1, 0), std::invalid_argument);
 }

@@ -39,6 +39,13 @@ TEST(DensityCubeWriter, ConstructorRejectsNullHandle)
     EXPECT_THROW(cpu::recorder::DensityCubeWriter(empty, "/tmp/x.cube"), std::invalid_argument);
 }
 
+TEST(DensityCubeWriter, ConstructorRejectsEmptyExplicitGrid)
+{
+    const cube_test::TwoGaussians gaussians;
+    const cpu::recorder::CubeGrid grid{{}, {1, 1, 0}, {1, 1, 1}};
+    EXPECT_THROW(cpu::recorder::DensityCubeWriter(gaussians.outputs(), "empty.cube", grid), std::invalid_argument);
+}
+
 TEST(DensityCubeWriter, LaunchWritesDensityOfTheDeterminant)
 {
     const cube_test::TwoGaussians gaussians;

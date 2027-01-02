@@ -9,11 +9,13 @@
 #include "atomiverse/cpu/observe/density.h"
 
 #include <algorithm>
+#include <cmath>
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
 #include <string>
 
+#include "../record/cube_grid.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/basis_eval.h"
 #include "atomiverse/cpu/scf/basis_set.h"
@@ -39,6 +41,11 @@ scf::ShellList sto3g_shells(const std::vector<int>& type_id, const std::vector<d
         atoms.atoms[i].pos[0] = x[i] * units::kAngstromInBohr;
         atoms.atoms[i].pos[1] = y[i] * units::kAngstromInBohr;
         atoms.atoms[i].pos[2] = z[i] * units::kAngstromInBohr;
+        for (double coordinate : atoms.atoms[i].pos)
+        {
+            if (!std::isfinite(coordinate))
+                throw std::invalid_argument("eval_density_grid: supply finite atom coordinates in Bohr");
+        }
         n_electrons += type_id[i];
     }
     atoms.n_electrons = n_electrons;
@@ -53,8 +60,11 @@ DensityGrid eval_density_grid(const std::vector<int>& type_id, const std::vector
                               const std::vector<double>& y, const std::vector<double>& z, const double* P, int n_basis,
                               int nx, int ny, int nz, double padding)
 {
-    if (nx <= 0 || ny <= 0 || nz <= 0)
-        throw std::invalid_argument("eval_density_grid: supply positive grid dimensions");
+    const auto total = recorder::internal::sample_count({nx, ny, nz});
+    if (!P)
+        throw std::invalid_argument("eval_density_grid: supply a density matrix");
+    if (!std::isfinite(padding))
+        throw std::invalid_argument("eval_density_grid: supply finite padding");
     if (type_id.empty() || x.size() != type_id.size() || y.size() != type_id.size() || z.size() != type_id.size())
     {
         throw std::invalid_argument("eval_density_grid: supply one position per atom and at least one "
@@ -104,8 +114,17 @@ DensityGrid eval_density_grid(const std::vector<int>& type_id, const std::vector
     grid.ly = std::max(max_y - min_y, 1e-6);
     grid.lz = std::max(max_z - min_z, 1e-6);
 
+    for (double bound : {min_x, min_y, min_z, max_x, max_y, max_z})
+    {
+        if (!std::isfinite(bound * units::kAngstromInBohr))
+            throw std::invalid_argument("eval_density_grid: padded bounds must be finite in Bohr");
+    }
+    if (!std::isfinite(grid.lx) || !std::isfinite(grid.ly) || !std::isfinite(grid.lz))
+        throw std::invalid_argument("eval_density_grid: supply finite grid extents");
+
     const auto n = static_cast<size_t>(n_basis);
-    const size_t total = static_cast<size_t>(nx) * static_cast<size_t>(ny) * static_cast<size_t>(nz);
+    if (n == 0 || n > grid.rho.max_size() / n)
+        throw std::invalid_argument("eval_density_grid: density matrix is too large");
     grid.rho.assign(total, 0.0);
     std::vector<double> phi(n, 0.0);
 
@@ -135,6 +154,8 @@ DensityGrid eval_density_grid(const std::vector<int>& type_id, const std::vector
                         val += P[mu * n + nu] * phi[mu] * phi[nu];
                 }
 
+                if (!std::isfinite(val))
+                    throw std::invalid_argument("eval_density_grid: nonfinite density sample");
                 grid.rho[(static_cast<size_t>(ix) * ny + iy) * nz + iz] = val;
             }
         }

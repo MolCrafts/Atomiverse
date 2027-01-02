@@ -7,6 +7,7 @@
 #include <gtest/gtest.h>
 
 #include <filesystem>
+#include <limits>
 #include <stdexcept>
 #include <string>
 
@@ -38,6 +39,34 @@ TEST(OrbitalCubeWriter, ConstructorRejectsNullHandle)
     cpu::scf::MeanFieldOutputs empty{};
     EXPECT_THROW(cpu::recorder::OrbitalCubeWriter(empty, "/tmp/x.cube", 0, cpu::recorder::OrbitalSpin::Alpha),
                  std::invalid_argument);
+}
+
+TEST(OrbitalCubeWriter, ConstructorRejectsEmptyExplicitGrid)
+{
+    const cube_test::TwoGaussians gaussians;
+    const cpu::recorder::CubeGrid grid{{}, {0, 1, 1}, {1, 1, 1}};
+    EXPECT_THROW(
+        cpu::recorder::OrbitalCubeWriter(gaussians.outputs(), "empty.cube", 0, cpu::recorder::OrbitalSpin::Alpha, grid),
+        std::invalid_argument);
+}
+
+TEST(OrbitalCubeWriter, SetupOutputRejectsNonfiniteSamplesAndAllowsRetry)
+{
+    cube_test::TwoGaussians gaussians;
+    const auto path = fresh_tmp("atv_mo_retry_");
+    const cpu::recorder::CubeGrid grid{{}, {1, 1, 1}, {1, 1, 1}};
+    cpu::recorder::OrbitalCubeWriter writer{gaussians.outputs(), path, 0, cpu::recorder::OrbitalSpin::Alpha, grid};
+    const double coeff = gaussians.coeff;
+    gaussians.coeff = std::numeric_limits<double>::quiet_NaN();
+    EXPECT_THROW(cube_test::drive_output(writer, 0, false), std::invalid_argument);
+    EXPECT_FALSE(std::filesystem::exists(path));
+    EXPECT_EQ(writer.last_step_written(), -1);
+    EXPECT_EQ(writer.n_writes(), 0);
+    gaussians.coeff = coeff;
+    cube_test::drive_output(writer, 0, false);
+    EXPECT_EQ(writer.last_step_written(), 0);
+    EXPECT_EQ(writer.n_writes(), 1);
+    EXPECT_TRUE(std::filesystem::remove(path));
 }
 
 // The coefficient of MO 1 is negative. The largest lobe is written positive, so
