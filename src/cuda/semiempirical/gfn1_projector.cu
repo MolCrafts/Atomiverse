@@ -150,7 +150,7 @@ void project_density(cublasHandle_t blas, int n, int occupied, const double* h, 
 
 namespace ATV::cuda::semiempirical
 {
-void GFN1::Workspace::predict(cudaStream_t stream)
+void internal::Gfn1Workspace::predict(cudaStream_t stream)
 {
     // The eigenvectors and coefficients are scratch until diagonalization.
     const int pairs = static_cast<int>(n_alpha);

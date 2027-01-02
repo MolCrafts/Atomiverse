@@ -1,6 +1,7 @@
 /// @file cuda/semiempirical/gfn1_build.cu
 /// @brief Expand the molecular basis and reserve GFN1 device storage.
 #include "../../cpu/semiempirical/gfn1_basis.h"
+#include "../../cpu/semiempirical/ipea_basis.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/gpw/internal/dftd3.h"
 #include "atomiverse/cuda/device/blas_error.cuh"
@@ -20,18 +21,18 @@ __global__ void sizes(System s)
 {
     const int i = blockDim.x * blockIdx.x + threadIdx.x;
     if (i < s.atoms)
-        s.size[i] = 1 + s.table[s.z[i]].shell[1].size;
+        s.size[i] = 1 + s.table[s.z[i]].shell[1].size + s.table[s.z[i]].shell[2].size;
 }
 __global__ void metadata(System s, const int* start)
 {
     const int i = blockDim.x * blockIdx.x + threadIdx.x;
-    if (i >= 2 * s.atoms)
+    if (i >= s.shells)
         return;
-    int a = i / 2;
-    int l = i % 2;
+    int a = s.g.ipea.atom(i);
+    int l = i - s.g.ipea.first(a);
     const auto& e = s.table[s.z[a]];
     auto sh = e.shell[l];
-    sh.ao = start[a] + l;
+    sh.ao = start[a] + (l == 2 ? 4 : l);
     s.shell[i] = sh;
     s.offset[i] = sh.ao;
     s.neutral[i] = e.neutral[l];
@@ -43,60 +44,106 @@ __global__ void metadata(System s, const int* start)
         s.cubic[a] = e.cubic;
     }
     if (!i)
-        s.offset[2 * s.atoms] = s.n;
+        s.offset[s.shells] = s.n;
 }
 __global__ void scales(System s)
 {
     const int k = blockDim.x * blockIdx.x + threadIdx.x;
-    const int m = 2 * s.atoms;
+    const int m = s.shells;
     if (k < m * m)
     {
         int i = k / m;
         int j = k % m;
-        s.scale[k] = s.table[s.z[i / 2]].scale[i % 2][s.z[j / 2]][j % 2];
+        const auto map = s.g.ipea;
+        int a = map.atom(i);
+        int b = map.atom(j);
+        s.scale[k] = s.table[s.z[a]].scale[i - map.first(a)][s.z[b]][j - map.first(b)];
     }
 }
 } // namespace
 
-GFN1::Workspace::~Workspace()
+template <class Method>
+void internal::Gfn1Workspace::prepare(const BuildContext& ctx, const Method& method)
 {
-    if (cholesky)
-        cusolverDnDestroy(cholesky);
-    if (blas)
-        cublasDestroy(blas);
-    for (auto* ptr : allocations)
-        cudaFree(ptr);
-}
-
-void GFN1::Workspace::prepare(const BuildContext& ctx, const GFN1& method)
-{
+    constexpr bool ipea = std::is_same_v<Method, IPEA>;
+    const std::string label = ipea ? "IPEA" : "GFN1";
+    const auto element = [](int number) -> const auto& {
+        if constexpr (ipea)
+        {
+            return cpu::semiempirical::internal::ipea_basis::element_row(number);
+        }
+        else
+        {
+            return basis::element_row(number);
+        }
+    };
+    const auto scale_pair = [](const auto& row, int j, const auto& other, int k) {
+        if constexpr (ipea)
+        {
+            return cpu::semiempirical::internal::ipea_basis::hscale_pair(row, j, other, k);
+        }
+        else
+        {
+            return basis::hscale_pair(row, j, other, k);
+        }
+    };
+    std::vector<int> offsets;
+    std::vector<int> centers;
+    if constexpr (ipea)
+    {
+        offsets.push_back(0);
+        const auto* list = ctx.runtime.md.pair_list;
+        if (!list)
+            throw std::invalid_argument("IPEA: register a NeighborList spanning the molecule");
+        list->hooks->require_cluster_pairs();
+        s.cutoff = units::convert(list->cutoff, ctx.runtime.units.physical().length(),
+                                  units::PhysicalUnits::from_style("electronic").length()) *
+                   units::kAngstromInBohr;
+    }
     auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     const int a = s.atoms = ctx.frame.n_atoms();
     if (a <= 0 || !ctx.frame.atoms.atomic_number)
-        throw std::invalid_argument("GFN1 needs a nonempty Frame with atomic_number for H/C/N/O");
+        throw std::invalid_argument(label + " needs a nonempty Frame with atomic_number for H/C/N/O");
     std::vector<int> z(a);
     ATV_CUDA_CHECK(
         cudaMemcpyAsync(z.data(), ctx.frame.atoms.atomic_number, a * sizeof(int), cudaMemcpyDeviceToHost, stream));
     ATV_CUDA_CHECK(cudaStreamSynchronize(stream));
     long long electrons = -static_cast<long long>(method.charge());
-    // The device geometry and pair tables require two shells per element.
     constexpr int species[] = {1, 6, 7, 8};
     for (int number : z)
     {
         if (std::ranges::find(species, number) == std::ranges::end(species))
         {
-            throw std::invalid_argument("GFN1: unsupported element Z=" + std::to_string(number) + " (H/C/N/O only)");
+            throw std::invalid_argument(label + ": unsupported element Z=" + std::to_string(number) +
+                                        " (H/C/N/O only)");
         }
-        const auto& row = basis::element_row(number);
+        const auto& row = element(number);
+        if constexpr (ipea)
+        {
+            centers.insert(centers.end(), row.n_shell, static_cast<int>(offsets.size() - 1));
+            offsets.push_back(static_cast<int>(centers.size()));
+        }
         electrons += row.n_val;
         s.n += row.n_ao;
         if (s.n > std::numeric_limits<int>::max() / s.n)
-            throw std::invalid_argument("GFN1 orbital matrix exceeds the 32-bit index range");
+            throw std::invalid_argument(label + " orbital matrix exceeds the 32-bit index range");
     }
     const int n = s.n;
-    const int m = 2 * a;
-    prepare_filling(electrons, method);
-    n_alpha = (electrons + method.multiplicity() - 1) / 2;
+    const int m = s.shells = ipea ? static_cast<int>(centers.size()) : 2 * a;
+
+    if constexpr (ipea)
+    {
+        if (electrons < 1 || electrons > 2 * n || electrons % 2)
+            throw std::invalid_argument(label + " needs an even electron count within orbital capacity");
+        // IPEA tabulates kB in Hartree/K for its 300 K occupations.
+        width = cpu::semiempirical::basis_data::kIpeaEtempK * 3.166808578545117e-6;
+        filling.emplace(n, electrons / 2, width / (units::kB_ev_per_k * units::kEvInHartree));
+    }
+    else
+    {
+        prepare_filling(electrons, method);
+        n_alpha = static_cast<std::size_t>((electrons + method.multiplicity() - 1) / 2);
+    }
     native.configure(ctx.runtime, ctx.frame, true);
     allocations.reserve(48);
     s.state = allocate<State>(1);
@@ -106,7 +153,7 @@ void GFN1::Workspace::prepare(const BuildContext& ctx, const GFN1& method)
     const auto& ref = cpu::gpw::d3_molecular_reference();
     for (int number : species)
     {
-        const auto& row = basis::element_row(number);
+        const auto& row = element(number);
         auto& e = table[number];
         e.atom = {row.rad * units::kAngstromInBohr, basis::d3_rcov_bohr(number), row.alpha, row.zeff};
         e.cubic = -row.gam3;
@@ -116,8 +163,8 @@ void GFN1::Workspace::prepare(const BuildContext& ctx, const GFN1& method)
         std::copy_n(ref.reference_cn[number].data(), 7, e.cn);
         for (int partner : species)
             std::copy_n(ref.c6[number][partner].data(), 49, e.c6[partner]);
-        basis::Shell shell[2];
-        for (int j = 0; j < 2; ++j)
+        basis::Shell shell[3];
+        for (int j = 0; j < row.n_shell; ++j)
         {
             shell[j].l = row.ang[j];
             basis::fill_shell_prims(shell[j], row, j, row.valence[j] ? nullptr : &shell[0]);
@@ -134,9 +181,11 @@ void GFN1::Workspace::prepare(const BuildContext& ctx, const GFN1& method)
             e.neutral[j] = row.refocc[j];
             for (int partner : species)
             {
-                const auto& other = basis::element_row(partner);
-                for (int k = 0; k < 2; ++k)
-                    e.scale[j][other.z][k] = basis::hscale_pair(row, j, other, k);
+                const auto& other = element(partner);
+                for (int k = 0; k < other.n_shell; ++k)
+                {
+                    e.scale[j][other.z][k] = scale_pair(row, j, other, k);
+                }
             }
         }
     }
@@ -159,6 +208,11 @@ void GFN1::Workspace::prepare(const BuildContext& ctx, const GFN1& method)
            allocate<double>(n * n),
            allocate<Vec>(n * n),
            allocate<double>(a)};
+    if constexpr (ipea)
+    {
+        s.g.ipea = {m, allocate(a + 1, offsets.data()), allocate(m, centers.data())};
+        s.g.rows = s.rows = allocate<int>(a * a);
+    }
     s.offset = allocate<int>(m + 1);
     s.ao_shell = allocate<int>(n);
     s.size = allocate<int>(a);
@@ -184,23 +238,35 @@ void GFN1::Workspace::prepare(const BuildContext& ctx, const GFN1& method)
     metadata<<<grid_size(m), kDefaultBlock, 0, stream>>>(s, start);
     scales<<<grid_size(m * m), kDefaultBlock, 0, stream>>>(s);
     ATV_CUDA_CHECK(cudaGetLastError());
-    scc.emplace(a, n);
+    scc.emplace(a, n, s.g.ipea);
     check_blas(cublasCreate(&blas));
-    check_blas(cublasSetStream(blas, stream));
     // Conditional graph bodies cannot contain allocation nodes. Give
     // GEMM its scratch before capture, including for split-K reductions.
     constexpr size_t blas_bytes = 4 << 20;
-    check_blas(cublasSetWorkspace(blas, allocate<char>(blas_bytes), blas_bytes));
+    auto* blas_scratch = allocate<char>(blas_bytes);
     eigen.build(n, stream);
-    // Above the small dense Jacobi limit, avoid diagonalizing the
-    // geometry-only overlap. X = L^-T gives X^T S X = I for S = L L^T.
-    if (n > linalg::EigenSolver::jacobi_limit)
+
+    if constexpr (ipea)
     {
-        check_solver(cusolverDnCreate(&cholesky));
-        check_solver(cusolverDnSetStream(cholesky, stream));
-        check_solver(cusolverDnDpotrf_bufferSize(cholesky, CUBLAS_FILL_MODE_LOWER, n, u, n, &factor_size));
-        factor_work = allocate<double>(factor_size);
+        setup_solver(static_cast<int>(electrons / 2), stream, blas_bytes);
     }
+    else if (n > linalg::EigenSolver::jacobi_limit)
+    {
+        setup_cholesky(stream);
+    }
+    check_blas(cublasSetStream(blas, orbital_stream ? orbital_stream : stream));
+    check_blas(cublasSetWorkspace(blas, blas_scratch, blas_bytes));
     capture(ctx, method);
+#ifndef ATV_GPU_HIP
+    if (orbital_stream)
+    {
+        // Orthogonalization and final forces run outside the conditional graph.
+        check_solver(cusolverDnSetStream(solver, stream));
+        check_blas(cublasSetStream(blas, stream));
+        check_blas(cublasSetWorkspace(blas, blas_scratch, blas_bytes));
+    }
+#endif
 }
+template void internal::Gfn1Workspace::prepare(const BuildContext&, const GFN1&);
+template void internal::Gfn1Workspace::prepare(const BuildContext&, const IPEA&);
 } // namespace ATV::cuda::semiempirical

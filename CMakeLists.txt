@@ -995,11 +995,14 @@ if(ATV_BUILD_GPU)
             src/cuda/semiempirical/nddo_rows.cu
             src/cuda/semiempirical/nddo_two_electron.cu
             src/cuda/semiempirical/gfn1_filling.cu
+            src/cuda/semiempirical/gfn1_response.cu
+            src/cuda/semiempirical/gfn1_rows.cu
             src/cuda/semiempirical/gfn1_scc.cu
             src/cuda/semiempirical/gfn1_geometry.cu
             src/cuda/semiempirical/gfn2_geometry.cu
             src/cuda/semiempirical/gfn2_integrals.cu
             src/cuda/semiempirical/gfn2_interactions.cu
+            src/cuda/semiempirical/ipea.cu
             src/cuda/semiempirical/nddo_workspace.cu
             src/cuda/semiempirical/nddo_method.cu
         )

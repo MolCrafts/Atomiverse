@@ -51,6 +51,7 @@
 #include "atomiverse/cuda/semiempirical/gfn0.cuh"
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gasteiger.cuh"
+#include "atomiverse/cuda/semiempirical/ipea.cuh"
 #include "atomiverse/cuda/semiempirical/mndo.cuh"
 #include "atomiverse/cuda/semiempirical/pm3.cuh"
 #include "atomiverse/cuda/semiempirical/rm1.cuh"
@@ -325,6 +326,7 @@ void bind_cuda_evaluators([[maybe_unused]] nb::class_<Handle>& cls)
     if constexpr (std::is_same_v<Handle, CudaEvaluateHandle>)
         bind_cuda_evaluator<Handle, cuda::semiempirical::DFTB2>(cls);
     bind_cuda_evaluator<Handle, cuda::semiempirical::GFN1>(cls);
+    bind_cuda_evaluator<Handle, cuda::semiempirical::IPEA>(cls);
     bind_cuda_evaluator<Handle, cuda::semiempirical::AM1>(cls);
     bind_cuda_evaluator<Handle, cuda::semiempirical::RM1>(cls);
     bind_cuda_evaluator<Handle, cuda::semiempirical::MNDO>(cls);

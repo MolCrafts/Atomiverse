@@ -358,6 +358,8 @@
 ::: ATV::cuda::semiempirical::GFN1::last_occupations
 ::: ATV::cuda::semiempirical::GFN1::last_orbital_energies
 ::: ATV::cuda::semiempirical::GFN1::last_scc_residual
+::: ATV::cuda::semiempirical::IPEA
+::: ATV::cuda::semiempirical::IPEA::last_scc_residual
 ::: ATV::cuda::semiempirical::NddoMethod::last_result
 ::: ATV::dispersion::d2_element
 ::: ATV::dispersion::D2Element

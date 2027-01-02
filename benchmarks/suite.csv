@@ -186,7 +186,7 @@ semiempirical.gfn2-spin,semiempirical/gfn2-spin-polarization,tblite,--variant pe
 semiempirical.gfn2-spin-spectra,semiempirical/gfn2-spin-resolved-orbital-spectra,tblite,--variant alkyl --size 64 --threads 1
 semiempirical.gfn2-spinp-fermi,semiempirical/gfn2-spin-polarized-fermi-filling,tblite,--size 20 --threads 1
 semiempirical.gfn2-spin-fermi,semiempirical/gfn2-spin-constrained-fermi-filling,xtb,--size 224 --threads 1
-semiempirical.ipea-forces,semiempirical/ipea-xtb,xtb,--size 256
+semiempirical.ipea-forces,semiempirical/ipea-xtb,xtb,--variant formamide --size 32 --threads 1
 semiempirical.ipea-hessian,semiempirical/ipea-xtb,xtb,
 semiempirical.nddo-density,semiempirical/nddo-molecular-density-matrices,SQM,--size 48 --threads 1
 semiempirical.nddo-forces-cold,semiempirical/nuclear-forces-chno-molecules,MOPAC,--variant am1 --size 128 --threads 1

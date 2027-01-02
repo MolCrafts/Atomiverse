@@ -3,9 +3,11 @@
 #include "atomiverse/core/dispersion/internal/d3_switch.h"
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/semiempirical/basis_data/gfn1_tables.h"
+#include "atomiverse/cpu/semiempirical/basis_data/ipea_tables.h"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/frame/internal/open_positions.cuh"
 #include "atomiverse/electronic/internal/gfn1_range.h"
+#include "gfn1_rows.cuh"
 #include "gfn1_workspace.cuh"
 
 namespace ATV::cuda::semiempirical
@@ -55,8 +57,9 @@ __global__ void reference_weights(System s)
     int i = blockIdx.x;
     const auto& e = s.table[s.z[i]];
     double cn = 0;
-    for (int j = threadIdx.x; j < s.atoms; j += blockDim.x)
+    for (int slot = threadIdx.x; slot < s.atoms; slot += blockDim.x)
     {
+        const int j = s.g.partner(i, slot, s.atoms);
         if (j == i)
             continue;
         Vec d;
@@ -102,8 +105,9 @@ __global__ void dispersion(System s)
     auto& w = s.weights[i];
     using Part = ::cuda::std::array<double, 5>;
     Part term{};
-    for (int j = threadIdx.x; j < s.atoms; j += blockDim.x)
+    for (int slot = threadIdx.x; slot < s.atoms; slot += blockDim.x)
     {
+        const int j = s.g.partner(i, slot, s.atoms);
         if (i == j)
             continue;
         Vec d;
@@ -134,14 +138,16 @@ __global__ void dispersion(System s)
                 }
             }
             double rr = 3 * e.r2r4 * b.r2r4;
-            double r0 = kGfn1D3a1 * sqrt(rr) + kGfn1D3a2;
+            double r0 = s.g.ipea.count ? kIpeaD3a1 * sqrt(rr) + kIpeaD3a2 : kGfn1D3a1 * sqrt(rr) + kGfn1D3a2;
+            const double s6 = s.g.ipea.count ? kIpeaD3s6 : kGfn1D3s6;
+            const double s8 = s.g.ipea.count ? kIpeaD3s8 : kGfn1D3s8;
             double u = r0 * r0;
             double u6 = u * u * u;
             double r4 = r2 * r2;
             double t6 = 1 / (r4 * r2 + u6);
             double t8 = 1 / (r4 * r4 + u6 * u);
-            double energy = kGfn1D3s6 * t6 + kGfn1D3s8 * rr * t8;
-            double derivative = -6 * kGfn1D3s6 * r4 * t6 * t6 - 8 * kGfn1D3s8 * rr * r4 * r2 * t8 * t8;
+            double energy = s6 * t6 + s8 * rr * t8;
+            double derivative = -6 * s6 * r4 * t6 * t6 - 8 * s8 * rr * r4 * r2 * t8 * t8;
             ATV::dispersion::internal::switch_d3_pair(r2, kPairRangeBohr, kSwitchWidthBohr, energy, derivative);
             term[3] -= 0.5 * c6 * energy;
             term[4] -= dc * energy;
@@ -170,17 +176,37 @@ __global__ void dispersion(System s)
 }
 } // namespace
 
-void GFN1::Workspace::geometry(Frame frame, const Box& box, cudaStream_t stream) const
+void internal::Gfn1Workspace::geometry(Frame frame, const Box& box, cudaStream_t stream, const PairList* list) const
 {
     coordinates<<<grid_size(s.atoms), kDefaultBlock, 0, stream>>>(s, frame, box);
+    if (list)
+        internal::molecular_rows(*list, s.atoms, s.xyz, s.cutoff, s.rows, &s.state->error, stream);
     s.g.update(s.atoms, s.n, stream);
     reference_weights<<<s.atoms, kDefaultBlock, 0, stream>>>(s);
     dispersion<false><<<s.atoms, kDefaultBlock, 0, stream>>>(s);
 }
 
-void GFN1::Workspace::gradient(cudaStream_t stream) const
+void internal::Gfn1Workspace::gradient(cudaStream_t stream) const
 {
-    populations().density(blas, c, s.occ, s.eps, tmp, w, stream);
+#ifndef ATV_GPU_HIP
+    if (projector)
+    {
+        // H C = S C eps implies W = P H S^-1 for any occupations.
+        // For any complete S-orthonormal basis X, S^-1 = X X^T.
+        product(h, x, tmp);
+        product(p, tmp, orth);
+        product(orth, x, w, CUBLAS_OP_N, CUBLAS_OP_T);
+    }
+    else
+#endif
+    {
+        populations().density(blas, c, s.occ, s.eps, tmp, w, stream);
+    }
+    // IPEA differentiates the electrostatic energy at the output populations.
+    if (s.g.ipea.count)
+    {
+        interactions().hamiltonian(s.out, s.g.gamma, s.cubic, s.ao_shell, s.g.overlap, s.g.h0, s.v, h, stream);
+    }
     s.g.gradient(s.atoms, s.n, p, w, s.v, s.out, scratch, s.grad, stream);
     dispersion<true><<<s.atoms, kDefaultBlock, 0, stream>>>(s);
 }

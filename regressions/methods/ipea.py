@@ -44,6 +44,7 @@ METHODS = [
     Method("ipea-f-cl", chlorofluoromethane, evaluator(lambda: atv.semiempirical.IPEA()), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("ipea-neighbors", water_pair, classical(6., _ipea_vertical), frozenset({FORCE, SYMMETRY}), (_SQM, "ATV_BUILD_NEIGHBOR", "ATV_BUILD_EVALUATE")),
     Method("ipea-open-shell", water, evaluator(lambda: atv.semiempirical.IPEA(charge=1, multiplicity=2)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("ipea-polar", water, evaluator(lambda: atv.semiempirical.IPEA(device="cuda")), frozenset({FORCE, SYMMETRY}), (_SQM, "ATV_BUILD_CUDA")),
     Method("ipea-ps", phosphine_sulfide, evaluator(lambda: atv.semiempirical.IPEA()), frozenset({FORCE, SYMMETRY}), (_SQM,)),
 ]
 # fmt: on

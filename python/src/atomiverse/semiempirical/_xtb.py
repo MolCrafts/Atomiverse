@@ -100,7 +100,20 @@ def GFN1(
 
 GFN1.__module__ = __package__
 
-IPEA = _cpp.IPEA
+
+def IPEA(charge: int = 0, multiplicity: int = 1, *, device: str = "cpu", with_forces: bool = True):
+    """IPEA-xTB at 300 K. Charge is in e and multiplicity is 2S+1.
+
+    Evaluate requests analytic forces. For energy alone use calc_energy(frame).
+    Register a NeighborList covering the molecule on a CUDA driver.
+    Standalone calls register their own list. Energies and forces follow Frame units.
+    """
+    if not with_forces:
+        raise ValueError("Use IPEA().calc_energy(frame) for an energy without forces")
+    return backend_type(device, "IPEA", "_CudaIPEA")(charge, multiplicity)
+
+
+IPEA.__module__ = __package__
 
 
 class GFN0(_cpp.GFN0):

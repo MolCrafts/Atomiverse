@@ -5,6 +5,7 @@
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include "formamide.h"
 #include <type_traits>
 namespace atv_perf
 {
@@ -14,9 +15,7 @@ void gfn1_formamide(Session& s)
     using namespace ATV;
     const int copies = s.size(1);
     cpu::Frame f(6 * copies);
-    constexpr int z[] = {6, 8, 7, 1, 1, 1};
-    constexpr double xyz[][3] = {{0, 0, 0},         {1.21, .04, -.03}, {-.68, 1.17, .10},
-                                 {-.55, -.93, .04}, {-.21, 2.02, .36}, {-1.67, 1.13, -.11}};
+    using namespace formamide;
     f.box = cpu::Box::cubic(12. * copies + 20.);
     for (int i = 0; i < 6 * copies; ++i)
     {

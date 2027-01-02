@@ -231,3 +231,31 @@ class TestIPEA:
         frame = _gfn_frame([10], np.zeros((1, 3)))
         with pytest.raises(RuntimeError, match=r"unsupported element Z=10.*Use H/B/C/N/O/F/Si/P/S/Cl/Br/I"):
             atv.single_point(frame, atv.semiempirical.IPEA())
+
+
+def test_ipea_cuda_driver():
+    from atomiverse._binding import _cpp
+
+    if not hasattr(_cpp, "_CudaEvaluate"):
+        with pytest.raises(ValueError, match="CUDA"):
+            atv.semiempirical.IPEA(device="cuda")
+        return
+    with pytest.raises(ValueError, match="multiplicity"):
+        atv.semiempirical.IPEA(device="cuda", multiplicity=2)
+    method = atv.semiempirical.IPEA(device="cuda", with_forces=True)
+    frame = _make_water_frame(np.array([[0.0, 0.0, 0.0], [0.96, 0.0, 0.0], [-0.24, 0.93, 0.0]]), 30.0)
+    frame.meta["units_style"] = "metal"
+    driver = atv.Evaluate(device="cuda", units="metal")
+    driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
+    driver.set_evaluator(method)
+    driver.run(frame)
+    assert frame.meta["energy"] == pytest.approx(method.last_energy())
+    assert np.isfinite(method.last_energy())
+    assert method.last_charges().shape == (3,)
+    np.testing.assert_allclose(frame["atoms"]["charge"], method.last_charges())
+    assert method.last_scc_iterations() > 0
+    assert method.last_scc_residual() < method.tol
+    assert np.any(frame["atoms"]["fx"])
+    method.set_max_iter(1)
+    with pytest.raises(RuntimeError, match="SCC"):
+        method.calc_energy(frame)

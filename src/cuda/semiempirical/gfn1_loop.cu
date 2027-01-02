@@ -1,5 +1,6 @@
 /// @file cuda/semiempirical/gfn1_loop.cu
 /// @brief Capture and mix the device-resident GFN1 shell SCC loop.
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cuda/device/launch.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_residual.cuh"
 #include "gfn1_workspace.cuh"
@@ -21,7 +22,7 @@ constexpr int shell_threads = 64;
 __global__ void residual(System s, double beta)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    int m = 2 * s.atoms;
+    int m = s.shells;
     auto& st = *s.state;
     const int depth = s.depth;
     const int row = st.iterations % depth;
@@ -39,11 +40,13 @@ __global__ void residual(System s, double beta)
             atomic_max_nonneg(&st.metrics.residual, fabs(d));
         }
         atomicAdd(&st.trace, s.out[i] + s.neutral[i]);
-        // Each atom has two consecutive shells. Precondition only their
-        // neutral contrast, after recording the raw convergence metrics.
-        const int partner = i ^ 1;
-        const double other = s.out[partner] - s.q[partner];
-        d += (1 - beta) * (d - 0.5 * (d + other));
+        // Only GFN1 preconditions the neutral contrast of two shells.
+        if (!s.g.ipea.count)
+        {
+            const int partner = i ^ 1;
+            const double other = s.out[partner] - s.q[partner];
+            d += (1 - beta) * (d - 0.5 * (d + other));
+        }
         int slot = row * m + i;
         s.diff[slot] = d;
         s.history[slot] = s.q[i] + beta * d;
@@ -68,13 +71,13 @@ __global__ void vote_residual(ResidualThreshold threshold, const ConvergenceMetr
                               Verdict* vote)
 {
     if (!active || *active)
-        *vote = threshold(metrics->residual);
+        *vote = threshold(metrics->residual, metrics->energy_change);
 }
 } // namespace
 
 Verdict SccResidual::verdict(const LoopState& state)
 {
-    const auto vote = threshold_(state.metrics.residual);
+    const auto vote = threshold_(state.metrics.residual, state.metrics.energy_change);
     if (vote == Verdict::Stop)
         throw std::runtime_error("SCC: invalid or unpublished charge residual");
     return vote;
@@ -90,14 +93,24 @@ Criterion::DevicePolicy SccResidual::device_policy() const
 } // namespace internal
 namespace
 {
-__global__ void finish_iteration(State* state, int budget, bool required, cudaGraphConditionalHandle again)
+__device__ void prepare_mix(State& st, int depth)
 {
-    auto& st = *state;
-    ++st.iterations;
-    if (!isfinite(st.entropy))
-        atomicCAS(&st.error, 0, -3);
-    st.more = internal::SccResidual::finish(st.vote, required, st.iterations, budget, st.error);
-    cudaGraphSetConditional(again, static_cast<unsigned int>(st.more));
+    if (st.count == depth)
+    {
+        st.first = (st.first + 1) % depth;
+    }
+    else
+    {
+        ++st.count;
+    }
+    while (st.count > 1 && !internal::coefficients<gfn1_max_history>(st, depth))
+    {
+        --st.count;
+        st.first = (st.first + 1) % depth;
+    }
+    if (st.count == 1)
+        st.coef[0] = 1;
+    st.metrics.residual = st.trace = 0;
 }
 // Projectors seed the mixer but can never issue an SCC convergence vote.
 // Leave at least half the iteration budget to the exact thermal solver.
@@ -119,50 +132,82 @@ __global__ void advance_prediction(State* state, int depth, int occupied, double
         st.gram[slot / gfn1_max_history][slot % gfn1_max_history] = 0.;
     }
     __syncthreads();
+    const int j = threadIdx.x;
+    const int row = st.iterations % depth;
+    if (use && j < depth)
+        st.gram[j][row] = st.gram[row][j];
+    __syncthreads();
     if (threadIdx.x)
         return;
     ++st.iterations;
     st.more = use;
     cudaGraphSetConditional(again, static_cast<unsigned int>(repeat));
-    if (!use)
+    if (use)
+    {
+        prepare_mix(st, depth);
+        for (double& dot : st.gram[st.iterations % depth])
+            dot = 0;
+    }
+    else
     {
         st.metrics.residual = st.trace = 0.;
         st.count = 0;
         st.first = st.iterations % depth;
     }
 }
-__global__ void prepare_mix(State* state, int depth)
+// One lane per history column. Vote while completing the symmetric Gram
+// row. The bounded bordered solve uses that row before clearing the next.
+__global__ void finish_iteration(State* state, int depth, internal::ResidualThreshold threshold, int budget,
+                                 bool required, cudaGraphConditionalHandle again)
 {
     auto& st = *state;
-    if (!st.more)
-        return;
-    const int row = (st.iterations - 1) % depth;
-    for (int j = 0; j < depth; ++j)
+    const int j = threadIdx.x;
+    const int row = st.iterations % depth;
+    if (j < depth)
         st.gram[j][row] = st.gram[row][j];
-    if (st.count == depth)
+    __syncthreads();
+    if (!j)
     {
-        st.first = (st.first + 1) % depth;
+        if (!isfinite(st.entropy) || !isfinite(st.energy))
+            atomicCAS(&st.error, 0, -3);
+        st.metrics.energy_change = st.iterations ? fabs(st.energy - st.previous) * units::kHartreeInEv : HUGE_VAL;
+        // An approximate mixing step cannot vote for convergence or
+        // supply either energy of the stopping test.
+        const bool trial = st.predictor || st.response.predicting();
+        if (trial)
+            st.metrics.energy_change = HUGE_VAL;
+        // The trial rows approximate a different fixed-point map. Once a
+        // full solve refreshes the orbitals, start its Pulay history here.
+        if (!trial && st.thermal_steps == 2 && !isfinite(st.previous))
+        {
+            st.first = row;
+            st.count = 0;
+        }
+        st.previous = trial ? HUGE_VAL : st.energy;
+        st.previous_residual = st.metrics.residual >= threshold.tolerance ? st.metrics.residual : 0.;
+        ++st.iterations;
+        st.more = internal::SccResidual::finish(threshold(st.metrics.residual, st.metrics.energy_change), required,
+                                                st.iterations, budget, st.error);
+        cudaGraphSetConditional(again, static_cast<unsigned int>(st.more));
+        if (st.more)
+        {
+            // Never use a trial energy on either side of the convergence
+            // test. Reserve two full solves even if the budget runs out.
+            if (st.thermal_steps == 2)
+            {
+                st.response.advance(st.metrics.residual, threshold.tolerance, budget - st.iterations, 2);
+            }
+            prepare_mix(st, depth);
+        }
     }
-    else
-    {
-        ++st.count;
-    }
-    while (st.count > 1 && !internal::coefficients<gfn1_max_history>(st, depth))
-    {
-        --st.count;
-        st.first = (st.first + 1) % depth;
-    }
-    if (st.count == 1)
-        st.coef[0] = 1;
-    // The next row is overwritten only after the current solve has used it.
-    for (double& dot : st.gram[st.iterations % depth])
-        dot = 0;
-    st.metrics.residual = st.trace = 0;
+    __syncthreads();
+    if (st.more)
+        st.gram[st.iterations % depth][j] = 0;
 }
 __global__ void mix(System s)
 {
     int i = blockIdx.x * blockDim.x + threadIdx.x;
-    int m = 2 * s.atoms;
+    int m = s.shells;
     const auto& st = *s.state;
     if (i >= m || !st.more)
         return;
@@ -196,9 +241,9 @@ void gfn1::SccDriver::check(State* state, int depth, cudaStream_t stream)
                                                                                   step == SpectrumStep::refine, again);
         return;
     }
-    auto* criterion = criteria_.front();
-    criterion->device_policy()(&state->metrics, 0, nullptr, &state->vote, stream);
-    finish_iteration<<<1, 1, 0, stream>>>(state, budget, criterion->contributes_to_convergence(), again);
+    const auto& criterion = dynamic_cast<const internal::SccResidual&>(*criteria_.front());
+    finish_iteration<<<1, gfn1_max_history, 0, stream>>>(state, depth, criterion.threshold(), budget,
+                                                         criterion.contributes_to_convergence(), again);
 }
 void gfn1::SccDriver::capture(const BuildContext& ctx, int max_scc, int pairs, double tol)
 {
@@ -264,31 +309,30 @@ gfn1::SccDriver::~SccDriver()
         cudaGraphDestroy(graph);
 }
 
-void GFN1::Workspace::capture(const BuildContext& ctx, const GFN1& method)
+void internal::Gfn1Workspace::capture(const BuildContext& ctx, const ATV::semiempirical::SccControls& method)
 {
     auto* stream = static_cast<cudaStream_t>(ctx.runtime.stream);
     using ATV::scc::Phase;
     loop.on(Phase::shift).add(SccStage{"scc_shift", [this, stream] {
-                                           scc->hamiltonian(s.q, s.g.gamma, s.cubic, s.ao_shell, s.g.overlap, s.g.h0,
-                                                            s.v, h, stream);
+                                           interactions().hamiltonian(s.q, s.g.gamma, s.cubic, s.ao_shell, s.g.overlap,
+                                                                      s.g.h0, s.v, h, stream);
                                        }});
     loop.on(Phase::diagonalize).add(SccStage{"scc_diagonalize", [this, stream] { diagonalize(stream); }});
-    loop.on(Phase::charges)
-        .add(SccStage{"scc_charges", [this, stream, beta = method.mix_beta()] {
-                          populations().excess(2 * s.atoms, s.offset, s.neutral, p, s.g.overlap, s.out, stream);
-                          residual<<<grid_size(2 * s.atoms, shell_threads), shell_threads, 0, stream>>>(s, beta);
-                      }});
+    const bool ipea = s.g.ipea.count != 0;
+    loop.on(Phase::charges).add(SccStage{"scc_charges", [this, stream, beta = method.mix_beta()] {
+                                             residual<<<grid_size(s.shells, shell_threads), shell_threads, 0, stream>>>(
+                                                 s, beta);
+                                         }});
     loop.on(Phase::mix).add(SccStage{"scc_mix", [this, stream] {
                                          loop.check(s.state, s.depth, stream);
-                                         prepare_mix<<<1, 1, 0, stream>>>(s.state, s.depth);
-                                         mix<<<grid_size(2 * s.atoms), kDefaultBlock, 0, stream>>>(s);
+                                         mix<<<grid_size(s.shells), kDefaultBlock, 0, stream>>>(s);
                                      }});
-    loop.add_criterion(internal::SccResidual{method.tol()});
+    loop.add_criterion(internal::SccResidual{method.tol(), ipea ? 1e-8 * units::kHartreeInEv : 0.});
     const int pairs = static_cast<int>(n_alpha);
-    const bool predict_charges = cholesky != nullptr && method.multiplicity() == 1 && pairs > 0 && pairs < s.n &&
-                                 method.max_iter() >= 4 * gfn1_max_history;
-    if (predict_charges)
+    const bool seed_charges =
+        cholesky != nullptr && pairs > 0 && pairs < s.n && method.max_iter() >= 4 * gfn1_max_history;
+    if (seed_charges)
         reference_h = allocate<double>(s.n * s.n);
-    loop.capture(ctx, method.max_iter(), predict_charges ? pairs : 0, method.tol());
+    loop.capture(ctx, method.max_iter(), seed_charges ? pairs : 0, method.tol());
 }
 } // namespace ATV::cuda::semiempirical

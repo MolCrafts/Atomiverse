@@ -6,22 +6,24 @@
 
 namespace ATV::cuda::semiempirical
 {
-void GFN1::Workspace::evaluate(Frame frame, const Box& box, cudaStream_t stream, bool forces, double kelvin)
+void internal::Gfn1Workspace::evaluate(Frame frame, const Box& box, cudaStream_t stream, bool forces, double kelvin,
+                                       const PairList* list)
 {
     if (!scc || !filling)
         throw std::logic_error("GFN1: evaluate before the loop is captured");
-    const auto& interactions = *scc;
     ATV_CUDA_CHECK(cudaMemsetAsync(s.state, 0, sizeof(gfn1::State), stream));
-    ATV_CUDA_CHECK(cudaMemsetAsync(s.q, 0, 2 * s.atoms * sizeof(double), stream));
-    geometry(frame, box, stream);
+    ATV_CUDA_CHECK(cudaMemsetAsync(s.q, 0, s.shells * sizeof(double), stream));
+    geometry(frame, box, stream, list);
     orthogonalize(stream);
     loop.solve(stream);
-    interactions.electronic_energy(s.out, s.g.gamma, s.cubic, p, s.g.h0,
-                                   kelvin * units::kB_ev_per_k * units::kEvInHartree, &s.state->entropy, s.charges,
-                                   &s.state->internal, &s.state->energy, stream);
+    if (!s.g.ipea.count)
+    {
+        interactions().electronic_energy(s.out, s.g.gamma, s.cubic, p, s.g.h0,
+                                         kelvin * units::kB_ev_per_k * units::kEvInHartree, &s.state->entropy,
+                                         s.charges, &s.state->internal, &s.state->energy, stream);
+    }
     publish_results(frame, stream, forces);
 }
-
 GFN1::GFN1(GFN1&&) noexcept = default;
 GFN1::~GFN1() = default;
 void GFN1::require_changeable_() const
@@ -32,15 +34,13 @@ void GFN1::require_changeable_() const
 void GFN1::build(const BuildContext& ctx)
 {
     invalidate_results();
-    auto workspace = std::make_unique<Workspace>();
+    auto workspace = std::make_unique<internal::Gfn1Workspace>();
     workspace->prepare(ctx, *this);
     work_ = std::move(workspace);
 }
 void GFN1::upload_geometry(std::span<const Position> positions, double angstrom_per_unit)
 {
-    auto& s = work_->s;
-    s.input = work_->allocate(positions.size(), positions.data());
-    s.input_to_bohr = angstrom_per_unit * units::kAngstromInBohr;
+    work_->upload(positions, angstrom_per_unit);
 }
 
 void GFN1::launch(const LaunchContext& ctx)
@@ -51,11 +51,11 @@ void GFN1::launch(const LaunchContext& ctx)
                     ctx.forces_requested, electronic_temperature_);
     scope.publish();
 }
-
 void GFN1::destroy(const DestroyContext& ctx)
 {
     if (work_)
         work_->loop.release(ctx);
     work_.reset();
 }
+
 } // namespace ATV::cuda::semiempirical

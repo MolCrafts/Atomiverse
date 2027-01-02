@@ -82,6 +82,7 @@ CONCRETE_METHOD_TYPES: tuple[type, ...] = tuple(
         "_CudaPM3",
         "_CudaDFTB2",
         "_CudaGFN1",
+        "_CudaIPEA",
     )
     if hasattr(_cpp, name)
 )

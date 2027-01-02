@@ -78,6 +78,73 @@ omitting the spin. Its multiplicity then reads `None` and its gap reads NaN.
 The Frame, SCC diagnostics, energy, charges and forces describe the parent.
 Both gaps use the same energy unit as the Frame.
 
+## Polar molecules with Evaluate
+
+For a closed-shell molecule containing H, C, N and O, select the same
+device for the method and the driver. See the
+[semiempirical roadmap](../../roadmap/semiempirical.md) for coverage.
+This example uses water away from its equilibrium geometry.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "metal"
+frame.box = molpy.Box.cube(30.0)  # Angstrom
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([8, 1, 1], dtype=np.uint32))
+atoms.insert("mass", np.array([15.999, 1.008, 1.008]))  # u
+atoms.insert("x", np.array([0.0, 0.96, -0.24]))
+atoms.insert("y", np.array([0.0, 0.0, 0.93]))
+atoms.insert("z", np.zeros(3))
+frame["atoms"] = atoms
+
+method = atv.semiempirical.IPEA(device="cuda", with_forces=True)
+driver = atv.Evaluate(device="cuda", units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))  # cutoff and skin in Angstrom
+driver.set_evaluator(method)
+driver.run(frame)
+print(frame.meta["energy"], frame["atoms"]["fx"])  # eV and eV/Angstrom
+print(method.last_charges())  # e
+```
+
+The Coulomb interaction extends across the whole molecule. Set the cutoff
+above the largest unwrapped separation, without counting the skin.
+Standalone calls to `calc_energy(frame)` or `calc_forces(frame)` supply
+their own list. SCC requires both a maximum shell change below `tol`
+(default 1e-8 e) and an energy change below 1e-8 Hartree. At 300 K the
+energy-weighted density uses the same fractional occupations as the
+ordinary density. The overlap force uses the potential at the accepted
+output populations.
+
+For large matrices the device first tries trace-correcting purification.
+This constructs the occupied subspace directly. A bound on the orbital
+gap determines whether thermal populations are negligible. A projector
+can supply an energy for the convergence test only when the one-spin
+occupation error has Frobenius norm below 2e-13. During mixing alone,
+the bound can be one millionth of the previous charge residual, capped
+at 1e-8.
+
+When the gap is too small, the device solves for the full spectrum.
+After two thermal solves, it stops trying purification.
+Instead it uses the first-order response of the Fermi occupations and
+orbitals to predict shell charges. The chemical potential changes with
+the levels to keep the electron count fixed. If progress stalls, a full
+solve refreshes the reference spectrum and orbitals and starts a new
+mixing history. The energy-change test requires two consecutive full
+solves on this path. Forces use the final full density and
+energy-weighted density.
+
+Two matrix products in the prediction use single precision for changes
+from the reference, so their rounding errors shrink as the potential
+approaches the reference. The reference density, shell sums, full
+solves and forces use double precision. Prediction can change the
+sequence of SCC steps. To compare forces and individual charges on
+narrow-gap clusters, tighten the shell tolerance on both devices with
+`method.set_convergence(1e-11)` (in electrons).
+
 ## Parent orbitals
 
 After either `calc_energy(frame)` or `calc_forces(frame)`, read the orbitals

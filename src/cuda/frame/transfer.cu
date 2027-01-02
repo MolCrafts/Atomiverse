@@ -600,6 +600,8 @@ void throw_if_force_fault(const Frame& frame)
     {
         switch (fault.scc_status)
         {
+        case -6:
+            throw std::runtime_error("SCC: the neighbor list must cover every pair of the molecule within its cutoff");
         case -5:
             throw std::runtime_error("GFN1: invalid SCC residual");
         case -4:

@@ -39,8 +39,9 @@ __global__ void site_symmetries(System s)
         __syncthreads();
     }
     unsigned row = 0;
-    for (int j = threadIdx.x; j < s.atoms; j += blockDim.x)
+    for (int slot = threadIdx.x; slot < s.atoms; slot += blockDim.x)
     {
+        const int j = s.g.partner(i, slot, s.atoms);
         if (s.z[i] == s.z[j])
             row |= symmetry.matches(s.xyz[i].x, s.xyz[j].x);
     }
@@ -61,8 +62,13 @@ __global__ void validate(System s, bool forces)
         return;
     // The energy-weighted density has consumed the spectrum in Hartree.
     // Publish levels in the energy unit of the fitted parameters.
-    s.eps[i] *= 1. / cpu::semiempirical::basis_data::kXtbEvInHartree;
-    if (!isfinite(s.eps[i]) || !isfinite(s.occ[i]) || !isfinite(s.state->energy + s.state->nuclear) ||
+    if (!s.g.ipea.count)
+    {
+        s.eps[i] *= 1. / cpu::semiempirical::basis_data::kXtbEvInHartree;
+        if (!isfinite(s.eps[i]))
+            atomicCAS(&s.state->error, 0, -3);
+    }
+    if (!isfinite(s.occ[i]) || !isfinite(s.state->energy + s.state->nuclear) ||
         (i < s.atoms &&
          (!isfinite(s.charges[i]) ||
           (forces && (!isfinite(s.grad[i].x[0]) || !isfinite(s.grad[i].x[1]) || !isfinite(s.grad[i].x[2]))))))
@@ -98,7 +104,7 @@ __global__ void publish(System s, Frame f, bool forces)
 }
 } // namespace
 
-void GFN1::Workspace::publish_results(Frame frame, cudaStream_t stream, bool forces) const
+void internal::Gfn1Workspace::publish_results(Frame frame, cudaStream_t stream, bool forces) const
 {
     if (forces)
     {
@@ -110,24 +116,26 @@ void GFN1::Workspace::publish_results(Frame frame, cudaStream_t stream, bool for
     ATV_CUDA_CHECK(cudaGetLastError());
 }
 
+void internal::Gfn1Workspace::retrieve(State& state, std::vector<double>& charges, std::span<double> forces) const
+{
+    ATV_CUDA_CHECK(cudaMemcpy(&state, s.state, sizeof(state), cudaMemcpyDeviceToHost));
+    charges.resize(s.atoms);
+    ATV_CUDA_CHECK(cudaMemcpy(charges.data(), s.charges, s.atoms * sizeof(double), cudaMemcpyDeviceToHost));
+    if (!forces.empty())
+    {
+        static_assert(sizeof(Vec) == 3 * sizeof(double));
+        ATV_CUDA_CHECK(cudaMemcpy(forces.data(), s.grad, s.atoms * sizeof(Vec), cudaMemcpyDeviceToHost));
+        for (double& component : forces)
+            component *= kForceScale;
+    }
+}
 void GFN1::on_retrieve(const BuildContext& ctx)
 {
     clear_results_();
     State st;
-    const auto& s = work_->s;
-    ATV_CUDA_CHECK(cudaMemcpy(&st, s.state, sizeof(st), cudaMemcpyDeviceToHost));
-    std::vector<double> charges(s.atoms);
-    ATV_CUDA_CHECK(cudaMemcpy(charges.data(), s.charges, s.atoms * sizeof(double), cudaMemcpyDeviceToHost));
-    if (!mutable_standalone_forces_().empty())
-    {
-        static_assert(sizeof(Vec) == 3 * sizeof(double));
-        ATV_CUDA_CHECK(
-            cudaMemcpy(mutable_standalone_forces_().data(), s.grad, s.atoms * sizeof(Vec), cudaMemcpyDeviceToHost));
-        for (double& component : mutable_standalone_forces_())
-            component *= kForceScale;
-    }
+
+    work_->retrieve(st, mutable_charges_(), mutable_standalone_forces_());
     retrieve_orbitals_();
-    mutable_charges_() = std::move(charges);
     set_energy_ev_((st.energy + st.nuclear) * units::kHartreeInEv);
     internal_energy_ = (st.internal + st.nuclear) * units::kHartreeInEv;
     entropy_ = st.entropy;

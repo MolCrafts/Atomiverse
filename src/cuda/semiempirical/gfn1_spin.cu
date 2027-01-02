@@ -15,7 +15,7 @@ GFN1::GFN1(int charge, int multiplicity, double electronic_temperature)
     electronic::internal::Gfn1Fermi::width(electronic_temperature);
 }
 
-void GFN1::Workspace::prepare_filling(long long electrons, const GFN1& method)
+void internal::Gfn1Workspace::prepare_filling(long long electrons, const GFN1& method)
 {
     const int n = s.n;
     if (electrons < 0 || electrons > 2 * n || electrons % 2)

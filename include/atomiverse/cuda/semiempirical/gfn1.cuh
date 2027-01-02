@@ -8,6 +8,10 @@
 
 namespace ATV::cuda::semiempirical
 {
+namespace internal
+{
+struct Gfn1Workspace;
+}
 /// @brief Isolated H/C/N/O GFN1-xTB free energy and analytic forces.
 /// The resident symmetric solver requires dense matrices with 32-bit indices.
 ///
@@ -65,8 +69,7 @@ class GFN1 final : public Semiempirical,
     InputGeometry* as_input_geometry() override { return this; }
     void upload_geometry(std::span<const Position> positions, double angstrom_per_unit) override;
     void require_changeable_() const override;
-    struct Workspace;
-    std::unique_ptr<Workspace> work_;
+    std::unique_ptr<internal::Gfn1Workspace> work_;
 
 #include "gfn1/orbitals.inc"
 

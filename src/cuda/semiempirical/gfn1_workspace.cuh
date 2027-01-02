@@ -9,7 +9,9 @@
 #include "atomiverse/cuda/semiempirical/gfn1.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_filling.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_geometry.cuh"
+#include "atomiverse/cuda/semiempirical/internal/gfn1_response.cuh"
 #include "atomiverse/cuda/semiempirical/internal/gfn1_scc.cuh"
+#include "atomiverse/cuda/semiempirical/ipea.cuh"
 #include "atomiverse/cuda/units/electronic_frame.cuh"
 #include <optional>
 
@@ -25,8 +27,8 @@ using cpu::semiempirical::internal::gfn1_max_history;
 struct Element
 {
     G::Atom atom;
-    G::Shell shell[2];
-    double neutral[2], cubic, scale[2][9][2];
+    G::Shell shell[3];
+    double neutral[3], cubic, scale[3][9][3];
     int references;
     double radius, r2r4, cn[7], c6[9][49];
 };
@@ -58,15 +60,20 @@ struct State
     unsigned rejected = 0;
     int error = 0, iterations = 0, count = 0, first = 0;
     bool more = false;
+    internal::ResponseStep response{};
+    bool predictor = false;
+    int thermal_steps = 0;
+    double previous_residual = 0;
     ConvergenceMetrics metrics;
-    Verdict vote{};
-    double entropy = 0, trace = 0, internal = 0, energy = 0, nuclear = 0;
+    double entropy = 0, trace = 0, internal = 0, energy = 0, previous = 0, nuclear = 0;
     Projection projection{};
     double gram[gfn1_max_history][gfn1_max_history]{}, coef[gfn1_max_history + 1]{};
 };
 struct System
 {
-    int atoms, n, depth;
+    int atoms, n, depth, shells;
+    int* rows;
+    double cutoff;
     State* state;
     const Element* table;
     int *z, *offset, *ao_shell, *size;
@@ -111,7 +118,11 @@ class SccDriver final : public cuda::Driver<ATV::scc::Phase>
 };
 } // namespace gfn1
 
-struct GFN1::Workspace
+namespace internal
+{
+class IpeaProjector;
+}
+struct internal::Gfn1Workspace
 {
     gfn1::System s{};
     unit_boundary::ElectronicFrame native;
@@ -120,6 +131,11 @@ struct GFN1::Workspace
     std::optional<internal::Gfn1Filling> filling;
     std::optional<internal::Gfn1Scc> scc;
     cublasHandle_t blas{};
+    cusolverDnHandle_t solver{};
+    double** factor_batch{};
+    std::unique_ptr<IpeaProjector> projector;
+    cudaStream_t orbital_stream{};
+    double* reference_shifts{};
     cusolverDnHandle_t cholesky{};
     int factor_size = 0;
     double* factor_work{};
@@ -128,11 +144,19 @@ struct GFN1::Workspace
     gfn1::SccDriver loop;
     int* info{};
     double *u{}, *x{}, *h{}, *tmp{}, *p{}, *w{}, *c{}, *orth{}, *scratch{};
-    Workspace() = default;
-    Workspace(const Workspace&) = delete;
-    Workspace& operator=(const Workspace&) = delete;
-    ~Workspace();
-
+    Gfn1Workspace();
+    Gfn1Workspace(const Gfn1Workspace&) = delete;
+    Gfn1Workspace& operator=(const Gfn1Workspace&) = delete;
+    ~Gfn1Workspace();
+    double width = 0;
+    void setup_cholesky(cudaStream_t stream);
+    void setup_solver(int pairs, cudaStream_t stream, size_t bytes);
+    void retrieve(gfn1::State& state, std::vector<double>& charges, std::span<double> forces) const;
+    void upload(std::span<const driver::internal::InputGeometry::Position> positions, double angstrom_per_unit)
+    {
+        s.input = allocate(positions.size(), positions.data());
+        s.input_to_bohr = angstrom_per_unit * units::kAngstromInBohr;
+    }
     // Allocation and graph capture are confined to build.
     template <class T>
     T* allocate(size_t n, const T* initial = nullptr)
@@ -144,25 +168,36 @@ struct GFN1::Workspace
             ATV_CUDA_CHECK(cudaMemcpy(ptr, initial, n * sizeof(T), cudaMemcpyHostToDevice));
         return ptr;
     }
-    void prepare(const BuildContext& ctx, const GFN1& method);
+    template <class Method>
+    void prepare(const BuildContext& ctx, const Method& method);
     void prepare_filling(long long electrons, const GFN1& method);
-    void capture(const BuildContext& ctx, const GFN1& method);
+    void capture(const BuildContext& ctx, const ATV::semiempirical::SccControls& method);
 
     // All stages enqueue work on the caller's stream. Only on_retrieve reads results.
     void product(const double* a, const double* b, double* result, cublasOperation_t left = CUBLAS_OP_N,
-                 cublasOperation_t right = CUBLAS_OP_N, double alpha = 1, double beta = 0) const;
+                 cublasOperation_t right = CUBLAS_OP_N, double alpha = 1, double beta = 0,
+                 cublasHandle_t handle = nullptr) const;
     [[nodiscard]] const internal::Gfn1Filling& populations() const
     {
         if (!filling)
             throw std::logic_error("GFN1: orbital filling requested before build");
         return *filling;
     }
+    [[nodiscard]] const internal::Gfn1Scc& interactions() const
+    {
+        if (!scc)
+            throw std::logic_error("SCC interactions requested before build");
+        return *scc;
+    }
     void orthogonalize(cudaStream_t stream);
     void predict(cudaStream_t stream);
     void diagonalize(cudaStream_t stream);
-    void geometry(Frame frame, const Box& box, cudaStream_t stream) const;
+    void solve_orbitals(cudaStream_t stream, bool purify);
+    void predict_charges(cudaStream_t stream) const;
+    void geometry(Frame frame, const Box& box, cudaStream_t stream, const PairList* list = nullptr) const;
     void gradient(cudaStream_t stream) const;
     void publish_results(Frame frame, cudaStream_t stream, bool forces) const;
-    void evaluate(Frame frame, const Box& box, cudaStream_t stream, bool forces, double kelvin);
+    void evaluate(Frame frame, const Box& box, cudaStream_t stream, bool forces, double kelvin,
+                  const PairList* list = nullptr);
 };
 } // namespace ATV::cuda::semiempirical

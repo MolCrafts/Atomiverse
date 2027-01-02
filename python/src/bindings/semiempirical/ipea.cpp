@@ -3,6 +3,9 @@
 #include "semiempirical.h"
 
 #include "atomiverse/cpu/semiempirical/ipea.h"
+#ifdef ATV_HAS_CUDA
+#include "atomiverse/cuda/semiempirical/ipea.cuh"
+#endif
 
 using namespace ATV;
 
@@ -63,4 +66,16 @@ void bind_ipea(nb::module_& m)
     bind_last_results(ipea);
     bind_last_bond_orders(ipea);
     bind_last_scc(ipea);
+#ifdef ATV_HAS_CUDA
+    using DeviceMethod = cuda::semiempirical::IPEA;
+    nb::class_<DeviceMethod> gpu(m, "_CudaIPEA", "Isolated IPEA-xTB ground state at 300 K.");
+    gpu.def(nb::init<int, int>(), nb::arg("charge") = 0, nb::arg("multiplicity") = 1)
+        .def_prop_ro("device", [](const DeviceMethod&) { return "cuda"; })
+        .def_prop_ro("charge", &DeviceMethod::charge, "Net molecular charge [e].")
+        .def_prop_ro("multiplicity", &DeviceMethod::multiplicity, "Spin multiplicity 2S+1.");
+    bind_scc_controls(gpu);
+    bind_entries(gpu);
+    bind_last_results(gpu);
+    bind_last_scc(gpu);
+#endif
 }
