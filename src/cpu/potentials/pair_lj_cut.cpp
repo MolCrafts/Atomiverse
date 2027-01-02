@@ -124,6 +124,7 @@ void PairLJCut::build(const BuildContext& ctx)
 {
     split_source_ = nullptr;
     loop_.reset();
+    curvature_.reset();
     // No "did you remember to set coefficients?" check is needed: the per-type
     // constructor refuses an empty list, so a PairLJCut cannot exist in that state.
     // That is the point of moving the table into the constructor.
@@ -965,6 +966,63 @@ void PairLJCut::compute(const LaunchContext& ctx)
     }
 }
 
+CurvatureSource* PairLJCut::as_curvature_source()
+{
+    if (table_ && table_->has_r4())
+        throw std::runtime_error("PairLJCut: remove the r^-4 attraction to use configurational temperature");
+    return this;
+}
+
+void PairLJCut::add_curvature(const LaunchContext& ctx, const CurvatureRows& rows)
+{
+    as_curvature_source(); // Also guard direct calls outside driver negotiation.
+    const auto& list = md::PairLoop::covering_list(ctx, cutoff_sq_, "PairLJCut");
+    const auto view = special_.rows(ctx.frame, list);
+
+    struct Kernel
+    {
+        const LJTypeTable* table;
+        const int* type;
+        double rc_sq, lj1, lj2;
+        const double* scales;
+        std::optional<decltype(special_.topology(ctx.frame))> topology;
+
+        [[nodiscard]] double cutoff_sq() const { return rc_sq; }
+        [[nodiscard]] int row(int i) const { return i; }
+
+        md::RadialCurvature operator()(int i, const md::PairSite& p, const md::CurvatureChunk& chunk) const
+        {
+            const double weight = topology ? topology->scale(i, p.j) : (scales ? scales[p.entry] : 1.0);
+            if (weight == 0.0)
+                return {};
+            const auto* c = table ? &(*table)(type[i], type[p.j]) : nullptr;
+            if (c && p.r2 >= c->cut_ljsq)
+                return {};
+
+            // a and b are the two contributions to -phi'/r before subtraction.
+            // Each inverse power r^-n contributes (n-1) times that amount
+            // to the radial Laplacian, which scales as r^-(n+2).
+            const double inv2 = 1.0 / p.r2;
+            const double inv6 = inv2 * inv2 * inv2;
+            const double common = weight * inv2 * inv6;
+            const double a = common * inv6 * (c ? c->lj1 : lj1);
+            const double b = common * (c ? c->lj2 : lj2);
+            return {(b - a) * chunk.r[p.k], 13 * a - 7 * b, 11 * a - 5 * b, (40 * b - 154 * a) * chunk.inv_r[p.k]};
+        }
+    };
+
+    Kernel kernel{table_ ? &*table_ : nullptr,
+                  table_ ? ctx.frame.span(kAtom_type).data() : nullptr,
+                  cutoff_sq_,
+                  48 * epsilon_ * sigma6_ * sigma6_,
+                  24 * epsilon_ * sigma6_,
+                  view.scales,
+                  std::nullopt};
+    if (view.direct)
+        kernel.topology = special_.topology(ctx.frame);
+    curvature_.run(ctx, rows, view.rows, kernel);
+}
+
 void PairLJCut::destroy(const DestroyContext& ctx)
 {
     (void)ctx;
@@ -977,6 +1035,7 @@ void PairLJCut::destroy(const DestroyContext& ctx)
     full_rows_.clear();
     split_source_ = nullptr;
     loop_.reset();
+    curvature_.reset();
     types_source_ = nullptr;
 }
 

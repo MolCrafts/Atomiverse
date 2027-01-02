@@ -13,9 +13,11 @@
 
 #include "atomiverse/core/lj_type_coeff.h"
 #include "atomiverse/core/lj_type_table.h"
+#include "atomiverse/cpu/component/curvature_protocol.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/potentials/internal/special_pair_rows.h"
 #include "atomiverse/cpu/potentials/pair.h"
+#include "atomiverse/cpu/potentials/pair_curvature.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 
 namespace ATV::internal
@@ -39,7 +41,12 @@ namespace ATV::cpu
 /// Walked by `md::PairLoop` (chunk-owned force slots, Newton's 3rd law) with
 /// the SIMD ket loop as its row kernel (Track B.2, 1.21× over scalar on
 /// NEON64).
-class PairLJCut : public Pair
+///
+/// Configurational temperature uses the ordinary derivatives inside each
+/// cutoff. The energy shift and volume-only tail have zero position
+/// derivatives. The force jump at the cutoff contributes no shell term
+/// to this estimator.
+class PairLJCut : public Pair, public CurvatureSource
 {
   public:
     /// @param epsilon Well depth [eV].
@@ -162,6 +169,16 @@ class PairLJCut : public Pair
         return {};
     }
 
+    /// @brief Supply curvature for the 12-6 potential.
+    /// @return This pair style.
+    /// @throws std::runtime_error if an r^-4 attraction is configured.
+    CurvatureSource* as_curvature_source() override;
+
+    /// @brief Add the Hessian action, Laplacian and gradient of the total Laplacian.
+    /// @param ctx Force configuration with its current neighbor list.
+    /// @param rows Vector and accumulators in the units of CurvatureRows.
+    void add_curvature(const LaunchContext& ctx, const CurvatureRows& rows) override;
+
     void build(const BuildContext& ctx) override;
     void destroy(const DestroyContext& ctx) override;
 
@@ -218,6 +235,7 @@ class PairLJCut : public Pair
     std::array<std::vector<StorageReal>, 3> reference_;
     const PairList* split_source_ = nullptr;
     unsigned long long split_version_ = 0;
+    md::CurvatureLoop curvature_;
     md::PairLoop loop_; ///< shared CPU pair walk (cached row partition)
 };
 

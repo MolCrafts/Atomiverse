@@ -62,7 +62,7 @@ four GCDs.
 | Surface-tension NPT | ✓ | ○ | Semi-isotropic |
 | Berendsen barostat | ✓ | ✓ | Protocol reproduction — not for sampling (CPU isotropic relaxation in LJ and metal units checked against LAMMPS 22 Jul 2025). [record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/md/berendsen) |
 | Temperature ramp | ✓ | ✓ | |
-| Configurational temperature in equilibrium | ✓ | ○ | ConfigurationalTemperature observer on a smooth periodic Born liquid. Canonical replicas compare the ratio of mean squared net force to mean Laplacian with kinetic temperature. The independent trimer checks force cross terms and sampling across runs. [evidence](../../python/tests/test_md_configurational_temperature.py) |
+| Configurational temperature in equilibrium | ✓ | ○ | ConfigurationalTemperature observer on a smooth periodic Born liquid. Canonical replicas compare the ratio of mean squared net force to mean Laplacian with kinetic temperature. The independent trimer checks force cross terms and sampling across runs. [evidence](../../python/tests/test_md_configurational_temperature.py) The same comparison for cutoff Lennard-Jones includes a budget for the force jump. The trimer also exercises PairLJCut with GearPC and ConfigurationalThermostat. [evidence](../../regressions/test_ensemble.py) |
 
 CPU `Box` uses lattice vectors in columns (`r = H s`) and supports general
 triclinic cells. Neighbor construction, fractional spatial decomposition and

@@ -122,7 +122,14 @@ class CurvatureLoop
     /// @param style    Style name for error messages.
     /// @param kernel   Radial derivatives (class comment).
     template <class Kernel>
-    void run(const LaunchContext& ctx, const CurvatureRows& out, const char* style, const Kernel& kernel);
+    void run(const LaunchContext& ctx, const CurvatureRows& out, const char* style, const Kernel& kernel)
+    {
+        run(ctx, out, PairRows::of(PairLoop::covering_list(ctx, kernel.cutoff_sq(), style)), kernel);
+    }
+
+    /// @brief Walk the same filtered half list and CSR slots as the force kernel.
+    template <class Kernel>
+    void run(const LaunchContext& ctx, const CurvatureRows& out, const PairRows& list, const Kernel& kernel);
 
     /// @brief Forget the cached partition (a style's `build` / `destroy`).
     void reset() noexcept { source_ = nullptr; }
@@ -148,24 +155,24 @@ class CurvatureLoop
 
 template <class Kernel>
 // NOLINTNEXTLINE(readability-function-cognitive-complexity): one parallel loop over the pair rows; its steps share the chunk buffers
-void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, const char* style, const Kernel& kernel_in)
+void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, const PairRows& list,
+                        const Kernel& kernel_in)
 {
     const Frame& f = ctx.frame;
-    const PairList& list = PairLoop::covering_list(ctx, kernel_in.cutoff_sq(), style);
     const int n = f.nlocal();
     const StorageReal* __restrict x = f.span(kAtom_x).data();
     const StorageReal* __restrict y = f.span(kAtom_y).data();
     const StorageReal* __restrict z = f.span(kAtom_z).data();
-    const int* __restrict ilist = list.ilist.data();
-    const int* __restrict numneigh = list.numneigh.data();
-    const int* __restrict firstneigh = list.firstneigh.data();
-    const int* __restrict neighbors = list.neighbors.data();
+    const int* __restrict ilist = list.ilist;
+    const int* __restrict numneigh = list.numneigh;
+    const int* __restrict firstneigh = list.firstneigh;
+    const int* __restrict neighbors = list.neighbors;
     const double rc_sq = kernel_in.cutoff_sq();
 
-    if (source_ != &list || version_ != list.version)
+    if (source_ != list.source || version_ != list.version)
     {
         partition_.rebuild(list.inum, ilist, numneigh, firstneigh, neighbors);
-        source_ = &list;
+        source_ = list.source;
         version_ = list.version;
     }
     const int* __restrict owner = nullptr;
@@ -181,6 +188,7 @@ void CurvatureLoop::run(const LaunchContext& ctx, const CurvatureRows& out, cons
     const PairRowPartition& part = partition_;
 
 #pragma omp parallel num_threads(team) if (team > 1)
+    // NOLINTNEXTLINE(openmp-exception-escape): freshly bound special-bond spans cannot go stale during the walk
     {
         // A private copy: the accumulator stores cannot alias its
         // coefficients (as in PairLoop::run).

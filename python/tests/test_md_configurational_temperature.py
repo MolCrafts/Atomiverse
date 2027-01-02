@@ -104,3 +104,37 @@ def test_curvature_cuts_off_inside_the_skin(simulation, distance):
     np.testing.assert_allclose([atoms["fy"], atoms["fz"]], 0, atol=1e-10)
     assert observer.laplacian == pytest.approx(trace, rel=1e-8)
     assert observer.force_sq == pytest.approx(expected @ expected, rel=1e-8)
+
+
+def test_lj_cut_drives_gear_and_observer():
+    frame = bath_frame(interacting=True)
+    md = atv.md.MD(units="lj")
+    gear = atv.md.integrator.GearPC(0.001, atv.md.thermostat.ConfigurationalThermostat(1.0, 10.0))
+    md.set_integrator(gear)
+    md.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    md.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, 2.5))
+    observer = atv.md.ConfigurationalTemperature()
+    md.set_observer(observer)
+    md.run(frame, 2)
+    assert observer.samples == 2
+    assert observer.force_sq > 0
+    assert np.isfinite(observer.mean_temperature)
+    assert np.isfinite(gear.configurational_temperature)
+    assert 0 < abs(gear.xi) < np.inf
+
+
+@pytest.mark.parametrize("extra, message", [("attraction", r"r\^-4"), ("coulomb", "coul/cut.*supplies no curvature")])
+def test_lj_cut_refuses_unaccounted_forces_with_observer(extra, message):
+    pair = atv.potentials.pair
+    lj = pair.LJCut([pair.LJTypeCoeff(1, 1, 1.0, 1.0)], 2.5)
+    if extra == "attraction":
+        lj.set_r4_attraction([pair.R4TypeCoeff(1, 1, 0.2, 1.0, 2.0)])
+    md = atv.md.MD(units="lj")
+    md.set_integrator(atv.md.integrator.VelocityVerlet(0.002))
+    md.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3))
+    md.set_evaluator(lj)
+    if extra == "coulomb":
+        md.set_evaluator(pair.CoulCut(2.5))
+    md.set_observer(atv.md.ConfigurationalTemperature())
+    with pytest.raises(RuntimeError, match=message):
+        md.run(bath_frame(interacting=True), 1)

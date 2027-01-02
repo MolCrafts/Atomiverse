@@ -242,41 +242,54 @@ SLLOD_CONTINUATIONS = [
 ]
 
 
+@dataclass(frozen=True)
 class ConfigTemperatureEquilibrium(Case):
-    """Independent canonical trajectories of a smooth Born fluid in reduced units."""
+    """Independent canonical trajectories in reduced units."""
 
-    name = "config-temperature-equilibrium"
+    lj: bool = False
+    cutoff = 2.5
+    density = 0.8
+    side = 6
     needs = ("ATV_BUILD_MD", "ATV_BUILD_POTENTIALS", "ATV_BUILD_NEIGHBOR")
 
+    @property
+    def name(self):
+        return "lj-config-temperature" if self.lj else "config-temperature-equilibrium"
+
     def samples(self, seed):
-        side, dt = 6, 0.002
+        side, dt = self.side, 0.002
         n = side**3
         rng = np.random.default_rng(seed)
-        xyz = (np.indices((side,) * 3).reshape(3, -1).T + 0.5) / np.cbrt(0.8)
+        xyz = (np.indices((side,) * 3).reshape(3, -1).T + 0.5) / np.cbrt(self.density)
         xyz += rng.uniform(-0.02, 0.02, (n, 3))
         v = rng.normal(size=(n, 3))
         v -= v.mean(axis=0)
         frame = System(
             np.full(n, 18),
             xyz,
-            np.eye(3) * side / np.cbrt(0.8),
+            np.eye(3) * side / np.cbrt(self.density),
             "lj",
             types=np.ones(n),
             columns={"mass": np.ones(n), "vx": v[:, 0], "vy": v[:, 1], "vz": v[:, 2]},
         ).frame()
-        r = 2.5
+        r = self.cutoff
         observer = atv.md.ConfigurationalTemperature(every=10)
         driver = atv.md.MD(units="lj")
         driver.set_integrator(atv.md.integrator.VelocityVerlet(dt))
         driver.set_neighbor(atv.neighbor.NeighborList(r, 0.3))
-        # Both radial derivatives vanish at the cutoff, so the trace has no surface term.
-        driver.set_evaluator(atv.potentials.pair.Born([1], [1], [2 / (3 * r**6)], [r / 6], [r], [1.0], [r**2 / 4], r))
+        if self.lj:
+            driver.set_evaluator(atv.potentials.pair.LJCut(1.0, 1.0, r, energy_shift=True))
+        else:
+            # Both radial derivatives vanish at the cutoff, so the trace has no surface term.
+            driver.set_evaluator(
+                atv.potentials.pair.Born([1], [1], [2 / (3 * r**6)], [r / 6], [r], [1.0], [r**2 / 4], r)
+            )
         driver.set_thermostat(atv.md.thermostat.CSVR(1.0, 0.1, dt, seed + 10000))
         driver.set_observer(observer)
         driver.enable_profiling("off")
-        # Equilibrate for 12 thermostat relaxation times plus one step to align
+        # Equilibrate for 40 (LJ) or 12 (Born) bath relaxation times plus one step to align
         # each subsequent velocity with the observer's sample at the end of the call.
-        driver.run(frame, 601)
+        driver.run(frame, 2001 if self.lj else 601)
         for _ in range(80):
             driver.run(frame, 10)
             assert observer.samples == 1
