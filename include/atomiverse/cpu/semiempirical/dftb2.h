@@ -401,10 +401,11 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param frame Geometry and physical output fields.
     void calc_forces(Frame& frame) override;
     /// @brief Evaluate free energy, charges and mechanical cell stress at fixed N and T.
+    ///        Atomic +U includes the response of the weighted populations at fixed fractional k points.
     /// @param frame Geometry; kStress receives the extensive virial [eV].
     /// @return Intensive Voigt stress in Frame pressure units [eV/Å³ without
     ///         units].
-    /// @throws std::runtime_error for equal-filling +U outside a Γ-only lattice.
+    /// @throws std::runtime_error for equal-filling +U in a cluster.
     std::array<double, 6> calc_stress(Frame& frame);
 
     using cpu::Driver<ATV::scc::Phase>::build;

@@ -149,8 +149,7 @@ std::array<double, 6> DFTB2::calc_stress(Frame& frame)
 
 bool DFTB2::provides_system_stress() const
 {
-    return !range_separation_ && !onsite_ &&
-           (!has_hubbard_u() || (boundary_ == DftbBoundary::lattice && k_points_.is_gamma_only()));
+    return !range_separation_ && !onsite_ && (!has_hubbard_u() || boundary_ == DftbBoundary::lattice);
 }
 
 void DFTB2::launch(const LaunchContext& ctx)

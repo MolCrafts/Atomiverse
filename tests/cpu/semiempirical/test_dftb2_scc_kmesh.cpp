@@ -727,3 +727,59 @@ TEST(DFTB2, CalcEnergyFillsHubbardMeshAtOneChemicalPotential)
     EXPECT_NO_THROW(check_mesh(true));
     EXPECT_NO_THROW(check_mesh(false));
 }
+
+TEST(DFTB2, CalcStressIncludesWeightedHubbardResponseOnFullAndFoldedMeshes)
+{
+    // DFTB+ 26.1, mio-1-1 O:p H:s, 0 K, SCC and Ewald 1e-11, Anderson 0.3.
+    // KPointsAndWeights x = -1/3, 0, 1/3 or -1/3, 0 with weights 2:1.
+    // Positions and cell in A times 1.8897261245650618 Bohr/A. Add U n (1-n/N)/2
+    // from gross charges to the Mermin energy (27.211386245988 eV/Ha).
+    // The uncorrected strain derivative verifies Ha/Bohr^3 for the API tensor
+    // despite the Pa label in the 26.1 header.
+    // Stress = dftbp_get_stress_tensor plus the equal-filling term differentiated
+    // at symmetric strains +/-5e-5, holding fractional coordinates and k fixed.
+    // Forces from corrected energies at +/-1e-4 A.
+    constexpr double xyz[][3] = {{1.64, 1.71, 1.5}, {2.41, 1.77, 2.07}, {.90, 1.62, 2.11}};
+    constexpr double forces[][3] = {{-.15505469974, -.02640603493, .31995967831},
+                                    {.39840296756, .06792941939, -.11844044791},
+                                    {-.24334826939, -.04152338524, -.20151924785}};
+    constexpr std::array stress{7.93964281651e-3, -1.41789923793e-4, -3.32788183364e-3,
+                                4.12795512725e-4, 7.55504176396e-4,  2.44799818443e-5};
+    auto frame = qm::make_water();
+    auto cell = Mat3::diagonal(3.35, 5.45, 5.8);
+    cell(0, 1) = .77;
+    cell(0, 2) = -.36;
+    cell(1, 2) = .53;
+    frame.box.set_cell(cell);
+    for (int a = 0; a < 3; ++a)
+    {
+        frame.span(kAtom_x)[a] = xyz[a][0];
+        frame.span(kAtom_y)[a] = xyz[a][1];
+        frame.span(kAtom_z)[a] = xyz[a][2];
+    }
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::lattice};
+    method.set_convergence(1e-11);
+    method.set_ewald(10., 1e-11);
+    std::array<double, 96> u{};
+    u[1] = 1.;
+    u[8] = 4.;
+    method.set_spin({}, false, u);
+    for (bool folded : {false, true})
+    {
+        SCOPED_TRACE(folded);
+        method.set_k_points({.mesh = {3, 1, 1}, .time_reversal = folded});
+        ASSERT_TRUE(method.provides_system_stress());
+        const auto tensor = method.calc_stress(frame);
+        EXPECT_NEAR(method.last_energy(), -108.15653370163251, 1e-5);
+        EXPECT_NEAR(method.last_e_u(), 2.78261124952213, 1e-5);
+        for (std::size_t i = 0; i < tensor.size(); ++i)
+            EXPECT_NEAR(tensor[i], stress[i], 1e-5) << i;
+        method.calc_forces(frame);
+        for (int a = 0; a < 3; ++a)
+        {
+            EXPECT_NEAR(frame.span(kAtom_fx)[a], forces[a][0], 1e-4);
+            EXPECT_NEAR(frame.span(kAtom_fy)[a], forces[a][1], 1e-4);
+            EXPECT_NEAR(frame.span(kAtom_fz)[a], forces[a][2], 1e-4);
+        }
+    }
+}

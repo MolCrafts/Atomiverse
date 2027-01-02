@@ -44,6 +44,6 @@ inline void require_derivatives(const DFTB2& method, bool forces, bool stress, b
     if (method.range_separation() && stress)
         throw std::invalid_argument("LC-DFTB does not support stress");
     if (hubbard && stress && !method.provides_system_stress())
-        throw std::runtime_error("DFTB2+U: stress needs boundary=lattice at Gamma");
+        throw std::runtime_error("DFTB2+U: stress needs boundary=lattice");
 }
 } // namespace ATV::cpu::semiempirical::internal::dftb2

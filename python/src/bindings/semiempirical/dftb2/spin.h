@@ -25,8 +25,8 @@ inline void bind_dftb2_spin(nb::class_<ATV::cpu::semiempirical::DFTB2>& dftb2)
              "mio at 0 K. Changing the mesh or u_eff clears corrected results. "
              "On a mesh, the equal-filling correction applies once to the weighted "
              "Mulliken populations. Forces use central differences of the corrected energy. "
-             "With u_eff, calc_stress requires a Gamma-only lattice and includes the "
-             "response of the SCC charges. An omitted argument is off.")
+             "With u_eff, calc_stress requires a lattice and includes the "
+             "response of the SCC charges at fixed fractional k points. An omitted argument is off.")
         .def_prop_ro("spin_w_ha", &DFTB2::spin_w_ha, "Spin constants per element [Hartree].")
         .def_prop_ro("shell_resolved_spin", &DFTB2::shell_resolved_spin,
                      "Whether open shells resolve the spin by shell.")

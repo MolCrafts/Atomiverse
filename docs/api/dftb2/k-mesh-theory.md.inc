@@ -45,4 +45,5 @@ to the last occupied level at 0 K, in units of \(k_B T\). This preserves
 the electron count when nearly degenerate bands share electrons at low
 temperature. The energy above
 is the internal energy. Subtract the electronic entropy term to obtain the
-[Mermin free energy](#electronic-temperature). DFTB2+U requires Γ.
+[Mermin free energy](#electronic-temperature). Atomic equal-filling +U uses
+the weighted populations at 0 K.
