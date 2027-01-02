@@ -242,11 +242,12 @@ void DFTB2::set_range_separation(std::optional<double> omega)
             throw std::invalid_argument("LC-DFTB: OB2 base requires omega = 0.3 per Bohr");
         if (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster || multiplicity_ != 1 ||
             electronic_temperature_ > 0 || onsite_ || has_hubbard_u() || shell_resolved_spin_ || !spin_w_ha_.empty() ||
-            predictor_order() || (d3() && d3()->periodic) || d4() || shell_resolved_scc_ ||
+            predictor_order() || (d3() && d3()->periodic) || d4() || shell_resolved_scc_ || external_potential_ ||
             electric_field_ != std::array<double, 3>{})
         {
-            throw std::invalid_argument("LC-DFTB: switch from a restricted mio cluster at 0 K without spin, on-site "
-                                        "terms, u_eff, shell SCC, field, D4, periodic D3 or predictor");
+            throw std::invalid_argument(
+                "LC-DFTB: switch from a restricted mio cluster at 0 K without spin, on-site "
+                "terms, u_eff, shell SCC, external potential, field, D4, periodic D3 or predictor");
         }
     }
     range_separation_ = omega;

@@ -4,6 +4,7 @@
 
 #include "dftb2_pairs.h"
 #include "dftb2_scf.h"
+#include "dftb2_term_external.h"
 #include "dftb2_workspace_state.h"
 
 #include <array>
@@ -12,6 +13,8 @@
 #include <span>
 #include <utility>
 #include <vector>
+
+#include <xtensor/containers/xstorage.hpp>
 
 namespace ATV::cpu::semiempirical
 {
@@ -193,7 +196,9 @@ class DFTB2::Workspace::Scf
     Workspace& w_;
     internal::dftb2::ScfOrbitals& orbitals_;
     std::vector<std::unique_ptr<internal::dftb2::ScfTerm>> owned_;
-    std::vector<internal::dftb2::ScfTerm*> terms_;
+    std::optional<internal::dftb2::SampledTerm> sampled_;
+    // Keep a slot for every term, including the optional field probe.
+    xt::svector<internal::dftb2::ScfTerm*, 8> terms_;
     internal::dftb2::ScfTerm* charge_;
     internal::dftb2::ScfTerm* exchange_ = nullptr;
     std::unique_ptr<internal::dftb2::ScfVariables> variables_;

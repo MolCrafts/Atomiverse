@@ -14,6 +14,7 @@
 #include "atomiverse/core/driver_template.h"
 #include "atomiverse/core/internal/scope_exit.h"
 #include "atomiverse/cpu/driver/runtime.h"
+#include "atomiverse/cpu/dynamics/atom_sort.h"
 #include "atomiverse/cpu/units/frame.h"
 
 namespace ATV::cpu::semiempirical
@@ -65,16 +66,18 @@ DFTB2::DFTB2(DFTB2&& other) noexcept(false)
       SccControls(static_cast<SccControls&&>(other)), sk_set_(std::move(other.sk_set_)), boundary_(other.boundary_),
       charge_(other.charge_), multiplicity_(other.multiplicity_),
       electronic_temperature_(other.electronic_temperature_), electric_field_(other.electric_field_),
-      ewald_cutoff_(other.ewald_cutoff_), ewald_accuracy_(other.ewald_accuracy_), dispersion_(other.dispersion_),
-      k_points_(other.k_points_), spin_w_ha_(std::move(other.spin_w_ha_)),
-      shell_resolved_spin_(other.shell_resolved_spin_), shell_resolved_scc_(other.shell_resolved_scc_),
-      last_shell_populations_(std::move(other.last_shell_populations_)), u_eff_(other.u_eff_),
-      hubbard_correction_(std::move(other.hubbard_correction_)), onsite_(std::move(other.onsite_)),
-      range_separation_(other.range_separation_), e_exchange_(other.e_exchange_), gap_(other.gap_),
-      workspace_(std::move(other.workspace_)), occupations_(std::move(other.occupations_)), entropy_(other.entropy_),
-      internal_energy_(other.internal_energy_), e_band_(other.e_band_), e_scc_(other.e_scc_), e_rep_(other.e_rep_),
-      e_disp_(other.e_disp_), e_u_(other.e_u_), scc_residual_(other.scc_residual_), last_stress_(other.last_stress_),
-      stress_scale_(other.stress_scale_), last_dq_(std::move(other.last_dq_)), last_spin_(std::move(other.last_spin_))
+      external_potential_(std::move(other.external_potential_)),
+      external_potential_gradient_(std::move(other.external_potential_gradient_)), ewald_cutoff_(other.ewald_cutoff_),
+      ewald_accuracy_(other.ewald_accuracy_), dispersion_(other.dispersion_), k_points_(other.k_points_),
+      spin_w_ha_(std::move(other.spin_w_ha_)), shell_resolved_spin_(other.shell_resolved_spin_),
+      shell_resolved_scc_(other.shell_resolved_scc_), last_shell_populations_(std::move(other.last_shell_populations_)),
+      u_eff_(other.u_eff_), hubbard_correction_(std::move(other.hubbard_correction_)),
+      onsite_(std::move(other.onsite_)), range_separation_(other.range_separation_), e_exchange_(other.e_exchange_),
+      gap_(other.gap_), workspace_(std::move(other.workspace_)), occupations_(std::move(other.occupations_)),
+      entropy_(other.entropy_), internal_energy_(other.internal_energy_), e_band_(other.e_band_), e_scc_(other.e_scc_),
+      e_rep_(other.e_rep_), e_disp_(other.e_disp_), e_u_(other.e_u_), scc_residual_(other.scc_residual_),
+      last_stress_(other.last_stress_), stress_scale_(other.stress_scale_), last_dq_(std::move(other.last_dq_)),
+      last_spin_(std::move(other.last_spin_))
 {
     workspace_->owner = this;
 }
@@ -93,6 +96,9 @@ void DFTB2::build_on(Runtime& rt)
     workspace_->prepare_dispersion(rt.frame());
     workspace_->prepare_spin(rt.frame());
     workspace_->prepare_force(rt.frame());
+    // The sampled potential and its gradients follow the input rows through every rebuild.
+    if (auto* sort = rt.context().md.atom_sort; external_potential_ && sort)
+        sort->disable();
     cpu::Driver<ATV::scc::Phase>::build_on(rt);
 }
 

@@ -48,6 +48,20 @@ def test_td_casida_default_result_preserves_frame(water):
         np.testing.assert_array_equal(frame["atoms"][key], values)
 
 
+def test_td_casida_uses_sampled_reference_without_gradients(water):
+    method, frame = water
+    field = np.array([0.04, -0.08, 0.08])
+    xyz = np.column_stack([frame["atoms"][axis] for axis in "xyz"])
+    method.set_electric_field(field)
+    uniform = method.td_casida(frame, 2).energy_ev
+    method.set_external_potential(xyz @ field)
+    method.set_electric_field((0, 0, 0))
+    sampled = method.td_casida(frame, 2).energy_ev
+    np.testing.assert_allclose(sampled, uniform, rtol=0, atol=1e-10)
+    method.set_external_potential(None)
+    assert not np.allclose(method.td_casida(frame, 2).energy_ev, uniform)
+
+
 def test_td_casida_respects_frame_length_units(water):
     method, frame = water
     bohr = units.convert(frame, "electron")

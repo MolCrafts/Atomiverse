@@ -166,6 +166,14 @@ void bind_dftb2(nb::module_& m)
              "Apply a uniform field [V/Å] during cluster SCC. The potential is zero at the Cartesian origin. "
              "Pass (0, 0, 0) to turn it off.")
         .def_prop_ro("electric_field", &DFTB2::electric_field, "Cartesian electric field [V/Å].")
+        .def("set_external_potential", &DFTB2::set_external_potential, nb::arg("potential").none(),
+             nb::arg("gradient").none() = nb::none(),
+             "Set molecular electron energies [eV] and optional Cartesian gradients [eV/Å] in Frame row order. "
+             "Negative values attract electrons. Resample after moving atoms. Forces and stress require gradients. "
+             "Pass None to clear both arrays and keep the uniform field.")
+        .def_prop_ro("external_potential", &DFTB2::external_potential, "Electron energies [eV] or None.")
+        .def_prop_ro("external_potential_gradient", &DFTB2::external_potential_gradient,
+                     "Cartesian derivatives [eV/Å] or None.")
         .def("set_ewald", &DFTB2::set_ewald, nb::arg("cutoff"), nb::arg("accuracy") = 1e-8,
              "Set the real-space cutoff [Å] and the relative accuracy in (0, 1) "
              "of the periodic charge kernel. The energy does not depend on the "
