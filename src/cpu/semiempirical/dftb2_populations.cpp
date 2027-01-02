@@ -1,0 +1,55 @@
+/// @file src/cpu/semiempirical/dftb2_populations.cpp
+/// @brief Convert converged DFTB2 populations to net charges, occupations and free energy.
+#include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "dftb2_cm5.h"
+#include "dftb2_workspace.h"
+
+#include <algorithm>
+#include <functional>
+
+#include "atomiverse/core/units.h"
+
+namespace ATV::cpu::semiempirical
+{
+void DFTB2::finish_charges(const Frame& f, bool lattice_bc)
+{
+    auto& w = *workspace_;
+    mutable_charges_().resize(last_dq_.size());
+    std::ranges::transform(last_dq_, mutable_charges_().begin(), std::negate{});
+    if (!lattice_bc)
+    {
+        w.cm5.resize(last_dq_.size());
+        internal::dftb2::cm5_charges(f, w.spin_species, last_charges(), w.cm5);
+    }
+}
+
+void DFTB2::finish_filling(bool multi_k)
+{
+    const auto& w = *workspace_;
+    internal_energy_ = energy_ev_();
+    if (w.periodic_filling)
+    {
+        entropy_ = w.periodic_filling->entropy();
+        set_energy_ev_(internal_energy_ - electronic_temperature_ * units::kB_ev_per_k * entropy_);
+        occupations_ = w.periodic_filling->occupations();
+    }
+    else if (w.filling)
+    {
+        entropy_ = w.filling->entropy();
+        set_energy_ev_(energy_ev_() - w.filling->ts_eh() * units::kHartreeInEv);
+        occupations_ = w.filling->occupations();
+    }
+    else if (!w.spin_occupations.empty())
+    {
+        entropy_ = w.spin_entropy;
+        occupations_ = w.spin_occupations;
+        set_energy_ev_(internal_energy_ - electronic_temperature_ * units::kB_ev_per_k * entropy_);
+    }
+    else if (!multi_k && multiplicity_ == 1)
+    {
+        occupations_.assign(w.eps.size(), 0.);
+        std::fill_n(occupations_.begin(), w.pairs, 2.);
+    }
+}
+
+} // namespace ATV::cpu::semiempirical

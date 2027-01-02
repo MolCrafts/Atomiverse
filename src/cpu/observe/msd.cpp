@@ -19,17 +19,10 @@ constexpr int kDims = 3;
 /// short-time head and the poorly averaged long-lag tail.
 constexpr double kFitStart = 0.2;
 constexpr double kFitEnd = 0.8;
-
-double require_positive_dt(double dt)
-{
-    if (!(dt > 0.0))
-        throw std::invalid_argument("MSD: dt (time between captured frames) must be > 0");
-    return dt;
-}
 } // namespace
 
 MSD::MSD(double dt, int freq, int window)
-    : dt_(require_positive_dt(dt)), freq_(freq), window_(window), acc_(cpu::compute::MSD{window}.accumulator())
+    : clock_(dt, freq), window_(window), acc_(cpu::compute::MSD{window}.accumulator())
 {
 }
 
@@ -40,16 +33,17 @@ void MSD::on_snapshot(const cpu::FrameSnapshot& snap)
 
     // Snapshot position fields are double (widened from StorageReal at capture).
 
-    input_.pack(scratch_, snap.tag, snap.x, snap.y, snap.z, n, snap.step, freq_ > 0 ? freq_ : 1);
+    input_.pack(scratch_, snap.tag, snap.x, snap.y, snap.z, n, snap.step, clock_.stride());
     if (!snap.image.empty())
         input_.unwrap(scratch_, snap.box, snap.image);
-    acc_.push(scratch_, dt_, cpu::cell_matrix(snap.box));
+    acc_.push(scratch_, clock_.interval(), cpu::cell_matrix(snap.box));
     ++n_frames_;
 }
 
 void MSD::finalize()
 {
     outcome_.evaluate("msd", [this] {
+        input_.require_uniform_spacing();
         if (n_frames_ <= window_)
         {
             throw std::runtime_error(

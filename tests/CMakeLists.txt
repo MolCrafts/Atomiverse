@@ -365,6 +365,23 @@ foreach(module IN LISTS ATV_MODULES)
     endif()
 endforeach()
 
+# The trajectory observers are registered by reference through the C++ MD driver.
+if(ATV_BUILD_MD AND ATV_BUILD_ANALYSIS)
+    add_executable(test_integration_observe ../integration/trajectory_correlation.cpp)
+    target_link_libraries(
+        test_integration_observe
+        PRIVATE atv_observe atv_test_data GTest::gtest_main
+    )
+    target_include_directories(test_integration_observe PRIVATE ${CMAKE_CURRENT_SOURCE_DIR})
+    add_dependencies(atv_tests_observe test_integration_observe)
+    gtest_discover_tests(
+        test_integration_observe
+        ${ATV_CPU_TEST_PREFIX}
+        DISCOVERY_MODE PRE_TEST
+        PROPERTIES LABELS observe TIMEOUT ${ATV_TEST_TIMEOUT_SECONDS} ${ATV_TEST_THREAD_PROPERTIES}
+    )
+endif()
+
 # The converged molecular workflows exercise C++ entry points that the
 # Python regressions cannot reach, including a borrowed Component and QM rows.
 if(TARGET atv_tests_semiempirical)

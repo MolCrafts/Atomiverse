@@ -22,6 +22,7 @@
 
 #include "atomiverse/cpu/asynchronous/async_observer.h"
 #include "atomiverse/cpu/observe/constant_count_gate.h"
+#include "atomiverse/cpu/observe/internal/correlation_clock.h"
 #include "atomiverse/cpu/observe/trajectory_metrics.h"
 
 namespace ATV
@@ -55,8 +56,8 @@ namespace ATV
 class MSD : public cpu::md::AsyncObserver
 {
   public:
-    /// @param dt          time between captured frames [run time units] (= timestep * freq;
-    ///                    > 0).
+    /// @param dt         Time between captures [run time units]. MD requires a fixed
+    ///                   timestep and checks that dt equals timestep times max(1, freq).
     /// @param freq        sample cadence [steps]: the state after every `freq`-th
     ///              completed step, step 0 included (0 = every step).
     /// @param window      max lag [captured frames] of the curve and the
@@ -64,14 +65,16 @@ class MSD : public cpu::md::AsyncObserver
     ///                    O(window · n_atoms) memory. The run must capture at
     ///                    least `window + 1` frames — molpy refuses a lag with
     ///                    no origin rather than clamping it.
-    /// @throws std::invalid_argument when `dt <= 0` or `window < 1`.
+    /// @throws std::invalid_argument when `dt` is nonfinite, `dt <= 0` or `window < 1`.
     explicit MSD(double dt, int freq = 0, int window = 256);
 
     /// @brief This analysis consumes a complete system, not a spatial shard.
     [[nodiscard]] bool requires_full_frame() const override { return true; }
     [[nodiscard]] std::string name() const override { return "msd_async"; }
-    /* role via Observer base */
-    [[nodiscard]] int frequency() const override { return freq_; }
+    [[nodiscard]] int frequency() const override { return clock_.frequency(); }
+    /// @brief Validate the capture interval before MD begins.
+    /// @return The fixed-step clock for this observer.
+    cpu::TimestepConsumer* as_timestep_consumer() override { return &clock_; }
 
     [[nodiscard]] CaptureColumns capture_columns() const override
     {
@@ -107,8 +110,7 @@ class MSD : public cpu::md::AsyncObserver
     [[nodiscard]] int n_frames() const { return n_frames_; }
 
   private:
-    double dt_;
-    int freq_;
+    cpu::internal::CorrelationClock clock_;
     int window_;
 
     cpu::CorrelationInput input_;
