@@ -105,3 +105,23 @@ def test_density_grid_errors(tmp_path):
     grid = method.density_grid(frame, (2, 2, 2), 1)
     with pytest.raises(RuntimeError, match="open"):
         grid.write_cube(tmp_path / "missing" / "out.cube")
+
+
+@pytest.mark.parametrize("image", [-1, 0, 1])
+def test_density_grid_hirshfeld_uses_same_open_geometry(image):
+    # Equivalent representations of H2 must give the same per-atom populations.
+    # The total charge alone cannot detect a misplaced proatom.
+    direct = _make_frame([1, 1], [1, 1], [(0, 0, 0), (0, 0, 0.75)])
+    frame = _make_frame([1, 1], [1, 1], [(0, 0, 0), (0, 0, 0.75 - 20 * image)])
+    for key, flag in (("ix", 0), ("iy", 0), ("iz", image)):
+        frame["atoms"][key] = np.array([0, flag], dtype=np.int32)
+    method = atv.scf.RHF("STO-3G")
+    assert method.calc_energy(frame).converged
+    grid = method.density_grid(frame, (8, 8, 12), padding=2)
+    assert grid.lengths == (4, 4, 4.75)
+    args = (grid.rho, grid.origin, grid.lengths)
+    expected = atv.scf.hirshfeld_charge(direct, *args, beta=[0, 1])
+    actual = atv.scf.hirshfeld_charge(frame, *args, beta=[0, 1])
+    np.testing.assert_array_equal(actual, expected)
+    np.testing.assert_array_equal(frame["atoms"]["iz"], [0, image])
+    np.testing.assert_array_equal(frame["atoms"]["z"], [0, 0.75 - 20 * image])
