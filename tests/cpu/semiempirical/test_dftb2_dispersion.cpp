@@ -26,6 +26,8 @@ TEST(DFTB2, SetDispersionTakesEffectOnAPreparedMethod)
     auto f = qm::make_water();
     cpu::Context ctx;
     DFTB2 d{DftbSkSet::MioSketch, DftbBoundary::cluster};
+    const ATV::cpu::semiempirical::internal::MolecularRows molecule(true, f, nullptr);
+    ctx.md.full_pair_list = molecule.list();
     d.build({ctx, f});
     d.launch({ctx, f, 0, 0});
     EXPECT_EQ(d.last_e_disp(), 0);
@@ -78,7 +80,7 @@ TEST(DFTB2, LaunchRejectsMissingOrShortPeriodicDispersionList)
 {
     auto f = qm::make_h2();
     DFTB2 method(DftbSkSet::MioSketch, DftbBoundary::cluster);
-    EXPECT_EQ(method.as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(method.as_neighbor_consumer(), &method);
     method.set_dispersion(DftbD3{.periodic = true, .cutoff = 5.});
     const auto* consumer = method.as_neighbor_consumer();
     ASSERT_NE(consumer, nullptr);
@@ -135,7 +137,7 @@ TEST(DFTB2, SetDispersionReplacesD3WithD4AndRemovesIt)
     EXPECT_NE(frame.span(kAtom_fx)[0], fx);
     EXPECT_NEAR(frame.span(kAtom_charge)[0], charge, 1e-12);
     method.set_dispersion(std::nullopt);
-    EXPECT_EQ(method.as_neighbor_consumer(), nullptr);
+    EXPECT_EQ(method.as_neighbor_consumer(), &method);
     method.calc_forces(frame);
     EXPECT_EQ(method.last_e_disp(), 0.);
     EXPECT_NEAR(method.last_energy(), plain, 1e-12);

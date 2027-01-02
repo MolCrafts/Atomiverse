@@ -17,7 +17,7 @@
 namespace ATV::cpu::semiempirical
 {
 
-inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
+inline void DFTB2::Workspace::prepare_spin(const Frame& frame, bool mounted)
 {
     spin_species.clear();
     const auto* numbers = frame.span(kAtom_atomic_number).data();
@@ -30,8 +30,7 @@ inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
         throw std::invalid_argument(
             "DFTB2: mio P and S need boundary=cluster, atomic SCC and atomic spin without on-site correction or FLL");
     }
-    if (owner->shell_resolved_scc_ || has_d_shell || fll || (owner->onsite_ && owner->multiplicity_ > 1) ||
-        owner->range_separation_)
+    if (owner->boundary_ == DftbBoundary::cluster && owner->sk_set_ == DftbSkSet::MioSketch)
     {
         reference.clear();
         hubbard.clear();
@@ -65,6 +64,8 @@ inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
             for (auto& axis : probe_positions)
                 axis.reserve(frame.nlocal());
         }
+        if (mounted)
+            internal::MolecularRows::prepare(molecular_pairs, frame.nlocal());
     }
     if (solvent)
     {

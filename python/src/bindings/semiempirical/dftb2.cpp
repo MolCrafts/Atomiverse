@@ -51,8 +51,8 @@ void bind_dftb2(nb::module_& m)
              "For threeob, positive charge removes electrons and negative charge "
              "adds them. The singlet count must be even and fit the basis. At positive temperature "
              "energy, forces and stress use the Mermin free energy at fixed electron count. "
-             "In a driver, register a full NeighborList covering the molecule. "
-             "Standalone calls provide their own list. "
+             "For every cluster in a driver, register a full NeighborList covering all atoms. "
+             "Standalone calls build their own list. "
              "A threeob lattice must be neutral and closed-shell. It uses undamped second-order "
              "SCC and needs a full NeighborList in a driver. Use set_k_points to sample threeob "
              "beyond the default Gamma point.")

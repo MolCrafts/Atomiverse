@@ -28,7 +28,7 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, bool with_forces, bool 
         for (int a = 0; a < n_at; ++a)
             coordinates_3ob[k][a] = xyz[k][a] * units::kAngstromInBohr;
     }
-    if (method.molecular_scc_rows() && (!molecule || molecule->inum != n_at))
+    if (!images && (!molecule || molecule->inum != n_at))
         throw std::runtime_error("DFTB2: register a full NeighborList covering the entire molecule");
 
     std::vector<double> valence(n_at);
@@ -52,7 +52,7 @@ double DFTB2::Workspace::launch_3ob(const cpu::Frame& f, bool with_forces, bool 
     else
     {
         const Box open;
-        cluster.emplace(n_at, hardness.data(), x.data(), y.data(), z.data(), open, false, 1., 0.5);
+        cluster.emplace(n_at, hardness.data(), x.data(), y.data(), z.data(), open, false, 1., 0.5, molecule);
     }
     const auto& gamma = gamma_3ob ? *gamma_3ob : *cluster;
 

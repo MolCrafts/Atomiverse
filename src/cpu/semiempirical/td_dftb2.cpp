@@ -5,6 +5,7 @@
 /// Phys. Rev. B 63, 085108 (2001).
 #include "dftb2_workspace.h"
 #include "dftb2_workspace_scf.h"
+#include "dftb_molecular_rows.h"
 #include "td_dftb.h"
 #include "td_dftb2_kmesh.h"
 
@@ -242,14 +243,15 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
         internal::select_casida_pairs(out, n_states, n_occ, n_ao, n_occ_window, n_virt_window, k_points_.mesh);
 
     // Ground state at THIS geometry — no cached state, no launch-order coupling.
-    const internal::GammaLattice gam = build_gamma(system.elements, x, y, z, frame.box,
-                                                   boundary_ == DftbBoundary::lattice, ewald_cutoff_, ewald_accuracy_);
+    const internal::MolecularRows molecule(boundary_ == DftbBoundary::cluster, whole, nullptr);
+    const internal::GammaLattice gam =
+        build_gamma(system.elements, x, y, z, frame.box, boundary_ == DftbBoundary::lattice, ewald_cutoff_,
+                    ewald_accuracy_, nullptr, molecule.list());
     DFTB2 reference(sk_set_, boundary_, charge_, multiplicity_);
     reference.set_electric_field(electric_field_);
     reference.set_external_potential(external_potential_);
     auto& w = *reference.workspace_;
     const internal::dftb2::SccLimits limits{tol(), max_iter(), mix_beta()};
-    const bool lattice = boundary_ == DftbBoundary::lattice;
     w.prepare_mio(system, false);
     if (mesh)
     {
@@ -260,7 +262,7 @@ TdDftbResult DFTB2::td_casida(const Frame& frame, int n_states, TdDftbChannel ch
         return out;
     }
     w.prepare_gamma(n_at, n_ao, false);
-    internal::dftb2::build_h0_s(system, lattice, w.H0, w.S);
+    internal::dftb2::build_h0_s(system, gam, w.H0, w.S);
     Workspace::GammaSpace space(w, occ, true);
     Workspace::Scf(w, space, gam, x, y, z).run(limits, nullptr, nullptr);
     internal::solve_real_casida(out, n_states, whole, ao0, w.S, w.H, w.eps,

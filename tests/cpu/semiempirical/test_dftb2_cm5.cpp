@@ -1,5 +1,6 @@
 /// @file tests/cpu/semiempirical/test_dftb2_cm5.cpp
 #include "../../../src/cpu/semiempirical/dftb2_cm5.h"
+#include "../../../src/cpu/semiempirical/dftb_molecular_rows.h"
 
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/neighbor/neighbor_list.h"
@@ -14,6 +15,7 @@
 namespace
 {
 using ATV::cpu::Frame;
+using ATV::cpu::semiempirical::internal::MolecularRows;
 using ATV::cpu::semiempirical::internal::dftb2::cm5_charges;
 
 TEST(Dftb2Cm5, RunThroughDriverNodeProtectsRowsAndClearsResultsBeforeLaunch)
@@ -65,11 +67,12 @@ TEST(Dftb2Cm5, Cm5ChargesAtCovalentContact)
     for (const auto& [a, b, distance, transfer] : pairs)
     {
         frame.span(ATV::kAtom_y)[1] = distance;
-        cm5_charges(frame, std::array{a, b}, gross, q);
+        const MolecularRows rows(true, frame, nullptr);
+        cm5_charges(frame, std::array{a, b}, gross, q, *rows.list());
         EXPECT_NEAR(q[0], .25 + transfer, 1e-5);
         EXPECT_NEAR(q[1], .75 - transfer, 1e-5);
         EXPECT_NEAR(q[0] + q[1], 1., 1e-9);
-        cm5_charges(frame, std::array{b, a}, gross, q);
+        cm5_charges(frame, std::array{b, a}, gross, q, *rows.list());
         EXPECT_NEAR(q[0], .25 - transfer, 1e-5);
         EXPECT_NEAR(q[1], .75 + transfer, 1e-5);
     }
@@ -83,7 +86,8 @@ TEST(Dftb2Cm5, Cm5ChargesSumTransfersWithoutChangingLikePairs)
     frame.span(ATV::kAtom_x)[1] = r;
     frame.span(ATV::kAtom_z)[2] = -r;
     std::array<double, 3> q{};
-    cm5_charges(frame, std::array{8, 1, 1}, std::array{-.5, .3, .2}, q);
+    const MolecularRows rows(true, frame, nullptr);
+    cm5_charges(frame, std::array{8, 1, 1}, std::array{-.5, .3, .2}, q, *rows.list());
     EXPECT_NEAR(q[0], -.6671, 1e-5);
     EXPECT_NEAR(q[1], .38355, 1e-5);
     EXPECT_NEAR(q[2], .28355, 1e-5);
@@ -145,6 +149,7 @@ TEST(Dftb2Cm5, Cm5ChargesMatchMolecularReferences)
             frame.span(ATV::kAtom_y)[i] = atoms[i].y;
             frame.span(ATV::kAtom_z)[i] = atoms[i].z;
         }
+        const MolecularRows rows(true, frame, nullptr);
         for (std::size_t set = 0; set < 2; ++set)
         {
             SCOPED_TRACE(set == 0 ? "mio-1-1" : "3ob-3-1");
@@ -152,7 +157,7 @@ TEST(Dftb2Cm5, Cm5ChargesMatchMolecularReferences)
             std::array<double, N> charges{};
             for (std::size_t i = 0; i < N; ++i)
                 gross[i] = atoms[i].gross[set];
-            cm5_charges(frame, species, gross, charges);
+            cm5_charges(frame, species, gross, charges, *rows.list());
             for (std::size_t i = 0; i < N; ++i)
                 EXPECT_NEAR(charges[i], atoms[i].cm5[set], 1e-5) << "atom " << i;
             EXPECT_NEAR(std::accumulate(charges.begin(), charges.end(), 0.), total, 1e-9);
@@ -166,7 +171,9 @@ TEST(Dftb2Cm5, Cm5ChargesMatchMolecularReferences)
 TEST(Dftb2Cm5, Cm5ChargesPreserveAnIsolatedIon)
 {
     std::array<double, 1> q{};
-    cm5_charges(Frame(1), std::array{1}, std::array{1.}, q);
+    Frame frame(1);
+    const MolecularRows rows(true, frame, nullptr);
+    cm5_charges(frame, std::array{1}, std::array{1.}, q, *rows.list());
     EXPECT_EQ(q[0], 1.);
 }
 } // namespace

@@ -89,7 +89,8 @@ std::vector<LatVec> lattice_images_for(const cpu::Box& box, const std::vector<co
 
 internal::GammaLattice build_gamma(const std::vector<const DftbElementRow*>& el, const StorageReal* x,
                                    const StorageReal* y, const StorageReal* z, const cpu::Box& box, bool periodic,
-                                   double ewald_cutoff, double ewald_accuracy, const DftbImages* images)
+                                   double ewald_cutoff, double ewald_accuracy, const DftbImages* images,
+                                   const PairList* molecule)
 {
     const std::size_t n = el.size();
     std::vector<double> u(n);
@@ -110,12 +111,11 @@ internal::GammaLattice build_gamma(const std::vector<const DftbElementRow*>& el,
         gamma.refresh_points(xa.data(), ya.data(), za.data(), box, images);
         return gamma;
     }
-    return internal::GammaLattice{static_cast<int>(n), u.data(),      xa.data(), ya.data(), za.data(), box, periodic,
-                                  ewald_cutoff,        ewald_accuracy};
+    return internal::GammaLattice{static_cast<int>(n), u.data(),       xa.data(), ya.data(), za.data(), box, periodic,
+                                  ewald_cutoff,        ewald_accuracy, molecule};
 }
 
-void build_h0_s(const MioSystem& system, bool periodic, linalg::RealMatrix& H0, linalg::RealMatrix& S,
-                const std::vector<std::vector<int>>& rows)
+void build_h0_s(const MioSystem& system, const GammaLattice& gamma, linalg::RealMatrix& H0, linalg::RealMatrix& S)
 {
     const int n_at = system.atoms();
     const int n_ao = system.orbitals();
@@ -153,7 +153,7 @@ void build_h0_s(const MioSystem& system, bool periodic, linalg::RealMatrix& H0, 
         }
         return;
     }
-    const auto images = lattice_images_for(*system.box, el, periodic);
+    const auto images = lattice_images_for(*system.box, el, gamma.periodic());
     // Lattice sum over ordered pairs (a,b) and images T of B.
     //
     // Threaded over A: `add_block` writes rows ia..ia+na of H0/S, and those
@@ -168,10 +168,8 @@ void build_h0_s(const MioSystem& system, bool periodic, linalg::RealMatrix& H0, 
         const auto xa = static_cast<double>(x[a]);
         const auto ya = static_cast<double>(y[a]);
         const auto za = static_cast<double>(z[a]);
-        const int count = rows.empty() ? n_at : static_cast<int>(rows[a].size());
-        for (int k = 0; k < count; ++k)
+        for (int b : gamma.partners(a))
         {
-            const int b = rows.empty() ? k : rows[a][k];
             const auto& eb = *el[static_cast<std::size_t>(b)];
             const int ib = ao0[static_cast<std::size_t>(b)];
             const auto xb = static_cast<double>(x[b]);
@@ -194,7 +192,7 @@ void build_h0_s(const MioSystem& system, bool periodic, linalg::RealMatrix& H0, 
     }
 }
 
-double repulsive_energy(const MioSystem& system, bool periodic, const std::vector<std::vector<int>>& rows)
+double repulsive_energy(const MioSystem& system, const GammaLattice& gamma)
 {
     const int n_at = system.atoms();
     const auto* x = system.x;
@@ -210,16 +208,14 @@ double repulsive_energy(const MioSystem& system, bool periodic, const std::vecto
         }
         return e_rep;
     }
-    const auto images = lattice_images_for(*system.box, system.elements, periodic);
+    const auto images = lattice_images_for(*system.box, system.elements, gamma.periodic());
     for (int a = 0; a < n_at; ++a)
     {
         const auto xa = static_cast<double>(x[a]);
         const auto ya = static_cast<double>(y[a]);
         const auto za = static_cast<double>(z[a]);
-        const int count = rows.empty() ? n_at : static_cast<int>(rows[a].size());
-        for (int k = 0; k < count; ++k)
+        for (int b : gamma.partners(a))
         {
-            const int b = rows.empty() ? k : rows[a][k];
             const auto xb = static_cast<double>(x[b]);
             const auto yb = static_cast<double>(y[b]);
             const auto zb = static_cast<double>(z[b]);

@@ -29,6 +29,7 @@ def test_run_continues_dftb2_from_full_velocity(water):
     dt = 1e-4
     driver = atv.md.MD(units="metal")
     driver.set_integrator(atv.md.integrator.VelocityVerlet(dt))
+    driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.1))
     driver.set_evaluator(method)
     initial = np.array(water["atoms"]["x"])
     driver.run(water, 1)
@@ -37,7 +38,9 @@ def test_run_continues_dftb2_from_full_velocity(water):
     # Full velocity is the mean of the adjacent half-step velocities.
     expected = initial + 2 * dt * v
     driver.run(water, 1)
-    np.testing.assert_allclose(water["atoms"]["x"], expected, atol=1e-10, rtol=0)
+    # Neighbor rebuilding wraps the hydrogen at negative x into the cell.
+    unwrapped = water["atoms"]["x"] + water.box.lengths[0] * water["atoms"]["ix"]
+    np.testing.assert_allclose(unwrapped, expected, atol=1e-10, rtol=0)
     assert 0 <= method.last_scc_residual() <= method.tol
 
 
@@ -47,6 +50,7 @@ def test_run_rejects_unconverged_initial_dftb2_force(water):
     method.set_max_iter(1)
     driver = atv.md.MD(units="metal")
     driver.set_integrator(atv.md.integrator.VelocityVerlet(1e-4))
+    driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.1))
     driver.set_evaluator(method)
     with pytest.raises(RuntimeError, match="SCC"):
         driver.run(water, 0)

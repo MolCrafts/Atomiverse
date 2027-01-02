@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
 from pathlib import Path
 
 import atomiverse as atv
@@ -18,6 +19,7 @@ from model import (
     Method,
     _skew_water,
     _tilted_methylene,
+    classical,
     energy_only,
     evaluator,
 )
@@ -224,6 +226,7 @@ def _td_dftb_mesh(frame):
 # fmt: off
 METHODS = [
     Method("dftb2", water, evaluator(lambda: dftb2("cluster")), _ISOLATED, (_SQM,)),
+    Method("dftb2-molecular-neighbors", lambda: replace(water(), units="metal"), classical(3.0, lambda: dftb2("cluster")), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-3ob-charge", methanoate, evaluator(dftb2_3ob_charge), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-charge-derivatives", water, evaluator(lambda: dftb2("cluster")), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-cm5", methanoate, evaluator(dftb2_3ob_charge), frozenset({SYMMETRY}), (_SQM,)),

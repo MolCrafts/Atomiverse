@@ -24,6 +24,24 @@ through `last_charges()` / `last_mulliken_spin()`. Linear-response
 excitations on the same object are on [TD-DFTB](semiempirical-td-dftb.md#td-dftb-h2);
 the third-order extension is [DFTB3](semiempirical-dftb3.md#dftb3-water-mio).
 
+For `boundary=cluster`, register a full neighbor list in `Evaluate` or MD.
+Choose a cutoff larger than the greatest distance between atoms during
+the run. The charge interaction continues beyond the Slater–Koster
+tables. A missing list or a missing partner raises an error.
+Keep all atoms on one rank. Each periodic copy counts as the same
+partner, and distances use the unwrapped positions. Direct
+`calc_energy`, `calc_forces` and `calc_stress` calls build their own list.
+
+For example, for a molecule spanning less than 5 Å in a metal-style Frame,
+
+```python
+se = atv.semiempirical
+method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster)
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(5.0, 0.1))  # cutoff and skin in Å
+driver.set_evaluator(method).run(frame)
+```
+
 The [reference record](https://github.com/MolCrafts/Atomiverse/tree/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/dftb2)
 holds the inputs and outputs behind the numbers on this page. It also compares
 H₂O on mio-1-1 with DFTB+ 24.1 (−110.9589675208 eV, tol 1e-4 eV), an eight-water

@@ -69,14 +69,14 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, bool with_forces, bool 
                            method.range_separation_.has_value(), images);
     const auto occupancy = resolve_occupancy(system.valence() - method.charge_, method.multiplicity_);
     pairs = occupancy.n_alpha;
-    if (method.molecular_scc_rows() && !neighbors)
+    if (!periodic && !neighbors)
         throw std::invalid_argument("DFTB2: molecular SCC needs a full molecular NeighborList");
     const internal::GammaLattice gamma =
         neighbors ? internal::GammaLattice(charge_offsets, hubbard, system.x, system.y, system.z, *neighbors)
                   : build_gamma(system.elements, system.x, system.y, system.z, f.box, periodic, method.ewald_cutoff_,
                                 method.ewald_accuracy_, images);
     prepare_mio(system, occupancy.unrestricted);
-    const double repulsive = internal::dftb2::repulsive_energy(system, periodic, gamma.molecular_rows());
+    const double repulsive = internal::dftb2::repulsive_energy(system, gamma);
     const internal::dftb2::SccLimits limits{method.tol(), method.max_iter(), method.mix_beta()};
     const MioPairs bonds(system, gamma);
 
@@ -89,7 +89,7 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, bool with_forces, bool 
         if (method.k_points_.is_gamma_only())
         {
             prepare_gamma(n_at, system.orbitals(), occupancy.unrestricted);
-            internal::dftb2::build_h0_s(system, periodic, H0, S, gamma.molecular_rows());
+            internal::dftb2::build_h0_s(system, gamma, H0, S);
             orbitals = &real.emplace(*this, occupancy);
         }
         else

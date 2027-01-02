@@ -31,6 +31,7 @@ method.set_max_iter(200)
 method.set_mixing(0.8)
 md = atv.md.MD(units="metal")
 md.set_integrator(atv.md.integrator.VelocityVerlet(0.0001))
+md.set_neighbor(atv.neighbor.NeighborList(2.0, 0.1))  # cutoff and skin in Å
 md.set_evaluator(method)
 md.run(frame, 3)
 md.run(frame, 5)

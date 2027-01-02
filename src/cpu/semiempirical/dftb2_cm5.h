@@ -3,6 +3,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 #include "atomiverse/cpu/semiempirical/basis_data/stda_xtb_tables.h"
 
 #include <algorithm>
@@ -37,18 +38,19 @@ inline Cm5Element cm5_element(int z)
 // molecular geometry [Å]. T_ij = -T_ji conserves charge pair by pair.
 // All owned pairs contribute, including those outside the orbital cutoff.
 inline void cm5_charges(const Frame& frame, std::span<const int> species, std::span<const double> gross,
-                        std::span<double> charges)
+                        std::span<double> charges, const PairList& molecule)
 {
     const auto* x = frame.span(kAtom_x).data();
     const auto* y = frame.span(kAtom_y).data();
     const auto* z = frame.span(kAtom_z).data();
     std::ranges::copy(gross, charges.begin());
-    for (std::size_t i = 0; i < species.size(); ++i)
+    for (int i = 0; i < molecule.inum; ++i)
     {
         const auto a = cm5_element(species[i]);
-        for (std::size_t j = i + 1; j < species.size(); ++j)
+        for (int k = 0; k < molecule.numneigh[i]; ++k)
         {
-            if (species[i] == species[j])
+            const int j = molecule.neighbors[molecule.firstneigh[i] + k];
+            if (j <= i || species[i] == species[j])
                 continue;
             const auto b = cm5_element(species[j]);
             const double dx = x[i] - x[j];

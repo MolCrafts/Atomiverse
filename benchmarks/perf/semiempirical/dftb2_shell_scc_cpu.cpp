@@ -9,8 +9,8 @@
 /// three alternating warm runs: Evaluate.run 0.26565 s, direct calc_forces
 /// 0.26340 s, DFTB+ 0.53583 s.
 #include "../core/perf.h"
-#include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "formamide_cluster.h"
 
 namespace
 {
@@ -28,23 +28,7 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-shell-scc-cpu",
     using namespace ATV::cpu::semiempirical;
     const int n = s.size(5);
     cpu::Frame frame(6 * n * n * n);
-    frame.box = cpu::Box::cubic(20. + 6. * n);
-    constexpr int z[] = {6, 8, 7, 1, 1, 1};
-    constexpr double xyz[][3] = {{0., 0., 0.},      {1.22, .03, -.02},   {-.67, 1.17, .04},
-                                 {-.54, -.96, .05}, {-1.68, 1.16, -.05}, {-.18, 2.05, .10}};
-    for (int a = 0; a < frame.nlocal(); ++a)
-    {
-        const int copy = a / 6;
-        const int i = copy / (n * n);
-        const int j = copy / n % n;
-        const int k = copy % n;
-        const int orientation = k % 2 == 0 ? 1 : -1;
-        frame.span(kAtom_atomic_number)[a] = z[a % 6];
-        frame.span(kAtom_tag)[a] = a + 1;
-        frame.span(kAtom_x)[a] = orientation * xyz[a % 6][0] + 5.1 * i;
-        frame.span(kAtom_y)[a] = orientation * xyz[a % 6][1] + 5.25 * j;
-        frame.span(kAtom_z)[a] = xyz[a % 6][2] + 3.65 * k;
-    }
+    formamide_cluster(frame, n);
     DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
     method.set_shell_resolved_scc(true);
     method.set_convergence(1e-10);

@@ -106,6 +106,7 @@ semiempirical.am1-uhf-spin,semiempirical/am1-uhf-spin-populations-and-spin-squar
 semiempirical.dftb0,semiempirical/dftb0
 semiempirical.dftb2,semiempirical/dftb2-scc
 semiempirical.dftb2-electrostatic-potential,semiempirical/dftb2-molecular-electrostatic-potential
+semiempirical.dftb2-molecular-neighbors,semiempirical/dftb2-molecular-neighbor-coverage
 semiempirical.dftb2-bands,semiempirical/dftb2-fixed-density-band-path
 semiempirical.dftb2-fll-fermi,semiempirical/fermi-filling-with-molecular-orbital-dftb-u
 semiempirical.dftb2-charge-derivatives,semiempirical/dftb2-molecular-gross-charge-derivatives
@@ -135,8 +136,8 @@ semiempirical.gfn1,semiempirical/gfn1
 semiempirical.gfn1-neighbors,semiempirical/gfn1-and-ipea-molecular-neighbors
 semiempirical.gfn1-alpb,semiempirical/gfn1-alpb
 semiempirical.gfn1-br-i,semiempirical/gfn1-molecular-bromine-and-iodine
-semiempirical.gfn1-dipole,semiempirical/gfn1-molecular-dipole
 semiempirical.gfn1-b-si,semiempirical/gfn1-molecular-boron-and-silicon
+semiempirical.gfn1-dipole,semiempirical/gfn1-molecular-dipole
 semiempirical.gfn1-f-cl,semiempirical/gfn1
 semiempirical.gfn1-gbsa,semiempirical/gfn1-gbsa
 semiempirical.gfn1-periodic,semiempirical/gfn1-periodic

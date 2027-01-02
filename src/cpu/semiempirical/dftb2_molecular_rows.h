@@ -19,12 +19,12 @@ namespace ATV::cpu::semiempirical::internal::dftb2
 // coverage. The caller evaluates distances on continuous owned positions.
 template <class Error = std::runtime_error>
 inline void molecular_partners(const LaunchContext& ctx, std::span<int> partners, std::span<int> seen,
-                               const char* method)
+                               const char* method, int image_rows = 0)
 {
     const auto& md = ctx.runtime.md;
     const auto* list = md.full_pair_list;
     const int n = ctx.frame.nlocal();
-    const int total = ctx.frame.n_total();
+    const int total = std::max(ctx.frame.n_total(), image_rows);
     const auto size = static_cast<std::size_t>(n);
     if (!list || list->inum != n || list->n_rows < n || list->ilist.size() < size || list->firstneigh.size() < size ||
         list->numneigh.size() < size || list->total_pairs < 0 ||
@@ -59,7 +59,7 @@ inline void molecular_partners(const LaunchContext& ctx, std::span<int> partners
                 throw Error(std::string(method) + " requires all atoms on one rank and current image owners");
             const int j = row < n ? row : md.image_owner[row];
             if (j < 0 || j >= n)
-                throw Error(std::string(method) + ": invalid neighbor owner");
+                throw std::runtime_error(std::string(method) + ": invalid neighbor owner");
             if (seen[j] != i)
             {
                 seen[j] = i;

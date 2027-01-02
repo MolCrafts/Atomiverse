@@ -14,6 +14,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/mat3.h"
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/neighbor/frame_pairs.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
@@ -68,6 +69,32 @@ struct RotatedPair
 };
 
 } // namespace
+
+TEST(GammaLattice, AddGradientRetainsTheMolecularCoulombTailOnce)
+{
+    // Elstner et al., PRB 58, 7260 (1998). At 30 A with U=10 eV,
+    // exp(-3.2 U R) in atomic units is below 1e-28. The screened
+    // kernel and derivative equal the bare Coulomb values to 1e-12.
+    constexpr double r = 30.;
+    constexpr double u[] = {10., 10.};
+    constexpr double x[] = {0., r};
+    constexpr double zeros[] = {0., 0.};
+    cpu::Frame frame(2);
+    frame.span(kAtom_x)[1] = r;
+    EXPECT_THROW(GammaLattice(2, u, x, zeros, zeros, frame.box, false, 1., .5), std::invalid_argument);
+    cpu::FramePairs pairs(frame, r + 1., cpu::NeighborListMode::Full);
+    const GammaLattice gamma(2, u, x, zeros, zeros, frame.box, false, 1., .5,
+                             pairs.context().runtime.md.full_pair_list);
+    constexpr double coulomb = units::kHartreeInEv * units::kBohrInAngstrom;
+    EXPECT_NEAR(gamma.pair(0, 1), coulomb / r, 1e-12);
+    const double dq[] = {1., -1.};
+    double fx[2]{};
+    double fy[2]{};
+    double fz[2]{};
+    gamma.add_gradient(dq, fx, fy, fz, nullptr);
+    EXPECT_NEAR(fx[0], coulomb / (r * r), 1e-12);
+    EXPECT_NEAR(fx[1], -fx[0], 1e-12);
+}
 
 TEST(GammaLattice, PairIsIndependentOfEwaldSplitOnSkewCell)
 {

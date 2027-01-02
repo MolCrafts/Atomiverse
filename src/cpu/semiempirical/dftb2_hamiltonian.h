@@ -46,16 +46,16 @@ std::vector<LatVec> lattice_images_for(const cpu::Box& box, const std::vector<co
 /// the Ewald treatment of its 1/R half affordable.
 internal::GammaLattice build_gamma(const std::vector<const DftbElementRow*>& el, const StorageReal* x,
                                    const StorageReal* y, const StorageReal* z, const cpu::Box& box, bool periodic,
-                                   double ewald_cutoff, double ewald_accuracy, const DftbImages* images = nullptr);
+                                   double ewald_cutoff, double ewald_accuracy, const DftbImages* images = nullptr,
+                                   const PairList* molecule = nullptr);
 
 struct MioSystem;
 
 /// Build H0/S at Γ with the same boundary as the SCC kernel.
-void build_h0_s(const MioSystem& system, bool periodic, linalg::RealMatrix& H0, linalg::RealMatrix& S,
-                const std::vector<std::vector<int>>& rows = {});
+void build_h0_s(const MioSystem& system, const GammaLattice& gamma, linalg::RealMatrix& H0, linalg::RealMatrix& S);
 
 /// Pair repulsive energy [eV] over the same images as `build_h0_s`.
-double repulsive_energy(const MioSystem& system, bool periodic, const std::vector<std::vector<int>>& rows = {});
+double repulsive_energy(const MioSystem& system, const GammaLattice& gamma);
 
 /// H = H0 + ½ (V_i + V_j) S with one potential per orbital.
 void apply_shift(const linalg::RealMatrix& H0, const linalg::RealMatrix& S, std::span<const double> potential,

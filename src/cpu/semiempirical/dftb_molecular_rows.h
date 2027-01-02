@@ -5,6 +5,7 @@
 #include "dftb2_molecular_rows.h"
 #include <algorithm>
 #include <cmath>
+#include <numeric>
 #include <optional>
 #include <stdexcept>
 #include <vector>
@@ -27,7 +28,11 @@ class MolecularRows
             const auto& md = mounted->runtime.md;
             if (const auto* list = md.full_pair_list;
                 list && (frame.nghost() > 0 || (md.image_owner && md.image_owner_rows > n)))
-                resolve_owners(*list, md, frame);
+            {
+                auto& rows = owned_.emplace();
+                prepare(rows, n);
+                resolve(*mounted, rows);
+            }
             return;
         }
         Frame positions(n);
@@ -93,41 +98,40 @@ class MolecularRows
         return context_ ? context_->runtime.md.full_pair_list : nullptr;
     }
 
-  private:
-    // A cell face can cut the molecule, so a partner may be listed only as a ghost row.
-    template <class Neighbors>
-    void resolve_owners(const PairList& list, const Neighbors& md, const Frame& frame)
+    static void prepare(PairList& rows, int n)
     {
-        if (!md.image_owner || md.image_owner_rows < frame.n_total())
+        rows.ilist.resize(n);
+        rows.numneigh.resize(n);
+        rows.firstneigh.resize(n);
+        rows.neighbors.resize(static_cast<std::size_t>(n) * (n - 1));
+    }
+
+    // Collapse periodic images to their owners. The caller supplies storage
+    // for n rows of n-1 partners. Reuse ilist for the per-row visit stamps.
+    template <class Error = std::runtime_error>
+    static void resolve(const LaunchContext& ctx, PairList& rows)
+    {
+        const int n = ctx.frame.nlocal();
+        const auto& md = ctx.runtime.md;
+        if (ctx.frame.nghost() > 0 && (!md.image_owner || md.image_owner_rows < ctx.frame.n_total()))
             throw std::runtime_error("DFTB needs all atoms of the molecule on one rank");
-        auto& rows = owned_.emplace();
-        rows.inum = rows.n_rows = list.inum;
-        rows.cutoff = list.cutoff;
-        rows.version = list.version;
-        rows.ilist.assign(list.ilist.begin(), list.ilist.begin() + list.inum);
-        rows.numneigh.assign(list.inum, 0);
-        rows.firstneigh.assign(list.inum, 0);
-        std::vector<int> seen(frame.nlocal(), -1);
-        for (int i = 0; i < list.inum; ++i)
+        // A converted Frame may contain only owned positions while the
+        // original list still indexes the driver's periodic images.
+        dftb2::molecular_partners<Error>(ctx, rows.neighbors, rows.ilist, "DFTB",
+                                         ctx.frame.nghost() == 0 ? md.image_owner_rows : 0);
+        rows.inum = rows.n_rows = n;
+        rows.cutoff = md.full_pair_list->cutoff;
+        rows.version = md.full_pair_list->version;
+        std::iota(rows.ilist.begin(), rows.ilist.end(), 0);
+        for (int i = 0; i < n; ++i)
         {
-            rows.firstneigh[i] = static_cast<int>(rows.neighbors.size());
-            seen[i] = i;
-            for (int k = 0; k < list.numneigh[i]; ++k)
-            {
-                const int row = list.neighbors[list.firstneigh[i] + k];
-                const int j = row < md.image_owner_rows ? md.image_owner[row] : -1;
-                if (j < 0 || j >= frame.nlocal())
-                    throw std::runtime_error("DFTB needs all atoms of the molecule on one rank");
-                if (seen[j] == i)
-                    continue;
-                seen[j] = i;
-                rows.neighbors.push_back(j);
-            }
-            rows.numneigh[i] = static_cast<int>(rows.neighbors.size()) - rows.firstneigh[i];
+            rows.firstneigh[i] = i * (n - 1);
+            rows.numneigh[i] = n - 1;
         }
         rows.total_pairs = static_cast<int>(rows.neighbors.size());
     }
 
+  private:
     std::optional<PairList> owned_;
     std::optional<NeighborList<>> provider_;
     std::optional<FramePairs> snapshot_;

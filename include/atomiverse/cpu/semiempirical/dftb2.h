@@ -51,6 +51,9 @@ inline bool operator==(const std::variant<DftbSkSet, SlaterKosterSet>& set, Dftb
 /// polarization (Köhler spin channel): dual α/β Fock matrices, Mulliken Δq and
 /// spin population m = Nα−Nβ.
 ///
+/// In cluster mode a driver must register a full NeighborList spanning all
+/// atoms, including distant charge pairs. Standalone calls build their own list.
+///
 /// - `DftbSkSet::MioSketch`: full mio-1-1 H/C/N/O SK + repulsive
 ///   (`basis_data/dftb_mio_sk_tables.h`).
 ///   For a cluster with atomic SCC and atomic spin, P and S add a full
@@ -82,7 +85,7 @@ inline bool operator==(const std::variant<DftbSkSet, SlaterKosterSet>& set, Dftb
 ///   must be neutral and closed-shell. They support k meshes beyond Γ, sum the
 ///   undamped second-order charge interaction by Ewald and include self-images
 ///   in the analytic cell stress. An attached run needs a full NeighborList
-///   covering neighbor_cutoff(). For open-shell clusters it must include
+///   covering neighbor_cutoff(). For clusters it must include
 ///   every owned atom pair because the charge interaction has no cutoff.
 ///
 /// For a cluster, `set_dispersion(DftbD4{})` adds the D4 energy, analytic
@@ -143,13 +146,13 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return False for LC. On-site corrections and equal-filling +U require a Γ lattice for stress.
     bool provides_system_stress() const override;
 
-    /// @brief LC, imported SKF, GBSA, shell SCC, FLL, mio P/S, open-shell 3ob and D4 need a full molecular list.
+    /// @brief Every cluster needs a full molecular list.
     ///        All atoms must be local. Images of one partner count only once.
     ///        Image flags restore continuous positions for molecular distances.
     ///        Periodic 3ob, mio on-site and periodic D3 use full image rows.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
-        return solvation() || molecular_scc_rows() || d4() || neighbor_cutoff() > 0 ? this : nullptr;
+        return boundary_ == DftbBoundary::cluster || neighbor_cutoff() > 0 ? this : nullptr;
     }
     /// @return Maximum range of interactions requiring periodic image rows [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
@@ -677,7 +680,6 @@ class DFTB2 : public cpu::Semiempirical,
     struct Workspace;
     std::variant<DftbSkSet, SlaterKosterSet> sk_set_;
     [[nodiscard]] const SlaterKosterSet* imported_set() const { return std::get_if<SlaterKosterSet>(&sk_set_); }
-    [[nodiscard]] bool molecular_scc_rows() const;
     DftbBoundary boundary_;
     int charge_;
     int multiplicity_;

@@ -33,6 +33,25 @@ def _cluster(**identity):
     )
 
 
+@pytest.mark.parametrize("sk", ["mio", "threeob"])
+def test_cluster_evaluate_requires_full_coverage(hydrogen, sk):
+    se = atv.semiempirical
+    method = se.DFTB2(getattr(se.DftbSkSet, sk), boundary=se.DftbBoundary.cluster)
+    hydrogen.meta["units_style"] = "metal"
+    driver = atv.Evaluate(units="metal").set_evaluator(method)
+    with pytest.raises(RuntimeError, match="no neighbor list"):
+        driver.run(hydrogen)
+    driver.set_neighbor(atv.neighbor.NeighborList(0.5, 0.1))
+    with pytest.raises((ValueError, RuntimeError), match="full NeighborList"):
+        driver.run(hydrogen)
+    assert method.last_charges().size == 0
+    driver.set_neighbor(atv.neighbor.NeighborList(1.0, 0.1))
+    driver.run(hydrogen)
+    assert hydrogen.meta["energy"] == method.last_energy()
+    assert method.last_charges().shape == (2,)
+    assert hydrogen["atoms"]["fx"][0] != 0.0
+
+
 def test_invalid_subdivision():
     method = atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio)
     with pytest.raises(ValueError, match="k mesh axis"):
@@ -602,6 +621,7 @@ def test_external_potential_mounted_retry(hydrogen):
     v = [-0.1, 0.2]
     method.set_external_potential(v)
     driver = atv.Evaluate(units="metal").set_evaluator(method)
+    driver.set_neighbor(atv.neighbor.NeighborList(1.0, 0.1))
     with pytest.raises(ValueError, match="gradient"):
         driver.run(hydrogen)
     assert hydrogen.meta["energy"] == 23.0

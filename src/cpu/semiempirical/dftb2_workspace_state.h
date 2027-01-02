@@ -50,6 +50,9 @@ struct DFTB2::Workspace
     DFTB2* owner;
     explicit Workspace(DFTB2& method);
 
+    PairList molecular_pairs;
+    [[nodiscard]] const PairList* molecular_neighbors(const LaunchContext* mounted, const PairList* standalone);
+
     std::optional<GBSA> solvent;
     internal::dftb2::ReactionField reaction;
     double e_gb = 0., e_surface = 0.;
@@ -206,7 +209,7 @@ struct DFTB2::Workspace
     std::vector<double> cm5;
     std::vector<int> spin_species;
     std::vector<double> atomic_w;
-    void prepare_spin(const Frame& frame);
+    void prepare_spin(const Frame& frame, bool mounted = true);
     void prepare_basis(const Frame& frame);
 
     /// @param guess     Charges, then spins, of the sites, or null.

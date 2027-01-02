@@ -241,7 +241,7 @@ std::vector<double> DFTB2::charge_derivatives(std::optional<std::span<const int>
         const internal::dftb2::MioSystem system(n, numbers.data(), x, y, z, frame.box);
         RealMatrix h0;
         RealMatrix s;
-        internal::dftb2::build_h0_s(system, false, h0, s, gamma.molecular_rows());
+        internal::dftb2::build_h0_s(system, gamma, h0, s);
         project(internal::dftb2::MioPairs(system, gamma), system.first, h0, s);
     }
     else
@@ -249,7 +249,7 @@ std::vector<double> DFTB2::charge_derivatives(std::optional<std::span<const int>
         // The assembler writes its workspace. Keep the accepted one read-only.
         DFTB2 scratch(sk_set_, boundary_, charge_);
         auto& w = *scratch.workspace_;
-        w.prepare_spin(frame);
+        w.prepare_spin(frame, false);
         for (int k = 0; k < 3; ++k)
         {
             for (int a = 0; a < n; ++a)

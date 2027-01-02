@@ -185,8 +185,7 @@ TEST(DFTB2, LastElectronCountClearsWhenMountedEvaluationRejectsSpecies)
                 frame.span(kAtom_atomic_number)[1] = z;
                 cpu::Evaluate driver;
                 driver.set_units("metal");
-                if (charge && sk == DftbSkSet::ThreeOb)
-                    driver.set_neighbor(cpu::NeighborList<>{5., 0.2});
+                driver.set_neighbor(cpu::NeighborList<>{5., 0.2});
                 driver.set_evaluator_ref(method);
                 driver.run(frame);
             };

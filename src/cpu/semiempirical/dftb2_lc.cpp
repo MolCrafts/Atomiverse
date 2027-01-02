@@ -143,13 +143,15 @@ ExchangeTerm::ExchangeTerm(const ScfBasis& basis, const GammaLattice& gamma, std
 {
     for (int b = 0; b < basis.atoms(); ++b)
     {
-        for (int a = 0; a < basis.atoms(); ++a)
-        {
+        auto block = [&](int a) {
             const double r = a == b ? 0. : distance(x, y, z, a, b);
             const double value = gamma.pair(a, b) - screened(hardness[a], hardness[b], r);
             for (int j = basis.first[b]; j < basis.first[b + 1]; ++j)
                 std::fill_n(&storage.kernel(basis.first[a], j), basis.first[a + 1] - basis.first[a], value);
-        }
+        };
+        block(b);
+        for (int a : gamma.partners(b))
+            block(a);
     }
 }
 

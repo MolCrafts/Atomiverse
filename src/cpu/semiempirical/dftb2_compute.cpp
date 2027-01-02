@@ -17,11 +17,24 @@ namespace ATV::cpu::semiempirical
 {
 using internal::dftb2::EnergyTerms;
 
-bool DFTB2::molecular_scc_rows() const
+const PairList* DFTB2::Workspace::molecular_neighbors(const LaunchContext* mounted, const PairList* standalone)
 {
-    // The basis is known after build, before the runtime configures full rows.
-    return range_separation_ || imported_set() != nullptr || shell_resolved_scc_ || !hubbard_correction_.empty() ||
-           workspace_->has_d_shell || ((sk_set_ == DftbSkSet::ThreeOb || onsite_) && multiplicity_ > 1);
+    if (owner->boundary_ == DftbBoundary::lattice)
+        return nullptr;
+    if (!mounted)
+        return standalone;
+
+    // Missing coverage is a parameter error for molecular mio and a runtime
+    // error for the solvent and 3ob evaluators.
+    if (owner->sk_set_ == DftbSkSet::MioSketch && !solvent)
+    {
+        internal::MolecularRows::resolve<std::invalid_argument>(*mounted, molecular_pairs);
+    }
+    else
+    {
+        internal::MolecularRows::resolve(*mounted, molecular_pairs);
+    }
+    return &molecular_pairs;
 }
 
 void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_step, const LaunchContext* mounted)
@@ -59,15 +72,14 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     const PredictorStep predictor(w, f, host, history_step);
     const double* guess = predictor.guess();
 
-    const bool molecular_scc = molecular_scc_rows();
-    const internal::MolecularRows molecule(molecular_scc || w.solvent || d4() != nullptr, f, mounted);
-    if (w.solvent)
-        w.reaction.prepare(f, *w.solvent, molecule.list());
-    const auto* neighbors = molecular_scc ? molecule.list() : nullptr;
     if (lattice_bc && onsite_ &&
         (f.box.periodic() != std::array{true, true, true} || !(f.box.volume() > 0.) || !std::isfinite(f.box.volume())))
         throw std::invalid_argument("DFTB2: on-site correction needs a fully periodic cell of finite positive volume");
     const internal::dftb2::PeriodicRows rows(*this, f, extent, mounted);
+    const internal::MolecularRows molecule(!lattice_bc && mounted == nullptr, f, nullptr);
+    const PairList* neighbors = w.molecular_neighbors(mounted, molecule.list());
+    if (w.solvent)
+        w.reaction.prepare(f, *w.solvent, neighbors);
     if ((want_forces || want_stress) && !host)
         w.prepare_force(f);
     std::optional<internal::DftbImages> images;
@@ -103,7 +115,7 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
 
     if (d3() && d3()->periodic)
         open.reset(); // Mounted image displacements use wrapped owned rows.
-    e_disp_ = w.finish_dispersion(f, want_forces, want_stress, rows.context(), molecule.list());
+    e_disp_ = w.finish_dispersion(f, want_forces, want_stress, rows.context(), neighbors);
     set_energy_ev_(energy_ev_() + e_disp_);
     finish_filling(multi_k);
     w.require_finite(want_forces, want_stress);

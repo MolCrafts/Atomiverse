@@ -1,6 +1,7 @@
 /// @file tests/cpu/semiempirical/test_dftb2_scc_kmesh.cpp
 /// @brief Unit tests of the k-point charge loop of DFTB2 (src/cpu/semiempirical/dftb2_scc_kmesh.cpp).
 
+#include "../../../src/cpu/semiempirical/dftb_molecular_rows.h"
 #include "cpu/semiempirical/dftb2_predictor_probe.h"
 
 #include <algorithm>
@@ -80,7 +81,9 @@ TEST(TrialCharges, ScreenReusesOrbitalsAndRebuildsTheResponseForEachGeometry)
         const double u[] = {10., 10.};
         const double x[] = {0., separation};
         const double zeros[] = {0., 0.};
-        const se::GammaLattice gam(2, u, x, zeros, zeros, cpu::Box::cubic(12.), false, 10., 1e-10);
+        const auto frame = qm::make_h2(separation);
+        const se::MolecularRows rows(true, frame, nullptr);
+        const se::GammaLattice gam(2, u, x, zeros, zeros, frame.box, false, 10., 1e-10, rows.list());
         trial.reset();
         for (std::size_t k = 0; k < levels.size(); ++k)
         {

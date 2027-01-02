@@ -140,7 +140,7 @@ class ThreeObPairs
     /// @param positions In Bohr.
     /// @param images    Rows of a periodic cell, or null.
     /// @param mesh      Whether the density needs the translation of each bond.
-    /// @param molecule  Full rows of a molecule, or null to visit all pairs.
+    /// @param molecule  Full rows of a molecule, null only with periodic images.
     ThreeObPairs(const std::vector<const Dftb3obElement*>& elements, const std::vector<int>& species,
                  const std::array<std::vector<double>, 3>& positions, const DftbImages* images, bool mesh,
                  const PairList* molecule, const SlaterKosterSet* tables)
@@ -176,13 +176,7 @@ class ThreeObPairs
             if (r >= 1e-12)
                 visit(b, dx, dy, dz, r, std::array<int, 3>{}, 1.);
         };
-        if (molecule_)
-        {
-            molecular_bonds_3ob(*molecule_, a, direct);
-            return;
-        }
-        for (int b = a + 1; b < static_cast<int>(elements_.size()); ++b)
-            direct(b);
+        molecular_bonds_3ob(*molecule_, a, direct);
     }
     [[nodiscard]] double cutoff(int a, int b) const { return sk_cutoff_3ob(species_[a], species_[b], tables_); }
     void derivative(int a, int b, double dx, double dy, double dz, double r, linalg::RealMatrix (&dh)[3],

@@ -27,7 +27,7 @@ void DFTB2::finish_charges(const Frame& f, bool lattice_bc)
             std::copy_n(f.span(key).data(), n_at_launch, snapshot.span(key).data());
         std::copy_n(species.data(), n_at_launch, snapshot.span(kAtom_atomic_number).data());
         w.cm5.resize(last_dq_.size());
-        internal::dftb2::cm5_charges(f, w.spin_species, last_charges(), w.cm5);
+        internal::dftb2::cm5_charges(f, w.spin_species, last_charges(), w.cm5, *neighbors);
     }
 }
 

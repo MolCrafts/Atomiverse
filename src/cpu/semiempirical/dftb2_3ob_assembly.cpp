@@ -116,7 +116,7 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images, const 
             double dy = 0;
             double dz = 0;
             const double r = dist(a, b, dx, dy, dz);
-            if (molecule && !(r > 1e-12))
+            if (!(r > 1e-12))
                 throw std::invalid_argument("DFTB2: coincident molecular atoms");
             e_repulsive += rep_3ob(pair_3ob(Z[a], Z[b], tables), r);
             if (r > internal::sk_cutoff_3ob(Z[a], Z[b], tables))
@@ -124,15 +124,7 @@ double DFTB2::Workspace::assemble_3ob(const internal::DftbImages* images, const 
             fill_sk_block_3ob(ea, eb, Z[static_cast<std::size_t>(a)], Z[static_cast<std::size_t>(b)], dx, dy, dz, r, H0,
                               S, ia, ao0[static_cast<std::size_t>(b)], tables);
         };
-        if (molecule)
-        {
-            internal::molecular_bonds_3ob(*molecule, a, direct);
-        }
-        else
-        {
-            for (int b = a + 1; b < n_at; ++b)
-                direct(b);
-        }
+        internal::molecular_bonds_3ob(*molecule, a, direct);
     }
 
     H0 *= units::kHartreeInEv;

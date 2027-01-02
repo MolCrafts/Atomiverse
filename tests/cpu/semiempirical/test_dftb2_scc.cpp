@@ -141,10 +141,10 @@ TEST(DFTB2, EvaluateFindsMolecularNeighborsAcrossCellFace)
             driver.run(frame);
             return frame;
         };
-        for (double x : {3., -0.32, 15.68})
+        for (auto [x, reach] : {std::pair{3., 2.}, {3., 18.}, {-.32, 2.}, {15.68, 2.}})
         {
             SCOPED_TRACE(x);
-            const auto frame = run(x, 2.);
+            const auto frame = run(x, reach);
             EXPECT_NEAR(frame.meta.get(kEnergy), whole.meta.get(kEnergy), 1e-9);
             // The driver sorts the atoms by position, so match them by element.
             const int swapped = frame.span(kAtom_atomic_number)[0] == 8;
@@ -158,6 +158,8 @@ TEST(DFTB2, EvaluateFindsMolecularNeighborsAcrossCellFace)
             EXPECT_ANY_THROW(run(x, 0.5));
         }
     };
+    check("mio", [] { return DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster}; });
+    check("3ob", [] { return DFTB2{DftbSkSet::ThreeOb, DftbBoundary::cluster}; });
     check("shell SCC", shell);
     check("shell SCC with Hubbard U", hubbard);
     check("3ob radical", radical);
@@ -275,6 +277,44 @@ TEST(DFTB2, CalcForcesResolvesMioShellCharges)
             for (int a = 0; a < 6; ++a)
                 virial += xyz[a][i] * forces[mode][a][j];
             EXPECT_NEAR(stress[k], virial * units::kHartreePerBohrInEvPerAngstrom / frame.box.volume(), 1e-5);
+        }
+    }
+}
+
+TEST(DFTB2, LaunchRequiresEveryDistinctMolecularPartner)
+{
+    // Two separated H2 molecules. A list covering both bonds still
+    // misses their long-range SCC interaction. Check both directions.
+    cpu::Frame frame(4);
+    constexpr double x[]{0., .74, 30., 30.74};
+    for (int a = 0; a < 4; ++a)
+    {
+        frame.span(kAtom_atomic_number)[a] = 1;
+        frame.span(kAtom_x)[a] = x[a];
+    }
+    cpu::FramePairs short_list(frame, 2., cpu::NeighborListMode::Full);
+    cpu::FramePairs complete(frame, 32., cpu::NeighborListMode::Full);
+    auto duplicate = *complete.context().runtime.md.full_pair_list;
+    const int start = duplicate.firstneigh[3];
+    ASSERT_EQ(duplicate.numneigh[3], 3);
+    duplicate.neighbors[start] = duplicate.neighbors[start + 1];
+    for (auto sk : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        DFTB2 method{sk, DftbBoundary::cluster};
+        ASSERT_EQ(method.as_neighbor_consumer(), &method);
+        cpu::Context ctx;
+        method.build({ctx, frame});
+        for (bool forces : {false, true})
+        {
+            auto launch = [&](const cpu::PairList* list) {
+                ctx.md.full_pair_list = list;
+                method.launch({ctx, frame, 0, 0, forces, false});
+            };
+            EXPECT_ANY_THROW(launch(nullptr));
+            EXPECT_ANY_THROW(launch(short_list.context().runtime.md.full_pair_list));
+            EXPECT_ANY_THROW(launch(&duplicate));
+            EXPECT_EQ(method.last_scc_iterations(), 0);
+            EXPECT_NO_THROW(launch(complete.context().runtime.md.full_pair_list));
         }
     }
 }
@@ -471,7 +511,9 @@ TEST(DFTB2, LaunchExternalPotentialRequiresGradientsBeforePublication)
     auto method = qm::one_cycle(DFTB2{DftbSkSet::MioSketch, DftbBoundary::cluster});
     const std::vector<StorageReal> v(2, 0.);
     method.set_external_potential(v);
+    cpu::FramePairs pairs(frame, 1., cpu::NeighborListMode::Full);
     cpu::Context ctx;
+    ctx.md.full_pair_list = pairs.context().runtime.md.full_pair_list;
     method.build({ctx, frame});
     method.launch({ctx, frame, 0, 0, false, false});
     ASSERT_TRUE(std::isfinite(method.last_energy()));

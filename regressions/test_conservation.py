@@ -67,7 +67,7 @@ def _adaptive(dt):
 
 
 def _electronic(dt):
-    return _md(dt, dftb2("cluster"))
+    return _md(dt, dftb2("cluster"), cutoff=3.0)
 
 
 def _constrained(dt):

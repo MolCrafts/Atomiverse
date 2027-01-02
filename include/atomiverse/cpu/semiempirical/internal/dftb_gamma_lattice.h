@@ -88,29 +88,33 @@ class GammaLattice
     /// @param real_cutoff Ewald real-space cutoff [Å]; must be > 0. Also sets
     ///                     \f$\alpha\f$ through the usual heuristic.
     /// @param accuracy     Ewald relative accuracy in (0, 1), sets \f$|k|\f$.
+    /// @param molecule Full owned rows, borrowed for the lifetime of a cluster kernel.
     /// @throws std::invalid_argument on a non-positive count or cutoff, or an
     ///         accuracy outside (0, 1).
     /// @throws std::runtime_error when @p periodic and the cell has
     ///         non-positive volume.
     GammaLattice(int n_at, const double* u_eV, const double* x, const double* y, const double* z, const cpu::Box& box,
-                 bool periodic, double real_cutoff, double accuracy);
+                 bool periodic, double real_cutoff, double accuracy, const PairList* molecule = nullptr);
 
     /// Molecular shell kernel. Supply one Hubbard energy [eV] per shell,
     /// atomic positions [Angstrom] and a full list covering the molecule.
     GammaLattice(std::vector<int> offsets, std::vector<double> hubbard, const StorageReal* x, const StorageReal* y,
                  const StorageReal* z, const PairList& neighbors);
 
-    [[nodiscard]] const auto& molecular_rows() const { return rows_; }
+    /// Ordered partners for the Hamiltonian. Only a lattice includes self-images.
+    [[nodiscard]] auto partners(int a) const
+    {
+        const int count = periodic_ ? n_ : rows_->numneigh[a];
+        return std::views::iota(0, count) | std::views::transform([this, a](int k) {
+                   return periodic_ ? k : rows_->neighbors[rows_->firstneigh[a] + k];
+               });
+    }
     [[nodiscard]] int first_site(int atom) const { return offsets_.empty() ? atom : offsets_[atom]; }
 
     /// One orientation of each bond, shared by the SCC and orbital gradients.
     [[nodiscard]] auto upper_neighbors(int a) const
     {
-        const int first = rows_.empty() ? a + 1 : 0;
-        const int end = rows_.empty() ? n_ : static_cast<int>(rows_[a].size());
-        return std::views::iota(first, end) |
-               std::views::transform([this, a](int k) { return rows_.empty() ? k : rows_[a][k]; }) |
-               std::views::filter([a](int b) { return b > a; });
+        return partners(a) | std::views::filter([a](int b) { return b > a; });
     }
 
     /// Periodic kernel. Point charges use Bohr. For screened charges pass
@@ -182,6 +186,7 @@ class GammaLattice
     template <class Visit>
     void walk_row(int a, const DftbImages* images, double cutoff_sq, Visit&& visit) const;
     [[nodiscard]] bool same_cell(const Box& box) const;
+    void assemble_cluster();
     void add_reciprocal_(double recip_pref);
     void add_cluster_gradient_(const double* dq, double* fx, double* fy, double* fz, double* dE_de) const;
     void add_reciprocal_gradient_(double coulomb, const double* dq, double* fx, double* fy, double* fz,
@@ -197,7 +202,7 @@ class GammaLattice
     Mat3 cell_{};
     int nmax_[3] = {0, 0, 0};
     std::vector<int> offsets_;
-    std::vector<std::vector<int>> rows_;
+    const PairList* rows_ = nullptr;
     std::vector<double> x_, y_, z_, u_;
     std::vector<double> g_;
     longrange::EwaldSum ewald_{1.0, 1.0e-8};

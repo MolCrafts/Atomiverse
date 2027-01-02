@@ -150,6 +150,7 @@ scf.uks-tda,excited-states/tda-tddft-uks,PySCF,
 scf.ump2,post-hf/ump2,PySCF,--variant warm --size 13
 semiempirical.dftb-d3-atm,semiempirical/dftb-d3-three-body-atm,DFTB+,
 semiempirical.dftb2,semiempirical/dftb2-scc,DFTB+,
+semiempirical.dftb2-molecular-neighbors,semiempirical/dftb2-molecular-neighbor-coverage,DFTB+,--size 3 --threads 1
 semiempirical.dftb2-bands,semiempirical/dftb2-fixed-density-band-path,DFTB+,--threads 1 --size 11
 semiempirical.dftb2-charge-derivatives,semiempirical/dftb2-molecular-gross-charge-derivatives,DFTB+,--threads 1 --size 8
 semiempirical.dftb2-electrostatic-potential,semiempirical/dftb2-molecular-electrostatic-potential,DFTB+,--threads 1 --size 80

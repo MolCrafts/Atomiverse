@@ -76,8 +76,9 @@ void image_extent(const cpu::Box& box, double cutoff, int nmax[3])
 } // namespace
 
 GammaLattice::GammaLattice(int n_at, const double* u_eV, const double* x, const double* y, const double* z,
-                           const cpu::Box& box, bool periodic, double real_cutoff, double accuracy)
-    : n_(n_at), periodic_(periodic)
+                           const cpu::Box& box, bool periodic, double real_cutoff, double accuracy,
+                           const PairList* molecule)
+    : n_(n_at), periodic_(periodic), rows_(molecule)
 {
     if (n_at < 1)
         throw std::invalid_argument("GammaLattice: n_at must be >= 1");
@@ -96,23 +97,7 @@ GammaLattice::GammaLattice(int n_at, const double* u_eV, const double* x, const 
         x_.assign(x, x + n);
         y_.assign(y, y + n);
         z_.assign(z, z + n);
-        g_.assign(n * n, 0.0);
-        auto at = [&](std::size_t a, std::size_t b) -> double& { return g_[a * n + b]; };
-
-        for (std::size_t a = 0; a < n; ++a)
-        {
-            at(a, a) = u_eV[a];
-            for (std::size_t b = a + 1; b < n; ++b)
-            {
-                const double dx = x[b] - x[a];
-                const double dy = y[b] - y[a];
-                const double dz = z[b] - z[a];
-                const double r = std::sqrt(dx * dx + dy * dy + dz * dz);
-                const double g = dftb_gamma::gamma_eV(r, u_eV[a], u_eV[b]);
-                at(a, b) = g;
-                at(b, a) = g;
-            }
-        }
+        assemble_cluster();
         return;
     }
 
@@ -125,7 +110,7 @@ GammaLattice::GammaLattice(int n_at, const double* u_eV, const double* x, const 
 
 GammaLattice::GammaLattice(std::vector<int> offsets, std::vector<double> hubbard, const StorageReal* x,
                            const StorageReal* y, const StorageReal* z, const PairList& neighbors)
-    : n_(static_cast<int>(hubbard.size())), offsets_(std::move(offsets)), u_(std::move(hubbard))
+    : n_(static_cast<int>(hubbard.size())), offsets_(std::move(offsets)), rows_(&neighbors), u_(std::move(hubbard))
 {
     const int atoms = static_cast<int>(offsets_.size()) - 1;
     if (atoms < 1 || neighbors.inum != atoms || offsets_.back() != n_)
@@ -133,40 +118,38 @@ GammaLattice::GammaLattice(std::vector<int> offsets, std::vector<double> hubbard
     x_.assign(x, x + atoms);
     y_.assign(y, y + atoms);
     z_.assign(z, z + atoms);
-    rows_.resize(atoms);
+    assemble_cluster();
+}
+
+void GammaLattice::assemble_cluster()
+{
+    const int atoms = static_cast<int>(x_.size());
+    if (!rows_ || rows_->inum != atoms)
+        throw std::invalid_argument("DFTB2: register a full molecular NeighborList");
     g_.resize(static_cast<std::size_t>(n_) * n_);
     for (int a = 0; a < atoms; ++a)
     {
-        auto& row = rows_[a];
-        row.reserve(atoms - 1);
-        for (int k = 0; k < neighbors.numneigh[a]; ++k)
-        {
-            const int b = neighbors.neighbors[neighbors.firstneigh[a] + k];
-            if (b < atoms && b != a)
-                row.push_back(b);
-        }
-        if (static_cast<int>(row.size()) != atoms - 1)
+        if (rows_->numneigh[a] != atoms - 1)
             throw std::invalid_argument("DFTB2: increase the full NeighborList cutoff to cover the entire molecule");
 
         // Two different shells have the same centre. The finite R -> 0
         // integral depends on both exponents, even on a single atom.
         auto block = [&](int b, double r) {
-            for (int i = offsets_[a]; i < offsets_[a + 1]; ++i)
+            for (int i = first_site(a); i < first_site(a + 1); ++i)
             {
-                for (int j = offsets_[b]; j < offsets_[b + 1]; ++j)
+                for (int j = first_site(b); j < first_site(b + 1); ++j)
                 {
                     const double value =
-                        a == b ? -short_range_eV(0., u_[i], u_[j]) : dftb_gamma::gamma_eV(r, u_[i], u_[j]);
+                        i == j ? u_[i]
+                               : (a == b ? -short_range_eV(0., u_[i], u_[j]) : dftb_gamma::gamma_eV(r, u_[i], u_[j]));
                     g_[static_cast<std::size_t>(i) * n_ + j] = value;
                     g_[static_cast<std::size_t>(j) * n_ + i] = value;
                 }
             }
         };
         block(a, 0.);
-        for (int b : row)
+        for (int b : upper_neighbors(a))
         {
-            if (b < a)
-                continue;
             const double r = std::hypot(x_[b] - x_[a], y_[b] - y_[a], z_[b] - z_[a]);
             if (!(r > 1e-10))
                 throw std::invalid_argument("DFTB2: two atoms have the same position");

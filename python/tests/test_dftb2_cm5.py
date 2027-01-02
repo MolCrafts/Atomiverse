@@ -61,7 +61,9 @@ def test_cm5_is_a_snapshot_in_frame_order(sk, water):
 @pytest.mark.parametrize("bad_frame, error", [(None, TypeError), (object(), RuntimeError)])
 def test_cm5_invalid_frame_clears_results(water, entry, bad_frame, error):
     method = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.cluster)
-    target = atv.Evaluate(units="metal").set_evaluator(method) if entry == "run" else method
+    target = method
+    if entry == "run":
+        target = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(2.0, 0.1)).set_evaluator(method)
     method.calc_energy(water)
     assert method.last_cm5_charges().size == 3
     with pytest.raises(error):
