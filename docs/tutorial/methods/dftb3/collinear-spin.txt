@@ -1,0 +1,36 @@
+### Molecular collinear spin
+
+For a radical, choose the multiplicity \(2S+1\) at construction. A doublet
+has one more alpha than beta electron. A triplet has two more.
+Open shells start with the published 3ob Hubbard derivatives. For example,
+evaluate the amidogen radical at 0 K with positions in angstrom.
+
+```python
+se = atv.semiempirical
+radical = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([7, 1, 1], dtype=np.uint32),
+            "x": np.array([0.0, 1.07, -0.53]),
+            "y": np.array([0.0, 0.05, 0.97]),
+            "z": np.array([0.0, 0.0, 0.14]),
+        }
+    }
+)
+radical.meta["units_style"] = "electronic"
+model = se.DFTB3(se.DftbSkSet.threeob, multiplicity=2)
+model.set_spin(se.kDftbSpinConstantsPbeHa, shell_resolved=True)
+forces = model.calc_forces(radical)
+print(model.last_energy(), model.last_e3(), model.last_mulliken_spin())
+```
+
+The spin constants are in Hartree. By default each atom uses the diagonal
+entry for its outer shell. With `shell_resolved=True` the full matrix couples
+s and p populations. In both cases the solver mixes charge and spin together
+until the largest change in either falls below the SCC tolerance.
+The atomic moments are alpha minus beta Mulliken populations in electrons.
+The energy includes half the contraction of these spin populations with
+their magnetic shifts. The cubic term uses the total charge fluctuation.
+Standalone calls provide the full molecular neighbor list. For a driver,
+register a full list spanning the entire molecule because the charge
+interaction extends beyond the orbital cutoff.

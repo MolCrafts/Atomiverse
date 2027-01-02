@@ -154,7 +154,7 @@ explains how the two spin channels contribute and which energy the Frame receive
 
 ::: ATV::cpu::scf::CCSDResult
 
-RHF starts from MINAO by default. Use `density = rhf.initial_density(frame)`
+RHF starts from MINAO by default where MINAO is supported, from Hcore elsewhere. Use `density = rhf.initial_density(frame)`
 for the total cold-start density or `density, S = rhf.initial_density(frame, with_overlap=True)`
 to include the overlap. The arrays are independent of the method's SCF history.
 

@@ -1,7 +1,7 @@
 /// @file tests/cpu/scf/test_rys_roots.cpp
 /// @brief Validation of native::rys_roots across the domain used by CPU SCF.
 ///
-/// Check the closed-form orders 1 through 5 and the iterative orders 6 through 9 against the
+/// Check the closed-form orders 1 through 5 and the iterative orders 6 through 11 against the
 /// Boys moment identity.
 
 #ifdef ATV_HAS_HF
@@ -39,14 +39,14 @@ const std::vector<double> kSampleX = {
 };
 
 // x values that exercise the iterative root finder's regimes for
-// nroots 6 through 9: small-x (below SMALLX_LIMIT), the intermediate-T regime
+// nroots 6 through 11: small-x (below SMALLX_LIMIT), the intermediate-T regime
 // where closed-form Chebyshev fits degrade (the motivation for the
 // iterative scheme), the libcint segment_solve breakpoint at x=11,
 // and large-x (above the 35+5N analytic cutoff).
 const std::vector<double> kIterX = {
-    0.,     1e-10,  1e-8,   3e-7,   3.001e-7, 5e-7,   1e-3,   .05, .5,     1.,  2.5,    5.,  8.,
-    10.,    10.999, 11.,    11.001, 13.,      18.,    25.,    33., 44.,    55., 64.999, 65., 65.001,
-    69.999, 70.,    70.001, 74.999, 75.,      75.001, 79.999, 80., 80.001, 90., 150.,
+    0.,     1e-10,  1e-8,   3e-7,   3.001e-7, 5e-7, 1e-3,   .05,    .5,  1.,     2.5,    5.,     8.,     10.,
+    10.999, 11.,    11.001, 13.,    18.,      25.,  33.,    44.,    55., 64.999, 65.,    65.001, 69.999, 70.,
+    70.001, 74.999, 75.,    75.001, 79.999,   80.,  80.001, 84.999, 85., 85.001, 89.999, 90.,    90.001, 150.,
 };
 
 /// @brief Numerically stable Boys function F_m(x) for the moment-identity
@@ -95,13 +95,21 @@ double boys_ref(int m, double x)
 TEST(RysRoots, RysRootsSatisfiesMomentIdentity)
 {
     constexpr double kMomentTol = 1e-10;
-    for (int nroots = 1; nroots <= 9; ++nroots)
+    for (int nroots = 1; nroots <= 11; ++nroots)
     {
         for (double x : nroots <= 5 ? kSampleX : kIterX)
         {
-            double u[9] = {};
-            double w[9] = {};
+            double u[11] = {};
+            double w[11] = {};
             ATV::cpu::scf::native::rys_roots(nroots, x, u, w);
+
+            for (int i = 0; i < nroots; ++i)
+            {
+                EXPECT_TRUE(std::isfinite(u[i]));
+                EXPECT_GT(u[i], i == 0 ? 0.0 : u[i - 1]);
+                EXPECT_TRUE(std::isfinite(w[i]));
+                EXPECT_GT(w[i], 0.0);
+            }
 
             // Numerically well-conditioned moment range.
             const int m_max = 2 * nroots - 1;
@@ -124,14 +132,14 @@ TEST(RysRoots, RysRootsSatisfiesMomentIdentity)
 
 TEST(RysRoots, RysRootsRejectsUnsupportedNrootsNamingNroots)
 {
-    double u[9] = {};
-    double w[9] = {};
+    double u[11] = {};
+    double w[11] = {};
     for (double x : {0., 100.})
-        EXPECT_THROW(ATV::cpu::scf::native::rys_roots(10, x, u, w), std::invalid_argument);
+        EXPECT_THROW(ATV::cpu::scf::native::rys_roots(12, x, u, w), std::invalid_argument);
     try
     {
-        ATV::cpu::scf::native::rys_roots(10, 1.0, u, w);
-        ADD_FAILURE() << "expected rys_roots(10, 1.0, ...) to throw";
+        ATV::cpu::scf::native::rys_roots(12, 1.0, u, w);
+        ADD_FAILURE() << "expected rys_roots(12, 1.0, ...) to throw";
     }
     catch (const std::invalid_argument& e)
     {
@@ -142,8 +150,8 @@ TEST(RysRoots, RysRootsRejectsUnsupportedNrootsNamingNroots)
 
 TEST(RysRoots, RysRootsRejectsNonPositiveNroots)
 {
-    double u[9] = {};
-    double w[9] = {};
+    double u[11] = {};
+    double w[11] = {};
     EXPECT_THROW(ATV::cpu::scf::native::rys_roots(0, 1.0, u, w), std::invalid_argument);
     EXPECT_THROW(ATV::cpu::scf::native::rys_roots(-1, 1.0, u, w), std::invalid_argument);
 }

@@ -2,14 +2,21 @@
 /// @brief GFN1-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O/P/S).
 #pragma once
 
+#include <array>
 #include <memory>
+#include <optional>
 #include <span>
 #include <string>
+#include <variant>
 #include <vector>
 
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/semiempirical/alpb.h"
+#include "atomiverse/cpu/semiempirical/dftb2.h"
+#include "atomiverse/cpu/semiempirical/gbsa.h"
 #include "atomiverse/semiempirical/scc_controls.h"
 
 namespace ATV::cpu::semiempirical
@@ -37,7 +44,10 @@ namespace ATV::cpu::semiempirical
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn1));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode
-class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::semiempirical::SccControls
+class GFN1 : public cpu::Semiempirical,
+             public cpu::QmEvaluator,
+             public cpu::NeighborConsumer,
+             public ATV::semiempirical::SccControls
 {
   public:
     /// @brief GFN1-xTB.
@@ -47,7 +57,25 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     /// @param electronic_temperature Finite, nonnegative electronic temperature
     ///        [K]. An open shell uses the thermal constant of the reference
     ///        data, 3.166808578545117e-6 Eh/K.
-    explicit GFN1(int charge = 0, int multiplicity = 1, double electronic_temperature = 0);
+    /// @param boundary Isolated cluster or neutral three-dimensional cell at Gamma.
+    ///        Mounted lattice calculations require a full list covering 50 Bohr
+    ///        and at least one image of every atom from every other atom.
+    explicit GFN1(int charge = 0, int multiplicity = 1, double electronic_temperature = 0,
+                  DftbBoundary boundary = DftbBoundary::cluster);
+
+    /// @brief Boundary used for orbital, electrostatic and dispersion sums.
+    /// @return Cluster or lattice.
+    [[nodiscard]] DftbBoundary boundary() const { return boundary_; }
+
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override
+    {
+        return solvation_ || boundary_ == DftbBoundary::lattice ? this : nullptr;
+    }
+    void prepare_neighbor_cell(const Frame& frame) const override;
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return lattice_reach_; }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
+    void invalidate_inputs(InputChange changes, const BuildContext& ctx) override;
 
     /// @brief Net molecular charge, which is subtracted from the valence
     ///        electron count.
@@ -60,7 +88,33 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     /// @return Temperature [K].
     [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
 
+    /// @brief Couple the molecular dipole to a uniform field at the input origin.
+    /// The energy includes the charge and atomic dipole contributions. A change clears the last results.
+    /// @param field Finite Cartesian components [Eh/(e Bohr)]. Set all three to zero to disable.
+    void set_electric_field(const std::array<double, 3>& field);
+    /// @brief Applied electric field.
+    /// @return Cartesian components [Eh/(e Bohr)], initially zero.
+    [[nodiscard]] const std::array<double, 3>& electric_field() const { return electric_field_; }
+
     [[nodiscard]] std::string name() const override { return "gfn1"; }
+
+    /// @brief Mutually exclusive molecular solvent models.
+    using Solvation = std::variant<GBSA, ALPB>;
+
+    /// @brief Include the reaction field of CM5 charges in every SCC iteration.
+    /// @param model ALPB, named GBSA or nullopt for vacuum. Set before build.
+    void set_solvation(std::optional<Solvation> model);
+    /// @return Copy of the active fit or nullopt for vacuum.
+    [[nodiscard]] std::optional<Solvation> solvation() const { return solvation_; }
+    /// @brief Solvent free energy at the accepted density, including the fitted shift.
+    /// @return Energy in Frame units, zero in vacuum, NaN before success.
+    [[nodiscard]] double last_solvation_energy() const { return in_frame_units_(solvation_ev_); }
+
+    /// @brief Evaluate analytic lattice stress including D3(BJ), preserving atomic forces.
+    /// @param frame Periodic geometry in run units. Receives energy, charges and extensive virial.
+    /// @return Compression-positive xx, yy, zz, xy, xz, yz tensor entries in Frame pressure units.
+    std::array<double, 6> calc_stress(Frame& frame);
+    [[nodiscard]] bool provides_system_stress() const override { return boundary_ == DftbBoundary::lattice; }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
@@ -80,6 +134,11 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     /// @brief Spin-summed occupations in ascending orbital energy order.
     /// @return Electrons per orbital, with the same lifetime as last_orbital_energies().
     [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
+    /// @brief Wiberg bond orders from the accepted total and spin densities.
+    /// @return Dimensionless symmetric N by N matrix in row-major Frame order,
+    ///         with zero diagonal. Empty whenever last_charges() is empty.
+    ///         Valid until the next evaluation or change of settings.
+    [[nodiscard]] std::span<const double> last_bond_orders() const { return bond_orders_; }
     /// @brief Accepted density trace.
     /// @return Tr(PS) [electrons].
     [[nodiscard]] double last_electron_count() const { return electron_count_; }
@@ -94,18 +153,25 @@ class GFN1 : public cpu::Semiempirical, public cpu::QmEvaluator, public ATV::sem
     [[nodiscard]] double last_scc_residual() const { return scc_residual_; }
 
   private:
+    [[nodiscard]] std::optional<double> native_neighbor_cutoff_(Frame& frame) const override;
     void clear_results_() override;
     void on_controls_changed_() override { clear_results_(); }
 
+    std::optional<Solvation> solvation_;
+    double solvation_ev_ = 0;
+
     struct Workspace;
     std::shared_ptr<Workspace> work_;
-    std::vector<double> occupations_, orbital_energies_;
+    std::vector<double> occupations_, orbital_energies_, bond_orders_;
     std::size_t n_alpha_ = 0;
     double electron_count_ = 0, entropy_ = 0, internal_energy_ = 0;
     double scc_residual_ = 0;
     int charge_;
     int multiplicity_;
     double electronic_temperature_;
+    std::array<double, 3> electric_field_{};
+    DftbBoundary boundary_;
+    mutable AccReal lattice_reach_ = 0.;
 };
 
 } // namespace ATV::cpu::semiempirical

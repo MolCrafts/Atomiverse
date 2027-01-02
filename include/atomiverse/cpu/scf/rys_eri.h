@@ -1,15 +1,14 @@
 /// @file cpu/scf/rys_eri.h
 /// @brief Native Rys-quadrature electron repulsion integrals.
 ///
-/// Evaluates two-electron integrals (ab|cd) over contracted Cartesian Gaussians, s/p/d/f/g shells
-/// (l <= 4), by Rys quadrature with a two-dimensional vertical and a horizontal recurrence.
+/// Evaluates two-electron integrals (ab|cd) over contracted Cartesian Gaussians, s/p/d/f/g/h shells
+/// (l <= 5), by Rys quadrature with a two-dimensional vertical and a horizontal recurrence.
 ///
 /// Data flow per shell quartet (A B | C D):
 ///   1. For each primitive-pair quartet (p,q,r,s):
 ///        a. Compute bra/ket Gaussian-product centres P, Q and the Boys
 ///           parameter x = ρ·|P-Q|².
-///        b. Call native::rys_roots(nroots, x, u, w) — closed-form
-///           piecewise polynomial approximation.
+///        b. Call native::rys_roots(nroots, x, u, w) for the quadrature rule.
 ///        c. Per root, form the 9 Rys coefficients b00, b10, b01,
 ///           c00{xyz}, c0p{xyz}.
 ///        d. Build the 2D Rys intermediate gx[i][k], gy[i][k], gz[i][k]
@@ -35,6 +34,7 @@
 
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
+#include "atomiverse/cpu/scf/rys_roots.h"
 
 namespace ATV::cpu::scf::native
 {
@@ -42,8 +42,6 @@ namespace ATV::cpu::scf::native
 /// @brief Maximum supported angular momentum per shell (inclusive).
 constexpr int kRysMaxL = kMaxL;
 
-/// @brief Nine roots integrate (gg|gg) and its first derivative (order 17).
-constexpr int kRysMaxRoots = 9;
 static_assert((2 * kMaxLOrbital + kMaxL) / 2 + 1 <= kRysMaxRoots);
 static_assert((2 * kMaxL) / 2 + 1 <= kRysMaxRoots);
 static_assert((4 * kMaxLOrbital + 1) / 2 + 1 <= kRysMaxRoots);
@@ -107,10 +105,10 @@ void rys_eri_erf_block(const ShellBlock& A, const ShellBlock& B, const ShellBloc
 ///        Output is accumulated, not overwritten (mirrors
 ///        `rys_eri_block`).
 ///
-/// @note Cartesian Gaussians up to l = 4 (s/p/d/f/g) are supported. The
+/// @note Cartesian Gaussians up to l = 5 (s/p/d/f/g/h) are supported. The
 ///       derivative raises one shell's angular momentum by +1, so the
-///       worst case — the +1-derivative of an (gg|gg) quartet — reaches
-///       Ltot = 17 and stays within the `kRysMaxRoots = 9` budget served
+///       worst case — the +1-derivative of an (hh|hh) quartet — reaches
+///       Ltot = 21 and stays within the `kRysMaxRoots = 11` budget served
 ///       by the iterative root finder.
 void rys_eri_block_deriv(const ShellBlock& A, const ShellBlock& B, const ShellBlock& C, const ShellBlock& D,
                          int deriv_center, double* out_axes);

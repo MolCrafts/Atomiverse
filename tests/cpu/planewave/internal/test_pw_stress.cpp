@@ -43,8 +43,12 @@ TEST(PwStress, QualifiesStressTensorRejectsUnpinnedMpSettings)
 TEST(PwStress, QualifiesStressTensorForNonMpFillings)
 {
     for (auto filling : {Smearing::none, Smearing::fermi_dirac})
+    {
         EXPECT_TRUE(qualifies_stress_tensor(XCType::PZ81, filling, 1, false));
+        EXPECT_TRUE(qualifies_stress_tensor(XCType::SlaterPW92, filling, 1, false));
+    }
     EXPECT_FALSE(qualifies_stress_tensor(XCType::PZ81, Smearing::gaussian, 1, false));
+    EXPECT_FALSE(qualifies_stress_tensor(XCType::SlaterPW92, Smearing::gaussian, 1, false));
     for (auto functional : {XCType::LSDA, XCType::PBE, XCType::PW86PBE})
         EXPECT_TRUE(qualifies_stress_tensor(functional, Smearing::gaussian, 2, true));
 }

@@ -342,7 +342,8 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
     using Handle = MethodHandle<Method>;
     using ATV::cpu::scf::InitGuess;
     using Guess = std::pair<const char*, InitGuess>;
-    static constexpr Guess guesses[] = {{"hcore", InitGuess::Hcore},
+    static constexpr Guess guesses[] = {{"auto", InitGuess::Auto},
+                                        {"hcore", InitGuess::Hcore},
                                         {"minao", InitGuess::MINAO},
                                         {"huckel", InitGuess::Hueckel},
                                         {"sap", InitGuess::SAP}};
@@ -454,19 +455,20 @@ void bind_single_point(nb::class_<MethodHandle<Method>, ATV::cpu::DriverNode>& c
                     throw std::logic_error("unknown initial density policy");
                 return entry->first;
             },
-            "Cold-start density policy: hcore, minao, huckel or sap.")
+            "Cold-start density policy: auto, hcore, minao, huckel or sap.")
         .def(
             "set_init_guess",
             [](Handle& self, const std::string& guess) {
                 const auto* const entry = std::ranges::find(guesses, guess, &Guess::first);
                 if (entry == std::end(guesses))
-                    throw std::invalid_argument("init_guess must be hcore, minao, huckel or sap");
+                    throw std::invalid_argument("init_guess must be auto, hcore, minao, huckel or sap");
                 self.method.set_init_guess(entry->second);
             },
             nb::arg("guess"),
             "Choose a cold start when no compatible density is available. "
             "'hcore' uses the core Hamiltonian. 'minao' projects neutral atomic "
-            "occupations without trace rescaling and uses Hcore on unsupported packs. "
+            "occupations without trace rescaling and refuses systems that it does not support. "
+            "'auto' uses 'minao' where it is supported and 'hcore' elsewhere. "
             "'huckel' uses full-AO extended Hückel (H through Ar, s/p/d). "
             "'sap' superposes atomic potentials on the molecular grid (Z=1..86). "
             "Both require all-electron centers. GHF requires 'hcore'.")

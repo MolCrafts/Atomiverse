@@ -10,11 +10,13 @@
 namespace ATV::cpu::semiempirical::internal
 {
 
+class MioSkTable;
+
 /// @brief One ordered element pair (A,B) of the static mio-style SK tables,
 ///        evaluated at a bond vector.
 ///
 /// Owns the two-centre Slater–Koster algebra every DFTB method needs: the
-/// radial mio-1-1 channels \f$H_{ss\sigma},H_{sp\sigma},H_{pp\sigma},H_{pp\pi}\f$
+/// radial mio-1-1 ss, sp, pp, sd, pd and dd channels
 /// (and their overlap partners) from `MioSkTable`, the direction-cosine
 /// rotation into the AO block, and the **analytic derivative of that same
 /// block** with respect to the bond vector.
@@ -51,6 +53,10 @@ class MioSketchPair
     void add_block(double dx, double dy, double dz, double r, linalg::RealMatrix& h0, linalg::RealMatrix& s, int ia0,
                    int ib0) const;
 
+    /// @brief As above, using supplied forward and reverse radial tables.
+    void add_block(double dx, double dy, double dz, double r, linalg::RealMatrix& h0, linalg::RealMatrix& s, int ia0,
+                   int ib0, const MioSkTable& ab, const MioSkTable& ba) const;
+
     /// @brief Assign the directed A→B \f$\partial H^0/\partial\mathbf{R}\f$ and
     ///        \f$\partial S/\partial\mathbf{R}\f$ blocks (bond
     ///        \f$\mathbf{R}=\mathbf{R}_B-\mathbf{R}_A\f$).
@@ -67,6 +73,11 @@ class MioSketchPair
     /// @param ib0 First AO index of atom B.
     void set_block_derivative(double dx, double dy, double dz, double r, linalg::RealMatrix (&dh0)[3],
                               linalg::RealMatrix (&ds)[3], int ia0, int ib0) const;
+
+    /// @brief Differentiate the same supplied forward and reverse grids as add_block.
+    void set_block_derivative(double dx, double dy, double dz, double r, linalg::RealMatrix (&dh0)[3],
+                              linalg::RealMatrix (&ds)[3], int ia0, int ib0, const MioSkTable& ab,
+                              const MioSkTable& ba) const;
 
   private:
     const basis_data::DftbElementRow& a_;

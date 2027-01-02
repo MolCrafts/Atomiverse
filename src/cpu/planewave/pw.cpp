@@ -1433,7 +1433,10 @@ void PW::evaluate_(const Frame& frame, std::vector<std::array<double, 3>>* force
     electronic_derivatives_(frame, forces_out, stress_out, analytic_state);
     if (dispersion_term_ && (forces_out || stress_out))
     {
-        internal::add_dispersion_derivatives(frame.box.volume(), dispersion_term_->forces_ha_bohr.front().data(),
+        const auto& rows = dispersion_term_->forces_ha_bohr;
+        if (forces_out && rows.size() != static_cast<std::size_t>(frame.nlocal()))
+            throw std::logic_error("PW dispersion requires one force vector per atom");
+        internal::add_dispersion_derivatives(frame.box.volume(), forces_out ? rows.front().data() : nullptr,
                                              dispersion_term_->virial_ha.data(), forces_out, stress_out);
     }
     if (forces_out && std::holds_alternative<ATV::pw::TS>(dispersion()))

@@ -84,7 +84,7 @@ double phys_norm_p(double alpha);
 double phys_norm_f(double alpha);
 
 /// @brief Physical normalization for g-type (l=4) Gaussians. Delegates to
-///        ATV::phys_norm_g. Auxiliary-basis (density-fitting) shells only.
+///        ATV::phys_norm_g.
 /// @param alpha Gaussian exponent.
 /// @return Shared normalization factor for all fifteen Cartesian g AOs.
 double phys_norm_g(double alpha);
@@ -130,7 +130,7 @@ double eri(const Shell& a, const Shell& b, const Shell& c, const Shell& d);
 /// @brief Compute all ERIs for a shell-block quartet into a flat output buffer.
 ///
 /// @details (ss|ss) blocks use a closed form; every other block uses Rys quadrature (`rys_eri_block`,
-/// l ≤ 4).
+/// l ≤ 5).
 ///
 /// @param A,B Shell blocks for the bra (electron 1).
 /// @param C,D Shell blocks for the ket (electron 2).

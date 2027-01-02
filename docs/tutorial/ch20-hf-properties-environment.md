@@ -142,9 +142,8 @@ Atomic charges are conventions, not observables.
 | MK / CHELPG | Fit exterior electrostatic potential (ESP) |
 
 Löwdin uses unit-normalised AOs here so Cartesian d/f norms cancel. ESP
-fitting is ill-conditioned for buried atoms; the CPU solver uses an SVD for rank-deficient
-fits. The CUDA solver obtains the same minimum-norm solution from the
-eigenvectors of the symmetric constrained system.
+fitting is ill-conditioned for buried atoms. A grid that does not determine every
+charge, for example because two atoms coincide, is an error on the CPU and on CUDA.
 
 ### Ordinary Löwdin populations in Python
 

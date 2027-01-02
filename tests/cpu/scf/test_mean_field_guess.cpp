@@ -59,23 +59,36 @@ TEST(MeanFieldMethod, RunHcoreGuessOfSpinPolarizedUhfMatchesExplicitAufbau)
     }
 }
 
-TEST(MeanFieldMethod, RunFallsBackToHcoreWhenMinaoLacksArgon)
+TEST(MeanFieldMethod, MinaoGuessRefusesArgonAndAutoStartsItFromHcore)
 {
     cpu::Frame frame(1);
     frame.span(ATV::kAtom_atomic_number)[0] = 18;
-    UHF hcore{BasisSet::Pople631G, 9, 9};
-    UHF fallback{BasisSet::Pople631G, 9, 9};
-    fallback.set_init_guess(InitGuess::MINAO);
-    ::testing::internal::CaptureStdout();
-    for (auto* method : {&hcore, &fallback})
-    {
-        method->set_max_iter(1);
-        method->set_threads(1);
-        method->calc_energy(frame);
-    }
-    EXPECT_NE(::testing::internal::GetCapturedStdout().find("MINAO unavailable for Z=18, using Hcore"),
-              std::string::npos);
-    EXPECT_NEAR(fallback.energy(), hcore.energy(), 1e-11);
+    const auto first_energy = [&](InitGuess guess) {
+        UHF method{BasisSet::Pople631G, 9, 9};
+        method.set_init_guess(guess);
+        method.set_max_iter(1);
+        method.set_threads(1);
+        return method.calc_energy(frame).energy_ha;
+    };
+    EXPECT_THROW(first_energy(InitGuess::MINAO), std::invalid_argument);
+    EXPECT_NEAR(first_energy(InitGuess::Auto), first_energy(InitGuess::Hcore), 1e-11);
+}
+
+TEST(MeanFieldMethod, RunRefusesADensityThatDoesNotFit)
+{
+    auto frame = atv_test::scf::make_h2_frame();
+    SCFInitialGuess guess;
+    guess.P_alpha = xt::eye<double>(3);
+    guess.has_alpha = true;
+    RHF rhf{BasisSet::STO3G};
+    EXPECT_THROW(rhf.calc_energy(frame, &guess), std::invalid_argument);
+    GHF ghf{BasisSet::STO3G, 2};
+    EXPECT_THROW(ghf.calc_energy(frame, &guess), std::invalid_argument);
+    // An unrestricted calculation needs both spins.
+    UHF uhf{BasisSet::STO3G, 1, 1};
+    guess.P_alpha = xt::eye<double>(2);
+    EXPECT_NO_THROW(rhf.calc_energy(frame, &guess));
+    EXPECT_THROW(uhf.calc_energy(frame, &guess), std::invalid_argument);
 }
 
 TEST(MeanFieldMethod, SphericalRankLossUsesTheInspectedHcoreSeedForTheFirstFockBuild)

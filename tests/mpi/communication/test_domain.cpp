@@ -12,6 +12,9 @@
 #include <mpi.h>
 
 #include <cstdint>
+#include <cstdlib>
+#include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "atomiverse/core/mat3.h"
@@ -47,6 +50,28 @@ cpu::Frame make_uniform_grid(int n_per_side, double box_len)
 }
 
 } // namespace
+
+// ── choose_dims ──
+
+TEST(DomainDecomposition, ChooseDimsRejectsAForcedGridThatDoesNotFit)
+{
+    const char* before = std::getenv("ATV_FORCE_DIMS");
+    const std::string saved = before ? before : "";
+    int dims[3];
+    for (const char* grid : {"2,2", "2,2,1x", "-2,-2,1", "3,1,1", "auto"})
+    {
+        ::setenv("ATV_FORCE_DIMS", grid, 1);
+        EXPECT_THROW(ATV::cpu::md::mpi::DomainDecomposition::choose_dims(4, 1, 1, 1, dims), std::invalid_argument)
+            << grid;
+    }
+    ::setenv("ATV_FORCE_DIMS", "1,4,1", 1);
+    ATV::cpu::md::mpi::DomainDecomposition::choose_dims(4, 1, 1, 1, dims);
+    EXPECT_EQ(dims[1], 4);
+    if (before)
+        ::setenv("ATV_FORCE_DIMS", saved.c_str(), 1);
+    else
+        ::unsetenv("ATV_FORCE_DIMS");
+}
 
 // ── init_topology ──────────────────────────────────────────────────────────
 

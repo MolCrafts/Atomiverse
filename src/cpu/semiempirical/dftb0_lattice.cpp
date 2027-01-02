@@ -17,6 +17,8 @@
 #include "atomiverse/cpu/component/context.h"
 #include "atomiverse/cpu/electronic/spectrum.h"
 #include "atomiverse/cpu/neighbor/pair_list.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_block.h"
 #include "dftb2_hamiltonian.h"
 
@@ -69,9 +71,10 @@ void Dftb0Lattice::ComplexSolve::diagonalize(int n, int occupied, double* eps)
     ztrsm_("L", "L", "C", "N", &n, &occupied, one, l, &n, c, &n);
 }
 
-Dftb0Lattice::Dftb0Lattice(const std::vector<const Row*>& elements, const std::vector<int>& offsets, int occupied,
-                           const ATV::electronic::MonkhorstPack& mesh)
-    : el_(elements), offsets_(offsets), occupied_(occupied), points_(cpu::electronic::sample_kpoints(mesh))
+Dftb0Lattice::Dftb0Lattice(const std::vector<const Row*>& elements, const std::vector<const Dftb3obElement*>& threeob,
+                           const std::vector<int>& offsets, int occupied, const ATV::electronic::MonkhorstPack& mesh)
+    : el_(elements), threeob_(threeob), offsets_(offsets), occupied_(occupied),
+      points_(cpu::electronic::sample_kpoints(mesh))
 {
     const auto n = static_cast<std::size_t>(offsets.back());
     if (1. + 6. * n + 2. * n * n > std::numeric_limits<int>::max())
@@ -81,24 +84,30 @@ Dftb0Lattice::Dftb0Lattice(const std::vector<const Row*>& elements, const std::v
         real_ = std::make_unique<RealSolve>(n);
     if (!std::ranges::all_of(points_, real_phases))
         complex_ = std::make_unique<ComplexSolve>(n);
+    const auto atoms = offsets_.size() - 1;
     int count = 1;
 #ifdef _OPENMP
-    count = std::clamp(static_cast<int>(el_.size()) / 4, 1, omp_get_max_threads());
+    count = std::clamp(static_cast<int>(atoms) / 4, 1, omp_get_max_threads());
 #endif
     workers_.resize(count);
     for (auto& worker : workers_)
     {
         for (int k = 0; k < 3; ++k)
         {
-            worker.dh[k].resize({4, 4});
-            worker.ds[k].resize({4, 4});
+            // Reuse the first derivative buffers for values. The 3ob writer
+            // fills both transposes, so its two sites need distinct offsets.
+            const std::size_t side = k == 0 && !threeob_.empty() ? 8 : 4;
+            worker.dh[k].resize({side, side});
+            worker.ds[k].resize({side, side});
         }
-        worker.forces.resize(el_.size());
+        worker.forces.resize(atoms);
     }
 }
 
-double Dftb0Lattice::cutoff()
+double Dftb0Lattice::cutoff(DftbSkSet set)
 {
+    if (set == DftbSkSet::ThreeOb)
+        return DftbImages::bond_cutoff();
     static const double reach = [] {
         double radius = 0;
         for (const auto& pair : basis_data::kMioSkPairs)
@@ -112,8 +121,8 @@ double Dftb0Lattice::cutoff()
 }
 
 // For each ordered pair the allowed fractional displacement lies in an
-// interval of width 2R/height on each axis. Reserve once at driver build.
-void Dftb0Lattice::reserve(const Frame& frame, double reach)
+// interval of width 2R/height on each axis. Refresh before force evaluation as the cell changes.
+void Dftb0Lattice::reserve(const Frame& frame, double reach, const PairList* snapshot)
 {
     std::size_t copies = 1;
     std::size_t translations = 1;
@@ -123,30 +132,31 @@ void Dftb0Lattice::reserve(const Frame& frame, double reach)
         copies *= 1 + static_cast<std::size_t>(std::floor(2 * span));
         translations *= 1 + 2 * static_cast<std::size_t>(std::ceil(span));
     }
-    bonds_.reserve(copies * el_.size() * (el_.size() + 1) / 2);
+    const auto atoms = offsets_.size() - 1;
+    // At the cutoff, rounding can leave just one direction of an image pair
+    // in the snapshot. Each directed entry contributes at most one bond.
+    bonds_.reserve(snapshot ? static_cast<std::size_t>(snapshot->total_pairs) : copies * atoms * (atoms + 1) / 2);
     images_.reserve(translations);
     phases_.reserve(translations);
 }
 
 bool Dftb0Lattice::representative(int a, int b, const Image& n) { return a < b || (a == b && n > Image{}); }
 
-double Dftb0Lattice::assemble(const LaunchContext& ctx, double length)
+double Dftb0Lattice::assemble(const LaunchContext& ctx, double length, double frame_cutoff)
 {
     const auto& f = ctx.frame;
     const auto& md = ctx.runtime.md;
     const auto* list = md.full_pair_list;
-    if (!list || list->inum != f.nlocal() || !(list->cutoff >= cutoff() / length))
-        throw std::runtime_error("DFTB0: register a full NeighborList covering the mio cutoff");
+    const double reach = cutoff(threeob_.empty() ? DftbSkSet::MioSketch : DftbSkSet::ThreeOb);
+    if (!list || list->inum != f.nlocal() || !(list->cutoff >= frame_cutoff))
+        throw std::runtime_error("DFTB0: register a full NeighborList covering the selected table cutoff");
     if (f.nghost() && (!md.image_owner || md.image_owner_rows != f.n_total()))
         throw std::runtime_error("DFTB0: lattice requires local image owners");
     const auto x = f.span(kAtom_x);
     const auto y = f.span(kAtom_y);
     const auto z = f.span(kAtom_z);
-    if (bonds_.capacity() == 0)
-        bonds_.reserve(static_cast<std::size_t>(list->total_pairs) / 2);
     images_.clear();
     bonds_.clear();
-    const double reach = cutoff();
     list->for_each_pair([&](int a, int row) {
         if (row < 0 || row >= f.n_total())
             throw std::runtime_error("DFTB0: invalid neighbor row");
@@ -169,6 +179,8 @@ double Dftb0Lattice::assemble(const LaunchContext& ctx, double length)
             throw std::invalid_argument("DFTB0: coincident atoms");
         const auto it = std::ranges::find(images_, n);
         const auto pos = static_cast<std::size_t>(it - images_.begin());
+        if (bonds_.size() == bonds_.capacity() || (it == images_.end() && images_.size() == images_.capacity()))
+            throw std::length_error("DFTB0: prepare the neighbor cell after deformation before launch");
         if (it == images_.end())
             images_.push_back(n);
         bonds_.push_back({a, b, pos, d, r, {}, {}, {}, {}});
@@ -181,8 +193,6 @@ double Dftb0Lattice::assemble(const LaunchContext& ctx, double length)
 #endif
     for (auto& bond : bonds_)
     { // NOLINT(openmp-exception-escape): all ordered pairs of supported elements have tables
-        const auto& ea = *el_[bond.a];
-        const auto& eb = *el_[bond.b];
 #ifdef _OPENMP
         auto& worker = workers_[omp_get_thread_num()];
 #else
@@ -190,9 +200,31 @@ double Dftb0Lattice::assemble(const LaunchContext& ctx, double length)
 #endif
         auto& h = worker.dh[0];
         auto& s = worker.ds[0];
+        const auto& d = bond.d;
+        if (!threeob_.empty())
+        {
+            const auto& ea = *threeob_[bond.a];
+            const auto& eb = *threeob_[bond.b];
+            constexpr double scale = units::kAngstromInBohr;
+            const double r = bond.r * scale;
+            rep += rep_3ob(pair_3ob(ea.z, eb.z), r);
+            if (r >= sk_cutoff_3ob(ea.z, eb.z))
+                continue;
+            fill_sk_block_3ob(ea, eb, ea.z, eb.z, d[0] * scale, d[1] * scale, d[2] * scale, r, h, s, 0, 4);
+            for (int j = 0; j < eb.n_ao; ++j)
+            {
+                for (int i = 0; i < ea.n_ao; ++i)
+                {
+                    bond.h[i + 4 * j] = h(i, 4 + j);
+                    bond.s[i + 4 * j] = s(i, 4 + j);
+                }
+            }
+            continue;
+        }
+        const auto& ea = *el_[bond.a];
+        const auto& eb = *el_[bond.b];
         h.fill(0);
         s.fill(0);
-        const auto& d = bond.d;
         MioSketchPair{ea, eb}.add_block(d[0], d[1], d[2], bond.r, h, s, 0, 0);
         std::copy_n(h.data(), 16, bond.h.begin());
         std::copy_n(s.data(), 16, bond.s.begin());
@@ -211,11 +243,13 @@ void Dftb0Lattice::unpack(std::size_t ik, T* h, T* s)
     const int n = offsets_.back();
     std::fill_n(h, n * n, T{});
     std::fill_n(s, n * n, T{});
-    for (std::size_t a = 0; a < el_.size(); ++a)
+    for (std::size_t a = 0; a + 1 < offsets_.size(); ++a)
     {
+        const double es = threeob_.empty() ? el_[a]->e_s : threeob_[a]->e_s;
+        const double ep = threeob_.empty() ? el_[a]->e_p : threeob_[a]->e_p;
         for (int i = offsets_[a]; i < offsets_[a + 1]; ++i)
         {
-            h[static_cast<std::ptrdiff_t>(i) * (n + 1)] = i == offsets_[a] ? el_[a]->e_s : el_[a]->e_p;
+            h[static_cast<std::ptrdiff_t>(i) * (n + 1)] = i == offsets_[a] ? es : ep;
             s[static_cast<std::ptrdiff_t>(i) * (n + 1)] = 1;
         }
     }
@@ -240,9 +274,9 @@ void Dftb0Lattice::unpack(std::size_t ik, T* h, T* s)
             forward = phase;
             reverse = std::conj(phase);
         }
-        for (int i = 0; i < el_[a]->n_ao; ++i)
+        for (int i = 0; i < offsets_[a + 1] - offsets_[a]; ++i)
         {
-            for (int j = 0; j < el_[b]->n_ao; ++j)
+            for (int j = 0; j < offsets_[b + 1] - offsets_[b]; ++j)
             {
                 const int row = offsets_[a] + i;
                 const int col = offsets_[b] + j;
@@ -307,7 +341,7 @@ void Dftb0Lattice::project(std::size_t ik, T* h, T* s, T* p, bool derivatives, s
         }
         density(s);
     }
-    for (std::size_t a = 0; a < el_.size(); ++a)
+    for (std::size_t a = 0; a + 1 < offsets_.size(); ++a)
     {
         for (int i = offsets_[a]; i < offsets_[a + 1]; ++i)
             charges[a] -= std::real(p[static_cast<std::ptrdiff_t>(i) * (n + 1)]);
@@ -317,9 +351,9 @@ void Dftb0Lattice::project(std::size_t ik, T* h, T* s, T* p, bool derivatives, s
         const auto phase = phases_[bond.translation];
         const int a = bond.a;
         const int b = bond.b;
-        for (int i = 0; i < el_[a]->n_ao; ++i)
+        for (int i = 0; i < offsets_[a + 1] - offsets_[a]; ++i)
         {
-            for (int j = 0; j < el_[b]->n_ao; ++j)
+            for (int j = 0; j < offsets_[b + 1] - offsets_[b]; ++j)
             {
                 const int row = offsets_[a] + i;
                 const int col = offsets_[b] + j;
@@ -363,26 +397,53 @@ void Dftb0Lattice::differentiate(std::vector<double>& fx, std::vector<double>& f
         auto& worker = workers_.front();
 #endif
         const auto& d = bond.d;
-        const auto& ea = *el_[bond.a];
-        const auto& eb = *el_[bond.b];
-        MioSketchPair{ea, eb}.set_block_derivative(d[0], d[1], d[2], bond.r, worker.dh, worker.ds, 0, 0);
-        const double radial = MioSkTable{ea.z, eb.z}.d_repulsive_dr(bond.r) / bond.r;
-        Vector g{};
-        for (int k = 0; k < 3; ++k)
+        const int a = bond.a;
+        const int b = bond.b;
+        double radial = 0.;
+        bool hopping = true;
+        if (threeob_.empty())
         {
-            g[k] = radial * d[k];
-            for (int i = 0; i < ea.n_ao; ++i)
+            const auto& ea = *el_[a];
+            const auto& eb = *el_[b];
+            MioSketchPair{ea, eb}.set_block_derivative(d[0], d[1], d[2], bond.r, worker.dh, worker.ds, 0, 0);
+            radial = MioSkTable{ea.z, eb.z}.d_repulsive_dr(bond.r);
+        }
+        else
+        {
+            const auto& ea = *threeob_[a];
+            const auto& eb = *threeob_[b];
+            constexpr double scale = units::kAngstromInBohr;
+            const double r = bond.r * scale;
+            radial = rep_3ob_dr(pair_3ob(ea.z, eb.z), r);
+            hopping = r < sk_cutoff_3ob(ea.z, eb.z);
+            if (hopping)
             {
-                for (int j = 0; j < eb.n_ao; ++j)
+                fill_sk_block_deriv_3ob(ea, eb, ea.z, eb.z, d[0] * scale, d[1] * scale, d[2] * scale, r, worker.dh,
+                                        worker.ds, 0, 0);
+            }
+        }
+        const double slope = radial / bond.r;
+        Vector g{d[0] * slope, d[1] * slope, d[2] * slope};
+        if (hopping)
+        {
+            for (int i = 0; i < offsets_[a + 1] - offsets_[a]; ++i)
+            {
+                for (int j = 0; j < offsets_[b + 1] - offsets_[b]; ++j)
                 {
                     const int m = i + 4 * j;
-                    g[k] += 2 * (bond.p[m] * worker.dh[k](i, j) - bond.w[m] * worker.ds[k](i, j));
+                    for (int k = 0; k < 3; ++k)
+                        g[k] += 2 * (bond.p[m] * worker.dh[k](i, j) - bond.w[m] * worker.ds[k](i, j));
                 }
             }
-            if (bond.a != bond.b)
+        }
+        for (int k = 0; k < 3; ++k)
+        {
+            if (!threeob_.empty())
+                g[k] *= units::kHartreePerBohrInEvPerAngstrom;
+            if (a != b)
             {
-                worker.forces[bond.a][k] += g[k];
-                worker.forces[bond.b][k] -= g[k];
+                worker.forces[a][k] += g[k];
+                worker.forces[b][k] -= g[k];
             }
         }
         add_virial(worker.virial, g, d);
@@ -393,7 +454,7 @@ void Dftb0Lattice::differentiate(std::vector<double>& fx, std::vector<double>& f
     virial_.fill(0.);
     for (const auto& worker : workers_)
     {
-        for (std::size_t a = 0; a < el_.size(); ++a)
+        for (std::size_t a = 0; a + 1 < offsets_.size(); ++a)
         {
             fx[a] += worker.forces[a][0];
             fy[a] += worker.forces[a][1];
@@ -404,12 +465,13 @@ void Dftb0Lattice::differentiate(std::vector<double>& fx, std::vector<double>& f
     }
 }
 
-double Dftb0Lattice::solve(const LaunchContext& ctx, double length, bool derivatives, std::vector<double>& charges,
-                           std::vector<double>& fx, std::vector<double>& fy, std::vector<double>& fz)
+double Dftb0Lattice::solve(const LaunchContext& ctx, double length, double frame_cutoff, bool derivatives,
+                           std::vector<double>& charges, std::vector<double>& fx, std::vector<double>& fy,
+                           std::vector<double>& fz)
 {
-    long double energy = assemble(ctx, length);
-    for (std::size_t a = 0; a < el_.size(); ++a)
-        charges[a] = el_[a]->n_val;
+    long double energy = assemble(ctx, length, frame_cutoff);
+    for (std::size_t a = 0; a + 1 < offsets_.size(); ++a)
+        charges[a] = threeob_.empty() ? el_[a]->n_val : threeob_[a]->n_val;
     for (std::size_t ik = 0; ik < points_.size(); ++ik)
     {
         if (real_phases(points_[ik]))
@@ -424,7 +486,9 @@ double Dftb0Lattice::solve(const LaunchContext& ctx, double length, bool derivat
     }
     cpu::electronic::BandEdges edges;
     edges.scan(bands_, occupied_);
-    if (!(edges.gap() > 1e-8 * units::kHartreeInEv))
+    // H, W, the band spectrum and repulsion stay in table units until publication.
+    const double ev = threeob_.empty() ? 1. : units::kHartreeInEv;
+    if (!(edges.gap() * ev > 1e-8 * units::kHartreeInEv))
         throw std::runtime_error("DFTB0: integer filling requires a global insulating gap");
     for (const auto& bond : bonds_)
     {
@@ -439,6 +503,6 @@ double Dftb0Lattice::solve(const LaunchContext& ctx, double length, bool derivat
         (derivatives && (!std::ranges::all_of(fx, finite) || !std::ranges::all_of(fy, finite) ||
                          !std::ranges::all_of(fz, finite) || !std::ranges::all_of(virial_, finite))))
         throw std::runtime_error("DFTB0: nonfinite lattice result");
-    return static_cast<double>(energy);
+    return static_cast<double>(energy) * ev;
 }
 } // namespace ATV::cpu::semiempirical::internal

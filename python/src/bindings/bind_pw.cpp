@@ -162,13 +162,9 @@ void validate_execution([[maybe_unused]] const Method& solver)
 #ifdef ATV_HAS_CUDA
     if constexpr (std::is_same_v<Method, ATV::cuda::pw::PW>)
     {
-#if CUDART_VERSION < 12040
-        throw std::invalid_argument("CudaPW requires CUDA 12.4 or later");
-#else
         if (solver.smearing() != Smearing::fermi_dirac && solver.smearing() != Smearing::none)
             throw std::invalid_argument("CudaPW requires resident SCF: use set_smearing with "
                                         "'none' or 'fermi_dirac'.");
-#endif
     }
 #endif
 }
@@ -303,6 +299,8 @@ void bind_method(nb::module_& m, const char* name)
                                      "for Perdew-Zunger correlation or xc='LSDA' for VWN5.";
     if constexpr (cpu)
     {
+        const std::string cpu_init_doc =
+            std::string(init_doc) + " xc='PW92' adds the original Perdew-Wang correlation to Slater exchange.";
         method
             .def(
                 "__init__",
@@ -313,7 +311,7 @@ void bind_method(nb::module_& m, const char* name)
                 },
                 nb::kw_only(), nb::arg("potentials"), nb::arg("ecut_ry"), nb::arg("xc") = "PBE",
                 nb::arg("dispersion") = nb::none(), nb::arg("rounded_pw92") = false, nb::arg("ecutrho_ry") = nb::none(),
-                init_doc)
+                cpu_init_doc.c_str())
             .def(
                 "__init__",
                 [](PW* self, std::vector<std::shared_ptr<const ATV::cpu::pw::PawPseudopotential>> potentials,

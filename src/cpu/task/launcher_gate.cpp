@@ -7,10 +7,11 @@
 // POSIX getpid: the launcher process model is Linux-only by charter.
 #include <unistd.h>
 
-#include <cstdio>
-#include <cstdlib>
-#include <mutex>
+#include <charconv>
+#include <stdexcept>
 #include <string>
+#include <string_view>
+#include <system_error>
 
 #ifdef ATV_HAS_MPI
 #include <mpi.h>
@@ -19,26 +20,19 @@
 namespace ATV::cpu::task
 {
 
-namespace
-{
-// fprintf, not ATV_WARN: this ctor is noexcept and the logger may allocate.
-std::once_flag g_inconsistent_host_warning;
-} // namespace
-
-LauncherGate::LauncherGate() noexcept
+LauncherGate::LauncherGate()
 {
     const char* marker = ATV::detail::environment("ATV_LAUNCHER");
     if (marker == nullptr)
         return; // plain `python atv.py` — one getenv, nothing else.
 
-    long pid = -1;
-    try
+    const std::string_view text(marker);
+    long pid = 0;
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), pid);
+    if (error != std::errc{} || end != text.data() + text.size())
     {
-        pid = std::stol(marker);
-    }
-    catch (...)
-    {
-        return; // malformed marker: not ours, silently inactive
+        throw std::invalid_argument("ATV_LAUNCHER must hold the process id of the launcher, got '" + std::string(text) +
+                                    "'");
     }
     if (pid != static_cast<long>(::getpid()))
         return; // inherited by a child process — silently inactive
@@ -47,24 +41,12 @@ LauncherGate::LauncherGate() noexcept
     int inited = 0;
     MPI_Initialized(&inited);
     if (!inited)
-    {
-        std::call_once(g_inconsistent_host_warning, [] {
-            std::fprintf(stderr, "[atomiverse] warning: ATV_LAUNCHER marker matches "
-                                 "this process but MPI is not initialized — "
-                                 "dispatch disabled, running serially\n");
-        });
-        return;
-    }
+        throw std::runtime_error("ATV_LAUNCHER names this process, but MPI is not initialized");
     int world = 1;
     MPI_Comm_size(MPI_COMM_WORLD, &world);
     active_ = world > 1;
 #else
-    // Non-MPI build: the launcher cannot exist; own-PID marker is the
-    // same inconsistent-host shape.
-    std::call_once(g_inconsistent_host_warning, [] {
-        std::fprintf(stderr, "[atomiverse] warning: ATV_LAUNCHER marker set but "
-                             "this build has no MPI — dispatch disabled\n");
-    });
+    throw std::runtime_error("ATV_LAUNCHER names this process, but this build has no MPI");
 #endif
 }
 

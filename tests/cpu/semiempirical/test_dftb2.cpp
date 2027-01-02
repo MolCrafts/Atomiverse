@@ -11,6 +11,7 @@
 #include <optional>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -22,6 +23,10 @@
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_spin_constants.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
+#ifdef ATV_HAS_EVALUATE
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#endif
 
 #include "cpu/semiempirical/dftb2_helpers.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
@@ -57,7 +62,7 @@ TEST(DFTB2, ConstructorRejectsUnsupportedThreeObSystem)
     EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::lattice, 0, 1, 300), std::invalid_argument);
     EXPECT_NO_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, 1));
     EXPECT_NO_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, -1));
-    EXPECT_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, 0, 3), std::invalid_argument);
+    EXPECT_NO_THROW(DFTB2(DftbSkSet::ThreeOb, DftbBoundary::cluster, 0, 3));
 }
 
 TEST(DFTB2, ConstructorRejectsMultiplicityBelowOne)
@@ -69,7 +74,7 @@ TEST(DFTB2, ConstructorRejectsInvalidElectronicTemperature)
 {
     for (double temperature : {-1., std::numeric_limits<double>::infinity(), std::numeric_limits<double>::quiet_NaN()})
         EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 1, temperature), std::invalid_argument);
-    EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 3, 300), std::invalid_argument);
+    EXPECT_NO_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 3, 300));
     EXPECT_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 3, 300), std::invalid_argument);
     EXPECT_NO_THROW(DFTB2(DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 1, 300));
 }
@@ -112,6 +117,95 @@ TEST(DFTB2, SetSpinTakesEffectOnAPreparedMethod)
     EXPECT_GT(std::abs(d.last_energy() - pbe), 1e-6);
 }
 
+TEST(DFTB2, LastElectronCountIncludesBothSpinsWithoutOrbitalOccupations)
+{
+    // DFTB+ 26.1, mio-1-1 and 3ob-3-1, 0 K, collinear PBE spin, distances in A.
+    // dftbp_get_ref_charges gives H=1, N=5, O=6 e. Subtract the molecular charge.
+    for (auto sk : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        SCOPED_TRACE(sk == DftbSkSet::MioSketch ? "mio" : "3ob");
+        for (int z : {7, 8})
+        {
+            SCOPED_TRACE(z);
+            auto frame = qm::make_o2(z == 7 ? 1.15 : 1.21);
+            frame.span(kAtom_atomic_number)[0] = z;
+            DFTB2 method{sk, DftbBoundary::cluster, 0, z == 7 ? 2 : 3};
+            method.set_spin(basis_data::kDftbSpinConstantsPbeHa);
+            method.set_convergence(1e-10);
+            method.set_max_iter(300);
+            method.calc_energy(frame);
+            EXPECT_TRUE(method.last_occupations().empty());
+            EXPECT_NEAR(method.last_electron_count(), z == 7 ? 11. : 12., 1e-10);
+        }
+    }
+}
+
+TEST(DFTB2, LastElectronCountClearsAfterFailedDoubletEvaluation)
+{
+    // DFTB+ 26.1, H2+ doublet at 1.06 A, 0 K. Two H reference charges of 1 e minus 1 e.
+    for (auto sk : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        SCOPED_TRACE(sk == DftbSkSet::MioSketch ? "mio" : "3ob");
+        auto frame = qm::make_h2(1.06);
+        DFTB2 ion{sk, DftbBoundary::cluster, 1, 2};
+        ion.set_spin(basis_data::kDftbSpinConstantsPbeHa, true);
+        EXPECT_EQ(ion.last_electron_count(), 0.);
+        ion.calc_forces(frame);
+        EXPECT_TRUE(ion.last_occupations().empty());
+        EXPECT_NEAR(ion.last_electron_count(), 1., 1e-10);
+        frame.span(kAtom_atomic_number)[0] = 8; // OH+ cannot be a doublet.
+        EXPECT_THROW(ion.calc_forces(frame), std::runtime_error);
+        EXPECT_EQ(ion.last_electron_count(), 0.);
+    }
+}
+
+#ifdef ATV_HAS_EVALUATE
+TEST(DFTB2, LastElectronCountClearsWhenMountedEvaluationRejectsSpecies)
+{
+    // DFTB+ 26.1, mio-1-1 and 3ob-3-1, H2 at 1.06 A. Each H contributes 1 e
+    // to dftbp_get_ref_charges. Subtract 1 e for the doublet cation.
+    for (auto sk : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        SCOPED_TRACE(sk == DftbSkSet::MioSketch ? "mio" : "3ob");
+        for (auto [charge, temperature] : {std::pair{0, 0.}, {0, 300.}, {1, 0.}})
+        {
+            SCOPED_TRACE(charge);
+            SCOPED_TRACE(temperature);
+            DFTB2 method{sk, DftbBoundary::cluster, charge, charge + 1, temperature};
+            if (charge)
+            {
+                auto spin = basis_data::kDftbSpinConstantsPbeHa;
+                std::erase_if(spin, [](const auto& row) { return row.z == 7; });
+                method.set_spin(std::move(spin), true);
+            }
+            auto evaluate = [&](int z) {
+                auto frame = qm::make_h2(1.06);
+                frame.span(kAtom_atomic_number)[1] = z;
+                cpu::Evaluate driver;
+                driver.set_units("metal");
+                if (charge && sk == DftbSkSet::ThreeOb)
+                    driver.set_neighbor(cpu::NeighborList<>{5., 0.2});
+                driver.set_evaluator_ref(method);
+                driver.run(frame);
+            };
+            evaluate(1);
+            EXPECT_NEAR(method.last_electron_count(), 2. - charge, 1e-10);
+            // Switching H to O changes the electron parity at fixed multiplicity.
+            qm::expect_throw_has<std::runtime_error>([&] { evaluate(8); }, {"multiplicity"});
+            EXPECT_EQ(method.last_electron_count(), 0.);
+            evaluate(1);
+            EXPECT_NEAR(method.last_electron_count(), 2. - charge, 1e-10);
+            if (charge)
+            {
+                // NH+ has the right parity but lacks nitrogen spin constants.
+                qm::expect_throw_has<std::invalid_argument>([&] { evaluate(7); }, {"Z=7"});
+                EXPECT_EQ(method.last_electron_count(), 0.);
+            }
+        }
+    }
+}
+#endif
+
 TEST(DFTB2, SetKPointsRejectsEmptyAxisAndClusterMesh)
 {
     DFTB2 lattice{DftbSkSet::MioSketch};
@@ -120,7 +214,7 @@ TEST(DFTB2, SetKPointsRejectsEmptyAxisAndClusterMesh)
     DFTB2 cluster{DftbSkSet::MioSketch, DftbBoundary::cluster};
     EXPECT_THROW(cluster.set_k_points({.mesh = {1, 2, 1}}), std::invalid_argument);
     EXPECT_THROW(cluster.set_k_points({.offsets = std::array{1, 0, 0}}), std::invalid_argument);
-    DFTB2 threeob{DftbSkSet::ThreeOb};
+    DFTB2 threeob{DftbSkSet::ThreeOb, DftbBoundary::cluster};
     EXPECT_THROW(threeob.set_k_points({.mesh = {2, 1, 1}}), std::invalid_argument);
     EXPECT_THROW(threeob.set_k_points({.offsets = std::array{0, 0, 1}}), std::invalid_argument);
 }
@@ -186,6 +280,47 @@ TEST(DFTB2, RunRejectsOpenShellWithoutSpinConstants)
     DFTB2 d{DftbSkSet::MioSketch, DftbBoundary::cluster, /*charge=*/0, /*multiplicity=*/3};
     qm::expect_throw_has<std::invalid_argument>([&] { d.calc_energy(f); },
                                                 {"spin constants", "set_spin(basis_data::kDftbSpinConstantsPbeHa)"});
+}
+
+TEST(DFTB2, LastElectronCountSurvivesSuccessfulPreparationWithoutEvaluation)
+{
+    // Preparing the same H2 frame does not replace the converged Gamma density.
+    // DFTB+ 26.1, mio-1-1 and 3ob-3-1, 0 K, 0.74 A, dftbp_get_ref_charges: 1 e per H.
+    auto frame = qm::make_h2();
+    cpu::Context context;
+    Plan<cpu::Component> outer;
+    cpu::Runtime runtime;
+    runtime.init();
+    runtime.load(outer);
+    runtime.set_frame(frame);
+    runtime.build_components();
+    for (auto sk : {DftbSkSet::MioSketch, DftbSkSet::ThreeOb})
+    {
+        SCOPED_TRACE(sk == DftbSkSet::MioSketch ? "mio" : "3ob");
+        auto method = qm::one_cycle(DFTB2{sk});
+        auto check_density = [&](const char* stage) {
+            SCOPED_TRACE(stage);
+            ASSERT_EQ(method.last_occupations().size(), 2u);
+            EXPECT_EQ(method.last_occupations().front(), 2.);
+            EXPECT_NEAR(method.last_electron_count(), 2., 1e-10);
+        };
+        method.calc_energy(frame);
+        check_density("calc_energy");
+        method.prepare({context, frame});
+        check_density("prepare");
+
+        method.calc_energy(frame);
+        method.build_on(runtime);
+        check_density("build_on");
+        method.destroy_on(runtime);
+        if (sk == DftbSkSet::ThreeOb)
+        {
+            method.calc_energy(frame);
+            method.as_neighbor_consumer()->prepare_neighbor_cell(frame);
+            check_density("prepare_neighbor_cell");
+        }
+    }
+    runtime.destroy_components();
 }
 
 TEST(DFTB2, BuildOnReservesAtomicSpinStorageForResolvedShells)
@@ -294,7 +429,7 @@ TEST(DFTB2, ConstructorMovesParameters)
     original.set_convergence(1e-9);
     const DFTB2 moved{std::move(original)};
     ASSERT_TRUE(moved.dispersion());
-    EXPECT_TRUE(moved.dispersion()->three_body);
+    EXPECT_TRUE(std::get<DftbD3>(*moved.dispersion()).three_body);
     EXPECT_EQ(moved.k_points().mesh[0], 2);
     EXPECT_EQ(moved.multiplicity(), 3);
     EXPECT_FALSE(moved.spin_w_ha().empty());

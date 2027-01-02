@@ -13,8 +13,10 @@ class Dftb3KMesh
 {
   public:
     using Image = std::array<int, 3>;
-    using Block = std::array<double, 16>;
+    using Block = std::array<double, 81>;
     Dftb3KMesh(int n, int occupied, const std::vector<cpu::electronic::KPoint>& points, const Box& box, double reach);
+    [[nodiscard]] bool fits(int n, int occupied, const Box& box, double reach) const;
+    [[nodiscard]] double eigenvalue_sum() const;
     void reset(const linalg::RealMatrix& onsite);
     void add_block(Image image, int a, int b, int na, int nb, const linalg::RealMatrix& h, const linalg::RealMatrix& s);
     void factor();

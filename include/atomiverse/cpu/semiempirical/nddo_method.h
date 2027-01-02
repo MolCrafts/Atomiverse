@@ -148,6 +148,8 @@ class NddoMethod : public cpu::Driver<ATV::nddo::Phase>,
     void validate_components() const override {}
 
   private:
+    /// Solve and publish in electronic units before accepting the density.
+    void publish_native_(NDDOSolver& solver, cpu::Frame& frame, bool forces_requested, bool accumulate);
     int iterations_ = 0;
     /// Last total energy and heat of formation [eV].
     double energy_ = 0, heat_of_formation_ = 0;

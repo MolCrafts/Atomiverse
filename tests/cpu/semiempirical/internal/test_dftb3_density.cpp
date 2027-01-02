@@ -1,153 +1,18 @@
 /// @file tests/cpu/semiempirical/internal/test_dftb3_density.cpp
-/// @brief Periodic 3ob density and forces at fixed reference charges.
+/// @brief Periodic 3ob density and forces for different k-point quadratures.
+/// See test_dftb3_density_ions.cpp for molecular charges, test_dftb3_density_stress.cpp
+/// for cell stress and test_dftb3_density_third_order.cpp for the cubic energy.
 
-#include <algorithm>
-#include <array>
 #include <cmath>
-#include <functional>
-#include <optional>
 #include <string_view>
-#include <vector>
 
 #include <gtest/gtest.h>
 
-#include "atomiverse/cpu/frame/frame.h"
-#include "atomiverse/cpu/neighbor/frame_pairs.h"
-#include "atomiverse/cpu/neighbor/neighbor_list.h"
-#include "atomiverse/cpu/semiempirical/basis_data/dftb_3ob_hubbard_derivs.h"
-#include "atomiverse/cpu/semiempirical/dftb3.h"
-#include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
-#include "atomiverse/cpu/semiempirical/internal/dftb3_density.h"
-#include "atomiverse/cpu/units/frame.h"
-
-#include "cpu/semiempirical/qm_molecule_helpers.h"
-#include "support/reference.h"
+#include "cpu/semiempirical/internal/dftb3_density_helpers.h"
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
-
-namespace qm = atv_test::semiempirical;
-
-namespace
-{
-// DFTB+ 26.1 results.tag, neutral periodic 3ob-3-1 at 0 K, H(s), C/O(sp).
-// ThirdOrderFull, Damping exponent 4, HubbardDerivs H -0.1857, C -0.1492, O -0.1575.
-// Atomic SCC, SCCTolerance 1e-10, MaxSCCIterations 200, EwaldTolerance 1e-13.
-// Coordinates and lattice in Å times 1.8897261245650618 for Bohr input.
-// mermin_energy, gross_atomic_charges and forces in eV, e and eV/Å (27.211386245988 eV/Ha).
-struct KMeshResult
-{
-    double energy;
-    std::vector<double> charges;
-    std::vector<std::array<double, 3>> forces;
-
-    void read(atv_test::Reference& in) { in(energy, charges, forces); }
-
-    void expect_energy_and_charges(const cpu::Frame& frame) const
-    {
-        EXPECT_NEAR(frame.meta.get(kEnergy), energy, 1e-5);
-        ASSERT_EQ(charges.size(), static_cast<std::size_t>(frame.nlocal()));
-        double total = 0.;
-        for (std::size_t i = 0; i < charges.size(); ++i)
-        {
-            const double charge = frame.span(kAtom_charge)[i];
-            EXPECT_NEAR(charge, charges[i], 1e-5) << "atom " << i;
-            total += charge;
-        }
-        EXPECT_LT(std::abs(total), 1e-9);
-    }
-
-    void expect_forces(const cpu::Frame& frame) const
-    {
-        ASSERT_EQ(forces.size(), static_cast<std::size_t>(frame.nlocal()));
-        std::size_t axis = 0;
-        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
-        {
-            double total = 0.;
-            for (std::size_t i = 0; i < forces.size(); ++i)
-            {
-                const double force = frame.span(key)[i];
-                EXPECT_NEAR(force, forces[i][axis], 1e-4) << "atom " << i << ", axis " << axis;
-                total += force;
-            }
-            EXPECT_NEAR(total, 0., 1e-9);
-            ++axis;
-        }
-    }
-};
-
-struct KMeshPins
-{
-    KMeshResult gamma, full, even, weighted;
-    void read(atv_test::Reference& in) { in(gamma, full, even, weighted); }
-};
-
-const auto& kmesh_pins()
-{
-    // Water then diamond. Time reversal gives the same reference as the full odd mesh.
-    static const auto pins = atv_test::Reference::load<std::array<KMeshPins, 2>>("dftb3_kmesh");
-    return pins;
-}
-
-cpu::Frame periodic_water()
-{
-    auto frame = qm::make_water();
-    units::annotate(frame, "electronic");
-    auto cell = Mat3::diagonal(4.8, 4.9, 5.1);
-    cell(0, 1) = .41;
-    cell(0, 2) = -.27;
-    cell(1, 2) = .31;
-    frame.box = cpu::Box(cell);
-    constexpr double xyz[3][3] = {{.25, .35, .45}, {1.23, .37, .42}, {-.01, 1.31, .57}};
-    for (int i = 0; i < 3; ++i)
-    {
-        frame.span(kAtom_x)[i] = xyz[i][0];
-        frame.span(kAtom_y)[i] = xyz[i][1];
-        frame.span(kAtom_z)[i] = xyz[i][2];
-    }
-    return frame;
-}
-
-// One application of the charge map at the external fixed point. No mixer
-// or SCC driver participates. Contract the resulting density and output
-// populations, so a wrong update cannot pass by echoing the input charges.
-void update_density(cpu::Frame& frame, const DFTB3::Sampling& sampling, const KMeshResult& expected,
-                    bool want_forces = true, const units::UnitSystem* run = nullptr)
-{
-    ASSERT_EQ(expected.charges.size(), static_cast<std::size_t>(frame.nlocal()));
-    DFTB3 method{DftbSkSet::ThreeOb, DftbBoundary::lattice};
-    method.set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa);
-    method.set_k_points(sampling);
-    cpu::semiempirical::internal::Dftb3Density density(frame, method, want_forces);
-    std::optional<cpu::NeighborList<>> neighbor;
-    std::optional<cpu::FramePairs> pairs;
-    std::optional<cpu::semiempirical::internal::DftbImages> rows;
-    if (method.as_neighbor_consumer())
-    {
-        const double reach = method.neighbor_cutoff() / density.angstrom_per_length();
-        if (run)
-        {
-            neighbor.emplace(run->length_from_angstrom(method.neighbor_cutoff()), .3);
-            pairs.emplace(frame, *neighbor);
-        }
-        else
-        {
-            pairs.emplace(frame, reach, cpu::NeighborListMode::Full);
-        }
-        rows.emplace(pairs->context(), reach, density.angstrom_per_length() * units::kAngstromInBohr);
-    }
-    const auto* images = rows ? &*rows : nullptr;
-    const double repulsion = density.prepare_geometry(frame, method, basis_data::k3obHubbardDerivsHa, images);
-    std::vector<double> input(expected.charges.size());
-    std::vector<double> output(input.size());
-    std::ranges::transform(expected.charges, input.begin(), std::negate{});
-    density.shift(input);
-    density.diagonalize();
-    EXPECT_LT(density.populations(input, output), 1e-5);
-    frame.meta.get(kEnergy) = density.frame_energy(density.energy_ev(output, repulsion).total);
-    density.publish(frame, output, want_forces, run != nullptr, images);
-}
-} // namespace
+using namespace atv_test::semiempirical::dftb3;
 
 TEST(Dftb3Density, PopulationsMatchPeriodicKPointQuadratures)
 {
@@ -172,7 +37,7 @@ TEST(Dftb3Density, PopulationsMatchPeriodicKPointQuadratures)
     }
     const auto check_cell = [](const cpu::Frame& cell, const KMeshPins& pins) {
         SCOPED_TRACE(cell.nlocal());
-        const auto check = [&](std::string_view name, const DFTB3::Sampling& sampling, const KMeshResult& expected) {
+        const auto check = [&](std::string_view name, const DFTB3::Sampling& sampling, const DensityResult& expected) {
             SCOPED_TRACE(name);
             auto frame = cell;
             update_density(frame, sampling, expected);
@@ -191,43 +56,4 @@ TEST(Dftb3Density, PopulationsMatchPeriodicKPointQuadratures)
     };
     check_cell(periodic_water(), kmesh_pins()[0]);
     check_cell(diamond, kmesh_pins()[1]);
-}
-
-TEST(Dftb3Density, PublishPreservesForcesAcrossCellBoundaries)
-{
-    const auto& expected = kmesh_pins()[0].full;
-    for (bool oxygen_only : {true, false})
-    {
-        SCOPED_TRACE(oxygen_only);
-        auto frame = periodic_water();
-        for (int i = 0; i < (oxygen_only ? 1 : frame.nlocal()); ++i)
-        {
-            frame.span(kAtom_x)[i] += oxygen_only ? .41 : 4.75;
-            frame.span(kAtom_y)[i] += oxygen_only ? 4.9 : -.8;
-            frame.span(kAtom_z)[i] += oxygen_only ? 0. : 5.03;
-        }
-        update_density(frame, electronic::MonkhorstPack{{3, 1, 1}}, expected);
-        expected.expect_forces(frame);
-        for (int i = 0; i < frame.nlocal(); ++i)
-            frame.span(kAtom_fx)[i] = 42.;
-        update_density(frame, electronic::MonkhorstPack{{3, 1, 1}}, expected, false);
-        for (int i = 0; i < frame.nlocal(); ++i)
-            EXPECT_EQ(frame.span(kAtom_fx)[i], 42.);
-        expected.expect_energy_and_charges(frame);
-    }
-}
-
-TEST(Dftb3Density, PublishUsesFullImageRowsInFrameUnits)
-{
-    const auto& expected = kmesh_pins()[0].full;
-    for (std::string_view style : {"metal", "electron"})
-    {
-        SCOPED_TRACE(style);
-        auto frame = units::convert(periodic_water(), style);
-        const auto run = units::from_style(style);
-        update_density(frame, electronic::MonkhorstPack{{3, 1, 1}}, expected, true, &run);
-        const auto result = units::convert(frame, "electronic");
-        expected.expect_energy_and_charges(result);
-        expected.expect_forces(result);
-    }
 }

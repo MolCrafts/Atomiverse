@@ -9463,7 +9463,7 @@ pw.set_smearing("gaussian", width_ry=0.01)
 pw.set_extra_bands(8)  # empty states above E_F for the μ search
 ```
 
-The plane-wave `xc` names are `"LSDA"`, `"PZ81"`,
+The plane-wave `xc` names are `"LSDA"`, `"PZ81"`, `"PW92"` (CPU, with Slater exchange),
 `"PBE"` (default), `"PBEsol"`, `"RevPBE"`, `"RPBE"`, `"PW86PBE"`, `"BLYP"`,
 `"OptB88VdW"`, `"B3LYP"`, `"PBE0"`, `"B2PLYP"`, `"CAMB3LYP"`, `"PADE"`. There is no fallback — an
 unknown name raises `ValueError` listing them.

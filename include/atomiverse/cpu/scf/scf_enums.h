@@ -35,8 +35,10 @@ enum class SpinType
 
 /// @brief SCF initial-guess flavor.
 ///
+/// - `Auto`:    `MINAO` where it can start the calculation, `Hcore` elsewhere.
 /// - `Hcore`:   diagonalize the bare core Hamiltonian (worst quality).
-/// - `MINAO`: project MINAO atomic fragment densities (default).
+/// - `MINAO`:   project MINAO atomic fragment densities. All-electron, H
+///              through Cl; anything else is refused.
 /// - `Hueckel`: diagonalize the extended-Hückel Fock built from the static
 ///              VSIP table (`internal::HueckelGuess`); Lehtola,
 ///              JCTC 15, 1593 (2019), DOI 10.1021/acs.jctc.8b01089.
@@ -45,6 +47,7 @@ enum class SpinType
 ///              same reference.
 enum class InitGuess
 {
+    Auto,
     Hcore,
     MINAO,
     Hueckel,

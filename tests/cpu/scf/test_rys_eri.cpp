@@ -42,9 +42,11 @@
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/cart.h"
 #include "atomiverse/cpu/scf/internal/integrals.h"
+#include "atomiverse/cpu/scf/internal/rys_eri_derivatives.h"
 #include "atomiverse/cpu/scf/internal/shell_pair.h"
 #include "atomiverse/cpu/scf/native_integrals.h"
 #include "atomiverse/cpu/scf/rys_eri.h"
+#include "support/reference.h"
 
 #include <omp.h>
 
@@ -889,14 +891,14 @@ TEST(RysEri, RysEriBlockFourCenterGQuartet)
     EXPECT_NEAR(buf.back(), 1.47170156351025, 1e-12);
 }
 
-TEST(RysEri, RysEriBlockRejectsOrbitalH)
+TEST(RysEri, RysEriBlockRejectsOrbitalI)
 {
     const double c0[3] = {};
     PrimBlock s(0, 0.9, c0);
     auto h = s.blk;
-    h.l = 5;
-    h.n_cart = 21;
-    double buf[21] = {};
+    h.l = 6;
+    h.n_cart = 28;
+    double buf[28] = {};
     EXPECT_THROW(native::rys_eri_block(h, s.blk, s.blk, s.blk, buf), std::invalid_argument);
 }
 
@@ -1175,6 +1177,15 @@ TEST(RysEri, RysEriErfBlockDerivMatchesFiniteDifference)
     }
 }
 
+TEST(RysEri, RysEriBlockDerivRejectsInvalidCenter)
+{
+    const double xyz[3] = {};
+    PrimBlock s(0, 0.9, xyz);
+    double result[3] = {};
+    for (int center : {-1, 4})
+        EXPECT_THROW(native::rys_eri_block_deriv(s.blk, s.blk, s.blk, s.blk, center, result), std::invalid_argument);
+}
+
 TEST(RysEri, RysEriErfBlockDerivRejectsInvalidParameters)
 {
     const double alpha = 1.0;
@@ -1283,6 +1294,146 @@ void check(bool spherical)
 } // namespace
 
 } // namespace erf_pins_test
+
+namespace
+{
+// PySCF 2.15.1, four H sites in Bohr, g = [(0.85,0.75),(0.35,0.25)],
+// h = [(0.9,0.7),(0.4,0.3)]. Coefficients below include radial and
+// contraction normalization from Mole._libcint_ctr_coeff. Reference rows
+// are hhhh, hhhg, ghgh at AO (2,4,7,3), first Cartesian then spherical.
+// Columns are int2e and -int2e_ip1 (xyz per site permuted into slot one).
+// Each Cartesian slot is divided by sqrt(int1e_ovlp[ii]).
+struct HQuartet
+{
+    native::ShellBlock shells[4]{};
+    std::size_t size = 1;
+    std::vector<std::pair<int, double>> projection[2];
+
+    explicit HQuartet(int row)
+    {
+        static constexpr double centers[][3] = {{0, 0, 0}, {0.2, -0.6, 0.8}, {-0.7, 0.3, 0.1}, {0.1, 0.5, 0.7}};
+        static constexpr double alpha[][2] = {{0.85, 0.35}, {0.9, 0.4}};
+        static constexpr double coeff[][2] = {{0.685407966460612, 0.019911912237443756},
+                                              {0.43270997263419675, 0.013293120308116227}};
+        constexpr int angular[][4] = {{5, 5, 5, 5}, {5, 5, 5, 4}, {4, 5, 4, 5}};
+        constexpr int index[] = {2, 4, 7, 3};
+        const internal::CartToSph transform;
+        projection[0].emplace_back(0, 1.);
+        projection[1].emplace_back(0, 1.);
+        for (int slot = 0; slot < 4; ++slot)
+        {
+            const int l = angular[row][slot];
+            const int n = n_cart_of(l);
+            auto& shell = shells[slot];
+            shell = {2, alpha[l - 4], coeff[l - 4], {}, l, n, 0};
+            std::copy_n(centers[slot], 3, shell.center);
+            size *= n;
+            double overlap[kMaxNCart * kMaxNCart]{};
+            native::overlap_block(shell, shell, overlap);
+            auto& [offset, scale] = projection[0].front();
+            offset = n * offset + index[slot];
+            scale /= std::sqrt(overlap[static_cast<std::size_t>(index[slot]) * (n + 1)]);
+            const auto& matrix = transform.matrix(l);
+            std::vector<std::pair<int, double>> next;
+            for (const auto& [start, weight] : projection[1])
+            {
+                for (int i = 0; i < n; ++i)
+                {
+                    const double w = matrix(i, index[slot]);
+                    if (w != 0.)
+                        next.emplace_back(start * n + i, weight * w);
+                }
+            }
+            projection[1] = std::move(next);
+        }
+    }
+
+    void check(const double* data, int row, int column, double initial = 0.) const
+    {
+        static const auto pins = atv_test::Reference::load<xt::xtensor<double, 2>>("rys_h");
+        for (int pure = 0; pure < 2; ++pure)
+        {
+            double value = 0.;
+            for (const auto& [offset, weight] : projection[pure])
+                value += weight * (data[offset] - initial);
+            EXPECT_NEAR(value, pins(3 * pure + row, column), 1e-9) << row << " " << column << " pure=" << pure;
+        }
+    }
+};
+} // namespace
+
+TEST(RysEri, RysEriBlockAccumulatesContractedH)
+{
+    for (int row = 0; row < 3; ++row)
+    {
+        const HQuartet q(row);
+        const auto& [a, b, c, d] = q.shells;
+        std::vector<double> block(q.size, 0.25);
+        native::rys_eri_block(a, b, c, d, block.data());
+        q.check(block.data(), row, 0, 0.25);
+    }
+}
+
+TEST(RysEri, RysEriBlockDerivDisplacedH)
+{
+    // PySCF 2.15.1, same contracted h shells with the ket displaced by
+    // 4 Bohr along x. Raw Cartesian -int2e_ip1[:,0,0,0,0] for (xxxxx)^4.
+    HQuartet q(0);
+    auto& [a, b, c, d] = q.shells;
+    c.center[0] += 4.0;
+    d.center[0] += 4.0;
+    std::vector<double> block(3 * q.size);
+    native::rys_eri_block_deriv(a, b, c, d, 0, block.data());
+    constexpr double pin[] = {0.055822796977590475, -0.06834013999077965, 0.1170415653569806};
+    for (int axis = 0; axis < 3; ++axis)
+        EXPECT_NEAR(block[axis * q.size], pin[axis], 1e-9);
+}
+
+TEST(RysEri, RysEriBlockDerivCoincidentHVanishingByParity)
+{
+    // The derivative adds one odd power to the even total degree.
+    const HQuartet q(0);
+    const auto& h = q.shells[0];
+    std::vector<double> block(3 * q.size);
+    native::rys_eri_block_deriv(h, h, h, h, 0, block.data());
+    for (double value : block)
+        EXPECT_NEAR(value, 0.0, 1e-9);
+}
+
+TEST(RysEri, RysEriBlockDerivContractedH)
+{
+    for (int row = 0; row < 3; ++row)
+    {
+        const HQuartet q(row);
+        const auto& [a, b, c, d] = q.shells;
+        for (int center = 0; center < 4; ++center)
+        {
+            std::vector<double> block(3 * q.size, 0.125);
+            native::rys_eri_block_deriv(a, b, c, d, center, block.data());
+            for (int axis = 0; axis < 3; ++axis)
+                q.check(block.data() + axis * q.size, row, 1 + 3 * center + axis, 0.125);
+        }
+    }
+}
+
+TEST(RysDerivativePairs, AccumulateAbcContractedH)
+{
+    for (int row = 0; row < 3; ++row)
+    {
+        const HQuartet q(row);
+        ShellBlockPairList list;
+        list.blocks.assign(std::begin(q.shells), std::end(q.shells));
+        list.pairs = {{0, 1, 0.}, {2, 3, 0.}};
+        const std::size_t stride = 3 * q.size;
+        std::vector<double> block(4 * stride);
+        native::internal::RysDerivativePairs(list).accumulate_abc(0, 1, block.data(), block.data() + stride,
+                                                                  block.data() + 2 * stride);
+        for (std::size_t i = 0; i < stride; ++i)
+            block[3 * stride + i] = -block[i] - block[stride + i] - block[2 * stride + i];
+        for (int col = 0; col < 12; ++col)
+            q.check(block.data() + col * q.size, row, 1 + col);
+    }
+}
 
 TEST(RysEri, ErfBlockRejectsInvalidOmega)
 {

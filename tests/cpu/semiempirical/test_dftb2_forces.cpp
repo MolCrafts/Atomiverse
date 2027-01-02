@@ -1,5 +1,5 @@
 /// @file tests/cpu/semiempirical/test_dftb2_forces.cpp
-/// @brief Unit tests of the analytic gradient and stress of DFTB2 (src/cpu/semiempirical/dftb2_forces.cpp).
+/// @brief Unit tests of the analytic gradient and stress of DFTB2 (src/cpu/semiempirical/dftb2_pairs.h).
 
 #include <array>
 #include <cmath>

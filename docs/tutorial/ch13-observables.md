@@ -352,7 +352,7 @@ sim.set_observer_ref(rdf);   // borrow: rdf must outlive sim
 sim.build();
 sim.run(frame, 1'000'000);
 sim.shutdown();              // ends the trajectory and finalizes the observers
-// rdf.bin_centers() is r (Å), rdf.gr() is g(r)
+// rdf.bin_centers() is r (Å), rdf.gr() is g(r); before shutdown() both raise an error
 // cpu::rdf_write_curve("rdf.dat", rdf.bin_centers(), rdf.gr()) writes them
 ```
 
@@ -387,11 +387,11 @@ constructor argument `window` (default 256, at least 1) is the largest lag of
 the curve and of the fit; it also bounds the observer's memory to
 O(`window` · n_atoms), so arbitrarily long runs stream at constant footprint.
 The run must capture at least `window + 1` frames: molpy refuses a lag with no
-time origin instead of clamping it, and the observer then logs a warning and
-has no result (`curve()` stays empty, `diffusion()` stays `NaN`). Positions
+time origin instead of clamping it, and `curve()` and `diffusion()` then raise
+an error with the reason. Positions
 must be continuous across the periodic boundary — the cell travels with every
-frame, and molpy refuses (and the observer counts and reports) a frame whose
-step from the previous one exceeds half the cell height.
+frame, and a frame whose step from the previous one exceeds half the cell
+height stops the run with an error.
 Convert to laboratory units with $1\ \text{Å}^2/\text{ps} = 10^{-4}\ \text{cm}^2/\text{s}$.
 
 ### Transport, Green-Kubo route: `ATV::VACF`
@@ -415,7 +415,7 @@ const std::vector<double>& c = vacf.curve();   // VACF(t), c[0] == ⟨δv_d²⟩
 
 `resolution` bounds both the max lag of the curve and the observer's memory
 (O(`resolution` · n_atoms)); the run must capture at least `resolution + 1`
-frames, or the observer warns and has no result.
+frames, or `curve()` raises an error.
 
 The VACF requires a constant atom count over the captured window (single rank,
 no domain migration). Its running time-integral is the Green-Kubo diffusion
@@ -454,7 +454,7 @@ check that the observers reproduce those results:
 - **MSD** ([`test_msd.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/observe/test_msd.cpp))
   — atoms that move by a fixed step per frame have a curve proportional to
   $t^2$. The curve and the Einstein slope match the closed form to 1e-9. A run
-  that is too short gives no result.
+  that is too short gives an error instead of a curve.
 - **VACF** ([`test_vacf.cpp`](https://github.com/MolCrafts/Atomiverse/blob/master/tests/cpu/observe/test_vacf.cpp))
   — velocities that change sign every frame give a curve computed by hand, matched
   to 1e-12.

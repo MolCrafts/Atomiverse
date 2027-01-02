@@ -89,3 +89,105 @@ def test_gfn2_spin_scale():
     np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
     # GFN2.CalcForcesMatchesSpinPolarizedMolecules pins this energy in eV.
     assert frame.meta["energy"] == pytest.approx(-215.3911930026614, abs=1e-4, rel=0)
+
+
+def test_gfn2_set_spin_polarization():
+    method = atv.semiempirical.GFN2(multiplicity=2)
+    method.set_spin_polarization(scale=1.0)
+    frame = _frame([1], [[0, 0, 0]])
+    assert method.calc_forces(frame).shape == (1, 3)
+    assert method.last_energy() == frame.meta["energy"]
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    with pytest.raises(ValueError, match="finite"):
+        method.set_spin_polarization(np.nan)
+    assert method.spin_scale == 1.0
+    assert method.last_energy() == frame.meta["energy"]
+    method.set_spin_polarization(0.0)
+    assert method.multiplicity == 2
+    assert method.spin_scale == 0.0
+    assert np.isnan(method.last_energy())
+
+
+@pytest.mark.parametrize("origin", [0.0, 5.0, 14.0, -8.0])
+@pytest.mark.parametrize("cutoff", [0.1, np.nextafter(0.1, 0.0), 0.09999999999999995])
+def test_gfn2_cutoff_uses_input_displacement_on_repeated_passes(origin, cutoff):
+    frame = _frame([1, 1], [[origin, 0, 0], [origin + 1, 0, 0]])
+    method = atv.semiempirical.GFN2()
+    driver = atv.Evaluate(units="nano")
+    driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.03))
+    driver.set_evaluator(method)
+    for _ in range(2):
+        if cutoff < 0.1:
+            with pytest.raises(RuntimeError, match="unwrapped molecule"):
+                driver.run(frame)
+            assert method.last_scc_iterations() == 0
+        else:
+            driver.run(frame)
+            assert method.last_scc_iterations() > 0
+        np.testing.assert_array_equal(frame["atoms"]["x"], [origin, origin + 1])
+
+
+@pytest.mark.parametrize("stretched", [0.51, 0.500000000000001])
+def test_gfn2_converted_cutoff_tracks_wrapped_input_edits(stretched):
+    frame = _frame([1, 1], [[19.5, 0, 0], [0.5, 0, 0]])
+    columns = {"ix": [0, 1], "iy": [0, 0], "iz": [0, 0], "tag": [87, 3]}
+    for key, values in columns.items():
+        frame["atoms"].insert(key, np.array(values, dtype=np.int32))
+    method = atv.semiempirical.GFN2()
+    driver = atv.Evaluate(units="nano")
+    driver.set_neighbor(atv.neighbor.NeighborList(0.1, 0.03))
+    driver.set_evaluator(method)
+    for _ in range(2):
+        driver.run(frame)
+        for key, values in columns.items():
+            np.testing.assert_array_equal(frame["atoms"][key], values)
+        np.testing.assert_array_equal(frame["atoms"]["x"], [19.5, 0.5])
+    frame["atoms"].insert("x", np.array([19.5, stretched]))
+    with pytest.raises(RuntimeError, match="unwrapped molecule"):
+        driver.run(frame)
+    assert method.last_scc_iterations() == 0
+
+
+@pytest.mark.parametrize("units, cutoff", [("metal", 1.0), ("nano", 0.1)])
+@pytest.mark.parametrize("image", [0, 1])
+def test_gfn2_cutoff_ignores_common_image(units, cutoff, image):
+    frame = _frame([1, 1], [[0, 0, 0], [1, 0, 0]])
+    for key, flag in zip(("ix", "iy", "iz"), (image, 0, 0), strict=True):
+        frame["atoms"].insert(key, np.full(2, flag, dtype=np.int32))
+    method = atv.semiempirical.GFN2()
+    driver = atv.Evaluate(units=units)
+    driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.3 * cutoff))
+    driver.set_evaluator(method)
+    driver.run(frame)
+    assert method.last_scc_iterations() > 0
+    frame["atoms"].insert("x", np.array([0.0, 1.000000000000001]))
+    with pytest.raises(RuntimeError, match="unwrapped molecule"):
+        driver.run(frame)
+    assert method.last_scc_iterations() == 0
+
+
+@pytest.mark.parametrize(
+    "source, run, box, x, y, radius",
+    [
+        ("electronic", "nano", 20.0, 1.25, 0.0, 0.125),
+        ("electronic", "nano", 20.0, 0.75, 1.0, 0.125),
+        ("nano", "metal", 2.0, 0.125, 0.0, 1.25),
+        ("nano", "metal", 2.0, 0.09375, 0.125, 1.5625),
+    ],
+)
+def test_gfn2_converted_cutoff_accepts_both_orientations_at_equality(source, run, box, x, y, radius):
+    frame = _frame([1, 1], [[0, 0, 0], [x, y, 0]])
+    frame.meta["units_style"] = source
+    frame.box = molpy.Box.cube(box)
+    for cutoff in (radius, np.nextafter(radius, 0.0)):
+        method = atv.semiempirical.GFN2()
+        driver = atv.Evaluate(units=run)
+        driver.set_neighbor(atv.neighbor.NeighborList(cutoff, 0.2 * radius))
+        driver.set_evaluator(method)
+        if cutoff == radius:
+            driver.run(frame)
+            assert method.last_scc_iterations() > 0
+        else:
+            with pytest.raises(RuntimeError, match="unwrapped molecule"):
+                driver.run(frame)
+            assert method.last_scc_iterations() == 0

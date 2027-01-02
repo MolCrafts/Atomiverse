@@ -3,7 +3,6 @@
 #include <gtest/gtest.h>
 #include <limits>
 
-#if CUDART_VERSION >= 12040
 namespace
 {
 using namespace ATV::cuda::scf::internal;
@@ -67,4 +66,3 @@ TEST(CcDiis, MixAmplitudesRetriesSingularityAndTailOverflowAcrossWrap)
     EXPECT_EQ(cudaSuccess, cudaFree(device));
 }
 } // namespace
-#endif

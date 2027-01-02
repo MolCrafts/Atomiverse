@@ -284,6 +284,53 @@ class TestAM1:
     @pytest.mark.parametrize(
         "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
     )
+    def test_dipole_snapshots_and_failed_solve(self, factory):
+        method = factory()
+        assert method.last_result().dipole_debye is None
+        assert method.last_result().dipole_norm_debye is None
+        method.set_convergence(1e-11, 1e-12)
+        frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), _BOX_MOPAC)
+        energy = method.calc_energy(frame)
+        vector = energy.dipole_debye
+        assert vector.shape == (3,) and vector.dtype == np.float64
+        assert 1 < energy.dipole_norm_debye < 3  # water, in Debye
+        assert energy.dipole_norm_debye == pytest.approx(np.linalg.norm(vector))
+        for name in ("dipole_debye", "dipole_norm_debye"):
+            with pytest.raises(AttributeError):
+                setattr(energy, name, None)
+        vector[:] = 0
+        assert np.linalg.norm(energy.dipole_debye) > 1
+
+        frame.meta["units_style"] = "invalid"
+        with pytest.raises(ValueError, match="unknown style"):
+            method.calc_forces(frame)
+        previous = method.last_result()
+        assert previous.converged
+        np.testing.assert_array_equal(previous.dipole_debye, energy.dipole_debye)
+
+        frame.meta["units_style"] = "real"
+        assert method.calc_forces(frame).shape == (3, 3)
+        forces = method.last_result()
+        np.testing.assert_allclose(forces.dipole_debye, energy.dipole_debye, atol=1e-8, rtol=0)
+        method.set_max_iter(1)
+        with pytest.raises(RuntimeError, match="did not converge"):
+            method.calc_energy(frame)
+        failed = method.last_result()
+        assert not failed.converged and failed.dipole_debye is None and failed.dipole_norm_debye is None
+        assert method.has_density()
+        method.set_max_iter(300)
+        assert method.calc_energy(frame).dipole_debye is not None
+        assert forces.converged and forces.dipole_debye is not None
+        assert failed.dipole_debye is None
+
+        nested = factory()
+        nested.set_convergence(1e-11, 1e-12)
+        atv.Evaluate(units="real").set_evaluator(nested).run(frame)
+        np.testing.assert_allclose(nested.last_result().dipole_debye, energy.dipole_debye, atol=1e-8, rtol=0)
+
+    @pytest.mark.parametrize(
+        "factory", [atv.semiempirical.AM1, atv.semiempirical.RM1, atv.semiempirical.MNDO, atv.semiempirical.PM3]
+    )
     def test_borrowed_evaluate_keeps_method_alive(self, factory) -> None:
         """Mounting adds an owning Python reference without cloning controls."""
         import sys
@@ -427,7 +474,7 @@ def _ch4_with_stray_carbon() -> molpy.Frame:
     grown = molpy.Block()
     for key, extra in (("x", 0.0), ("y", 0.0), ("z", _STRAY_C_Z), ("mass", 12.011)):
         grown.insert(key, np.append(np.asarray(atoms[key], dtype=np.float64), extra))
-    grown.insert("atomic_number", np.append(np.asarray(atoms["atomic_number"]), 6).astype(np.uint32))
+    grown.insert("atomic_number", np.append(np.asarray(atoms["atomic_number"], dtype=np.uint32), np.uint32(6)))
     frame["atoms"] = grown
     return frame
 
@@ -438,6 +485,7 @@ class TestImpossibleGeometry:
     )
     def test_overlap_refused_before_scf_with_pair_named(self, factory) -> None:
         method = factory()
+        assert method.calc_energy(_make_ch4_frame()).dipole_debye is not None
         with pytest.raises(ValueError, match="before the SCF") as excinfo:
             atv.single_point(_ch4_with_stray_carbon(), method)
         message = str(excinfo.value)
@@ -445,6 +493,8 @@ class TestImpossibleGeometry:
         assert "1 atom pair" in message
         assert "C0-C5 0.640 A (limit 0.912 A)" in message
         assert np.isnan(method.last_energy())
+        assert not method.last_result().converged
+        assert method.last_result().dipole_debye is None
 
     def test_am1bcc_refuses_the_same_geometry(self) -> None:
         mol = molpy.Atomistic()
@@ -507,6 +557,10 @@ def test_hessian_uses_the_sto6g_overlaps_of_am1():
 def test_hessian_accepts_the_method(name) -> None:
     method = getattr(atv.semiempirical, name)()
     driver = atv.vibration.Hessian()
+    if name == "GFN2":
+        driver.set_neighbor(atv.neighbor.NeighborList(2.0, 0.3))
+    elif name == "GFN0":
+        driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))
     driver.set_evaluator(method)
     hessian = driver.run(_make_h2_frame(0.74)).hessian
     assert hessian.shape == (6, 6)
@@ -716,6 +770,37 @@ class TestAM1BCCCharges:
             atv.semiempirical.AM1BCCCharges(method=atv.semiempirical.AM1(charge=-1)).assign(molecule)
 
 
+def test_gfn2_molecular_moments_require_a_converged_cluster():
+    method = atv.semiempirical.GFN2()
+    frame = _make_h2_frame(0.92)
+    frame["atoms"]["atomic_number"][1] = 9
+    lattice = atv.semiempirical.GFN2(boundary=atv.semiempirical.DftbBoundary.lattice)
+    for read in (lattice.last_dipole, lattice.last_quadrupole):
+        with pytest.raises(RuntimeError, match="cluster"):
+            read()
+    for read in (method.last_dipole, method.last_quadrupole):
+        with pytest.raises(RuntimeError, match="calc_energy"):
+            read()
+    method.calc_energy(frame)
+    for read, size in ((method.last_dipole, 3), (method.last_quadrupole, 6)):
+        values = read()
+        assert values.shape == (size,)
+        assert np.isfinite(values).all()
+        values.fill(np.nan)
+        assert np.isfinite(read()).all()
+
+    method.set_electric_field([0.0, 0.0, 0.001])
+    with pytest.raises(RuntimeError, match="calc_energy"):
+        method.last_dipole()
+    method.calc_forces(frame)
+    assert np.isfinite(method.last_quadrupole()).all()
+    method.set_max_iter(1)
+    with pytest.raises(RuntimeError, match="did not converge"):
+        method.calc_energy(frame)
+    with pytest.raises(RuntimeError, match="calc_energy"):
+        method.last_quadrupole()
+
+
 # tblite 0.8.0, GFN2-xTB singlepoint on the neutral closed-shell water below (Å).
 # 0 K, max-iter 250, accuracy 5e-4 (RMS 1e-8), molecular-multipoles and
 # electric-field in atomic units. Result.get("energy") relative to zero field,
@@ -774,6 +859,75 @@ def test_gfn2_electric_field(field, shift, charges, forces):
         np.testing.assert_array_equal(frame["atoms"][key], actual[:, k])
 
 
+def test_gfn2_thermal_results():
+    method = atv.semiempirical.GFN2(electronic_temperature=10000)
+    assert method.electronic_temperature == 10000
+    with pytest.raises(AttributeError):
+        method.electronic_temperature = 0
+    with pytest.raises(ValueError, match="temperature"):
+        atv.semiempirical.GFN2(electronic_temperature=-1)
+    frame = _make_h2_frame(2.5)
+    assert method.calc_forces(frame).shape == (2, 3)
+    assert method.last_occupations().shape == (2,)
+    assert method.last_electron_count() == pytest.approx(2)
+    assert method.last_entropy() > 0
+    assert method.last_internal_energy() > method.last_energy() == frame.meta["energy"]
+    assert method.calc_energy(frame).energy_ha * 27.211386245988 == pytest.approx(method.last_energy())
+
+
+def test_gfn2_spin_fermi():
+    method = atv.semiempirical.GFN2(charge=1, multiplicity=2, electronic_temperature=10000)
+    assert method.last_alpha_occupations().size == method.last_beta_occupations().size == 0
+    assert method.calc_forces(_make_h2_frame(2.5)).shape == (2, 3)
+    assert method.last_alpha_occupations().shape == method.last_beta_occupations().shape == (2,)
+    with pytest.raises(ValueError, match="spin_scale"):
+        method.set_spin_polarization(1.0)
+    method.set_convergence(1e-9)
+    assert method.last_alpha_occupations().size == method.last_beta_occupations().size == 0
+
+
+def test_gfn2_orbital_spectrum():
+    method = atv.semiempirical.GFN2(electronic_temperature=300)
+    assert method.last_orbital_energies().size == 0
+    assert np.isnan(method.last_homo_lumo_gap())
+    frame = _make_h2_frame(0.74)
+    assert method.calc_energy(frame).converged
+    levels = method.last_orbital_energies()
+    occupations = method.last_occupations()
+    assert levels.shape == occupations.shape == (2,)
+    assert levels.dtype == occupations.dtype == np.float64
+    assert method.last_homo_lumo_gap() == levels[1] - levels[0] > 0
+    # Changing Frame energies to Hartree leaves the spectral levels in eV.
+    method.calc_forces(atv.units.convert(frame, "electron"))
+    np.testing.assert_allclose(method.last_orbital_energies(), levels, atol=1e-10, rtol=0)
+    np.testing.assert_allclose(method.last_occupations(), occupations, atol=1e-10, rtol=0)
+    levels.fill(np.nan)
+    assert np.isfinite(method.last_orbital_energies()).all()
+    method.set_convergence(1e-9)
+    assert method.last_orbital_energies().size == method.last_occupations().size == 0
+    assert np.isnan(method.last_homo_lumo_gap())
+    method.calc_energy(frame)
+    with pytest.raises((ValueError, RuntimeError), match="odd valence"):
+        method.calc_energy(_gfn_frame([1], np.zeros((1, 3))))
+    assert method.last_orbital_energies().size == method.last_occupations().size == 0
+    assert np.isnan(method.last_homo_lumo_gap())
+
+
+def test_gfn2_bond_orders():
+    method = atv.semiempirical.GFN2()
+    assert method.last_bond_orders().shape == (0, 0)
+    assert method.calc_energy(_make_h2_frame(0.74)).converged
+    orders = method.last_bond_orders()
+    assert orders.shape == (2, 2) and orders.dtype == np.float64
+    orders.fill(np.nan)
+    assert np.isfinite(method.last_bond_orders()).all()
+    with pytest.raises(ValueError, match="tol"):
+        method.set_convergence(-1.0)
+    assert method.last_bond_orders().shape == (2, 2)
+    method.set_mixing(0.2)
+    assert method.last_bond_orders().shape == (0, 0)
+
+
 def test_gfn2_electric_field_reset():
     method = atv.semiempirical.GFN2()
     forces = method.calc_forces(_make_water_frame(_GFN2_WATER, _BOX_FORCE))
@@ -806,6 +960,21 @@ def test_gfn2_electric_field_uses_input_origin():
     np.testing.assert_allclose(forces.sum(axis=0), [0, 0, net], atol=1e-7, rtol=0)
 
 
+def test_gfn2_periodic_forces_publish_frame_results():
+    frame = _make_h2_frame(0.79)
+    frame.box = molpy.Box.cube(5.0)
+    lattice = atv.semiempirical.DftbBoundary.lattice
+    method = atv.semiempirical.GFN2(boundary=lattice)
+    forces = method.calc_forces(frame)
+    assert method.boundary == lattice
+    assert frame.meta["units_style"] == "electronic"
+    assert method.last_energy() == frame.meta["energy"]
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    with pytest.raises(ValueError, match="multiplicity"):
+        atv.semiempirical.GFN2(multiplicity=3, boundary=lattice)
+
+
 def test_gfn2_hydrogen_fluoride():
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"
@@ -827,8 +996,8 @@ def test_gfn2_hydrogen_fluoride():
 
 def test_gfn2_single_point_rejects_unsupported_element():
     frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
-    frame["atoms"]["atomic_number"] = np.array([17, 1, 1], dtype=np.uint32)
-    with pytest.raises(RuntimeError, match="unsupported element Z=17"):
+    frame["atoms"]["atomic_number"] = np.array([35, 1, 1], dtype=np.uint32)
+    with pytest.raises(RuntimeError, match="unsupported element Z=35"):
         atv.single_point(frame, atv.semiempirical.GFN2())
 
 
@@ -861,6 +1030,21 @@ class TestGFN0:
             method.multiplicity = 2
         with pytest.raises(ValueError, match="multiplicity"):
             GFN0(multiplicity=0)
+
+    def test_thermal_results(self):
+        method = atv.semiempirical.GFN0(electronic_temperature=4000)
+        assert method.electronic_temperature == 4000
+        with pytest.raises(AttributeError):
+            method.electronic_temperature = 0
+        with pytest.raises(ValueError, match="temperature"):
+            atv.semiempirical.GFN0(electronic_temperature=-1)
+        frame = _make_h2_frame(3.0)
+        assert method.calc_forces(frame).shape == (2, 3)
+        assert method.last_occupations().shape == (4,)
+        assert method.last_electron_count() == pytest.approx(2)
+        assert method.last_entropy() > 0
+        assert method.last_energy() == pytest.approx(frame.meta["energy"])
+        assert method.last_internal_energy() > method.last_energy()
 
     # xTB 6.8.0, neutral CH2 (Å): --gfn 0 --chrg 0 --uhf 2 --etemp 0 --acc 1.0 --grad --json --norestart
     # SCF energy (Eh) and negative gradients (Eh/bohr), converted to eV and eV/Å; partial charges (e).
@@ -902,6 +1086,7 @@ class TestGFN0:
         frame.meta["units_style"] = "metal"
         method = atv.semiempirical.GFN0(charge=1, multiplicity=2)
         driver = atv.Evaluate(units="metal").set_evaluator(method)
+        driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))
         driver.run(frame)
         energy = method.last_energy()
         force = np.column_stack([frame["atoms"][key] for key in ("fx", "fy", "fz")])
@@ -912,7 +1097,19 @@ class TestGFN0:
         driver.run(frame)
         assert frame.meta["energy"] != pytest.approx(energy)
 
-    @pytest.mark.parametrize("z,reason", [(9, "unsupported"), (7, "odd")])
+    def test_calc_energy_and_forces_chlorine_monofluoride(self):
+        frame = _gfn_frame([17, 9], np.array([[0.0, 0.0, 0.0], [1.65, 0.12, -0.08]]))
+        method = atv.semiempirical.GFN0()
+        method.calc_energy(frame)
+        energy = frame.meta["energy"]
+        np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+        forces = method.calc_forces(frame)
+        assert forces.shape == (2, 3)
+        assert np.isfinite(forces).all() and np.any(forces)
+        assert method.last_energy() == pytest.approx(energy)
+        np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+
+    @pytest.mark.parametrize("z,reason", [(10, "unsupported element Z=10"), (7, "odd")])
     def test_single_point_rejects_invalid_molecule(self, z, reason):
         frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 20.0)
         frame.meta["units_style"] = "metal"
@@ -922,6 +1119,15 @@ class TestGFN0:
 
 
 class TestIPEA:
+    def test_calc_forces_phosphorus_sulfur(self):
+        frame = _gfn_frame([15, 16, 1], np.array([[0.0, 0.0, 0.0], [0.1, 0.0, 1.94], [1.31, 0.03, -0.53]]))
+        method = atv.semiempirical.IPEA()
+        forces = method.calc_forces(frame)
+        assert forces.shape == (3, 3)
+        assert np.isfinite(forces).all()
+        assert frame.meta["energy"] == method.last_energy()
+        np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+
     @needs("ATV_BUILD_VIB")
     def test_hessian_owns_force_settings(self, ch4_frame):
         method = atv.semiempirical.IPEA()
@@ -1071,6 +1277,18 @@ def _gfn_frame(numbers, xyz):
     return frame
 
 
+def test_gfn2_boron_chlorine_frame_results():
+    frame = _gfn_frame([5, 17], np.array([[0.0, 0.0, 0.0], [1.72, 0.08, -0.05]]))
+    method = atv.semiempirical.GFN2()
+    atv.single_point(frame, method)
+    assert frame.meta["units_style"] == "electronic"
+    assert frame.meta["energy"] == method.last_energy()
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+    forces = method.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+
+
 def test_gfn2_phosphorus_sulfur():
     xyz = np.array(
         [[0, 0, 0], [0.08, -0.06, 1.94], [1.36, 0.035, -0.47], [-0.695, 1.153, -0.51], [-0.635, -1.201, -0.44]]
@@ -1133,6 +1351,155 @@ def test_gfn1_phosphorus_sulfur(pin):
     np.testing.assert_allclose(frame["atoms"]["charge"], pin["charges"], atol=1e-6, rtol=0)
     np.testing.assert_allclose(method.last_occupations(), pin["occupations"], atol=1e-6, rtol=0)
     assert method.last_electron_count() == pytest.approx(sum(pin["occupations"]), abs=1e-9, rel=0)
+
+
+def test_gfn2_alpb():
+    frame = _make_h2_frame(0.78)
+    method = atv.semiempirical.GFN2()
+    solvent = atv.semiempirical.ALPB("acetone")
+    assert method.solvation is None
+    method.set_solvation(solvent)
+    assert method.solvation.solvent == "acetone"
+    assert np.isnan(method.last_energy())
+    assert method.calc_energy(frame).converged
+    forces = method.calc_forces(frame)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    assert np.isfinite(method.last_solvation_energy())
+    method.set_solvation(None)
+    assert np.isnan(method.last_solvation_energy())
+    assert method.solvation is None
+    lattice = atv.semiempirical.GFN2(boundary=atv.semiempirical.DftbBoundary.lattice)
+    with pytest.raises(ValueError, match="cluster"):
+        lattice.set_solvation(solvent)
+
+
+def test_gfn1_bond_orders():
+    method = atv.semiempirical.GFN1()
+    assert method.last_bond_orders().shape == (0, 0)
+    frame = _make_h2_frame(0.74)
+    assert method.calc_energy(frame).converged
+    saved = method.last_bond_orders()
+    assert saved.shape == (2, 2) and saved.dtype == np.float64
+    assert np.isfinite(saved).all()
+    saved[0, 1] = np.nan
+    assert np.isfinite(method.last_bond_orders()).all()
+    method.set_solvation(atv.semiempirical.ALPB("water"))
+    assert method.last_bond_orders().shape == (0, 0)
+    method.calc_forces(frame)
+    assert method.last_bond_orders().shape == (2, 2)
+    assert np.isnan(saved[0, 1])
+
+
+def test_gfn1_solvation_is_a_value():
+    method = atv.semiempirical.GFN1()
+    assert method.solvation is None
+    method.set_solvation(atv.semiempirical.ALPB("water"))
+    saved = method.solvation
+    method.set_solvation(atv.semiempirical.ALPB("acetone"))
+    assert saved.solvent == "water"
+    method.set_solvation(None)
+    assert method.solvation is None
+    assert saved.solvent == "water"
+    method.set_solvation(saved)
+    assert method.solvation.solvent == "water"
+
+
+def test_gbsa_rejects_wrong_parameter_form():
+    with pytest.raises(ValueError, match="fitted"):
+        atv.semiempirical.GFN2().set_solvation(atv.semiempirical.GBSA(78.4, {1: 1.2}, 0.002))
+    with pytest.raises(ValueError, match="explicit"):
+        atv.semiempirical.DFTB2(atv.semiempirical.DftbSkSet.mio).set_solvation(atv.semiempirical.GBSA("water"))
+
+
+def test_gfn2_gbsa():
+    frame = _make_h2_frame(0.78)
+    method = atv.semiempirical.GFN2()
+    assert method.solvation is None
+    method.set_solvation(atv.semiempirical.GBSA("water"))
+    assert method.solvation.solvent == "water"
+    forces = method.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    assert method.last_energy() == frame.meta["energy"]
+    assert np.isfinite(method.last_solvation_energy())
+    with pytest.raises(ValueError, match="solvent"):
+        atv.semiempirical.GBSA("missing")
+    method.set_solvation(atv.semiempirical.GBSA("acetone"))
+    assert np.isnan(method.last_energy())
+    assert method.calc_energy(frame).converged
+    method.set_solvation(None)
+    assert np.isnan(method.last_solvation_energy())
+    assert method.calc_energy(frame).converged
+    assert method.last_solvation_energy() == 0.0
+
+
+def test_gfn1_gbsa():
+    frame = _make_h2_frame(0.78)
+    method = atv.semiempirical.GFN1()
+    method.set_solvation(atv.semiempirical.GBSA("water"))
+    assert method.solvation.solvent == "water"
+    forces = method.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    assert method.last_energy() == frame.meta["energy"]
+    assert np.isfinite(method.last_solvation_energy())
+    with pytest.raises(ValueError, match="fitted"):
+        method.set_solvation(atv.semiempirical.GBSA(78.4, {1: 1.2}, 0.002))
+    with pytest.raises(ValueError, match="solvent"):
+        method.set_solvation(atv.semiempirical.GBSA("dmf"))
+    assert method.solvation.solvent == "water"
+    saved = method.solvation
+    method.set_solvation(atv.semiempirical.ALPB("water"))
+    assert isinstance(method.solvation, atv.semiempirical.ALPB)
+    assert saved.solvent == "water"
+    assert np.isnan(method.last_energy())
+    method.set_solvation(atv.semiempirical.GBSA("acetone"))
+    assert method.calc_energy(frame).converged
+    method.set_solvation(None)
+    assert method.solvation is None
+    assert np.isnan(method.last_solvation_energy())
+    lattice = atv.semiempirical.GFN1(boundary=atv.semiempirical.DftbBoundary.lattice)
+    with pytest.raises(ValueError, match="cluster"):
+        lattice.set_solvation(atv.semiempirical.GBSA("water"))
+
+
+def test_gfn1_alpb():
+    frame = _make_h2_frame(0.78)
+    method = atv.semiempirical.GFN1(electronic_temperature=300)
+    assert method.solvation is None
+    method.set_solvation(atv.semiempirical.ALPB("water"))
+    assert method.solvation.solvent == "water"
+    forces = method.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + k] for k in "xyz"]))
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    assert np.isfinite(method.last_solvation_energy())
+    with pytest.raises(ValueError, match="solvent"):
+        atv.semiempirical.ALPB("missing")
+    method.set_solvation(None)
+    assert np.isnan(method.last_solvation_energy())
+    assert np.isnan(method.last_energy())
+    assert method.calc_energy(frame).converged
+
+
+@needs("ATV_BUILD_MD")
+def test_gfn1_alpb_md_keeps_basis_order():
+    frame = _make_water_frame(np.array([[0, 0, -0.1], [0.96, 0, 0.1], [-0.24, 0.93, 0.1]]), 20.0)
+    frame.meta["units_style"] = "metal"
+    for axis in "xyz":
+        frame["atoms"]["v" + axis] = np.zeros(3)
+    method = atv.semiempirical.GFN1()
+    method.set_solvation(atv.semiempirical.ALPB("water"))
+    sim = atv.md.MD(units="metal")
+    sim.set_integrator(atv.md.integrator.VelocityVerlet(0.0001))
+    sim.set_neighbor(atv.neighbor.NeighborList(3.0, 0.5))
+    sim.set_evaluator(method)
+    sim.run(frame, 1)
+    assert np.isfinite(method.last_solvation_energy())
+    np.testing.assert_array_equal(frame["atoms"]["atomic_number"], [8, 1, 1])
 
 
 def test_gfn1_unsupported_species():
@@ -1290,11 +1657,38 @@ def test_gfn1_orbital_controls(setter, control, value):
 
 
 def _assert_gfn1_empty(method):
+    assert method.last_bond_orders().shape == (0, 0)
     assert method.last_orbital_energies().size == method.last_occupations().size == method.last_charges().size == 0
     assert np.isnan(method.last_homo_lumo_gap())
     assert np.isnan(method.last_energy()) and np.isnan(method.last_internal_energy())
     assert method.last_electron_count() == method.last_entropy() == 0
     assert method.last_scc_iterations() == method.last_scc_residual() == 0
+
+
+def test_gfn1_electric_field():
+    method = atv.semiempirical.GFN1()
+    frame = _make_h2_frame(0.74)
+    np.testing.assert_array_equal(method.electric_field, (0, 0, 0))
+    field = (0.0, 0.0, 0.002)
+    method.set_electric_field(field)
+    forces = method.calc_forces(frame)
+    assert forces.shape == (2, 3)
+    for key, column in zip(("fx", "fy", "fz"), forces.T, strict=True):
+        np.testing.assert_array_equal(frame["atoms"][key], column)
+    np.testing.assert_array_equal(frame["atoms"]["charge"], method.last_charges())
+    energy = method.last_energy()
+    assert frame.meta["energy"] == energy
+    with pytest.raises(ValueError, match="finite"):
+        method.set_electric_field((0, np.nan, 0))
+    with pytest.raises(TypeError):
+        method.set_electric_field((0, 0))
+    np.testing.assert_array_equal(method.electric_field, field)
+    method.set_electric_field(field)
+    assert method.last_energy() == energy
+    method.set_electric_field((0, 0, 0))
+    _assert_gfn1_empty(method)
+    method.calc_energy(frame)
+    assert method.last_energy() != energy
 
 
 def test_gfn1_orbital_retry():
@@ -1392,3 +1786,87 @@ def test_gfn1_borrowed_evaluate_retry():
         driver.run(frame)
         assert frame.meta["energy"] == pytest.approx(-5.769281985371722 * 27.211386245988, abs=1e-4)
         np.testing.assert_array_equal(frame["atoms"]["x"], xyz[:, 0])
+
+
+def test_gfn2_cpcmx():
+    model = atv.semiempirical.CPCMX("water")
+    assert model.solvent == "water"
+    method = atv.semiempirical.GFN2()
+    frame = _make_water_frame(_GFN2_WATER, _BOX_FORCE)
+    method.set_solvation(model)
+    assert isinstance(method.solvation, atv.semiempirical.CPCMX)
+    result = method.calc_energy(frame)
+    assert result.converged
+    assert result.energy_ha * 27.211386245988 == pytest.approx(frame.meta["energy"])
+    assert method.last_gas_energy() + method.last_solvation_energy() == pytest.approx(method.last_energy())
+    assert math.isfinite(method.last_screened_energy())
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    with pytest.raises(ValueError, match="CPCM-X"):
+        method.calc_forces(frame)
+    assert math.isnan(method.last_gas_energy())
+    method.set_solvation(None)
+    assert method.calc_forces(frame).shape == (3, 3)
+    with pytest.raises(ValueError, match="solvent"):
+        atv.semiempirical.CPCMX("unavailable")
+
+
+def test_gfn2_switch_solvation_model():
+    frame = _make_h2_frame(0.78)
+    method = atv.semiempirical.GFN2()
+    method.set_solvation(atv.semiempirical.CPCMX("water"))
+    assert method.calc_energy(frame).converged
+    method.set_solvation(atv.semiempirical.ALPB("water"))
+    assert isinstance(method.solvation, atv.semiempirical.ALPB)
+    assert math.isnan(method.last_solvation_energy())
+    assert method.calc_forces(frame).shape == (2, 3)
+    assert math.isnan(method.last_gas_energy())
+    assert math.isnan(method.last_screened_energy())
+    method.set_solvation(atv.semiempirical.CPCMX("water"))
+    with pytest.raises(ValueError, match="CPCM-X"):
+        method.calc_forces(frame)
+
+
+@pytest.mark.parametrize("style, scale", [("electronic", 1.0), ("metal", 1.602176634e6)])
+def test_gfn1_periodic_stress(style, scale):
+    frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 6.0)
+    frame.meta["units_style"] = style
+    method = atv.semiempirical.GFN1(boundary=atv.semiempirical.DftbBoundary.lattice)
+    stress = np.asarray(method.calc_stress(frame))
+    assert stress.shape == (6,)
+    assert np.isfinite(stress).all()
+    # 1 eV/Å³ = 1.602176634e6 bar. The Frame stores an extensive virial in eV.
+    np.testing.assert_allclose(stress / scale, np.asarray(frame.meta["stress"]) / 6.0**3, atol=1e-12)
+    assert method.last_energy() == frame.meta["energy"]
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    with pytest.raises(ValueError, match="lattice"):
+        atv.semiempirical.GFN1().calc_stress(frame)
+
+
+def test_gfn1_periodic_frame():
+    frame = _make_water_frame(_c2v_water_coords(0.96, 104.5), 6.0)
+    lattice = atv.semiempirical.DftbBoundary.lattice
+    method = atv.semiempirical.GFN1(boundary=lattice)
+    assert method.boundary == lattice
+    forces = method.calc_forces(frame)
+    assert forces.shape == (3, 3)
+    assert np.isfinite(forces).all()
+    np.testing.assert_array_equal(forces, np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"]))
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    assert method.last_energy() == frame.meta["energy"]
+    method.calc_energy(frame)
+    assert np.isfinite(method.last_energy())
+    with pytest.raises(ValueError, match="neutral"):
+        atv.semiempirical.GFN1(charge=1, boundary=lattice)
+    with pytest.raises(ValueError, match="lattice"):
+        atv.semiempirical.GFN1(boundary=lattice, device="cuda")
+    driver = atv.Evaluate(units="nano")
+    driver.set_neighbor(atv.neighbor.NeighborList(2.7, 0.0)).set_evaluator(method)
+    driver.run(frame)
+    virial = np.array(frame.meta["stress"])
+    stress = method.calc_stress(frame)
+    np.testing.assert_allclose(virial / 6.0**3, stress, atol=1e-12)
+    np.testing.assert_allclose(np.column_stack([frame["atoms"]["f" + axis] for axis in "xyz"]), forces, atol=1e-10)
+    driver = atv.Evaluate(units="nano")
+    driver.set_neighbor(atv.neighbor.NeighborList(2.5, 0.3)).set_evaluator(method)
+    with pytest.raises(RuntimeError, match=r"cutoff|50 Bohr"):
+        driver.run(frame)

@@ -20,7 +20,9 @@
 #include <string>
 #include <vector>
 
+#include "atomiverse/core/backend_traits.h"
 #include "atomiverse/core/binding.h"
+#include "atomiverse/core/device.h"
 #include "atomiverse/core/ghost_contract.h"
 #include "atomiverse/core/precision.h"
 #include "atomiverse/core/profile.h"
@@ -35,6 +37,7 @@ namespace ATV::cpu
 {
 
 class DriverNode;
+class Evaluate;
 class Runtime;
 class ConstraintProvider;
 class NeighborConsumer;
@@ -136,6 +139,12 @@ class Component
 
     /// Nested loop boundary for lifecycle refresh and active-plan contracts.
     [[nodiscard]] virtual DriverNode* nested_node() const { return nullptr; }
+
+    /// @brief Supply a component's own list for a standalone single point.
+    /// Explicit drivers always validate the caller's neighbor provider.
+    /// @param pass One-pass driver owned by single_point.
+    /// @param frame Geometry in run units.
+    virtual void register_standalone_neighbors(Evaluate& /*pass*/, Frame& /*frame*/) {}
 
     [[nodiscard]] virtual const NeighborConsumer* as_neighbor_consumer() const { return nullptr; }
     [[nodiscard]] virtual const NeighborProvider* as_neighbor_provider() const { return nullptr; }
@@ -305,6 +314,15 @@ class Component
     virtual void destroy(const DestroyContext& ctx) { (void)ctx; }
 
   private:
+    friend struct ATV::backend_traits<device_tag>;
+    friend class Evaluate;
+    template <typename>
+    friend class Driver;
+    // A one-pass driver can fail before build() reaches a mounted method.
+    virtual void invalidate_results() noexcept {}
+    // Untagged per-atom results must follow the caller's Frame order.
+    [[nodiscard]] virtual bool requires_stable_rows() const { return false; }
+
     ComponentLifetime lifetime_;
 };
 

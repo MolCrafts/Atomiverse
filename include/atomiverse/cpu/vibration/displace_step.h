@@ -16,6 +16,7 @@
 /// Convert the fixed 0.001 Angstrom displacement to the run's length unit.
 #pragma once
 
+#include <algorithm>
 #include <string>
 #include <vector>
 
@@ -68,6 +69,11 @@ class DisplaceStep : public cpu::Component
             sp_y[i] = ws_->r0[3 * i + 1];
             sp_z[i] = ws_->r0[3 * i + 2];
         }
+
+        // A neighbor rebuild can wrap a displacement across a face. Its
+        // image belongs to that displacement alone, even with zero skin.
+        if (ctx.frame.has("atoms", "image") && !ctx.frame.block("atoms").unset("image"))
+            std::ranges::copy(ws_->image0, ctx.frame.span(kAtom_image).data());
 
         if (ctx.step >= ws_->final_step())
             return; // finalize pass: leave the frame at R0.

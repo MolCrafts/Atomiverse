@@ -1,0 +1,103 @@
+#pragma once
+
+#include "atomiverse/cpu/neighbor/frame_pairs.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
+#include <algorithm>
+#include <cmath>
+#include <optional>
+#include <stdexcept>
+#include <vector>
+
+namespace ATV::cpu::semiempirical::internal
+{
+// The molecular Coulomb terms need every atom, even beyond the SK cutoffs.
+// Share one full list on unwrapped positions, separate from periodic images.
+class MolecularRows
+{
+  public:
+    MolecularRows(bool needed, const Frame& frame, const LaunchContext* mounted, double minimum_reach = 0.)
+        : context_(mounted)
+    {
+        if (!needed)
+            return;
+        const int n = frame.nlocal();
+        if (mounted)
+        {
+            const auto& md = mounted->runtime.md;
+            if (const auto* list = md.full_pair_list;
+                list && (frame.nghost() > 0 || (md.image_owner && md.image_owner_rows > n)))
+                resolve_owners(*list, md, frame);
+            return;
+        }
+        Frame positions(n);
+        positions.box = Box{};
+        double diameter2 = 0.;
+        for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+        {
+            const auto* column = frame.span(key).data();
+            if (!std::all_of(column, column + n, [](StorageReal value) { return std::isfinite(value); }))
+                throw std::invalid_argument("DFTB: non-finite molecular coordinate");
+            if (n == 0)
+                continue;
+            std::copy_n(column, n, positions.span(key).data());
+            const auto [lo, hi] = std::minmax_element(column, column + n);
+            const double span = static_cast<double>(*hi) - *lo;
+            diameter2 += span * span;
+        }
+        // Open-shell DFTB3 can share these rows with a longer D3 cutoff in Frame units.
+        provider_.emplace(std::max(std::sqrt(diameter2) * 1.001 + .01, minimum_reach), .01);
+        snapshot_.emplace(positions, *provider_);
+        context_ = &local_.emplace(snapshot_->context());
+    }
+
+    [[nodiscard]] const LaunchContext* context() const { return context_; }
+    /// Rows of owned atoms. Each partner appears once, also when the list names it through a periodic image.
+    [[nodiscard]] const PairList* list() const
+    {
+        if (owned_)
+            return &*owned_;
+        return context_ ? context_->runtime.md.full_pair_list : nullptr;
+    }
+
+  private:
+    // A cell face can cut the molecule, so a partner may be listed only as a ghost row.
+    template <class Neighbors>
+    void resolve_owners(const PairList& list, const Neighbors& md, const Frame& frame)
+    {
+        if (!md.image_owner || md.image_owner_rows < frame.n_total())
+            throw std::runtime_error("DFTB needs all atoms of the molecule on one rank");
+        auto& rows = owned_.emplace();
+        rows.inum = rows.n_rows = list.inum;
+        rows.cutoff = list.cutoff;
+        rows.version = list.version;
+        rows.ilist.assign(list.ilist.begin(), list.ilist.begin() + list.inum);
+        rows.numneigh.assign(list.inum, 0);
+        rows.firstneigh.assign(list.inum, 0);
+        std::vector<int> seen(frame.nlocal(), -1);
+        for (int i = 0; i < list.inum; ++i)
+        {
+            rows.firstneigh[i] = static_cast<int>(rows.neighbors.size());
+            seen[i] = i;
+            for (int k = 0; k < list.numneigh[i]; ++k)
+            {
+                const int row = list.neighbors[list.firstneigh[i] + k];
+                const int j = row < md.image_owner_rows ? md.image_owner[row] : -1;
+                if (j < 0 || j >= frame.nlocal())
+                    throw std::runtime_error("DFTB needs all atoms of the molecule on one rank");
+                if (seen[j] == i)
+                    continue;
+                seen[j] = i;
+                rows.neighbors.push_back(j);
+            }
+            rows.numneigh[i] = static_cast<int>(rows.neighbors.size()) - rows.firstneigh[i];
+        }
+        rows.total_pairs = static_cast<int>(rows.neighbors.size());
+    }
+
+    std::optional<PairList> owned_;
+    std::optional<NeighborList<>> provider_;
+    std::optional<FramePairs> snapshot_;
+    std::optional<LaunchContext> local_;
+    const LaunchContext* context_;
+};
+} // namespace ATV::cpu::semiempirical::internal

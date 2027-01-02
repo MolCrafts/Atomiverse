@@ -13,7 +13,7 @@ run = "python3 .github/check.py versions"
 
 [check.test]
 paths = [
-    "include/*", "src/*", "tests/*", "examples/*", "app/*", "benchmarks/*",
+    "include/*", "src/*", "tests/*", "integration/*", "examples/*", "app/*", "benchmarks/*",
     "cmake/*", "CMakeLists.txt", "CMakePresets.json", "python/*", "regressions/*",
     "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
     ".github/workflows/test.yml", ".pre-commit-config.yaml",
@@ -42,7 +42,7 @@ run = "uvx pre-commit run --all-files --show-diff-on-failure"
 
 [check.tidy]
 paths = [
-    "*.cpp", "*.h", "*CMakeLists.txt", "cmake/*", "CMakePresets.json", ".clang-tidy",
+    "*.cpp", "*.h", "include/*.inc", "*CMakeLists.txt", "cmake/*", "CMakePresets.json", ".clang-tidy",
     "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
 ]
 setup = "bash .github/setup_native.sh"
@@ -52,7 +52,7 @@ run = "python3 .github/check.py tidy"
 
 [check.sanitize]
 paths = [
-    "*.cpp", "*.h", "*CMakeLists.txt", "cmake/*", "CMakePresets.json", "tests/*",
+    "*.cpp", "*.h", "include/*.inc", "*CMakeLists.txt", "cmake/*", "CMakePresets.json", "tests/*",
     "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
 ]
 setup = "bash .github/setup_native.sh"
@@ -62,7 +62,7 @@ run = "python3 .github/check.py sanitize"
 
 [check.float]
 paths = [
-    "*.cpp", "*.h", "*CMakeLists.txt", "cmake/*", "CMakePresets.json", "tests/*",
+    "*.cpp", "*.h", "include/*.inc", "*CMakeLists.txt", "cmake/*", "CMakePresets.json", "tests/*",
     "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
 ]
 setup = "bash .github/setup_native.sh"
@@ -72,7 +72,7 @@ run = "python3 .github/check.py float"
 
 [check.mpi]
 paths = [
-    "*.cpp", "*.h", "*CMakeLists.txt", "cmake/*", "CMakePresets.json", "tests/*",
+    "*.cpp", "*.h", "include/*.inc", "*CMakeLists.txt", "cmake/*", "CMakePresets.json", "tests/*",
     "rust-toolchain.toml", ".github/check.py", ".github/setup_native.sh",
 ]
 setup = "bash .github/setup_native.sh libopenmpi-dev openmpi-bin"

@@ -107,6 +107,14 @@ class NDDOSolver : public ATV::semiempirical::NddoControls
     /// @return Commutator norm, or +∞ before the first `scf_fock`.
     [[nodiscard]] double commutator_residual() const { return scf_commutator_; }
 
+    /// @brief Invalidate the current evaluation without losing the accepted density.
+    void invalidate_result() noexcept
+    {
+        result_.converged = false;
+        result_.dipole_debye.reset();
+        result_.forces_ev_a.clear();
+    }
+
     /// @brief Mutable result of the SCF in progress or just finished.
     ATV::semiempirical::NDDOResult& result() { return result_; }
 

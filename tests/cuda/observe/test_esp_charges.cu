@@ -11,7 +11,7 @@ TEST(MKCharges, FitPotentialMatchesCpu) { compare_potential(MKCharges{}, ATV::cp
 TEST(MKCharges, FitPotentialCancelsOppositeErrorsAtOneProbe) { check_inconsistent_samples(MKCharges{}); }
 
 TEST(MKCharges, FitPotentialHoldsNonzeroTotalChargeExactly) { check_ion(MKCharges{}); }
-TEST(MKCharges, FitPotentialReturnsMinimumNormForCoincidentSites)
+TEST(MKCharges, FitPotentialRejectsCoincidentSites)
 {
     check_coincident(MKCharges{}, 0);
     check_coincident(MKCharges{}, 1e-9);
@@ -23,7 +23,7 @@ TEST(ChelpgCharges, FitPotentialMatchesCpu) { compare_potential(ChelpgCharges{},
 TEST(ChelpgCharges, FitPotentialCancelsOppositeErrorsAtOneProbe) { check_inconsistent_samples(ChelpgCharges{}); }
 
 TEST(ChelpgCharges, FitPotentialHoldsNonzeroTotalChargeExactly) { check_ion(ChelpgCharges{}); }
-TEST(ChelpgCharges, FitPotentialReturnsMinimumNormForCoincidentSites)
+TEST(ChelpgCharges, FitPotentialRejectsCoincidentSites)
 {
     check_coincident(ChelpgCharges{}, 0);
     check_coincident(ChelpgCharges{}, 1e-9);

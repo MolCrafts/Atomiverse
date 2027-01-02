@@ -1,0 +1,17 @@
+## Molecular ions
+
+Pass the net charge as an integer in elementary charges. For example,
+with an acetate Frame use
+`atv.semiempirical.DFTB3(atv.semiempirical.DftbSkSet.threeob, charge=-1).calc_forces(frame)`.
+This adds one electron to the 23 valence electrons of neutral CH₃COO.
+For ammonium, `charge=1` removes one electron from NH₄ and leaves eight.
+The electron count must be positive and even for a closed shell.
+For an open shell, pass both `charge` and `multiplicity`. The alpha and
+beta electron counts must each fit within the available orbitals.
+The gross charges sum to `method.charge` in elementary charges.
+
+A nonzero charge selects the published `k3obHubbardDerivsHa` table.
+You can replace it with `set_hubbard_derivatives`. The neutral closed-shell
+default (`charge=0`, `multiplicity=1`) requires an explicit table
+unless you set an electronic temperature.
+Periodic calculations and `td_casida` require a neutral closed shell.

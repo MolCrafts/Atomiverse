@@ -439,7 +439,7 @@ bool qualifies_stress_tensor(cpu::xc::XCType functional, electronic::Smearing fi
         return order == 1 && (lsda_or_blyp || (!empty_seed && cpu::xc::is_pbe_family(functional)));
 
     const bool fixed_or_fd = filling == Smearing::none || filling == Smearing::fermi_dirac;
-    if (functional == XCType::PZ81)
+    if (functional == XCType::PZ81 || functional == XCType::SlaterPW92)
         return fixed_or_fd;
     return (fixed_or_fd || filling == Smearing::gaussian) && (lsda_or_blyp || cpu::xc::has_pbe_correlation(functional));
 }
@@ -547,9 +547,8 @@ std::array<double, 6> pw_stress_from_density(const cpu::Frame& frame, const PW& 
     DavidsonSolver davidson{n_bands, band_residual_target(method.tol()), 40};
     if (!result.converged)
     {
-        ATV_WARN("[pw] pw_stress_analytic: SCF not converged after {} iters; "
-                 "using last density for HF stress",
-                 result.iterations);
+        throw std::runtime_error("pw_stress: the SCF did not converge in " + std::to_string(result.iterations) +
+                                 " iterations, and the stress needs a converged density");
     }
 
     const AccReal omega0 = reference.ions.vol_bohr;

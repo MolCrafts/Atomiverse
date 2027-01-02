@@ -3,7 +3,8 @@
 from dataclasses import replace
 
 import numpy as np
-from catalog import FORCE, SIZE, claiming
+from catalog import claiming
+from model import FORCE, SIZE
 
 
 @claiming(SIZE)

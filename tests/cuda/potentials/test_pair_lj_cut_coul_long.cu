@@ -346,6 +346,40 @@ TEST(PairLJCutCoulLong, SetForceSwitchSeparatesTypedChainTiersFromOrdinaryPair)
     EXPECT_NEAR(g.meta.get(kStress)[0], c.meta.get(kStress)[0], pair_tolerance(c.meta.get(kStress)[0]));
 }
 
+TEST(PairLJCutCoulLong, SetPotentialSwitchMatchesCpuOnOrdinaryAndListedPairs)
+{
+    const std::vector<LJTypeCoeff> rows{{0, 0, 1, 1, 3}, {1, 1, 2, 1, 3}, {0, 1, 4, 0.875, 5}};
+    for (bool bonded : {false, true})
+    {
+        for (double r : {1.5, 2.5, 4.0})
+        {
+            auto on_cpu = cpu::PairLJCutCoulLong(rows, kAlpha, kCut);
+            on_cpu.set_special_bonds(1, 1, 1, 1, 1, 1);
+            on_cpu.set_potential_switch(2);
+            const auto c = run_cpu(dimer(0, 1, r, bonded), std::move(on_cpu), cpu::KSpaceEwald(kAlpha, 1e-6));
+            auto on_cuda = cuda::PairLJCutCoulLong(rows, kAlpha, kCut);
+            on_cuda.set_special_bonds(1, 1, 1, 1, 1, 1);
+            on_cuda.set_potential_switch(2);
+            const auto g = run_cuda(dimer(0, 1, r, bonded), std::move(on_cuda), cuda::KSpaceEwald(kAlpha, 1e-6));
+            expect_pair({g.meta.get(kEnergy), g.span(kAtom_fx)[0], g.span(kAtom_fx)[1], g.meta.get(kStress)[0]},
+                        c.meta.get(kEnergy), c.span(kAtom_fx)[1], r);
+        }
+    }
+}
+
+TEST(PairLJCutCoulLong, SetPotentialSwitchRejectsBadRadiusTailAndForceSwitch)
+{
+    cuda::PairLJCutCoulLong pair{diagonal_rows(), kTypedAlpha, kCutoff};
+    EXPECT_THROW(pair.set_potential_switch(-1), std::invalid_argument);
+    pair.set_potential_switch(1);
+    pair.set_force_switch(1);
+    EXPECT_THROW(coul_long(dimer(0, 1, 7), std::move(pair)), std::invalid_argument);
+    cuda::PairLJCutCoulLong with_tail{diagonal_rows(), kTypedAlpha, kCutoff};
+    with_tail.set_potential_switch(1);
+    with_tail.set_tail_correction(true);
+    EXPECT_THROW(coul_long(dimer(0, 1, 7), std::move(with_tail)), std::invalid_argument);
+}
+
 #ifdef ATV_HAS_KSPACE
 // The fused LJ + real-space Coulomb style with a tail, under PPPM.
 TEST(PairLJCutCoulLong, LaunchReportsEnergyAndTailInPairTermLikeCpuUnderPppm)

@@ -64,10 +64,8 @@ class IdSize(StrEnum):
 
 
 def _print_banner() -> None:
-    try:
-        from atomiverse import __version__
-    except Exception:  # pragma: no cover
-        __version__ = "unknown"
+    from atomiverse import __version__
+
     print(f"atomiverse {__version__}")
     print()
     print("Native build from a source checkout (raw pip/cmake output is streamed):")
@@ -114,12 +112,7 @@ def _root(
     if version:
         from atomiverse.cli.source import package_version
 
-        try:
-            typer.echo(package_version())
-        except ConfigError:
-            from atomiverse import __version__
-
-            typer.echo(__version__)
+        typer.echo(package_version())
         raise typer.Exit(0)
     if ctx.invoked_subcommand is None:
         _print_banner()
@@ -341,7 +334,11 @@ def install_cmd(
 @app.command("status")
 def status_cmd() -> None:
     """Show the installed extension's modules and the active build."""
-    code = run_status()
+    try:
+        code = run_status()
+    except ConfigError as exc:
+        typer.echo(f"error: {exc}", err=True)
+        raise typer.Exit(2) from exc
     if code != 0:
         raise typer.Exit(code)
 

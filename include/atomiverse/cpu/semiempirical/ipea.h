@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/ipea.h
-/// @brief IPEA-xTB energy, analytic nuclear forces, FD Hessian, and ΔSCC VIP/VEA (organic H/C/N/O, CPU).
+/// @brief IPEA-xTB energy, analytic nuclear forces, FD Hessian, and ΔSCC VIP/VEA (H/C/N/O/P/S, CPU).
 #pragma once
 
 #include <limits>
@@ -16,15 +16,15 @@ namespace ATV::cpu::semiempirical
 {
 
 /// @brief IPEA-xTB total energy, analytic nuclear forces, FD Hessian, and
-///        vertical IP/EA for H/C/N/O.
+///        vertical IP/EA for H/C/N/O/P/S.
 ///
 /// Special-purpose GFN1 reparameterization for ionization potentials and
 /// electron affinities (Ásgeirsson, Bauer, Grimme, *Chem. Sci.* **8**, 4879
 /// (2017), DOI 10.1039/c7sc00601b): EHT + Klopman–Ohno SCC with
 /// \(g_{\exp}=1\), atomic third-order \(-\Gamma X^3/3\) in excess population
-/// \(X\), extra \((n+1)s\) functions on C/N/O, exponential pair repulsion,
-/// and D3(BJ) with the GFN1 damping set. Static tables in
-/// `basis_data/ipea_tables.h` cover Z = 1, 6, 7, 8 only.
+/// \(X\), extra \((n+1)s\) functions on C/N/O, five real 3d functions on P and S,
+/// exponential pair repulsion and D3(BJ) with the GFN1 damping set. Tables in
+/// `basis_data/ipea_tables.h` cover Z = 1, 6, 7, 8, 15, 16.
 ///
 /// Closed-form \(F=-\nabla E\) (Hellmann–Feynman + Pulay, CN/shell-poly
 /// chains, \(\partial\gamma/\partial R\), pair repulsion, D3). The nuclear

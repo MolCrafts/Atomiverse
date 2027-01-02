@@ -4,6 +4,7 @@
 
 #include <cmath>
 #include <complex>
+#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/frame/frame.h"
@@ -20,16 +21,13 @@ using Cplx = std::complex<double>;
 using linalg::CplxMatrix;
 
 /// Row of the mio element table.
-/// @throws std::runtime_error for an element outside H/C/N/O.
+/// @throws std::runtime_error for an element outside H/C/N/O/P/S.
 const DftbElementRow& element_row(int z);
 
-/// mio-1-1 pair cutoff [Å] (SK grid + distFudge).
-inline double pair_rcut_A(const DftbElementRow& ea, const DftbElementRow& eb, int za, int zb)
-{
-    (void)ea;
-    (void)eb;
-    return internal::MioSkTable{za, zb}.cutoff();
-}
+/// Row and tables of the ob2 set, which LC-DFTB uses with the mio grid format.
+/// @throws std::invalid_argument for an element outside H/C/N/O.
+const DftbElementRow& ob2_row(int z);
+MioSkTable ob2_table(int za, int zb);
 
 struct LatVec
 {
@@ -50,17 +48,17 @@ internal::GammaLattice build_gamma(const std::vector<const DftbElementRow*>& el,
                                    const StorageReal* y, const StorageReal* z, const cpu::Box& box, bool periodic,
                                    double ewald_cutoff, double ewald_accuracy);
 
+struct MioSystem;
+
 /// Build H0/S at Γ with the same boundary as the SCC kernel.
-void build_h0_s(int n_at, int n_ao, const std::vector<const DftbElementRow*>& el, const std::vector<int>& ao0,
-                const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z, const cpu::Box& box,
-                bool periodic, linalg::RealMatrix& H0, linalg::RealMatrix& S);
+void build_h0_s(const MioSystem& system, bool periodic, linalg::RealMatrix& H0, linalg::RealMatrix& S,
+                const std::vector<std::vector<int>>& rows = {});
 
 /// Pair repulsive energy [eV] over the same images as `build_h0_s`.
-double repulsive_energy(int n_at, const int* type, const StorageReal* x, const StorageReal* y, const StorageReal* z,
-                        const cpu::Box& box, const std::vector<const DftbElementRow*>& el, bool periodic);
+double repulsive_energy(const MioSystem& system, bool periodic, const std::vector<std::vector<int>>& rows = {});
 
-/// H = H0 + ½ (V_i + V_j) S with one potential per orbital [eV].
-void apply_shift(const linalg::RealMatrix& H0, const linalg::RealMatrix& S, const std::vector<double>& potential,
+/// H = H0 + ½ (V_i + V_j) S with one potential per orbital.
+void apply_shift(const linalg::RealMatrix& H0, const linalg::RealMatrix& S, std::span<const double> potential,
                  linalg::RealMatrix& H);
 
 /// exp(2πi κ·n) of the lattice translation n.

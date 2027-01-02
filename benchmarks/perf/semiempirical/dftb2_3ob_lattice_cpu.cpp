@@ -12,18 +12,11 @@
 namespace
 {
 using namespace atv_perf;
-ATV_PERF_CASE(s, {"semiempirical.dftb2-3ob-lattice-cpu",
-                  Backend::cpu,
-                  Scope::warm_e2e,
-                  "DFTB2 3ob periodic formamide, energy, charges, forces and stress",
-                  {"evaluate"},
-                  0.03,
-                  1e-5})
+using namespace ATV;
+using namespace ATV::cpu::semiempirical;
+
+void formamide(cpu::Frame& frame, int n, DFTB2& model)
 {
-    using namespace ATV;
-    using namespace ATV::cpu::semiempirical;
-    const int n = s.size(5);
-    cpu::Frame frame(6 * n * n * n);
     Mat3 cell = Mat3::diagonal(5.17 * n, 5.26 * n, 4.19 * n);
     cell(0, 1) = .73 * n;
     cell(0, 2) = -.47 * n;
@@ -44,10 +37,23 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-3ob-lattice-cpu",
         frame.span(kAtom_y)[a] = xyz[a % 6][1] + 1.7 + 5.26 * j + .61 * k;
         frame.span(kAtom_z)[a] = xyz[a % 6][2] + 1.8 + 4.19 * k;
     }
-    DFTB2 model{DftbSkSet::ThreeOb, DftbBoundary::lattice};
     model.set_convergence(1e-11);
     model.set_max_iter(300);
     model.set_ewald(12., 1e-12);
+}
+
+ATV_PERF_CASE(s, {"semiempirical.dftb2-3ob-lattice-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "DFTB2 3ob periodic formamide, energy, charges, forces and stress",
+                  {"evaluate"},
+                  0.03,
+                  1e-5})
+{
+    const int n = s.size(5);
+    cpu::Frame frame(6 * n * n * n);
+    DFTB2 model{DftbSkSet::ThreeOb, DftbBoundary::lattice};
+    formamide(frame, n, model);
     cpu::Evaluate eval;
     eval.set_units("metal");
     eval.set_neighbor(cpu::NeighborList<>{model.neighbor_cutoff(), .3});
@@ -57,6 +63,31 @@ ATV_PERF_CASE(s, {"semiempirical.dftb2-3ob-lattice-cpu",
     s.warmup(run);
     s.measure(1, "call", run);
     s.metric("energy", model.last_energy(), "eV");
+    s.metric("scc_iterations", model.last_scc_iterations(), "count");
+    s.check_invariant("charge_residual", model.last_scc_residual(), model.tol(), "e", "Maximum SCC residual");
+}
+
+/// Folded 3x1x1, neutral formamide, 0 K, SCC 1e-11 e and Ewald 1e-12.
+/// With one AMD EPYC 9754 thread and 4x4x4 repeats (384 atoms, 960 orbitals),
+/// the best of five alternating calls after warm-up took 8.76173 s for Python
+/// calc_stress and 25.1964 s for DFTB+ 26.1 (3ob-3-1, ThirdOrderFull=No).
+/// Both used one active thread (99-100% CPU). The 5x5x5 reference exceeded 120 s.
+ATV_PERF_CASE(s, {"semiempirical.dftb2-3ob-kmesh-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "DFTB2 3ob formamide stress on a folded 3x1x1 mesh",
+                  {"stress"}})
+{
+    const int n = s.size(4);
+    cpu::Frame frame(6 * n * n * n);
+    DFTB2 model{DftbSkSet::ThreeOb, DftbBoundary::lattice};
+    formamide(frame, n, model);
+    model.set_k_points({.mesh = {3, 1, 1}});
+    auto run = [&] { model.calc_stress(frame); };
+    s.warmup(run);
+    s.measure(1, "call", run);
+    s.metric("energy", model.last_energy(), "eV");
+    s.metric("stress_xy", model.last_stress()[3], "eV/A^3");
     s.metric("scc_iterations", model.last_scc_iterations(), "count");
     s.check_invariant("charge_residual", model.last_scc_residual(), model.tol(), "e", "Maximum SCC residual");
 }

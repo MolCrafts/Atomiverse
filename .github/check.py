@@ -517,11 +517,17 @@ def check_tidy_diff() -> None:
     skipped += [":!*cuda/*", ":!*portable/*", ":!examples/extensions/*", ":!tests/cpu/xc/oracle/*", ":!tests/mpi/*"]
     # Published tables, and generated kernels that their includer configures with macros.
     skipped += [":!*basis_data/*", ":!*lebedev_data.h", ":!src/cpu/xc/wb97m/*"]
-    names = subprocess.check_output([*changed, "--name-only", "--", "*.cpp", "*.h", *skipped], cwd=ROOT, text=True)
+    names = subprocess.check_output(
+        [*changed, "--name-only", "--", "*.cpp", "*.h", "include/*.inc", *skipped], cwd=ROOT, text=True
+    )
     if not names:
         return
     tree = tidy_tree()
     built = compiled(tree)
+    # Class fragments in <name>/*.inc need the enclosing class from <name>.h.
+    headers = {Path(name).parent.with_suffix(".h") for name in names.splitlines() if name.endswith(".inc")}
+    if headers:
+        run(*tidy_command(tree), "-p", tree, *sorted(headers))
     files = [name for name in names.splitlines() if name.endswith(".h") or str(ROOT / name) in built]
     if files:
         diff = subprocess.check_output([*changed, "--", *files], cwd=ROOT, text=True)
@@ -628,7 +634,7 @@ def changed_files() -> list[Path]:
     git = partial(subprocess.check_output, cwd=ROOT, text=True)
     base = os.environ.get("TACK_BASE") or git(["git", "merge-base", "HEAD", "origin/dev"]).strip()
     names = git(["git", "diff", "--name-only", base]) + git(["git", "ls-files", "--others", "--exclude-standard"])
-    pattern = r"(src|include|tests)/.*\.(cpp|h|inc|inl|cu|cuh)$"
+    pattern = r"(src|include|tests|integration)/.*\.(cpp|h|inc|inl|cu|cuh)$"
     return [Path(name) for name in names.splitlines() if re.match(pattern, name)]
 
 
@@ -636,7 +642,8 @@ def modules_of(files: list[Path], tree: Path) -> set[str]:
     """The modules (cmake/AtvModules.cmake) that ``files`` belong to; those of files of src/cuda/ begin with cuda_."""
     owners: dict[str, set[str]] = {}
     for entry in json.loads((tree / "compile_commands.json").read_text(encoding="utf-8")):
-        if module := re.search(r"/atv_(?:tests_)?(\w+)\.dir/", entry["output"]):
+        # atv_test_data, which every test links, is no module.
+        if module := re.search(r"/(?:atv_(?!test_data)(?:tests_)?|test_integration_)(\w+)\.dir/", entry["output"]):
             file = Path(entry["file"]).relative_to(ROOT)
             # The hybrid tests compile nearly everything: only for a change of their own.
             keys = (file,) if module[1].endswith("hybrid") else (tested(file), tested(file).parent)

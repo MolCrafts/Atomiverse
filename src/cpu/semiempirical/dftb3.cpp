@@ -26,6 +26,7 @@
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_sk_tables.h"
 #include "atomiverse/cpu/semiempirical/basis_data/dftb_mio_tables.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_scc.h"
+#include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_gamma.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_block.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_table.h"
@@ -654,6 +655,15 @@ ATV::electronic::EnergyResult DFTB3::calc_energy(Frame& frame)
 
 void DFTB3::calc_forces(Frame& frame) { evaluate_(frame, true, nullptr); }
 
+std::array<double, 6> DFTB3::calc_stress(Frame& frame)
+{
+    if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice)
+        throw std::invalid_argument("DFTB3: stress requires a ThreeOb lattice");
+    std::array<double, 6> stress{};
+    evaluate_(frame, false, nullptr, &stress);
+    return stress;
+}
+
 const std::array<double, 96>& DFTB3::require_derivatives_(const Frame& f) const
 {
     const int n_at = f.nlocal();
@@ -665,9 +675,9 @@ const std::array<double, 96>& DFTB3::require_derivatives_(const Frame& f) const
         return std::invalid_argument(std::string("DFTB3: no Hubbard derivative for Z=") + std::to_string(z) +
                                      "; call set_hubbard_derivatives(basis_data::k3obHubbardDerivsHa)");
     };
-    if (!hubbard_du_ha_)
+    if (!hubbard_du_ha_ && !(sk_set_ == DftbSkSet::ThreeOb && internal::uses_spd_3ob(f)))
         throw missing(type[0]);
-    const auto& table = *hubbard_du_ha_;
+    const auto& table = hubbard_du_ha_ ? *hubbard_du_ha_ : basis_data::k3obHubbardDerivsHa;
     const bool second_order = sk_set_ == DftbSkSet::ThreeOb && boundary_ == DftbBoundary::cluster &&
                               std::ranges::all_of(table, [](double value) { return value == 0; });
     // Check completeness before element lookup so a missing derivative identifies Z.
@@ -681,7 +691,7 @@ const std::array<double, 96>& DFTB3::require_derivatives_(const Frame& f) const
     return table;
 }
 
-void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ctx)
+void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ctx, std::array<double, 6>* stress)
 {
     const bool accumulate = launch_ctx != nullptr;
     auto* host = launch_ctx ? launch_ctx->runtime.exec.runtime : nullptr;
@@ -701,6 +711,8 @@ void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ct
     if (boundary_ == DftbBoundary::cluster)
         open.emplace(f);
     clear_results_();
+    occupations_.clear();
+    entropy_ = 0.;
     const auto& derivatives = require_derivatives_(f);
     auto publish_energy = [&](double value) {
         auto& energy = f.meta.get(kEnergy);
@@ -710,7 +722,7 @@ void DFTB3::evaluate_(Frame& f, bool want_forces, const LaunchContext* launch_ct
     };
     if (sk_set_ == DftbSkSet::ThreeOb)
     {
-        publish_energy(molecular(f, derivatives, want_forces, launch_ctx));
+        publish_energy(molecular(f, derivatives, want_forces, launch_ctx, stress));
         accept_results_(f);
         return;
     }

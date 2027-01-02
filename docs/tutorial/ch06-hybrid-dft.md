@@ -214,7 +214,7 @@ self-interaction correction.
 For all-electron molecules with real centers from H through Cl, `RKS`
 projects the MINAO guess into the working basis, including spherical
 def2-SVP when no overlap modes are dropped. With an effective core potential or missing atomic MINAO data,
-the initial guess uses the core Hamiltonian.
+the default guess `"auto"` uses the core Hamiltonian.
 
 Constructing `RKS` with a hybrid `XCType` presets a production-grade
 closed-shell configuration — restricted KS, the PySCF-matching

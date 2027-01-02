@@ -57,6 +57,10 @@ class NeighborConsumer
     /// @return Identity for consumers already parameterized in run units.
     [[nodiscard]] virtual units::Conversion cutoff_conversion(const units::UnitSystem& /*run*/) const { return {}; }
 
+    /// @brief Record continuous molecular coordinates before periodic wrapping and sorting.
+    /// @param frame Owned rows in the driver's length unit.
+    virtual void before_neighbor_wrap(const Frame& /*frame*/) const {}
+
     /// @brief Prepare cell-dependent storage before halo refresh or rebuild.
     /// @param frame Current geometry, including any deformation since the last force.
     virtual void prepare_neighbor_cell(const Frame& /*unused*/) const {}

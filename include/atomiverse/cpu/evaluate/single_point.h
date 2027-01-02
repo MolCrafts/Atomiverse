@@ -24,6 +24,8 @@
 /// components, construct a `cpu::Evaluate` directly and add them yourself.
 #pragma once
 
+#include <concepts>
+
 #include "atomiverse/cpu/evaluate/evaluate.h"
 #include "atomiverse/cpu/frame/frame.h"
 
@@ -45,18 +47,19 @@ void single_point(cpu::Frame& frame, Evaluator& evaluator, ATV::evaluate::Phase 
         units::has_frame_units(frame) && units::frame_profile(frame) != "electronic" ? units::frame_style(frame)
                                                                                      : units::Style::metal);
     eval.set_units(units::style_name(style));
-    eval.on(phase).add_ref(evaluator);
-    eval.build();
+    auto run = [&](Frame& work) {
+        if constexpr (std::derived_from<Evaluator, Component>)
+            static_cast<Component&>(evaluator).register_standalone_neighbors(eval, work);
+        eval.on(phase).add_ref(evaluator);
+        eval.run(work);
+    };
     if (units::has_frame_units(frame) && units::frame_profile(frame) == "electronic")
     {
-        auto prepared = units::convert(frame, units::style_name(style));
-        eval.run(prepared);
-        auto restored = units::convert(std::move(prepared), "electronic");
-        units::publish_electronic_results(restored, frame);
+        units::evaluate_in(frame, units::style_name(style), run);
     }
     else
     {
-        eval.run(frame);
+        run(frame);
     }
 }
 

@@ -1,3 +1,4 @@
+#include "atomiverse/core/unit_constants.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cpu/scf/dftd4.h"
 #include "atomiverse/cpu/scf/internal/fixed_charge_dispersion.h"
@@ -98,31 +99,62 @@ TEST(Dftd4, FixedChargeDispersionRespondsToFluorineCharge)
     EXPECT_NEAR(dq, (energy(q + h) - minus) / (2 * h), 1e-12);
 }
 
-TEST(Dftd4, FixedChargeDispersionRespondsToPhosphorusAndSulfur)
+TEST(Dftd4, FixedChargeDispersionMatchesBoronAndChlorineMolecules)
+{
+    using namespace cpu::scf::internal;
+    // xtb 6.8.0 (103e542) mol.xyz --gfn 2 --grad --json --etemp 0 --acc 0.0001
+    // --norestart --chrg 0 --uhf 0 --parallel 1. XYZ in Angstrom, xtbout.json
+    // partial charges in e, and the "-> dispersion" line in Eh.
+    auto check = [](const std::vector<int>& z, std::vector<std::array<double, 3>> xyz, const std::vector<double>& q,
+                    double reference) {
+        for (auto& position : xyz)
+        {
+            for (double& coordinate : position)
+                coordinate *= units::kAngstromInBohr;
+        }
+        std::vector<double> shift;
+        const auto result = fixed_charge_dispersion(D4Reference::GFN2, z, xyz, q, 1, 2.7, 0.52, 5, 5, shift);
+        // Charges are printed to eight decimals and the dispersion energy to twelve.
+        EXPECT_NEAR(result.energy, reference, 1e-10);
+    };
+    check({5, 1, 1, 1}, {{0, 0, 0}, {1.20, 0.04, -0.03}, {-0.62, 1.01, 0.07}, {-0.55, -1.06, -0.02}},
+          {0.24497462, -0.08349949, -0.08003784, -0.08143729}, -0.000591492558);
+    check({6, 17, 1, 1, 1},
+          {{0, 0, 0}, {0.07, -0.08, 1.81}, {1.03, 0.04, -0.36}, {-0.54, 0.90, -0.33}, {-0.48, -0.87, -0.42}},
+          {-0.02532164, -0.19844865, 0.07453899, 0.07349837, 0.07573293}, -0.001299768013);
+    check({5, 17, 9, 9}, {{0.03, -0.02, 0.06}, {1.76, 0.17, -0.11}, {-0.74, 1.09, 0.19}, {-0.58, -1.23, -0.09}},
+          {0.59888032, -0.14238208, -0.22783550, -0.22866274}, -0.001526245645);
+}
+
+TEST(Dftd4, FixedChargeDispersionRespondsToBothAtomicCharges)
 {
     using namespace cpu::scf::internal;
     std::vector<double> shift;
     // Positive charge contracts the reference polarizabilities. Each
     // positive shift weakens the attractive two-body dispersion energy.
-    auto pair = [&](double p, double s) {
-        return fixed_charge_dispersion(D4Reference::GFN2, {15, 16}, {{0, 0, 0}, {4, 0, 0}}, {p, s}, 1, 2.7, 0.52, 5, 0,
-                                       shift)
-            .energy;
-    };
-    const double neutral = pair(0, 0);
-    ASSERT_EQ(shift.size(), 2u);
-    EXPECT_GT(shift[0], 0.);
-    EXPECT_GT(shift[1], 0.);
-    EXPECT_LT(neutral, 0.);
-    EXPECT_GT(pair(0.1, 0), neutral);
-    EXPECT_GT(pair(0, 0.1), neutral);
+    for (const std::vector<int>& numbers : {std::vector{5, 17}, std::vector{15, 16}})
+    {
+        SCOPED_TRACE(testing::PrintToString(numbers));
+        auto pair = [&](double first, double second) {
+            return fixed_charge_dispersion(D4Reference::GFN2, numbers, {{0, 0, 0}, {4, 0, 0}}, {first, second}, 1, 2.7,
+                                           0.52, 5, 0, shift)
+                .energy;
+        };
+        const double neutral = pair(0, 0);
+        ASSERT_EQ(shift.size(), 2u);
+        EXPECT_GT(shift[0], 0.);
+        EXPECT_GT(shift[1], 0.);
+        EXPECT_LT(neutral, 0.);
+        EXPECT_GT(pair(0.1, 0), neutral);
+        EXPECT_GT(pair(0, 0.1), neutral);
+    }
 }
 
 TEST(Dftd4, FixedChargeDispersionRejectsMissingGfn2References)
 {
     using namespace cpu::scf::internal;
     std::vector<double> shift;
-    for (int z : {10, 14, 17})
+    for (int z : {10, 14, 35})
     {
         try
         {
@@ -132,7 +164,7 @@ TEST(Dftd4, FixedChargeDispersionRejectsMissingGfn2References)
         }
         catch (const std::runtime_error& e)
         {
-            EXPECT_NE(std::string(e.what()).find("GFN2 D4 requires H/C/N/O/F/P/S"), std::string::npos);
+            EXPECT_NE(std::string(e.what()).find("GFN2 D4 requires H/B/C/N/O/F/P/S/Cl"), std::string::npos);
         }
     }
 }

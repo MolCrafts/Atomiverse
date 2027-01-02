@@ -19,9 +19,13 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <limits>
+#include <numeric>
+#include <optional>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 #include <vector>
 
 #include "atomiverse/core/frame_schema.h"
@@ -32,6 +36,7 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
 #include "atomiverse/cpu/semiempirical/internal/factored_orbitals.h"
+#include "atomiverse/cpu/semiempirical/internal/gfn1_filling.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_block.h"
 #include "atomiverse/cpu/semiempirical/internal/mio_sk_table.h"
 #include "atomiverse/semiempirical/internal/dftb0_density.h"
@@ -46,6 +51,8 @@ namespace
 
 using basis_data::DftbElementRow;
 using basis_data::kDftbElements;
+
+constexpr auto bohr = units::PhysicalUnits::from_style(units::Style::electron).length();
 
 const DftbElementRow& element_row(int z)
 {
@@ -63,10 +70,13 @@ const DftbElementRow& element_row(int z)
 struct DFTB0::Workspace
 {
     explicit Workspace(const Frame& f, const DFTB0& method);
-    [[nodiscard]] int update_basis(const Frame& f);
+    [[nodiscard]] int update_basis(const Frame& f, int charge);
     void solve(const Frame& f, bool want_forces);
-    void solve_3ob(const internal::DftbImages& images, bool want_forces);
-    void forces_3ob(const internal::DftbImages& images);
+    template <class Element>
+    void solve_cluster(const internal::DftbImages& images, const std::vector<const Element*>& elements,
+                       bool want_forces);
+    template <class Element>
+    void cluster_forces(const internal::DftbImages& images, const std::vector<const Element*>& elements, int active);
     void assemble(const Frame& f);
     void analytic_forces(const Frame& f);
 
@@ -83,19 +93,22 @@ struct DFTB0::Workspace
     std::unique_ptr<internal::FactoredOrbitals> orbitals;
     linalg::RealVector spectrum;
     std::vector<double> populations;
+    std::optional<internal::Gfn1Filling> filling;
+    std::vector<double> integer_occupations;
     struct Row
     {
-        // Radius followed by the shifted displacement, in Bohr.
+        // Radius and displacement in the table units (mio Å, 3ob Bohr).
         std::vector<std::array<double, 4>> nearest;
         std::vector<int> owners;
         std::vector<std::array<double, 3>> forces;
 
         // A short cell can supply several shifted rows of the same owner.
         // Reset only touched slots. Lexicographic order settles equal radii.
+        template <bool mio>
         void bonds(const internal::DftbImages& images, int a, auto visit)
         {
             owners.clear();
-            images.bonds(a, [&](int b, double x, double y, double z, double r) {
+            auto consider = [&](int b, double x, double y, double z, double r) {
                 if (b <= a)
                     return;
                 auto& best = nearest[b];
@@ -109,7 +122,18 @@ struct DFTB0::Workspace
                     return;
                 }
                 best = candidate;
-            });
+            };
+            if constexpr (mio)
+            {
+                const double cutoff = internal::Dftb0Lattice::cutoff();
+                images.for_each(a, cutoff * cutoff, [&](int b, double x, double y, double z, double r2) {
+                    consider(b, x, y, z, std::sqrt(r2));
+                });
+            }
+            else
+            {
+                images.bonds(a, consider);
+            }
             for (int b : owners)
             {
                 auto& best = nearest[b];
@@ -123,7 +147,9 @@ struct DFTB0::Workspace
     std::vector<double> scratch, charges, fx, fy, fz;
     std::unique_ptr<internal::Dftb0Lattice> lattice;
     double energy = 0;
-    double length = 1, force_scale = 1, charge_scale = 1;
+    static constexpr auto angstrom = units::PhysicalUnits::from_style("electronic").length();
+    units::Unit frame_length = angstrom;
+    double force_scale = 1, charge_scale = 1;
 
     // Only a coupling owns a private model. FramePairs borrows the provider
     // and keeps its own wrapped coordinates, communicator and image owners.
@@ -140,6 +166,32 @@ struct DFTB0::Workspace
     std::unique_ptr<QmPairs> qm;
 };
 
+// The driver checks coverage before binding the next Frame. Convert directly
+// from the table unit so a previous Frame cannot round an exact cutoff up.
+class DFTB0::LatticeRows final : public NeighborConsumer
+{
+  public:
+    explicit LatticeRows(DftbSkSet set) : reach_(internal::Dftb0Lattice::cutoff(set) / units::kBohrInAngstrom) {}
+    [[nodiscard]] AccReal neighbor_cutoff() const override { return reach_; }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override
+    {
+        return {bohr, run.physical().length()};
+    }
+
+    void bind(Workspace* work) { work_ = work; }
+    [[nodiscard]] double frame_cutoff() const { return work_ ? units::convert(reach_, bohr, work_->frame_length) : 0.; }
+    void prepare_neighbor_cell(const Frame& frame) const override
+    {
+        if (work_)
+            work_->lattice->reserve(frame, frame_cutoff());
+    }
+
+  private:
+    Workspace* work_ = nullptr;
+    double reach_;
+};
+
 DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
 {
     if (f.nlocal() < 1 || f.nlocal() > std::numeric_limits<int>::max() / 8)
@@ -154,7 +206,7 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
         el.resize(n_at);
     }
     ao0.resize(n_at + 1, 0);
-    n_occ = update_basis(f);
+    n_occ = update_basis(f, method.charge());
     n_ao = ao0.back();
     charges.resize(n_at);
     fx.resize(n_at);
@@ -162,10 +214,23 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
     fz.resize(n_at);
     if (method.boundary() == DftbBoundary::lattice)
     {
-        lattice = std::make_unique<internal::Dftb0Lattice>(el, ao0, n_occ, method.k_points());
-        return;
+        lattice = std::make_unique<internal::Dftb0Lattice>(el, threeob, ao0, n_occ, method.k_points());
     }
     const auto n = static_cast<std::size_t>(n_ao);
+    if (method.electronic_temperature() > 0)
+    {
+        const double width = method.electronic_temperature() * units::kB_ev_per_k * units::kEvInHartree;
+        filling.emplace(n_ao, n_occ, internal::Gfn1Filling::HartreeWidth{width});
+    }
+    else
+    {
+        const auto points = lattice ? lattice->bands().size() : 1;
+        integer_occupations.resize(points * n);
+        for (std::size_t k = 0; k < points; ++k)
+            std::fill_n(integer_occupations.data() + k * n, n_occ, 2.);
+    }
+    if (lattice)
+        return;
     H0.resize({n, n});
     S.resize({n, n});
     P.resize({n, n});
@@ -182,7 +247,7 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
             block.dS[k].resize({4, 4});
         }
     }
-    if (!threeob.empty())
+    if (method.as_neighbor_consumer())
     {
         orbitals = std::make_unique<internal::FactoredOrbitals>(n);
         spectrum.resize({n});
@@ -205,10 +270,10 @@ DFTB0::Workspace::Workspace(const Frame& f, const DFTB0& method)
 
 // A neighbour rebuild can reorder rows after build. The lattice solver
 // references these vectors, so refresh them in place and retain its storage.
-int DFTB0::Workspace::update_basis(const Frame& f)
+int DFTB0::Workspace::update_basis(const Frame& f, int charge)
 {
     const auto type = f.span(kAtom_atomic_number);
-    int n_elec = 0;
+    std::int64_t n_elec = -static_cast<std::int64_t>(charge);
     for (int a = 0; a < n_at; ++a)
     {
         if (!threeob.empty())
@@ -224,9 +289,11 @@ int DFTB0::Workspace::update_basis(const Frame& f)
             ao0[a + 1] = ao0[a] + el[a]->n_ao;
         }
     }
+    if (n_elec <= 0 || n_elec > std::int64_t{2} * ao0.back())
+        throw std::invalid_argument("DFTB0: charge must leave a positive electron count within the basis capacity");
     if (n_elec % 2)
-        throw std::invalid_argument("DFTB0: odd valence electron count not supported");
-    return n_elec / 2;
+        throw std::invalid_argument("DFTB0: odd electron count after charge requires an open shell");
+    return static_cast<int>(n_elec / 2);
 }
 
 /// Non-SCC total energy and occupied eigenvectors at the current geometry.
@@ -508,11 +575,13 @@ void DFTB0::Workspace::analytic_forces(const Frame& f)
     }
 }
 
-// Keep this solve in Ha and Bohr up to the publication boundary. One symmetric
-// block per unordered pair, then one generalized solve and occupied-column
-// products for P and (only for forces) W.
-void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_forces)
+// Work in the table units until publication. Only the lower triangles
+// enter the occupied-column products for P and (only for forces) W.
+template <class Element>
+void DFTB0::Workspace::solve_cluster(const internal::DftbImages& images, const std::vector<const Element*>& elements,
+                                     bool want_forces)
 {
+    constexpr bool mio = std::is_same_v<Element, DftbElementRow>;
     H0.fill(0.);
     S.fill(0.);
     double repulsion = 0.;
@@ -528,7 +597,7 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
 #else
         auto& row = rows.front();
 #endif
-        const auto& ea = *threeob[a];
+        const auto& ea = *elements[a];
         const int ia = ao0[a];
         for (int i = 0; i < ea.n_ao; ++i)
         {
@@ -536,17 +605,27 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
             S(ia + i, ia + i) = 1.;
         }
         double rep = 0.;
-        row.bonds(images, a, [&](int b, const auto& bond) {
+        row.bonds<mio>(images, a, [&](int b, const auto& bond) {
             const auto& [r, x, y, z] = bond;
             if (r <= 1e-12)
             {
                 coincident = true;
                 return;
             }
-            const auto& eb = *threeob[b];
-            rep += internal::rep_3ob(internal::pair_3ob(ea.z, eb.z), r);
-            if (r < internal::sk_cutoff_3ob(ea.z, eb.z))
-                internal::fill_sk_block_3ob(ea, eb, ea.z, eb.z, x, y, z, r, H0, S, ia, ao0[b]);
+            const auto& eb = *elements[b];
+            if constexpr (mio)
+            {
+                const internal::MioSkTable table(ea.z, eb.z);
+                rep += table.repulsive(r);
+                if (r < table.cutoff())
+                    internal::MioSketchPair{eb, ea}.add_block(-x, -y, -z, r, H0, S, ao0[b], ia);
+            }
+            else
+            {
+                rep += internal::rep_3ob(internal::pair_3ob(ea.z, eb.z), r);
+                if (r < internal::sk_cutoff_3ob(ea.z, eb.z))
+                    internal::fill_sk_block_3ob(ea, eb, ea.z, eb.z, x, y, z, r, H0, S, ia, ao0[b]);
+            }
         });
         charges[a] = rep;
     }
@@ -557,15 +636,34 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
     // Retain the complete spectrum but backtransform only occupied columns.
     // H0 now holds C. Both density products need only the lower triangle.
     orbitals->factor(S);
-    orbitals->diagonalize(H0, spectrum, [this](const auto&) { return n_occ; });
-    orbitals->backtransform(H0, n_occ);
+    int active = n_occ;
+    orbitals->diagonalize(H0, spectrum, [&](const auto& eps) {
+        if (filling)
+        {
+            filling->fill(eps, mio ? units::kEvInHartree : 1.);
+            active = filling->active_columns();
+        }
+        return active;
+    });
+    orbitals->backtransform(H0, active);
+    // At fixed electron count the occupation derivative cancels against T dS.
+    // Weight C once for both P and the energy-weighted Pulay density.
     double total = repulsion;
-    for (int i = 0; i < n_occ; ++i)
-        total += 2 * spectrum(i);
-    energy = total * units::kHartreeInEv;
+    for (int i = 0; i < active; ++i)
+    {
+        const double occupation = filling ? filling->occupations()[i] : 2.;
+        total += occupation * spectrum(i);
+        if (occupation != 2.)
+        {
+            const double scale = std::sqrt(0.5 * occupation);
+            for (int j = 0; j < n_ao; ++j)
+                H0(j, i) *= scale;
+        }
+    }
+    energy = mio ? total : total * units::kHartreeInEv;
     if (!std::isfinite(energy))
         throw std::runtime_error("DFTB0: non-finite energy");
-    linalg::internal::syrk_lower('N', n_ao, n_occ, 2., H0.data(), n_ao, 0., P.data(), n_ao);
+    linalg::internal::syrk_lower('N', n_ao, active, 2., H0.data(), n_ao, 0., P.data(), n_ao);
     for (int i = 0; i < n_ao; ++i)
         populations[i] = P(i, i); // unit diagonal of S
     for (int j = 0; j < n_ao; ++j)
@@ -579,28 +677,32 @@ void DFTB0::Workspace::solve_3ob(const internal::DftbImages& images, bool want_f
     }
     for (int a = 0; a < n_at; ++a)
     {
-        charges[a] = threeob[a]->n_val;
+        charges[a] = elements[a]->n_val;
         for (int i = ao0[a]; i < ao0[a + 1]; ++i)
             charges[a] -= populations[i];
         if (!std::isfinite(charges[a]))
             throw std::runtime_error("DFTB0: non-finite Mulliken charge");
     }
     if (want_forces)
-        forces_3ob(images);
+        cluster_forces(images, elements, active);
 }
 
-void DFTB0::Workspace::forces_3ob(const internal::DftbImages& images)
+template <class Element>
+void DFTB0::Workspace::cluster_forces(const internal::DftbImages& images, const std::vector<const Element*>& elements,
+                                      int active)
 {
+    constexpr bool mio = std::is_same_v<Element, DftbElementRow>;
+    constexpr double to_ev_angstrom = mio ? 1. : units::kHartreePerBohrInEvPerAngstrom;
     // Recycle S for shift*P - W = 2 D D^T, D_i = sqrt(shift - eps_i) C_i.
     // The highest occupied energy bounds every weight even for mixed signs.
-    const double shift = spectrum(n_occ - 1);
-    for (int i = 0; i < n_occ; ++i)
+    const double shift = active ? spectrum(active - 1) : 0.;
+    for (int i = 0; i < active; ++i)
     {
         const double scale = std::sqrt(shift - spectrum(i));
         for (int j = 0; j < n_ao; ++j)
             H0(j, i) *= scale;
     }
-    linalg::internal::syrk_lower('N', n_ao, n_occ, 2., H0.data(), n_ao, 0., S.data(), n_ao);
+    linalg::internal::syrk_lower('N', n_ao, active, 2., H0.data(), n_ao, 0., S.data(), n_ao);
     for (auto& row : rows)
         std::ranges::fill(row.forces, std::array<double, 3>{});
 #ifdef _OPENMP
@@ -616,15 +718,30 @@ void DFTB0::Workspace::forces_3ob(const internal::DftbImages& images)
 #endif
         auto& row = rows[thread];
         auto& [dh, ds] = derivatives[thread];
-        const auto& ea = *threeob[a];
-        row.bonds(images, a, [&](int b, const auto& bond) {
+        const auto& ea = *elements[a];
+        row.bonds<mio>(images, a, [&](int b, const auto& bond) {
             const auto& [r, x, y, z] = bond;
-            const auto& eb = *threeob[b];
-            const double slope = internal::rep_3ob_dr(internal::pair_3ob(ea.z, eb.z), r) / r;
-            std::array force{x * slope, y * slope, z * slope};
-            if (r < internal::sk_cutoff_3ob(ea.z, eb.z))
+            const auto& eb = *elements[b];
+            double slope = 0.;
+            bool hopping = false;
+            if constexpr (mio)
             {
-                internal::fill_sk_block_deriv_3ob(ea, eb, ea.z, eb.z, x, y, z, r, dh, ds, 0, 0);
+                const internal::MioSkTable table(ea.z, eb.z);
+                slope = table.d_repulsive_dr(r) / r;
+                hopping = r < table.cutoff();
+                if (hopping)
+                    internal::MioSketchPair{ea, eb}.set_block_derivative(x, y, z, r, dh, ds, 0, 0);
+            }
+            else
+            {
+                slope = internal::rep_3ob_dr(internal::pair_3ob(ea.z, eb.z), r) / r;
+                hopping = r < internal::sk_cutoff_3ob(ea.z, eb.z);
+                if (hopping)
+                    internal::fill_sk_block_deriv_3ob(ea, eb, ea.z, eb.z, x, y, z, r, dh, ds, 0, 0);
+            }
+            std::array force{x * slope, y * slope, z * slope};
+            if (hopping)
+            {
                 // d = R_b - R_a. The transpose doubles P dH - W dS.
                 for (int j = 0; j < eb.n_ao; ++j)
                 {
@@ -652,22 +769,29 @@ void DFTB0::Workspace::forces_3ob(const internal::DftbImages& images)
             for (int k = 0; k < 3; ++k)
                 sum[k] += row.forces[a][k];
         }
-        fx[a] = sum[0] * units::kHartreePerBohrInEvPerAngstrom;
-        fy[a] = sum[1] * units::kHartreePerBohrInEvPerAngstrom;
-        fz[a] = sum[2] * units::kHartreePerBohrInEvPerAngstrom;
+        fx[a] = sum[0] * to_ev_angstrom;
+        fy[a] = sum[1] * to_ev_angstrom;
+        fz[a] = sum[2] * to_ev_angstrom;
         if (!std::isfinite(fx[a]) || !std::isfinite(fy[a]) || !std::isfinite(fz[a]))
             throw std::runtime_error("DFTB0: non-finite force");
     }
 }
 
-DFTB0::DFTB0(DftbBoundary boundary, DftbSkSet sk_set) : sk_set_(sk_set), boundary_(boundary)
+DFTB0::DFTB0(DftbBoundary boundary, DftbSkSet sk_set, int charge, double electronic_temperature)
+    : sk_set_(sk_set), boundary_(boundary), charge_(charge), electronic_temperature_(electronic_temperature)
 {
+    if (charge != 0 && boundary == DftbBoundary::lattice)
+        throw std::invalid_argument("DFTB0: nonzero charge requires boundary=cluster");
+    if (!std::isfinite(electronic_temperature) || electronic_temperature < 0.)
+        throw std::invalid_argument("DFTB0: electronic_temperature must be finite and >= 0 K");
+    if (electronic_temperature > 0 && boundary == DftbBoundary::lattice)
+        throw std::invalid_argument("DFTB0: Fermi filling requires boundary=cluster");
     if (sk_set != DftbSkSet::MioSketch && sk_set != DftbSkSet::ThreeOb)
         throw std::invalid_argument("DFTB0: invalid Slater-Koster set");
-    if (sk_set == DftbSkSet::ThreeOb && boundary == DftbBoundary::lattice)
-        throw std::invalid_argument("DFTB0: 3ob requires boundary=cluster");
     if (boundary != DftbBoundary::cluster && boundary != DftbBoundary::lattice)
         throw std::invalid_argument("DFTB0: invalid boundary");
+    if (boundary == DftbBoundary::lattice)
+        lattice_rows_ = std::make_unique<LatticeRows>(sk_set);
 }
 
 void DFTB0::set_k_points(const ATV::electronic::MonkhorstPack& points)
@@ -678,19 +802,32 @@ void DFTB0::set_k_points(const ATV::electronic::MonkhorstPack& points)
     clear_results_();
     stress_.fill(0.);
     mesh_ = points;
+    if (lattice_rows_)
+        lattice_rows_->bind(nullptr);
     workspace_.reset();
 }
 
 const NeighborConsumer* DFTB0::as_neighbor_consumer() const
 {
-    return boundary_ == DftbBoundary::lattice || sk_set_ == DftbSkSet::ThreeOb ? this : nullptr;
+    if (lattice_rows_)
+        return lattice_rows_.get();
+    if (sk_set_ == DftbSkSet::ThreeOb || charge_ != 0 || electronic_temperature_ > 0)
+        return this;
+    return nullptr;
 }
 
 AccReal DFTB0::neighbor_cutoff() const
 {
-    if (sk_set_ == DftbSkSet::ThreeOb)
-        return internal::DftbImages::bond_cutoff();
-    return workspace_ && workspace_->lattice ? internal::Dftb0Lattice::cutoff() / workspace_->length : 0.;
+    if (lattice_rows_)
+        return lattice_rows_->frame_cutoff();
+    return as_neighbor_consumer() ? internal::Dftb0Lattice::cutoff(sk_set_) : 0.;
+}
+
+units::Conversion DFTB0::cutoff_conversion(const units::UnitSystem& run) const
+{
+    if (workspace_ && workspace_->lattice)
+        return {workspace_->frame_length, run.physical().length()};
+    return run.length_from_angstrom;
 }
 
 std::span<const GhostField> DFTB0::declare_ghosts() const
@@ -701,6 +838,35 @@ std::span<const GhostField> DFTB0::declare_ghosts() const
                                              GhostField::read_each_step(kAtom_y, "DFTB0"),
                                              GhostField::read_each_step(kAtom_z, "DFTB0")};
     return positions;
+}
+
+std::span<const double> DFTB0::last_occupations() const
+{
+    if (!workspace_ || !std::isfinite(last_energy()))
+        return {};
+    return workspace_->filling ? workspace_->filling->occupations() : workspace_->integer_occupations;
+}
+
+double DFTB0::last_electron_count() const
+{
+    if (last_occupations().empty())
+        return 0.;
+    if (workspace_->filling)
+    {
+        const auto occ = last_occupations();
+        return std::accumulate(occ.begin(), occ.end(), 0.);
+    }
+    return 2. * workspace_->n_occ;
+}
+
+double DFTB0::last_entropy() const
+{
+    return workspace_ && workspace_->filling && std::isfinite(last_energy()) ? workspace_->filling->entropy() : 0.;
+}
+
+double DFTB0::last_internal_energy() const
+{
+    return workspace_ && std::isfinite(last_energy()) ? in_frame_units_(workspace_->energy) : last_energy();
 }
 
 std::vector<std::vector<double>> DFTB0::last_eigenvalues() const
@@ -731,12 +897,14 @@ DFTB0& DFTB0::operator=(DFTB0&&) noexcept = default;
 
 void DFTB0::prepare_(const Frame& frame, bool allow_resize)
 {
-    if (!workspace_ || frame.nlocal() != workspace_->n_at || workspace_->update_basis(frame) != workspace_->n_occ ||
-        workspace_->ao0.back() != workspace_->n_ao)
+    if (!workspace_ || frame.nlocal() != workspace_->n_at ||
+        workspace_->update_basis(frame, charge_) != workspace_->n_occ || workspace_->ao0.back() != workspace_->n_ao)
     {
         if (!allow_resize)
             throw std::invalid_argument("DFTB0: basis dimensions changed, rebuild the driver before launch");
         workspace_ = std::make_unique<Workspace>(frame, *this);
+        if (lattice_rows_)
+            lattice_rows_->bind(workspace_.get());
     }
     if (!as_neighbor_consumer())
         return;
@@ -758,7 +926,7 @@ void DFTB0::prepare_(const Frame& frame, bool allow_resize)
     const auto run = units::has_frame_units(frame) ? units::PhysicalUnits::from_style(units::frame_profile(frame),
                                                                                       units::reduced_reference(frame))
                                                    : native;
-    workspace_->length = units::convert(1., run.length(), native.length());
+    workspace_->frame_length = run.length();
     workspace_->force_scale = units::convert(1., native.force(), run.force());
     workspace_->charge_scale = units::convert(1., native.charge(), run.charge());
 }
@@ -769,10 +937,8 @@ void DFTB0::build(const BuildContext& ctx)
     stress_.fill(0.);
     prepare_(ctx.frame, /*allow_resize=*/true);
     mutable_charges_().reserve(workspace_->n_at);
-    if (workspace_->lattice)
-    {
-        workspace_->lattice->reserve(ctx.frame, neighbor_cutoff());
-    }
+    if (lattice_rows_)
+        lattice_rows_->prepare_neighbor_cell(ctx.frame);
 }
 
 void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const LaunchContext* run)
@@ -792,18 +958,27 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
     auto& work = *workspace_;
     if (as_neighbor_consumer())
     {
+        const double length = units::convert(1., work.frame_length, Workspace::angstrom);
         auto solve = [&](const LaunchContext& ctx) {
-            if (sk_set_ == DftbSkSet::ThreeOb)
+            if (!work.lattice)
             {
                 // Positions are in Å even if the driver published its list in another unit.
                 const auto* parent = ctx.runtime.exec.inherited_units;
                 const double reach = run ? cutoff_conversion(parent ? *parent : ctx.runtime.units)(neighbor_cutoff())
                                          : neighbor_cutoff();
-                work.solve_3ob(internal::DftbImages(ctx, reach), want_forces);
+                const internal::DftbImages images(ctx, reach);
+                if (sk_set_ == DftbSkSet::ThreeOb)
+                {
+                    work.solve_cluster(images, work.threeob, want_forces);
+                }
+                else
+                {
+                    work.solve_cluster(images, work.el, want_forces);
+                }
                 return;
             }
-            work.energy =
-                work.lattice->solve(ctx, work.length, want_forces || stress, work.charges, work.fx, work.fy, work.fz);
+            work.energy = work.lattice->solve(ctx, length, neighbor_cutoff(), want_forces || stress, work.charges,
+                                              work.fx, work.fy, work.fz);
         };
         if (run)
         {
@@ -812,12 +987,14 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
         else
         {
             FramePairs pairs(frame, neighbor_cutoff(), NeighborListMode::Full);
-            solve(pairs.context());
+            const auto ctx = pairs.context();
+            if (work.lattice)
+                work.lattice->reserve(frame, neighbor_cutoff(), ctx.runtime.md.full_pair_list);
+            solve(ctx);
         }
         if (stress)
         {
-            const double scale =
-                internal::pressure_per_ev_a3(frame) / (frame.box.volume() * work.length * work.length * work.length);
+            const double scale = internal::pressure_per_ev_a3(frame) / (frame.box.volume() * length * length * length);
             for (std::size_t k = 0; k < stress_.size(); ++k)
                 stress_[k] = work.lattice->virial()[k] * scale;
         }
@@ -826,7 +1003,8 @@ void DFTB0::evaluate_(const Frame& frame, bool want_forces, bool stress, const L
     {
         work.solve(frame, want_forces);
     }
-    set_energy_ev_(workspace_->energy);
+    const double ts = work.filling ? work.filling->ts_eh() * units::kHartreeInEv : 0.;
+    set_energy_ev_(work.energy - ts);
     mutable_charges_() = workspace_->charges;
     accept_results_(frame);
 }
@@ -913,6 +1091,8 @@ void DFTB0::evaluate(const LaunchContext& qm_ctx)
     const auto& frame = qm_ctx.frame;
     if (!workspace_ || !workspace_->qm || frame.nlocal() != workspace_->n_at)
         throw std::invalid_argument("DFTB0: prepare the QM model before evaluation");
+    if (lattice_rows_)
+        lattice_rows_->prepare_neighbor_cell(frame);
     auto& model = *workspace_->qm;
     const auto local = model.pairs.context();
     local.frame.box = frame.box;

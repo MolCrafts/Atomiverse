@@ -17,7 +17,7 @@ To reproduce a Linux development build, follow the
 | BLAS/LAPACK (OpenBLAS) | dense linear algebra in SCF |
 | Rust toolchain | molpy's CXX bridge (`molcxx`) is built via corrosion |
 | FFTW3 *(optional)* | plane-wave DFT / k-space (`ATV_BUILD_PW`) |
-| CUDA toolkit + GPU *(optional)* | CUDA backend (`ATV_BUILD_CUDA`) |
+| CUDA toolkit 12.4 or later + GPU *(optional)* | CUDA backend (`ATV_BUILD_CUDA`) |
 
 ### CMake options you will use
 

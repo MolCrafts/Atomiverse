@@ -9,7 +9,7 @@ successor.
 
 ## Energy, charges and forces in Python
 
-Use `atv.semiempirical.GFN0(charge=0, multiplicity=1)` for isolated H/C/N/O/P/S
+Use `atv.semiempirical.GFN0(charge=0, multiplicity=1)` for isolated H/C/N/O/F/P/S/Cl
 molecules. Set the net molecular charge in elementary charges and the spin
 multiplicity \(M=2S+1\) at construction. The default singlet requires an even
 number of valence electrons. For a radical with one unpaired electron,
@@ -33,11 +33,19 @@ frame["atoms"] = atoms
 
 method = atv.semiempirical.GFN0(charge=0)
 driver = atv.Evaluate(units="metal").set_evaluator(method)
+driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))  # cutoff and skin in Å
 driver.run(frame)
 print(frame.meta["energy"])  # eV
 print(frame["atoms"]["charge"])  # e
 print(np.column_stack([frame["atoms"][k] for k in ("fx", "fy", "fz")]))  # eV/Å
 ```
+
+For a CPU driver such as `Evaluate` or `Hessian`, register a neighbor list
+before the first run. GFN0 requests a full list with a cutoff of at least
+40 Bohr (about 21.17 Å). Give the cutoff and skin in the driver's length
+unit. At exactly 40 Bohr, use a positive skin so that the list includes
+pairs at the endpoint. A large skin cannot compensate for a short cutoff.
+Standalone calls and private QM models prepare their own lists.
 
 Change the coordinates and call `driver.run(frame)` again to reuse the
 method. Every call replaces the atom charges with the EEQ charges used in
@@ -72,13 +80,38 @@ triangle of \(P\). A single product forms \(W\). Both contractions cost
 \(O(m^2a)\) for \(m\) basis functions and reuse the Hamiltonian and
 overlap storage after diagonalization.
 
+### Fractional occupations
+
+On a molecule with a small orbital gap, set the electronic temperature in
+kelvin to distribute electrons across nearby levels. It defaults to 0 K.
+The integer filling above applies through 0.1 K.
+
+```python
+warm = atv.semiempirical.GFN0(electronic_temperature=4000)
+forces = warm.calc_forces(frame)  # eV/Å for the metal Frame above
+print(warm.last_energy(), warm.last_internal_energy())  # eV
+print(warm.last_entropy())  # in units of k_B
+print(warm.last_occupations(), warm.last_electron_count())  # e
+```
+
+Above 0.1 K each spin population has a Fermi level chosen to keep its
+electron count fixed. The occupations include both spins and run from
+the lowest to the highest energy orbital. The EEQ charges at fixed
+geometry and net charge are independent of temperature.
+
+The Frame energy is the Helmholtz free energy \(F=U-TS\).
+Here \(U\) uses the fractional occupations in the band sum. For a spin
+orbital with occupation \(p\), the contribution to \(S/k_\mathrm{B}\)
+is \(-p\ln p-(1-p)\ln(1-p)\). The occupation changes in the band sum
+cancel the derivative of \(TS\) at fixed temperature and spin counts.
+The forces are therefore \(-\nabla F\) with the fractional occupations
+in both \(P\) and \(W\).
+
 ### Phosphine sulfide
 
 Phosphorus contributes five valence electrons and sulfur contributes six.
 Neutral \(\mathrm{H_3PS}\) has fourteen, so the default singlet occupies
 seven orbitals twice. Removing an electron gives the doublet below.
-Fractional occupations and finite electronic temperatures are outside
-this model.
 
 ```python
 import atomiverse as atv
@@ -101,10 +134,43 @@ print(ion.calc_forces(frame))  # eV/Å
 print(frame.meta["energy"], frame["atoms"]["charge"])  # eV and e
 ```
 
+### Chlorofluoromethane cation
+
+Fluorine and chlorine each contribute seven valence electrons. Fluorine
+uses a 2s shell with four Gaussian primitives and a 2p shell with three.
+Chlorine also has a [3d shell](#real-d-orbitals). The C–F bond contributes
+to the polar-bond short-range correction. The C–Cl bond is outside its
+element range.
+
+Removing one electron from neutral \(\mathrm{CH_2FCl}\) leaves 19 valence
+electrons. Set the charge to +1 e and the multiplicity to 2 for the doublet.
+The coordinates below are in Å. The default temperature is 0 K.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([6, 17, 9, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 0.08, 1.36, -0.50, -0.57]))
+atoms.insert("y", np.array([0.0, -0.06, 0.09, 0.91, -0.84]))
+atoms.insert("z", np.array([0.0, 1.83, -0.47, -0.33, -0.42]))
+frame["atoms"] = atoms
+
+ion = atv.semiempirical.GFN0(charge=1, multiplicity=2)
+forces = ion.calc_forces(frame)
+print(frame.meta["energy"])  # eV
+print(frame["atoms"]["charge"].sum())  # +1 e
+print(forces)  # eV/Å, in the order C, Cl, F, H, H
+```
+
 ## C++ entry points
 
-The concrete method is `cpu::semiempirical::GFN0{charge, multiplicity}` (defaults
-0 and 1). Call `calc_energy(frame)` or `calc_forces(frame)`, or mount it on
+The concrete method is `cpu::semiempirical::GFN0{charge, multiplicity, electronic_temperature}`
+(defaults 0 e, 1 and 0 K). Call `calc_energy(frame)` or `calc_forces(frame)`, or mount it on
 `cpu::Evaluate` at `evaluate::Phase::evaluate`, and on
 `cpu::vib::Hessian` at `vib::Phase::force` for the finite-difference Hessian.
 Energies land on `kEnergy` [eV], forces on `kAtom_f*` [eV/Å]. The sections
@@ -135,7 +201,7 @@ E = E_{\mathrm{H0}} + E_{\mathrm{rep}} + E_{\mathrm{IES}} + E_{\mathrm{D4}} + E_
 
 Parameter path: static tables → erf coordination numbers → EEQ charges →
 shifted atomic levels \(\varepsilon_{A\ell}\) → \(H/S\) → generalized eigen →
-band energy + classical terms, with static H/C/N/O/P/S tables in
+band energy + classical terms, with static H/C/N/O/F/P/S/Cl tables in
 `basis_data/gfn0_tables.h`.
 Unsupported \(Z\) throws.
 
@@ -150,6 +216,33 @@ r_0=\tfrac43(R_A^{\mathrm{cov}}+R_B^{\mathrm{cov}}),
 
 then \(\mathrm{CN}_A=\ln(1+e^{\mathrm{CN}_{\max}})-\ln(1+e^{\mathrm{CN}_{\max}-\mathrm{CN}^{\mathrm{raw}}_A})\).
 
+The full list supplies candidates. Each distinct pair contributes once to
+both atoms, using their continuous molecular positions, even when a cell
+face separates them or several images appear. In Bohr, the count includes
+\(10^{-12}\le r^2\le1600\), repulsion includes \(10^{-6}\le r^2\le1600\),
+and the polar-bond term uses \(r^2\le200\). The EEQ Coulomb matrix stays
+dense. Shell overlap uses its own exponent screen. D4 computes separate
+charges and coordination numbers and includes dispersion out to 60 Bohr.
+
+For forces, write \(s_i=\mathrm{CN}_i^{\mathrm{raw}}\) and
+\(b_i=1/(1+e^{s_i-8})\). The adjoint of the bordered EEQ system
+\(Jz=x\) solves \(J^\top\lambda=(\partial E_{\mathrm{H0}}/\partial q,0)\).
+Since \(J\,dz=dx-dJ\,z\), the band and electrostatic responses to \(dx\)
+combine into \((\lambda-q)^\top dx\) on the atomic rows. The weight for
+each raw count is
+
+\[
+w_i=b_i\left[\frac{\partial E_{\mathrm{H0}}}{\partial\mathrm{CN}_i}
++\frac{\partial E_{\mathrm{SRB}}}{\partial\mathrm{CN}_i}
++(\lambda_i-q_i)\frac{\partial x_i}{\partial\mathrm{CN}_i}\right].
+\]
+
+For \(t=7.5(r-r_0)/r_0\), a second pass adds
+\(-(w_i+w_j)7.5e^{-t^2}(\mathbf R_i-\mathbf R_j)/(\sqrt{\pi}\,r_0r)\)
+to the gradient of atom \(i\) and the opposite to atom \(j\).
+This contraction takes linear work in the number of atoms and list
+entries and stores one weight per atom. Energy-only calls omit it.
+
 **Shell self-energy** (feeds the EHT diagonal):
 
 \[
@@ -162,7 +255,7 @@ then \(\mathrm{CN}_A=\ln(1+e^{\mathrm{CN}_{\max}})-\ln(1+e^{\mathrm{CN}_{\max}-\
 
 ### Real d orbitals
 
-P and S each have a 3s, 3p and 3d shell with four, three and four
+P, S and Cl each have a 3s, 3p and 3d shell with four, three and four
 Gaussian primitives, respectively. They span nine orbitals per atom.
 The d shell enters the valence coupling even though its reference
 population is zero. Relative to a normalized Cartesian square, the
@@ -201,10 +294,17 @@ Conversion: \(a_0=0.52917721092\) Å;
 \(1\,\mathrm{Ha}=27.211386245988\) eV.
 
 ```cpp
-cpu::Frame frame(3);                 // water above: kAtom_x/y/z, kAtom_atomic_number = Z
+using namespace ATV;
+cpu::Frame frame(3);
 frame.box = cpu::Box::cubic(20.0);
-
-cpu::semiempirical::GFN0 gfn0{/*charge=*/0};
+for (int i = 0; i < 3; ++i) {
+    frame.span(kAtom_tag)[i] = i + 1;
+    frame.span(kAtom_atomic_number)[i] = i == 0 ? 8 : 1;
+    frame.span(kAtom_mass)[i] = i == 0 ? 15.999 : 1.008;
+}
+frame.span(kAtom_x)[1] = 0.96;
+frame.span(kAtom_x)[2] = -0.24;
+frame.span(kAtom_y)[2] = 0.93;
 ```
 
 Build with `ATV_BUILD_SEMIEMPIRICAL`, `ATV_BUILD_EVALUATE` for `cpu::Evaluate`
@@ -212,7 +312,13 @@ and `ATV_BUILD_VIB` for the Hessian.
 
 ## Oracle
 
-The reference is **xtb 6.7.1** (`OMP_NUM_THREADS=1`). It prints
+The [xTB 6.8.0 water pin](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/xtb/h2o_gfn0_offeq_grad/xtb-6.8.0.pin)
+gives −4.366816418333 Eh, an oxygen charge of −0.70179664 e and an
+oxygen force of +0.01787203357 eV/Å along x. The
+[formamide pin](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/tools/tb_oracle/inputs/xtb/formamide_gfn0_offeq_grad/xtb-6.8.0.pin)
+includes a nonzero short-range correction of −0.024625101177 Eh.
+
+The earlier reference is **xtb 6.7.1** (`OMP_NUM_THREADS=1`). It prints
 TOTAL ENERGY **−4.366816412151 Eh** for the water geometry.
 
 ```text
@@ -222,9 +328,9 @@ oracle_version: 6.7.1
 
 ## Limitations
 
-- **H/C/N/O/P/S tables only.** Unsupported \(Z\) throws with a how-to; not a
-  silent skip.
-- **Restricted integer occupations only.** No spin-dependent potential or thermal smearing.
+- **H/C/N/O/F/P/S/Cl tables only.** Other atomic numbers raise an error. See the
+  [roadmap](../../roadmap/semiempirical.md#3-extended-tight-binding-xtb) for backend coverage.
+- **Restricted orbitals.** Both spins see the same Hamiltonian.
 - **Water has no SRB**, so the forces and the Hessian below do not test it.
 - **No PBC / solvent (ALPB/GBSA, CPCM-X) / sTDA.** GFN-FF is a
   classical force field and outside this method.
@@ -290,6 +396,7 @@ chains:
 cpu::semiempirical::GFN0 gfn0;       // charge 0
 cpu::Evaluate eval;
 eval.set_units("metal");  // Å, eV
+eval.set_neighbor(cpu::NeighborList<>{22., 0.3});  // Å
 eval.on(evaluate::Phase::evaluate).add_ref(gfn0);
 eval.build();
 eval.run(frame);
@@ -298,8 +405,8 @@ eval.run(frame);
 
 | Path | Role |
 | ---- | ---- |
-| `gfn0.h` | Public `GFN0` (`charge`, `multiplicity`) |
-| `basis_data/gfn0_tables.h` | Static H/C/N/O/P/S GFN0 rows + global scales |
+| `gfn0.h` | Public `GFN0` (`charge`, `multiplicity`, `electronic_temperature`) |
+| `basis_data/gfn0_tables.h` | Static H/C/N/O/F/P/S/Cl GFN0 rows + global scales |
 | `src/cpu/semiempirical/gfn0.cpp` | EEQ + EHT + analytic \(\nabla E\) (HF+Pulay, CN/\(q\), rep, D4, SRB) |
 
 ### Validation (xtb)
@@ -363,7 +470,9 @@ H_{ij}
 \]
 
 For \(N=3\) this is a fixed **\(6N=18\)** force budget plus one finalize
-pass (restore \(R_0\), mass-weight, TR-project, diagonalize). The driver
+pass (restore \(R_0\), mass-weight, TR-project, diagonalize). Each displacement
+starts with the reference image flags. The projection uses the continuous
+molecule, even when the neighbor list wraps an atom across a face. The driver
 is `cpu::vib::Hessian` (`Driver<vib::Phase>`); stages
 `setup → displace → force → accumulate → diagonalize → thermochem →
 end_of_step`. Masses for \(\omega\) come from IUPAC-2013 `mass_amu(Z)`
@@ -382,10 +491,10 @@ real.
 ### Implementation
 
 ```cpp
-cpu::semiempirical::GFN0 gfn0;
 // Empty recorder paths: do not write frequencies.tsv / mode_*.xyz.
 cpu::vib::Hessian hess(298.15, 1.01325, 1, 1, "", "");
-hess.on(vib::Phase::force).add(std::move(gfn0));
+hess.set_neighbor(cpu::NeighborList<>{22., 0.3});  // Å
+hess.on(vib::Phase::force).add(cpu::semiempirical::GFN0{});
 hess.build();
 const cpu::vib::HessianResult res = hess.run(frame);
 // res.hessian: [9,9] dense, eV/Å²; res.frequencies: 3 modes, cm⁻¹

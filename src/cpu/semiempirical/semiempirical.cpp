@@ -3,6 +3,9 @@
 #include "atomiverse/cpu/component/semiempirical.h"
 
 #include <algorithm>
+#include <cmath>
+#include <stdexcept>
+#include <string>
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/cpu/component/context.h"
@@ -68,6 +71,54 @@ ATV::electronic::EnergyResult Semiempirical::calc_energy(const Frame& frame)
 
 void Semiempirical::calc_forces(Frame& frame) { evaluate_alone_(frame, true); }
 
+double Semiempirical::molecular_cutoff_(const Frame& frame, const char* method)
+{
+    double diameter = 0;
+    for (auto key : {kAtom_x, kAtom_y, kAtom_z})
+    {
+        const auto* column = frame.span(key).data();
+        if (!std::all_of(column, column + frame.nlocal(), [](double x) { return std::isfinite(x); }))
+            throw std::invalid_argument(std::string(method) + " requires finite coordinates");
+        auto [lo, hi] = std::minmax_element(column, column + frame.nlocal());
+        diameter = std::hypot(diameter, *hi - *lo);
+    }
+    if (!std::isfinite(diameter))
+        throw std::invalid_argument(std::string(method) + " requires finite coordinates");
+    // Bound the number of empty bins in a large box around a small solute.
+    double minimum = 0.;
+    for (int d = 0; d < 3; ++d)
+        minimum = std::max(minimum, frame.box.face_height(d) / 16);
+    if (units::needs_conversion(frame, "electronic"))
+    {
+        const auto from =
+            units::PhysicalUnits::from_style(units::frame_profile(frame), units::reduced_reference(frame));
+        const auto length = units::PhysicalUnits::from_style("electronic").length();
+        diameter = units::convert(diameter, from.length(), length);
+        minimum = units::convert(minimum, from.length(), length);
+    }
+    return std::max(diameter * 1.001 + .01, minimum);
+}
+
+namespace
+{
+void register_neighbors(Evaluate& pass, double cutoff)
+{
+    // Keep results in the caller's row order even when images are needed.
+    NeighborList<> list(cutoff, 0.);
+    list.forbid_row_reordering();
+    pass.set_neighbor(std::move(list));
+}
+} // namespace
+
+void Semiempirical::register_standalone_neighbors(Evaluate& pass, Frame& frame)
+{
+    clear_results_();
+    if (!units::has_frame_units(frame))
+        units::annotate(frame, pass.units().name());
+    if (const auto cutoff = native_neighbor_cutoff_(frame))
+        register_neighbors(pass, units::for_frame(pass.units(), frame).length_from_angstrom(*cutoff));
+}
+
 void Semiempirical::evaluate_alone_(Frame& frame, bool forces, bool stress)
 {
     // launch() accumulates, and an SCC can fail after a partial write.
@@ -85,10 +136,8 @@ void Semiempirical::evaluate_alone_(Frame& frame, bool forces, bool stress)
     if (stress)
         work.meta.get(kStress).fill(0.);
 
-    if (const auto cutoff = native_neighbor_cutoff_())
+    if (const auto cutoff = native_neighbor_cutoff_(work))
     {
-        // The driver owns the halo and the image-to-owner map. Preserve row
-        // order for the selective copy back to the caller.
         class ElectronicPass final : public Evaluate
         {
           public:
@@ -102,9 +151,15 @@ void Semiempirical::evaluate_alone_(Frame& frame, bool forces, bool stress)
         };
         auto evaluate = [&](Frame& native) {
             ElectronicPass pass(forces, stress);
-            NeighborList<> list(*cutoff, 0.);
-            list.forbid_row_reordering();
-            pass.set_neighbor(std::move(list));
+            // A dense periodic charge kernel may also need one image of
+            // every site. Only the native cell now has the right units.
+            double reach = *cutoff;
+            if (const auto* consumer = as_neighbor_consumer())
+            {
+                consumer->prepare_neighbor_cell(native);
+                reach = std::max(reach, static_cast<double>(consumer->neighbor_cutoff()));
+            }
+            register_neighbors(pass, reach);
             pass.on(ATV::evaluate::Phase::evaluate).add_ref(*this);
             pass.run(native);
         };

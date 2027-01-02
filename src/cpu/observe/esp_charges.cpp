@@ -67,7 +67,8 @@ std::vector<double> qm_esp(const MeanFieldOutputs& outputs, const EspSites& site
 
 /// @brief Lagrange-constrained least squares (shared by MK and CHELPG):
 ///        KKT system [[A, 1], [1ᵀ, 0]]·[q; λ] = [b; q_tot], solved with
-///        xt::linalg::solve; SVD minimum-norm solution when degenerate.
+///        xt::linalg::solve.
+/// @throws std::runtime_error when the grid does not determine every charge.
 std::vector<double> constrained_fit(const std::vector<double>& V, const std::vector<std::array<double, 3>>& grid_ang,
                                     const EspSites& sites, double q_tot)
 {
@@ -130,29 +131,14 @@ std::vector<double> constrained_fit(const std::vector<double>& V, const std::vec
     }
     rhs(natm) = q_tot;
 
-    // Condition probe: SVD of the KKT matrix. Well-conditioned → direct
-    // solve; degenerate (buried / coincident atoms) → SVD minimum-norm
-    // pseudo-inverse from the same factors (must not diverge).
-    auto svd = xt::linalg::svd(K, /*full_matrices=*/false);
-    const RealMatrix& U = std::get<0>(svd);
-    const RealVector& s = std::get<1>(svd);
-    const RealMatrix& Vt = std::get<2>(svd);
-    const double s_max = s(0);
-    const double cutoff = s_max * 1e-12;
-
-    RealVector sol;
-    if (s(n - 1) > cutoff)
+    const RealVector eigenvalues = xt::abs(xt::linalg::eigvalsh(K));
+    if (!(xt::amin(eigenvalues)() > 1e-12 * xt::amax(eigenvalues)()))
     {
-        sol = xt::linalg::solve(K, rhs);
+        throw std::runtime_error("esp_charges: " + std::to_string(npts) +
+                                 " grid points do not determine the charges of " + std::to_string(natm) +
+                                 " sites. Two sites may coincide, or the grid is too small.");
     }
-    else
-    {
-        const RealVector Ub = xt::linalg::dot(xt::transpose(U), rhs);
-        RealVector w = xt::zeros<double>({n});
-        for (int i = 0; i < n; ++i)
-            w(i) = (s(i) > cutoff) ? Ub(i) / s(i) : 0.0;
-        sol = xt::linalg::dot(xt::transpose(Vt), w);
-    }
+    const RealVector sol = xt::linalg::solve(K, rhs);
 
     std::vector<double> q(static_cast<std::size_t>(natm));
     for (int a = 0; a < natm; ++a)

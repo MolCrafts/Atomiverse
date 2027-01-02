@@ -11,6 +11,7 @@
 
 #include "atomiverse/core/frame_schema.h"
 #include "atomiverse/core/internal/lj_force_switch.h"
+#include "atomiverse/core/internal/lj_potential_switch.h"
 #include "atomiverse/core/lj_type_table.h"
 #include "atomiverse/core/units.h"
 #include "atomiverse/cuda/component/context.cuh"
@@ -77,6 +78,24 @@ struct SwitchedLJ : tile::TypedLJ
     }
 };
 
+struct PotentialSwitchedLJ : tile::TypedLJ
+{
+    const force_t* inverse_width;
+    force_t inner;
+
+    __device__ tile::Contribution pair(force_t r2, Param i, Param j) const
+    {
+        const auto k = static_cast<std::size_t>(i.type) * n_types + j.type;
+        auto out = tile::typed_lj(table + k, r2, static_cast<force_t>(1));
+        if (r2 > inner * inner && r2 < __ldg(&table[k].cut_ljsq))
+        {
+            ATV::internal::switch_lj_potential(r2 * rsqrt(r2), inner, __ldg(inverse_width + k), out.energy, out.fpair);
+        }
+        return out;
+    }
+};
+
+using PotentialSwitchedTerm = tile::Sum<PotentialSwitchedLJ, tile::Coulomb>;
 using SwitchedTerm = tile::Sum<SwitchedLJ, tile::Coulomb>;
 using TypedTerm = tile::Sum<tile::TypedLJ, tile::Coulomb>;
 using FusedTerm = tile::Sum<tile::LorentzBerthelotLJ, tile::Coulomb>;
@@ -88,15 +107,17 @@ struct PairLJCutCoulLong::State
     force_t* sigma = nullptr;
     force_t* epsilon = nullptr;
     SwitchRow* switches = nullptr;
+    force_t* inverse_widths = nullptr;
     template <class Term>
     using Tiles = internal::ScreenedTiles<Term, tile::Repulsion126>;
-    std::variant<Tiles<FusedTerm>, Tiles<TypedTerm>, Tiles<SwitchedTerm>> tiles;
+    std::variant<Tiles<FusedTerm>, Tiles<TypedTerm>, Tiles<SwitchedTerm>, Tiles<PotentialSwitchedTerm>> tiles;
     State() = default;
     ~State()
     {
         cudaFree(sigma);
         cudaFree(epsilon);
         cudaFree(switches);
+        cudaFree(inverse_widths);
     }
     State(const State&) = delete;
     State& operator=(const State&) = delete;
@@ -159,6 +180,11 @@ void PairLJCutCoulLong::set_force_switch(double inner)
     switch_inner_ = ATV::internal::LJForceSwitch::checked_inner(inner);
 }
 
+void PairLJCutCoulLong::set_potential_switch(double inner)
+{
+    potential_switch_ = ATV::internal::checked_lj_potential_switch(inner);
+}
+
 void PairLJCutCoulLong::build(const BuildContext& ctx)
 {
     static const std::string who = "cuda::PairLJCutCoulLong";
@@ -169,7 +195,9 @@ void PairLJCutCoulLong::build(const BuildContext& ctx)
     const int n = f.n_atoms();
     // Table over every type the Frame carries; a type no row names has no LJ
     // site.
-    const bool switched = switch_inner_ > 0;
+    if (switch_inner_ > 0 && potential_switch_ > 0)
+        throw std::invalid_argument(who + ": choose the force switch or the potential switch, not both");
+    const bool switched = switch_inner_ > 0 || potential_switch_ > 0;
     if (switched && tail_)
     {
         throw std::invalid_argument("cuda::PairLJCutCoulLong: LJ tail "
@@ -189,6 +217,21 @@ void PairLJCutCoulLong::build(const BuildContext& ctx)
     const potentials::CoulKernel coul{ctx.runtime.units.coulomb_constant(), alpha_, cut_coul_ * cut_coul_};
     const tile::Coulomb coulomb{coul, f.atoms.charge,
                                 /*masked=*/typed_ && cut_coul_ < pair_cutoff()};
+    if (potential_switch_ > 0)
+    {
+        std::vector<force_t> widths;
+        for (const auto& pair : table_.pairs())
+            widths.push_back(static_cast<force_t>(ATV::internal::lj_switch_inverse_width(pair, potential_switch_)));
+        internal::upload_rows(s.inverse_widths, widths);
+        s.tiles.emplace<State::Tiles<PotentialSwitchedTerm>>().build(
+            ctx, table_, types, lj_, coul_, who,
+            [&](const tile::TypedPairCoeff* table) {
+                return PotentialSwitchedTerm{
+                    {{table, nt, f.atoms.type}, s.inverse_widths, static_cast<force_t>(potential_switch_)}, coulomb};
+            },
+            /*list_all=*/true);
+        return;
+    }
     if (switched)
     {
         std::vector<SwitchRow> rows;

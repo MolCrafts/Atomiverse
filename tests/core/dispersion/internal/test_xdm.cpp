@@ -33,4 +33,17 @@ TEST(Xdm, AccumulateClipsDisplacement)
     EXPECT_EQ(m.volume, 54);
     EXPECT_EQ(m.population, 2);
 }
+TEST(Xdm, DampedPairReturnsAttractiveForceAtFixedCoefficients)
+{
+    // At r = 2 and D = 1, choose C_m = (m/2 - 2)(2^m + 1) for m = 6, 8, 10.
+    // The energies are -1, -2, -3. The multiplier of R_j - R_i is
+    // (dE/dr)/r = sum_m m |E_m| 2^(m-2) / (2^m + 1).
+    const struct
+    {
+        double c6, c8, c10, radius;
+    } pair{65, 514, 3075, 1};
+    const auto result = damped_pair(pair, 4);
+    EXPECT_DOUBLE_EQ(result.energy, -6);
+    EXPECT_DOUBLE_EQ(result.force, 96. / 65 + 1024. / 257 + 7680. / 1025);
+}
 } // namespace

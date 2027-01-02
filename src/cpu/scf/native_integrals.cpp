@@ -1335,9 +1335,10 @@ void probe_boys(int order, Batch x, Batch* f)
     {
         const Batch inv = Batch(0.5) / x;
         // Extending the Boys integral to infinity omits a relative tail
-        // Q(m + 1/2, x) <= Q(8.5, 64) < 5e-19 for every supported order.
-        static_assert(max_order <= 8);
-        const bool far = xsimd::all(x >= Batch(64.0));
+        // Q(m + 1/2, x) bounded by Q(8.5, 64) for s through g and by
+        // Q(10.5, 72) for higher orders. Both tails are below 5e-19.
+        static_assert(max_order <= 10);
+        const bool far = xsimd::all(x >= Batch(order <= 8 ? 64.0 : 72.0));
         f[0] = Batch(0.5) * xsimd::sqrt(Batch(units::pi) / x);
         if (!far)
             f[0] *= xsimd::erf(xsimd::sqrt(x));

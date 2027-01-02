@@ -4,6 +4,7 @@
 #include "method_entry.h"
 #include <nanobind/nanobind.h>
 #include <nanobind/stl/optional.h>
+#include <string_view>
 
 // Only Python marshaling is shared: every operation invokes the concrete
 // method's public Frame boundary. No solver, parameters or runtime are copied.
@@ -44,6 +45,13 @@ void bind_nddo_method(nb::module_& m, const char* name, const char* device, bool
     cls.def("calc_forces", local_forces_in_launcher ? &method_forces<Method> : &local_forces<Method>, nb::arg("frame"),
             "Write energy, charges and analytic forces; return the (N, 3) "
             "forces in Frame units.");
+    if (std::string_view(device) == "cpu")
+    {
+        cls.def("last_result", &Method::last_result, nb::rv_policy::copy,
+                "Snapshot of the latest evaluation, including a force or nested call. "
+                "If Python Frame conversion fails before evaluation, the previous snapshot stays intact. "
+                "A failed native solve sets converged to False and clears the dipole.");
+    }
     bind_last_results(cls);
     bind_last_scc(cls);
     cls.def("last_heat_of_formation", &Method::last_heat_of_formation,

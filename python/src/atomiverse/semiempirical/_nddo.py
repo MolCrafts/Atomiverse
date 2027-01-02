@@ -1,0 +1,88 @@
+"""NDDO methods and their results.
+
+AM1Result, RM1Result, MNDOResult and PM3Result share the same fields.
+Read dipole_debye (an owned x, y, z array) and dipole_norm_debye in Debye
+from calc_energy(frame) or the local CPU method's last_result() snapshot
+after calc_forces(frame) or a nested evaluation. Both are None when
+unavailable, including after a failed solve. The dipole of an ion depends
+on the unwrapped input origin.
+"""
+
+from atomiverse._binding import _cpp, backend_type
+
+
+def AM1(
+    charge: int = 0,
+    multiplicity: int = 1,
+    *,
+    device: str = "cpu",
+    sto6g: bool = False,
+):
+    """Construct AM1 with spin multiplicity 2S+1.
+
+    Use multiplicity=2 for a doublet or 3 for a triplet. Standalone run
+    and forces solve separate spin densities above multiplicity 1, with
+    the density tolerance capped at 1e-13. CUDA requires neutral, isolated CHNO in
+    FP64 and limits open shells to 32 orbitals. Forces use eV/Å in
+    electronic units. Reusing the method retains converged densities.
+
+    Set sto6g=True for STO-6G overlaps and legacy constants in local
+    CPU calculations on H, C, N and O.
+    """
+    if sto6g:
+        if device != "cpu":
+            raise ValueError("AM1 with STO-6G overlaps requires a local CPU calculation")
+        return _cpp.AM1(charge, multiplicity, sto6g)
+    return backend_type(device, "AM1", "_CudaAM1")(charge, multiplicity)
+
+
+def RM1(
+    charge: int = 0,
+    multiplicity: int = 1,
+    *,
+    device: str = "cpu",
+):
+    """Construct native RM1 with the same Frame/results contract as AM1."""
+    return backend_type(device, "RM1", "_CudaRM1")(charge, multiplicity)
+
+
+def MNDO(
+    charge: int = 0,
+    multiplicity: int = 1,
+    *,
+    device: str = "cpu",
+):
+    """Construct native MNDO; CUDA supports neutral closed-shell CHNO."""
+    return backend_type(device, "MNDO", "_CudaMNDO")(charge, multiplicity)
+
+
+def PM3(
+    charge: int = 0,
+    multiplicity: int = 1,
+    *,
+    device: str = "cpu",
+):
+    """Construct native PM3 with the same Frame/results contract as MNDO."""
+    return backend_type(device, "PM3", "_CudaPM3")(charge, multiplicity)
+
+
+# Keep the public module path for help() and pickle.
+AM1.__module__ = RM1.__module__ = MNDO.__module__ = PM3.__module__ = __package__
+
+#: Result of an NDDO solve, also of the charge models (``last_am1_result()``):
+#: energies [eV / Hartree / kcal·mol⁻¹], Mulliken charges [e], iterations.
+AM1Result = _cpp.AM1Result
+RM1Result = _cpp.RM1Result
+MNDOResult = _cpp.MNDOResult
+PM3Result = _cpp.PM3Result
+
+__all__ = [
+    "AM1",
+    "MNDO",
+    "PM3",
+    "RM1",
+    "AM1Result",
+    "MNDOResult",
+    "PM3Result",
+    "RM1Result",
+]

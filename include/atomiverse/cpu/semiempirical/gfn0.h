@@ -1,12 +1,14 @@
 /// @file cpu/semiempirical/gfn0.h
-/// @brief GFN0-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O/P/S).
+/// @brief GFN0-xTB energy, analytic nuclear forces, and FD Hessian (H/C/N/O/F/P/S/Cl).
 #pragma once
 
 #include <array>
 #include <memory>
+#include <span>
 #include <string>
 #include <vector>
 
+#include "atomiverse/cpu/component/neighbor_protocol.h"
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
@@ -14,7 +16,7 @@
 namespace ATV::cpu::semiempirical
 {
 
-/// @brief GFN0-xTB non-SCC energy, EEQ charges and analytic forces for H/C/N/O/P/S.
+/// @brief GFN0-xTB non-SCC energy, EEQ charges and analytic forces for H/C/N/O/F/P/S/Cl.
 ///
 /// Each evaluation replaces kAtom_charge with the Hamiltonian EEQ charges
 /// [e], including energy-only calls. D4 uses its own internal charges.
@@ -24,43 +26,90 @@ namespace ATV::cpu::semiempirical
 /// equilibration charges, one extended-Hückel diagonalization of a
 /// CN- and charge-shifted Hamiltonian, classical repulsion, two-body D4(BJ)
 /// and the polar-bond short-range correction. Not SCC-DFTB; not GFN1/GFN2.
-/// Static tables: `basis_data/gfn0_tables.h` (H/C/N/O/P/S). Unsupported Z throws.
+/// Static tables: `basis_data/gfn0_tables.h` (H/C/N/O/F/P/S/Cl). Unsupported Z throws.
+///
+/// Standalone calls and private QM models own their lists. On a driver register
+/// a full list covering 40 Bohr with skin or extra reach for the inclusive endpoint.
+/// The list supplies molecular coordination, repulsion and short-range bonds.
+/// Coulomb, orbital screening and dispersion retain their own ranges.
 ///
 /// Units on the public surface: energy [eV], positions [Å], forces [eV/Å].
 ///
 /// @code
 ///   cpu::semiempirical::GFN0 gfn0;
 ///   gfn0.calc_forces(frame);
+///   eval.set_neighbor(cpu::NeighborList<>{22., 0.3}); // metal lengths in Å
 ///   eval.on(evaluate::Phase::evaluate).add(std::move(gfn0));
 ///   // FD Hessian of the analytic G: cpu::vib::Hessian + on(vib::Phase::force).
 /// @endcode
-class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator
+class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator, public cpu::NeighborConsumer
 {
   public:
-    /// @brief GFN0-xTB with restricted integer occupations at zero temperature.
+    /// @brief Restricted GFN0-xTB with fixed spin populations.
     /// @param charge Net molecular charge [e].
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless), at least one.
-    /// @throws std::invalid_argument if multiplicity is nonpositive.
-    explicit GFN0(int charge = 0, int multiplicity = 1);
+    /// @param electronic_temperature Electronic temperature [K]. Integer occupations through 0.1 K.
+    /// @throws std::invalid_argument for nonpositive multiplicity or negative or nonfinite temperature.
+    explicit GFN0(int charge = 0, int multiplicity = 1, double electronic_temperature = 0);
 
     /// @brief Net molecular charge, the constraint of the charge equilibration.
     /// @return Charge [e].
     [[nodiscard]] int charge() const { return charge_; }
 
     /// @brief Spin multiplicity.
-    /// @return One plus the number of singly occupied orbitals.
+    /// @return One plus the difference between alpha and beta electron counts.
     [[nodiscard]] int multiplicity() const { return multiplicity_; }
 
+    /// @brief Electronic temperature for Fermi filling.
+    /// @return Temperature [K].
+    [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
+
+    /// @brief Spin-summed occupations in ascending orbital energy order.
+    /// @return Electrons per orbital until the next evaluation, empty without a result.
+    [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
+
+    /// @brief Integrated occupation of both spin populations.
+    /// @return Electron count [e].
+    [[nodiscard]] double last_electron_count() const;
+
+    /// @brief Electronic entropy of both spin populations.
+    /// @return Entropy in units of the Boltzmann constant.
+    [[nodiscard]] double last_entropy() const { return entropy_; }
+
+    /// @brief Total energy before the electronic entropy correction.
+    /// @return Internal energy in the units of last_energy(), the Helmholtz free energy.
+    [[nodiscard]] double last_internal_energy() const { return in_frame_units_(internal_energy_); }
+
     [[nodiscard]] std::string name() const override { return "gfn0"; }
+
+    [[nodiscard]] const NeighborConsumer* as_neighbor_consumer() const override { return this; }
+    [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
+    /// @brief Inclusive interaction radius for molecular pairs.
+    /// @return Radius [Å], before conversion to the provider's length unit.
+    [[nodiscard]] AccReal neighbor_cutoff() const override;
+    [[nodiscard]] units::Conversion cutoff_conversion(const units::UnitSystem& run) const override
+    {
+        return run.length_from_angstrom;
+    }
 
     void build(const BuildContext& ctx) override;
     void launch(const LaunchContext& ctx) override;
 
     [[nodiscard]] std::string qm_evaluator_name() const override { return name(); }
-    void prepare(const BuildContext& qm_ctx) override { build(qm_ctx); }
-    void evaluate(const LaunchContext& qm_ctx) override { launch(qm_ctx); }
+    /// @brief Prepare a dedicated full list on the QM geometry.
+    /// @param qm_ctx Private model with link atoms in electronic units.
+    void prepare(const BuildContext& qm_ctx) override;
+    /// @brief Refresh the model list and evaluate the private geometry.
+    /// @param qm_ctx Model receiving energy [eV], charges [e] and requested forces [eV/Å].
+    void evaluate(const LaunchContext& qm_ctx) override;
 
   private:
+    [[nodiscard]] std::optional<double> native_neighbor_cutoff_(Frame& frame) const override;
+    void initialize_(const Frame& frame);
+    void compute_(Frame& f, const LaunchContext& ctx, bool do_f);
+    void clear_results_() override;
+    std::vector<double> occupations_, scaled_;
+    double entropy_ = 0, internal_energy_ = 0;
     std::vector<double> eeq_lu_;
     std::vector<int> eeq_pivots_;
     std::vector<std::array<double, 3>> residual_derivative_;
@@ -69,6 +118,7 @@ class GFN0 : public cpu::Semiempirical, public cpu::QmEvaluator
     std::vector<double> gradient_, cn_gradient_, lambda_;
     int charge_;
     int multiplicity_;
+    double electronic_temperature_;
 };
 
 } // namespace ATV::cpu::semiempirical

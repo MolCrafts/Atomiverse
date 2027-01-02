@@ -9,6 +9,7 @@
 #include "atomiverse/electronic/smearing.h"
 #include <algorithm>
 #include <cmath>
+#include <span>
 #include <stdexcept>
 
 namespace ATV::cpu::semiempirical::internal
@@ -59,7 +60,9 @@ class Gfn1Filling
     }
 
     // Sorted orbital energies [Eh]. Entropy includes both spins in units of kB.
-    void fill(const linalg::RealVector& spectrum, double to_ha = 1.)
+    // A positive frontier tolerance opts paired zero-width spectra into equal
+    // filling of levels indistinguishable at the chemical potential [Eh].
+    void fill(const linalg::RealVector& spectrum, double to_ha = 1., double frontier_tol_ha = 0.)
     {
         if (spectrum.size() != occ_.size())
             throw std::invalid_argument("GFN1: spectrum size mismatch");
@@ -70,17 +73,39 @@ class Gfn1Filling
             eps_[i] = spectrum[i] * to_ha;
         }
         entropy_ = 0;
-        if (width_ == 0)
-            return;
-        if (!unpaired_)
+        if (width_ > 0)
         {
-            entropy_ = channel(pairs_, 2, occ_);
+            entropy_ = thermal_occupations(eps_, width_, pairs_, pairs_ + unpaired_, occ_, alpha_);
             return;
         }
-        entropy_ = channel(pairs_ + unpaired_, 1, alpha_);
-        entropy_ += channel(pairs_, 1, occ_);
-        for (std::size_t i = 0; i < occ_.size(); ++i)
-            occ_[i] += alpha_[i];
+        // The frontier can split or move at the next SCC step.
+        reset_counts(pairs_, unpaired_);
+        if (frontier_tol_ha <= 0 || unpaired_ != 0 || pairs_ == 0 || pairs_ == static_cast<int>(occ_.size()))
+            return;
+        const double top = eps_[pairs_ - 1];
+        if (eps_[pairs_] > top + frontier_tol_ha)
+            return;
+        int first = pairs_ - 1;
+        int end = pairs_ + 1;
+        while (first > 0 && eps_[first - 1] >= top - frontier_tol_ha)
+            --first;
+        while (end < static_cast<int>(eps_.size()) && eps_[end] <= top + frontier_tol_ha)
+            ++end;
+        std::fill(occ_.begin() + first, occ_.begin() + end, 2. * (pairs_ - first) / (end - first));
+    }
+
+    // Sorted levels and positive width in the same energy unit. The two
+    // spin counts are conserved separately on the common spectrum.
+    static double thermal_occupations(std::span<const double> levels, double width, int beta, int alpha,
+                                      std::span<double> occ, std::span<double> scratch)
+    {
+        if (alpha == beta)
+            return channel(levels, width, beta, 2, occ);
+        double entropy = channel(levels, width, alpha, 1, scratch);
+        entropy += channel(levels, width, beta, 1, occ);
+        for (std::size_t i = 0; i < occ.size(); ++i)
+            occ[i] += scratch[i];
+        return entropy;
     }
 
     [[nodiscard]] int active_columns() const
@@ -136,15 +161,30 @@ class Gfn1Filling
         linalg::internal::gemm('N', 'T', n, n, active, 1., scaled_.data(), n, C.data(), n, 0., result.data(), n);
     }
 
+    // Alpha minus beta on the common spatial orbitals.
+    [[nodiscard]] double spin_occupation(int j) const
+    {
+        if (!unpaired_)
+            return 0.;
+        if (width_ == 0.)
+            return j >= pairs_ && j < pairs_ + unpaired_ ? 1. : 0.;
+        return 2. * alpha_[j] - occ_[j];
+    }
+
     [[nodiscard]] double ts_eh() const { return width_ * entropy_; }
     /// @return Electrons per orbital, both spins together.
     [[nodiscard]] const std::vector<double>& occupations() const { return occ_; }
     /// @return Electronic entropy of the last `fill` [k_B].
     [[nodiscard]] double entropy() const { return entropy_; }
 
-  private:
-    double channel(int count, int degeneracy, std::vector<double>& out) const
+    // One spin population (degeneracy 1) or two equal ones (2). The
+    // sorted spectrum and positive thermal width must use the same unit.
+    // Return S/kB and write the occupations to a matching output span.
+    static double channel(std::span<const double> levels, double width, int count, int degeneracy,
+                          std::span<double> out)
     {
+        if (levels.size() != out.size() || count < 0 || count > static_cast<int>(out.size()) || !(width > 0))
+            throw std::invalid_argument("Invalid Fermi channel size, count or width");
         if (count == 0 || count == static_cast<int>(out.size()))
         {
             std::ranges::fill(out, count ? degeneracy : 0);
@@ -153,15 +193,15 @@ class Gfn1Filling
         constexpr auto fd = ATV::electronic::Smearing::fermi_dirac;
         // Sum deviations from integer filling so the residual retains its
         // precision even when one ulp of the total exceeds the SCC gate.
-        ATV::electronic::internal::Gfn1Fermi fermi(eps_.data(), static_cast<int>(eps_.size()), count, width_);
+        ATV::electronic::internal::Gfn1Fermi fermi(levels.data(), static_cast<int>(levels.size()), count, width);
         for (int step = 0; step < 64; ++step)
         {
             ATV::path::internal::CompensatedSum residual{};
             double slope = 0;
             double spin_entropy = 0;
-            for (std::size_t i = 0; i < occ_.size(); ++i)
+            for (std::size_t i = 0; i < levels.size(); ++i)
             {
-                const double x = (eps_[i] - fermi.ref) / width_ - fermi.mu;
+                const double x = (levels[i] - fermi.ref) / width - fermi.mu;
                 const double tail = std::abs(x) > 50 ? 0 : ATV::electronic::smear_f_spinless(std::abs(x), fd);
                 out[i] = degeneracy * (x < 0 ? 1 - tail : tail);
                 residual += out[i] - (i < static_cast<std::size_t>(count) ? degeneracy : 0.);
@@ -173,9 +213,10 @@ class Gfn1Filling
                 return spin_entropy;
             fermi.advance(residual.high, slope);
         }
-        throw std::runtime_error("GFN1: Fermi electron count did not converge");
+        throw std::runtime_error("Fermi electron count did not converge");
     }
 
+  private:
     std::vector<double> occ_;
     double entropy_ = 0;
     int pairs_ = 0, unpaired_ = 0;

@@ -43,7 +43,7 @@ inline const Gfn0Element& element_row(int z)
             return kGfn0Element;
     }
     throw std::runtime_error("GFN0: unsupported element Z=" + std::to_string(z) +
-                             " (static tables cover H/C/N/O/P/S only; add a transcribed row to "
+                             " (static tables cover H/C/N/O/F/P/S/Cl only; add a transcribed row to "
                              "basis_data/gfn0_tables.h)");
 }
 
@@ -59,6 +59,8 @@ inline double pauling_en(int z)
         return 3.04;
     case 8:
         return 3.44;
+    case 9:
+        return 3.98;
     default:
         throw std::runtime_error("GFN0: Pauling EN missing for Z=" + std::to_string(z));
     }
@@ -248,8 +250,12 @@ inline void build_basis(const std::vector<const Gfn0Element*>& el, int n_at, std
     for (int a = 0; a < n_at; ++a)
     {
         const auto& e = *el[static_cast<std::size_t>(a)];
-        if (e.n_shell > 2)
-            throw std::runtime_error("GFN0: Cartesian s/p basis does not support Z=" + std::to_string(e.z));
+        // The Cartesian path is restricted independently of the spherical basis.
+        if (e.z != 1 && e.z != 6 && e.z != 7 && e.z != 8)
+        {
+            throw std::runtime_error("GFN0: unsupported element Z=" + std::to_string(e.z) +
+                                     " in the Cartesian s/p basis (H/C/N/O only)");
+        }
         double val_s_a[8] = {};
         double val_s_c[8] = {};
         int val_s_n = 0;

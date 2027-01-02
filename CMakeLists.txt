@@ -390,6 +390,7 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/nddo_method.cpp
         src/cpu/semiempirical/scc_method.cpp
         src/cpu/semiempirical/semiempirical.cpp
+        src/cpu/semiempirical/slater_koster_set.cpp
         src/cpu/semiempirical/am1.cpp
         src/cpu/semiempirical/gasteiger.cpp
         src/cpu/semiempirical/rm1.cpp
@@ -397,24 +398,44 @@ if(ATV_BUILD_SEMIEMPIRICAL)
         src/cpu/semiempirical/pm3.cpp
         src/cpu/semiempirical/dftb2.cpp
         src/cpu/semiempirical/dftb2_3ob.cpp
+        src/cpu/semiempirical/dftb2_3ob_assembly.cpp
         src/cpu/semiempirical/dftb2_3ob_lattice.cpp
+        src/cpu/semiempirical/dftb2_3ob_prepare.cpp
+        src/cpu/semiempirical/dftb2_compute.cpp
         src/cpu/semiempirical/dftb2_dispersion.cpp
-        src/cpu/semiempirical/dftb2_forces.cpp
+        src/cpu/semiempirical/dftb2_electric_field.cpp
+        src/cpu/semiempirical/dftb2_gbsa.cpp
         src/cpu/semiempirical/dftb2_hamiltonian.cpp
         src/cpu/semiempirical/dftb2_hubbard.cpp
+        src/cpu/semiempirical/dftb2_lc.cpp
+        src/cpu/semiempirical/dftb2_mio_launch.cpp
         src/cpu/semiempirical/dftb2_onsite.cpp
+        src/cpu/semiempirical/dftb2_periodic.cpp
+        src/cpu/semiempirical/dftb2_predictor.cpp
+        src/cpu/semiempirical/dftb2_results.cpp
         src/cpu/semiempirical/dftb2_scc.cpp
-        src/cpu/semiempirical/dftb2_scc_kmesh.cpp
+        src/cpu/semiempirical/dftb2_scf.cpp
+        src/cpu/semiempirical/dftb2_space_bloch.cpp
+        src/cpu/semiempirical/dftb2_space_gamma.cpp
+        src/cpu/semiempirical/dftb2_space_packed.cpp
+        src/cpu/semiempirical/dftb2_spin.cpp
         src/cpu/semiempirical/stda_xtb.cpp
         src/cpu/semiempirical/stda_xtb_orbitals.cpp
         src/cpu/semiempirical/td_dftb2.cpp
         src/cpu/semiempirical/td_dftb2_kmesh.cpp
+        src/cpu/semiempirical/td_dftb3.cpp
         src/cpu/semiempirical/dftb0.cpp
         src/cpu/semiempirical/dftb0_lattice.cpp
         src/cpu/semiempirical/gfn0.cpp
         src/cpu/semiempirical/dftb_3ob_sk.cpp
         src/cpu/semiempirical/dftb3_3ob.cpp
+        src/cpu/semiempirical/dftb3_3ob_density.cpp
+        src/cpu/semiempirical/dftb3_3ob_geometry.cpp
+        src/cpu/semiempirical/dftb3_3ob_prepare.cpp
+        src/cpu/semiempirical/dftb3_3ob_publish.cpp
+        src/cpu/semiempirical/dftb3_3ob_settings.cpp
         src/cpu/semiempirical/dftb3.cpp
+        src/cpu/semiempirical/dftb3_dispersion.cpp
         src/cpu/semiempirical/dftb3_kmesh.cpp
         src/cpu/semiempirical/dftb3_lattice.cpp
         src/cpu/semiempirical/dftb3_scc.cpp
@@ -432,9 +453,34 @@ if(ATV_BUILD_SEMIEMPIRICAL)
     endif()
     list(
         APPEND ATOMIVERSE_SRCS
+        src/cpu/semiempirical/alpb_field.cpp
+        src/cpu/semiempirical/cpcmx.cpp
         src/cpu/semiempirical/gfn1.cpp
+        src/cpu/semiempirical/gfn1_alpb.cpp
+        src/cpu/semiempirical/gfn1_bond_orders.cpp
+        src/cpu/semiempirical/gfn1_build.cpp
+        src/cpu/semiempirical/gfn1_geometry.cpp
+        src/cpu/semiempirical/gfn1_lattice.cpp
+        src/cpu/semiempirical/gfn1_neighbors.cpp
+        src/cpu/semiempirical/gfn1_results.cpp
+        src/cpu/semiempirical/gfn1_scc.cpp
         src/cpu/semiempirical/gfn2.cpp
+        src/cpu/semiempirical/gfn2_band_gradient.cpp
+        src/cpu/semiempirical/gfn2_basis.cpp
+        src/cpu/semiempirical/gfn2_bond_orders.cpp
+        src/cpu/semiempirical/gfn2_energy.cpp
+        src/cpu/semiempirical/gfn2_evaluation.cpp
+        src/cpu/semiempirical/gfn2_gbsa.cpp
+        src/cpu/semiempirical/gfn2_gradient.cpp
+        src/cpu/semiempirical/gfn2_integrals.cpp
         src/cpu/semiempirical/gfn2_lattice.cpp
+        src/cpu/semiempirical/gfn2_multipoles.cpp
+        src/cpu/semiempirical/gfn2_orbitals.cpp
+        src/cpu/semiempirical/gfn2_periodic.cpp
+        src/cpu/semiempirical/gfn2_predictor.cpp
+        src/cpu/semiempirical/gfn2_results.cpp
+        src/cpu/semiempirical/gfn2_scc.cpp
+        src/cpu/semiempirical/gfn_born.cpp
         src/cpu/semiempirical/ipea.cpp
     )
     if(NOT ATV_BUILD_PW)
@@ -857,6 +903,7 @@ if(ATV_BUILD_GPU)
             src/cuda/dynamics/velocity_verlet.cu
             src/cuda/dynamics/nve_limit.cu
             src/cuda/dynamics/fix_langevin.cu
+            src/cuda/dynamics/langevin_middle.cu
             src/cuda/dynamics/fix_csvr.cu
             src/cuda/dynamics/fix_rattle.cu
             src/cuda/dynamics/fix_freeze.cu
@@ -873,6 +920,7 @@ if(ATV_BUILD_GPU)
             src/cuda/observe/internal/potential_profile.cu
             src/cuda/dynamics/configurational_temperature.cu
             src/cuda/observe/electrode_charge.cu
+            src/cuda/observe/voronoi_volume.cu
             src/cuda/dynamics/gear_pc.cu
             src/cuda/dynamics/brownian.cu
             src/cuda/dynamics/nose_hoover_nh.cu
@@ -1627,7 +1675,8 @@ get_target_property(_atv_sources atomiverse SOURCES)
 atv_mark_hip_sources(${_atv_sources})
 
 if(ATV_BUILD_CUDA)
-    find_package(CUDAToolkit REQUIRED)
+    # Conditional graphs.
+    find_package(CUDAToolkit 12.4 REQUIRED)
 endif()
 find_package(BLAS REQUIRED)
 find_package(LAPACK REQUIRED)
@@ -1959,7 +2008,16 @@ if(ATV_BUILD_PYTHON)
         list(APPEND _ATV_NB_SRCS python/src/bindings/bind_xc.cpp)
     endif()
     if(ATV_BUILD_SEMIEMPIRICAL)
-        list(APPEND _ATV_NB_SRCS python/src/bindings/bind_semiempirical.cpp)
+        file(
+            GLOB _ATV_NB_SEMIEMPIRICAL
+            CONFIGURE_DEPENDS
+            "${CMAKE_SOURCE_DIR}/python/src/bindings/semiempirical/*.cpp"
+        )
+        list(
+            APPEND _ATV_NB_SRCS
+            python/src/bindings/bind_semiempirical.cpp
+            ${_ATV_NB_SEMIEMPIRICAL}
+        )
     endif()
     # CUDA Evaluate / MD / Minimize handles. Semiempirical is one client,
     # not the gate (bind.cpp mirrors this condition).

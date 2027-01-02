@@ -176,7 +176,6 @@ __global__ void scale(Mesh m)
     m.ratio[i] = v / m.free_volume[i];
     m.radius[i] = m.radius0[i] * cbrt(m.ratio[i]);
 }
-#if CUDART_VERSION >= 12040
 __global__ void start(Mesh m, cudaGraphConditionalHandle handle)
 {
     *m.shell = 0;
@@ -308,7 +307,6 @@ __global__ void advance(Mesh m, cudaGraphConditionalHandle handle)
     *m.shell = s + 1;
     cudaGraphSetConditional(handle, static_cast<unsigned int>(*m.failed == 0 && ((s == 0) || fabs(e) > m.tolerance)));
 }
-#endif
 __global__ void gather_pairs(Mesh m)
 {
     int p = blockIdx.x * block + threadIdx.x;
@@ -594,7 +592,6 @@ TsDispersion::TsDispersion(const cpu::Frame& frame, const cpu::pw::internal::PWS
 }
 double* TsDispersion::evaluate(double* valence)
 {
-#if CUDART_VERSION >= 12040
     auto& d = *data_;
     auto m = d.m;
     auto* stream = d.stream;
@@ -640,9 +637,6 @@ double* TsDispersion::evaluate(double* valence)
     correction_energy<<<(m.nr - 1) / block + 1, block, 0, stream>>>(m);
     finalize<<<1, 1, 0, stream>>>(m);
     return m.u;
-#else
-    throw std::runtime_error("TS requires CUDA 12.4");
-#endif
 }
 cufftDoubleComplex* TsDispersion::potential_g() { return data_->ug; }
 const double* TsDispersion::correction() const { return data_->m.delta; }

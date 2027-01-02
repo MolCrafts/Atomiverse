@@ -59,10 +59,13 @@
 #pragma once
 
 #include <cstddef>
+#include <ranges>
+#include <span>
 #include <vector>
 
 #include "atomiverse/cpu/frame/box.h"
 #include "atomiverse/cpu/longrange/ewald_sum.h"
+#include "atomiverse/cpu/neighbor/pair_list.h"
 
 namespace ATV::cpu::semiempirical::internal
 {
@@ -92,6 +95,24 @@ class GammaLattice
     GammaLattice(int n_at, const double* u_eV, const double* x, const double* y, const double* z, const cpu::Box& box,
                  bool periodic, double real_cutoff, double accuracy);
 
+    /// Molecular shell kernel. Supply one Hubbard energy [eV] per shell,
+    /// atomic positions [Angstrom] and a full list covering the molecule.
+    GammaLattice(std::vector<int> offsets, std::vector<double> hubbard, const StorageReal* x, const StorageReal* y,
+                 const StorageReal* z, const PairList& neighbors);
+
+    [[nodiscard]] const auto& molecular_rows() const { return rows_; }
+    [[nodiscard]] int first_site(int atom) const { return offsets_.empty() ? atom : offsets_[atom]; }
+
+    /// One orientation of each bond, shared by the SCC and orbital gradients.
+    [[nodiscard]] auto upper_neighbors(int a) const
+    {
+        const int first = rows_.empty() ? a + 1 : 0;
+        const int end = rows_.empty() ? n_ : static_cast<int>(rows_[a].size());
+        return std::views::iota(first, end) |
+               std::views::transform([this, a](int k) { return rows_.empty() ? k : rows_[a][k]; }) |
+               std::views::filter([a](int b) { return b > a; });
+    }
+
     /// Periodic kernel. Point charges use Bohr. For screened charges pass
     /// the cutoff in Å and call prepare_screened before refresh_points.
     GammaLattice(int atoms, double cutoff, double accuracy);
@@ -104,7 +125,7 @@ class GammaLattice
     void refresh_points(const double* x, const double* y, const double* z, const Box& box,
                         const DftbImages* images = nullptr);
 
-    /// @brief Atom count.
+    /// @brief Charge site count (atoms or shells).
     [[nodiscard]] int size() const noexcept { return n_; }
 
     /// @brief \f$\gamma_{AB}\f$ [eV].
@@ -124,7 +145,7 @@ class GammaLattice
     /// @param dq Mulliken fluctuations [e], length `size()`.
     /// @param a Atom A.
     /// @return \f$V_A\f$ [eV].
-    [[nodiscard]] double potential(const std::vector<double>& dq, int a) const;
+    [[nodiscard]] double potential(std::span<const double> dq, int a) const;
 
     /// @brief \f$E^{(2)}=\tfrac12\sum_{AB}\gamma_{AB}\Delta q_A\Delta q_B\f$
     ///        [eV].
@@ -175,6 +196,8 @@ class GammaLattice
     double volume_ = 0.0;
     Mat3 cell_{};
     int nmax_[3] = {0, 0, 0};
+    std::vector<int> offsets_;
+    std::vector<std::vector<int>> rows_;
     std::vector<double> x_, y_, z_, u_;
     std::vector<double> g_;
     longrange::EwaldSum ewald_{1.0, 1.0e-8};

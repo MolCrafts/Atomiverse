@@ -44,6 +44,61 @@ The empty d shell still uses valence scaling and participates in the
 self-consistent charge calculation. For an energy and charge calculation
 alone, call `method.calc_energy(frame)`.
 
+## Molecular GBSA
+
+To put the molecule above in water, select a fitted solvent before the
+force calculation. The example uses the electronic unit style.
+
+```python
+vacuum = method.last_energy()
+method.set_solvation(atv.semiempirical.GBSA("water"))
+forces = method.calc_forces(frame)  # eV/Å
+print(method.last_energy() - vacuum)  # eV, including electronic relaxation
+print(method.last_solvation_energy())  # eV, at the solution density
+print(method.last_charges())  # Mulliken charges in e
+method.set_solvation(None)  # restore vacuum
+```
+
+At each SCC iteration, the Still reaction field and hydrogen bonding
+act on CM5 charges derived from the Mulliken populations. Forces include
+the derivatives of the CM5 correction, Born radii and solvent-accessible
+surface. The solvent energy includes a fitted shift for equal volumes of
+gas and solution (1 mol/L in each phase).
+
+Choose `water`, `acetone`, `acetonitrile`, `benzene`, `ch2cl2`, `chcl3`,
+`cs2`, `dmso`, `ether`, `methanol`, `thf` or `toluene`. Read
+`method.solvation.probe_radius` for the GFN1 probe radius in Å.
+To switch to ALPB, pass `atv.semiempirical.ALPB("water")` instead.
+Both models require an isolated molecule. Standalone calls register the
+full neighbor list. In a driver, supply a full list spanning the molecule.
+
+## Save and restore a solvent
+
+GFN1 starts in vacuum. The read-only `method.solvation` property returns
+an independent copy of the ALPB or GBSA model, or `None` for vacuum. You can save that value
+and pass it back to `set_solvation` after changing or clearing the solvent.
+
+```python
+import atomiverse as atv
+
+method = atv.semiempirical.GFN1(electronic_temperature=300, device="cpu")
+method.set_solvation(atv.semiempirical.ALPB("water"))
+saved = method.solvation
+method.set_solvation(atv.semiempirical.ALPB("acetone"))
+assert method.solvation.solvent == "acetone"
+method.set_solvation(None)
+assert method.solvation is None
+assert saved.solvent == "water"
+method.set_solvation(saved)
+assert method.solvation.solvent == "water"
+```
+
+You can switch solvents between standalone `calc_energy` or `calc_forces`
+calls. Changing the solvent clears the previous results. When using a driver,
+choose the solvent before the driver builds the method and register a full
+neighbor list spanning the molecule. See the GFN1 ALPB row in the
+[backend roadmap](../../roadmap/semiempirical.md#3-extended-tight-binding-xtb).
+
 ## Electronic temperature
 
 Use `cpu::semiempirical::GFN1{charge, multiplicity, electronic_temperature}`
@@ -296,7 +351,9 @@ Anderson SCC → repulsion/D3 → \(E/F\), with static H/C/N/O/P/S tables in
 | ---- | ---- |
 | `gfn1.h` | Public `GFN1` |
 | `basis_data/gfn1_tables.h` | Static GFN1 H/C/N/O/P/S rows + global scales |
-| `src/cpu/semiempirical/gfn1.cpp` | Stewart overlap / EHT+SCC / rep / D3 / analytic \(\nabla E\) (private) |
+| `src/cpu/semiempirical/gfn1.cpp`, `gfn1_build.cpp` | Model selection and workspace setup |
+| `src/cpu/semiempirical/gfn1_scc.cpp`, `gfn1_geometry.cpp` | Shell shifts, energy and analytic forces |
+| `basis_data/gfn1_gbsa.h`, `src/cpu/semiempirical/gfn_born.cpp` | GBSA fits, Born radii and solvent-accessible surfaces |
 
 ## Oracle
 
@@ -329,7 +386,7 @@ Build with `ATV_BUILD_SEMIEMPIRICAL`, and `ATV_BUILD_EVALUATE` for
 - CUDA requires a singlet.
 - **Halogen-bond correction** (xtb term) is not implemented; it is identically
   0 on CH₄ and H₂O.
-- No ALPB/GBSA, CPCM-X/ddCOSMO, PBC, spin polarization or sTDA. GFN-FF is
+- No CPCM-X/ddCOSMO, spin polarization or sTDA. GFN-FF is
   classical and outside this method.
 
 Sibling methods: GFN0 is [`gfn0-xtb-forces`](semiempirical-gfn0-xtb.md#gfn0-xtb-forces);

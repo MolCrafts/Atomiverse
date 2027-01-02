@@ -757,7 +757,7 @@ PM3, DFTB0, GFN0 and GFN1.
   tolerance.
 - **DFTB** — `DFTB0` (non-SCC), `DFTB2` (SCC) and `DFTB3` (third order) on the
   shipped Slater-Koster tables for H/C/N/O. [Molecular DFTB0](../tutorial/methods/semiempirical-dftb0.md)
-  accepts mio-1-1 (default) and 3ob-3-1 for neutral closed shells. For insulating cells, see
+  accepts mio-1-1 (default) and 3ob-3-1 for closed-shell molecules and ions. For insulating cells, see
   [periodic DFTB0 and bands](../tutorial/methods/semiempirical-dftb0.md#periodic-cells-and-bands).
   DFTB2 supports mio-1-1 and
   [3ob-3-1 for molecules and crystals](../tutorial/methods/semiempirical-dftb2.md#periodic-3ob).
@@ -767,7 +767,7 @@ PM3, DFTB0, GFN0 and GFN1.
   the forces follow the free energy. Periodic 3ob requires a neutral closed
   shell and Γ at 0 K for energy, charges, analytic forces and cell stress. Use mio for open
   shells or a k mesh. Additional capabilities include two-body D3 dispersion,
-  DFTB+U (forces by finite differences, no stress), and
+  DFTB+U (forces by finite differences and cell stress at Γ), and
   [TD-DFTB excitation energies and oscillator strengths](../tutorial/methods/semiempirical-td-dftb.md)
   through `DFTB2.td_casida(frame, n_states)`. For a closed-shell mio insulator,
   call `set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))` first to
@@ -787,8 +787,13 @@ PM3, DFTB0, GFN0 and GFN1.
   an explicit `atv.semiempirical.KPointList` to `method.set_k_points`.
   The default samples Γ alone.
 - **Extended tight binding** — `GFN0`, `GFN1`, `GFN2` and `IPEA`, each with
-  analytic forces and an FD Hessian. GFN0 accepts isolated molecules containing H, C, N, O, P and S.
-  See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn0-xtb.md#phosphine-sulfide).
+  analytic forces and an FD Hessian. GFN0 accepts isolated molecules containing H, C, N, O, F, P, S and Cl.
+  On CPU `Evaluate` and `Hessian`, call `driver.set_neighbor(atv.neighbor.NeighborList(22.0, 0.3))`
+  for metal units. The cutoff must cover 40 Bohr, with positive skin at equality.
+  The [water example](../tutorial/methods/semiempirical-gfn0-xtb.md#energy-charges-and-forces-in-python)
+  shows the mounted call. Standalone calculations and private QM models manage their own lists.
+  See the [chlorofluoromethane cation](../tutorial/methods/semiempirical-gfn0-xtb.md#chlorofluoromethane-cation)
+  and the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn0-xtb.md#phosphine-sulfide).
   For a radical with one
   unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
   [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
@@ -808,13 +813,21 @@ PM3, DFTB0, GFN0 and GFN1.
   in the same units. For the [GFN1 orbital spectrum](../tutorial/methods/semiempirical-gfn1-xtb.md#open-shells),
   call `last_orbital_energies()` and `last_homo_lumo_gap()` after evaluation.
   Both use eV even when the Frame uses another energy unit.
-  GFN2 also accepts fluorine, phosphorus and sulfur. At 0 K the default is an isolated
+  GFN2 also accepts fluorine, phosphorus and sulfur. For [boron and chlorine](../tutorial/methods/semiempirical-gfn2-xtb.md#boron-and-chlorine),
+  use an isolated molecule without solvation and keep `spin_scale=0`.
+  At 0 K the default is an isolated
   singlet with common spatial orbitals. For separate alpha and beta orbitals
   on a molecule, pass `spin_scale=1.0`. A lattice requires the default zero scale.
   Choose `atv.semiempirical.GFN2(multiplicity=2)` for a doublet or
   `multiplicity=3` for a triplet, as in the
   [methyl radical example](../tutorial/methods/semiempirical-gfn2-xtb.md#open-shell-molecules). See the [phosphine sulfide example](../tutorial/methods/semiempirical-gfn2-xtb.md#single-point-with-forces)
-  for energy, charges and signed forces in input order. For isolated molecules, apply a
+  for energy, charges and signed forces in input order. Standalone calls supply
+  neighbors automatically. On a driver such as `Evaluate` or `Hessian`, call
+  `driver.set_neighbor(atv.neighbor.NeighborList(4.0, 0.3))` for this molecule
+  in Å. Choose a cutoff that covers every unwrapped pair at every geometry,
+  including displaced geometries. The skin does not extend that cutoff.
+  With zero skin, leave a margin above the longest distance.
+  For isolated molecules, apply a
   [static electric field](../tutorial/methods/semiempirical-gfn2-xtb.md#static-electric-field)
   with `method.set_electric_field((0.001, 0.0, 0.0))` in atomic units.
   The origin is the input coordinate origin. Pass `(0, 0, 0)` to remove the field.

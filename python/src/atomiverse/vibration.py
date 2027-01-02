@@ -67,8 +67,9 @@ Finite differences require a force source
 -----------------------------------------
 The force slot has no default: a run
 with nothing registered raises ``RuntimeError``, because the Hessian of no
-potential is not a physical zero. A pair style additionally needs a
-``NeighborList``; an electronic-structure evaluator does not::
+potential is not a physical zero. Pair styles and GFN0 need a
+``NeighborList``. For GFN0 use a cutoff of 22 Å and a skin of 0.3 Å.
+For a Lennard-Jones pair style, match its cutoff as follows::
 
     import atomiverse as atv
 

@@ -768,7 +768,6 @@ TEST(DeviceBandSolver, BuildKpointsKeepsTablesOfEqualLayout)
     EXPECT_THROW(static_cast<void>(c.solver.cached_ritz(0, 0)), std::logic_error);
 }
 
-#if CUDART_VERSION >= 12040
 // Two sweeps of a used solver on moved atoms repeat a fresh solver.
 TEST(DeviceBandSolver, EnqueueScfRepeatsFreshRunAfterBuildKpoints)
 {
@@ -829,4 +828,3 @@ TEST(DeviceBandSolver, EnqueueScfRepeatsFreshRunAfterBuildKpoints)
     EXPECT_NEAR(again.residual, expected.residual, 1e-10);
     EXPECT_GT(std::abs(again.energy - start.energy), 1e-4);
 }
-#endif

@@ -25,9 +25,9 @@ using Complex = std::complex<AccReal>;
 
 namespace
 {
-constexpr cpu::xc::XCType kFunctionals[] = {cpu::xc::XCType::LSDA,   cpu::xc::XCType::PBE,  cpu::xc::XCType::PBEsol,
-                                            cpu::xc::XCType::RevPBE, cpu::xc::XCType::RPBE, cpu::xc::XCType::PW86PBE,
-                                            cpu::xc::XCType::PZ81};
+constexpr cpu::xc::XCType kFunctionals[] = {
+    cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE,     cpu::xc::XCType::PBEsol, cpu::xc::XCType::RevPBE,
+    cpu::xc::XCType::RPBE, cpu::xc::XCType::PW86PBE, cpu::xc::XCType::PZ81,   cpu::xc::XCType::SlaterPW92};
 
 // ---- Orthorhombic 8x6x4 grid with five modes (energy, adjoint, response).
 void configure(PWWorkspace& ws, GVectorList& modes, int spin, double scale = 1.0)
@@ -1094,7 +1094,7 @@ TEST(XCBuilder, StepSpinMasksOnlyLocalPbePotentialForInactiveSpin)
 TEST(XCBuilder, StepVirialMatchesAffineDerivativeOfEnergy)
 {
     static const char* names[] = {"RKS_LSDA", "RKS_PBE",     "RKS_PBEsol", "RKS_revPBE",
-                                  "RKS_RPBE", "RKS_PW86PBE", "RKS_PZ81"};
+                                  "RKS_RPBE", "RKS_PW86PBE", "RKS_PZ81",   "RKS_SlaterPW92"};
     for (std::size_t x = 0; x < std::size(kFunctionals); ++x)
     {
         SCOPED_TRACE(names[x]);
@@ -1105,9 +1105,9 @@ TEST(XCBuilder, StepVirialMatchesAffineDerivativeOfEnergy)
 TEST(XCBuilder, StepSpinVirialMatchesAffineDerivativeOfEnergy)
 {
     static const char* names[2][std::size(kFunctionals)] = {
-        {"UKS_LSDA", "UKS_PBE", "UKS_PBEsol", "UKS_revPBE", "UKS_RPBE", "UKS_PW86PBE", "UKS_PZ81"},
+        {"UKS_LSDA", "UKS_PBE", "UKS_PBEsol", "UKS_revPBE", "UKS_RPBE", "UKS_PW86PBE", "UKS_PZ81", "UKS_SlaterPW92"},
         {"Clipped_LSDA", "Clipped_PBE", "Clipped_PBEsol", "Clipped_revPBE", "Clipped_RPBE", "Clipped_PW86PBE",
-         "Clipped_PZ81"}};
+         "Clipped_PZ81", "Clipped_SlaterPW92"}};
     for (int clipped = 0; clipped < 2; ++clipped)
     {
         for (std::size_t x = 0; x < std::size(kFunctionals); ++x)
@@ -1217,7 +1217,7 @@ TEST(XCBuilder, ResponseMatchesFiniteDifferenceForRestrictedAndUnequalSpins)
     for (int spin : {1, 2})
     {
         for (auto type : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::PBEsol, cpu::xc::XCType::RevPBE,
-                          cpu::xc::XCType::RPBE})
+                          cpu::xc::XCType::RPBE, cpu::xc::XCType::SlaterPW92})
         {
             GVectorList modes;
             PWWorkspace ws;
@@ -1243,7 +1243,7 @@ TEST(XCBuilder, ResponseMatchesFiniteDifferenceForRestrictedAndUnequalSpins)
 TEST(XCBuilder, ResponseMatchesFiniteDifferenceAcrossClippingAndLowDensityCutoffs)
 {
     for (auto type : {cpu::xc::XCType::LSDA, cpu::xc::XCType::PBE, cpu::xc::XCType::PBEsol, cpu::xc::XCType::RevPBE,
-                      cpu::xc::XCType::RPBE})
+                      cpu::xc::XCType::RPBE, cpu::xc::XCType::SlaterPW92})
     {
         GVectorList modes;
         PWWorkspace ws;

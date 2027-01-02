@@ -2,12 +2,19 @@
 #pragma once
 #include <cmath>
 #include <numeric>
+#include <type_traits>
 #include <utility>
 
+#include "atomiverse/cpu/evaluate/evaluate.h"
+#include "atomiverse/cpu/neighbor/neighbor_list.h"
 #include "nddo_water.h"
 
 namespace atv_perf
 {
+// CPU: atv_perf run --case semiempirical.gfn0-forces-cpu --variant reuse --size 256
+//      --steps 1 --threads 1 --warmup 1 --repeats 1
+// Alternate five times with libxtb 6.8.0 singlepoint (GFN0, accuracy 1,
+// 0 K, one thread). Hardware and best times are in benchmarks/results.csv.
 template <class Driver, class Method>
 void gfn0_water(Session& s)
 {
@@ -21,6 +28,8 @@ void gfn0_water(Session& s)
 
     auto setup = [](Driver& eval) {
         eval.set_units("metal");
+        if constexpr (std::is_same_v<Driver, cpu::Evaluate>)
+            eval.set_neighbor(cpu::NeighborList<>{22., 0.3});
         Method method;
         eval.on(evaluate::Phase::evaluate).add(std::move(method));
         eval.build();

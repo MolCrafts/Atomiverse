@@ -34,9 +34,9 @@ namespace
 
 constexpr double kPi = std::numbers::pi;
 
-constexpr XCType kAllTypes[] = {XCType::LSDA,   XCType::PADE,    XCType::PZ81,    XCType::PBE,       XCType::PBEsol,
-                                XCType::RevPBE, XCType::RPBE,    XCType::BLYP,    XCType::OptB88VdW, XCType::B3LYP,
-                                XCType::PBE0,   XCType::PW86PBE, XCType::CAMB3LYP};
+constexpr XCType kAllTypes[] = {XCType::LSDA,   XCType::PADE,    XCType::PZ81,     XCType::PBE,       XCType::PBEsol,
+                                XCType::RevPBE, XCType::RPBE,    XCType::BLYP,     XCType::OptB88VdW, XCType::B3LYP,
+                                XCType::PBE0,   XCType::PW86PBE, XCType::CAMB3LYP, XCType::SlaterPW92};
 
 // ── Slater exchange (spin-polarized uniform electron gas) ──
 // E_x = -C_x_spin ∫ [ρ_α^{4/3} + ρ_β^{4/3}] dτ, C_x_spin = 2^{1/3} (3/4)(3/π)^{1/3}
@@ -97,6 +97,13 @@ constexpr LibxcRow kLibxc[] = {
         {-0.29632210316617208, -0.4963504416214829, -0.95378921037368158, 0, 0, 0},
         {-4.965583355776084e-06, -0.065284468117988936, -0.06363180457838849, 0, 0, 0},
         {-266.7593620221719, -4.6708628036293307, -4.0007183311547445, 0, 0, 0},
+    }},
+    {XCType::SlaterPW92, { // lda,lda_c_pw, libxc 7.2.2
+        {-0.24318828480768406, -0.7972617660686411, -0.7972617660686411, 0, 0, 0},
+        {-0.25336838752715124, -0.8844220316818867, -0.6764411584487944, 0, 0, 0},
+        {-0.29690007811841845, -0.5162417325267197, -0.9546387836987507, 0, 0, 0},
+        {-4.968822125657333e-06, -0.06537681415090062, -0.06354790385954126, 0, 0, 0},
+        {-266.80124556093233, -4.675090254910581, -3.994715390139513, 0, 0, 0},
     }},
     {XCType::PBE, { // pbe,pbe
         {-0.24318820306205038, -0.79726150964446341, -0.79726150964446341, -0.014369066642821329, 0.028738133285642672, -0.014369066642821329},
@@ -183,8 +190,8 @@ TEST(XcFunctional, IsGgaHoldsForGradientDependentFunctionals)
 
 TEST(XcFunctional, HybridExchangeFractionReturnsExactExchangeAdmixture)
 {
-    for (const auto type :
-         {XCType::PBEsol, XCType::RevPBE, XCType::RPBE, XCType::PW86PBE, XCType::OptB88VdW, XCType::PW92})
+    for (const auto type : {XCType::PBEsol, XCType::RevPBE, XCType::RPBE, XCType::PW86PBE, XCType::OptB88VdW,
+                            XCType::PW92, XCType::SlaterPW92})
     {
         EXPECT_DOUBLE_EQ(hybrid_exchange_fraction(type), 0.0) << static_cast<int>(type);
     }
@@ -196,7 +203,7 @@ TEST(XcFunctional, HybridExchangeFractionReturnsExactExchangeAdmixture)
 TEST(XcFunctional, HybridPt2FractionIsZeroForNonDoubleHybrids)
 {
     for (const auto type : {XCType::PBEsol, XCType::RevPBE, XCType::RPBE, XCType::PW86PBE, XCType::OptB88VdW,
-                            XCType::CAMB3LYP, XCType::PW92})
+                            XCType::CAMB3LYP, XCType::PW92, XCType::SlaterPW92})
     {
         EXPECT_DOUBLE_EQ(hybrid_pt2_fraction(type), 0.0) << static_cast<int>(type);
     }

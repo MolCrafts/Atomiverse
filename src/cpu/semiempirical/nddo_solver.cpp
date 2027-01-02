@@ -19,6 +19,7 @@
 #include "atomiverse/cpu/linalg/internal/blas.h"
 #include "atomiverse/cpu/linalg/pulay_coefficients.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_derivative.h"
+#include "atomiverse/cpu/semiempirical/internal/nddo_dipole.h"
 #include "atomiverse/cpu/semiempirical/internal/nddo_system.h"
 #include "atomiverse/cpu/semiempirical/nddo_density.h"
 #include "atomiverse/cpu/semiempirical/nddo_fock.h"
@@ -99,7 +100,6 @@ void NDDOSolver::build(const cpu::Frame& reference)
 {
     built_ = false;
     reset_history();
-    result_.converged = false;
     validate_supported_atoms_(reference);
     fock_builder_.release_two_center();
     system_ = NDDOSystem{reference, charge(), multiplicity(), method(), sto6g_};
@@ -134,7 +134,6 @@ void NDDOSolver::build(const cpu::Frame& reference)
     result_.total_energy_ev = 0.0;
     result_.heat_of_formation_kcal_mol = 0.0;
     result_.mulliken_charges.assign(static_cast<std::size_t>(n_atoms_), 0.0);
-    result_.forces_ev_a.clear();
     result_.forces_ev_a.reserve(3 * static_cast<std::size_t>(n_atoms_));
     force_scratch_.resize(3 * static_cast<std::size_t>(n_atoms_));
     scf_fock_.resize(state_.initial_packed_density.size());
@@ -165,12 +164,11 @@ void NDDOSolver::build(const cpu::Frame& reference)
 
 void NDDOSolver::scf_prepare(const cpu::Frame& frame)
 {
+    invalidate_result();
     if (!built_)
     {
         throw std::runtime_error("NDDOSolver::scf_prepare called before build()");
     }
-    result_.converged = false;
-    result_.forces_ev_a.clear();
     validate_supported_atoms_(frame);
     const auto species = frame.span(kAtom_atomic_number);
     bool same_system = frame.nlocal() == n_atoms_;
@@ -446,6 +444,8 @@ void NDDOSolver::scf_check()
             sum_eisol += p->eisol;
             sum_atheat += ATV::semiempirical::nddo_atomic_heat_kcal_mol(method(), atom.atomic_number);
         }
+        result_.dipole_debye =
+            internal::nddo_dipole(system_, scf_density_, result_.mulliken_charges, scf_x_, scf_y_, scf_z_);
         result_.heat_of_formation_kcal_mol = (total_ev - sum_eisol) * ATV::semiempirical::kAm1EvToKcalMol + sum_atheat;
         return;
     }
@@ -481,6 +481,7 @@ void NDDOSolver::commit_density()
 
 void NDDOSolver::reset_history() noexcept
 {
+    invalidate_result();
     density_.clear();
     spin_density_.clear();
     has_density_ = false;
@@ -609,8 +610,7 @@ catch (...)
 {
     // Method results must not advertise a successful calculation with partial
     // derivatives, even when the caller catches and retries the failure.
-    result_.forces_ev_a.clear();
-    result_.converged = false;
+    invalidate_result();
     throw;
 }
 

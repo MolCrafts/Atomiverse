@@ -6,25 +6,11 @@ from functools import partial
 
 import atomiverse as atv
 import numpy as np
-from catalog import (
-    FORCE,
-    Case,
-    ElasticVibration,
-    Method,
-    PolarSpectrum,
-    _methylene,
-    cases,
-    differenced,
-    energy_only,
-    evaluator,
-    method,
-    pw_mp3,
-    rhf_x2c,
-    silicon_pw,
-    spherical_hf,
-    uks_lsda,
-    ump2,
-)
+from catalog import ElasticVibration, PolarSpectrum, cases, method
+from methods.dftb3 import dftb3
+from methods.pw import pw_mp3, silicon_pw
+from methods.scf import _methylene, rhf_x2c, spherical_hf, uks_lsda, ump2
+from model import FORCE, Case, Method, differenced, energy_only, evaluator
 from systems import MASS, System, argon_crystal, chain, silicon_cell, water
 
 
@@ -63,6 +49,12 @@ def _mp2(system):
 
 def _ump2(system):
     return atv.scf.MP2Hessian(ump2()).run(system.frame())
+
+
+def _dftb3(system):
+    driver = atv.vibration.Hessian()
+    driver.set_evaluator(dftb3())
+    return driver.run(system.frame()).hessian
 
 
 def _am1(system):
@@ -226,7 +218,32 @@ class Curvature(Case):
 _dfpt_forces = replace(method("pw"), system=_silicon_pair, solve=evaluator(partial(_dfpt_pw, _silicon_pair().volume)))
 
 
+class Gfn0Images(Case):
+    """Wrapping a displacement leaves the molecular Hessian and its projected modes unchanged."""
+
+    name = "gfn0-images"
+    needs = ("ATV_BUILD_SEMIEMPIRICAL", "ATV_BUILD_NEIGHBOR", "ATV_BUILD_VIB")
+
+    def check_images(self, check):
+        # Oxygen lies on a face and the second hydrogen starts outside the cell.
+        xyz = np.array([[0.0, 0, 0], [0.96, 0, 0], [-0.24, 0.93, 0]])
+        system = System(np.array([8, 1, 1]), xyz, 20 * np.eye(3), units="metal")
+        for skin in (0.3, 0.0):
+            driver = atv.vibration.Hessian()
+            driver.set_neighbor(atv.neighbor.NeighborList(22.0, skin))
+            driver.set_evaluator(atv.semiempirical.GFN0())
+            isolated = system.frame()
+            isolated.box = None
+            reference = driver.run(isolated)
+            boxed = driver.run(system.frame())
+            assert boxed.frequencies.shape == reference.frequencies.shape == (3,)
+            assert boxed.hessian.shape == reference.hessian.shape == (9, 9)
+            check(f"frequencies_{skin}", abs(boxed.frequencies - reference.frequencies), 1e-6, "cm^-1")
+            check(f"hessian_{skin}", abs(boxed.hessian - reference.hessian), 1e-8, "eV/A^2")
+
+
 ROWS = [
+    Gfn0Images(),
     PolarSpectrum(),
     # The level-3 angular rule gives a ~0.035 eV/Å transverse rotation
     # residual in triplet O2. Translations carry the entire grid exactly.
@@ -257,6 +274,7 @@ ROWS = [
     Curvature("mp2-analytic", water, _mp2, method("mp2"), (), 1e-4),
     Curvature("ump2-hessian", water, _ump2, method("ump2"), (), 1e-4),
     Curvature("am1-displacements", water, _am1, method("am1"), ("ATV_BUILD_VIB",), 1e-3),
+    Curvature("dftb3-displacements", water, _dftb3, method("dftb3"), ("ATV_BUILD_VIB",), 1e-3),
     Curvature("partial-hessian", chain, _rrho_springs, method("rrho-springs"), ("ATV_BUILD_VIB",), 1e-8, (1, 2, 3)),
     Curvature("rrho-springs", chain, _rrho_springs, method("rrho-springs"), ("ATV_BUILD_VIB",), 1e-8),
     # r = √16.34 stays above 4 Å within √2 h. Each inverse power has its
@@ -296,6 +314,9 @@ ROWS = [
 
 @cases("row", ROWS)
 def test_rigid_translations_cost_no_energy(row, baseline, check):
+    if isinstance(row, Gfn0Images):
+        row.check_images(check)
+        return
     if isinstance(row, Curvature):
         hessian = _check_hessian(row, baseline, check)
         if row.mobile is not None:

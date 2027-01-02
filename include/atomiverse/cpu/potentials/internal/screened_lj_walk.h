@@ -1,6 +1,7 @@
 /// @brief Shared CPU half-list walk and special-tier cache for screened LJ styles.
 #pragma once
 #include "atomiverse/core/internal/lj_force_switch.h"
+#include "atomiverse/core/internal/lj_potential_switch.h"
 #include "atomiverse/cpu/frame/frame.h"
 #include "atomiverse/cpu/potentials/pair_loop.h"
 namespace ATV::cpu::internal
@@ -11,12 +12,13 @@ class ScreenedLJWalk
 {
   public:
     /// @param list_every_special Tag every bonded pair, including tiers
-    ///        whose weights are both 1, so a force switch can skip them.
+    ///        whose weights are both 1, so a switch can skip them.
     void build(const BuildContext& ctx, std::array<double, 3> lj, std::array<double, 3> coul,
                bool list_every_special = false);
     template <class Table, class Repulsion>
     void compute(const LaunchContext& ctx, const Table& table, double alpha, double coul_sq, double cut_sq, bool stress,
-                 bool tail, Repulsion repulsion, const LJForceSwitch* switches = nullptr, double switch_inner = 0);
+                 bool tail, Repulsion repulsion, const LJForceSwitch* switches = nullptr, double switch_inner = 0,
+                 double potential_switch = 0);
     void destroy();
     void invalidate_tail() { tail_ready_ = false; }
     [[nodiscard]] std::size_t memory_bytes() const;

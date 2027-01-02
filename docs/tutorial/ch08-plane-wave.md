@@ -406,6 +406,11 @@ Choose `xc="PZ81"` in Python or `cpu::xc::XCType::PZ81` in C++ for Slater
 exchange with the original Perdew–Zunger fit. The `LSDA` name selects VWN5.
 The potential filename does not select the functional.
 
+`xc="PW92"` in Python, or `cpu::xc::XCType::SlaterPW92` in C++, combines
+Slater exchange with the original Perdew–Wang correlation on the CPU.
+The molecular name `PW92` is the correlation alone. Analytic stress needs
+fixed or Fermi–Dirac occupations.
+
 This isolated hydrogen example uses fixed occupations. A doublet has one
 alpha electron, an empty beta channel and zero smearing entropy.
 
@@ -546,8 +551,7 @@ with restricted or collinear spin. Gaussian and Methfessel–Paxton
 smearing are unavailable with TS.
 
 TS supports only ground-state PW solves. `Bands`, `Dos` and `DfptPhonon`
-reject a PW method configured with TS. On CUDA, use CUDA 12.4 or later
-and keep the built-in resident plan with a positive iteration budget.
+reject a PW method configured with TS. On CUDA, keep the built-in resident plan with a positive iteration budget.
 Adding components or supplying a custom convergence criterion disables
 that plan and causes the TS solve to fail. CUDA TS runs only as a
 standalone method. A parent driver rejects it during setup because

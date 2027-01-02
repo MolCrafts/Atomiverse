@@ -45,6 +45,8 @@ struct XCName
 inline constexpr XCName kXCNames[] = {
     {"LSDA", ATV::cpu::xc::XCType::LSDA},
     {"PZ81", ATV::cpu::xc::XCType::PZ81},
+    // For plane waves the name is the complete LDA. Molecular and point methods name the correlation alone.
+    {"PW92", ATV::cpu::xc::XCType::SlaterPW92, XCScope::CpuPw},
     {"PBE", ATV::cpu::xc::XCType::PBE},
     {"PBEsol", ATV::cpu::xc::XCType::PBEsol},
     {"RevPBE", ATV::cpu::xc::XCType::RevPBE},

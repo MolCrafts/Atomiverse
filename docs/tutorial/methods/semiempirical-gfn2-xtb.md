@@ -13,9 +13,10 @@ differ.
 
 ## Single point with forces
 
-Use an isolated molecule containing H, C, N, O, F, P and S in any
-combination. Supply atomic numbers and positions in Å. Use a box large
-enough that no pair wraps across a face. The defaults are a neutral molecule
+Use an isolated molecule containing H, B, C, N, O, F, P, S and Cl in any
+combination. Supply atomic numbers and positions in Å. For wrapped coordinates,
+supply image flags so the molecule can be reconstructed across cell faces.
+The defaults are a neutral molecule
 and a singlet, which requires an even valence electron count that fits the
 basis. This example evaluates a distorted phosphine sulfide (H₃PS).
 
@@ -55,13 +56,70 @@ accepting convergence, GFN2 recomputes the D4 charge shift and diagonalizes
 the Fock matrix at the same input. The reported residual, energy and
 forces use this final solve.
 
-In C++, set `eval.set_units("metal")` on `cpu::Evaluate` for Å and eV.
-Register `cpu::semiempirical::GFN2{charge, multiplicity}` on `evaluate::Phase::evaluate`.
-For a finite-difference Hessian, enable forces and register the method
-on `vib::Phase::force` of `cpu::vib::Hessian`.
+### Neighbor lists on a driver
 
-For an extended molecule, choose a box side greater than twice its
-largest Cartesian span. Raise the iteration limit if needed, for example
+`calc_energy`, `calc_forces` and `atv.single_point` build a full neighbor
+list for the given molecule. On a driver, register a list explicitly.
+For the H₃PS frame above, use a 4 Å cutoff and a 0.3 Å skin.
+
+```python
+driver = atv.Evaluate(units="metal")
+driver.set_neighbor(atv.neighbor.NeighborList(4.0, 0.3))
+driver.set_evaluator(atv.semiempirical.GFN2())
+driver.run(frame)
+print(frame.meta["energy"])
+```
+
+The molecular coordination function has a positive tail at every distance.
+Use one rank and choose a cutoff in the driver's length unit that covers
+the largest distance between atoms in the **unwrapped** molecule. Allow for
+stretching and for all displacements in a finite-difference Hessian.
+GFN2 checks the unwrapped distances before each SCC calculation. It raises
+an error if a pair is missing from the list or exceeds the cutoff, even if
+a closer periodic copy is listed. Repeating `Evaluate.run` on the same
+geometry preserves this check across periodic faces. GFN2 uses the
+difference between the atoms' image flags, so moving both atoms by the
+same number of cells leaves the check unchanged. The molecular integrals
+use positions relative to the first atom. A common image shift therefore
+preserves the energy and forces in zero field. In a [static electric
+field](#static-electric-field), a charged molecule retains the energy
+contribution from its position relative to the input origin.
+
+When the input and driver use different length units, GFN2 compares
+the unwrapped distance and cutoff in Å. For example, a listed 1 Å bond
+fits a 0.1 nm cutoff. Both a 1.25 Å bond along one axis and a bond with
+components (0.75, 1, 0) Å fit a 0.125 nm cutoff. A smaller cutoff rejects
+both. In the other direction, a 0.125 nm bond fits a 1.25 Å cutoff.
+The single point leaves the input coordinates unchanged.
+
+GFN2 clears its previous results when it starts an evaluation. If the
+driver fails during setup, for example because no neighbor list was
+registered, GFN2 may still report the previous energy and charges.
+
+The list includes pairs strictly inside the cutoff plus the skin. GFN2
+accepts a listed pair exactly at the cutoff. Use a positive skin at equality.
+With zero skin, leave a margin for rounding when positions wrap across a
+cell face. For example, for a 1 Å H₂ bond use a 1.01 Å cutoff with zero
+skin or a 1 Å cutoff with a 0.3 Å skin.
+
+In C++, `cpu::single_point(frame, gfn2)` supplies the list and writes energy,
+charges and forces in the Frame's units. This also works when you pass
+the method through a `cpu::Component&` reference. Include
+`atomiverse/cpu/evaluate/single_point.h` for this helper.
+For an explicit `cpu::Evaluate` driver, set `eval.set_units("metal")` for Å and eV.
+Register `cpu::NeighborList<>{4.0, 0.3}` with `eval.set_neighbor` and
+`cpu::semiempirical::GFN2{charge, multiplicity}` on `evaluate::Phase::evaluate`.
+For the corresponding Hessian, use the same list settings on the Hessian driver.
+
+```python
+hessian = atv.vibration.Hessian()
+hessian.set_neighbor(atv.neighbor.NeighborList(4.0, 0.3))
+hessian.set_evaluator(atv.semiempirical.GFN2())
+print(hessian.run(frame).hessian.shape)
+```
+
+For an extended molecule, scale the cutoff with its size.
+Raise the iteration limit if needed, for example
 `method.set_max_iter(250)` for the Gly53 aldehyde.
 The energy includes charge-dependent D4 pairs out to 50 Bohr and neutral
 three-body dispersion with each edge limited to 25 Bohr. Contributions
@@ -72,6 +130,193 @@ Gly24 and Gly53 aldehyde energies, Mulliken charges and all signed force
 components were compared with xtb 6.8.0, including the two water components affected
 by the 6.7.1 orientation error. The [reference record](https://github.com/MolCrafts/Atomiverse/blob/b8e7e3a61c7e7d728ffbca18fa51aeee999a79e7/regressions/semiempirical/gfn2-xtb/REFERENCE.md)
 explains how the reference was checked.
+
+## Boron and chlorine
+
+For B and Cl, use the default cluster boundary, no solvent and
+`spin_scale=0`. Boron contributes three electrons in four orbitals
+(one 2s and three 2p). Chlorine contributes seven electrons and adds
+five 3d polarization functions to its 3s and 3p basis.
+
+This distorted BF₂Cl molecule has 24 valence electrons. The output lists
+the energy in eV, Mulliken charges in e and signed forces in eV/Å.
+The second row gives the force on Cl.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+bf2cl = molpy.Frame()
+bf2cl.meta["units_style"] = "electronic"
+bf2cl.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([5, 17, 9, 9], dtype=np.uint32))
+atoms.insert("mass", np.array([10.81, 35.453, 18.998403163, 18.998403163]))
+atoms.insert("x", np.array([0.03, 1.76, -0.74, -0.58]))
+atoms.insert("y", np.array([-0.02, 0.17, 1.09, -1.23]))
+atoms.insert("z", np.array([0.06, -0.11, 0.19, -0.09]))
+bf2cl["atoms"] = atoms
+
+gfn2 = atv.semiempirical.GFN2()
+forces = gfn2.calc_forces(bf2cl)
+print(gfn2.last_energy(), gfn2.last_charges())
+print(forces)
+```
+
+## Electronic temperature
+
+Use Fermi–Dirac occupations for a molecule with shared spatial
+orbitals (`spin_scale=0`). The temperature is in kelvin. The default is
+0 K and occupations remain integers through 0.1 K. The molecular charge
+fixes the electron count. The multiplicity fixes the difference between
+the alpha and beta counts.
+
+```python
+warm = atv.semiempirical.GFN2(electronic_temperature=300)
+forces = warm.calc_forces(frame)
+print(warm.last_occupations(), warm.last_electron_count())  # e
+print(warm.last_entropy())  # in units of the Boltzmann constant
+print(warm.last_energy(), warm.last_internal_energy())  # eV for this Frame
+```
+
+The energy on the Frame and in `last_energy()` is the Helmholtz free
+energy \(A=U-TS\). Both energies use the Frame's units. The density that
+determines the charges, multipoles and D4 interaction includes the thermal
+occupations. The forces are the negative gradient of \(A\) at fixed temperature.
+The change of occupations cancels the entropy derivative, so the same
+occupations weight the orbital energies in the overlap force.
+
+For the [methyl radical](#open-shell-molecules), set both arguments on
+the same method and use the methyl Frame from that example.
+
+```python
+radical = atv.semiempirical.GFN2(multiplicity=2, electronic_temperature=10000)
+forces = radical.calc_forces(frame)
+alpha = radical.last_alpha_occupations()  # e per orbital
+beta = radical.last_beta_occupations()  # e per orbital
+print(alpha.sum(), beta.sum())  # 4 e and 3 e
+```
+
+The two spins share the orbital energies but have separate chemical
+potentials. For \(N\) valence electrons and multiplicity \(M\), each SCC
+step fills \((N+M-1)/2\) alpha and \((N-M+1)/2\) beta electrons. Heating
+redistributes each population among the orbitals while preserving both
+counts. The sum of the two arrays is `last_occupations()`. Entropy uses
+the individual probabilities for each spin.
+
+## Orbital spectrum
+
+Return to the phosphine sulfide Frame from the first example. Read the
+levels and occupations from the same converged calculation.
+
+```python
+method = atv.semiempirical.GFN2(electronic_temperature=300)
+method.calc_energy(frame)
+levels = method.last_orbital_energies()  # eV
+occupations = method.last_occupations()  # electrons per level
+print(method.last_homo_lumo_gap())  # eV
+```
+
+The arrays are independent copies in ascending energy order, including
+repeated and unoccupied levels. Levels and gaps stay in eV for every Frame
+unit style. The gap is the spacing across the integer alpha electron count
+before thermal smearing. For separate spin channels, the levels and gap
+refer to alpha, while occupations sum both channels by level index.
+
+Before a successful calculation, after a failed solve or after changing
+settings, the arrays are empty and the gap is NaN. The gap is also NaN if
+there is no occupied level or no higher level.
+
+## Molecular ALPB solvation
+
+Use the isolated molecule above. The solvent reaction field acts on the
+Mulliken charges during each SCC iteration. The fitted solvent contribution
+includes the polar response, cavity surface energy, hydrogen bonding and a
+constant shift (Ehlert et al., *J. Chem. Theory Comput.* **17**, 4250, 2021).
+The standard state is 1 mol/L in both gas and solution.
+
+```python
+method.set_solvation(atv.semiempirical.ALPB("water"))
+forces = method.calc_forces(frame)
+print(method.last_energy(), method.last_solvation_energy())
+method.set_solvation(atv.semiempirical.ALPB("acetone"))
+method.calc_forces(frame)
+method.set_solvation(None)
+method.calc_forces(frame)
+```
+
+Both energies use Frame units (eV here). The total includes the solvent
+contribution evaluated at the solution density. Subtracting a separate
+vacuum total also includes the cost of changing the density. Replacing
+the solvent clears the previous results. In vacuum the solvent contribution
+is zero after a successful call.
+
+Standalone calls register a full neighbor list spanning the molecule.
+For a driver, set the solvent before building and provide a full list
+covering every pair throughout the run. Lattice boundaries are unsupported.
+
+## GBSA in solution
+
+For the molecule above, compare the solution and vacuum energies at the
+same geometry. Select the model before building a driver.
+
+```python
+method.set_solvation(None)
+method.calc_energy(frame)
+vacuum = method.last_energy()
+method.set_solvation(atv.semiempirical.GBSA("water"))
+forces = method.calc_forces(frame)
+print(method.last_energy() - vacuum, method.last_solvation_energy())  # eV
+method.set_solvation(None)
+```
+
+The first value includes relaxation of the electron density. The second is
+the solvent term at the converged solution density. Both refer to equal
+volumes of gas and solution (1 mol/L in each phase). The fitted constant
+is included once per molecule. No pressure correction is added.
+
+GBSA couples Mulliken charges to the Still reaction field and the
+charge-dependent hydrogen bond term at each SCC step. The surface term uses
+a 230-point angular grid per atom. Forces include the response of the
+surface and the Born radii to nuclear motion. Standalone calls register a
+full neighbor list automatically. In a driver, supply a full list spanning
+the molecule throughout its motion.
+
+Use a fitted name in lowercase. The choices are `acetone`, `acetonitrile`,
+`benzene`, `ch2cl2`, `chcl3`, `cs2`, `dmf`, `dmso`, `ether`, `hexane`,
+`methanol`, `thf`, `toluene` and `water`. An unknown name raises
+`ValueError`. Use `set_solvation(None)` to restore vacuum.
+
+## Free energy in water
+
+For an isolated neutral molecule or ion, use [CPCM-X](https://doi.org/10.1021/acs.jpca.3c04382)
+to transfer the solute from a 1 mol/L ideal gas to a 1 mol/L solution at
+298.15 K. Keep the electronic temperature at 0 K. CPCM-X requires
+integer occupations and replaces any ALPB or GBSA model selected earlier.
+
+```python
+method = atv.semiempirical.GFN2(charge=0)
+method.set_solvation(atv.semiempirical.CPCMX("water"))
+result = method.calc_energy(frame)
+print(result.energy_ha)  # solution energy in Hartree
+print(method.last_gas_energy(), method.last_screened_energy())  # eV
+print(method.last_solvation_energy())  # solution minus gas in eV
+method.set_solvation(None)  # return to the gas phase
+```
+
+The first SCC calculation polarizes the solute inside a conductor.
+The screened energy includes the cavity surface term. CPCM-X averages
+the screening charges over surface segments and adds the restoring,
+surface tension and standard state corrections. A second SCC calculation
+gives the isolated gas energy and the Mulliken charges written to the Frame.
+The iteration count includes both solves. Each has its own iteration limit.
+
+The Frame receives the total solution energy. All `last_*` energies use
+the Frame energy unit. Only water is tabulated. A request for another
+solvent, a lattice, forces or stress raises an error. In a driver, register
+a full neighbor list covering at least 12 Angstrom. The standalone call
+registers it for you.
 
 ## Static electric field
 
@@ -146,6 +391,37 @@ and three beta orbitals relax separately. The energy becomes −97.30786 eV.
 The read-only `spin_scale` is a finite dimensionless multiplier. Zero
 (the default) shares spatial orbitals and is required for periodic cells.
 In C++ use `GFN2{0, 2, DftbBoundary::cluster, 1.0}` in `ATV::cpu::semiempirical`.
+
+## Periodic energies and forces
+
+Set `boundary=atv.semiempirical.DftbBoundary.lattice` to sum over periodic
+images at Γ. The cell vectors are the **columns** of the cell matrix.
+For a neutral singlet with three periodic axes, use the same Frame for
+energy, Mulliken charges and signed nuclear forces.
+
+```python
+import atomiverse as atv
+
+lattice = atv.semiempirical.DftbBoundary.lattice
+method = atv.semiempirical.GFN2(boundary=lattice)
+method.set_convergence(1e-9)
+method.set_max_iter(250)
+forces = method.calc_forces(frame)  # (atoms, 3), eV/Å in electronic units
+print(frame.meta["energy"])  # eV per cell
+print(frame["atoms"]["charge"])  # e per atom
+```
+
+For energy and charges alone use `method.calc_energy(frame)`. The example
+below shows how to construct a periodic Frame. Translating an atom by
+whole lattice vectors preserves its results. Doubling the cell changes the
+states sampled at Γ, so compare each supercell with its own calculation.
+
+The finite charge sum starts from the primary cell on all three axes for
+crystals, including layers and chains. A rigid translation that moves atoms
+across a face can change the residual of the truncated sum. Use the same
+origin when comparing crystal energies. If all sites fit within less than
+half a period in each of the three directions, the solver keeps the
+cluster together even when it crosses a face.
 
 ## Periodic stress
 
@@ -282,9 +558,10 @@ change below \(10^{-10}\) Hartree.
 
 ### Third-period shells
 
-Phosphorus and sulfur each add nine orbitals. The 3s and 3p shells use
+Phosphorus, sulfur and chlorine each add nine orbitals. The 3s and 3p shells use
 four Gaussian primitives each and the 3d shell uses three. The reference
-shell populations are (1.5, 3.5, 0) for P and (2, 4, 0) for S. The empty
+shell populations are (1.5, 3.5, 0) for P, (2, 4, 0) for S
+and (2, 5, 0) for Cl. The empty
 reference d shell participates in the eigenproblem and charge response.
 The off-site couplings are \(K_{sd}=K_{pd}=2\) and \(K_{dd}=2.23\).
 The cubic coefficient scales by 1, 1/2 and 1/4 for s, p and d.
@@ -396,7 +673,7 @@ are not assembled.
 
 | Piece | Atomiverse | Reference |
 | ----- | ---------- | --------- |
-| H/C/N/O/F/P/S element rows (ζ, ε, Hubbard, \(d/q_{\mathrm{kernel}}\), AES radii) | `basis_data/gfn2_xtb_tables.h` | xtb `param_gfn2-xtb.txt` / tblite `gfn2.f90` |
+| H/B/C/N/O/F/P/S/Cl element rows (ζ, ε, Hubbard, \(d/q_{\mathrm{kernel}}\), AES radii) | `basis_data/gfn2_xtb_tables.h` | xtb `param_gfn2-xtb.txt` / tblite `gfn2.f90` |
 | AES damping exponents (\(a_3=3\), \(a_5=4\)) | same header | tblite 0d molecular kernel |
 | D4 damping | self-consistent D4 with GFN2 atom and hydrogen reference charges at the SCC charges + GFN2 \(s_{6,8,9},a_{1,2}\) | xtb GFN2 D4 |
 | Other elements | **unsupported** (throw) | xtb is all-element |
@@ -512,16 +789,20 @@ Atomiverse matches FD of xtb’s own energies, rotated-frame xtb and tblite
 
 ## Limitations
 
-- **H/C/N/O/F/P/S tables only.** Unsupported \(Z\) throws.
-- **Integer occupations only.** Both \(b\) and \(u\) must be
+- **H/B/C/N/O/F/P/S/Cl tables only.** Unsupported \(Z\) throws.
+  Lattice calculations, fitted solvents and nonzero spin polarization
+  are limited to H, C, N, O, F, P and S.
+- **Spin populations.** Both \(b\) and \(u\) must be
   nonnegative integers and \(b+u\) must fit the basis. An odd electron
-  count with the default singlet raises an error. There is no automatic
-  spin assignment or thermal smearing. The symmetric singlet initial guess
-  does not seed broken spin symmetry.
+  count with the default singlet raises an error. Set the spin multiplicity
+  explicitly for open shells. Thermal smearing requires an isolated
+  molecule with shared spatial orbitals. The symmetric singlet initial guess does
+  not seed broken spin symmetry.
 - **No dipole–quadrupole / quadrupole–quadrupole pair ranks** (not GFN2
   terms).
-- No ALPB/GBSA, CPCM-X, sTDA. GFN-FF is a classical force field and
-  outside this method.
+- ALPB, GBSA and CPCM-X require an isolated molecule. CPCM-X provides
+  energies only, in water with integer occupations.
+- sTDA is outside this method. GFN-FF is a separate classical force field.
 
 Sibling methods: GFN0 is [`gfn0-xtb-forces`](semiempirical-gfn0-xtb.md#gfn0-xtb-forces) /
 [`gfn0-xtb-analytic-hessian`](semiempirical-gfn0-xtb.md#gfn0-xtb-analytic-hessian);
@@ -571,8 +852,13 @@ prints \(\nabla E\) [Eh/\(a_0\)]; Atomiverse stores \(\mathbf{F}=-\nabla E\) [eV
 + \mathbf{F}_A^{\mathrm{AES}},
 \]
 
-with pairwise accumulation (antisymmetrized bond contributions) plus CN
-chains:
+with equal and opposite contributions for each molecular pair.
+Both the coordination sum and its derivative use the same distinct
+neighbors. For a pair at distance \(r\), the same count \(f(r)\) enters
+both coordination numbers. With \(u_i=\partial E/\partial\mathrm{CN}'_i\)
+from the shell levels and AES damping, the force on \(i\) from this chain is
+\(-(u_i+u_j) f'(r)(\mathbf R_i-\mathbf R_j)/r\). The partner receives its
+negative. D4 has its own coordination function.
 
 | Term | Contraction (schematic) |
 | ---- | ----------------------- |
@@ -592,6 +878,7 @@ Because the SCC energy is stationary in \(P\), no response term appears:
 cpu::semiempirical::GFN2 gfn2;       // charge 0
 cpu::Evaluate eval;
 eval.set_units("metal");             // Å, eV
+eval.set_neighbor(cpu::NeighborList<>{2.0, 0.3}); // Å, including stretched H–H distance
 eval.on(evaluate::Phase::evaluate).add_ref(gfn2);
 eval.build();
 eval.run(frame);                     // stretched geometry
@@ -808,7 +1095,9 @@ const cpu::vib::HessianResult res = hess.run(frame);
 // The displacements use a private copy; `frame` does not change.
 ```
 
-For GFN2, use `cpu::semiempirical::GFN2` in place of `GFN1`.
+For GFN2, use `cpu::semiempirical::GFN2` in place of `GFN1` and call
+`hess.set_neighbor(cpu::NeighborList<>{2.0, 0.3})` before `hess.build()`.
+The 2 Å cutoff covers every displaced water geometry in this example.
 
 | Path | Role |
 | ---- | ---- |

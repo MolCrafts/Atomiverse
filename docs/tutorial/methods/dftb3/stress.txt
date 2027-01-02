@@ -1,0 +1,25 @@
+### Stress at Γ
+
+For a 3ob lattice at Γ, request the stress with the same parameters as the
+energy. For example, restore the standard damping on the water cell above.
+
+```python
+periodic.set_hydrogen_damping(4.0)
+xx, yy, zz, xy, xz, yz = periodic.calc_stress(frame)
+print(frame.meta["stress"])
+```
+
+The return values are tensor entries in the Frame pressure unit (eV/Å³
+for electronic units). Positive stress means compression. At fixed
+fractional coordinates, the negative energy derivative with respect to
+strain is the virial. The Frame stores this virial in energy units, equal
+to stress times volume. A symmetric shear changes two matrix entries, so
+its derivative includes twice the corresponding off-diagonal virial.
+
+The calculation updates energy and gross charges and preserves forces.
+With periodic D3 enabled, both the returned stress and the Frame virial
+include the pair correction and any requested ATM triples.
+It contracts the orbital, overlap, repulsive and short-range charge
+derivatives with the full bond vectors, including periodic translations.
+An atom's own images contribute even when their forces cancel. The
+long-range charge term includes both parts of the Ewald sum.

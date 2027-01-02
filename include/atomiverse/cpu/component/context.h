@@ -40,6 +40,7 @@ namespace cpu
 {
 
 class CaptureBuffer;
+class Frame;
 struct PairList;
 class ReplicaSet;
 class Runtime; ///< The Runtime; published on `Context::exec`. @see ExecServices
@@ -329,6 +330,9 @@ struct LoopServices
 /// and publishes itself here. @see cpu::DriverNode
 struct ExecServices
 {
+    /// Original geometry for a single point converted to another length unit.
+    /// Borrowed for the evaluation only. Resolve its rows by tag.
+    const Frame* input_geometry = nullptr;
     /// Public run convention inherited by children while a fixed-convention
     /// solver temporarily prepares Context::units for its numeric arrays.
     /// Borrowed only for the synchronous unit-boundary scope.

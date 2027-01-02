@@ -49,9 +49,7 @@ struct ProductWindow
 __device__ inline ProductWindow product_window(const CollocateGridDesc& grid, const DeviceProduct& product,
                                                double magnitude, bool integrate = false)
 {
-    const int monomial = product.la[0] + product.la[1] + product.la[2] + product.lb[0] + product.lb[1] + product.lb[2];
-    const int degree = integrate && product.integration_L >= 0 ? product.integration_L : product.L_win;
-    const int angular = degree >= 0 ? degree : monomial;
+    const int angular = integrate && product.integration_L >= 0 ? product.integration_L : product.L_win;
     double radius = product_radius(magnitude, product.p, angular, grid.eps_win);
     if (!integrate && product.coefficient_max < magnitude && product.coefficient_max > 0)
     {

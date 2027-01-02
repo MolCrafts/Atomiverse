@@ -88,8 +88,15 @@ class Semiempirical : public Component
     [[nodiscard]] ATV::electronic::EnergyResult result_() const;
 
     /// @brief Interaction radius in Å for the standalone electronic pass.
+    /// @param frame Private working geometry in run units.
     /// @return No radius for methods without an image list.
-    [[nodiscard]] virtual std::optional<double> native_neighbor_cutoff_() const { return std::nullopt; }
+    [[nodiscard]] virtual std::optional<double> native_neighbor_cutoff_(Frame& /*frame*/) const { return std::nullopt; }
+
+    /// @brief List radius covering continuous molecular coordinates.
+    /// @param frame Nonempty geometry in run units.
+    /// @param method Name for input diagnostics.
+    /// @return Padded bounding box diagonal in Å, enlarged to limit empty bins.
+    [[nodiscard]] static double molecular_cutoff_(const Frame& frame, const char* method);
 
     /// @brief Evaluate on a private copy and publish only requested results after success.
     /// @param frame Geometry and results in run units.
@@ -98,6 +105,8 @@ class Semiempirical : public Component
     void evaluate_alone_(Frame& frame, bool forces, bool stress = false);
 
   private:
+    void register_standalone_neighbors(Evaluate& pass, Frame& frame) override;
+
     /// Last energy [eV].
     double energy_ = 0;
     /// Run energy units per eV; NaN while there is no result.
