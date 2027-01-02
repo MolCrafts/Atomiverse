@@ -65,5 +65,6 @@ class Dftb3KMesh
     std::vector<int> iwork_;
     [[nodiscard]] std::size_t index(Image image) const;
     void fill();
+    void fill(Dftb2Filling& thermal);
 };
 } // namespace ATV::cpu::semiempirical::internal
