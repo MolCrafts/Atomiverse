@@ -16,7 +16,8 @@ class Dftb3KMesh
   public:
     using Image = std::array<int, 3>;
     using Block = std::array<double, 81>;
-    Dftb3KMesh(int n, int occupied, const std::vector<cpu::electronic::KPoint>& points, const Box& box, double reach);
+    Dftb3KMesh(int n, double occupied, const std::vector<cpu::electronic::KPoint>& points, const Box& box,
+               double reach);
     [[nodiscard]] bool fits(int n, int occupied, const Box& box, double reach) const;
     [[nodiscard]] double eigenvalue_sum() const;
     void reset(const linalg::RealMatrix& onsite);
@@ -25,6 +26,9 @@ class Dftb3KMesh
     void solve(const std::vector<double>& half_shift, Dftb2Filling* thermal = nullptr);
     void populations(std::vector<double>& diag) const;
     [[nodiscard]] double band_energy() const;
+    [[nodiscard]] std::size_t occupation_count() const { return points_.size() * n_; }
+    // Write unweighted occupations and return their weighted sum [e].
+    double store_occupations(std::vector<double>& out) const;
     void weight_density();
     void project(Image image, int a, int b, int na, int nb, Block& p, Block& w) const;
 
@@ -56,7 +60,8 @@ class Dftb3KMesh
         Point* point;
         int band;
     };
-    int n_, occupied_;
+    int n_;
+    double occupied_;
     Image extent_{};
     std::vector<Point> points_;
     std::vector<Level> levels_;

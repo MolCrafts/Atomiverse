@@ -31,7 +31,7 @@ and the k-point weights. The sign, units and component order are the same
 as at Γ.
 
 Standalone calls construct the image list from the Frame. For a driver run
-beyond Γ, register a neighbor list that covers `periodic.neighbor_cutoff`
+beyond Γ or at positive temperature, register a neighbor list that covers `periodic.neighbor_cutoff`
 in Å, converted to the driver's length unit. All periodic image owners must
 be local to one rank. For example, in the metal style lengths are in Å.
 
@@ -58,3 +58,30 @@ per iteration and storage is \(O(N_k m^2)\). For forces, inverse transform
 the accepted density and energy-weighted density using the conjugate
 phase. A self image contributes to the matrices but its displacement
 does not change when its owner moves.
+
+#### Fermi filling in a periodic cell
+
+Set the electronic temperature in K to use the published 3ob Hubbard
+derivatives and Fermi occupations. This example uses the periodic Frame above.
+
+```python
+warm = se.DFTB3(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice, electronic_temperature=300)
+warm.set_k_points(se.MonkhorstPack((3, 1, 1)))
+print(warm.calc_stress(frame))  # Frame pressure units
+print(warm.last_occupations().reshape(2, -1))  # e, one row per retained point
+print(warm.last_electron_count())  # e per cell
+print(warm.last_internal_energy(), warm.last_energy())  # E and F in Frame energy units
+print(warm.last_entropy())  # units of k_B
+```
+
+Every SCC step finds one chemical potential for the whole cell. For
+normalized weights \(w_k\), the spin-summed band occupations \(n_{ki}\)
+satisfy \(\sum_k w_k\sum_i n_{ki}=N\), the number of valence electrons.
+The returned occupations exclude the weights. The folded mesh above
+keeps \((-1/3,0,0)\) and Γ with weights 2/3 and 1/3. Switching to a
+full mesh changes the number of rows but preserves the electron count
+and entropy per cell. An explicit list can use unequal weights.
+
+At positive temperature, a neutral cell may have an odd electron count.
+Forces and stress differentiate the Mermin free energy at fixed electron
+count and temperature. Strain keeps fractional k points and weights fixed.

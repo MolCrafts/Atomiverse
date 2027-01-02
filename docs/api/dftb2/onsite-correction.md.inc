@@ -7,7 +7,8 @@ spin integrals in Hartree for every species, including explicit zeros for H.
 Each matrix is symmetric and flattened in row order
 \(ss,sp,ps,pp\) for C, N and O, or just \(ss\) for H. Both \(ss\) entries
 must be zero. The option excludes long-range exchange, both forms of
-Hubbard U, periodic D3, stress and time-dependent response.
+Hubbard U, periodic D3 and time-dependent response. Stress is available
+for [Gamma cells](#on-site-correction-in-a-gamma-cell) only.
 
 ```python
 import atomiverse as atv
@@ -118,3 +119,26 @@ opposite signs. Each overlap derivative uses the corresponding spin density.
 The spin traces also enter the convergence check. Use
 `set_spin(..., shell_resolved=True)` to resolve the spin by shell while
 keeping atomic charge SCC.
+
+## On-site correction in a Gamma cell
+
+Use the same rows for a neutral, restricted mio-1-1 lattice at 0 K.
+Leave the k points at Gamma. A shifted or multi-point mesh and a
+fixed-density band path cannot use this correction.
+
+```python
+frame.box = molpy.Box.cube(5.1)  # Angstrom
+frame.meta["units_style"] = "electronic"
+crystal = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.lattice)
+crystal.set_convergence(1e-11)
+crystal.set_max_iter(300)
+crystal.set_onsite_correction(rows)
+forces = crystal.calc_forces(frame)  # eV/Å
+stress = crystal.calc_stress(frame)  # eV/Å³, xx, yy, zz, xy, xz, yz
+```
+
+At Gamma the overlap in each population block includes every periodic
+image inside the Slater-Koster cutoff. Strain changes these overlaps,
+including those with images of the same atom. The stress includes their
+derivatives and the Ewald contribution. It is positive under compression.
+A driver needs a full neighbor list covering the interaction cutoff.

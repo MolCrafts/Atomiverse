@@ -1,6 +1,6 @@
 ### Resolve s and p spin separately
 
-For an isolated open-shell mio molecule, pass `shell_resolved=True`
+For an isolated open-shell mio or 3ob molecule, pass `shell_resolved=True`
 to `set_spin` to use the full symmetric spin matrix of each element. This example uses
 neutral doublet NO with six alpha and five beta electrons.
 
@@ -41,4 +41,4 @@ spin \(m_{Al}=\sum_{\mu\in Al}[(P^\alpha-P^\beta)S]_{\mu\mu}\),
 the spin shift is \(u_A=W_A m_A\) and the energy contribution is
 \(\tfrac12\sum_A m_A^T u_A\) after conversion to eV. SCC checks every
 shell spin and every atomic charge against `tol`. The reported atomic
-spin sums the shell spins. Closed shells ignore the flag.
+spin sums the shell spins. Closed shells ignore the flag at 0 K and reject it above 0 K.

@@ -44,10 +44,6 @@ inline void DFTB2::Workspace::prepare_basis(const Frame& frame)
     }
     if (owner->multiplicity_ == 1)
     {
-        if (owner->electronic_temperature_ > 0 && n > 0 && owner->sk_set_ == DftbSkSet::MioSketch)
-        {
-            prepare_filling(frame, internal::dftb2::element_row);
-        }
         owner->occupations_.reserve((has_d_shell ? 9 : 4) * static_cast<std::size_t>(n));
         if (owner->range_separation_ && n > 0)
             prepare_lc(frame);
@@ -58,15 +54,6 @@ inline void DFTB2::Workspace::prepare_basis(const Frame& frame)
     {
         throw std::invalid_argument(std::string("DFTB2: an open shell needs spin constants") +
                                     internal::dftb2::kDftbSpinHowto);
-    }
-    if (owner->electronic_temperature_ > 0)
-    {
-        std::size_t orbitals = 0;
-        for (int a = 0; a < n; ++a)
-            orbitals += internal::dftb2::element_row(species[a]).n_ao;
-        spin_occupations.resize(2 * orbitals);
-        owner->occupations_.reserve(2 * orbitals);
-        scaled.reserve(orbitals * orbitals);
     }
     if (!owner->shell_resolved_spin_)
     {

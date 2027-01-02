@@ -391,6 +391,7 @@ endif()
 
 if(TARGET atv_tests_semiempirical)
     add_executable(test_integration_semiempirical ../integration/gfn2.cpp)
+    target_sources(test_integration_semiempirical PRIVATE ../integration/nddo_density.cpp)
     target_link_libraries(
         test_integration_semiempirical
         PRIVATE atv_semiempirical atv_test_data GTest::gtest_main

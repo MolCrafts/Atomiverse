@@ -6,14 +6,14 @@ and electron affinities**, built for a QCEIMS mass-spectrometry context. The
 Hamiltonian skeleton is GFN1 (EHT \(H^0\) from overlap, shell-resolved
 Klopman–Ohno SCC, on-site third-order \(\Gamma q^3\), exponential pair
 repulsion, D3(BJ) with the GFN1 damping set) but with extra \((n+1)s\)
-functions on C/N/O/F, Klopman–Ohno \(g_{\exp}=1\), and its own
+functions on B/C/N/O/F, Klopman–Ohno \(g_{\exp}=1\), and its own
 \(k_{s,p,d,\mathrm{sp},\mathrm{diff}}\) / onsite / repulsion numbers. It is not
 GFN1, not GFN2, not DFTB3.
 
 The concrete method is `cpu::semiempirical::IPEA{charge, multiplicity}`
 (defaults 0 and 1) with the setters `set_convergence` (1e-8), `set_max_iter` (250),
 `set_mixing` (0.4), `set_compute_vip` and `set_compute_vea`, and the results
-`last_vip()` / `last_vea()` (Frame energy unit). It has static tables for H/C/N/O/F/P/S/Cl.
+`last_vip()` / `last_vea()` (Frame energy unit). It has static tables for H/B/C/N/O/F/Si/P/S/Cl.
 `IPEA` is mounted on `cpu::Evaluate` at `evaluate::Phase::evaluate` (energy on
 `kEnergy` [eV], forces on `kAtom_f*` [eV/Å], ΔSCC IP/EA on the result
 accessors) and on `cpu::vib::Hessian` at
@@ -25,7 +25,7 @@ forces, vertical IP/EA, and the FD Hessian on methane. See also
 ## Python single point
 
 This example uses an isolated NH₂ radical with seven valence electrons.
-Supply coordinates in Å and atomic numbers for H, C, N, O, F, P, S or Cl. `calc_energy(frame)` gives energy and charges; `calc_forces(frame)`
+Supply coordinates in Å and atomic numbers for H, B, C, N, O, F, Si, P, S or Cl. `calc_energy(frame)` gives energy and charges; `calc_forces(frame)`
 also gives the signed analytic forces.
 
 ```python
@@ -90,6 +90,45 @@ successful evaluation, after a failed call or after changing an SCC control,
 the arrays are empty and the gap is NaN. The gap is also NaN if every
 spatial orbital holds an alpha electron.
 
+## Borane and silane ions
+
+Use atomic number 5 for boron in BH₃ and 14 for silicon in SiH₄.
+Both neutral molecules are singlets. This example requests both vertical
+gaps for distorted silane at 300 K.
+
+```python
+import atomiverse as atv
+import molpy
+import numpy as np
+
+frame = molpy.Frame()
+frame.meta["units_style"] = "electronic"
+frame.box = molpy.Box.cube(20.0)
+atoms = molpy.Block()
+atoms.insert("atomic_number", np.array([14, 1, 1, 1, 1], dtype=np.uint32))
+atoms.insert("x", np.array([0.0, 0.89, -0.81, 0.83, -0.90]))
+atoms.insert("y", np.array([0.0, 0.84, -0.90, -0.82, 0.88]))
+atoms.insert("z", np.array([0.0, 0.80, 0.87, -0.91, -0.85]))
+frame["atoms"] = atoms
+
+method = atv.semiempirical.IPEA()
+method.set_compute_vip(True)
+method.set_compute_vea(True)
+method.calc_forces(frame)
+print(method.last_vip(), method.last_vea())  # eV
+```
+
+Both results already include the calibration shift. For the Mulliken charges
+and forces of an ion, use the same coordinates with
+`IPEA(charge=1, multiplicity=2)` for removal or
+`IPEA(charge=-1, multiplicity=2)` for attachment.
+
+**Caution for SiH₄⁻.** At this geometry both tblite 0.8.0 and xtb 6.8.0
+give a Mulliken charge of −7.13 e on Si and a vertical affinity of
+236.47 eV with the IPEA parameters. Starting from the neutral solution
+gives the same result. The extreme charge separation makes this affinity
+physically unreliable even though the charge iterations converge.
+
 ## Vertical gaps of methyl halides
 
 Use the same coordinates for the neutral molecule and both ions. The
@@ -139,7 +178,7 @@ on the same geometry.
 
 ## Isolated Born–Oppenheimer dynamics
 
-For a neutral, closed-shell molecule containing only H, C, N, O, F, P, S and Cl, attach
+For a neutral, closed-shell molecule containing only H, B, C, N, O, F, Si, P, S and Cl, attach
 IPEA to the MD force slot.
 Leave both ion calculations off. This water example runs four NVE steps
 of 0.1 fs each. The box keeps the molecule away from boundaries and the
@@ -213,7 +252,7 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
 
 | Term | Role |
 | ---- | ---- |
-| \(E_{H^0}=\mathrm{Tr}(P H_0)\) | Occupied density on a CN-shifted EHT Hamiltonian; extra \((n+1)s\) on C/N/O/F; \(S\) from Stewart STO-\(n\)G |
+| \(E_{H^0}=\mathrm{Tr}(P H_0)\) | Occupied density on a CN-shifted EHT Hamiltonian; extra \((n+1)s\) on B/C/N/O/F; \(S\) from Stewart STO-\(n\)G |
 | \(E_\gamma=\tfrac12 q\,\gamma\,q\) | Shell-resolved Klopman–Ohno SCC (**\(g_{\exp}=1\)**, harmonic-mean hardness) |
 | \(E_\Gamma=-\tfrac13\sum_A\Gamma_A q_A^3\) | On-site third-order (atomic, not shell-resolved); frozen-\(q\) \(\partial E_\Gamma/\partial R=0\) |
 | \(E_{\mathrm{rep}}\) | Classical pair \(Z^{\mathrm{eff}}_A Z^{\mathrm{eff}}_B\,e^{-\sqrt{\alpha_A\alpha_B}\,r^{1.5}}/r\) |
@@ -221,14 +260,17 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
 
 1. **Basis / overlap.** Per-element Stewart STO-\(n\)G primitives. H: 1s (4G, valence) + 2s (3G,
    polarization, Gram–Schmidt against 1s), i.e. hydrogen is double-ζ.
-   C/N/O/F: 2s + 2p (6G) **plus** 3s (3G, extra \((n+1)s\), Gram–Schmidt
+   B/C/N/O/F: 2s + 2p (6G) **plus** 3s (3G, extra \((n+1)s\), Gram–Schmidt
    against valence s). Cartesian overlap \(S_{\mu\nu}\) from Gaussian product
    integrals. CH₄: **13 AO**, 11 shells, 8 electrons (C contributes 5 AO vs
    GFN1’s 4).
-   P, S and Cl each contribute nine orbitals. The 3s and 3p shells use six Gaussians
+   Si, P, S and Cl each contribute nine orbitals. The 3s and 3p shells use six Gaussians
    and the five real 3d functions use four. The empty 3d shell has valence
    scaling. The s–d and p–d interactions use the mean of the two shell factors.
    The overlap and its analytic derivative use the same real solid harmonics.
+   B supplies three valence electrons with shell occupations (2, 1, 0).
+   Its three levels have zero coordination shift.
+   Si supplies four with occupations (2, 2, 0).
    F and Cl each supply seven valence electrons with reference occupations
    (2, 5, 0). The diffuse 3s on F is orthogonal to its 2s orbital.
 2. **EHT \(H^0\).** On-site \(h_l - k_{\mathrm{CN},l}\,\mathrm{CN}_A\) with D3
@@ -253,6 +295,10 @@ E = E_{H^0} + E_{\gamma} + E_{\Gamma} + E_{\mathrm{rep}} + E_{\mathrm{D3}}
    Anderson mixing (`mix_beta`, 6 to 16 residuals depending on the shell count)
    until \(\max|\Delta q_{\mathrm{shell}}| < \texttt{tol}\)
    and the free energy change is below \(10^{-8}\) Hartree.
+   If the largest charge residual fails to improve over a full mixing
+   history, the solver clears that history and takes damped steps.
+   Extrapolation resumes when the residual improves or the free energy
+   stops decreasing.
 4. **Repulsion.**
    \[
    E_{\mathrm{rep}}
@@ -272,7 +318,7 @@ Anderson SCC → repulsion/D3 → \(E/F\), with tables in
 
 | Knob | IPEA-xTB | GFN1-xTB ([`gfn1-xtb-organic`](semiempirical-gfn1-xtb.md#gfn1-xtb-organic)) |
 | ---- | -------- | ----------------------------- |
-| Extra AO | \((n+1)s\) on C/N/O/F | H 2s polarization only |
+| Extra AO | \((n+1)s\) on B/C/N/O/F | H 2s polarization only |
 | CH₄ AO / shells | 13 / 11 | 12 / 10 |
 | \(k_s, k_p, k_{sp}, k_{\mathrm{diff}}\) | 2.15, 2.30, 2.25, 2.25 | 1.85, 2.25, 2.08, 2.85 |
 | \(g_{\exp}\) | 1 | 2 |
@@ -284,9 +330,9 @@ Anderson SCC → repulsion/D3 → \(E/F\), with tables in
 | Path | Role |
 | ---- | ---- |
 | `ipea.h` | Public `IPEA` |
-| `basis_data/ipea_tables.h` | Static IPEA H/C/N/O/F/P/S/Cl rows + global scales + `kIpeaShiftEv` / `kIpeaEtempK` |
+| `basis_data/ipea_tables.h` | Static IPEA H/B/C/N/O/F/Si/P/S/Cl rows + global scales + `kIpeaShiftEv` / `kIpeaEtempK` |
 | `src/cpu/semiempirical/ipea.cpp` | Stewart overlap / extra 3s / EHT+SCC / rep / D3 / analytic \(\nabla E\); ΔSCC and thermal spin occupations |
-| `tests/cpu/semiempirical/test_ipea.cpp` | Rejected elements and spins, SCC on water, methyl halide ions and gaps, geometry refresh |
+| `tests/cpu/semiempirical/test_ipea.cpp` | Rejected elements and spins, SCC on water, borane, silane and methyl halide ions and gaps, geometry refresh |
 
 ## Common setup
 
@@ -369,7 +415,7 @@ polynomial uses the xtb atomic radius of 0.64 Å. Coordination uses 0.63 Å.
 
 ## Limitations
 
-- **H/C/N/O/F/P/S/Cl tables only.** Unsupported \(Z\) throws.
+- **H/B/C/N/O/F/Si/P/S/Cl tables only.** Unsupported \(Z\) throws.
 - **Restricted spin treatment.** Both spins use one Hamiltonian with no
   spin-polarization term. The parent and each requested ion must fit the basis.
 - **Halogen bonding.** Neither F nor Cl has a CXB coefficient in the IPEA parameter set. There is no separate halogen-bond correction.
@@ -594,7 +640,7 @@ component. With `--uhf 1 --vipea` and the IPEA parameters, xtb 6.8.0 prints
 
 ### Summary
 
-Choose a consistent charge and multiplicity for an isolated H/C/N/O/F/P/S/Cl molecule.
+Choose a consistent charge and multiplicity for an isolated H/B/C/N/O/F/Si/P/S/Cl molecule.
 For a physical spectrum, optimize the geometry first. The example uses
 the fixed methane geometry from the xtb comparison.
 

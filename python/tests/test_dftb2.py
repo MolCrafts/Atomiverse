@@ -90,8 +90,15 @@ def test_thermal_restrictions_and_failed_solve(hydrogen):
 
 
 @pytest.mark.parametrize("shell_resolved", [False, True])
-def test_thermal_spin_channels(hydrogen, shell_resolved):
-    d = _cluster(charge=1, multiplicity=2, electronic_temperature=20000)
+@pytest.mark.parametrize("sk_set", [atv.semiempirical.DftbSkSet.mio, atv.semiempirical.DftbSkSet.threeob])
+def test_thermal_spin_channels(hydrogen, shell_resolved, sk_set):
+    d = atv.semiempirical.DFTB2(
+        sk_set=sk_set,
+        boundary=atv.semiempirical.DftbBoundary.cluster,
+        charge=1,
+        multiplicity=2,
+        electronic_temperature=20000,
+    )
     with pytest.raises(ValueError, match="spin constants"):
         d.calc_forces(hydrogen)
     d.set_spin(atv.semiempirical.kDftbSpinConstantsPbeHa, shell_resolved=shell_resolved)
@@ -419,6 +426,19 @@ def test_bands_use_converged_snapshot_and_frame_units(hydrogen):
     method.set_k_points(atv.semiempirical.MonkhorstPack((3, 1, 1)))
     with pytest.raises(RuntimeError, match="periodic calc_energy"):
         method.bands(path)
+
+
+def test_thermal_hubbard_correction(hydrogen):
+    method = _cluster(electronic_temperature=20000)
+    method.set_hubbard_correction({1: ("s", 2.0)})
+    assert method.electronic_temperature == 20000
+    assert method.calc_forces(hydrogen).shape == (2, 3)
+    assert method.last_energy() == hydrogen.meta["energy"]
+    assert method.last_e_u() > 0
+    assert method.last_entropy() > 0
+    assert len(method.last_shell_populations()) == len(method.last_occupations()) == 2
+    with pytest.raises(ValueError, match="FLL"):
+        _cluster(multiplicity=3, electronic_temperature=20000).set_hubbard_correction({1: ("s", 2.0)})
 
 
 def test_hubbard_correction_blocks(hydrogen):

@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 import atomiverse as atv
-from model import _ISOLATED, _SQM, FORCE, SYMMETRY, Method, _tilted_methylene, classical, evaluator
+from model import _ISOLATED, _SQM, FORCE, SYMMETRY, Case, Method, _tilted_methylene, classical, evaluator
 from systems import (
     methanoate,
     water,
@@ -21,3 +23,32 @@ METHODS = [
     Method("pm3-charge", methanoate, evaluator(lambda: atv.semiempirical.PM3(charge=-1)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
 ]
 # fmt: on
+
+
+@dataclass(frozen=True)
+class NddoElectronCount(Case):
+    name: str
+    method: str
+    charge: int = 0
+    multiplicity: int = 1
+    needs: tuple[str, ...] = ("ATV_BUILD_SEMIEMPIRICAL",)
+
+
+DENSITIES = [
+    NddoElectronCount("am1-density", "AM1"),
+    NddoElectronCount("am1-doublet-density", "AM1", 1, 2),
+    NddoElectronCount("am1-triplet-density", "AM1", 0, 3),
+    NddoElectronCount("mndo-density", "MNDO"),
+    NddoElectronCount("pm3-density", "PM3"),
+    NddoElectronCount("rm1-density", "RM1"),
+]
+
+
+class Am1Spin(Case):
+    """A water cation has seven valence electrons and one excess alpha electron."""
+
+    name = "am1-uhf-spin"
+    needs = ("ATV_BUILD_SEMIEMPIRICAL",)
+
+    def result(self):
+        return atv.semiempirical.AM1(charge=1, multiplicity=2).calc_energy(water().frame())

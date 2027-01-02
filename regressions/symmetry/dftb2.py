@@ -5,6 +5,7 @@ import numpy as np
 from catalog import cases, needs
 from catalog import method as lookup_method
 from methods.dftb2 import _dftb2_d4, dftb2_3ob_charge, dftb2_3ob_spin, dftb2_gbsa, dftb2_shell_scc
+from methods.gfn1 import Gfn1Dipole
 from systems import System
 
 

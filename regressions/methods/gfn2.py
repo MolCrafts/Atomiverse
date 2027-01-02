@@ -61,8 +61,8 @@ def gfn2_spin_doublet():
     return method
 
 
-def gfn2_lattice():
-    method = atv.semiempirical.GFN2(boundary=atv.semiempirical.DftbBoundary.lattice)
+def gfn2_lattice(temperature=0):
+    method = atv.semiempirical.GFN2(boundary=atv.semiempirical.DftbBoundary.lattice, electronic_temperature=temperature)
     method.set_convergence(1e-10)
     method.set_max_iter(250)
     return method
@@ -114,6 +114,11 @@ METHODS = [
     Method("gfn2-gbsa", water, evaluator(gfn2_gbsa), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-field", water, evaluator(gfn2_field), frozenset({FORCE}), (_SQM,)),
     Method("gfn2-periodic", _skew_water, evaluator(gfn2_lattice), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("gfn2-periodic-fermi", lambda: System(
+        np.ones(4, dtype=int),
+        np.array([[1., 2., 2.], [3.15, 2., 2.], [3.90, 2.03, 2.], [6., 2.04, 2.02]]),
+        np.diag([8., 6., 6.]),
+    ), evaluator(lambda: gfn2_lattice(3000)), frozenset({FORCE, STRESS}), (_SQM,)),
     Method("gfn2-stress", water_box, evaluator(gfn2_lattice), frozenset({FORCE, STRESS}), (_SQM,)),
 ]
 # fmt: on

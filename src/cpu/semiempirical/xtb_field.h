@@ -2,7 +2,6 @@
 
 #include "xtb_multipoles.h"
 #include <algorithm>
-#include <numeric>
 
 namespace ATV::cpu::semiempirical::internal
 {
@@ -15,11 +14,8 @@ class CenteredDipole
     Block block_;
 
   public:
-    bool evaluate(const basis::Shell& a, const basis::Shell& b, const double d[3], double r2,
-                  const std::array<double, 3>& field)
+    bool evaluate(const basis::Shell& a, const basis::Shell& b, const double d[3], double r2)
     {
-        if (field == std::array<double, 3>{})
-            return false;
         const double alpha = std::ranges::min(a.prim, {}, &basis::Prim::a).a;
         const double beta = std::ranges::min(b.prim, {}, &basis::Prim::a).a;
         if (alpha * beta * r2 > kMultipoleCutoff * (alpha + beta))
@@ -30,10 +26,10 @@ class CenteredDipole
         return true;
     }
 
-    [[nodiscard]] double projection(int i, int j, const std::array<double, 3>& field) const
+    [[nodiscard]] std::array<double, 3> components(int i, int j) const
     {
         const auto& raw = block_.ao[i][j];
-        return std::inner_product(field.begin(), field.end(), raw.begin() + Block::kDipole, 0.);
+        return {raw[Block::kDipole], raw[Block::kDipole + 1], raw[Block::kDipole + 2]};
     }
 
     [[nodiscard]] double derivative(int i, int j, int axis, const std::array<double, 3>& field) const

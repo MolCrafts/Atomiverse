@@ -87,6 +87,30 @@ inline const auto& kmesh_pins()
     return pins;
 }
 
+inline cpu::Frame distorted_diamond()
+{
+    cpu::Frame diamond(8);
+    units::annotate(diamond, "electronic");
+    diamond.box = cpu::Box::cubic(3.567);
+    constexpr double xyz[8][3] = {{0, 0, 0},
+                                  {.037, 1.7605000000000002, 1.8025},
+                                  {1.7835, 0, 1.7835},
+                                  {1.7835, 1.7835, 0},
+                                  {.89175, .89175, .89175},
+                                  {.89175, 2.67525, 2.67525},
+                                  {2.67525, .89175, 2.67525},
+                                  {2.67525, 2.67525, .89175}};
+    for (int i = 0; i < diamond.nlocal(); ++i)
+    {
+        diamond.span(kAtom_atomic_number)[i] = 6;
+        diamond.span(kAtom_tag)[i] = i + 1;
+        diamond.span(kAtom_x)[i] = xyz[i][0];
+        diamond.span(kAtom_y)[i] = xyz[i][1];
+        diamond.span(kAtom_z)[i] = xyz[i][2];
+    }
+    return diamond;
+}
+
 inline cpu::Frame periodic_water()
 {
     auto frame = make_water();
@@ -113,7 +137,8 @@ inline void apply_density_map(cpu::Frame& frame, const DFTB3& method,
                               cpu::semiempirical::internal::Dftb3Density& density, const DensityResult& expected,
                               bool want_forces, bool accumulate, const cpu::semiempirical::internal::DftbImages* images,
                               std::array<double, 6>* stress = nullptr, std::optional<double> cubic_ev = std::nullopt,
-                              std::optional<double> internal_ev = std::nullopt)
+                              std::optional<double> internal_ev = std::nullopt,
+                              std::optional<double> entropy = std::nullopt)
 {
     ASSERT_EQ(expected.charges.size(), static_cast<std::size_t>(frame.nlocal()));
     const double repulsion = density.prepare_geometry(frame, method, basis_data::k3obHubbardDerivsHa, images);
@@ -131,6 +156,10 @@ inline void apply_density_map(cpu::Frame& frame, const DFTB3& method,
     if (internal_ev)
     {
         EXPECT_NEAR(energy.internal, *internal_ev, 1e-5);
+    }
+    if (entropy)
+    {
+        EXPECT_NEAR(energy.entropy, *entropy, 1e-5);
     }
     frame.meta.get(kEnergy) = density.frame_energy(energy.total);
     density.publish(frame, output, want_forces, accumulate, images, stress);

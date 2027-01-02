@@ -20,7 +20,8 @@ print(frame.meta["energy"], frame["atoms"]["charge"], forces)
 Use a positive-volume cell periodic in all three directions. Skew cells are
 allowed. Keep the cell fixed within a driver run. Start a new run after changing
 the cell so the evaluator can rebuild the bond and reciprocal image lists.
-Keep the cell neutral and closed shell with H, C, N and O only.
+Keep the cell neutral and spin unpolarized. At zero temperature it must
+contain an even number of valence electrons.
 The Hamiltonian, overlap and repulsion include periodic images. Ewald
 summation handles the Coulomb tail. The example disables damping for the
 short-range image terms. Use `periodic.set_hydrogen_damping(4.0)` to restore

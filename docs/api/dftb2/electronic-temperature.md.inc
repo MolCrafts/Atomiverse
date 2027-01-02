@@ -35,11 +35,49 @@ print(d.last_internal_energy(), d.last_energy(), frame.meta["energy"])
 print(d.last_internal_energy() - d.last_e_rep() - d.last_e_disp())
 ```
 
-The default electronic temperature is 0 K. Above 0 K, mio clusters
-can use separate alpha and beta occupations at fixed multiplicity.
-Mio and 3ob lattices and 3ob clusters, including [molecular ions](#ionic-3ob),
-require a singlet for thermal filling. [Periodic 3ob](#periodic-3ob)
-also requires a neutral cell.
+The default electronic temperature is 0 K. Above 0 K, open-shell mio
+and 3ob clusters use a separate chemical potential for each spin.
+The charge fixes the total number of electrons, including for
+[molecular ions](#ionic-3ob). The multiplicity fixes the difference
+between the alpha and beta counts. For example, neutral doublet NO
+keeps six alpha and five beta electrons even when individual occupations
+are fractional.
+
+Use the full shell spin matrices for NO at a bond length of 1.15 Å.
+
+```python
+se = atv.semiempirical
+no = molpy.Frame(
+    {
+        "atoms": {
+            "atomic_number": np.array([7, 8], dtype=np.uint32),
+            "x": np.array([0.0, 1.15]),
+            "y": np.zeros(2),
+            "z": np.zeros(2),
+        }
+    }
+)
+no.box = molpy.Box.cube(20.0)
+no.meta["units_style"] = "electronic"
+method = se.DFTB2(
+    sk_set=se.DftbSkSet.threeob,
+    boundary=se.DftbBoundary.cluster,
+    multiplicity=2,
+    electronic_temperature=5000.0,
+)
+method.set_spin(se.kDftbSpinConstantsPbeHa, shell_resolved=True)
+forces = method.calc_forces(no)
+alpha, beta = method.last_occupations().reshape(2, -1)
+print(alpha.sum(), beta.sum())  # electrons
+```
+
+Omit `shell_resolved=True` to use one spin constant per atom.
+Each row lists occupations from 0 to 1 electron in increasing orbital
+energy order. The entropy includes both rows. Forces differentiate
+the free energy at fixed alpha and beta counts.
+
+Thermal filling on a lattice requires a singlet.
+[Periodic 3ob](#periodic-3ob) also requires a neutral cell.
 The [molecular on-site correction](#molecular-on-site-correction) also
 supports thermal filling for restricted mio clusters with atomic SCC.
 Periodic dispersion, +U and TD-DFTB are incompatible with thermal filling.

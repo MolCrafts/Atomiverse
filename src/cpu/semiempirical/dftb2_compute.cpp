@@ -64,20 +64,24 @@ void DFTB2::compute(Frame& f, bool want_forces, bool want_stress, bool history_s
     if (w.solvent)
         w.reaction.prepare(f, *w.solvent, molecule.list());
     const auto* neighbors = molecular_scc ? molecule.list() : nullptr;
+    if (lattice_bc && onsite_ &&
+        (f.box.periodic() != std::array{true, true, true} || !(f.box.volume() > 0.) || !std::isfinite(f.box.volume())))
+        throw std::invalid_argument("DFTB2: on-site correction needs a fully periodic cell of finite positive volume");
     const internal::dftb2::PeriodicRows rows(*this, f, extent, mounted);
     if ((want_forces || want_stress) && !host)
         w.prepare_force(f);
+    std::optional<internal::DftbImages> images;
+    if (lattice_bc && (sk_set_ == DftbSkSet::ThreeOb || onsite_))
+        images.emplace(*rows.context(), rows.reach());
     if (sk_set_ != DftbSkSet::MioSketch)
     {
-        std::optional<internal::DftbImages> images;
-        if (lattice_bc)
-            images.emplace(*rows.context(), rows.reach());
         set_energy_ev_(
             w.launch_3ob(f, scc_forces, want_stress, guess, output, host, images ? &*images : nullptr, neighbors));
     }
     else
     {
-        set_energy_ev_(w.launch_mio(f, scc_forces, want_stress, guess, output, host, neighbors));
+        set_energy_ev_(w.launch_mio(f, scc_forces, want_stress, guess, output, host, neighbors, nullptr,
+                                    images ? &*images : nullptr));
     }
     w.add_solvation(f, want_forces, want_stress);
     predictor.accept();

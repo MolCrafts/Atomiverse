@@ -61,6 +61,15 @@ def dftb3_kmesh():
     return method
 
 
+def dftb3_periodic_fermi():
+    se = atv.semiempirical
+    method = se.DFTB3(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice, electronic_temperature=20000)
+    method.set_k_points(se.MonkhorstPack((3, 1, 1)))
+    method.set_convergence(1e-10)
+    method.set_max_iter(200)
+    return method
+
+
 def dftb3_spin():
     se = atv.semiempirical
     method = se.DFTB3(se.DftbSkSet.threeob, multiplicity=3)
@@ -95,6 +104,7 @@ METHODS = [
     Method("dftb3-fractional", water, evaluator(lambda: dftb3(3.5)), _ISOLATED, (_SQM,)),
     Method("dftb3-k-stress", _skew_water, evaluator(dftb3_k_stress), frozenset({STRESS}), (_SQM,)),
     Method("dftb3-kmesh", water_box, evaluator(dftb3_kmesh), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("dftb3-periodic-fermi", _skew_water, evaluator(dftb3_periodic_fermi), frozenset({FORCE, STRESS}), (_SQM,)),
     Method("dftb3-spin", _tilted_methylene, evaluator(dftb3_spin), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb3-stress", _skew_water, evaluator(dftb3_stress), frozenset({STRESS}), (_SQM,)),
     Method("dftb3-undamped", water, evaluator(lambda: dftb3(None)), _ISOLATED, (_SQM,)),

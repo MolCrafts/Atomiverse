@@ -22,11 +22,14 @@ void DFTB2::set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>>
             throw std::invalid_argument("DFTB2: remove FLL before setting on-site integrals");
         if (shell_resolved_scc_)
             throw std::invalid_argument("DFTB2: on-site correction needs atomic SCC");
-        if (sk_set_ != DftbSkSet::MioSketch || boundary_ != DftbBoundary::cluster ||
-            (multiplicity_ != 1 && electronic_temperature_ > 0) || has_hubbard_u() || (d3() && d3()->periodic))
+        if (boundary_ == DftbBoundary::lattice &&
+            (charge_ != 0 || multiplicity_ != 1 || electronic_temperature_ > 0 || !k_points_.is_gamma_only()))
+            throw std::invalid_argument("DFTB2: periodic on-site correction needs a neutral singlet Gamma cell at 0 K");
+        if (multiplicity_ != 1 && electronic_temperature_ > 0)
+            throw std::invalid_argument("DFTB2: open-shell on-site correction requires 0 K");
+        if (sk_set_ != DftbSkSet::MioSketch || has_hubbard_u() || (d3() && d3()->periodic))
         {
-            throw std::invalid_argument(
-                "DFTB2: on-site correction needs a mio cluster without u_eff or periodic D3, and 0 K for open shells");
+            throw std::invalid_argument("DFTB2: on-site correction needs mio without u_eff or periodic D3");
         }
         if (rows->empty())
             throw std::invalid_argument("DFTB2: provide on-site integrals for each species");

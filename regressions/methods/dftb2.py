@@ -97,9 +97,11 @@ def _dftb2_fermi_periodic():
     return method
 
 
-def dftb2_3ob_spin():
+def dftb2_3ob_spin(temperature=0.0):
     se = atv.semiempirical
-    method = se.DFTB2(se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster, multiplicity=3)
+    method = se.DFTB2(
+        se.DftbSkSet.threeob, boundary=se.DftbBoundary.cluster, multiplicity=3, electronic_temperature=temperature
+    )
     method.set_spin(se.kDftbSpinConstantsPbeHa, shell_resolved=True)
     method.set_convergence(1e-10)
     method.set_max_iter(300)
@@ -139,14 +141,14 @@ def dftb2_shell_scc():
     return method
 
 
-def dftb2_u_shell():
-    method = dftb2("cluster")
+def dftb2_u_shell(temperature: float = 0):
+    method = dftb2("cluster", temperature)
     method.set_hubbard_correction({8: ("sp", 2.0), 1: ("s", 1.0)})
     return method
 
 
-def dftb2_onsite(temperature: float = 0):
-    method = dftb2("cluster", temperature)
+def dftb2_onsite(temperature: float = 0, boundary: str = "cluster"):
+    method = dftb2(boundary, temperature)
     row = atv.semiempirical.DftbOnsiteIntegral
     method.set_onsite_correction(
         [row(1, [0], [0]), row(8, [0, 0.08672, 0.08672, -0.00523], [0, 0.14969, 0.14969, 0.03834])]
@@ -229,6 +231,7 @@ METHODS = [
     Method("dftb2-3ob-periodic", water_box, evaluator(dftb2_3ob_periodic), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-3ob-periodic-fermi", water_box, evaluator(lambda: dftb2_3ob_periodic(20000)), frozenset({FORCE, STRESS}), (_SQM,)),
     Method("dftb2-3ob-spin", _tilted_methylene, evaluator(dftb2_3ob_spin), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("dftb2-3ob-spin-fermi", _tilted_methylene, evaluator(lambda: dftb2_3ob_spin(20000)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("td-dftb-kpoints", hydrogen_cell, energy_only(_td_dftb_mesh), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-electrostatic-potential", water, energy_only(_dftb2_probe_energy), frozenset({SYMMETRY}), (_SQM,)),
     Method("dftb2-bands", hydrogen_cell, energy_only(_dftb2_direct_gap), frozenset({SYMMETRY}), (_SQM,)),
@@ -246,12 +249,14 @@ METHODS = [
     Method("dftb2-onsite", water, evaluator(dftb2_onsite), _ISOLATED, (_SQM,)),
     Method("dftb2-onsite-spin", _tilted_methylene, evaluator(dftb2_onsite_spin), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-onsite-fermi", water, evaluator(lambda: dftb2_onsite(20000)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
+    Method("dftb2-onsite-gamma", _skew_water, evaluator(lambda: dftb2_onsite(boundary="lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-sk-import", water, evaluator(_dftb2_sk_import), _ISOLATED, (_SQM,)),
     Method("dftb2-periodic", water_box, evaluator(lambda: dftb2("lattice")), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d4", methanoate, evaluator(_dftb2_d4), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-u-kmesh", water_box, evaluator(_dftb2_u_kmesh), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-u-kmesh-stress", _skew_water, evaluator(_dftb2_u_kmesh), frozenset({STRESS}), (_SQM,)),
     Method("dftb2-u-shell", water, evaluator(dftb2_u_shell), _ISOLATED, (_SQM,)),
+    Method("dftb2-fll-fermi", water, evaluator(lambda: dftb2_u_shell(20000)), frozenset({FORCE, SYMMETRY}), (_SQM,)),
     Method("dftb2-d3-bj", _skew_water, evaluator(lambda: _dftb_d3(False)), _CRYSTAL - {SIZE}, (_SQM,)),
     Method("dftb2-d3-atm", _skew_water, evaluator(lambda: _dftb_d3(True)), _CRYSTAL - {SIZE}, (_SQM,)),
 ]

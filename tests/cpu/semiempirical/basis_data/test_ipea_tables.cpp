@@ -15,7 +15,7 @@ using namespace ATV::cpu::semiempirical::basis_data;
 TEST(IpeaTables, ElementsCoverDiffuseAndValenceShells)
 {
     // Ásgeirsson et al., Chem. Sci. 2017, IPEA-xTB main-group shells.
-    constexpr int species[] = {1, 6, 7, 8, 9, 15, 16, 17};
+    constexpr int species[] = {1, 5, 6, 7, 8, 9, 14, 15, 16, 17};
     ASSERT_EQ(std::size(kIpeaElements), std::size(species));
     for (std::size_t i = 0; i < std::size(species); ++i)
     {
@@ -33,7 +33,11 @@ TEST(IpeaTables, ElementsCoverDiffuseAndValenceShells)
             EXPECT_DOUBLE_EQ(row.lgam[1], row.z == 9 ? 1.0808738 : 0.6005102);
             EXPECT_DOUBLE_EQ(row.rad, row.z == 9 ? 0.60 : 1.00);
         }
-        if (row.z >= 15)
+        if (row.z == 8)
+        {
+            EXPECT_DOUBLE_EQ(row.rad, 0.64); // xtb atomicRad(8) [Å]
+        }
+        if (row.z >= 14)
         {
             EXPECT_EQ(row.ang[2], 2);
             EXPECT_EQ(row.nprim[2], 4);
@@ -48,7 +52,6 @@ TEST(IpeaTables, ElementsCoverDiffuseAndValenceShells)
             EXPECT_EQ(row.ang[row.n_shell - 1], 0);
         }
     }
-    EXPECT_DOUBLE_EQ(kIpeaElements[3].rad, 0.64); // xtb atomicRad(8) [Å]
 }
 
 TEST(IpeaTables, ShiftAndElectronicTemperatureMatchXtbPrint)

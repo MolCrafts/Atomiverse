@@ -1,6 +1,8 @@
 /// @file src/cpu/semiempirical/dftb2_3ob_lattice.cpp
 #include "atomiverse/cpu/semiempirical/internal/dftb2_3ob_lattice.h"
 
+#include "dftb0_lattice.h"
+
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
@@ -18,6 +20,13 @@ namespace ATV::cpu::semiempirical
 AccReal DFTB2::neighbor_cutoff() const
 {
     const double d3_cutoff = d3() && d3()->periodic ? d3()->cutoff : 0.;
+    if (boundary_ == DftbBoundary::lattice && onsite_)
+    {
+        const auto& softest =
+            *std::ranges::min_element(basis_data::kDftbElements, {}, &basis_data::DftbElementRow::hubbard_u);
+        return std::max({internal::Dftb0Lattice::cutoff(), ewald_cutoff_,
+                         internal::GammaLattice::short_range_cutoff(softest.hubbard_u)});
+    }
     if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::lattice)
         return d3_cutoff;
     // The driver asks before the species are known. Bound every ordered pair.
@@ -60,7 +69,7 @@ std::span<const GhostField> DFTB2::declare_ghosts() const
     static constexpr GhostField fields[]{
         GhostField::read_stable(kAtom_tag, "DFTB2"), GhostField::read_each_step(kAtom_x, "DFTB2"),
         GhostField::read_each_step(kAtom_y, "DFTB2"), GhostField::read_each_step(kAtom_z, "DFTB2")};
-    const bool tags = sk_set_ == DftbSkSet::ThreeOb && boundary_ == DftbBoundary::lattice;
+    const bool tags = (sk_set_ == DftbSkSet::ThreeOb || onsite_) && boundary_ == DftbBoundary::lattice;
     return std::span{fields}.subspan(tags ? 0 : 1);
 }
 

@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import atomiverse as atv
-from model import _ISOLATED, _SQM, FORCE, STRESS, SYMMETRY, Method, energy_only, evaluator
+from model import _ISOLATED, _SQM, FORCE, STRESS, SYMMETRY, Case, Method, energy_only, evaluator
 from systems import (
     bromoiodomethane_water,
     chlorofluoromethane_gfn1,
@@ -11,6 +11,19 @@ from systems import (
     water,
     water_box,
 )
+
+
+class Gfn1Dipole(Case):
+    """Molecular dipole of the water cation at the input origin."""
+
+    name = "gfn1-dipole"
+    needs = (_SQM,)
+
+    def dipole(self, system):
+        method = atv.semiempirical.GFN1(charge=1, multiplicity=2)
+        method.set_convergence(2e-9)
+        method.calc_energy(system.frame())
+        return method.last_dipole()
 
 
 def gfn1_field():

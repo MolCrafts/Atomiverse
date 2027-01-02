@@ -11,6 +11,15 @@
 
 namespace ATV::cpu::semiempirical
 {
+std::array<double, 3> GFN1::last_dipole() const
+{
+    if (boundary_ != DftbBoundary::cluster)
+        throw std::logic_error("GFN1: molecular dipole requires cluster boundary");
+    if (last_charges().empty())
+        throw std::logic_error("GFN1: call calc_energy or calc_forces before reading the molecular dipole");
+    return dipole_;
+}
+
 double GFN1::last_homo_lumo_gap() const
 {
     if (n_alpha_ == 0 || n_alpha_ >= orbital_energies_.size())
@@ -67,6 +76,31 @@ void GFN1::launch(const LaunchContext& ctx)
     thermal.bond_orders(bond_orders_);
     for (int i = 0; i < n_at; ++i)
         charges[i] = -thermal.q_at[i];
+    if (!work_->lattice)
+    {
+        // Accumulate about the first atom so charge roundoff does not grow
+        // with the distance to the input origin. Translate back with exact Q.
+        const auto& sys = thermal.sys;
+        const auto& origin = sys.xyz.front();
+        for (int k = 0; k < 3; ++k)
+        {
+            dipole_[k] = charge_ * origin[k];
+            for (int a = 1; a < n_at; ++a)
+                dipole_[k] += charges[a] * (sys.xyz[a][k] - origin[k]);
+        }
+        // Electronic contribution -Tr(P D). Symmetry doubles the strict
+        // lower triangle and each diagonal midpoint integral vanishes.
+        std::size_t index = 0;
+        for (int mu = 1; mu < sys.n_ao; ++mu)
+        {
+            for (int nu = 0; nu < mu; ++nu)
+            {
+                const auto& moment = sys.centered_dipoles[index++];
+                for (int k = 0; k < 3; ++k)
+                    dipole_[k] -= 2 * out.P(nu, mu) * moment[k];
+            }
+        }
+    }
     auto charge_column = f.span(kAtom_charge);
     for (int i = 0; i < n_at; ++i)
         charge_column[i] = charges[i] * work_->charge;

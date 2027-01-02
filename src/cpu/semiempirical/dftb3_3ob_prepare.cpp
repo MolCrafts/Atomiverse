@@ -23,12 +23,12 @@ namespace ATV::cpu::semiempirical::internal
 {
 // A driver may reorder atoms between force calls. Rebind AO ranges to
 // the current rows while retaining storage for the same basis size.
-int Dftb3Density::bind_atoms(Frame& f, int charge)
+double Dftb3Density::bind_atoms(Frame& f, const DFTB3& method)
 {
     if (f.nlocal() != n)
         throw std::invalid_argument("DFTB3: rebuild after changing atom count");
     const auto z = f.span(kAtom_atomic_number);
-    std::int64_t electrons = -static_cast<std::int64_t>(charge);
+    std::int64_t electrons = -static_cast<std::int64_t>(method.charge());
     for (int a = 0; a < n; ++a)
     {
         el[a] = &element_3ob(z[a], true);
@@ -46,16 +46,16 @@ int Dftb3Density::bind_atoms(Frame& f, int charge)
             throw std::invalid_argument("DFTB3: multiplicity exceeds orbital capacity");
         return counts.n_alpha;
     }
-    if (electrons % 2)
+    if (electrons % 2 && !(method.boundary() == DftbBoundary::lattice && method.electronic_temperature() > 0.))
         throw std::invalid_argument("DFTB3: closed shell requires even electron count");
 
-    return static_cast<int>(electrons / 2);
+    return 0.5 * static_cast<double>(electrons);
 }
 
 Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
     : unpaired(method.multiplicity() - 1), n(f.nlocal()), species(n), offset(n + 1), el(n), u(n), du(n), x(n), y(n),
       bz(n), dist(method.boundary() == DftbBoundary::cluster ? static_cast<size_t>(n) * n : 0), v(n), kernel(n),
-      occ(bind_atoms(f, method.charge())), requested_columns(occ)
+      occupied(bind_atoms(f, method)), occ(static_cast<int>(occupied)), requested_columns(occ)
 {
     if (method.boundary() == DftbBoundary::lattice)
         lattice = std::make_unique<Dftb3Lattice>(n);
@@ -76,8 +76,6 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
         dispersion.emplace(f, *method.dispersion(), to_angstrom);
     if (!lattice && !unpaired)
     {
-        const double width = method.electronic_temperature() * units::kB_ev_per_k * units::kEvInHartree;
-        filling.emplace(m, occ, Gfn1Filling::HartreeWidth{width});
         // The Coulomb tail needs every molecular partner, even beyond the SK cutoff.
         // Keep only the complete row topology. It survives reordering and motion
         // because every launch recomputes displacements in open space.
@@ -115,19 +113,36 @@ Dftb3Density::Dftb3Density(Frame& f, const DFTB3& method, bool need_forces)
             throw std::invalid_argument("DFTB3: lattice requires a fully periodic 3D cell");
         const double reach = spd_cutoff_3ob() * units::kAngstromInBohr;
         lattice->prepare_cell(box, reach);
-        // Diagonal SCC also needs image rows at Gamma, where stress uses real orbitals.
-        const auto points = cpu::electronic::sample_kpoints(method.k_points());
-        if (beyond_gamma(points))
-            mesh.emplace(m, occ, points, box, reach);
+        // A thermal Gamma point uses the same weighted filling as a mesh.
+        // Its Bloch matrices and eigensolver remain real.
+        if (method.electronic_temperature() > 0.)
+        {
+            const double width = method.electronic_temperature() * units::kB_ev_per_k;
+            const auto& quadrature =
+                std::visit([&](const auto& sampling) -> Dftb2Filling& { return thermal.emplace(sampling, m, width); },
+                           method.k_points());
+            mesh.emplace(m, occupied, quadrature.points(), box, reach);
+        }
+        else
+        {
+            const auto points = cpu::electronic::sample_kpoints(method.k_points());
+            if (beyond_gamma(points))
+                mesh.emplace(m, occupied, points, box, reach);
+        }
     }
     if (!mesh)
     {
+        if (!unpaired)
+        {
+            const double width = method.electronic_temperature() * units::kB_ev_per_k * units::kEvInHartree;
+            filling.emplace(m, occ, Gfn1Filling::HartreeWidth{width});
+        }
         eigen = std::make_unique<FactoredOrbitals>(m);
         eps.resize({static_cast<std::size_t>(m)});
     }
     if (need_forces)
     {
-        force = std::make_unique<ForceScratch3ob>(mesh ? 0 : m, mesh || filling ? 0 : occ);
+        force = std::make_unique<ForceScratch3ob>(mesh ? 0 : m, unpaired ? occ : 0);
         for (auto& axis : forces)
             axis.resize(n);
     }

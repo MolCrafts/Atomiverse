@@ -31,6 +31,8 @@ void DFTB2::set_k_points(const ATV::electronic::MonkhorstPack& k_points)
     (void)k_points.validate();
     if (boundary_ != DftbBoundary::lattice && !k_points.is_gamma_only())
         throw std::invalid_argument("DFTB2: a cluster has no reciprocal cell; a k mesh needs boundary=lattice");
+    if (onsite_ && !k_points.is_gamma_only())
+        throw std::invalid_argument("DFTB2: on-site correction requires Gamma-only sampling");
     if (k_points_ != k_points)
     {
         workspace_->mesh_3ob.reset();

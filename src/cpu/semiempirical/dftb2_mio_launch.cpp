@@ -18,8 +18,9 @@ using internal::dftb2::MioSystem;
 using internal::dftb2::resolve_occupancy;
 
 internal::dftb2::MioSystem::MioSystem(int atoms, const int* numbers, const StorageReal* px, const StorageReal* py,
-                                      const StorageReal* pz, const cpu::Box& cell, bool long_range)
-    : first(1, 0), species(numbers), x(px), y(py), z(pz), box(&cell), ob2(long_range)
+                                      const StorageReal* pz, const cpu::Box& cell, bool long_range,
+                                      const internal::DftbImages* rows)
+    : first(1, 0), species(numbers), x(px), y(py), z(pz), box(&cell), ob2(long_range), images(rows)
 {
     elements.reserve(atoms);
     for (int a = 0; a < atoms; ++a)
@@ -48,7 +49,8 @@ void DFTB2::Workspace::prepare_mio(const MioSystem& system, bool spins)
 
 double DFTB2::Workspace::launch_mio(const cpu::Frame& f, bool with_forces, bool with_stress, const double* guess,
                                     const internal::dftb2::ScfOutput& out, Runtime* host, const PairList* neighbors,
-                                    const std::array<std::vector<StorageReal>, 3>* positions)
+                                    const std::array<std::vector<StorageReal>, 3>* positions,
+                                    const internal::DftbImages* images)
 {
     const auto& method = *owner;
     const int n_at = f.nlocal();
@@ -64,7 +66,7 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, bool with_forces, bool 
     const MioSystem system(n_at, spin_species.data(), positions ? (*positions)[0].data() : f.span(kAtom_x).data(),
                            positions ? (*positions)[1].data() : f.span(kAtom_y).data(),
                            positions ? (*positions)[2].data() : f.span(kAtom_z).data(), f.box,
-                           method.range_separation_.has_value());
+                           method.range_separation_.has_value(), images);
     const auto occupancy = resolve_occupancy(system.valence() - method.charge_, method.multiplicity_);
     pairs = occupancy.n_alpha;
     if (method.molecular_scc_rows() && !neighbors)
@@ -72,7 +74,7 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, bool with_forces, bool 
     const internal::GammaLattice gamma =
         neighbors ? internal::GammaLattice(charge_offsets, hubbard, system.x, system.y, system.z, *neighbors)
                   : build_gamma(system.elements, system.x, system.y, system.z, f.box, periodic, method.ewald_cutoff_,
-                                method.ewald_accuracy_);
+                                method.ewald_accuracy_, images);
     prepare_mio(system, occupancy.unrestricted);
     const double repulsive = internal::dftb2::repulsive_energy(system, periodic, gamma.molecular_rows());
     const internal::dftb2::SccLimits limits{method.tol(), method.max_iter(), method.mix_beta()};
@@ -94,7 +96,7 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, bool with_forces, bool 
         {
             orbitals = &bloch.emplace(*this, system, gamma, method.k_points_, occupancy);
         }
-        Scf scf(*this, *orbitals, gamma, system.x, system.y, system.z, nullptr, probe);
+        Scf scf(*this, *orbitals, gamma, system.x, system.y, system.z, images, probe);
         const auto outcome = scf.run(limits, start, host);
         accept(scf, outcome);
         if (gradient.force || gradient.strain)
@@ -113,7 +115,7 @@ double DFTB2::Workspace::launch_mio(const cpu::Frame& f, bool with_forces, bool 
                  out.residual = outcome.residual;
                  out.iterations = outcome.iterations;
                  store_populations(displaced, out.dq, out.spin);
-                 if (periodic && host == nullptr && !displaced)
+                 if (periodic && host == nullptr && !displaced && !method.onsite_)
                      freeze_bands(f, gamma);
              },
              {with_forces ? &force : nullptr, with_stress ? strain.data() : nullptr});

@@ -69,7 +69,7 @@ void Dftb3Density::diagonalize()
 {
     if (mesh)
     {
-        mesh->solve(ao_shift);
+        mesh->solve(ao_shift, thermal ? &*thermal : nullptr);
         return;
     }
     // Each shift rebuilds h. Reuse it for occupied and requested virtual orbitals.
@@ -90,10 +90,7 @@ void Dftb3Density::diagonalize()
     }
     else
     {
-        build_density(h, m, occ, spin ? 1. : 2., p);
-    }
-    if (spin)
-    {
+        build_density(h, m, occ, 1., p);
         const int beta = occ - unpaired;
         eigen->diagonalize(spin->h, spin->eps, [beta](const auto&) { return beta; });
         eigen->backtransform(spin->h, beta);
@@ -155,6 +152,8 @@ Dftb3Density::Energy Dftb3Density::energy_ev(const std::vector<double>& q, doubl
         band += trace_product(spin->p, h0);
     const double d3 = correction ? correction->energy * units::kHartreeInEv : 0.;
     const double internal = (band + repulsion_ha) * units::kHartreeInEv + second + third + d3;
+    if (thermal)
+        return {internal - thermal->width() * thermal->entropy(), second, third, internal, thermal->entropy()};
     const double ts = filling ? filling->ts_eh() * units::kHartreeInEv : 0.;
     return {internal - ts, second, third, internal, filling ? filling->entropy() : 0.};
 }

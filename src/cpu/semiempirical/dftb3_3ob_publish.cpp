@@ -27,14 +27,10 @@ void Dftb3Density::prepare_force_densities()
         // At fixed electron count the occupation response cancels against T dS.
         filling->density(h, force->W, true);
     }
-    else if (spin)
+    else
     {
         spin_force_densities_3ob(*force, h, spin->h, eps, spin->eps, occ, occ - unpaired, spin->magnetic, p, spin->p,
                                  h0);
-    }
-    else
-    {
-        weighted_density(h, eps, m, occ, 2., force->W, force->scaled);
     }
 }
 

@@ -33,6 +33,9 @@ void bind_method(nb::module_& m, const char* name, const char* device)
     bind_last_thermal(cls);
     if constexpr (std::is_same_v<Method, cpu::semiempirical::GFN1>)
     {
+        cls.def(
+            "last_dipole", [](const Method& method) { return to_vector_array(method.last_dipole()); },
+            "Converged molecular dipole about the input origin [e Bohr], x, y, z.");
         bind_last_bond_orders(cls);
         bind_cell_stress(cls);
         cls.def(nb::init<int, int, double, cpu::semiempirical::DftbBoundary>(), nb::arg("charge"),

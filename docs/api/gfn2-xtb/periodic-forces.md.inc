@@ -28,3 +28,16 @@ across a face can change the residual of the truncated sum. Use the same
 origin when comparing crystal energies. If all sites fit within less than
 half a period in each of the three directions, the solver keeps the
 cluster together even when it crosses a face.
+
+At positive electronic temperature the Γ orbitals have Fermi–Dirac
+occupations. Both spins share a chemical potential that preserves the
+number of valence electrons per cell. For example, with the periodic
+Frame below, evaluate the stress at 300 K and inspect the same solution.
+
+```python
+warm = atv.semiempirical.GFN2(boundary=lattice, electronic_temperature=300)
+stress = warm.calc_stress(frame)  # eV/Å³
+print(warm.last_occupations(), warm.last_charges())  # e
+print(warm.last_entropy())  # k_B per cell
+print(warm.last_internal_energy(), warm.last_energy())  # U and U - TS, eV per cell
+```

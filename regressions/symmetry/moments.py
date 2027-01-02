@@ -40,6 +40,18 @@ def test_neutral_nddo_dipole_follows_rigid_motion(row, check):
     check("norm", abs(rotated.dipole_norm_debye - start.dipole_norm_debye), 1e-8, "D")
 
 
+@cases("row", [Gfn1Dipole()])
+def test_charged_dipole_follows_rotation_and_translation(row, check):
+    system = water()
+    dipole = row.dipole(system)
+    turn = _rotation()
+    shift = np.array([0.37, -0.21, 0.53])
+    delta = shift * 1.8897261245650618  # Bohr, net charge +1 e
+    # Two densities at 2e-9 e shell tolerance, with six shells over a few Bohr.
+    check("rotation_dipole", abs(row.dipole(system.rotated(turn)) - turn @ dipole), 1e-7, "e Bohr")
+    check("translation_dipole", abs(row.dipole(system.moved(shift)) - dipole - delta), 1e-7, "e Bohr")
+
+
 @cases("row", [Gfn2Multipoles()])
 def test_charged_molecular_moments_follow_rotation_and_translation(row, check):
     system = water()

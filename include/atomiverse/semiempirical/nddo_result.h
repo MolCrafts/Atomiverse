@@ -27,7 +27,7 @@ enum class SemiEmpiricalMethod
 ///
 /// A method lends this result until its next evaluation, rebuild or reset.
 /// Copy it to keep a snapshot. Orbital energies and gaps always use eV.
-/// Restricted solves fill the unprefixed channel, unrestricted solves the
+/// For orbital spectra, restricted solves fill the unprefixed channel, unrestricted solves the
 /// alpha and beta channels. Unavailable channels have empty vectors. A gap
 /// is NaN unless that channel has both occupied and empty levels.
 struct NDDOResult : ATV::electronic::EnergyResult
@@ -56,12 +56,30 @@ struct NDDOResult : ATV::electronic::EnergyResult
         return std::hypot(x, y, z);
     }
 
+    /// @brief Converged spin-summed AO density [e], empty when unavailable.
+    /// Lower triangle by row, index i*(i+1)/2+j for i >= j (zero based).
+    /// Frame atom order, then s and, where present, px, py, pz.
+    std::vector<double> packed_density;
+    /// @brief Unrestricted alpha density [e] in the same packing, otherwise empty.
+    std::vector<double> packed_alpha_density;
+    /// @brief Unrestricted beta density [e] in the same packing, otherwise empty.
+    std::vector<double> packed_beta_density;
+
     /// @brief Ascending eigenvalues of the final restricted Fock matrix [eV].
     std::vector<double> orbital_energies_ev;
     /// @brief Restricted orbital populations [e], two or zero per level.
     std::vector<double> occupations;
     /// @brief Restricted LUMO energy minus HOMO energy [eV].
     double homo_lumo_gap_ev = std::numeric_limits<double>::quiet_NaN();
+    /// @brief Alpha valence electron count [e] when UHF diagnostics are available.
+    std::optional<int> n_alpha;
+    /// @brief Beta valence electron count [e]. Zero for an empty beta channel.
+    std::optional<int> n_beta;
+    /// @brief Alpha minus beta population per atom [e] in Frame order, empty if unavailable.
+    std::vector<double> spin_populations;
+    /// @brief UHF expectation of total spin squared [ℏ²], absent if unavailable.
+    std::optional<double> spin_squared;
+
     /// @brief Ascending alpha Fock eigenvalues [eV].
     std::vector<double> alpha_orbital_energies_ev;
     /// @brief Alpha orbital populations [e], one or zero per level.

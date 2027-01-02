@@ -33,7 +33,7 @@ TEST(IPEA, BuildRejectsUnsupportedElement)
     f.span(kAtom_atomic_number)[0] = 10;
     cpu::Context ctx;
     qm::expect_throw_has<std::runtime_error>([&] { ipea.build({ctx, f}); },
-                                             {"unsupported element Z=10", "Use H/C/N/O/F/P/S/Cl"});
+                                             {"unsupported element Z=10", "Use H/B/C/N/O/F/Si/P/S/Cl"});
 }
 
 TEST(IPEA, ConstructorRejectsNonpositiveMultiplicity) { EXPECT_THROW(IPEA(0, 0), std::invalid_argument); }
@@ -298,6 +298,87 @@ TEST(IPEA, CalcForcesMatchesAllylSpinStatesAndVerticalGaps)
             EXPECT_NEAR(method.last_vea(), 0.5470179887161635, 1e-4);
         }
     }
+}
+
+namespace
+{
+constexpr double kSilane[][3] = {{0, 0, 0}, {.89, .84, .80}, {-.81, -.90, .87}, {.83, -.82, -.91}, {-.90, .88, -.85}};
+
+void place_hydride(cpu::Frame& frame, int z, const double xyz[][3], double scale = 1.0)
+{
+    units::annotate(frame, "electronic");
+    for (int i = 0; i < frame.nlocal(); ++i)
+    {
+        frame.span(kAtom_atomic_number)[i] = i == 0 ? z : 1;
+        frame.span(kAtom_x)[i] = static_cast<StorageReal>(scale * xyz[i][0]);
+        frame.span(kAtom_y)[i] = static_cast<StorageReal>(scale * xyz[i][1]);
+        frame.span(kAtom_z)[i] = static_cast<StorageReal>(scale * xyz[i][2]);
+    }
+}
+
+template <std::size_t N>
+void check_hydride(atv_test::Reference& pins, int z, const double (&xyz)[N][3])
+{
+    SCOPED_TRACE(z);
+    cpu::Frame frame(N);
+    place_hydride(frame, z, xyz);
+    IPEA neutral;
+    neutral.set_compute_vip(true);
+    neutral.set_compute_vea(true);
+    auto check = [&](IPEA& method) {
+        SCOPED_TRACE(method.charge());
+        double energy = 0;
+        std::array<double, N> charges;
+        std::array<std::array<double, 3>, N> forces;
+        pins(energy, charges, forces);
+        method.set_convergence(2e-7);
+        method.calc_forces(frame);
+        EXPECT_NEAR(method.last_energy(), energy, 1e-4);
+        ASSERT_EQ(method.last_charges().size(), N);
+        for (int i = 0; i < frame.nlocal(); ++i)
+        {
+            SCOPED_TRACE(i);
+            EXPECT_NEAR(method.last_charges()[i], charges[i], 1e-4);
+            EXPECT_NEAR(frame.span(kAtom_fx)[i], forces[i][0], 1e-3);
+            EXPECT_NEAR(frame.span(kAtom_fy)[i], forces[i][1], 1e-3);
+            EXPECT_NEAR(frame.span(kAtom_fz)[i], forces[i][2], 1e-3);
+        }
+    };
+    check(neutral);
+    IPEA cation(1, 2);
+    check(cation);
+    IPEA anion(-1, 2);
+    check(anion);
+    double vip = 0;
+    double vea = 0;
+    pins(vip, vea);
+    EXPECT_NEAR(neutral.last_vip(), vip, 2e-4);
+    EXPECT_NEAR(neutral.last_vea(), vea, 2e-4);
+}
+} // namespace
+
+TEST(IPEA, CalcForcesMatchesBoraneAndSilaneRedox)
+{
+    // tblite 0.8.0 IPEA1-xTB singlepoint at these positions [Å], 300 K,
+    // accuracy 0.01, max-iter 250, (charge, uhf) = (0,0), (+1,1), (-1,1).
+    // Each state stores energy [eV], charges [e], then atom-major -gradient
+    // [eV/Å] using 27.211386245988 eV/Eh and 1.8897261245650618 Bohr/Å.
+    // Each molecule ends with E(+1)-E(0) and E(0)-E(-1), each less 4.84550412446845 eV.
+    atv_test::Reference pins("ipea_b_si");
+    constexpr double bh3[][3] = {{0, 0, 0}, {1.24, .06, -.04}, {-.57, 1.01, .09}, {-.63, -1.09, -.02}};
+    check_hydride(pins, 5, bh3);
+    check_hydride(pins, 14, kSilane);
+}
+
+TEST(IPEA, CalcEnergyConvergesForCompressedSilaneAnion)
+{
+    // tblite 0.8.0 IPEA1-xTB singlepoint, accuracy 0.01, Q=-1, uhf=1,
+    // 300 K, kSilane [Å] scaled by 0.98. Energy [eV] at the polarized solution.
+    cpu::Frame frame(std::size(kSilane));
+    place_hydride(frame, 14, kSilane, 0.98);
+    IPEA anion(-1, 2);
+    anion.calc_energy(frame);
+    EXPECT_NEAR(anion.last_energy(), -372.7517026917631, 1e-4);
 }
 
 namespace

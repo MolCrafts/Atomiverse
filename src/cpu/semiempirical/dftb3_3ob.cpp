@@ -5,6 +5,7 @@
 #include <array>
 #include <functional>
 #include <memory>
+#include <numeric>
 #include <optional>
 #include <ranges>
 #include <span>
@@ -61,7 +62,7 @@ bool DFTB3::needs_scc_images_() const
 {
     if (boundary_ != DftbBoundary::lattice)
         return false;
-    return mesh_ || third_order_ == DftbThirdOrder::diagonal ||
+    return mesh_ || electronic_temperature_ > 0. || third_order_ == DftbThirdOrder::diagonal ||
            (workspace_ && std::ranges::any_of(workspace_->density.el, [](const auto* e) { return e->n_ao == 9; }));
 }
 
@@ -112,7 +113,8 @@ void DFTB3::prepare_(Frame& frame, Runtime* host)
     mutable_charges_().reserve(frame.nlocal());
     last_spin_.reserve(frame.nlocal());
     workspace_ = std::make_shared<Molecular>(frame, host, *this, true);
-    occupations_.reserve(workspace_->density.m);
+    const auto& density = workspace_->density;
+    occupations_.reserve(density.mesh ? density.mesh->occupation_count() : density.m);
     if (derivatives && !needs_scc_images_())
         workspace_->density.prepare_geometry(frame, *this, *derivatives);
 }
@@ -181,8 +183,17 @@ double DFTB3::molecular(Frame& f, const std::array<double, 96>& derivatives, boo
     const double magnetic_ev = w.density.spin_energy(w.q, last_spin_);
     const auto& charge = w.density.spin ? w.density.spin->charge : w.q;
     const auto energy = w.density.energy_ev(charge, rep);
-    const auto occupations = w.density.occupations();
-    occupations_.assign(occupations.begin(), occupations.end());
+    if (w.density.mesh && !w.density.thermal)
+    {
+        electron_count_ = w.density.mesh->store_occupations(occupations_);
+    }
+    else
+    {
+        const auto occupations = w.density.occupations();
+        occupations_.assign(occupations.begin(), occupations.end());
+        electron_count_ = w.density.thermal ? w.density.thermal->electron_count()
+                                            : std::accumulate(occupations.begin(), occupations.end(), 0.);
+    }
     internal_energy_ = energy.internal + magnetic_ev;
     entropy_ = energy.entropy;
     e2_ = energy.second;

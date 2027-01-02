@@ -2,7 +2,7 @@
 
 Choose `DftbBoundary.lattice` explicitly for a neutral singlet cell
 containing H, C, N, O or F with three periodic axes and positive volume.
-The calculation samples the Γ point with integer occupations. Replication
+The calculation samples the Γ point. Replication
 changes the sampling, so a supercell can have a different stress.
 
 ```python
@@ -51,8 +51,9 @@ Cell changes between run segments refresh the lattice storage. Within a
 segment the grids have room for an extra shell in each direction. If a
 larger deformation exceeds the reserved space, restart with the new cell.
 
-At fixed fractional coordinates the virial is \(-\partial E/\partial
-\epsilon\). Each image contributes its own displacement dyadic before
+At fixed fractional coordinates and electronic temperature the virial is
+\(-\partial A/\partial \epsilon\), where \(A\) is the Helmholtz free energy.
+Each image contributes its own displacement dyadic before
 forces on equivalent atoms are combined. This keeps the self-image
 virial even when the corresponding forces cancel. The overlap term uses
 the occupied energy-weighted density. The shell interaction splits off

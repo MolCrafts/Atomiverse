@@ -30,9 +30,8 @@ DFTB2::DFTB2(const std::variant<DftbSkSet, SlaterKosterSet>& sk_set, DftbBoundar
         throw std::invalid_argument("DFTB2: multiplicity must be >= 1");
     if (!std::isfinite(electronic_temperature) || electronic_temperature < 0)
         throw std::invalid_argument("DFTB2: electronic_temperature must be finite and >= 0 K");
-    if (electronic_temperature > 0 && multiplicity != 1 &&
-        (sk_set != DftbSkSet::MioSketch || boundary != DftbBoundary::cluster))
-        throw std::invalid_argument("DFTB2: above 0 K, use a closed shell or a mio cluster");
+    if (electronic_temperature > 0 && multiplicity != 1 && boundary != DftbBoundary::cluster)
+        throw std::invalid_argument("DFTB2: above 0 K, use a closed shell or boundary=cluster");
     if (sk_set == DftbSkSet::ThreeOb && boundary == DftbBoundary::lattice && (multiplicity != 1 || charge != 0))
         throw std::invalid_argument("DFTB2: ThreeOb requires a closed shell and a neutral lattice");
     cpu::Driver<ATV::scc::Phase>::build();
@@ -149,7 +148,8 @@ std::array<double, 6> DFTB2::calc_stress(Frame& frame)
 
 bool DFTB2::provides_system_stress() const
 {
-    return !range_separation_ && !onsite_ && (!has_hubbard_u() || boundary_ == DftbBoundary::lattice);
+    const bool lattice = boundary_ == DftbBoundary::lattice;
+    return !range_separation_ && (!onsite_ || (lattice && k_points_.is_gamma_only())) && (!has_hubbard_u() || lattice);
 }
 
 void DFTB2::launch(const LaunchContext& ctx)

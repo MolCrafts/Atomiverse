@@ -1,10 +1,11 @@
 ## Electronic temperature
 
-Use Fermi–Dirac occupations for an isolated molecule with shared
-or spin-polarized orbitals. The temperature is in kelvin. The default is
-0 K and occupations remain integers through 0.1 K. The molecular charge
-fixes the electron count. The multiplicity fixes the difference between
-the alpha and beta counts.
+Use Fermi–Dirac occupations for molecules with shared or spin-polarized
+orbitals and for neutral singlet cells with shared orbitals (`spin_scale=0`).
+Set the temperature in kelvin. The default is 0 K. Cells use Fermi filling
+at any positive temperature. Molecules retain integer occupations through
+0.1 K. The molecular charge fixes the electron count. The multiplicity
+fixes the difference between the alpha and beta counts.
 
 ```python
 warm = atv.semiempirical.GFN2(electronic_temperature=300)

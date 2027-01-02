@@ -24,7 +24,10 @@ TEST(GFN2, ConstructorChecksElectronicTemperature)
     EXPECT_EQ(GFN2{}.electronic_temperature(), 0.);
     for (double kelvin : {-1., std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity()})
         EXPECT_THROW((GFN2{0, 1, DftbBoundary::cluster, 0., kelvin}), std::invalid_argument);
-    EXPECT_THROW((GFN2{0, 1, DftbBoundary::lattice, 0., 300.}), std::invalid_argument);
+    EXPECT_NO_THROW((GFN2{0, 1, DftbBoundary::lattice, 0., 300.}));
+    EXPECT_THROW((GFN2{1, 1, DftbBoundary::lattice, 0., 300.}), std::invalid_argument);
+    EXPECT_THROW((GFN2{0, 3, DftbBoundary::lattice, 0., 300.}), std::invalid_argument);
+    EXPECT_THROW((GFN2{0, 1, DftbBoundary::lattice, 1., 300.}), std::invalid_argument);
     EXPECT_NO_THROW((GFN2{0, 1, DftbBoundary::cluster, 1., 300.}));
     EXPECT_NO_THROW((GFN2{0, 3, DftbBoundary::cluster, 0., 300.}));
 }
@@ -244,4 +247,70 @@ TEST(GFN2, CalcForcesKeepsIntegerLimitWithSpinPolarization)
         EXPECT_EQ(method.last_beta_occupations()[0], 0.);
         EXPECT_EQ(method.last_beta_occupations()[1], 0.);
     }
+}
+
+TEST(GFN2, CalcStressUsesThermalDensityAtGamma)
+{
+    // tblite 0.8.0 Calculator("GFN2-xTB"), neutral singlet H4, all axes periodic.
+    // Cell and Cartesian positions below in Å, 1.8897261245650618 Bohr/Å.
+    // temperature = 3000 K * 3.166808578545117e-6 Eh/K, accuracy 5e-5
+    // (1e-9 e), max-iter 250, mixer-damping 0.4. Frontier gap 0.086 eV.
+    // energy [eV], orbital-occupations and charges [e], -gradient [eV/Å],
+    // -virial / volume [eV/Å³], using 27.211386245988 eV/Eh.
+    // S/k_B = -2 sum[p ln p + (1-p) ln(1-p)] with p = f/2, U = energy + TS.
+    constexpr double xyz[][3] = {{1., 2., 2.}, {3.15, 2., 2.}, {3.90, 2.03, 2.}, {6., 2.04, 2.02}};
+    constexpr double occupations[] = {1.999956732273, 1.082690874053, 0.917352393674, 0.};
+    constexpr double charges[] = {-0.030156531561, 0.029140088718, 0.027719101495, -0.026702658652};
+    constexpr double forces[][3] = {{0.235968217619, -0.002062632605, -0.000299582266},
+                                    {-1.699251504545, -0.050626648146, -0.001156030747},
+                                    {1.719674342991, 0.051576246696, 0.003595442124},
+                                    {-0.256391056065, 0.001113034056, -0.002139829111}};
+    constexpr double stress[] = {0.001369261263, -0.000029787678, -0.000035359484,
+                                 0.000144021381, -0.000017782356, 0.000000072094};
+    cpu::Frame frame(4);
+    frame.box = cpu::Box(Mat3::diagonal(8., 6., 6.));
+    for (int i = 0; i < 4; ++i)
+    {
+        frame.span(kAtom_tag)[i] = i + 1;
+        frame.span(kAtom_atomic_number)[i] = 1;
+        frame.span(kAtom_x)[i] = static_cast<StorageReal>(xyz[i][0]);
+        frame.span(kAtom_y)[i] = static_cast<StorageReal>(xyz[i][1]);
+        frame.span(kAtom_z)[i] = static_cast<StorageReal>(xyz[i][2]);
+    }
+    GFN2 method{0, 1, DftbBoundary::lattice, 0., 3000.};
+    method.set_convergence(1e-9);
+    method.set_max_iter(250);
+    method.calc_forces(frame);
+    for (int i = 0; i < 4; ++i)
+    {
+        int axis = 0;
+        for (auto key : {kAtom_fx, kAtom_fy, kAtom_fz})
+            EXPECT_NEAR(frame.span(key)[i], forces[i][axis++], 1e-3);
+    }
+    const auto tensor = method.calc_stress(frame);
+    for (std::size_t k = 0; k < tensor.size(); ++k)
+        EXPECT_NEAR(tensor[k], stress[k], 1e-4);
+    EXPECT_NEAR(method.last_energy(), -49.021757640594, 1e-4);
+    EXPECT_NEAR(method.last_internal_energy(), -48.308394942495, 1e-4);
+    EXPECT_NEAR(method.last_entropy(), 2.759412720021, 1e-5);
+    EXPECT_NEAR(method.last_electron_count(), 4., 1e-9);
+    ASSERT_EQ(method.last_occupations().size(), 4u);
+    ASSERT_EQ(method.last_charges().size(), 4u);
+    for (int i = 0; i < 4; ++i)
+    {
+        EXPECT_NEAR(method.last_occupations()[i], occupations[i], 1e-5);
+        EXPECT_NEAR(method.last_charges()[i], charges[i], 1e-4);
+    }
+}
+
+TEST(GFN2, CalcEnergySharesDegenerateLatticeLevelsAtLowTemperature)
+{
+    // The two equivalent H sites are 15 Å apart, beyond the orbital overlap
+    // range. Two electrons in four degenerate spin states give S/k_B = 4 ln 2.
+    auto frame = qm::make_h2(15.);
+    frame.box = cpu::Box::cubic(30.);
+    GFN2 method{0, 1, DftbBoundary::lattice, 0., 0.1};
+    method.calc_energy(frame);
+    EXPECT_NEAR(method.last_electron_count(), 2., 1e-9);
+    EXPECT_NEAR(method.last_entropy(), 4. * std::log(2.), 1e-5);
 }

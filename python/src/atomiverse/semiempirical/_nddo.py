@@ -30,6 +30,12 @@ def AM1(
     last_result() reports empty orbital arrays, NaN gaps and NaN heat
     of formation. Earlier snapshots remain valid.
 
+    For unrestricted AM1, n_alpha and n_beta count valence electrons.
+    spin_populations gives alpha minus beta per atom [e] in Frame order.
+    spin_squared is the expectation of total spin squared [ℏ²]. Subtract
+    S(S+1) with S=(multiplicity-1)/2 to get the spin contamination.
+    Unavailable diagnostics give None for scalars and an empty array.
+
     Use multiplicity=2 for a doublet or 3 for a triplet. AM1 solves for
     both spin densities with the density tolerance capped at 1e-13.
     Pass the method to set_evaluator() on Evaluate, MD or Minimize.

@@ -78,8 +78,8 @@ inline bool operator==(const std::variant<DftbSkSet, SlaterKosterSet>& set, Dftb
 ///   For optional D4, supply s8, a1 and a2 for this parameter set.
 /// - `DftbSkSet::ThreeOb`: `basis_data/dftb_3ob_tables.h` 3ob-3-1 radial H/S +
 ///   repulsive (Gaus et al., JCTC 2013; organic CHNO). Neutral or ionic clusters
-///   support collinear spin at 0 K. Periodic cells must be neutral and closed-shell
-///   at every electronic temperature. They support k meshes beyond Γ, sum the
+///   support collinear spin at zero and positive temperatures. Periodic cells
+///   must be neutral and closed-shell. They support k meshes beyond Γ, sum the
 ///   undamped second-order charge interaction by Ewald and include self-images
 ///   in the analytic cell stress. An attached run needs a full NeighborList
 ///   covering neighbor_cutoff(). For open-shell clusters it must include
@@ -140,22 +140,22 @@ class DFTB2 : public cpu::Semiempirical,
     /// @return True, including analytic forces for molecular LC-DFTB.
     bool provides_force() const override { return true; }
     /// @brief Declare the cell virial supplied by the configured Hamiltonian.
-    /// @return False for LC, on-site corrections or for equal-filling +U outside a Γ lattice.
+    /// @return False for LC. On-site corrections and equal-filling +U require a Γ lattice for stress.
     bool provides_system_stress() const override;
 
     /// @brief LC, imported SKF, GBSA, shell SCC, FLL, mio P/S, open-shell 3ob and D4 need a full molecular list.
     ///        All atoms must be local. Images of one partner count only once.
     ///        Image flags restore continuous positions for molecular distances.
-    ///        Periodic 3ob and D3 share one full image list.
+    ///        Periodic 3ob, mio on-site and periodic D3 use full image rows.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override
     {
         return solvation() || molecular_scc_rows() || d4() || neighbor_cutoff() > 0 ? this : nullptr;
     }
-    /// @return Maximum range of periodic 3ob and D3 interactions [Å].
+    /// @return Maximum range of interactions requiring periodic image rows [Å].
     [[nodiscard]] AccReal neighbor_cutoff() const override;
     /// @return Both orientations of each image bond.
     [[nodiscard]] NeighborListMode neighbor_list_mode() const override { return NeighborListMode::Full; }
-    /// @return Image coordinates, plus stable identity for periodic 3ob.
+    /// @return Image coordinates, plus stable identity for periodic SCC image rows.
     [[nodiscard]] std::span<const GhostField> declare_ghosts() const override;
 
     /// @brief SCC-DFTB2.
@@ -170,9 +170,9 @@ class DFTB2 : public cpu::Semiempirical,
     ///        Both spin populations must be integral and fit the basis.
     /// @param multiplicity Spin multiplicity 2S+1 (dimensionless), >= 1.
     /// @param electronic_temperature Fermi temperature [K], finite and >= 0.
-    ///        Molecular mio uses separate chemical potentials at fixed alpha
+    ///        Molecular mio and 3ob use separate chemical potentials at fixed alpha
     ///        and beta counts for open shells. Periodic mio and ThreeOb at positive
-    ///        temperature requires a closed shell and shares one chemical
+    ///        temperature require a closed shell and share one chemical
     ///        potential across the mesh at fixed electron count.
     /// @throws std::invalid_argument for a value out of range or a combination
     ///         that has no implementation.
@@ -246,6 +246,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @param path Nonempty list of finite triples in fractional reciprocal coordinates.
     /// @return Flat array in Frame energy units (default eV), point first, then spin
     ///         (one channel or alpha followed by beta), then ascending band. No Fermi shift.
+    /// @throws std::invalid_argument with an on-site correction.
     /// @throws std::logic_error without a converged lattice reference.
     [[nodiscard]] std::vector<double> bands(std::span<const std::array<double, 3>> path) const;
 
@@ -279,7 +280,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// Any mesh change clears the previous results and SCC convergence status.
     /// @param k_points Mesh with at least one point per axis. Default Γ alone,
     ///        which uses the real solver.
-    /// @throws std::invalid_argument for an empty axis, or for a cluster with more than Γ.
+    /// @throws std::invalid_argument for an empty axis or non-Γ sampling with a cluster or on-site correction.
     void set_k_points(const ATV::electronic::MonkhorstPack& k_points);
     /// @brief Brillouin-zone sampling.
     /// @return Monkhorst–Pack mesh.
@@ -289,10 +290,12 @@ class DFTB2 : public cpu::Semiempirical,
     /// Reapplying the same integrals in any row order preserves the last results.
     /// At positive electronic temperature, Fermi occupations enter each block and the forces
     /// differentiate the Mermin free energy at fixed temperature and electron count.
+    /// Requires mio with atomic SCC. Open-shell clusters need spin constants and 0 K.
+    /// A lattice requires a neutral singlet cell at Γ and 0 K.
+    /// Only lattices supply stress. Excludes LC, Hubbard U, periodic D3, band paths and TD response.
     /// @param rows One row per species, or nullopt to disable. Each spin matrix is symmetric
     ///        with zero ss, one entry for H and four (ss, sp, ps, pp) otherwise [Ha].
-    /// @throws std::invalid_argument for invalid tables, open shells above 0 K or outside mio clusters
-    ///         with atomic SCC. Excludes LC, Hubbard U, periodic D3, stress and TD response.
+    /// @throws std::invalid_argument for invalid tables or incompatible options.
     void set_onsite_correction(std::optional<std::vector<DftbOnsiteIntegral>> rows);
     /// @brief Current on-site table.
     /// @return Shell integrals [Ha], or nullopt when disabled.
@@ -301,7 +304,7 @@ class DFTB2 : public cpu::Semiempirical,
     /// @brief Select local orbital blocks for self-consistent fully localized limit (FLL) +U.
     /// @param blocks Atomic number to ("s", "p" or "sp", U-J in eV). Empty disables FLL.
     ///        A joint sp block includes the s-p coherences. Hydrogen has only s.
-    /// @throws std::invalid_argument Outside restricted mio H/C/N/O clusters at 0 K, for invalid
+    /// @throws std::invalid_argument Outside restricted mio H/C/N/O clusters, for invalid
     ///         blocks or in combination with LC, on-site integrals or equal-filling U.
     void set_hubbard_correction(std::map<int, std::pair<std::string, double>> blocks);
     /// @return FLL shell blocks and U-J [eV] by atomic number.
@@ -348,7 +351,7 @@ class DFTB2 : public cpu::Semiempirical,
     ///        table is `basis_data::kDftbSpinConstantsPbeHa`.
     /// @param shell_resolved Resolve the spins by shell in a molecular cluster.
     ///        At 0 K a closed shell is unaffected. At positive temperature
-    ///        this option requires an open-shell MioSketch cluster.
+    ///        this option requires an open-shell cluster.
     /// @param u_eff \(U_{\mathrm{eff}}\) per atomic number [eV], finite and
     ///        >= 0; zero is off. Needs MioSketch at 0 K.
     /// @throws std::invalid_argument for a value out of range or a combination

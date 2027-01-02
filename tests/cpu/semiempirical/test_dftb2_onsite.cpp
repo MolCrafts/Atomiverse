@@ -202,13 +202,37 @@ TEST(DFTB2, SetOnsiteCorrectionRejectsInvalidRowsBeforeReplacement)
 TEST(DFTB2, SetOnsiteCorrectionRejectsIncompatibleReferences)
 {
     const Integrals rows{{1, {0}, {0}}};
-    DFTB2 periodic{DftbSkSet::MioSketch};
+    DFTB2 charged{DftbSkSet::MioSketch, DftbBoundary::lattice, 1};
+    DFTB2 thermal{DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 1, 300};
+    DFTB2 spin{DftbSkSet::MioSketch, DftbBoundary::lattice, 0, 3};
     DFTB2 threeob{DftbSkSet::ThreeOb, DftbBoundary::cluster};
     DFTB2 triplet{DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 3};
     DFTB2 hot_triplet{DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 3, 20000};
     EXPECT_NO_THROW(triplet.set_onsite_correction(rows));
-    for (auto* method : {&periodic, &threeob, &hot_triplet})
+    for (auto* method : {&charged, &thermal, &spin, &threeob, &hot_triplet})
         EXPECT_THROW(method->set_onsite_correction(rows), std::invalid_argument);
+}
+
+TEST(DFTB2, SetOnsiteCorrectionRequiresGammaInEitherOrder)
+{
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::lattice};
+    const Integrals rows{{1, {0}, {0}}};
+    const ATV::electronic::MonkhorstPack mesh{.mesh = {3, 1, 1}};
+    method.set_k_points(mesh);
+    EXPECT_THROW(method.set_onsite_correction(rows), std::invalid_argument);
+    EXPECT_FALSE(method.onsite_correction());
+    method.set_k_points({});
+    method.set_onsite_correction(rows);
+    EXPECT_THROW(method.set_k_points(mesh), std::invalid_argument);
+    const ATV::electronic::MonkhorstPack shifted{.offsets = std::array{1, 0, 0}};
+    EXPECT_THROW(method.set_k_points(shifted), std::invalid_argument);
+    EXPECT_TRUE(method.k_points().is_gamma_only());
+    EXPECT_TRUE(method.onsite_correction());
+    EXPECT_TRUE(method.provides_system_stress());
+    EXPECT_NE(method.as_neighbor_consumer(), nullptr);
+    method.set_onsite_correction(std::nullopt);
+    method.set_k_points(mesh);
+    EXPECT_EQ(method.k_points(), mesh);
 }
 
 TEST(DFTB2, SetOnsiteCorrectionAllowsThermalSinglet)

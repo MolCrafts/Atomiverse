@@ -70,7 +70,7 @@ void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge, int m
 void update_geometry(Gfn1System& sys, const StorageReal* x, const StorageReal* y, const StorageReal* z, const int* type,
                      double length, const std::array<double, 3>& field)
 {
-    place_atoms(sys, x, y, z, type, length, kPairTerms, hscale_pair, field);
+    place_atoms(sys, x, y, z, type, length, kPairTerms, hscale_pair, field, sys.centered_dipoles);
 }
 
 } // namespace internal

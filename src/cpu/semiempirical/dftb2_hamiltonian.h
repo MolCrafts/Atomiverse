@@ -46,7 +46,7 @@ std::vector<LatVec> lattice_images_for(const cpu::Box& box, const std::vector<co
 /// the Ewald treatment of its 1/R half affordable.
 internal::GammaLattice build_gamma(const std::vector<const DftbElementRow*>& el, const StorageReal* x,
                                    const StorageReal* y, const StorageReal* z, const cpu::Box& box, bool periodic,
-                                   double ewald_cutoff, double ewald_accuracy);
+                                   double ewald_cutoff, double ewald_accuracy, const DftbImages* images = nullptr);
 
 struct MioSystem;
 

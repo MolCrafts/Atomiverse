@@ -16,7 +16,7 @@ void bind_dftb3(nb::module_& m)
                             "(Gamma by default). For ions pass charge in e (positive removes electrons). "
                             "Use multiplicity > 1 and set_spin for open-shell threeob molecules at 0 K. "
                             "For a neutral closed shell pass electronic_temperature [K] to obtain Mermin "
-                            "free energy and its forces. Ions, open shells and clusters with an explicit "
+                            "free energy and its derivatives. Ions, open shells and systems with an explicit "
                             "temperature use the published Hubbard derivatives. Otherwise call "
                             "set_hubbard_derivatives. "
                             "For a lattice, calc_stress uses the sampling set by set_k_points. "

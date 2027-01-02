@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/dftb2_workspace_filling.h
-/// @brief Count electrons and construct the restricted density.
+/// @brief Count electrons and prepare thermal occupations for the active basis.
 #pragma once
 
 #include "dftb2_workspace_state.h"
@@ -53,8 +53,15 @@ inline void DFTB2::Workspace::prepare_filling(const Frame& frame, Lookup lookup)
         owner->occupations_.reserve(periodic_filling->occupations().size());
         return;
     }
-    if (owner->electronic_temperature_ > 0 &&
-        (!filling || pairs != occupied || filling->occupations().size() != static_cast<std::size_t>(n)))
+    if (owner->electronic_temperature_ > 0 && owner->multiplicity_ > 1)
+    {
+        const auto orbitals = static_cast<std::size_t>(n);
+        spin_occupations.resize(2 * orbitals);
+        owner->occupations_.reserve(2 * orbitals);
+        scaled.reserve(orbitals * orbitals);
+    }
+    else if (owner->electronic_temperature_ > 0 &&
+             (!filling || pairs != occupied || filling->occupations().size() != static_cast<std::size_t>(n)))
     {
         filling.emplace(n, occupied,
                         internal::Gfn1Filling::HartreeWidth{owner->electronic_temperature_ * units::kB_ev_per_k /

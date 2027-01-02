@@ -27,8 +27,6 @@ void validate_spin_and_temperature(double scale, DftbBoundary boundary, double t
         throw std::invalid_argument("GFN2 lattice requires zero spin_scale");
     if (!std::isfinite(temperature) || temperature < 0.)
         throw std::invalid_argument("GFN2: electronic temperature must be finite and nonnegative [K]");
-    if (temperature > 0.1 && boundary != DftbBoundary::cluster)
-        throw std::invalid_argument("GFN2: Fermi filling requires a molecule");
 }
 } // namespace
 

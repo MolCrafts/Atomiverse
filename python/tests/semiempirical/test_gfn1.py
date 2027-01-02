@@ -20,6 +20,64 @@ import atomiverse as atv
 from _semiempirical import _assert_gfn1_empty, _gfn_frame, _make_ch4_frame, _make_h2_frame, _make_water_frame
 
 
+def test_gfn1_molecular_dipole():
+    method = atv.semiempirical.GFN1()
+    lattice = atv.semiempirical.GFN1(boundary=atv.semiempirical.DftbBoundary.lattice)
+    with pytest.raises(RuntimeError, match="cluster"):
+        lattice.last_dipole()
+    with pytest.raises(RuntimeError, match="calc_energy"):
+        method.last_dipole()
+    frame = _make_h2_frame(0.92)
+    frame["atoms"]["atomic_number"][1] = 9
+    method.calc_energy(frame)
+    saved = method.last_dipole()
+    assert saved.shape == (3,) and saved.dtype == np.float64
+    saved.fill(np.nan)
+    assert np.isfinite(method.last_dipole()).all()
+    method.calc_forces(frame)
+    assert np.isfinite(method.last_dipole()).all()
+    assert np.isnan(saved).all()
+    method.set_max_iter(1)
+    with pytest.raises(RuntimeError, match="did not converge"):
+        method.calc_energy(frame)
+    with pytest.raises(RuntimeError, match="calc_energy"):
+        method.last_dipole()
+
+
+@pytest.mark.parametrize("entry", ["calc_energy", "calc_forces", "run"])
+@pytest.mark.parametrize(
+    "failure, error",
+    [("none", TypeError), ("object", RuntimeError), ("atomic_number", RuntimeError), ("units", ValueError)],
+)
+def test_gfn1_dipole_invalidated_on_frame_error(entry, failure, error):
+    method = atv.semiempirical.GFN1()
+    target = atv.Evaluate(units="metal").set_evaluator(method) if entry == "run" else method
+    evaluate = getattr(target, entry)
+    frame = _make_h2_frame(0.92)
+    frame.meta["units_style"] = "metal"
+    frame["atoms"]["atomic_number"][1] = 9
+    evaluate(frame)
+    assert np.isfinite(method.last_dipole()).all()
+
+    # Frame borrowing or import can fail before GFN1 starts the solve.
+    invalid = _make_h2_frame(0.74)
+    if failure == "none":
+        invalid = None
+    elif failure == "object":
+        invalid = object()
+    elif failure == "atomic_number":
+        invalid["atoms"]["atomic_number"][0] = 119
+    else:
+        invalid.meta["units_style"] = "unknown"
+    with pytest.raises(error):
+        evaluate(invalid)
+    with pytest.raises(RuntimeError, match="calc_energy"):
+        method.last_dipole()
+
+    evaluate(frame)
+    assert np.isfinite(method.last_dipole()).all()
+
+
 def test_gfn1_bond_orders():
     method = atv.semiempirical.GFN1()
     assert method.last_bond_orders().shape == (0, 0)

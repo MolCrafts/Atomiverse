@@ -62,8 +62,9 @@ struct GFN2::Evaluation
     int& n_paired = m.n_paired_;
     int& n_occ = m.n_occ_;
     int n_virt = 0;
-    const double width_eh =
-        m.electronic_temperature_ > 0.1 ? m.electronic_temperature_ * internal::Gfn1Filling::reference_kb_eh : 0.;
+    const double width_eh = m.boundary_ == DftbBoundary::cluster && m.electronic_temperature_ <= 0.1
+                                ? 0.
+                                : m.electronic_temperature_ * internal::Gfn1Filling::reference_kb_eh;
     std::vector<double> occupations;
     std::array<std::vector<double>, 2> spin_occupations;
     double entropy = 0.;

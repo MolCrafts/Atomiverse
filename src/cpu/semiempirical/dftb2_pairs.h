@@ -10,12 +10,14 @@
 /// - `length`: its unit of length [Å].
 #pragma once
 
+#include "dftb0_lattice.h"
 #include "dftb2_forces_common.h"
 #include "dftb2_hamiltonian.h"
 #include "dftb2_scf.h"
 
 #include <array>
 #include <cmath>
+#include <stdexcept>
 #include <vector>
 
 #include "atomiverse/core/units.h"
@@ -40,9 +42,24 @@ struct MioSystem
     const StorageReal* z = nullptr;
     const cpu::Box* box = nullptr;
     bool ob2 = false;
+    const DftbImages* const images;
 
     MioSystem(int atoms, const int* numbers, const StorageReal* px, const StorageReal* py, const StorageReal* pz,
-              const cpu::Box& cell, bool long_range = false);
+              const cpu::Box& cell, bool long_range = false, const DftbImages* rows = nullptr);
+
+    /// Directed Gamma bonds in Å, including both translations of a self-image.
+    template <class Visit>
+    void image_bonds(int a, Visit&& visit) const
+    {
+        const double reach = Dftb0Lattice::cutoff();
+        images->for_each(a, reach * reach, [&](int b, double dx, double dy, double dz, double r2) {
+            const auto ab = table(a, b);
+            if (!(r2 > 1e-24))
+                throw std::invalid_argument("DFTB2: coincident periodic atoms");
+            if (r2 <= ab.cutoff() * ab.cutoff())
+                visit(b, dx, dy, dz, std::sqrt(r2), ab);
+        });
+    }
     /// Table of the ordered pair of atoms.
     [[nodiscard]] MioSkTable table(int a, int b) const
     {
@@ -59,13 +76,22 @@ class MioPairs
     static constexpr double length = 1.;
 
     MioPairs(const MioSystem& system, const GammaLattice& gamma)
-        : system_(system), gamma_(gamma), images_(lattice_images_for(*system.box, system.elements, gamma.periodic()))
+        : system_(system), gamma_(gamma),
+          images_(lattice_images_for(*system.box, system.elements, gamma.periodic() && system.images == nullptr))
     {
     }
 
     template <class Visit>
     void bonds(int a, Visit&& visit) const
     {
+        if (system_.images)
+        {
+            system_.image_bonds(a, [&](int b, double dx, double dy, double dz, double r, const auto&) {
+                if (a <= b)
+                    visit(b, dx, dy, dz, r, std::array<int, 3>{}, a == b ? 0.5 : 1.);
+            });
+            return;
+        }
         for (int b : gamma_.upper_neighbors(a))
             walk(a, b, 1., visit);
         // Self-images carry no force, but they do carry strain.

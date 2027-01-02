@@ -70,6 +70,10 @@ inline void DFTB2::Workspace::prepare_spin(const Frame& frame)
         prepare_filling(frame, [this](int z) -> const auto& { return sk_element(z); });
         prepare_3ob(frame);
     }
+    else if (owner->electronic_temperature_ > 0 && frame.nlocal() > 0)
+    {
+        prepare_filling(frame, internal::dftb2::element_row);
+    }
     // A failed filling or spin-table check must not cache this species order.
     spin_species.assign(numbers, numbers + frame.nlocal());
     prepare_predictor();

@@ -21,7 +21,9 @@ class TestNddoOrbitals:
         assert levels.shape == (2,)
         assert result.homo_lumo_gap_ev == levels[1] - levels[0]
         np.testing.assert_array_equal(result.occupations, [2, 0])
-        for field in ("orbital_energies_ev", "occupations"):
+        assert result.density_matrix.shape == (2, 2)
+        assert result.alpha_density_matrix.shape == result.beta_density_matrix.shape == (0, 0)
+        for field in ("orbital_energies_ev", "occupations", "density_matrix"):
             a, b = getattr(result, field), getattr(result, field)
             assert a.dtype == b.dtype == np.float64
             assert not np.shares_memory(a, b)
@@ -31,6 +33,8 @@ class TestNddoOrbitals:
                 setattr(result, field, b)
         with pytest.raises(AttributeError):
             result.homo_lumo_gap_ev = 0.0
+        assert result.n_alpha is result.n_beta is result.spin_squared is None
+        assert result.spin_populations.size == 0
         assert result.alpha_orbital_energies_ev.size == result.beta_orbital_energies_ev.size == 0
         assert result.alpha_occupations.size == result.beta_occupations.size == 0
         assert np.isnan(result.alpha_homo_lumo_gap_ev) and np.isnan(result.beta_homo_lumo_gap_ev)
@@ -39,6 +43,7 @@ class TestNddoOrbitals:
         assert method.calc_forces(frame).shape == (2, 3)
         snapshot = method.last_result()
         assert snapshot.converged
+        assert snapshot.density_matrix.shape == (2, 2)
         assert not np.array_equal(method.calc_energy(_make_h2_frame(0.88)).orbital_energies_ev, levels)
         del method
         np.testing.assert_allclose(snapshot.orbital_energies_ev, levels, rtol=0, atol=1e-10)
@@ -62,6 +67,13 @@ class TestNddoOrbitals:
                 copy = getattr(snapshot, field)
                 assert not np.shares_memory(copy, saved[field])
                 copy[0] = np.nan
+        for prefix in {"", *fields}:
+            field = prefix + "density_matrix"
+            saved[field] = getattr(snapshot, field)
+            assert saved[field].dtype == np.float64 and saved[field].shape == (6, 6)
+            copy = getattr(snapshot, field)
+            assert not np.shares_memory(copy, saved[field])
+            copy[0, 0] = np.nan
         heat = snapshot.heat_of_formation_kcal_mol
         assert np.isfinite(heat)
         method.set_max_iter(1)
@@ -73,6 +85,10 @@ class TestNddoOrbitals:
         with pytest.raises(RuntimeError if failure == "iterations" else ValueError):
             getattr(method, entry)(trial)
         failed = method.last_result()
+        assert failed.n_alpha is failed.n_beta is failed.spin_squared is None
+        assert failed.spin_populations.size == 0
+        if multiplicity > 1:
+            assert snapshot.spin_squared is not None and snapshot.spin_populations.shape == (3,)
         assert not failed.converged and method.has_density()
         assert np.isnan(failed.heat_of_formation_kcal_mol) and np.isnan(method.last_heat_of_formation())
         assert snapshot.converged and snapshot.heat_of_formation_kcal_mol == heat
@@ -83,6 +99,7 @@ class TestNddoOrbitals:
             assert np.isnan(failed.energy_ha) and len(failed.mulliken_charges) == 0
         assert np.isnan(method.last_energy()) and method.last_charges().size == 0
         for prefix in ("", "alpha_", "beta_"):
+            assert getattr(failed, prefix + "density_matrix").shape == (0, 0)
             assert getattr(failed, prefix + "orbital_energies_ev").size == 0
             assert getattr(failed, prefix + "occupations").size == 0
             assert np.isnan(getattr(failed, prefix + "homo_lumo_gap_ev"))
@@ -94,6 +111,24 @@ class TestNddoOrbitals:
             np.testing.assert_array_equal(getattr(snapshot, field), values)
             np.testing.assert_allclose(getattr(current, field), values, rtol=0, atol=1e-5)
 
+    def test_spin_diagnostics_are_read_only_snapshots(self):
+        frame = _gfn_frame([1], np.zeros((1, 3)))
+        method = atv.semiempirical.AM1(multiplicity=2)
+        result = method.calc_energy(frame)
+        assert isinstance(result.n_alpha, int) and result.n_beta == 0
+        assert np.isfinite(result.spin_squared)
+        for field in ("n_alpha", "n_beta", "spin_populations", "spin_squared"):
+            with pytest.raises(AttributeError):
+                setattr(result, field, getattr(result, field))
+        spins = result.spin_populations
+        assert spins.shape == (1,) and spins.dtype == np.float64
+        spins[0] = np.nan
+        assert np.isfinite(result.spin_populations[0])
+        method.calc_forces(frame)
+        snapshot = method.last_result()
+        assert snapshot.spin_squared == result.spin_squared
+        np.testing.assert_array_equal(snapshot.spin_populations, result.spin_populations)
+
     def test_mounted_hydrogen_has_no_frontier_pair(self):
         frame = _gfn_frame([1], np.zeros((1, 3)))
         method = atv.semiempirical.AM1(multiplicity=2)
@@ -103,6 +138,9 @@ class TestNddoOrbitals:
         np.testing.assert_array_equal(result.alpha_occupations, [1])
         np.testing.assert_array_equal(result.beta_occupations, [0])
         assert result.alpha_orbital_energies_ev.shape == result.beta_orbital_energies_ev.shape == (1,)
+        method.calc_forces(frame)
+        forced = method.last_result()
+        assert forced.alpha_density_matrix.shape == forced.beta_density_matrix.shape == (1, 1)
         assert np.isnan(result.alpha_homo_lumo_gap_ev) and np.isnan(result.beta_homo_lumo_gap_ev)
         atv.Evaluate(units="metal").set_evaluator(method).run(frame)
         mounted = method.last_result()

@@ -1,9 +1,9 @@
-"""Molecular mio-1-1 on-site correction through the public Python API."""
+"""Molecular and periodic mio-1-1 on-site corrections through the public Python API."""
 
 import molpy
 import numpy as np
 import pytest
-from _domains import skip_module_unless
+from _domains import needs, skip_module_unless
 
 skip_module_unless("ATV_BUILD_SEMIEMPIRICAL")
 
@@ -133,4 +133,41 @@ def test_open_shell_onsite_requires_both_tables():
     assert forces.shape == (2, 3) and np.isfinite(forces).all()
     assert frame.meta["energy"] == model.last_energy()
     assert len(model.last_mulliken_spin()) == 2
+    np.testing.assert_array_equal(frame["atoms"]["charge"], model.last_charges())
+
+
+def test_gamma_onsite_stress_and_mesh_exclusion():
+    frame = molecule(*WATER)
+    frame.box = molpy.Box.cube(5.1)
+    frame.meta["units_style"] = "electronic"
+    model = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.lattice)
+    mesh = se.MonkhorstPack((3, 1, 1))
+    model.set_onsite_correction(TABLE)
+    assert model.calc_forces(frame).shape == (3, 3)
+    assert frame.meta["energy"] == model.last_energy()
+    np.testing.assert_array_equal(frame["atoms"]["charge"], model.last_charges())
+    stress = np.asarray(model.calc_stress(frame))
+    assert stress.shape == (6,) and np.isfinite(stress).all()
+    np.testing.assert_allclose(frame.meta["stress"], stress * 5.1**3)
+    with pytest.raises(ValueError, match="Gamma"):
+        model.set_k_points(mesh)
+    with pytest.raises(ValueError, match="on-site"):
+        model.bands([[0, 0, 0]])
+    model.set_onsite_correction(None)
+    model.set_k_points(mesh)
+    with pytest.raises(ValueError, match="Gamma"):
+        model.set_onsite_correction(TABLE)
+
+
+@needs("ATV_BUILD_POTENTIALS")
+def test_gamma_onsite_driver_needs_full_image_rows():
+    model = se.DFTB2(se.DftbSkSet.mio, boundary=se.DftbBoundary.lattice)
+    model.set_onsite_correction(TABLE)
+    frame = molecule(*WATER)
+    frame.box = molpy.Box.cube(5.1)
+    with pytest.raises(RuntimeError, match=r"[Nn]eighbor"):
+        atv.Evaluate(units="metal").set_evaluator(model).run(frame)
+    driver = atv.Evaluate(units="metal").set_neighbor(atv.neighbor.NeighborList(model.neighbor_cutoff, 0.3))
+    driver.set_evaluator(model).run(frame)
+    assert frame.meta["energy"] == model.last_energy()
     np.testing.assert_array_equal(frame["atoms"]["charge"], model.last_charges())

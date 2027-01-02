@@ -16,25 +16,6 @@ using namespace atv_test::semiempirical::dftb3;
 
 TEST(Dftb3Density, PopulationsMatchPeriodicKPointQuadratures)
 {
-    cpu::Frame diamond(8);
-    units::annotate(diamond, "electronic");
-    diamond.box = cpu::Box::cubic(3.567);
-    constexpr double xyz[8][3] = {{0, 0, 0},
-                                  {.037, 1.7605000000000002, 1.8025},
-                                  {1.7835, 0, 1.7835},
-                                  {1.7835, 1.7835, 0},
-                                  {.89175, .89175, .89175},
-                                  {.89175, 2.67525, 2.67525},
-                                  {2.67525, .89175, 2.67525},
-                                  {2.67525, 2.67525, .89175}};
-    for (int i = 0; i < diamond.nlocal(); ++i)
-    {
-        diamond.span(kAtom_atomic_number)[i] = 6;
-        diamond.span(kAtom_tag)[i] = i + 1;
-        diamond.span(kAtom_x)[i] = xyz[i][0];
-        diamond.span(kAtom_y)[i] = xyz[i][1];
-        diamond.span(kAtom_z)[i] = xyz[i][2];
-    }
     const auto check_cell = [](const cpu::Frame& cell, const KMeshPins& pins) {
         SCOPED_TRACE(cell.nlocal());
         const auto check = [&](std::string_view name, const DFTB3::Sampling& sampling, const DensityResult& expected) {
@@ -55,5 +36,5 @@ TEST(Dftb3Density, PopulationsMatchPeriodicKPointQuadratures)
         check("weighted", electronic::KPointList{{{0, 0, 0}, {.25, 0, 0}}, {1, 3}}, pins.weighted);
     };
     check_cell(periodic_water(), kmesh_pins()[0]);
-    check_cell(diamond, kmesh_pins()[1]);
+    check_cell(distorted_diamond(), kmesh_pins()[1]);
 }

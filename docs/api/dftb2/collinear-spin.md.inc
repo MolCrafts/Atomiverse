@@ -113,7 +113,7 @@ DFTB+ 24.1 takes about 0.3 s, process start and I/O included; `DFTB2` in
 
 ### Limitations
 
-- **MioSketch only for spin.** ThreeOb open shell throws.
+- For a ThreeOb open shell, use an isolated cluster and supply spin constants.
 - **The spin constants are required.** There is no silent \(W\) default, and \(W\)
   does not live in the SK tables.
 - Periodic spin calculations and triplet TD require the default HOAO collapse.

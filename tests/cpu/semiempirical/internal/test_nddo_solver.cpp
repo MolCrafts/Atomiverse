@@ -513,6 +513,14 @@ TEST(NDDOSolver, ComputeOrbitalsSeparatesExchangeAndClearsBothSpinsOnReset)
     solver.result().converged = true;
     solver.compute_orbitals();
     const auto& result = solver.last_result();
+    EXPECT_EQ(result.packed_density, std::vector<double>{1.0});
+    EXPECT_EQ(result.packed_alpha_density, std::vector<double>{1.0});
+    EXPECT_EQ(result.packed_beta_density, std::vector<double>{0.0});
+    // A single alpha electron is a pure doublet, S(S+1) = 3/4.
+    EXPECT_EQ(result.n_alpha, 1);
+    EXPECT_EQ(result.n_beta, 0);
+    EXPECT_EQ(result.spin_populations, std::vector<double>{1.0});
+    EXPECT_EQ(result.spin_squared, 0.75);
     const auto& h = *solver.system().atoms.front().params;
     ASSERT_EQ(result.alpha_orbital_energies_ev.size(), 1u);
     ASSERT_EQ(result.beta_orbital_energies_ev.size(), 1u);
@@ -523,8 +531,15 @@ TEST(NDDOSolver, ComputeOrbitalsSeparatesExchangeAndClearsBothSpinsOnReset)
     EXPECT_TRUE(std::isnan(result.beta_homo_lumo_gap_ev));
     solver.reset_history();
     EXPECT_FALSE(result.converged);
+    EXPECT_TRUE(result.packed_density.empty());
+    EXPECT_TRUE(result.packed_alpha_density.empty());
+    EXPECT_TRUE(result.packed_beta_density.empty());
     EXPECT_TRUE(result.alpha_orbital_energies_ev.empty());
     EXPECT_TRUE(result.beta_orbital_energies_ev.empty());
     EXPECT_TRUE(result.alpha_occupations.empty());
     EXPECT_TRUE(result.beta_occupations.empty());
+    EXPECT_FALSE(result.n_alpha);
+    EXPECT_FALSE(result.n_beta);
+    EXPECT_TRUE(result.spin_populations.empty());
+    EXPECT_FALSE(result.spin_squared);
 }

@@ -89,7 +89,7 @@ std::vector<LatVec> lattice_images_for(const cpu::Box& box, const std::vector<co
 
 internal::GammaLattice build_gamma(const std::vector<const DftbElementRow*>& el, const StorageReal* x,
                                    const StorageReal* y, const StorageReal* z, const cpu::Box& box, bool periodic,
-                                   double ewald_cutoff, double ewald_accuracy)
+                                   double ewald_cutoff, double ewald_accuracy, const DftbImages* images)
 {
     const std::size_t n = el.size();
     std::vector<double> u(n);
@@ -102,6 +102,13 @@ internal::GammaLattice build_gamma(const std::vector<const DftbElementRow*>& el,
         xa[a] = static_cast<double>(x[a]);
         ya[a] = static_cast<double>(y[a]);
         za[a] = static_cast<double>(z[a]);
+    }
+    if (images)
+    {
+        internal::GammaLattice gamma(static_cast<int>(n), ewald_cutoff, ewald_accuracy);
+        gamma.prepare_screened(u.data(), box);
+        gamma.refresh_points(xa.data(), ya.data(), za.data(), box, images);
+        return gamma;
     }
     return internal::GammaLattice{static_cast<int>(n), u.data(),      xa.data(), ya.data(), za.data(), box, periodic,
                                   ewald_cutoff,        ewald_accuracy};
@@ -121,7 +128,6 @@ void build_h0_s(const MioSystem& system, bool periodic, linalg::RealMatrix& H0, 
     S.resize(H0.shape());
     H0.fill(0.0);
     S.fill(0.0);
-    const auto images = lattice_images_for(*system.box, el, periodic);
 
     // Onsite (T = 0, a = b): diagonal e_s / e_p / e_d and S = 1.
     for (int a = 0; a < n_at; ++a)
@@ -137,6 +143,17 @@ void build_h0_s(const MioSystem& system, bool periodic, linalg::RealMatrix& H0, 
         }
     }
 
+    if (system.images)
+    {
+        for (int a = 0; a < n_at; ++a)
+        {
+            system.image_bonds(a, [&](int b, double dx, double dy, double dz, double r, const auto& ab) {
+                MioSketchPair{*el[a], *el[b]}.add_block(dx, dy, dz, r, H0, S, ao0[a], ao0[b], ab, system.table(b, a));
+            });
+        }
+        return;
+    }
+    const auto images = lattice_images_for(*system.box, el, periodic);
     // Lattice sum over ordered pairs (a,b) and images T of B.
     //
     // Threaded over A: `add_block` writes rows ia..ia+na of H0/S, and those
@@ -183,8 +200,17 @@ double repulsive_energy(const MioSystem& system, bool periodic, const std::vecto
     const auto* x = system.x;
     const auto* y = system.y;
     const auto* z = system.z;
-    const auto images = lattice_images_for(*system.box, system.elements, periodic);
     double e_rep = 0;
+    if (system.images)
+    {
+        for (int a = 0; a < n_at; ++a)
+        {
+            system.image_bonds(
+                a, [&](int, double, double, double, double r, const auto& ab) { e_rep += 0.5 * ab.repulsive(r); });
+        }
+        return e_rep;
+    }
+    const auto images = lattice_images_for(*system.box, system.elements, periodic);
     for (int a = 0; a < n_at; ++a)
     {
         const auto xa = static_cast<double>(x[a]);

@@ -14,6 +14,7 @@
 #include "atomiverse/cpu/component/qm_evaluator.h"
 #include "atomiverse/cpu/component/semiempirical.h"
 #include "atomiverse/cpu/frame/frame.h"
+#include "atomiverse/cpu/frame/internal/frame_evaluation.h"
 #include "atomiverse/cpu/semiempirical/alpb.h"
 #include "atomiverse/cpu/semiempirical/dftb2.h"
 #include "atomiverse/cpu/semiempirical/gbsa.h"
@@ -93,6 +94,11 @@ class GFN1 : public cpu::Semiempirical,
     /// The energy includes the charge and atomic dipole contributions. A change clears the last results.
     /// @param field Finite Cartesian components [Eh/(e Bohr)]. Set all three to zero to disable.
     void set_electric_field(const std::array<double, 3>& field);
+    /// @brief Converged molecular dipole about the input coordinate origin.
+    /// @return Cartesian components (x, y, z) [e Bohr], including the atomic dipoles.
+    /// @throws std::logic_error for a lattice or without an accepted molecular result.
+    [[nodiscard]] std::array<double, 3> last_dipole() const;
+
     /// @brief Applied electric field.
     /// @return Cartesian components [Eh/(e Bohr)], initially zero.
     [[nodiscard]] const std::array<double, 3>& electric_field() const { return electric_field_; }
@@ -157,6 +163,8 @@ class GFN1 : public cpu::Semiempirical,
   private:
     [[nodiscard]] std::optional<double> native_neighbor_cutoff_(Frame& frame) const override;
     void clear_results_() override;
+    friend class cpu::internal::FrameEvaluation<GFN1>;
+    void invalidate_results() noexcept override { clear_results_(); }
     void on_controls_changed_() override { clear_results_(); }
 
     std::optional<Solvation> solvation_;
@@ -172,6 +180,7 @@ class GFN1 : public cpu::Semiempirical,
     int multiplicity_;
     double electronic_temperature_;
     std::array<double, 3> electric_field_{};
+    std::array<double, 3> dipole_{};
     DftbBoundary boundary_;
     mutable AccReal lattice_reach_ = 0.;
 };

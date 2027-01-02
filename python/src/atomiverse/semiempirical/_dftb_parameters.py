@@ -28,7 +28,7 @@ DftbD3 = _cpp.DftbD3
 #: Molecular D4(BJ) dispersion parameters for ``DFTB2.set_dispersion``.
 DftbD4 = _cpp.DftbD4
 
-#: Shell integrals [Ha] for the molecular on-site correction.
+#: Shell integrals [Ha] for the on-site correction in clusters and Gamma cells.
 DftbOnsiteIntegral = _cpp.DftbOnsiteIntegral
 
 #: Regular k-point mesh for periodic DFTB calculations.

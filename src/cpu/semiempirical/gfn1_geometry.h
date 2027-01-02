@@ -8,6 +8,8 @@ struct Gfn1System : ShellSystem<basis_data::Gfn1Element>
 {
     int n_occ = 0; // Doubly occupied spatial orbitals at zero temperature
     int unpaired = 0;
+    // Strict lower triangle of the three midpoint dipole integrals [Bohr].
+    std::vector<std::array<double, 3>> centered_dipoles;
 };
 
 void prepare_basis(Gfn1System& sys, const int* type, int n_at, int charge, int multiplicity);

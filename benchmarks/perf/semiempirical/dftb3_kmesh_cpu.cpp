@@ -100,4 +100,36 @@ ATV_PERF_CASE(s, {"semiempirical.dftb3-k-stress-cpu",
     s.check_invariant("virial", error, 1e-12, "eV/A^3", "Extensive virial divided by volume");
     s.check_invariant("charge_residual", method.last_scc_residual(), method.tol(), "e", "Maximum SCC residual");
 }
+
+/// AMD EPYC 9965, 96 C (--size 3), 3ob-3-1, full third order, Fermi width k_B T
+/// in Ha at 10000 K, SCC 1e-10 e, Ewald 1e-13, folded 3x1x1. One thread each.
+/// After one warm-up, best of five alternating calls was 0.9712 s for Python
+/// calc_stress on the prepared frame and 2.5491 s for DFTB+ 26.1 including
+/// startup, PrintForces and results.tag (CPU/wall 100% and 83% respectively).
+/// Stress agreed within 4.81e-9 eV/Å³. Native median was 0.9668 s per call.
+ATV_PERF_CASE(s, {"semiempirical.dftb3-periodic-fermi-cpu",
+                  Backend::cpu,
+                  Scope::warm_e2e,
+                  "DFTB3 diamond stress at 10000 K on a folded 3x1x1 mesh, --size is n for n x (n-1) x (n-1)",
+                  {"stress"}})
+{
+    const int n = s.size(3);
+    if (n < 2)
+        throw std::invalid_argument("Use at least two repeats");
+    cpu::Frame frame(8 * n * (n - 1) * (n - 1));
+    DFTB3 method{DftbSkSet::ThreeOb, DftbBoundary::lattice, 10000.};
+    diamond(frame, n, n - 1, n - 1, method);
+    method.set_k_points(ATV::electronic::MonkhorstPack{{3, 1, 1}});
+    std::array<double, 6> stress{};
+    auto call = [&] { stress = method.calc_stress(frame); };
+    s.warmup(call);
+    s.measure(1, "call", call);
+    s.metric("free_energy", method.last_energy(), "eV");
+    s.metric("entropy", method.last_entropy(), "k_B");
+    s.metric("stress_xy", stress[3], "eV/A^3");
+    s.metric("scc_iterations", method.last_scc_iterations(), "count");
+    s.check_invariant("electron_count", std::abs(method.last_electron_count() - 4. * frame.nlocal()), 1e-9, "e",
+                      "Four valence electrons per carbon");
+    s.check_invariant("charge_residual", method.last_scc_residual(), method.tol(), "e", "Maximum SCC residual");
+}
 } // namespace

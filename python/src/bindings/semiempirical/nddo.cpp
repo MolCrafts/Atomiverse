@@ -7,6 +7,7 @@
 #include "atomiverse/cpu/semiempirical/am1.h"
 #include "atomiverse/cpu/semiempirical/am1_bcc_charges.h"
 #include "atomiverse/cpu/semiempirical/mndo.h"
+#include "atomiverse/cpu/semiempirical/nddo_matrix.h"
 #include "atomiverse/cpu/semiempirical/pm3.h"
 #include "atomiverse/cpu/semiempirical/rm1.h"
 #include "atomiverse/cpu/task/task_spec.h"
@@ -73,6 +74,16 @@ ATV::semiempirical::NDDOResult run_am1(cpu::semiempirical::AM1& method, const nb
     }
 #endif
     return method_energy(method, frame_obj);
+}
+
+MatrixArray density_matrix(const std::vector<double>& packed, std::size_t n)
+{
+    if (packed.empty())
+        return to_matrix_array({}, 0, 0);
+    auto dense = cpu::linalg::RealMatrix::from_shape({n, n});
+    cpu::semiempirical::NDDOMatrixBuilder{}.packed_to_dense(packed, static_cast<int>(n), dense);
+    // A symmetric matrix has the same contiguous layout by rows and by columns.
+    return to_matrix_array({dense.data(), dense.size()}, n, n);
 }
 
 template <class AM1BCCCharges>
@@ -208,6 +219,26 @@ void bind_nddo(nb::module_& m)
             nb::rv_policy::move, "Beta occupations in orbital order [e]. Returns a copy.")
         .def_ro("beta_homo_lumo_gap_ev", &AM1Result::beta_homo_lumo_gap_ev,
                 "Beta LUMO minus HOMO [eV]. NaN if either level is missing.")
+        .def_prop_ro(
+            "density_matrix",
+            [](const AM1Result& r) {
+                return density_matrix(r.packed_density, r.occupations.size() + r.alpha_occupations.size());
+            },
+            nb::rv_policy::move, "Copy of the spin-summed AO density [e] in Frame atom order, or (0, 0) if absent.")
+        .def_prop_ro(
+            "alpha_density_matrix",
+            [](const AM1Result& r) { return density_matrix(r.packed_alpha_density, r.alpha_occupations.size()); },
+            nb::rv_policy::move, "Copy of the unrestricted alpha AO density [e], or (0, 0) if absent.")
+        .def_prop_ro(
+            "beta_density_matrix",
+            [](const AM1Result& r) { return density_matrix(r.packed_beta_density, r.beta_occupations.size()); },
+            nb::rv_policy::move, "Copy of the unrestricted beta AO density [e], or (0, 0) if absent.")
+        .def_ro("n_alpha", &AM1Result::n_alpha, "Alpha valence electron count [e] for UHF, or None.")
+        .def_ro("n_beta", &AM1Result::n_beta, "Beta valence electron count [e] for UHF, or None.")
+        .def_prop_ro(
+            "spin_populations", [](const AM1Result& r) { return to_vector_array(r.spin_populations); },
+            nb::rv_policy::move, "Alpha minus beta population [e] per atom in Frame order, or an empty array.")
+        .def_ro("spin_squared", &AM1Result::spin_squared, "UHF expectation of total spin squared [ℏ²], or None.")
         .def_ro("mulliken_charges", &AM1Result::mulliken_charges,
                 "Per-atom partial charges [e] by Mulliken population "
                 "analysis — each electron's population is split among the "

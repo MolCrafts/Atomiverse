@@ -24,14 +24,15 @@ inline void bind_dftb2_corrections(nb::class_<ATV::cpu::semiempirical::DFTB2>& d
         .def("last_shell_populations", &DFTB2::last_shell_populations,
              "Gross Mulliken populations [e] by atom, s then p (only s for H). Available with shell SCC or FLL.")
         .def("set_hubbard_correction", &DFTB2::set_hubbard_correction, nb::arg("blocks"),
-             "Self-consistent FLL for restricted mio H/C/N/O clusters at 0 K. Map atomic number to "
-             "('s', 'p' or 'sp', U-J in eV). Use {} to disable. Enables last_shell_populations().")
+             "Self-consistent FLL for restricted mio H/C/N/O clusters with integer or Fermi occupations. "
+             "Map atomic number to ('s', 'p' or 'sp', U-J in eV). Use {} to disable. Enables last_shell_populations().")
         .def_prop_ro("hubbard_correction", &DFTB2::hubbard_correction, nb::rv_policy::copy,
                      "Selected FLL blocks and U-J [eV] by atomic number.")
         .def("set_onsite_correction", &DFTB2::set_onsite_correction, nb::arg("rows").none(),
              "Supply DftbOnsiteIntegral rows [Ha] for every element or None to disable. Both ss entries must be zero. "
-             "Mio clusters with atomic SCC. Open shells require set_spin and 0 K. "
-             "Excludes LC, U, periodic D3, stress and TD response. "
+             "Use mio with atomic SCC. Open-shell clusters require set_spin and 0 K. "
+             "Lattices require a neutral singlet Gamma cell at 0 K. Only cells supply stress. "
+             "Excludes LC, U, periodic D3, band paths and TD response. "
              "Above 0 K the blocks use Fermi occupations and forces differentiate the Mermin free energy. "
              "The SCC tolerance applies to each block entry and each atomic charge (block trace change). "
              "Reapplying the same integrals in any row order preserves the last results.")

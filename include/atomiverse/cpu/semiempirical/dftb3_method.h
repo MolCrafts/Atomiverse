@@ -4,7 +4,6 @@
 
 #include <array>
 #include <memory>
-#include <numeric>
 #include <optional>
 #include <span>
 #include <string>
@@ -61,11 +60,12 @@ enum class DftbThirdOrder
 /// **ThreeOb:** The default cluster ignores the Frame cell. Select
 /// DftbBoundary::lattice for full 3D sampling (Γ by default), Ewald electrostatics,
 /// image-summed orbitals and repulsion, and configurable DampXH. Both boundaries
-/// publish gross Mulliken charges. The lattice requires a neutral closed shell.
+/// publish gross Mulliken charges. A lattice requires neutrality and no spin polarization.
+/// Odd electron counts in a cell require positive temperature.
 /// A cluster accepts a net charge and uses collinear spin at 0 K for multiplicity
 /// above one. Supply spin constants with set_spin(). A mounted open shell needs
 /// a full NeighborList spanning all atoms for the Coulomb tail.
-/// Mounted P/S lattices need full image rows even at Gamma.
+/// Mounted P/S or positive-temperature lattices need full image rows even at Gamma.
 ///
 /// **MioSketch PBC:** Γ-point lattice-image walk for H⁰/S, γ/Γ, repulsive, and analytic
 /// forces (same shape as DFTB2 MioSketch). Closed shell only; no multi-k,
@@ -94,13 +94,11 @@ class DFTB3 : public cpu::Semiempirical,
 
     /// @return Electronic temperature [K], zero by default.
     [[nodiscard]] double electronic_temperature() const { return electronic_temperature_; }
-    /// @return Closed-shell molecular occupations in energy order [e], empty otherwise.
+    /// @return Spin-summed occupations [e], in ascending energy order within each sampled k point.
+    /// These exclude the quadrature weights. Empty for open shells and MioSketch.
     [[nodiscard]] std::span<const double> last_occupations() const { return occupations_; }
-    /// @return Electrons in the last molecular density [e], zero without molecular occupations.
-    [[nodiscard]] double last_electron_count() const
-    {
-        return std::accumulate(occupations_.begin(), occupations_.end(), 0.);
-    }
+    /// @return Weighted electron count [e], zero when occupations are unavailable.
+    [[nodiscard]] double last_electron_count() const { return electron_count_; }
     /// @return Electronic entropy in units of the Boltzmann constant.
     [[nodiscard]] double last_entropy() const { return entropy_; }
     /// @return Internal energy before subtracting TS, in the units of last_energy().
@@ -123,7 +121,7 @@ class DFTB3 : public cpu::Semiempirical,
     /// @brief Read the 3ob dispersion correction.
     /// @return Selected dispersion or std::nullopt (default).
     [[nodiscard]] const std::optional<DftbD3>& dispersion() const { return dispersion_; }
-    /// @return Full list consumer for open shells, D3, a mesh, diagonal SCC or a bound P/S lattice.
+    /// @return Full list consumer for open shells, D3, periodic thermal filling, a mesh, diagonal SCC or a bound P/S lattice.
     [[nodiscard]] const cpu::NeighborConsumer* as_neighbor_consumer() const override;
     /// @return Maximum reach of periodic SCC and dispersion [Å].
     ///         Open shells also require coverage of the entire molecule.
@@ -150,7 +148,7 @@ class DFTB3 : public cpu::Semiempirical,
     [[nodiscard]] std::optional<double> hydrogen_damping() const;
 
     /// @brief Set the Hubbard derivatives \(U^{\mathrm d}=dU/dq\). Every
-    ///        element of an evaluated Frame needs one. Ions, open shells and molecules with
+    ///        element of an evaluated Frame needs one. Ions, open shells and systems with
     ///        an explicit temperature start with the published 3ob table.
     ///        ThreeOb frames containing P or S use it when no table is set.
     /// @param derivatives_ha Value per atomic number [Ha], finite. Zero marks
@@ -240,6 +238,7 @@ class DFTB3 : public cpu::Semiempirical,
     double electronic_temperature_ = 0;
     double internal_energy_ = 0;
     double entropy_ = 0;
+    double electron_count_ = 0;
     std::vector<double> occupations_;
     double e2_ = 0;
     double e3_ = 0;

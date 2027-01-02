@@ -18,6 +18,8 @@ void DFTB3::clear_results_()
 {
     Semiempirical::clear_results_();
     last_spin_.clear();
+    occupations_.clear();
+    entropy_ = electron_count_ = 0.;
     mutable_scc_iterations_() = 0;
     e2_ = e3_ = scc_residual_ = std::numeric_limits<double>::quiet_NaN();
 }

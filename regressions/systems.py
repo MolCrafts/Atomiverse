@@ -291,6 +291,24 @@ def bromoiodomethane() -> System:
     )
 
 
+def silylborane_ipea() -> System:
+    """Distorted H3Si-BH2 with a Si-B bond along z."""
+    return System(
+        np.array([14, 5, 1, 1, 1, 1, 1]),
+        np.array(
+            [
+                [0, 0, 0],
+                [0, 0, 2.03],
+                [1.40, 0.03, -0.51],
+                [-0.73, 1.18, -0.47],
+                [-0.66, -1.23, -0.52],
+                [0.1, 1.02, 2.65],
+                [-0.06, -1.07, 2.61],
+            ]
+        ),
+    )
+
+
 def phosphine_sulfide() -> System:
     """Distorted H3PS with an off-axis P–S bond."""
     return System(

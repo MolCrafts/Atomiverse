@@ -12,6 +12,8 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <numeric>
+#include <span>
 #include <vector>
 
 namespace ATV::cpu::semiempirical::internal
@@ -245,8 +247,9 @@ double pair_scale(const ShellSystem<Element>& sys, int i, int j, Scale hscale)
 template <class Element, class Scale>
 void place_atoms(ShellSystem<Element>& sys, const StorageReal* x, const StorageReal* y, const StorageReal* z,
                  const int* type, double length, const PairTerms& terms, Scale hscale,
-                 const std::array<double, 3>& field = {})
+                 const std::array<double, 3>& field = {}, std::span<std::array<double, 3>> centered_dipoles = {})
 {
+    const bool applied = field != std::array<double, 3>{};
     const double bohr = basis::kA2Bohr;
     for (int a = 0; a < sys.n_at; ++a)
         sys.xyz[a] = {x[a] * length * bohr, y[a] * length * bohr, z[a] * length * bohr};
@@ -291,7 +294,8 @@ void place_atoms(ShellSystem<Element>& sys, const StorageReal* x, const StorageR
             const ShellOverlap overlap(si, sj, r2);
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): evaluate fills all active entries before use
             CenteredDipole<false> dipole;
-            const bool active = dipole.evaluate(si, sj, delta, r2, field);
+            // Products within one shell are even about its centre.
+            const bool active = i != j && (applied || !centered_dipoles.empty()) && dipole.evaluate(si, sj, delta, r2);
             for (int ia = 0; ia < si.nao; ++ia)
             {
                 for (int ib = 0; ib < sj.nao; ++ib)
@@ -300,7 +304,11 @@ void place_atoms(ShellSystem<Element>& sys, const StorageReal* x, const StorageR
                     const int mu = si.ao0 + ia;
                     const int nu = sj.ao0 + ib;
                     sys.S(nu, mu) = sys.S(mu, nu) = s;
-                    const double shift = active ? dipole.projection(ia, ib, field) : 0.;
+                    const auto moment = active ? dipole.components(ia, ib) : std::array<double, 3>{};
+                    if (!centered_dipoles.empty() && mu > nu)
+                        centered_dipoles[static_cast<std::size_t>(mu) * (mu - 1) / 2 + nu] = moment;
+                    const double shift =
+                        applied ? std::inner_product(field.begin(), field.end(), moment.begin(), 0.) : 0.;
                     sys.H0(nu, mu) = sys.H0(mu, nu) = s * h + shift;
                 }
             }
@@ -409,7 +417,7 @@ void nuclear_gradient(ShellSystem<Element>& sys, const linalg::RealMatrix& P, co
             const ShellOverlap overlap(si, sj, r2);
             // NOLINTNEXTLINE(cppcoreguidelines-pro-type-member-init): evaluate fills all active entries before use
             CenteredDipole<true> dipole;
-            const bool active = dipole.evaluate(si, sj, d, r2, field);
+            const bool active = field != std::array<double, 3>{} && dipole.evaluate(si, sj, d, r2);
             for (int ia = 0; ia < si.nao; ++ia)
             {
                 for (int ib = 0; ib < sj.nao; ++ib)

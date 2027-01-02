@@ -148,6 +148,8 @@ def _gfn_frame(numbers, xyz):
 
 
 def _assert_gfn1_empty(method):
+    with pytest.raises(RuntimeError, match="calc_energy"):
+        method.last_dipole()
     assert method.last_bond_orders().shape == (0, 0)
     assert method.last_orbital_energies().size == method.last_occupations().size == method.last_charges().size == 0
     assert np.isnan(method.last_homo_lumo_gap())

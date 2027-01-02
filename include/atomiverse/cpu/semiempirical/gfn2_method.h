@@ -41,7 +41,7 @@ class CPCMX
 ///        (Bannwarth, Ehlert, Grimme, JCTC 2019).
 ///
 /// B, Cl, Br and I require a cluster without a solvent fit or spin polarization.
-/// Molecular Helmholtz free energy with Fermi occupations (integer at 0 K): STO-*n*G valence basis, CN'-shifted H⁰
+/// Helmholtz free energy with Fermi occupations (integer at 0 K): STO-*n*G valence basis, CN'-shifted H⁰
 /// (double-exponential CN), shell-resolved isotropic SCC, on-site
 /// third-order, anisotropic electrostatics (charge–dipole, dipole–dipole,
 /// charge–quadrupole) + dipole/quadrupole AXC on cumulative atomic
@@ -76,10 +76,11 @@ class GFN2 : public cpu::Semiempirical,
     ///        populations differ by multiplicity − 1.
     /// @param boundary Isolated cluster or neutral three-dimensional singlet lattice at Gamma.
     /// @param spin_scale Finite, dimensionless shell spin coupling. Zero shares spatial orbitals.
-    /// @param electronic_temperature Electronic temperature [K]. Above 0.1 K, use
-    ///        Fermi filling at fixed alpha and beta counts on shared or spin-polarized molecular orbitals.
-    /// @throws std::invalid_argument for negative or nonfinite temperature, unsupported
-    ///         thermal filling, invalid multiplicity or scale, or a lattice
+    /// @param electronic_temperature Electronic temperature [K]. Positive values enable
+    ///        Fermi filling on shared orbitals at Gamma. Molecules use Fermi filling above
+    ///        0.1 K on shared or spin-polarized orbitals. Both keep the alpha and beta counts fixed.
+    /// @throws std::invalid_argument for negative or nonfinite temperature,
+    ///         invalid multiplicity or scale, or a lattice
     ///         with charge, unpaired electrons or nonzero spin coupling.
     explicit GFN2(int charge = 0, int multiplicity = 1, DftbBoundary boundary = DftbBoundary::cluster,
                   double spin_scale = 0., double electronic_temperature = 0.);

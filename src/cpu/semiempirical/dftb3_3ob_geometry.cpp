@@ -14,7 +14,7 @@ double Dftb3Density::prepare_geometry(Frame& f, const DFTB3& method, const std::
 {
     const auto z = f.span(kAtom_atomic_number);
     correction = nullptr;
-    if (bind_atoms(f, method.charge()) != occ || offset.back() != m)
+    if (bind_atoms(f, method) != occupied || offset.back() != m)
         throw std::invalid_argument("DFTB3: rebuild after changing basis size or occupancy");
     if (spin)
     {

@@ -213,7 +213,8 @@ struct DFTB2::Workspace
     double launch_mio(const cpu::Frame& f, bool with_forces, bool with_stress, const double* guess,
                       const internal::dftb2::ScfOutput& out, Runtime* host = nullptr,
                       const PairList* neighbors = nullptr,
-                      const std::array<std::vector<StorageReal>, 3>* positions = nullptr);
+                      const std::array<std::vector<StorageReal>, 3>* positions = nullptr,
+                      const internal::DftbImages* images = nullptr);
 };
 
 } // namespace ATV::cpu::semiempirical

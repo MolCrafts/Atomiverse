@@ -18,7 +18,7 @@ void bind_gfn2(nb::module_& m)
     nb::class_<GFN2, cpu::Component> gfn2(
         m, "GFN2",
         "Open shells at finite temperature use separate alpha and beta chemical potentials. "
-        "Set electronic_temperature [K] for molecular Helmholtz free energy and forces. Default: "
+        "Set electronic_temperature [K] for Helmholtz free energy, forces and periodic stress. Default: "
         "H/B/C/N/O/F/P/S/Cl/Br/I GFN2-xTB at 0 K. B, Cl, Br and I require an isolated molecule without solvation "
         "or spin polarization. Set multiplicity to one plus the number of unpaired electrons. "
         "Standalone calls supply neighbors. On a driver, register a NeighborList whose cutoff in run units "

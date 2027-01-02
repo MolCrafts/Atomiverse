@@ -68,6 +68,12 @@ def GFN1(
     residual are zero. Rejected or unchanged settings preserve the result.
     Failed calc_energy and calc_forces calls leave the Frame unchanged.
 
+    For a molecule, last_dipole() returns an independent (x, y, z) array
+    in e Bohr after calc_energy(frame) or calc_forces(frame). It includes
+    Mulliken charges and atomic dipoles at the converged density. Translating
+    an ion by d Bohr adds charge * d to its dipole about the input origin.
+    A lattice or a missing result raises RuntimeError.
+
     set_electric_field((Fx, Fy, Fz)) applies a uniform field in atomic units
     (Hartree per elementary charge per Bohr). The potential vanishes at the
     input origin, so translating a charged molecule changes its energy.
@@ -96,8 +102,10 @@ StdaXtbResult = _cpp.StdaXtbResult
 
 #: GFN2-xTB for H/B/C/N/O/F/P/S/Cl/Br/I. The default is an isolated singlet at 0 K.
 #: B, Cl, Br and I require a cluster without solvation or spin polarization.
-#: Set electronic_temperature in kelvin for molecular free energy and
-#: forces with shared orbitals. last_entropy() is in units of k_B.
+#: Set electronic_temperature in kelvin for Helmholtz free energy and
+#: forces in molecules with shared or spin-polarized orbitals and in
+#: neutral singlet cells with shared spatial orbitals.
+#: last_entropy() is in units of k_B.
 #: last_alpha_occupations() and last_beta_occupations() give electrons
 #: per orbital at fixed spin counts. last_occupations() gives their sum.
 #: For molecules, set_solvation accepts ALPB or fitted GBSA for energies and forces,

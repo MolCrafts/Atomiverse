@@ -105,6 +105,22 @@ def test_gfn2_periodic_forces_publish_frame_results():
         atv.semiempirical.GFN2(multiplicity=3, boundary=lattice)
 
 
+def test_gfn2_periodic_thermal_results():
+    frame = _make_h2_frame(2.5)
+    frame.box = molpy.Box.cube(6.0)
+    lattice = atv.semiempirical.DftbBoundary.lattice
+    method = atv.semiempirical.GFN2(boundary=lattice, electronic_temperature=3000)
+    assert method.electronic_temperature == 3000
+    assert method.calc_forces(frame).shape == (2, 3)
+    assert len(method.calc_stress(frame)) == 6
+    assert method.last_occupations().shape == (2,)
+    assert method.last_entropy() > 0
+    assert method.last_internal_energy() > method.last_energy() == frame.meta["energy"]
+    np.testing.assert_array_equal(method.last_charges(), frame["atoms"]["charge"])
+    with pytest.raises(ValueError, match="neutral"):
+        atv.semiempirical.GFN2(charge=1, boundary=lattice, electronic_temperature=3000)
+
+
 def test_gfn2_hydrogen_fluoride():
     frame = molpy.Frame()
     frame.meta["units_style"] = "electronic"

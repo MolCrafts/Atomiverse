@@ -1,5 +1,5 @@
 /// @file src/cpu/semiempirical/ipea.cpp
-/// IPEA-xTB energy, analytic nuclear forces, and ΔSCC VIP/VEA (H/C/N/O/F/P/S/Cl).
+/// IPEA-xTB energy, analytic nuclear forces, and ΔSCC VIP/VEA (H/B/C/N/O/F/Si/P/S/Cl).
 #include "atomiverse/cpu/semiempirical/ipea.h"
 #include "atomiverse/cpu/driver/runtime.h"
 #include "atomiverse/cpu/units/frame.h"
@@ -65,7 +65,7 @@ const IpeaElement& element_row(int z)
             return kIpeaElement;
     }
     throw std::runtime_error("IPEA: unsupported element Z=" + std::to_string(z) +
-                             ". Use H/C/N/O/F/P/S/Cl or extend basis_data/ipea_tables.h.");
+                             ". Use H/B/C/N/O/F/Si/P/S/Cl or extend basis_data/ipea_tables.h.");
 }
 
 double kshell(int la, int lb)
@@ -241,6 +241,8 @@ double IPEA::Workspace::solve(const IPEA& method, int delta, int multiplicity, b
     }
     auto& V = out.V;
     double previous = std::numeric_limits<double>::infinity();
+    double best_residual = std::numeric_limits<double>::infinity();
+    int stalled = 0;
     SccDriver scc;
     scc.energy_tol_ = 1e-8; // Hartree
     const SccOutcome outcome = scc.solve(
@@ -286,9 +288,25 @@ double IPEA::Workspace::solve(const IPEA& method, int delta, int multiplicity, b
                 out.energy_eh += out.P.data()[i] * sys.H0.data()[i];
             scc.set_residual(out.residual);
             scc.energy_change_ = std::abs(out.energy_eh - previous);
-            previous = out.energy_eh;
         },
-        [&] { q = q_out; }, [&] { q = mixer.next(q, q_out); });
+        [&] { q = q_out; },
+        [&] {
+            // Pulay extrapolation can trap a strongly polarizing ion at a
+            // nonzero residual. After a full history without improvement,
+            // take damped steps while the free energy decreases. Resume
+            // extrapolation once the residual improves or descent stops.
+            if (out.residual < best_residual || (stalled >= mixer.depth() && out.energy_eh >= previous))
+            {
+                best_residual = out.residual;
+                stalled = 0;
+            }
+            else if (++stalled >= mixer.depth())
+            {
+                mixer.reset(sys.n_sh, method.mix_beta());
+            }
+            previous = out.energy_eh;
+            q = mixer.next(q, q_out);
+        });
     out.iterations = outcome.iterations;
     if (!outcome.converged)
     {

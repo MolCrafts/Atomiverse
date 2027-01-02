@@ -11,8 +11,8 @@ namespace ATV::cpu::semiempirical
 {
 DFTB3::DFTB3(DftbSkSet sk_set, DftbBoundary boundary, double electronic_temperature) : DFTB3(sk_set, boundary)
 {
-    if (sk_set_ != DftbSkSet::ThreeOb || boundary_ != DftbBoundary::cluster)
-        throw std::invalid_argument("DFTB3: Fermi filling requires a ThreeOb cluster");
+    if (sk_set_ != DftbSkSet::ThreeOb)
+        throw std::invalid_argument("DFTB3: Fermi filling requires ThreeOb");
     set_temperature_(electronic_temperature);
 }
 
@@ -28,6 +28,7 @@ void DFTB3::set_k_points(Sampling sampling)
         throw std::invalid_argument("DFTB3: k points beyond Gamma require a ThreeOb lattice");
     sampling_ = std::move(sampling);
     mesh_ = beyond;
+    clear_results_();
     workspace_.reset();
 }
 } // namespace ATV::cpu::semiempirical

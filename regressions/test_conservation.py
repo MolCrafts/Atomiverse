@@ -16,6 +16,7 @@ import molpy
 import numpy as np
 from catalog import ROTATIONS, SLLOD_CONTINUATIONS, AdiabaticPath, HeatFlux, UnrestrictedImpulse, cases
 from methods.dftb2 import dftb2
+from methods.nddo import DENSITIES, Am1Spin, NddoElectronCount
 from model import Case
 from systems import System, argon, hydrogen_cell, rigid_waters, three_atoms, water
 
@@ -120,15 +121,6 @@ class Dftb2ElectronCount(Case):
     needs = ("ATV_BUILD_SEMIEMPIRICAL",)
 
 
-@dataclass(frozen=True)
-class NddoElectronCount(Case):
-    name: str
-    method: str
-    charge: int = 0
-    multiplicity: int = 1
-    needs: tuple[str, ...] = ("ATV_BUILD_SEMIEMPIRICAL",)
-
-
 class LowdinEcp(Case):
     name = "lowdin-ecp"
     needs = ("ATV_BUILD_HF",)
@@ -227,6 +219,23 @@ def test_lowdin_conserves_charge_and_spin_with_replaced_core(row, check):
     check("valence_electrons", abs(method.electron_count - 20), 0, "electrons")
     check("net_charge", abs(method.lowdin_charge(frame).sum()), 1e-10, "e")
     check("restricted_spin", abs(method.lowdin_spin(frame)), 0, "electrons")
+
+
+@cases("row", DENSITIES)
+def test_nddo_density_conserves_valence_electrons_and_spin(row, check):
+    method = getattr(atv.semiempirical, row.method)(charge=row.charge, multiplicity=row.multiplicity)
+    method.calc_forces(water().frame())
+    result = method.last_result()
+    total = result.density_matrix
+    electrons = 8 - row.charge
+    check("valence_electrons", abs(total.trace() - electrons), 1e-8, "e")
+    check("symmetry", abs(total - total.T).max(), 1e-8, "e")
+    if row.multiplicity > 1:
+        alpha, beta = result.alpha_density_matrix, result.beta_density_matrix
+        check("spin_sum", abs(total - (alpha + beta)).max(), 1e-8, "e")
+        check("spin_excess", abs(alpha.trace() - beta.trace() - (row.multiplicity - 1)), 1e-8, "e")
+        check("alpha_symmetry", abs(alpha - alpha.T).max(), 1e-8, "e")
+        check("beta_symmetry", abs(beta - beta.T).max(), 1e-8, "e")
 
 
 @cases("row", (row for row in ROWS if isinstance(row, NddoElectronCount)))
@@ -585,3 +594,16 @@ def test_sllod_preserves_peculiar_velocity_and_split_state(row, check):
             state = np.r_[h.ravel(), r.ravel(), unwrapped.ravel(), v.ravel(), image.ravel(), force.ravel()]
             endpoints.append(np.r_[state, frame.meta["energy"]])
         check("split_state", abs(endpoints[0] - endpoints[1]), 1e-12, "lj")
+
+
+@cases("row", [Am1Spin()])
+def test_atomic_spin_sums_to_the_occupation_imbalance(row, check):
+    result = row.result()
+    assert result.n_alpha + result.n_beta == 7
+    excess = result.n_alpha - result.n_beta
+    assert excess == 1
+    check("spin_excess", abs(result.spin_populations.sum() - excess), 1e-9, "e")
+    # The squared overlap of the occupied spaces lies between zero and N_beta.
+    spin = excess / 2
+    contamination = result.spin_squared - spin * (spin + 1)
+    check("spin_bounds", max(-contamination, contamination - result.n_beta, 0.0), 1e-9, "ℏ²")

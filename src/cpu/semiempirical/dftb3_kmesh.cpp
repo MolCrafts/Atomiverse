@@ -45,11 +45,11 @@ Dftb3KMesh::Point::Point(std::size_t n, const cpu::electronic::KPoint& k, Image 
     }
 }
 
-Dftb3KMesh::Dftb3KMesh(int n, int occupied, const std::vector<cpu::electronic::KPoint>& points, const Box& box,
+Dftb3KMesh::Dftb3KMesh(int n, double occupied, const std::vector<cpu::electronic::KPoint>& points, const Box& box,
                        double reach)
     : n_(n), occupied_(occupied)
 {
-    if (occupied < 1 || occupied > n || 1. + 6. * n + 2. * n * n > std::numeric_limits<int>::max())
+    if (!(occupied >= 0.5 && occupied <= n) || 1. + 6. * n + 2. * n * n > std::numeric_limits<int>::max())
     {
         throw std::invalid_argument("3ob: invalid Bloch matrix size");
     }
@@ -197,23 +197,26 @@ void Dftb3KMesh::factor()
 // Otherwise order all bands and give a degenerate Fermi group one fraction.
 void Dftb3KMesh::fill()
 {
+    const int pairs = static_cast<int>(occupied_);
+    if (pairs != occupied_)
+        throw std::invalid_argument("3ob: odd electron count requires thermal filling");
     constexpr double tol = 1e-12; // Ha
     double top = -std::numeric_limits<double>::infinity();
     double bottom = std::numeric_limits<double>::infinity();
     for (auto& k : points_)
     {
-        top = std::max(top, k.eps(occupied_ - 1));
-        if (occupied_ < n_)
+        top = std::max(top, k.eps(pairs - 1));
+        if (pairs < n_)
         {
-            bottom = std::min(bottom, k.eps(occupied_));
+            bottom = std::min(bottom, k.eps(pairs));
         }
     }
     if (bottom > top + tol)
     {
         for (auto& k : points_)
         {
-            k.count = occupied_;
-            std::fill_n(k.filling.begin(), occupied_, 1.);
+            k.count = pairs;
+            std::fill_n(k.filling.begin(), pairs, 1.);
         }
         return;
     }
@@ -475,6 +478,21 @@ double Dftb3KMesh::band_energy() const
             k.matrices);
     }
     return sum;
+}
+
+double Dftb3KMesh::store_occupations(std::vector<double>& out) const
+{
+    double count = 0.;
+    out.resize(occupation_count());
+    auto first = out.begin();
+    for (const auto& k : points_)
+    {
+        std::transform(k.filling.begin(), k.filling.begin() + k.count, first, [](double f) { return 2. * f; });
+        std::fill(first + k.count, first + n_, 0.);
+        count += k.weight * std::accumulate(first, first + k.count, 0.);
+        first += n_;
+    }
+    return count;
 }
 
 void Dftb3KMesh::weight_density()

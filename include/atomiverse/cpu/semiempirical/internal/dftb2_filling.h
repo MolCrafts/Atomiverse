@@ -5,12 +5,14 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <concepts>
 #include <cstddef>
 #include <limits>
 #include <numeric>
 #include <optional>
 #include <span>
 #include <stdexcept>
+#include <utility>
 #include <vector>
 
 #include "atomiverse/core/path/internal/compensated_sum.h"
@@ -29,16 +31,47 @@ class Dftb2Filling
 {
   public:
     Dftb2Filling(const ATV::electronic::MonkhorstPack& mesh, int bands, double width_ev)
-        : points_(electronic::sample_kpoints(mesh)), full_points_(mesh.validate()), bands_(bands), width_(width_ev),
+        : Dftb2Filling(electronic::sample_kpoints(mesh), bands, width_ev, mesh.validate())
+    {
+    }
+
+    // Explicit quadratures need not have integer multiplicities.
+    template <std::same_as<ATV::electronic::KPointList> List>
+    Dftb2Filling(const List& list, int bands, double width_ev)
+        : Dftb2Filling(electronic::sample_kpoints(list), bands, width_ev, 0)
+    {
+    }
+
+  private:
+    Dftb2Filling(std::vector<electronic::KPoint> points, int bands, double width_ev, std::size_t full_points)
+        : points_(std::move(points)), full_points_(full_points), bands_(bands), width_(width_ev),
           energies_(points_.size() * bands), occupations_(energies_.size()), scales_(energies_.size()),
           active_(points_.size())
     {
         if (!std::isfinite(width_) || width_ < 0.)
             throw std::invalid_argument("DFTB: require a finite nonnegative Fermi width");
-        if (width_ > 0.)
+        if (!full_points_)
+        {
+            if (width_ == 0.)
+                throw std::invalid_argument("DFTB: explicit thermal quadrature requires positive width");
+            order_.reserve(energies_.size());
+            for (std::size_t k = 0; k < points_.size(); ++k)
+            {
+                if (points_[k].weight < 0.)
+                    throw std::invalid_argument("DFTB: occupation weights must be nonnegative");
+                if (points_[k].weight == 0.)
+                    continue;
+                for (int i = 0; i < bands_; ++i)
+                    order_.push_back(k * bands_ + i);
+            }
+        }
+        else if (width_ > 0.)
+        {
             levels_.reserve(full_points_ * bands_);
+        }
     }
 
+  public:
     void set_spectrum(std::size_t k, std::span<const double> energies)
     {
         if (k >= points_.size() || energies.size() != static_cast<std::size_t>(bands_))
@@ -143,19 +176,42 @@ class Dftb2Filling
   private:
     static constexpr auto fd = ATV::electronic::Smearing::fermi_dirac;
 
-    ATV::electronic::internal::Gfn1Fermi thermal_level(double target)
+    std::array<double, 2> frontier_levels(double target)
     {
+        if (!full_points_)
+        {
+            // Locate the frontier by cumulative weight. A partially
+            // occupied level brackets itself, even at arbitrarily small kT.
+            std::ranges::sort(order_, {}, [&](std::size_t i) { return energies_[i]; });
+            ATV::path::internal::CompensatedSum remaining{target, 0.};
+            for (std::size_t j = 0; j < order_.size(); ++j)
+            {
+                const auto i = order_[j];
+                remaining += -2. * points_[i / bands_].weight;
+                if (remaining.high <= 1e-13)
+                {
+                    const auto next = remaining.high < -1e-13 || j + 1 == order_.size() ? i : order_[j + 1];
+                    return {energies_[i], energies_[next]};
+                }
+            }
+            throw std::runtime_error("DFTB: insufficient weighted band capacity");
+        }
         // The two frontier levels bracket the transition, even when
         // the last orbital on the full mesh contains just one electron.
         const auto electrons = full_points_ * static_cast<std::size_t>(target);
         const auto last = select_level((electrons - 1) / 2);
         const double next = electrons % 2 ? *last : *std::min_element(last + 1, levels_.cend());
-        const std::array frontier{*last, next};
+        return {*last, next};
+    }
+
+    ATV::electronic::internal::Gfn1Fermi thermal_level(double target)
+    {
+        const auto frontier = frontier_levels(target);
         ATV::electronic::internal::Gfn1Fermi fermi(frontier.data(), 2, 1, width_);
         if (!std::isfinite(fermi.mu))
         {
             // A gap wider than the representable range in units of kT.
-            fermi.ref = std::midpoint(*last, next);
+            fermi.ref = std::midpoint(frontier[0], frontier[1]);
             fermi.mu = 0.;
         }
 
@@ -259,6 +315,7 @@ class Dftb2Filling
     std::vector<electronic::KPoint> points_;
     std::size_t full_points_;
     std::vector<double> levels_;
+    std::vector<std::size_t> order_;
     int bands_;
     double width_;
     std::vector<double> energies_, occupations_, scales_;

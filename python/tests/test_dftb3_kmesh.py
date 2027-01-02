@@ -36,9 +36,9 @@ def method():
     return model
 
 
-def test_lattice_rejects_electronic_temperature():
-    with pytest.raises(ValueError, match="cluster"):
-        se.DFTB3(se.DftbSkSet.threeob, se.DftbBoundary.lattice, electronic_temperature=300)
+def test_mio_lattice_rejects_electronic_temperature():
+    with pytest.raises(ValueError, match="ThreeOb"):
+        se.DFTB3(se.DftbSkSet.mio, se.DftbBoundary.lattice, electronic_temperature=300)
 
 
 def test_calc_forces_at_weighted_k_points(method, water):
@@ -162,3 +162,23 @@ def test_evaluate_neighbor_coverage_for_phosphine(method, mesh, covered):
     else:
         with pytest.raises(RuntimeError, match=r"[Nn]eighbor|cutoff"):
             driver.run(frame)
+
+
+def test_periodic_fermi_results():
+    frame = _molecule([1, 1], [[0.0, 0.0, 0.0], [3.5, 0.0, 0.0]])
+    frame.box = molpy.Box.cube(7.2)
+    method = se.DFTB3(se.DftbSkSet.threeob, boundary=se.DftbBoundary.lattice, electronic_temperature=300)
+    assert method.electronic_temperature == 300
+    assert method.calc_forces(frame).shape == (2, 3)
+    assert method.last_occupations().shape == (2,)
+    method.set_k_points(se.MonkhorstPack((3, 1, 1)))
+    assert method.last_occupations().size == 0
+    assert method.last_electron_count() == 0
+    assert np.asarray(method.calc_stress(frame)).shape == (6,)
+    assert method.last_occupations().shape == (4,)
+    assert method.last_electron_count() == pytest.approx(2)
+    assert method.last_entropy() > 0
+    assert method.last_internal_energy() > method.last_energy() == pytest.approx(frame.meta["energy"])
+    assert frame["atoms"]["charge"].shape == (2,)
+    with pytest.raises(ValueError, match="weight"):
+        method.set_k_points(se.KPointList([[0, 0, 0], [0.25, 0, 0]], [-1, 2]))

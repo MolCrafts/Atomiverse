@@ -807,7 +807,7 @@ PM3, DFTB0, GFN0 and GFN1.
   For a radical with one
   unpaired electron, use `GFN0{0, 2}` for a neutral doublet. See the
   [charged doublet example](../tutorial/methods/semiempirical-gfn0-xtb.md#integer-open-shells).
-  IPEA accepts isolated H/C/N/O/F/P/S/Cl molecules. For the
+  IPEA accepts isolated H/B/C/N/O/F/Si/P/S/Cl molecules. For the
   [methyl halide singlets](../tutorial/methods/semiempirical-ipea-xtb.md#vertical-gaps-of-methyl-halides),
   both ions are doublets at 300 K. The gaps use the parent geometry and the
   affinity retains its sign. Energy, charges, forces and SCC diagnostics
@@ -860,6 +860,38 @@ molecules without stress. Charged species are supported, and RM1's parameters
 cover H/C/N/O/P/S. For an open shell, pass the multiplicity as the second
 argument to `AM1`. Use the same method in `Evaluate`, `MD` or `Minimize`.
 After each accepted step the next SCF starts from both spin densities.
+
+#### Reading the NDDO density matrix
+
+For molecular AM1, RM1, MNDO and PM3, read the spin-summed density after
+a local calculation. After `method.calc_forces(frame)`, use
+`result = method.last_result()` instead of the first line below.
+
+```python
+result = method.calc_energy(frame)
+density = result.density_matrix
+print(density.trace())  # valence electrons, including the effect of charge
+```
+
+Both axes follow the atoms in the Frame. Each atom contributes its valence
+s orbital followed by px, py and pz when present. For example, water in
+O, H, H order has six rows starting with the four oxygen orbitals.
+The matrix is symmetric. In this orthogonal basis each diagonal entry is
+the population of one atomic orbital in electrons.
+
+Standalone unrestricted AM1 also gives `result.alpha_density_matrix` and
+`result.beta_density_matrix`. Their sum is `density_matrix`. An empty spin
+such as beta in a hydrogen doublet gives a full matrix of zeros. Unavailable
+matrices, including the separate spins in a restricted calculation and
+all matrices after a failed call, have shape `(0, 0)`. Each access returns
+an independent, full NumPy array of type `float64`. Earlier snapshots
+survive a failed call. See the [NDDO roadmap](../roadmap/semiempirical.md#1-nddo)
+for availability.
+
+C++ stores the lower triangle by row in `NDDOResult::packed_density`,
+`packed_alpha_density` and `packed_beta_density`. For zero-based indices
+`i >= j`, read element `i * (i + 1) / 2 + j`. Exchange the indices for the
+upper triangle. An unavailable vector is empty.
 
 #### Reading NDDO orbitals
 

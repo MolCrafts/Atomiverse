@@ -6,9 +6,8 @@
 - **Spin populations.** Both \(b\) and \(u\) must be
   nonnegative integers and \(b+u\) must fit the basis. An odd electron
   count with the default singlet raises an error. Set the spin multiplicity
-  explicitly for open shells. Thermal smearing requires an isolated
-  molecule with shared spatial orbitals. The symmetric singlet initial guess does
-  not seed broken spin symmetry.
+  explicitly for open shells. Periodic cells require a singlet with shared spatial orbitals.
+  The symmetric singlet initial guess does not seed broken spin symmetry.
 - **No dipole–quadrupole / quadrupole–quadrupole pair ranks** (not GFN2
   terms).
 - ALPB, GBSA and CPCM-X require an isolated molecule. CPCM-X provides

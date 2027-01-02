@@ -1,7 +1,7 @@
 ### Electronic temperature
 
 For a small orbital gap, set a finite electronic temperature in K. A 3ob
-cluster then uses the published Hubbard derivatives. You can override them
+cluster or lattice then uses the published Hubbard derivatives. You can override them
 with `set_hubbard_derivatives`. Passing `electronic_temperature=0.0` selects
 the same table at zero temperature. Levels below a gap are doubly occupied.
 If the frontier is degenerate within 1e-12 Ha, its orbitals share the remaining
@@ -21,5 +21,5 @@ Each spatial orbital can hold up to two electrons. The resulting density
 determines the charges and internal energy \(E\). The Frame and
 `last_energy()` report the Mermin free energy \(F=E-TS\).
 Forces are the negative gradient of \(F\) at fixed temperature and electron count.
-The temperature argument requires a neutral closed-shell 3ob molecule.
+For molecules, the temperature argument requires a neutral closed shell.
 For `td_casida`, use zero temperature.

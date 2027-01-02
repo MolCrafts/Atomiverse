@@ -11,7 +11,7 @@ void bind_ipea(nb::module_& m)
     using cpu::semiempirical::IPEA;
     nb::class_<IPEA, cpu::Component> ipea(
         m, "IPEA",
-        "Restricted IPEA-xTB free energy at 300 K for H/C/N/O/F/P/S/Cl, including open shells. "
+        "Restricted IPEA-xTB free energy at 300 K for H/B/C/N/O/F/Si/P/S/Cl, including open shells. "
         "F has a diffuse 3s orbital and Cl has five valence-scaled 3d orbitals. "
         "SCC failure raises RuntimeError. Call "
         "set_compute_vip or set_compute_vea for the vertical ionization energy or "

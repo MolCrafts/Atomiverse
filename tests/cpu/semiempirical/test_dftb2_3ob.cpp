@@ -5,6 +5,8 @@
 #include <cmath>
 #include <gtest/gtest.h>
 #include <limits>
+#include <numeric>
+#include <vector>
 
 #include "atomiverse/core/unit_constants.h"
 #include "atomiverse/cpu/component/context.h"
@@ -14,7 +16,9 @@
 #include "atomiverse/cpu/semiempirical/internal/dftb_3ob_sk.h"
 
 #include "cpu/semiempirical/dftb2_helpers.h"
+#include "cpu/semiempirical/dftb2_predictor_probe.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
+#include "support/reference.h"
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
@@ -178,5 +182,85 @@ TEST(DFTB2, CalcForcesThreeObOneElectronIonHasNoBetaPopulation)
         EXPECT_NEAR(ion.last_charges()[a], .5, 1e-10);
         EXPECT_NEAR(ion.last_mulliken_spin()[a], .5, 1e-10);
         EXPECT_TRUE(std::isfinite(frame.span(kAtom_fx)[a]));
+    }
+}
+
+namespace
+{
+struct ThermalDiatomic
+{
+    double free_ev, internal_ev, entropy;
+    std::array<double, 16> occupations;
+    std::array<double, 2> charges, spins;
+    std::array<std::array<double, 3>, 2> forces;
+    std::vector<double> seed_spins;
+
+    void read(atv_test::Reference& in)
+    {
+        in(free_ev, internal_ev, entropy, occupations, charges, spins, forces, seed_spins);
+    }
+};
+} // namespace
+
+// DFTB+ 26.1, 3ob-3-1, neutral NO doublet and O2 triplet along +x.
+// Collinear spin, 1 and 2 unpaired electrons, PBE constants
+// as above, ShellResolvedSpin=No then Yes. SCC 1e-10 e, Fermi kBT in Ha.
+// results.tag gives F = mermin_energy and (U + F)/2 = extrapolated0_energy.
+// Store U, F and S/kB = (U - F)/kBT, filling, gross_atomic_charges,
+// gross_atomic_spins and forces. Shell seeds sum alpha minus beta
+// orbital_charges over the s and p orbitals of each atom separately.
+// 27.211386245988 eV/Ha and 1.8897261245650618 Bohr/Angstrom.
+TEST(DFTB2, CalcForcesThreeObThermalSpinMatchesCollinearDiatomics)
+{
+    const auto rows = atv_test::Reference::load<std::array<ThermalDiatomic, 8>>("dftb2_3ob_spin_fermi");
+    std::size_t index = 0;
+    for (int z : {7, 8})
+    {
+        auto frame = qm::make_o2(z == 7 ? 1.15 : 1.21);
+        frame.span(kAtom_atomic_number)[0] = z;
+        for (bool resolved : {false, true})
+        {
+            for (double temperature : {5000., 20000.})
+            {
+                SCOPED_TRACE(index);
+                const auto& row = rows[index++];
+                DFTB2 model{DftbSkSet::ThreeOb, DftbBoundary::cluster, 0, z == 7 ? 2 : 3, temperature};
+                model.set_spin(basis_data::kDftbSpinConstantsPbeHa, resolved);
+                model.set_predictor(0);
+                model.set_max_iter(1);
+                model.set_convergence(1e-8);
+                // At 5000 K the NO reference lacks about 2e-8 alpha electrons.
+                // Project only the starting guess onto the neutral doublet or
+                // triplet, sharing the correction between the two outer shells.
+                auto charges = row.charges;
+                auto spins = row.seed_spins;
+                const double charge_error = charges[0] + charges[1];
+                const double spin_error = row.spins[0] + row.spins[1] - (model.multiplicity() - 1);
+                for (int a = 0; a < 2; ++a)
+                {
+                    charges[a] -= 0.5 * charge_error;
+                    spins.at(resolved ? 2 * a + 1 : a) -= 0.5 * spin_error;
+                }
+                internal::Dftb2PredictorProbe::seed(model, frame, charges, spins);
+                model.calc_forces(frame);
+                EXPECT_NEAR(model.last_energy(), row.free_ev, 1e-5);
+                EXPECT_NEAR(model.last_internal_energy(), row.internal_ev, 1e-5);
+                EXPECT_NEAR(model.last_entropy(), row.entropy, 1e-5);
+                const auto occ = model.last_occupations();
+                ASSERT_EQ(occ.size(), row.occupations.size());
+                EXPECT_NEAR(std::accumulate(occ.begin(), occ.begin() + 8, 0.), z == 7 ? 6. : 7., 1e-9);
+                EXPECT_NEAR(std::accumulate(occ.begin() + 8, occ.end(), 0.), 5., 1e-9);
+                for (std::size_t i = 0; i < occ.size(); ++i)
+                    EXPECT_NEAR(occ[i], row.occupations[i], 1e-5) << i;
+                const std::array force{frame.span(kAtom_fx), frame.span(kAtom_fy), frame.span(kAtom_fz)};
+                for (int a = 0; a < 2; ++a)
+                {
+                    EXPECT_NEAR(model.last_charges()[a], row.charges[a], 1e-5);
+                    EXPECT_NEAR(model.last_mulliken_spin()[a], row.spins[a], 1e-5);
+                    for (int k = 0; k < 3; ++k)
+                        EXPECT_NEAR(force[k][a], row.forces[a][k], 1e-4);
+                }
+            }
+        }
     }
 }

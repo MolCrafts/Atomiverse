@@ -44,6 +44,25 @@ The empty d shell still uses valence scaling and participates in the
 self-consistent charge calculation. For an energy and charge calculation
 alone, call `method.calc_energy(frame)`.
 
+## Molecular dipole
+
+After `calc_energy(frame)` or `calc_forces(frame)`, read a copy of the
+Cartesian dipole in e Bohr, independent of the Frame units.
+
+```python
+mu_x, mu_y, mu_z = method.last_dipole()
+```
+
+The dipole includes both the Mulliken charge contribution and the atomic
+dipoles of the converged density. It uses the same input origin as
+`set_electric_field`. Translating all atoms by \(\mathbf d\) Bohr changes the
+dipole by \(Q\mathbf d\) e Bohr for net charge \(Q\) in elementary charges.
+For a neutral molecule the dipole stays the same.
+
+A lattice has no molecular dipole. The getter raises `RuntimeError` for a
+lattice, before the first successful calculation, after a failed evaluation
+or when a change of settings clears the result.
+
 ## Molecular GBSA
 
 To put the molecule above in water, select a fitted solvent before the

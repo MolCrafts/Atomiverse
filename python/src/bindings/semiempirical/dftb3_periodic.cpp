@@ -9,6 +9,8 @@ void bind_dftb3_periodic(nb::class_<ATV::cpu::semiempirical::DFTB3>& dftb3)
         .def(nb::init<DftbSkSet, DftbBoundary, double>(), nb::arg("sk_set"), nb::arg("boundary"), nb::kw_only(),
              nb::arg("electronic_temperature"))
         .def("set_k_points", &DFTB3::set_k_points, nb::arg("sampling"),
-             "Sample periodic threeob at 0 K with a MonkhorstPack mesh or a KPointList of nonnegative weights.")
+             "Sample periodic threeob with a MonkhorstPack mesh or a KPointList of nonnegative weights. "
+             "One chemical potential fixes the weighted electron count. last_occupations returns unweighted "
+             "occupations [e] in point order, with bands varying fastest.")
         .def_prop_ro("k_points", &DFTB3::k_points, nb::rv_policy::copy, "Configured sampling, Gamma by default.");
 }

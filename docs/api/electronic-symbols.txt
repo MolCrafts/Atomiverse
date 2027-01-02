@@ -267,6 +267,7 @@
 ::: ATV::cpu::semiempirical::GFN1::calc_stress
 ::: ATV::cpu::semiempirical::GFN1::electric_field
 ::: ATV::cpu::semiempirical::GFN1::last_bond_orders
+::: ATV::cpu::semiempirical::GFN1::last_dipole
 ::: ATV::cpu::semiempirical::GFN1::last_electron_count
 ::: ATV::cpu::semiempirical::GFN1::last_entropy
 ::: ATV::cpu::semiempirical::GFN1::last_homo_lumo_gap
@@ -361,11 +362,18 @@
 ::: ATV::scf::RTSample
 ::: ATV::scf::RTTrajectory
 ::: ATV::semiempirical::NDDOResult
+::: ATV::semiempirical::NDDOResult::packed_density
+::: ATV::semiempirical::NDDOResult::packed_alpha_density
+::: ATV::semiempirical::NDDOResult::packed_beta_density
 ::: ATV::semiempirical::NDDOResult::dipole_debye
 ::: ATV::semiempirical::NDDOResult::dipole_norm_debye
 ::: ATV::semiempirical::NDDOResult::homo_lumo_gap_ev
+::: ATV::semiempirical::NDDOResult::n_alpha
+::: ATV::semiempirical::NDDOResult::n_beta
 ::: ATV::semiempirical::NDDOResult::occupations
 ::: ATV::semiempirical::NDDOResult::orbital_energies_ev
+::: ATV::semiempirical::NDDOResult::spin_populations
+::: ATV::semiempirical::NDDOResult::spin_squared
 ::: ATV::semiempirical::NDDOResult::alpha_homo_lumo_gap_ev
 ::: ATV::semiempirical::NDDOResult::alpha_occupations
 ::: ATV::semiempirical::NDDOResult::alpha_orbital_energies_ev

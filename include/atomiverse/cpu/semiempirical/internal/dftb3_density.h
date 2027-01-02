@@ -5,6 +5,7 @@
 #include <optional>
 #include <vector>
 
+#include "atomiverse/cpu/semiempirical/internal/dftb2_filling.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_dispersion.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_kmesh.h"
 #include "atomiverse/cpu/semiempirical/internal/dftb3_lattice.h"
@@ -46,6 +47,8 @@ class Dftb3Density
     [[nodiscard]] Energy energy_ev(const std::vector<double>& q, double repulsion_ha) const;
     [[nodiscard]] std::span<const double> occupations() const
     {
+        if (thermal)
+            return thermal->occupations();
         if (!filling)
             return {};
         return filling->occupations();
@@ -66,7 +69,7 @@ class Dftb3Density
     };
     std::optional<Spin> spin;
     int unpaired;
-    int bind_atoms(Frame& frame, int charge);
+    double bind_atoms(Frame& frame, const DFTB3& method);
     void bind_spin(ShellSpin& layout, const DFTB3& method) const;
     static void update_spin(Spin& channel, const std::vector<double>& populations);
     double spin_energy(const std::vector<double>& q, std::vector<double>& moments) const;
@@ -81,6 +84,8 @@ class Dftb3Density
     const gpw::D3Result* correction = nullptr;
     std::unique_ptr<Dftb3Lattice> lattice;
     std::optional<Dftb3KMesh> mesh;
+    std::optional<Dftb2Filling> thermal;
+    double occupied;
     int occ;
     int requested_columns;
     std::optional<Gfn1Filling> filling;

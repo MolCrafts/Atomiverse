@@ -91,6 +91,12 @@ void GFN1::build(const BuildContext& ctx)
         prepare_neighbor_cell(f);
         w.lattice.emplace(f.box, w.thermal.sys, w.length);
     }
+    if (!w.lattice)
+    {
+        auto& sys = w.thermal.sys;
+        const std::size_t orbitals = sys.n_ao;
+        sys.centered_dipoles.resize(orbitals * (orbitals - 1) / 2);
+    }
     w.thermal.prepare();
     w.d3.resize(n);
     std::copy_n(type, n, w.d3.z.begin());

@@ -1,5 +1,5 @@
 /// @file cpu/semiempirical/basis_data/ipea_tables.h
-/// @brief Static IPEA-xTB (H/C/N/O/F/P/S/Cl) parameters.
+/// @brief Static IPEA-xTB (H/B/C/N/O/F/Si/P/S/Cl) parameters.
 ///
 /// Ásgeirsson, Bauer, Grimme, Chem. Sci. 2017, DOI 10.1039/c7sc00601b. No
 /// runtime parser.
@@ -17,7 +17,7 @@ namespace basis_data {
 /// @brief Coordination coefficients for main-group s, p and d levels.
 inline constexpr double kIpeaCnScale[] = {-0.01, 0.003, 0.005};
 
-/// @brief One IPEA element row. Extra 3s on C/N/O/F.
+/// @brief One IPEA element row. Extra 3s on B/C/N/O/F.
 struct IpeaElement {
     int z = 0;              ///< Atomic number.
     int n_shell = 0;        ///< Number of AO shells (2 H, 3 otherwise).
@@ -43,7 +43,7 @@ struct IpeaElement {
                      kIpeaCnScale[ang[2]] * level[2]};
 };
 
-/// @brief H, C, N, O, F, P, S, Cl in Z order.
+/// @brief IPEA parameters in atomic number order.
 inline constexpr IpeaElement kIpeaElements[] = {
     // H: 1s (valence) + 2s (polarization).
     {1,
@@ -65,6 +65,27 @@ inline constexpr IpeaElement kIpeaElements[] = {
      0.32,
      1,
      2},
+    // B: 2s + 2p + 3s (polarization).
+    {5,
+     3,
+     {0, 1, 0},
+     {2, 2, 3},
+     {6, 6, 3},
+     {-12.479504 * kXtbEvInHartree, -7.044782 * kXtbEvInHartree, -4.032136 * kXtbEvInHartree},
+     {1.426737, 1.472693, 1.157688},
+     {-0.05397599, 0.14708712, -0.05397599},
+     {2, 1, 0},
+     {1, 0.7337658, 1},
+     {true, true, false},
+     0.608113,
+     0.0500000,
+     5.255954,
+     1.066430,
+     2.04,
+     0.84,
+     3,
+     5,
+     {0, 0, 0}}, // B levels have no coordination shift, including the extra 3s.
     // C: 2s + 2p + 3s (polarization).
     {6,
      3,
@@ -148,8 +169,27 @@ inline constexpr IpeaElement kIpeaElements[] = {
      0.60,
      7,
      5},
-    // P, S and Cl: 3s, 3p and all five 3d functions. The 3d shell is
+    // Si, P, S and Cl: 3s, 3p and all five 3d functions. The 3d shell is
     // unoccupied in the free atom but uses the valence pair scale.
+    {14,
+     3,
+     {0, 1, 2},
+     {3, 3, 3},
+     {6, 6, 4},
+     {-14.506128 * kXtbEvInHartree, -7.557337 * kXtbEvInHartree, -2.508113 * kXtbEvInHartree},
+     {1.521960, 1.609138, 1.168971},
+     {-0.14201582, -0.03893343, 0.25499221},
+     {2, 2, 0},
+     {1, 0.4074166, 1},
+     {true, true, true},
+     0.438331,
+     0.1500000,
+     16.898359,
+     0.948165,
+     1.90,
+     1.14,
+     4,
+     9},
     {15,
      3,
      {0, 1, 2},

@@ -163,11 +163,27 @@ method.set_convergence(1e-8, 1e-12)  # density, energy [eV]
 result = method.calc_energy(frame)
 print(result.alpha_orbital_energies_ev, result.beta_orbital_energies_ev)  # eV
 print(result.alpha_occupations, result.beta_occupations)  # [1.] [0.] in electrons
+print(result.n_alpha, result.n_beta)  # 1 and 0 valence electrons
+print(result.spin_populations)  # [1.] in electrons
+print(result.spin_squared)  # 0.75 in units of ℏ²
 assert np.isnan(result.alpha_homo_lumo_gap_ev)  # no empty alpha orbital
 assert np.isnan(result.beta_homo_lumo_gap_ev)  # no occupied beta orbital
 print(method.last_energy())  # -11.396427 eV
 print(method.calc_forces(frame))  # eV/Å
 ```
+
+Each entry of `spin_populations` is the alpha population minus the beta
+population on that atom, in Frame order. Negative values indicate excess
+beta spin. The sum equals `n_alpha - n_beta` in electrons.
+
+For an unrestricted determinant in the orthonormal NDDO basis,
+$\langle S^2\rangle = S(S+1) + N_\beta - \mathrm{Tr}(P_\alpha P_\beta)$
+in units of $\hbar^2$, with $S=(N_\alpha-N_\beta)/2$.
+Subtract $S(S+1)$ from `spin_squared` to measure spin contamination.
+For a pure doublet the expectation is 0.75 and for a pure triplet it is 2.
+After `calc_forces(frame)`, read the same fields from `method.last_result()`.
+If the diagnostics are unavailable, including after a failed evaluation,
+the counts and expectation are `None` and the array is empty.
 
 The unprefixed orbital arrays are empty for this doublet. Each spin has its
 own spectrum. The second call reuses the converged spin densities. Both spins and the total

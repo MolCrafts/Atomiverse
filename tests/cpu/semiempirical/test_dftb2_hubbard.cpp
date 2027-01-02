@@ -2,6 +2,7 @@
 /// @brief Unit tests of the +U term of DFTB2 (src/cpu/semiempirical/dftb2_hubbard.cpp).
 
 #include <array>
+#include <numeric>
 
 #include <gtest/gtest.h>
 
@@ -14,6 +15,7 @@
 
 #include "cpu/semiempirical/dftb2_helpers.h"
 #include "cpu/semiempirical/qm_molecule_helpers.h"
+#include "support/reference.h"
 
 using namespace ATV;
 using namespace ATV::cpu::semiempirical;
@@ -189,6 +191,24 @@ TEST(DFTB2, CalcForcesUsesTheSameHubbardMeshAtEveryDisplacement)
     }
 }
 
+namespace
+{
+// Distorted ammonia, in angstrom.
+constexpr double kAmmonia[][3] = {{0, 0, 0}, {.95, .02, -.33}, {-.45, .84, -.38}, {-.48, -.79, -.37}};
+
+void fill_ammonia(cpu::Frame& frame)
+{
+    frame.box = cpu::Box::cubic(12.);
+    for (int a = 0; a < 4; ++a)
+    {
+        frame.span(kAtom_atomic_number)[a] = a == 0 ? 7 : 1;
+        frame.span(kAtom_x)[a] = kAmmonia[a][0];
+        frame.span(kAtom_y)[a] = kAmmonia[a][1];
+        frame.span(kAtom_z)[a] = kAmmonia[a][2];
+    }
+}
+} // namespace
+
 TEST(DFTB2, CalcForcesWithOrbitalHubbardBlocks)
 {
     // DFTB+ 26.1, neutral restricted NH3, mio-1-1 N=p H=s, 0 K, SCC 1e-10 e.
@@ -196,7 +216,6 @@ TEST(DFTB2, CalcForcesWithOrbitalHubbardBlocks)
     // results.tag Mermin energy [Ha] and forces [Ha/Bohr], detailed.out
     // Energy DFTB+U [Ha], l-shell populations and gross charges [e].
     // Zero uses no OrbitalPotential (the parser rejects UJ=0).
-    constexpr double xyz[][3] = {{0, 0, 0}, {.95, .02, -.33}, {-.45, .84, -.38}, {-.48, -.79, -.37}};
     struct Pin
     {
         const char* block;
@@ -252,14 +271,7 @@ TEST(DFTB2, CalcForcesWithOrbitalHubbardBlocks)
                               {-.001115593879, -.001494993949, .004837918905},
                               {-.009694183025, -.021983690208, -.007786119712}}}};
     cpu::Frame frame(4);
-    frame.box = cpu::Box::cubic(12.);
-    for (int a = 0; a < 4; ++a)
-    {
-        frame.span(kAtom_atomic_number)[a] = a == 0 ? 7 : 1;
-        frame.span(kAtom_x)[a] = xyz[a][0];
-        frame.span(kAtom_y)[a] = xyz[a][1];
-        frame.span(kAtom_z)[a] = xyz[a][2];
-    }
+    fill_ammonia(frame);
     DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster};
     method.set_convergence(1e-10);
     method.set_max_iter(300);
@@ -291,10 +303,85 @@ TEST(DFTB2, CalcForcesWithOrbitalHubbardBlocks)
             const auto [i, j] = axes[k];
             double virial = 0;
             for (int a = 0; a < 4; ++a)
-                virial += xyz[a][i] * pin.forces[a][j];
+                virial += kAmmonia[a][i] * pin.forces[a][j];
             EXPECT_NEAR(stress[k], virial * units::kHartreePerBohrInEvPerAngstrom / frame.box.volume(), 1e-5);
         }
     }
+}
+
+TEST(DFTB2, CalcForcesWithThermalOrbitalHubbardBlocks)
+{
+    // DFTB+ 26.1, neutral restricted NH3 above, mio-1-1 N=p H=s, SCC 1e-10 e.
+    // Fermi 20000 K, kBT in Ha, coordinates times 1.8897261245650618 Bohr/angstrom.
+    // FLL UJ = 2 eV / (27.211386245988 eV/Ha), Shells={1}, {2} or {1 2}.
+    // For N:s alone, atomic SCC in 26.1 gives 8.1962 input electrons with N
+    // first and 6.6552 with N last. Pin s with H under atomic SCC and with
+    // N under ShellResolvedSCC. Both conserve 8 electrons in either order.
+    // The last row omits OrbitalPotential.
+    // results.tag Mermin energy [Ha], filling [e], forces [Ha/Bohr].
+    // detailed.out TS and Energy DFTB+U [Ha] and l-shell populations [e].
+    struct Pin
+    {
+        double free_energy, ts, correction;
+        double populations[5], occupations[7], forces[4][3];
+        void read(atv_test::Reference& in) { in(free_energy, ts, correction, populations, occupations, forces); }
+    };
+    const auto pins = atv_test::Reference::load<std::array<Pin, 6>>("dftb2_fll_fermi");
+    cpu::Frame frame(4);
+    fill_ammonia(frame);
+    constexpr double temperature = 20000.;
+    DFTB2 method{DftbSkSet::MioSketch, DftbBoundary::cluster, 0, 1, temperature};
+    method.set_convergence(1e-10);
+    method.set_max_iter(300);
+    auto check = [&](const Pin& pin) {
+        method.calc_forces(frame);
+        EXPECT_LE(method.last_scc_residual(), method.tol());
+        EXPECT_NEAR(method.last_energy(), pin.free_energy * units::kHartreeInEv, 1e-5);
+        EXPECT_NEAR(method.last_e_u(), pin.correction * units::kHartreeInEv, 1e-5);
+        EXPECT_NEAR(method.last_entropy() * units::kB_ev_per_k * temperature, pin.ts * units::kHartreeInEv, 1e-5);
+        const auto occ = method.last_occupations();
+        ASSERT_EQ(occ.size(), 7u);
+        EXPECT_NEAR(std::accumulate(occ.begin(), occ.end(), 0.), 8., 1e-9);
+        EXPECT_NEAR(method.last_electron_count(), 8., 1e-9);
+        for (std::size_t i = 0; i < occ.size(); ++i)
+            EXPECT_NEAR(occ[i], pin.occupations[i], 1e-5);
+        const std::array components{frame.span(kAtom_fx), frame.span(kAtom_fy), frame.span(kAtom_fz)};
+        for (int a = 0; a < 4; ++a)
+        {
+            for (int k = 0; k < 3; ++k)
+                EXPECT_NEAR(components[k][a], pin.forces[a][k] * units::kHartreePerBohrInEvPerAngstrom, 1e-4);
+        }
+    };
+    auto check_block = [&](const Pin& pin, int z, const char* block, double uj, bool shell_scc) {
+        SCOPED_TRACE(::testing::Message() << z << block << " U-J=" << uj << " shell SCC=" << shell_scc);
+        method.set_shell_resolved_scc(shell_scc);
+        method.set_hubbard_correction({{z, {block, uj}}});
+        check(pin);
+        const auto& p = method.last_shell_populations();
+        ASSERT_EQ(p.size(), 5u);
+        EXPECT_NEAR(std::accumulate(p.begin(), p.end(), 0.), 8., 1e-9);
+        for (std::size_t j = 0; j < p.size(); ++j)
+            EXPECT_NEAR(p[j], pin.populations[j], 1e-5);
+    };
+    check_block(pins[0], 1, "s", 2., false);
+    check_block(pins[1], 7, "p", 2., false);
+    check_block(pins[2], 7, "sp", 2., false);
+    check_block(pins[3], 7, "sp", 2., true);
+    check_block(pins[4], 7, "s", 2., true);
+    check_block(pins[5], 7, "sp", 0., false);
+    method.set_hubbard_correction({});
+    check(pins.back());
+
+    // For the order-dependent reference case, the single-orbital FLL
+    // functional fixes the correction from the observed s population.
+    method.set_hubbard_correction({{7, {"s", 2.}}});
+    method.calc_forces(frame);
+    const auto& populations = method.last_shell_populations();
+    ASSERT_EQ(populations.size(), 5u);
+    const double s = populations.front();
+    EXPECT_NEAR(method.last_e_u(), s * (1. - s / 2.), 1e-12);
+    EXPECT_NEAR(std::accumulate(populations.begin(), populations.end(), 0.), 8., 1e-9);
+    EXPECT_NEAR(method.last_electron_count(), 8., 1e-9);
 }
 
 TEST(DFTB2, SetHubbardCorrectionRejectsConflictingModelsInEitherOrder)

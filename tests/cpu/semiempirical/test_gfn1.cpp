@@ -53,6 +53,10 @@ TEST(GFN1, ConstructorStartsColdWithEmptyDiagnostics)
 
 namespace
 {
+constexpr std::array kFormamideZ{6, 8, 1, 7, 1, 1};
+constexpr std::array<std::array<double, 3>, 6> kFormamideAngstrom{
+    {{0, 0, 0}, {1.22, .04, -.03}, {-.51, -.976, .08}, {-.736, 1.12, .02}, {-.205, 1.98, -.12}, {-1.732, 1.04, .06}}};
+
 // xtb 6.8.0 --gfn 1 --alpb <solvent> --grad --acc 0.01 --etemp 300
 // --chrg <charge>, XYZ in Angstrom, 1 M gas and solution. Freeze the
 // Mulliken charges from "charges" to test Gsolv without a second SCC solve.
@@ -85,14 +89,8 @@ void check_solvent(const std::array<int, N>& z, const std::array<std::array<doub
 
 TEST(Gfn1Alpb, EnergyIncludesCm5SurfaceAndHydrogenBondingOnFormamide)
 {
-    check_solvent<6>({6, 8, 1, 7, 1, 1},
-                     {{{0, 0, 0},
-                       {1.22, .04, -.03},
-                       {-.51, -.976, .08},
-                       {-.736, 1.12, .02},
-                       {-.205, 1.98, -.12},
-                       {-1.732, 1.04, .06}}},
-                     0, "water", {.46677871, -.60632410, .02539414, -.45024823, .28429114, .28010833}, -.020691703253);
+    check_solvent(kFormamideZ, kFormamideAngstrom, 0, "water",
+                  {.46677871, -.60632410, .02539414, -.45024823, .28429114, .28010833}, -.020691703253);
 }
 
 TEST(Gfn1Alpb, EnergyUsesPhosphorusAndSulfurSolventColumns)
@@ -544,6 +542,56 @@ TEST(Gfn1Basis, KshellRejectsUnknownAngularMomentum)
     EXPECT_THROW(basis::kshell(-1, 2), std::invalid_argument);
 }
 
+TEST(GFN1, LastDipoleIncludesAtomicMomentsOnWater)
+{
+    // tblite 0.8.0 Calculator("GFN1-xTB"), Result.get("dipole") [e Bohr].
+    // Neutral singlet, 0 K, accuracy 5e-4, max-iter 250, zero field.
+    // make_water() with the last H at z = 0.10 Angstrom, scaled by
+    // 1.8897261245650618 Bohr/Angstrom. Component tolerance 1e-5 e Bohr.
+    constexpr std::array reference{0.686047943408, 0.881487099256, 0.094783559060};
+    auto frame = qm::make_water();
+    frame.span(kAtom_z)[2] = 0.1;
+    GFN1 method;
+    method.calc_energy(frame);
+    const auto dipole = method.last_dipole();
+    for (int k = 0; k < 3; ++k)
+        EXPECT_NEAR(dipole[k], reference[k], 1e-5);
+
+    frame.span(kAtom_atomic_number)[0] = 36;
+    EXPECT_THROW(method.calc_forces(frame), std::runtime_error);
+    EXPECT_THROW((void)method.last_dipole(), std::logic_error);
+}
+
+TEST(GFN1, LastDipoleUsesConvergedFormamideDensityWithAndWithoutField)
+{
+    // tblite 0.8.0 Calculator("GFN1-xTB"), Result.get("dipole") [e Bohr].
+    // Neutral singlet at 0 K, accuracy 5e-4, max-iter 250. kFormamideAngstrom
+    // scaled by 1.8897261245650618 Bohr/Angstrom. The second calculation
+    // adds "electric-field" (0, 0.001, 0.002) Eh/(e Bohr).
+    constexpr std::array zero_field{-1.942397452013, 0.537585160182, -0.039554243397};
+    constexpr std::array in_field{-1.946673146324, 0.550253717836, -0.032376642332};
+    cpu::Frame frame(6);
+    for (int a = 0; a < frame.nlocal(); ++a)
+    {
+        frame.span(kAtom_atomic_number)[a] = kFormamideZ[a];
+        frame.span(kAtom_x)[a] = kFormamideAngstrom[a][0];
+        frame.span(kAtom_y)[a] = kFormamideAngstrom[a][1];
+        frame.span(kAtom_z)[a] = kFormamideAngstrom[a][2];
+    }
+    GFN1 method;
+    method.calc_forces(frame);
+    const auto initial = method.last_dipole();
+    method.set_electric_field({0., 0.001, 0.002});
+    EXPECT_THROW((void)method.last_dipole(), std::logic_error);
+    method.calc_energy(frame);
+    const auto polarized = method.last_dipole();
+    for (int k = 0; k < 3; ++k)
+    {
+        EXPECT_NEAR(initial[k], zero_field[k], 1e-5);
+        EXPECT_NEAR(polarized[k], in_field[k], 1e-5);
+    }
+}
+
 TEST(GFN1, SetElectricFieldUsesInputOriginForIon)
 {
     // Translating H2+ by 1 Angstrom along F costs -Q F dot displacement.
@@ -553,10 +601,15 @@ TEST(GFN1, SetElectricFieldUsesInputOriginForIon)
     method.set_electric_field({0., 0., 0.002});
     method.calc_energy(frame);
     const double initial = method.last_energy();
+    const auto dipole = method.last_dipole();
     frame.span(kAtom_z)[0] = frame.span(kAtom_z)[1] = 1.;
     method.calc_forces(frame);
     constexpr double net = 0.002 * units::kHartreePerBohrInEvPerAngstrom;
     EXPECT_NEAR(method.last_energy() - initial, -net, 1e-8);
+    const auto translated = method.last_dipole();
+    EXPECT_NEAR(translated[0], dipole[0], 1e-7);
+    EXPECT_NEAR(translated[1], dipole[1], 1e-7);
+    EXPECT_NEAR(translated[2] - dipole[2], units::kAngstromInBohr, 1e-7);
     EXPECT_NEAR(frame.span(kAtom_fz)[0] + frame.span(kAtom_fz)[1], net, 1e-8);
 }
 
